@@ -5,7 +5,7 @@ import { RetrievalStrategySchema } from '../retrieval/strategy.js';
 
 /**
  * POST /answers — generation with citations (D6 — renamed from /responses).
- * EC-7: `model` has NO default (consumer specifies). No RAG vendor-branded fallback.
+ * EC-7: `model` has NO default (consumer specifies). No upstream-branded fallback.
  */
 export const CreateAnswerParamsSchema = z
   .object({

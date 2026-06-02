@@ -6,7 +6,7 @@ import { makeId } from '../../../src/core/_shared/id.js';
  * Element integration tests focus on shape round-trip via Zod. The actual
  * "/elements" CRUD persistence is not part of the MVP DB schema (elements
  * are typically derived from parsing, not stored as first-class rows).
- * These tests validate that the contract accepts every RAG vendor ApiElement
+ * These tests validate that the contract accepts every upstream ApiElement
  * sub-shape we care about.
  */
 describe('element shapes (T2.6)', () => {
