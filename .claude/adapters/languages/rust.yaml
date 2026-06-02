@@ -1,0 +1,86 @@
+adapter_version: "1.0"
+language: rust
+display_name: "Rust"
+file_extensions:
+  - ".rs"
+manifest_markers:
+  - "Cargo.toml"
+ignored_dirs:
+  - "target"
+  - ".git"
+
+toolchain:
+  formatter:
+    primary: rustfmt
+    check_cmd: "cargo fmt --check"
+    apply_cmd: "cargo fmt"
+  linter:
+    primary: clippy
+    config: "clippy.toml"
+    strict_cmd: "cargo clippy --all-targets --all-features -- -D warnings"
+    advisory_cmd: "cargo clippy"
+  type_checker:
+    primary: null
+    cmd: "cargo check --all-targets"
+  test_runner:
+    primary: cargo
+    cmd: "cargo test"
+    coverage_cmd: "cargo tarpaulin --out Lcov"
+    pattern: "tests/*.rs"
+  security:
+    sast: []
+    secrets:
+      - gitleaks
+    vulnerabilities:
+      - "cargo audit"
+      - "cargo deny"
+      - osv-scanner
+  dead_code:
+    tools:
+      - "cargo machete"
+      - "cargo udeps"
+  mutation:
+    tools:
+      - "cargo mutants"
+  deps:
+    manifest: "Cargo.toml"
+    lockfile:
+      - "Cargo.lock"
+    scanner: "cargo audit"
+    upgrade_cmd: "cargo update"
+
+permissions_allow:
+  - "Bash(cargo *)"
+  - "Bash(rustc *)"
+  - "Bash(rustup *)"
+  - "Bash(rustfmt *)"
+permissions_deny: []
+
+import_check:
+  helper_script: "lib/check-imports-rs.sh"
+  import_regex: '^\s*(use|extern\s+crate)\s+\S+'
+  package_prefix_extractor: 'use\s+([a-zA-Z_][a-zA-Z0-9_:]*)'
+
+structure_defaults:
+  entry_points:
+    - "src/main.rs"
+    - "src/lib.rs"
+    - "src/bin/*.rs"
+  source_root: "src"
+  test_layout: alongside
+  test_glob: "tests/*.rs"
+
+post_edit:
+  enabled: true
+  cmds:
+    - { tool: "cargo check", cmd: "cargo check --quiet", when: "*.rs" }
+    - { tool: "rustfmt", cmd: "rustfmt --check ${FILE_PATH}", when: "*.rs" }
+
+ci:
+  full_cmd: "cargo make ci"
+  quick_cmd: "cargo check && cargo clippy"
+
+notes: |
+  Seed adapter — Phase 2 will validate against fixtures/sample-rust/.
+  - cargo-udeps requires nightly; flagged advisory unless adapter overridden.
+  - Workspaces (Cargo workspace.members) need special handling for path-based DIP layers.

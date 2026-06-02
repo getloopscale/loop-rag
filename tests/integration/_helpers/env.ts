@@ -1,0 +1,19 @@
+import { describe } from 'vitest';
+
+/**
+ * Integration suite gate: tests SKIP when THEORAG_PG_URI is not set.
+ * Allows the contract suite to run in CI without pgvector available.
+ */
+const hasDb = typeof process !== 'undefined' && Boolean(process.env?.['THEORAG_PG_URI']);
+
+export const describeIntegration = describe.skipIf(!hasDb);
+
+export function requireDbUrl(): string {
+  const url = process.env['THEORAG_PG_URI'];
+  if (!url) {
+    throw new Error(
+      'THEORAG_PG_URI is not set. Start docker-compose pgvector and export the connection string.',
+    );
+  }
+  return url;
+}

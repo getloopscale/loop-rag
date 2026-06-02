@@ -1,0 +1,36 @@
+# cycles-engine — Stack overlay schema v1.0
+#
+# A stack overlay extends a language adapter with framework-specific
+# defaults: extra permissions, structure conventions, post_edit cmds,
+# CI commands, and references. The overlay is composed on top of the
+# language adapter (project.yaml.stack.framework selects it).
+#
+# Adapters do not merge automatically — load_context.py applies the
+# overlay shallowly: list fields append (dedup), scalar fields override.
+
+stack_version: "1.0"
+stack: <string>                  # canonical id (k8s-operator | fastapi | nextjs | cli | django | express | nestjs)
+extends_language: <string>       # go | python | typescript | rust | "*" (universal)
+display_name: <string>
+
+permissions_allow: [<string>...] # appended to language permissions
+permissions_deny: [<string>...]  # appended
+
+structure_defaults_override:
+  entry_points: [<glob>...]
+  source_root: <string>
+  test_layout: <enum>
+  test_glob: <string>
+
+post_edit_additions:             # appended to language post_edit.cmds
+  - { tool: <string>, cmd: <string>, when: <string> }
+
+ci_override:
+  full_cmd: <string>
+  quick_cmd: <string>
+
+recommended_references:          # candidate upstream references for /discover-plan
+  - { name: <string>, repo: <string>, license: <string> }
+
+notes: |
+  Free-form notes.

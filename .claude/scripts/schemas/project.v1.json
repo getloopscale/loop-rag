@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cycles-engine.dev/schemas/project.v1.json",
+  "title": "cycles-engine project.yaml",
+  "description": "Schema for .claude/project.yaml in a consumer project that adopts cycles-engine.",
+  "type": "object",
+  "required": ["cycles_engine_version", "project", "stack"],
+  "properties": {
+    "cycles_engine_version": {
+      "type": "string",
+      "description": "SemVer range of the cycles-engine plugin this project depends on",
+      "examples": ["^1.0", "~1.2.0", "1.x"]
+    },
+    "project": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "repo": { "type": "string", "description": "Canonical repo URL" }
+      }
+    },
+    "stack": {
+      "type": "object",
+      "required": ["language"],
+      "properties": {
+        "language": {
+          "type": "string",
+          "enum": ["go", "python", "typescript", "rust"],
+          "description": "Primary language adapter to load"
+        },
+        "framework": {
+          "type": "string",
+          "description": "Optional stack overlay (fastapi, django, nextjs, express, k8s-operator, cli, etc.)"
+        },
+        "language_overrides": {
+          "type": "object",
+          "description": "Per-key overrides into the language adapter (e.g., custom test_runner cmd)"
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "properties": {
+        "coverage_global": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coverage_paths": {
+          "type": "object",
+          "description": "Glob → required coverage %",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 100 }
+        },
+        "file_size_max_loc": { "type": "integer", "minimum": 1 },
+        "function_size_max_loc": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "architecture": {
+      "type": "object",
+      "description": "DIP boundaries enforced by boundary-check.sh",
+      "properties": {
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "path"],
+            "properties": {
+              "name": { "type": "string" },
+              "path": { "type": "string", "description": "Glob matching files in this layer" },
+              "may_import": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Layer names that this layer is allowed to import from. [] = none."
+              }
+            }
+          }
+        },
+        "public_surface": {
+          "type": "object",
+          "properties": {
+            "paths": { "type": "array", "items": { "type": "string" } },
+            "forbidden_imports": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "cycles": {
+      "type": "object",
+      "properties": {
+        "implement": {
+          "type": "object",
+          "properties": {
+            "tdd": { "type": "string", "enum": ["required", "recommended", "optional", "off"] },
+            "wiring_triad": {
+              "type": "object",
+              "properties": {
+                "caller": { "type": "string", "enum": ["required", "recommended", "optional", "off"] },
+                "integration_test": { "type": "string", "enum": ["required", "recommended", "optional", "off"] },
+                "runtime_metric": { "type": "string", "enum": ["required", "recommended", "optional", "off"] }
+              }
+            },
+            "max_iterations": { "type": "integer", "minimum": 1 },
+            "time_budget": { "type": "string", "description": "Duration string (e.g., 8h, 2d)" }
+          }
+        },
+        "review": {
+          "type": "object",
+          "properties": {
+            "parallelism": { "type": "integer", "minimum": 1 },
+            "agents": { "type": "array", "items": { "type": "string" } },
+            "loops": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Loop-* plugins to invoke as sub-cycles (D4). E.g., loop-code-review, loop-security-audit"
+            },
+            "domains_extra": {
+              "type": "object",
+              "description": "Per-project domain keyword extensions for detect_domain.py. Map of domain name -> list of keywords. Merged with the engine's default DOMAINS; existing entries get appended-to, new entries are added.",
+              "additionalProperties": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "discover": {
+          "type": "object",
+          "properties": {
+            "web_allowlist": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "pentest": {
+      "type": "object",
+      "description": "Pentest-specific config. Required when project.cycles.review.loops includes 'loop-deep-pentest' — provides the authorization invariant.",
+      "properties": {
+        "authorization_artifact": {
+          "type": "string",
+          "description": "Path (repo-relative) to a signed pentest scope authorization document. Required by loop-deep-pentest bridge."
+        },
+        "in_scope_urls": { "type": "array", "items": { "type": "string" } },
+        "out_of_scope": { "type": "array", "items": { "type": "string" } },
+        "target_url": { "type": "string" }
+      }
+    },
+    "references": {
+      "type": "object",
+      "properties": {
+        "upstream": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "path"],
+            "properties": {
+              "name": { "type": "string", "description": "Canonical name; expected to match the local directory under knowledge-base/references/." },
+              "repo": { "type": "string" },
+              "path": { "type": "string", "description": "Local path under knowledge-base/references/" },
+              "license": { "type": "string" },
+              "aliases": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Slug/keyword shortcuts that should resolve to this upstream when auto-plan assesses confidence (e.g., aliases=[cnpg, postgres] for a CNPG reference)."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

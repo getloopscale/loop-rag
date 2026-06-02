@@ -1,0 +1,36 @@
+# Local dev pgvector container for TheoRag.
+#
+# Single service (no app — TheoRag is a library, not a server).
+# POSTGRES_PORT env override lets devs avoid 5432 conflicts.
+#
+# Usage:
+#   npm run compose:up      # docker compose up -d pgvector
+#   npm run compose:down    # docker compose down
+#
+# Then:
+#   psql $THEORAG_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector"
+#   npm run db:push
+
+services:
+  pgvector:
+    image: ankane/pgvector:v0.5.1
+    container_name: therag_pgvector
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-therag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-therag}
+      POSTGRES_DB: ${POSTGRES_DB:-therag}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-therag} -d ${POSTGRES_DB:-therag}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  pgdata:
+    name: therag_pgdata

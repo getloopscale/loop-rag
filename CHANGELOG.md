@@ -1,0 +1,30 @@
+# Changelog
+
+Todas as mudanças notáveis deste projeto são registradas aqui.
+
+O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
+e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
+
+## [Unreleased]
+
+### Added
+- **Contract layer (`@usetheo/rag/contract/*`)**: Zod schemas mirroring 32 in-scope endpoints of the the OpenAPI 3.1.0 spec. 8 modules — `_shared` (error envelope, pagination, MetadataValue + reserved-key/`$`-prefix rejection), `collection` (ex-partition per ADR D3), `document` (status 4-state per D5, `source_type` discriminated union per D11, mode union), `chunk` (ScoredChunk RAG vendor-verbatim shape), `retrieval` (MetadataFilter Mongo-style with depth cap 8, top_k ≤100, query 1-8192 chars, strict-mode rejects `partition`), `webhook` (D12 strict payload sub-schemas + http/https URL guard + 8 event types incl. `reserved`), `element` (text/title/table/figure/code/caption discriminated union + bbox/char-index locations), `answer` (D6 rename from `/responses`, model required no-default). 8 subpath exports added to `package.json` per D1 (`@usetheo/rag/contract/{module}`).
+- **ID factory** `src/core/_shared/id.ts`: `makeId(prefix)` + `IdSchema(prefix)` via `@paralleldrive/cuid2` (^2.2.0, ADR D2 + D10 pin), 24-char cuid2 + 2-4 char lowercase-alphanumeric prefix runtime guard.
+- **Drizzle schema** `src/vectorstore/schema.ts`: 6 tables (collections, documents, chunks, embeddings, webhook_endpoints, webhook_deliveries) with pgvector 1536-dim custom type, HNSW cosine index, FK cascades, CHECK constraint enforcing `source_type=url ⇒ source_uri NOT NULL`, partial unique indexes (one-default collection, per-collection external_id).
+- **Integration test suite** `tests/integration/`: 53 tests against `ankane/pgvector:v0.5.1` covering all 7 contract modules + schema introspection. `npm run test:integration` exercises real DB inserts/queries (vector similarity, metadata filters, FK cascades, CHECK constraint, UTF-8/emoji roundtrip, concurrent external_id collision, HNSW index usage under `enable_seqscan=off`).
+- README inicial com visão de produto, casos de uso e descrição do pipeline RAG de 7 etapas.
+- Boilerplate de projeto: `package.json` (`@usetheo/rag`, ESM, Node 20+), três `tsconfig` (root, contract, build), três configs Vitest (contract, integration, e2e), `eslint.config.ts`, `drizzle.config.ts` e `docker-compose.yaml` com pgvector — espelhando convenções do `@usetheo/memory`.
+- Placeholders `src/index.ts` e `src/core/index.ts` para validar paths e exports.
+- `CLAUDE.md` documentando decisões de stack travadas e perguntas em aberto (licença, posicionamento, voice, loaders, chunking, embedders, relação com `@usetheo/memory`, runtime cloud).
+- `PRD.md` versionado na raiz do repositório, contendo a visão de produto autoritativa, requisitos funcionais (RF-001 a RF-020), requisitos não-funcionais, modelo de dados, APIs, roadmap (Fases 0-4) e estratégia competitiva (PRD intake).
+
+### Changed
+- Hierarquia de autoridade do `CLAUDE.md` atualizada: Código > `PRD.md` > `README.md` > `CLAUDE.md`; em conflito de engenharia local, `CLAUDE.md` vence sobre o `PRD.md` por reconciliação explícita (PRD intake).
+- Escopo deste repositório consolidado como **lib pura** `@usetheo/rag` — API REST, workers, dashboard e SDKs em outras linguagens, descritos no PRD, vivem em outros repositórios (PRD intake).
+- Licença confirmada como MIT, espelhando a exceção do `@usetheo/memory` ao padrão Apache-2.0 do monorepo (PRD intake).
+- Posicionamento travado: "Open-source RAG Infrastructure as a Service" (PRD §5.1) (PRD intake).
+- Relação com `@usetheo/memory` travada como totalmente independente — sem deps cruzadas, sem código compartilhado, apenas espelho de toolchain (PRD intake).
+- PDF parser do MVP travado como `unpdf` (sem interface plugável até o 2º caso concreto) (PRD intake).
+- Chunking strategy travada como implementação própria heading-aware/recursive, sem dep `@langchain/textsplitters` (PRD intake).
+- Tokenizer travado como `tiktoken` (native binding) (PRD intake).
+- Embedders travados como três providers via interface `Embedder` (DIP) — `stub` (CI/testes), `openai` (produção), `local` (`@xenova/transformers`) (PRD intake).

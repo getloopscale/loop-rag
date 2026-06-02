@@ -1,0 +1,73 @@
+# Code-quality allowlist — findings exemptions with mandatory sunset
+#
+# Authoritative source: .claude/rules/code-quality-golden-rule.md § Allowlist mechanism
+#
+# Format (one entry per line):
+#   ECOSYSTEM|FILE-PATH|FINDING-TYPE|SYMBOL-OR-LINE|REASON|SUNSET-DATE
+#
+# Where:
+#   ECOSYSTEM     ∈ { python, typescript, rust, go }
+#   FILE-PATH     — repo-relative (NOT absolute) — e.g., src/foo/bar.py
+#   FINDING-TYPE  ∈ { dead_code, symbol_fab, orphan_export, mutation_low }
+#   SYMBOL-OR-LINE — symbol name (pipe characters escaped as \|)
+#   REASON        — specific rationale; "WIP" / "TODO" / "later" / "investigating" are NOT accepted
+#   SUNSET-DATE   — YYYY-MM-DD; MUST be:
+#                     ≤ 30 days from entry creation for HARD CAP findings (dead_code, symbol_fab)
+#                     ≤ 90 days for SOFT findings (orphan_export, mutation_low)
+#
+# Behavior:
+#   - Lines starting with `#` and blank lines are skipped.
+#   - Active entry (today ≤ SUNSET-DATE): /code-quality downgrades the finding by one severity level
+#       (HARD -> SOFT_CAP, SOFT_CAP -> SOFT_FLOOR).
+#   - Expired entry (today > SUNSET-DATE): IGNORED; finding re-fires at full severity.
+#   - Malformed entry: emits `allowlist_malformed_entry` HARD Finding — silent acceptance forbidden.
+#   - /code-quality MUST list expired entries in the report's "Allowlist hits — expired" subsection.
+#
+# Adding/modifying entries:
+#   - Adding requires inline rationale in the PR that introduced the finding source.
+#   - Modifying SUNSET-DATE extends the grace period — commit message MUST explain why.
+#   - Removing an entry is the normal lifecycle (finding was fixed OR sunset reached).
+#
+# Examples (commented — uncomment + adapt when needed):
+# python|.claude/skills/foo/scripts/legacy.py|dead_code|unused_helper|Pending refactor in Q3 sprint planning|2026-08-22
+# typescript|src/local/postgres-adapter.ts|orphan_export|legacyPersistFn|Public API placeholder for v0.2 cloud runtime; will be wired then|2026-08-22
+
+# Active entries — Theo Database
+# (none yet — project is pre-code; no findings to allowlist)
+#
+# When code starts landing, expected initial entries will be `symbol_fab` glob entries
+# for forward references during /implement halt-loops, with sunset ≤ 30 days per
+# code-quality-golden-rule.md.
+
+# /code-quality predicate supports fnmatch globs (patch 2026-05-30 applied to
+# .claude/skills/code-quality/scripts/_shared.py): file_path uses fnmatch.fnmatch;
+# symbol uses fnmatch when wildcards present else substring; backward-compat with
+# literal entries.
+
+# False positives — D2 detector não trata stdlib + multi-package modules
+# Identified 2026-05-31 via /plan-confidence on slice-s0b-walking-skeleton-crd-first
+# Sunset 2026-06-30 (30 days). file_path uses glob '*' prefix because plan-confidence
+# invocation passes absolute paths (stripped of leading slash).
+go|*cmd/theodb/cmd/root_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*cmd/theodb/cmd/root_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
+go|*cmd/theodb/cmd/cluster_create.go|symbol_fab|import "path/filepath"|D2 false positive: path/filepath is stdlib OR subpackage of declared module|2026-06-30
+go|*cmd/theodb/cmd/cluster_create_test.go|symbol_fab|import "os/exec"|D2 false positive: os/exec is stdlib OR subpackage of declared module|2026-06-30
+go|*cmd/theodb/cmd/cluster_create_test.go|symbol_fab|import "path/filepath"|D2 false positive: path/filepath is stdlib OR subpackage of declared module|2026-06-30
+go|*cmd/theodb/cmd/cluster_create_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*cmd/theodb/cmd/cluster_create_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/domain/defaults_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/domain/defaults_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/domain/intent_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/domain/intent_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/git/recorder.go|symbol_fab|import "path/filepath"|D2 false positive: path/filepath is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/git/exec.go|symbol_fab|import "os/exec"|D2 false positive: os/exec is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/git/recorder_test.go|symbol_fab|import "os/exec"|D2 false positive: os/exec is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/git/recorder_test.go|symbol_fab|import "path/filepath"|D2 false positive: path/filepath is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/git/recorder_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/git/recorder_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/argocd/translator_test.go|symbol_fab|import "path/filepath"|D2 false positive: path/filepath is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/argocd/translator_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/argocd/translator_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/cnpg/translator_test.go|symbol_fab|import "path/filepath"|D2 false positive: path/filepath is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/cnpg/translator_test.go|symbol_fab|import "github.com/stretchr/testify/assert"|D2 false positive: github.com/stretchr/testify/assert is stdlib OR subpackage of declared module|2026-06-30
+go|*internal/cnpg/translator_test.go|symbol_fab|import "github.com/stretchr/testify/require"|D2 false positive: github.com/stretchr/testify/require is stdlib OR subpackage of declared module|2026-06-30
