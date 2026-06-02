@@ -1,0 +1,39 @@
+stack_version: "1.0"
+stack: fastapi
+extends_language: python
+display_name: "FastAPI"
+
+permissions_allow:
+  - "Bash(uvicorn *)"
+  - "Bash(gunicorn *)"
+  - "Bash(alembic *)"
+  - "Bash(fastapi *)"
+permissions_deny: []
+
+structure_defaults_override:
+  entry_points:
+    - "src/main.py"
+    - "src/app/main.py"
+    - "app/main.py"
+  source_root: "src"
+  test_layout: separate
+  test_glob: "test_*.py"
+
+post_edit_additions:
+  - { tool: "uvicorn-check", cmd: "python -c \"import importlib; importlib.import_module('${PKG_DIR##*src/}')\"", when: "*.py" }
+
+ci_override:
+  full_cmd: "make ci"
+  quick_cmd: "ruff check . && pytest -x"
+
+recommended_references:
+  - { name: fastapi, repo: "https://github.com/tiangolo/fastapi", license: MIT }
+  - { name: pydantic, repo: "https://github.com/pydantic/pydantic", license: MIT }
+  - { name: starlette, repo: "https://github.com/encode/starlette", license: BSD-3 }
+
+notes: |
+  FastAPI projects typically: src/ as source root, tests/ mirroring src/,
+  alembic/ for migrations. Recommended layers (project.yaml.architecture):
+  domain (src/domain), application (src/application), adapters (src/adapters),
+  api (src/api with public_surface). Suggest forbidden_imports=[src/infra/**]
+  to keep routes thin.

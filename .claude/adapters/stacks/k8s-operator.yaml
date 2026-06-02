@@ -1,0 +1,54 @@
+stack_version: "1.0"
+stack: k8s-operator
+extends_language: go
+display_name: "Kubernetes Operator (controller-runtime / kubebuilder)"
+
+permissions_allow:
+  - "Bash(controller-gen *)"
+  - "Bash(kubebuilder *)"
+  - "Bash(kubectl get *)"
+  - "Bash(kubectl describe *)"
+  - "Bash(kubectl logs *)"
+  - "Bash(kubectl config get-contexts)"
+  - "Bash(kubectl config current-context)"
+  - "Bash(kubectl version *)"
+  - "Bash(kustomize build *)"
+  - "Bash(kustomize version)"
+  - "Bash(kind get *)"
+  - "Bash(kind version)"
+  - "Bash(helm template *)"
+  - "Bash(helm lint *)"
+  - "Bash(helm version)"
+  - "Bash(kube-linter *)"
+permissions_deny:
+  - "Bash(kubectl delete *)"
+  - "Bash(kubectl apply -f * --force)"
+  - "Bash(helm uninstall *)"
+  - "Bash(helm delete *)"
+  - "Bash(kind delete *)"
+
+structure_defaults_override:
+  entry_points:
+    - "cmd/operator/main.go"
+    - "cmd/*/main.go"
+  source_root: "internal"
+  test_layout: alongside
+  test_glob: "*_test.go"
+
+post_edit_additions:
+  - { tool: "kube-linter", cmd: "kube-linter lint ${PKG_DIR} --fail-on-warnings=false", when: "*.yaml" }
+
+ci_override:
+  full_cmd: "task ci"
+  quick_cmd: "make generate manifests && go vet ./..."
+
+recommended_references:
+  - { name: cloudnative-pg, repo: "https://github.com/cloudnative-pg/cloudnative-pg", license: Apache-2.0 }
+  - { name: argo-cd, repo: "https://github.com/argoproj/argo-cd", license: Apache-2.0 }
+  - { name: crossplane, repo: "https://github.com/crossplane/crossplane", license: Apache-2.0 }
+
+notes: |
+  Recommended for k8s operators built with controller-runtime/kubebuilder.
+  Adds CRD codegen tools and read-only kubectl. Destructive cluster ops
+  (kubectl delete, helm uninstall, kind delete) are denied; consumers
+  explicitly opt in via their own settings.json deny override.

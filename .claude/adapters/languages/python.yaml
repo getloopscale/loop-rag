@@ -1,0 +1,108 @@
+adapter_version: "1.0"
+language: python
+display_name: "Python"
+file_extensions:
+  - ".py"
+  - ".pyi"
+manifest_markers:
+  - "pyproject.toml"
+  - "setup.py"
+  - "requirements.txt"
+ignored_dirs:
+  - ".venv"
+  - "venv"
+  - "__pycache__"
+  - ".pytest_cache"
+  - ".mypy_cache"
+  - ".ruff_cache"
+  - "node_modules"
+  - ".git"
+
+toolchain:
+  formatter:
+    primary: black
+    check_cmd: "black --check ."
+    apply_cmd: "black ."
+  linter:
+    primary: ruff
+    config: "pyproject.toml"
+    strict_cmd: "ruff check --no-fix ."
+    advisory_cmd: "ruff check ."
+  type_checker:
+    primary: mypy
+    cmd: "mypy ."
+  test_runner:
+    primary: pytest
+    cmd: "pytest"
+    coverage_cmd: "pytest --cov --cov-report=term-missing"
+    pattern: "test_*.py"
+  security:
+    sast:
+      - bandit
+    secrets:
+      - gitleaks
+    vulnerabilities:
+      - pip-audit
+      - osv-scanner
+  dead_code:
+    tools:
+      - vulture
+      - "ruff --select F401,F841"
+  mutation:
+    tools:
+      - mutmut
+  deps:
+    manifest: "pyproject.toml"
+    lockfile:
+      - "poetry.lock"
+      - "uv.lock"
+      - "requirements.txt"
+    scanner: pip-audit
+    upgrade_cmd: "pip install -U"
+
+permissions_allow:
+  - "Bash(python3 *)"
+  - "Bash(python *)"
+  - "Bash(pip *)"
+  - "Bash(uv *)"
+  - "Bash(poetry *)"
+  - "Bash(ruff *)"
+  - "Bash(mypy *)"
+  - "Bash(black *)"
+  - "Bash(isort *)"
+  - "Bash(pytest *)"
+  - "Bash(pip-audit *)"
+  - "Bash(bandit *)"
+  - "Bash(vulture *)"
+  - "Bash(mutmut *)"
+permissions_deny: []
+
+import_check:
+  helper_script: "lib/check-imports-py.sh"
+  import_regex: '^\s*(from\s+\S+\s+)?import\s+\S+'
+  package_prefix_extractor: '(?:from\s+(\S+)|import\s+(\S+))'
+
+structure_defaults:
+  entry_points:
+    - "src/**/__main__.py"
+    - "**/main.py"
+    - "**/manage.py"
+    - "**/app.py"
+  source_root: "src"
+  test_layout: mirror
+  test_glob: "test_*.py"
+
+post_edit:
+  enabled: true
+  cmds:
+    - { tool: "ruff", cmd: "ruff check ${FILE_PATH}", when: "*.py" }
+    - { tool: "mypy", cmd: "mypy ${FILE_PATH}", when: "*.py" }
+
+ci:
+  full_cmd: "make ci"
+  quick_cmd: "ruff check . && mypy ."
+
+notes: |
+  Seed adapter — Phase 2 will validate against fixtures/sample-python/.
+  - Default to ruff + black + mypy + pytest stack (modern Python). Consumers using flake8/pylint override.
+  - Framework specifics (FastAPI, Django, Flask) live in adapters/stacks/.

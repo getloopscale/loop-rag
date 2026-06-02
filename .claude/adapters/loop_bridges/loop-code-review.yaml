@@ -1,0 +1,31 @@
+bridge_version: "1.0"
+plugin_id: "loop-code-review"
+required_version: "^1.0"
+
+invoke_when:
+  phase: code_quality_deep
+  conditions:
+    - "project.cycles.review.loops contains 'loop-code-review'"
+
+inputs:
+  target: "${project.root}"
+  language: "${project.stack.language}"
+  scope: "${plan.affected_paths}"
+  config:
+    iteration_cap: 5
+    severity_threshold: medium
+
+outputs_to:
+  artifacts_path: "knowledge-base/reviews/${slug}-loop-code-review-${date}.md"
+  merge_strategy: append_findings
+  findings_field: "report.findings"
+
+exit_on:
+  critical_findings: block
+  warnings: advisory
+  errors: advisory
+
+notes: |
+  loop-code-review provides deep static code review (error handling, concurrency,
+  contracts, naming, complexity). Composed into cycle-review when the consumer
+  opts in. Auto-applies across all 4 languages.

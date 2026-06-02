@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cycles-engine.dev/schemas/adapter.v1.json",
+  "title": "cycles-engine language adapter",
+  "description": "Schema for adapters/languages/{name}.yaml in cycles-engine. Hooks and skills consult adapters at runtime.",
+  "type": "object",
+  "required": [
+    "adapter_version",
+    "language",
+    "display_name",
+    "file_extensions",
+    "manifest_markers",
+    "toolchain",
+    "permissions_allow",
+    "import_check",
+    "structure_defaults"
+  ],
+  "properties": {
+    "adapter_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+(\\.\\d+)?$",
+      "description": "Semver of the adapter API"
+    },
+    "language": {
+      "type": "string",
+      "enum": ["go", "python", "typescript", "rust"]
+    },
+    "display_name": { "type": "string", "minLength": 1 },
+    "file_extensions": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^\\." },
+      "minItems": 1
+    },
+    "manifest_markers": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "ignored_dirs": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "toolchain": {
+      "type": "object",
+      "required": ["formatter", "linter", "test_runner", "deps"],
+      "properties": {
+        "formatter": {
+          "type": "object",
+          "required": ["primary"],
+          "properties": {
+            "primary": { "type": "string" },
+            "check_cmd": { "type": "string" },
+            "apply_cmd": { "type": "string" }
+          }
+        },
+        "linter": {
+          "type": "object",
+          "required": ["primary"],
+          "properties": {
+            "primary": { "type": "string" },
+            "config": { "type": "string" },
+            "strict_cmd": { "type": "string" },
+            "advisory_cmd": { "type": "string" }
+          }
+        },
+        "type_checker": {
+          "type": ["object", "null"],
+          "properties": {
+            "primary": { "type": ["string", "null"] },
+            "cmd": { "type": "string" }
+          }
+        },
+        "test_runner": {
+          "type": "object",
+          "required": ["primary", "cmd"],
+          "properties": {
+            "primary": { "type": "string" },
+            "cmd": { "type": "string" },
+            "coverage_cmd": { "type": "string" },
+            "pattern": { "type": "string" }
+          }
+        },
+        "security": {
+          "type": "object",
+          "properties": {
+            "sast": { "type": "array", "items": { "type": "string" } },
+            "secrets": { "type": "array", "items": { "type": "string" } },
+            "vulnerabilities": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "dead_code": {
+          "type": "object",
+          "properties": {
+            "tools": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "mutation": {
+          "type": "object",
+          "properties": {
+            "tools": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "deps": {
+          "type": "object",
+          "required": ["manifest", "scanner"],
+          "properties": {
+            "manifest": { "type": "string" },
+            "lockfile": { "type": "array", "items": { "type": "string" } },
+            "scanner": { "type": "string" },
+            "upgrade_cmd": { "type": "string" }
+          }
+        }
+      }
+    },
+    "permissions_allow": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^Bash\\(.+\\)$" },
+      "minItems": 1
+    },
+    "permissions_deny": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^Bash\\(.+\\)$" }
+    },
+    "import_check": {
+      "type": "object",
+      "required": ["helper_script", "import_regex"],
+      "properties": {
+        "helper_script": { "type": "string", "pattern": "^lib/check-imports-.+\\.sh$" },
+        "import_regex": { "type": "string" },
+        "package_prefix_extractor": { "type": "string" }
+      }
+    },
+    "structure_defaults": {
+      "type": "object",
+      "required": ["entry_points", "test_layout"],
+      "properties": {
+        "entry_points": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "source_root": { "type": "string" },
+        "test_layout": { "type": "string", "enum": ["alongside", "mirror", "separate"] },
+        "test_glob": { "type": "string" }
+      }
+    },
+    "post_edit": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "cmds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tool", "cmd"],
+            "properties": {
+              "tool": { "type": "string" },
+              "cmd": { "type": "string" },
+              "when": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "ci": {
+      "type": "object",
+      "properties": {
+        "full_cmd": { "type": "string" },
+        "quick_cmd": { "type": "string" }
+      }
+    },
+    "notes": { "type": "string" }
+  },
+  "additionalProperties": false
+}

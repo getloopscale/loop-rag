@@ -1,0 +1,160 @@
+# cycles-engine project configuration
+# Adopted for looprag-engine on 2026-06-02 via Copy strategy.
+# Engine copied verbatim into .claude/{skills,scripts,hooks,rules,commands}.
+#
+# Schema: https://cycles-engine.dev/schemas/project.v1.json
+#
+# HONESTY (Princípio 3): this project is at boilerplate stage. The layers
+# below describe the PLANNED 7-stage pipeline architecture documented in
+# CLAUDE.md (loaders → chunkers → embedders → vectorstore → retrievers
+# → pipeline, exposing types via core/). Today only src/core/index.ts and
+# src/index.ts exist as empty re-exports. boundary-check.sh enforces these
+# rules from the first commit forward — no slice can be merged that
+# violates a layer that doesn't exist yet.
+
+cycles_engine_version: "^1.0"
+
+project:
+  name: looprag-engine
+  description: LoopScaleRag — open-source RAG (Retrieval-Augmented Generation) engine for the getloopscale ecosystem. TypeScript + Postgres/pgvector + Drizzle. 7-stage pipeline (ingest → process → chunk → embed → index → retrieve → answer). Pre-release; boilerplate stage.
+
+stack:
+  language: typescript
+  # framework omitted — library, not a framework consumer. Toolchain mirrors
+  # loopmem: Vitest 4, ESLint 9, typescript-eslint 8, Drizzle 0.45,
+  # pg 8, Zod 3.25.
+
+quality:
+  coverage_global: 85
+  coverage_paths:
+    "src/core/**": 95            # Public contract — strictest
+    "src/pipeline/**": 90        # Orchestration logic
+    "src/chunkers/**": 90        # Pure transforms — easy to cover
+    "src/retrievers/**": 85
+    "src/loaders/**": 80         # I/O heavy
+    "src/embedders/**": 80       # External API adapters
+    "src/vectorstore/**": 80     # DB adapters — integration tests dominate
+  file_size_max_loc: 500
+  function_size_max_loc: 50
+
+architecture:
+  # LoopScaleRag DIP layout (planned — see honesty note above):
+  #   src/core/         → domain types & contracts (Chunk, Document,
+  #                       Embedding, Query, RetrievalResult, *Contract).
+  #                       Public surface — no inbound dependencies.
+  #   src/loaders/      → adapters: file/URL/etc → Document[].
+  #   src/chunkers/     → adapters: Document → Chunk[] (recursive,
+  #                       token-based, semantic).
+  #   src/embedders/    → adapters: Chunk → Embedding (openai, stub,
+  #                       local). Siblings must not cross-import.
+  #   src/vectorstore/  → adapters: persistence (pgvector via Drizzle).
+  #                       Siblings must not cross-import.
+  #   src/retrievers/   → application: Query → RetrievalResult[]
+  #                       (vector, hybrid, reranked). May compose
+  #                       embedder + vectorstore via core contracts.
+  #   src/pipeline/     → application: orchestrates the full 7-stage
+  #                       pipeline. Top-level consumer.
+  #
+  # Sibling protection: chunkers/* never imports another chunker,
+  # embedders/* never imports another embedder, loaders/* never imports
+  # another loader, vectorstore/* never imports another vectorstore.
+  layers:
+    - name: core
+      path: "src/core/**"
+      may_import: []
+    - name: loaders
+      path: "src/loaders/**"
+      may_import: [core]
+    - name: chunkers
+      path: "src/chunkers/**"
+      may_import: [core]
+    - name: embedders
+      path: "src/embedders/**"
+      may_import: [core]
+    - name: vectorstore
+      path: "src/vectorstore/**"
+      may_import: [core]
+    - name: retrievers
+      path: "src/retrievers/**"
+      may_import: [core]
+    - name: pipeline
+      path: "src/pipeline/**"
+      may_import: [core, loaders, chunkers, embedders, vectorstore, retrievers]
+
+  # Public surface: src/core/ is the API contract surface (looprag/contract).
+  # It must remain pure — no dependencies on adapters or pipeline.
+  public_surface:
+    paths: ["src/core/**"]
+    forbidden_imports:
+      - "src/loaders/**"
+      - "src/chunkers/**"
+      - "src/embedders/**"
+      - "src/vectorstore/**"
+      - "src/retrievers/**"
+      - "src/pipeline/**"
+
+cycles:
+  implement:
+    tdd: required
+    wiring_triad:
+      caller: required
+      integration_test: required
+      runtime_metric: optional
+    max_iterations: 50
+    time_budget: 8h
+  review:
+    parallelism: 5
+    agents: [architecture, tests, wiring]
+    domains_extra:
+      core:
+        - "Chunk"
+        - "Document"
+        - "Embedding"
+        - "Query"
+        - "RetrievalResult"
+        - "EmbedderContract"
+      loader:
+        - "Loader"
+        - "PDF"
+        - "Markdown"
+        - "HTML"
+        - "DOCX"
+      chunker:
+        - "Chunker"
+        - "recursive"
+        - "token"
+        - "semantic"
+      embedder:
+        - "Embedder"
+        - "OpenAI"
+        - "embedding"
+        - "Voyage"
+        - "Cohere"
+      vectorstore:
+        - "Vectorstore"
+        - "pgvector"
+        - "drizzle"
+        - "Postgres"
+      retriever:
+        - "Retriever"
+        - "hybrid"
+        - "BM25"
+        - "rerank"
+      pipeline:
+        - "Pipeline"
+        - "ingest"
+        - "answer"
+  discover:
+    web_allowlist:
+      - "nodejs.org"
+      - "typescriptlang.org"
+      - "drizzle.team"
+      - "github.com/pgvector"
+      - "github.com/ankane"
+      - "platform.openai.com"
+      - "vitest.dev"
+      - "npmjs.com"
+      - "zod.dev"
+
+references:
+  upstream: []

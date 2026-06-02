@@ -1,0 +1,31 @@
+# cycles-engine — Loop bridge schema v1.0
+#
+# Each bridge (adapters/loop_bridges/{plugin_id}.yaml) defines how cycle-review
+# invokes a loop-* plugin as a sub-cycle. Project consumers opt in via
+# project.yaml `cycles.review.loops: [<plugin_id>, ...]`.
+
+bridge_version: "1.0"
+plugin_id: <string>              # canonical plugin id (e.g., "loop-code-review")
+required_version: <semver_range> # supported plugin versions (e.g., "^1.0", "~2.3")
+
+invoke_when:                     # gate that triggers this sub-cycle
+  phase: <string>                # cycle-review phase name (e.g., code_quality_deep, security_deep)
+  conditions: [<string>...]      # optional extra conditions
+
+inputs:                          # what the engine passes to the plugin
+  target: <string>               # path/scope (e.g., "${project.root}", "${plan.affected_paths}")
+  language: <string>             # ${project.stack.language}
+  extra: {<key>: <value>}        # plugin-specific args
+
+outputs_to:
+  artifacts_path: <string>       # template for output file path under knowledge-base/reviews/
+  merge_strategy: <enum>         # append_findings | replace_section | inline
+  findings_field: <string>       # path inside loop output JSON to extract findings array
+
+exit_on:                         # how to react to plugin completion
+  critical_findings: <enum>      # block | advisory | ignore
+  warnings: <enum>                # block | advisory | ignore
+  errors: <enum>                  # block | advisory | ignore
+
+notes: |
+  Free-form notes for bridge maintainers.
