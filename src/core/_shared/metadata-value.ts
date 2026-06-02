@@ -15,7 +15,7 @@ export const MetadataValueSchema = z.union([
 export type MetadataValue = z.infer<typeof MetadataValueSchema>;
 
 /**
- * Document/chunk metadata. Keys reserved by RAG vendor:
+ * Document/chunk metadata. Reserved keys (mirroring upstream contract):
  *   document_id, document_type, document_source, document_name,
  *   document_uploaded_at, start_time, end_time, chunk_content_type.
  * Also rejects keys starting with '$' (EC-5 — filter operator collision).

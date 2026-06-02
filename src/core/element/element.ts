@@ -7,7 +7,7 @@ import { ElementLocationSchema } from './location.js';
 export const ElementIdSchema = IdSchema('elt');
 
 /**
- * Sub-shapes for parsing elements (RAG vendor ApiElement oneOf, subset for MVP).
+ * Sub-shapes for parsing elements (upstream ApiElement oneOf, subset for MVP).
  */
 const baseElement = {
   id: ElementIdSchema,
