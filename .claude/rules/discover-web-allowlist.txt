@@ -1,0 +1,88 @@
+# Discover web allowlist — domains permitted for citation in cycle-discover blueprints
+#
+# Authoritative source: .claude/rules/cycle-discover.md v1.1 § Downstream changes required #4
+# Enforced by: .claude/skills/discover-confidence/scripts/check_reference_citations.py (v1.1 wiring pending)
+#
+# Format: one domain per line. Comments start with `#`. Each entry MUST carry inline rationale
+# noting why the domain is trusted (added because X for {slug} at {date}).
+#
+# Rules:
+# - Subdomains are NOT auto-allowed. If you cite `spec.example.io`, that subdomain
+#   needs its own entry (the root `example.io` does NOT cover it).
+# - Citing a URL outside the allowlist caps /discover-confidence at 49 (INVALID) with stable
+#   identifier `domain_not_in_allowlist` per cycle-discover.md v1.1 hard gate #5.
+# - Drive-by domain additions defeat the audit purpose — every entry needs the inline rationale.
+# - Adding an entry requires the rationale to cite the discovery slug + date.
+# - Removing an entry requires explaining what blueprint(s) lose access.
+
+# Generic infrastructure / standards (seed):
+
+arxiv.org                           # academic papers seed (added 2026-05-30 for LoopDB bootstrap — distributed systems / Postgres research)
+www.rfc-editor.org                  # IETF RFCs (stable spec text) seed
+www.w3.org                          # W3C standards seed
+datatracker.ietf.org                # IETF working drafts seed
+github.com                          # open-source source code references seed
+raw.githubusercontent.com           # raw file content from public GitHub repos seed
+api.github.com                      # GitHub API structured listings seed
+pkg.go.dev                          # Go module documentation seed (LoopDB is Go-primary)
+go.dev                              # Go language docs + blog seed
+pypi.org                            # Python package metadata seed (for .claude/scripts/)
+
+# CNCF / Kubernetes core (LoopDB stack):
+
+kubernetes.io                       # Kubernetes upstream docs (CRDs, controllers, NetworkPolicy)
+www.cncf.io                         # CNCF graduation status + project health
+cloudnative-pg.io                   # Cloud Native PG official docs — primary operator
+argo-cd.readthedocs.io              # ArgoCD official docs — primary GitOps engine
+k3d.io                              # k3d official docs — local k3s-in-docker for slice S0-S5 dev/test (added 2026-05-30)
+rustfs.com                          # rustfs official docs — S3-compatible local storage for slice S0-S5 dev/test (added 2026-05-30)
+helm.sh                             # Helm package manager docs
+cert-manager.io                     # cert-manager docs — TLS automation
+external-secrets.io                 # External Secrets Operator docs
+opentelemetry.io                    # OpenTelemetry docs — tracing
+prometheus.io                       # Prometheus docs — metrics
+grafana.com                         # Grafana + Loki + Tempo docs
+crossplane.io                       # Crossplane docs — composition pattern reference
+
+# Postgres ecosystem (LoopDB data plane):
+
+www.postgresql.org                  # PostgreSQL official docs — primary database
+pgbarman.org                        # Barman official docs — primary backup tool
+www.pgbouncer.org                   # PgBouncer docs — connection pooling
+www.repmgr.org                      # repmgr docs — alternative HA reference
+www.spock.dev                       # Spock docs — bidirectional logical replication (P2 roadmap)
+
+# Cloud provider canonical docs (LoopDB targets AWS in MVP, GCP/Azure in P2):
+
+docs.aws.amazon.com                 # AWS docs (EKS, EBS, S3, RDS for comparison)
+cloud.google.com                    # GCP docs (GKE, PD, GCS, Cloud SQL for comparison)
+learn.microsoft.com                 # Azure docs (AKS, Premium_LRS storage, Azure Postgres for comparison)
+developers.cloudflare.com           # Cloudflare docs (R2 as S3-compatible backup target)
+
+# Distributed-systems / Postgres research vendors (comparison + design refs):
+
+www.crunchydata.com                 # Crunchy Postgres for Kubernetes (alternative operator reference)
+opensource.zalando.com              # Zalando Postgres Operator (alternative operator reference) — added 2026-05-30 for slice-s0-walking-skeleton prior_art Q8 comparison vs CNPG
+access.crunchydata.com              # Crunchy PGO documentation hub — added 2026-05-30 for slice-s0-walking-skeleton prior_art Q8
+neon.tech                           # Neon Postgres (compute-storage separation reference)
+supabase.com                        # Supabase (DBaaS competitor positioning reference)
+www.timescale.com                   # Timescale Cloud (Postgres-as-service reference)
+
+# Operator framework + Go ecosystem:
+
+book.kubebuilder.io                 # Kubebuilder book — controller-runtime usage canonical
+sdk.operatorframework.io            # Operator SDK docs
+kubernetes.github.io                # SIG project docs (sig-storage, sig-apps)
+
+# Anthropic / OpenAI (only if a discover plan needs LLM-related lookup, e.g., for /implement halt-loop tuning):
+
+docs.anthropic.com                  # Anthropic Claude API + MCP docs
+platform.openai.com                 # OpenAI API + Memory docs
+
+# Notes:
+# - Vendor blogs (e.g., crunchydata.com/blog) are subject to soft cap `soft_floor_stale_blog_citation`
+#   if > 18 months old, per cycle-discover.md soft gate #5. RFCs and arXiv papers age gracefully and
+#   are exempt from that cap.
+# - The LoopMem ecosystem domains (mem0.ai, letta.com, langchain.com, docs.pinecone.io,
+#   docs.weaviate.io, qdrant.tech, modelcontextprotocol.io) were REMOVED on 2026-05-30 during
+#   LoopDB project bootstrap. Re-add explicitly via PR if a discovery plan justifies citing them.

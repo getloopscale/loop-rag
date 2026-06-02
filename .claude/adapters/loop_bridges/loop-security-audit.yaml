@@ -1,0 +1,34 @@
+bridge_version: "1.0"
+plugin_id: "loop-security-audit"
+required_version: "^1.0"
+
+invoke_when:
+  phase: security_deep
+  conditions:
+    - "project.cycles.review.loops contains 'loop-security-audit'"
+
+inputs:
+  target: "${project.root}"
+  language: "${project.stack.language}"
+  scope: "${plan.affected_paths}"
+  config:
+    include_threat_model: true
+    sca_enabled: true
+    secret_scan_enabled: true
+    iac_scan_enabled: true
+
+outputs_to:
+  artifacts_path: "knowledge-base/audits/${slug}-loop-security-audit-${date}.md"
+  merge_strategy: replace_section
+  findings_field: "report.vulnerabilities"
+
+exit_on:
+  critical_findings: block
+  warnings: advisory
+  errors: advisory
+
+notes: |
+  loop-security-audit runs SAST + secret scanning + SCA + IaC checks with OWASP/CWE
+  mapping. Enforces never-persist-raw-secret-value invariant. Composed when consumer
+  declares security_deep in cycle.review.loops. Recommended for production-facing
+  features.

@@ -1,0 +1,42 @@
+stack_version: "1.0"
+stack: nextjs
+extends_language: typescript
+display_name: "Next.js (App Router)"
+
+permissions_allow:
+  - "Bash(next *)"
+  - "Bash(npm run dev)"
+  - "Bash(npm run build)"
+  - "Bash(npm run start)"
+  - "Bash(pnpm dev)"
+  - "Bash(pnpm build)"
+permissions_deny:
+  - "Bash(npm run deploy *)"
+  - "Bash(vercel deploy *)"
+
+structure_defaults_override:
+  entry_points:
+    - "app/page.tsx"
+    - "app/layout.tsx"
+    - "src/app/page.tsx"
+    - "pages/index.tsx"
+  source_root: "app"
+  test_layout: alongside
+  test_glob: "*.{test,spec}.{ts,tsx}"
+
+post_edit_additions:
+  - { tool: "next-lint", cmd: "npx next lint --file ${FILE_PATH}", when: "*.{ts,tsx}" }
+
+ci_override:
+  full_cmd: "npm run ci"
+  quick_cmd: "tsc --noEmit && eslint . && next build"
+
+recommended_references:
+  - { name: nextjs, repo: "https://github.com/vercel/next.js", license: MIT }
+  - { name: react, repo: "https://github.com/facebook/react", license: MIT }
+
+notes: |
+  Next.js App Router projects: app/ as source root, server/client component
+  conventions. Suggest layers (in project.yaml): domain (src/domain), use-cases
+  (src/usecases), api routes (app/api with public_surface), ui (app/(routes)).
+  Deploy commands denied by default — explicit opt-in via consumer settings.

@@ -1,0 +1,38 @@
+# Code-quality languages enablement — commit-tracked declarative config
+#
+# Authoritative source: .claude/rules/code-quality-golden-rule.md § Allowlist mechanism
+#                       .claude/skills/code-quality/SKILL.md § Workflow Step 1
+#
+# Format (one entry per line):
+#   LANGUAGE | MANIFEST-MARKER | STATUS | NOTES
+#
+# Where:
+#   LANGUAGE        ∈ { python, typescript, rust, go }
+#   MANIFEST-MARKER — filename used by auto-detection (auto-detect runs only if marker present)
+#   STATUS          ∈ { ENABLED, DISABLED, DEFER }
+#                     - ENABLED:  detector runs when manifest present
+#                     - DISABLED: detector SKIPPED with INFO Finding
+#                     - DEFER:    detector emits INFO "scheduled for vN"
+#   NOTES           — free-form rationale
+#
+# Behavior:
+#   - Lines starting with `#` and blank lines are skipped.
+#   - Skill auto-detects manifest presence at repo root (no recursion).
+#   - For each ENABLED language: if manifest present, run detectors; if absent, emit INFO + skip.
+#   - For each DISABLED language: emit single INFO Finding regardless of manifest presence.
+#   - For each DEFER language: emit INFO with NOTES echoed.
+#
+# Adding/modifying entries:
+#   - Adding requires PR + rationale in commit message.
+#   - Changing STATUS (e.g., DISABLED -> ENABLED) requires test coverage of the new path.
+#
+# LoopDB stack (PRD §6.2):
+#   - Go is primary: operator (controller-runtime), CLI (cobra), API (grpc-gateway)
+#   - Python for .claude/scripts/ (utility tooling) and possibly Helm chart helpers
+#   - TypeScript DISABLED: PRD removed dashboard from scope (§0.1). No frontend.
+#   - Rust DISABLED: no current use case; revisit if performance-critical adapter emerges.
+
+go         | go.mod           | ENABLED  | LoopDB primary language; operator + CLI + API; pre-code today.
+python     | pyproject.toml   | ENABLED  | .claude/scripts/ utility tooling; helm chart helpers possibly; pre-code today.
+typescript | package.json     | DISABLED | PRD §0.1 removed dashboard from scope; no frontend; re-enable only if dashboard is reinstated via PRD evolution.
+rust       | Cargo.toml       | DISABLED | No current use case; re-enable when performance-critical adapter motivates it via ADR.
