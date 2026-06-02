@@ -27,6 +27,8 @@ api.github.com                      # GitHub API structured listings seed
 pkg.go.dev                          # Go module documentation seed (Theo Database is Go-primary)
 go.dev                              # Go language docs + blog seed
 pypi.org                            # Python package metadata seed (for .claude/scripts/)
+www.npmjs.com                       # added 2026-06-02 for r1-1-loaders Q7/Q8/Q9 — canonical TS lib metadata pages (version, weekly downloads, last publish date) — per plan D6
+registry.npmjs.org                  # added 2026-06-02 for r1-1-loaders Q7/Q8/Q9 — npm registry JSON API for package metadata queries
 
 # CNCF / Kubernetes core (Theo Database stack):
 
