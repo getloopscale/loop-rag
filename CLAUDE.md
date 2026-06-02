@@ -19,7 +19,7 @@ LoopScaleRag é uma infraestrutura open-source para criar aplicações de IA que
 3. **[`README.md`](./README.md)** — narrativa pública para consumidores.
 4. **Este arquivo** — contrato de engenharia local. Vence sobre o PRD em decisões de engenharia (linguagem, deps, arquitetura) — porque o PRD foi explicitamente reconciliado com este contexto (ver nota em PRD §12.2). Se divergir, atualize no mesmo PR.
 
-**Status atual (2026-06-02):** boilerplate inicial + PRD travado + decisões de stack consolidadas. Nenhuma fatia de domínio implementada — `src/index.ts` e `src/core/index.ts` são placeholders.
+**Status atual (2026-06-02):** Fase 0 (Foundation) entregue — contract layer (`src/core/{8 modules}`), DB schema com HNSW (`src/vectorstore/`), 53 integration tests verdes contra `ankane/pgvector:v0.5.1`. Próximas fases descritas em `## Roadmap macro` abaixo.
 
 ## Decisões travadas
 
@@ -62,6 +62,66 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 ### Adaptação do PRD para o contexto local
 
 O PRD §12.2 prescreve FastAPI/Python/Celery. **Para este repositório**, vale a stack travada acima — TypeScript/Node/lib pura. O PRD continua autoritativo para a visão de produto; a materialização local vive aqui. Não é conflito: o PRD documenta requisitos agnósticos de stack; este arquivo trava a stack para a fatia `looprag`.
+
+## Roadmap macro
+
+Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descrição** (1 frase), **Status** (Done / In progress / Planned / Decision pending / Other repo), **Entregável testável** (artefato concreto verificável), e **Dogfood gate** — uma métrica Goal SMART compatível com `/dogfood-validate` (formato: `metric_name {op} target_value` + comando para gerar evidência). O gate é o que prova que o item está realmente entregue, não apenas escrito.
+
+> Dogfooding = "eat your own dog food". Cada item da lib deve ser exercitado por um teste/cenário que invoca a própria API que entrega. O `/dogfood-validate` skill (em `.claude/skills/dogfood-validate/`) automatiza: lê `validation_command`, compara métrica medida vs `target_value`, persiste evidência em `.claude/knowledge-base/dogfood/evidence/`.
+
+### Fase 0 — Foundation
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R0.1 | Contract layer (Zod) | `core/contract` | **Done** | 8 módulos em `src/core/{_shared,collection,document,chunk,retrieval,webhook,element,answer}/` + 9 subpath exports em `package.json`. **Gate:** `contract_tests_passing >= 134` via `npm test` |
+| R0.2 | DB schema (Drizzle + pgvector + HNSW) | `vectorstore` | **Done** | `src/vectorstore/schema.ts` com 6 tables + HNSW cosine + CHECK source_type/source_uri + 4 unique partial indexes. **Gate:** `tables_count == 6 AND hnsw_index_present == true` via `psql -c "\dt"` + `pg_indexes` |
+| R0.3 | Integration test harness | `tests/integration` | **Done** | `tests/integration/_helpers/{db,env,factories,stub-embedder}.ts` + 8 suites. **Gate:** `integration_tests_passing >= 32` via `npm run test:integration` (atual: 53) |
+
+### Fase 1 — Pipeline core (lib)
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R1.1 | Loaders (PDF + MD + TXT + HTML) | `loaders` | Planned | `Loader` interface + 4 impls (`unpdf` para PDF, `remark` para MD, raw para TXT, `cheerio` para HTML) em `src/loaders/`. **Gate:** `loaded_chunks_count >= 1` por loader contra fixture em `tests/integration/loaders/fixtures/` |
+| R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | Planned | `Chunker` interface + 2 impls próprios em `src/chunkers/`. **Gate:** chunk de doc 5kB → 5-15 chunks, cada ≤ `max_tokens` declarado; `chunks_within_token_budget == 100%` |
+| R1.3 | Embedders (stub + openai + local) | `embedders` | Partial (stub-only) | `Embedder` interface (DIP) + 3 providers em `src/embedders/`. **Gate:** `cosine(embed(x), embed(x)) == 1.0` + `pairwise_max_cosine_between_distinct_inputs < 0.95` (determinismo + separação) |
+| R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | Partial (raw SQL nos testes) | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
+| R1.5 | Pipeline orchestrator (ingest + query) | `pipeline` | Planned | `src/pipeline/{ingest,query}.ts` compondo loader → chunker → embedder → vectorstore. **Gate:** E2E `ingest(file) → query(question) → top-1 chunk contém answer`; `e2e_pass == true` |
+
+### Fase 2 — Quality + observability
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R2.1 | Hybrid retrieval (vector + keyword RRF) | `retrievers` | Planned (schema accepts) | `HybridRetriever` + Postgres `tsvector` FTS + RRF combine em `src/retrievers/hybrid.ts`. **Gate:** query com termo técnico raro → keyword-side outranks pure-semantic; `hybrid_outperforms_vector_only_on_rare_term == true` (recall@5) |
+| R2.2 | Reranking (Cohere/Voyage + local cross-encoder) | `rerankers` | Planned (schema accepts `rerank=true`) | `Reranker` interface + Cohere/Voyage API providers + local cross-encoder via `@xenova/transformers`. **Gate:** `rerank=true` reordena top-K; `top-1_rerank_score > top-1_original_score` em ≥ 80% das queries |
+| R2.3 | Evaluation harness | `evaluation` | Planned | `src/evaluation/` com `recall@k`, `precision@k`, `faithfulness`, `MRR`, `NDCG`. **Gate:** dataset de evaluation gold → `recall_at_5 >= 0.80` + `precision_at_5 >= 0.60` |
+| R2.4 | Observability (OpenTelemetry) | `observability` | Planned | `src/observability/trace.ts` com OTel spans em ingest/retrieval/answer + structured logs. **Gate:** invocação produz span exportável para Langfuse/Phoenix; `traced_invocations_count >= 1` |
+
+### Fase 3 — Generation + events
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R3.1 | Answer API (LLM + citations) | `pipeline/answers` | Planned (contract done) | `src/pipeline/answer.ts` compondo retrieval + LLM provider + citation injection. **Gate:** dado fact conhecido em chunk X, `answer(query)` retorna `answer` + `citations[]` onde `citations[0].chunk_id == X.id` |
+| R3.2 | Webhook delivery (HMAC + retry) | `webhooks` | Planned (contract done) | `src/webhooks/delivery.ts` + DLQ via `webhook_deliveries` table. **Gate:** registrar endpoint + disparar `document.created` → endpoint recebe payload assinado em ≤5s; `delivered_at IS NOT NULL` |
+| R3.3 | Streaming answers (SSE) | `pipeline/answers` | Planned | `Answer` schema já aceita `stream: true`; impl SSE em `src/pipeline/stream.ts`. **Gate:** `stream=true` produz fluxo de eventos `delta` antes do `done`; `delta_events_count >= 1` antes de `done_event` |
+
+### Fase 4 — Platform (outros repositórios)
+
+> Itens fora do `looprag` (lib pura). Listados aqui para mapa global; entregue em repos separados.
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R4.1 | REST API server | `looprag-api` (outro repo) | Decision pending (Fastify vs Hono vs NestJS) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
+| R4.2 | SDK TypeScript | `looprag-sdk` (outro repo) | Planned (depende de R4.1) | Cliente TS contra a REST API. **Gate:** exemplo `client.collections.create()` + `client.documents.createFromUrl()` + `client.retrievals.search()` funciona contra API local |
+| R4.3 | SDK Python | `looprag` (outro repo) | Planned | Cliente Python paridade com TS. **Gate:** `pytest examples/` passa contra API local |
+| R4.4 | Dashboard | `looprag-dashboard` (outro repo, Next.js ou Angular) | Decision pending | UI para coleções, documentos, retrieval playground, evaluation runs (PRD §16). **Gate:** E2E Playwright: upload PDF + query no playground devolve chunks com source link |
+| R4.5 | Cloud runtime (LoopScaleCloud RAG) | `loopscalecloud-rag` (outro repo) | **Decision pending** (pergunta em aberto #7) | Versão gerenciada multi-tenant com billing/quotas. **Gate:** signup → instância provisionada em ≤60s; `provisioned_instances_count >= 1` |
+
+### Como o dogfood é exercitado
+
+1. **Toda fase tem um plan** em `.claude/knowledge-base/plans/{slug}-plan.md` com seção `## Dogfood Evolution` (formato em `core/skills/dogfood-validate/SKILL.md`).
+2. **Fluxo do cycle-plan:** `/to-plan` → `/edge-case-plan` → `/deps-audit` → `/plan-confidence` → `/implement` → `/dogfood-validate` → `/review`. O dogfood gate é o gate slice-level entre `/implement` e `/review`.
+3. **Evidência** persistida em `.claude/knowledge-base/dogfood/evidence/{slug}.{json,txt}` por `validation_command` declarado no plan. `/dogfood-validate` lê, compara medido vs target, emite verdict PASS/FAIL/COMMAND_ERROR/NO_CONTRACT.
+4. **R0.* já têm evidência implícita** — os 53 integration tests cobrem o gate. Para os próximos itens, `Dogfood Evolution` será preenchido no plan do slice.
 
 ## Perguntas em aberto
 
