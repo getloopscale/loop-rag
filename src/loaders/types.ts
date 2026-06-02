@@ -1,0 +1,57 @@
+/**
+ * Public loader contract for `@usetheo/rag/loaders`.
+ *
+ * Per plan r1-1-loaders v1.1 ADRs D1 (interface única, não-ABC) and D2
+ * (output `AsyncIterable<LoadedChunk>`).
+ */
+
+/** Per-chunk provenance carried alongside the extracted text. */
+export interface LoadedChunkMeta {
+  /** URI of the source (e.g., "file:///tmp/doc.pdf", "memory://buffer"). */
+  sourceUri: string;
+  /** Monotonic 0-based index of the chunk within a single load invocation. */
+  chunkIndex: number;
+  /** 1-based page number when the source has a paginated structure (PDF). */
+  pageNumber?: number;
+  /** Stack of heading titles active when the chunk was emitted (MD, HTML). */
+  headingPath?: string[];
+}
+
+/** A single piece of extracted text plus its provenance. */
+export interface LoadedChunk {
+  text: string;
+  meta: LoadedChunkMeta;
+}
+
+/** Caller-controlled options shared by every loader. */
+export interface LoadOptions {
+  sourceUri?: string;
+}
+
+/**
+ * Streaming loader contract — one input value, an async stream of chunks.
+ *
+ * `TIn` defaults to `Buffer` because PDF + the other binary-friendly loaders
+ * operate on byte buffers; text-shaped loaders (MD, HTML) accept `Buffer | string`.
+ */
+export interface Loader<TIn = Buffer> {
+  load(input: TIn, opts?: LoadOptions): AsyncIterable<LoadedChunk>;
+}
+
+/**
+ * Domain error raised by loaders for fail-fast scenarios (Inquebrável Rule 8).
+ *
+ * Always preserves the underlying `cause` and a structured `context` so that
+ * downstream observers can reconstruct what happened without re-running the loader.
+ */
+export class LoaderError extends Error {
+  override readonly name = 'LoaderError';
+
+  constructor(
+    message: string,
+    public override readonly cause?: unknown,
+    public readonly context?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
