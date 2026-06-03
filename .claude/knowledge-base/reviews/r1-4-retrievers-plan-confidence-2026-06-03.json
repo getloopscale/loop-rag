@@ -1,19 +1,19 @@
 {
   "plan_slug": "r1-4-retrievers",
   "plan_path": "/home/paulo/Projetos/getloopscale/rag-engine/.claude/knowledge-base/plans/r1-4-retrievers-plan.md",
-  "plan_version": "1.0",
-  "scored_at": "2026-06-03T17:32:25+00:00",
+  "plan_version": "1.1",
+  "scored_at": "2026-06-03T17:43:11+00:00",
   "completude_score": 100.0,
-  "risco_estrutural_score": 88.0,
+  "risco_estrutural_score": 74.0,
   "active_dimensions": [
     "completude",
     "risco_estrutural"
   ],
   "weight_normalization_factor": 2.0,
-  "weighted_avg": 95.2,
+  "weighted_avg": 89.6,
   "hard_caps_triggered": [],
-  "final_score_after_caps": 95.2,
-  "verdict": "SHIPPABLE",
+  "final_score_after_caps": 89.6,
+  "verdict": "SHIPPABLE_WITH_CAVEATS",
   "motivos": {
     "completude": [
       {
@@ -37,20 +37,25 @@
     "risco_estrutural": [
       {
         "sign": "negative",
+        "label": "6 weak_imperatives hits",
+        "weight": -6.0
+      },
+      {
+        "sign": "negative",
         "label": "3 subjective_adjectives hits",
         "weight": -3.0
       },
       {
         "sign": "negative",
-        "label": "2 weak_imperatives hits",
-        "weight": -2.0
+        "label": "1 vague_pronouns hits",
+        "weight": -1.0
       }
     ]
   },
   "sub_reports": {
     "coverage_matrix": {
-      "total_gaps": 29,
-      "mapped_gaps": 25,
+      "total_gaps": 39,
+      "mapped_gaps": 35,
       "coverage_ratio": 1.0,
       "is_complete": true,
       "orphan_tasks": [],
@@ -69,12 +74,13 @@
       "missing_tdd": []
     },
     "spec_smells": {
-      "total_hits": 5,
+      "total_hits": 10,
       "by_category": {
         "subjective_adjectives": 3,
-        "weak_imperatives": 2
+        "vague_pronouns": 1,
+        "weak_imperatives": 6
       },
-      "total_penalty": -12
+      "total_penalty": -26
     },
     "architecture_compliance": {
       "compliance_score": 1.0,
