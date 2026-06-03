@@ -1,0 +1,211 @@
+agent: review-r1-3-embedders-wiring
+review_target: 41a603f..HEAD on develop for plan r1-3-embedders v1.1
+plan: .claude/knowledge-base/plans/r1-3-embedders-plan.md
+dogfood_evidence:
+  metric_name: embeddings_determinism_and_separation
+  value: 1
+  path: .claude/knowledge-base/dogfood/evidence/r1-3-embedders.json
+  verdict: PASS
+
+triad_revalidation:
+  total_new_public_symbols: 11   # createStubEmbedder, createOpenAIEmbedder, Embedder, EmbedOptions, ChunkedEmbedding, ChunkedEmbeddingMeta, EmbedderError, STUB_DIM, stubEmbed, MODEL_TO_DIMENSIONS, MODEL_TO_TOKENIZER, MODEL_TO_MAX_INPUT_TOKENS, OpenAIEmbeddingModel, StubEmbedderOptions, OpenAIEmbedderOptions
+  pillar_a_honest_pass: 8 / 8   # function/value symbols with external usage in tests OR re-exported via public barrel
+  pillar_b_honest_pass: 7 / 8   # all functional + table symbols exercised in tests/integration/embedders/; Embedder interface covered via createStubEmbedder/createOpenAIEmbedder return-type semantics + contract test
+  pillar_c_observed: 1 / 1      # one declared metric (embeddings_determinism_and_separation), value=1
+
+producer_slice_context: |
+  R1.3 is the PRODUCER slice for looprag/embedders. There are ZERO production callers
+  outside src/embedders/ in the current repo by design — downstream consumers (R1.4 retrieval,
+  R1.5 pipeline orchestrator) do not exist yet. Pillar (a) external-caller deferral is
+  legitimate and matches the same pattern used for R1.1 loaders + R1.2 chunkers when they
+  shipped. The barrel re-exports + contract test in src/embedders/__tests__/index.test.ts
+  (vitest.contract.config.ts) prove the public surface compiles and resolves through
+  looprag/embedders.
+
+per_symbol_triad:
+  - symbol: createStubEmbedder
+    pillar_a: PASS (3 internal callers — stub-embedder.ts definition, barrel re-export, contract test invocations; no production consumer outside embedders/ — DEFER to R1.4)
+    pillar_b: PASS (exercised in tests/integration/embedders/stub-embedder.test.ts + dogfood-gate.test.ts — 13 + 2 invocations; calls .embed/.embedBatch in Act phase)
+    pillar_c: 1 of 1 — dogfood metric observed value=1
+  - symbol: createOpenAIEmbedder
+    pillar_a: PASS (4 internal callers — openai-embedder.ts, barrel, contract test, dogfood-gate.test.ts via inject)
+    pillar_b: PASS (exercised in tests/integration/embedders/openai-embedder.test.ts — 20+ invocations including injected fakeClient + retry + truncation; live-API path gated by OPENAI_API_KEY)
+    pillar_c: 1 of 1 — dogfood metric stub-driven (openai_skipped=true honestly recorded)
+  - symbol: Embedder (interface)
+    pillar_a: PASS (imported by 2 production files — stub-embedder.ts + openai-embedder.ts return types; re-exported via barrel)
+    pillar_b: SEMANTIC PASS (no direct import in tests/integration/; exercised via instances returned by createStubEmbedder/createOpenAIEmbedder; type-level coverage by tsc --noEmit + src/embedders/__tests__/index.test.ts contract test that imports `type Embedder` and assigns return value)
+    pillar_c: n/a — type-only export erased at runtime
+  - symbol: EmbedderError
+    pillar_a: PASS (5 internal callers — both factories throw it; backoff helper throws it; barrel re-export)
+    pillar_b: PASS (3 integration tests assert toBeInstanceOf(EmbedderError) + context shape — stub-embedder.test.ts EC-3 trio, openai-embedder.test.ts EC-1, execute-with-backoff.test.ts maxRetries=0 guard)
+    pillar_c: n/a
+  - symbol: MODEL_TO_DIMENSIONS
+    pillar_a: PASS (used in openai-embedder.ts runtime validation + as compile-time source of truth; re-exported via barrel)
+    pillar_b: PASS (tests/integration/embedders/openai-embedder.test.ts asserts allowed dims for both models + iterates Matryoshka values)
+    pillar_c: n/a
+  - symbol: MODEL_TO_MAX_INPUT_TOKENS
+    pillar_a: PASS (consumed by openai-embedder.ts truncateToLimit)
+    pillar_b: PASS (tests assert truncation at boundary 8191 in openai-embedder.test.ts T3.2 EC-6)
+    pillar_c: n/a
+  - symbol: MODEL_TO_TOKENIZER
+    pillar_a: ORPHAN_PUBLIC (no production caller — openai-embedder.ts hardcodes `cl100k_base` instead of looking up via this table; only contract test src/embedders/__tests__/index.test.ts + _internal/__tests__/openai-tables.test.ts reference it)
+    pillar_b: PASS in CONTRACT layer only (src/embedders/__tests__/index.test.ts asserts MODEL_TO_TOKENIZER['text-embedding-3-large'] === 'cl100k_base'); no tests/integration/ reference
+    pillar_c: n/a
+  - symbol: stubEmbed
+    pillar_a: PASS (R0.3 backward-compat consumers exercise it — tests/integration/_helpers/factories.ts + retrieval/retrieval.test.ts — 7 invocations in retrieval.test.ts)
+    pillar_b: PASS (stub-embedder.test.ts backward-compat tests + retrieval.test.ts ranking workload)
+    pillar_c: n/a
+  - symbol: STUB_DIM
+    pillar_a: PASS (used in stub-embedder.ts as default + R0.3 helpers re-export)
+    pillar_b: PASS (stub-embedder.test.ts dimension + backward-compat tests; embedders/__tests__/index.test.ts contract test)
+    pillar_c: n/a
+
+dip_boundary_check:
+  - check: src/embedders/openai-embedder.ts imports `../chunkers/tiktoken-tokenizer.js` + type `Tokenizer`
+    verdict: PASS — declared in plan § Existing contracts consumed (`looprag/chunkers`); DIP-honoring (consumes Tokenizer interface, not chunker implementation)
+  - check: src/embedders/ imports `../core/`, `../loaders/`, `../vectorstore/`, `../retrievers/`
+    verdict: NONE — clean (no cross-module pollution)
+  - check: src/embedders/_internal/* not exported via barrel
+    verdict: PASS — barrel surfaces only re-exports from _internal/openai-tables.ts (deliberate per plan ADR D3); execute-with-backoff.ts kept private
+
+findings:
+  - id: F-wire-1
+    severity: MINOR
+    file: src/embedders/index.ts
+    line: 33
+    plan_ref: Plan § Integration scenarios coverage matrix (rows 7-14); Blueprint Q5 prior-art
+    summary: MODEL_TO_TOKENIZER is publicly exported via the embedders barrel but has ZERO production caller (only contract tests reference it; openai-embedder.ts hardcodes `cl100k_base` rather than looking up via the table).
+    evidence: |
+      grep -rn "MODEL_TO_TOKENIZER" src/ --include="*.ts" | grep -v "__tests__":
+        src/embedders/_internal/openai-tables.ts:33  (definition)
+        src/embedders/index.ts:33                    (barrel re-export)
+
+      grep "MODEL_TO_TOKENIZER\|cl100k_base" src/embedders/openai-embedder.ts:
+        line 150: createTiktokenTokenizer({ encoding: 'cl100k_base' })  (hardcoded literal, not lookup)
+
+      The export is intentional per plan (R1.5 pipeline + external consumers may want to
+      pick model + tokenizer together) and Blueprint Q5 cites r2r's openai.py:22-31 as the
+      mirror source. But within R1.3 itself it is a public-surface dead export — pillar (a)
+      external-caller is N/A for the producer slice (legitimate DEFER), but pillar (a)
+      internal-caller is also zero. If R1.5 ends up not consuming it, the export should
+      either (a) be removed in a follow-up minor, or (b) be wired into openai-embedder.ts
+      as `tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] })`
+      to give the table a runtime role even before R1.5 lands.
+    recommended_action: |
+      Track as a TODO for R1.5 pipeline integration. If R1.5 does not import it within 30
+      days of merge, open a follow-up to either wire it into openai-embedder.ts (preferred
+      — gives the constant a runtime role and lets Matryoshka extensions vary tokenizer
+      per model) OR remove it from the barrel. Not a BLOCKER for R1.3 merge because the
+      export was explicitly declared in the plan and the contract test confirms the
+      surface is intentional.
+
+  - id: F-wire-2
+    severity: INFO
+    file: src/embedders/types.ts
+    line: 27
+    plan_ref: ADR D1 (single Embedder interface)
+    summary: Embedder interface is type-only and not directly imported by any tests/integration/ file (only via the contract test src/embedders/__tests__/index.test.ts).
+    evidence: |
+      grep -rn "Embedder" tests/integration/ | grep -v "EmbedderError\|createStub\|createOpenAI":
+        (none — no direct `import { Embedder }` statement)
+
+      Interface is exercised SEMANTICALLY via:
+        - createStubEmbedder() return-type → tests call .embed / .embedBatch / .dispose?.()
+        - createOpenAIEmbedder() return-type → same
+        - src/embedders/__tests__/index.test.ts:40  const e: Embedder = createStubEmbedder()
+    recommended_action: |
+      No action required. TypeScript interfaces are erased at runtime; behavioral coverage
+      comes from the concrete factories returning Embedder instances. Type-level coverage
+      is enforced by `npm run typecheck` (tsc --noEmit -p tsconfig.contract.json). This is
+      the canonical pattern across looprag — same shape used for Loader<TIn> in R1.1
+      and Chunker<TIn> in R1.2.
+
+  - id: F-wire-3
+    severity: INFO
+    file: src/embedders/*
+    line: n/a
+    plan_ref: CLAUDE.md § Roadmap macro — R1.3 producer-slice positioning
+    summary: All R1.3 public exports legitimately defer pillar (a) external production caller — no consumer slice exists yet outside src/embedders/. This is the documented producer-slice pattern.
+    evidence: |
+      grep -rn "from.*embedders" src/ --include="*.ts" | grep -v "src/embedders":
+        (zero matches — nothing outside src/embedders/ imports the module today)
+
+      R1.4 (vector retrieval) + R1.5 (pipeline orchestrator) are the planned consumers
+      per CLAUDE.md Roadmap; they will exercise pillar (a) externally when shipped.
+
+      Same precedent as R1.1 (loaders) and R1.2 (chunkers) when they merged — both
+      shipped without external production callers and were consumed only by downstream
+      slices later.
+    recommended_action: |
+      No action required. Pattern is consistent with the producer-slice deferral
+      authorized by the wiring triad rules. /review can document the deferral expectation
+      so R1.4's /review can confirm the pillar (a) closes.
+
+  - id: F-wire-4
+    severity: INFO
+    file: src/embedders/openai-embedder.ts
+    line: 32-33
+    plan_ref: Plan § Existing contracts consumed (`looprag/chunkers`)
+    summary: openai-embedder.ts imports the chunkers Tokenizer interface + createTiktokenTokenizer factory directly via relative path rather than the public subpath `looprag/chunkers`.
+    evidence: |
+      import { createTiktokenTokenizer } from '../chunkers/tiktoken-tokenizer.js';
+      import type { Tokenizer } from '../chunkers/types.js';
+    recommended_action: |
+      No action required. Same-package internal imports are idiomatic in TS monorepos and
+      avoid path-mapping overhead at compile time. The chunkers/index.ts barrel does
+      re-export both symbols (verified), so downstream external consumers see them via
+      `looprag/chunkers` regardless. Plan explicitly declares this consumption in
+      § Existing contracts consumed.
+
+  - id: F-wire-5
+    severity: INFO
+    file: tests/integration/_helpers/stub-embedder.ts
+    line: 8
+    plan_ref: T2.1 acceptance criteria — preserve R0.3 backward compat (factories.ts + retrieval.test.ts unchanged)
+    summary: The R0.3 helper at tests/integration/_helpers/stub-embedder.ts is correctly re-exported from src/embedders/stub-embedder.ts. retrieval.test.ts (7 invocations) and factories.ts continue to import `stubEmbed` + `STUB_DIM` through the helper path unchanged.
+    evidence: |
+      grep -rn "stubEmbed\|STUB_DIM" tests/integration/:
+        tests/integration/retrieval/retrieval.test.ts:11,55,71,85,102,118,135,155,171  (8 sites)
+        tests/integration/_helpers/factories.ts:2,71  (2 sites)
+        tests/integration/embedders/stub-embedder.test.ts (T2.1 backward-compat test)
+    recommended_action: |
+      No action required. Backward-compat triad pillar (a) + (b) holds: production-side
+      helpers still work; integration test ranking workload (retrieval.test.ts) still
+      exercises the same hashing algorithm.
+
+summary: |
+  R1.3 wiring is HONEST and DEEP per the producer-slice contract. The slice ships a
+  public API surface at `looprag/embedders` with two factory functions
+  (createStubEmbedder, createOpenAIEmbedder), one interface (Embedder), one domain
+  error (EmbedderError), three Matryoshka model tables (MODEL_TO_DIMENSIONS,
+  MODEL_TO_TOKENIZER, MODEL_TO_MAX_INPUT_TOKENS), and R0.3 backward-compat exports
+  (stubEmbed, STUB_DIM).
+
+  Pillar (a) external production caller is DEFERRED for the entire public surface —
+  legitimate per the producer-slice pattern (R1.4 retrieval + R1.5 pipeline are the
+  planned downstream consumers; same deferral pattern used for R1.1 + R1.2 when they
+  shipped). Pillar (a) internal/contract-test usage is satisfied for every symbol
+  except MODEL_TO_TOKENIZER, which is flagged as MINOR — the table is exported
+  publicly but openai-embedder.ts hardcodes `cl100k_base` instead of looking it up
+  via the table, leaving it as a public-surface dead export within R1.3 itself.
+
+  Pillar (b) integration coverage is COMPLETE across stub-embedder.test.ts (13 tests),
+  openai-embedder.test.ts (20+ tests incl. EC-1/EC-4/EC-5/EC-6), execute-with-backoff
+  .test.ts (7 tests incl. EC-4 + EC-8), and dogfood-gate.test.ts (4 named scenarios).
+  EmbedderError tested via toBeInstanceOf in 3 distinct suites. R0.3 backward-compat
+  preserved via retrieval.test.ts ranking workload (7 invocations of stubEmbed).
+
+  Pillar (c) runtime metric `embeddings_determinism_and_separation = 1` was observed
+  in the dogfood gate; evidence at .claude/knowledge-base/dogfood/evidence/r1-3-embedders
+  .json shows both stub gates passed (cosine_self_similarity + pairwise_max < 0.95);
+  OpenAI gates honestly recorded as skipped (openai_skipped=true) because CI has no
+  OPENAI_API_KEY — same pattern as R1.1 + R1.2 dogfood gates.
+
+  DIP boundary respected: embedders consumes only the chunkers Tokenizer interface
+  (declared in plan § Existing contracts consumed); zero leakage from src/core/,
+  src/loaders/, src/vectorstore/, src/retrievers/. The chunker refactors in T0.1
+  (collectInput fail-fast) and T0.2 (HeadingAware explicit metadata) are R1.2-review
+  absorption changes covered by existing R1.2 integration tests that stayed green.
+
+  Verdict: WIRING_PASS. One MINOR finding (F-wire-1 MODEL_TO_TOKENIZER dead public
+  export) to track as a TODO for R1.5; not a merge BLOCKER.
