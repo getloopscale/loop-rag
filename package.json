@@ -44,6 +44,10 @@
     "./contract/answer": {
       "types": "./src/core/answer/index.ts",
       "default": "./src/core/answer/index.ts"
+    },
+    "./loaders": {
+      "types": "./src/loaders/index.ts",
+      "default": "./src/loaders/index.ts"
     }
   },
   "engines": {
