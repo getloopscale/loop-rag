@@ -19,10 +19,12 @@ TheoRag é uma infraestrutura open-source para criar aplicações de IA que resp
 3. **[`README.md`](./README.md)** — narrativa pública para consumidores.
 4. **Este arquivo** — contrato de engenharia local. Vence sobre o PRD em decisões de engenharia (linguagem, deps, arquitetura) — porque o PRD foi explicitamente reconciliado com este contexto (ver nota em PRD §12.2). Se divergir, atualize no mesmo PR.
 
-**Status atual (2026-06-03):** Fase 0 (Foundation) entregue + R1.1 (Loaders) entregue.
+**Status atual (2026-06-03):** Fase 0 + R1.1 (Loaders) + R1.2 (Chunkers) + R1.3 (Embedders) entregues. **Próximo: R1.4 Vector retrieval.**
 
 - **Fase 0:** contract layer (`src/core/{8 modules}`), DB schema com HNSW (`src/vectorstore/`), 53 integration tests verdes contra `ankane/pgvector:v0.5.1`.
-- **R1.1:** `src/loaders/` com interface `Loader<TIn>` (subpath export `@usetheo/rag/loaders`) + 4 impls (`createTxtLoader`, `createUnpdfLoader`, `createRemarkMdLoader`, `createRehypeHtmlLoader`); 25 integration tests verdes; dogfood gate `loaded_chunks_count = 4` (target `>= 4`). 12 commits em `develop` aguardando `/review` + merge para arquivar plano.
+- **R1.1 Done:** `src/loaders/` com interface `Loader<TIn>` (subpath export `@usetheo/rag/loaders`) + 4 impls (`createTxtLoader`, `createUnpdfLoader`, `createRemarkMdLoader`, `createRehypeHtmlLoader`); dogfood gate `loaded_chunks_count = 4` (target `>= 4`). PR #1 mergeado; tag `v0.0.0-rc.1`; plano arquivado em `completed/`.
+- **R1.2 Done:** `src/chunkers/` com interfaces `Chunker<TIn>` + `Tokenizer` (subpath `@usetheo/rag/chunkers`) + 3 factories (`createTiktokenTokenizer` WASM-backed, `createRecursiveCharacterChunker`, `createHeadingAwareChunker`); dogfood gate `chunks_within_token_budget = 1.0` (target `>= 0.99`). PR #2 mergeado; tag `v0.0.0-rc.2`; plano arquivado.
+- **R1.3 Done (stub + openai; local DEFERRED):** `src/embedders/` com interface `Embedder` (subpath `@usetheo/rag/embedders`) + 2 factories MVP (`createStubEmbedder` promovido de R0.3; `createOpenAIEmbedder` com Matryoshka discrete dims + retry-with-jitter + precise tiktoken truncation); `openai ^4.77.0` → `^6.41.0`. `createLocalEmbedder` DEFERRED para R1.3.x (Blueprint EC-7 path c — schema `vector(1536)` vs Xenova all-MiniLM 384 dim mismatch). Dogfood gate `embeddings_determinism_and_separation = 1` (target `== 1`). 12 commits em `develop` aguardando `/review` + merge.
 
 Próximas fases descritas em `## Roadmap macro` abaixo.
 
@@ -53,7 +55,7 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Toolchain | espelha o `@usetheo/memory` (Vitest 4, ESLint 9, typescript-eslint 8, Drizzle 0.45, `pg` 8) | local |
 | Test layout | três configs Vitest: `contract` (default) / `integration` / `e2e` | local |
 | Container de dev | `ankane/pgvector:v0.5.1` via `docker-compose.yaml` | local |
-| Subpath exports atuais | `@usetheo/rag` (default) + 9 `@usetheo/rag/contract/*` (tipos R0.1) + `@usetheo/rag/loaders` (R1.1) | local |
+| Subpath exports atuais | `@usetheo/rag` (default) + 9 `@usetheo/rag/contract/*` (tipos R0.1) + `@usetheo/rag/loaders` (R1.1) + `@usetheo/rag/chunkers` (R1.2) + `@usetheo/rag/embedders` (R1.3) | local |
 
 ### Componentes do pipeline
 
@@ -65,9 +67,9 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | TXT parser | stdlib `Buffer.toString('utf-8')` (R1.1 Done) | local |
 | Loader output shape | `AsyncIterable<LoadedChunk>` com `{sourceUri, chunkIndex, pageNumber?, headingPath?}` por chunk (R1.1 ADR D2) | local |
 | Loader error contract | `LoaderError` com `cause` + `context` preservados (fail-fast — R1.1 ADR D1) | local |
-| Chunking | implementação própria (heading-aware/recursive). Sem dep `@langchain/textsplitters` no MVP | local |
-| Tokenizer | `tiktoken` (native binding) | local |
-| Embedders | Três providers via interface `Embedder` (DIP): `stub` (CI/testes), `openai` (já em `optionalDependencies`), `local` (`@xenova/transformers`) | local |
+| Chunking | implementação própria (heading-aware/recursive). Sem dep `@langchain/textsplitters` no MVP. R1.2 Done: `Chunker<TIn>` + 2 factories (recursive + heading-aware) | local |
+| Tokenizer | `tiktoken ^1.0.22` (WASM via @dqbd port; bundled inline; zero npm deps). R1.2 Done: `Tokenizer` DIP interface + `createTiktokenTokenizer` factory (cl100k_base default; model override resolves via `encoding_for_model`) | local |
+| Embedders | Interface `Embedder` (DIP). R1.3 Done: `createStubEmbedder` (CI/testes; SHA-256 + L2 norm; arbitrary dim) + `createOpenAIEmbedder` (`openai ^6.41.0` in `optionalDependencies`; Matryoshka discrete dims `MODEL_TO_DIMENSIONS`; retry-with-jitter; precise tiktoken truncation). `createLocalEmbedder` DEFERRED para R1.3.x (Blueprint EC-7 — schema dim mismatch; quando shippar, adota `@huggingface/transformers ^4.2.0`, refuta legacy `@xenova/transformers@2.17.2`) | local |
 | ID factory | `@paralleldrive/cuid2` + `IdSchema(prefix)` produzindo 24-char cuid2 + 2-4 char lowercase-alpha prefix (R0.1 D2 + D10 pin); prefixos `col_`, `doc_`, `chk_`, etc. per PRD | local |
 
 ### Adaptação do PRD para o contexto local
@@ -92,10 +94,10 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R1.1 | Loaders (PDF + MD + TXT + HTML) | `loaders` | **Done (2026-06-02)** | `Loader<TIn>` interface + 4 impls (`createUnpdfLoader` para PDF, `createRemarkMdLoader` para MD via remark/unified, `createTxtLoader` raw stdlib, `createRehypeHtmlLoader` para HTML via rehype/unified) em `src/loaders/`. Subpath export `@usetheo/rag/loaders`. **Gate atingido:** `loaded_chunks_count = 4` (target `>= 4`) via `bash scripts/dogfood-loaded-chunks.sh` contra `tests/integration/loaders/fixtures/{txt,md,html,pdf}/`. Plano: `.claude/knowledge-base/plans/r1-1-loaders-plan.md` v1.1 (SHIPPABLE_WITH_CAVEATS 85.2). Aguardando `/review` + merge para arquivamento. |
-| R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | Planned | `Chunker` interface + 2 impls próprios em `src/chunkers/`. **Gate:** chunk de doc 5kB → 5-15 chunks, cada ≤ `max_tokens` declarado; `chunks_within_token_budget == 100%` |
-| R1.3 | Embedders (stub + openai + local) | `embedders` | Partial (stub-only) | `Embedder` interface (DIP) + 3 providers em `src/embedders/`. **Gate:** `cosine(embed(x), embed(x)) == 1.0` + `pairwise_max_cosine_between_distinct_inputs < 0.95` (determinismo + separação) |
-| R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | Partial (raw SQL nos testes) | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
+| R1.1 | Loaders (PDF + MD + TXT + HTML) | `loaders` | **Done (2026-06-02)** | `Loader<TIn>` interface + 4 impls (`createUnpdfLoader` para PDF, `createRemarkMdLoader` para MD via remark/unified, `createTxtLoader` raw stdlib, `createRehypeHtmlLoader` para HTML via rehype/unified) em `src/loaders/`. Subpath export `@usetheo/rag/loaders`. **Gate atingido:** `loaded_chunks_count = 4` (target `>= 4`) via `bash scripts/dogfood-loaded-chunks.sh`. PR #1 mergeado; tag `v0.0.0-rc.1`; plano arquivado em `completed/`. |
+| R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | **Done (2026-06-03)** | `Chunker<TIn>` + `Tokenizer` interfaces + 3 factories (`createTiktokenTokenizer`, `createRecursiveCharacterChunker` separator hierarchy `['\n\n','\n',' ','']` + sliding-window overlap, `createHeadingAwareChunker` consome `LoadedChunk.meta.headingPath` direct). Subpath `@usetheo/rag/chunkers`. **Gate atingido:** `chunks_within_token_budget = 1.0` (target `>= 0.99`) via `bash scripts/dogfood-chunks-within-token-budget.sh`. PR #2 mergeado; tag `v0.0.0-rc.2`; plano arquivado. |
+| R1.3 | Embedders (stub + openai; local DEFERRED) | `embedders` | **Done (2026-06-03)** | `Embedder` interface (DIP) + 2 factories em `src/embedders/` (`createStubEmbedder` SHA-256-seeded + L2-norm; `createOpenAIEmbedder` com Matryoshka discrete dims + retry-with-jitter + precise tiktoken truncation). Subpath `@usetheo/rag/embedders`. `openai ^4.77.0` → `^6.41.0`. **Gate atingido:** `embeddings_determinism_and_separation = 1` (target `== 1`) via `bash scripts/dogfood-embeddings.sh`. `createLocalEmbedder` DEFERRED a R1.3.x. Aguardando `/review` + merge para tag `v0.0.0-rc.3`. |
+| R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | **Próximo — Partial (raw SQL nos testes)** | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
 | R1.5 | Pipeline orchestrator (ingest + query) | `pipeline` | Planned | `src/pipeline/{ingest,query}.ts` compondo loader → chunker → embedder → vectorstore. **Gate:** `e2e_assertions_passing >= 3` cobrindo (a) `ingest(file)` retorna doc_id válido + `chunk_count > 0`, (b) `query(question)` retorna top-1 chunk cujo texto contém o answer fact, (c) citation back-references o chunk_id exato — todas as 3 asserções em UM teste de integration `tests/integration/pipeline/e2e.test.ts` |
 
 ### Fase 2 — Quality + observability
@@ -121,7 +123,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R4.1 | REST API server | `@usetheo/rag-api` (outro repo) | Decision pending (Fastify vs Hono vs NestJS) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
+| R4.1 | REST API server | `@usetheo/rag-api` (outro repo) | Decision pending (Hono) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
 | R4.2 | SDK TypeScript | `@usetheo/rag-sdk` (outro repo) | Planned (depende de R4.1) | Cliente TS contra a REST API. **Gate:** exemplo `client.collections.create()` + `client.documents.createFromUrl()` + `client.retrievals.search()` funciona contra API local |
 | R4.3 | SDK Python | `theorag` (outro repo) | Planned | Cliente Python paridade com TS. **Gate:** `pytest examples/` passa contra API local |
 | R4.4 | Dashboard | `@usetheo/rag-dashboard` (outro repo, Next.js ou Angular) | Decision pending | UI para coleções, documentos, retrieval playground, evaluation runs (PRD §16). **Gate:** E2E Playwright: upload PDF + query no playground devolve chunks com source link |
@@ -139,7 +141,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 Itens que ainda NÃO foram decididos e cuja resposta vai moldar arquitetura, narrativa ou superfície pública. Não invente respostas — surface a pergunta ao dono antes de assumir.
 
 1. **Voice and tone.** Aspiracional (estilo TheoKit) ou técnico-direto? README atual está em PT-BR, narrativo. Manter? Migrar para inglês? — sem decisão.
-2. **Subpaths futuros.** Pattern estabelecido em R0.1 (`./contract/*`) e R1.1 (`./loaders`): cada domain dir vira UM subpath público; sub-módulos internos não são exportados. R1.2-R1.5 seguirão o mesmo. **Decisão implícita confirmada por uso — promover quando R1.2 shippar com `./chunkers`.**
+2. ~~**Subpaths futuros.** Pattern estabelecido em R0.1 (`./contract/*`) e R1.1 (`./loaders`).~~ **RESOLVIDA 2026-06-03** — confirmado por uso em R1.2 (`./chunkers`) e R1.3 (`./embedders`); cada domain dir vira UM subpath público; sub-módulos internos não são exportados. R1.4+ seguirá o mesmo. Pattern materializado em "Decisões travadas → Subpath exports atuais".
 4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)? — **bloqueia R2.1**.
 5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded? — **bloqueia R2.2**.
 6. **LLM provider para answer API (PRD §RF-013).** A lib expõe `generateAnswer()`? Qual provider default? Interface plugável obrigatória desde o início (caso de uso plural justifica DIP)? — **bloqueia R3.1; decidir ANTES de R1.5 porque o orchestrator precisa saber se injeta LLM via DIP**.
@@ -150,6 +152,7 @@ Cada item resolvido vira uma linha em "Decisões travadas" + entrada no `CHANGEL
 
 ### Perguntas resolvidas (histórico)
 
+- **#2 Subpaths futuros** — RESOLVIDA 2026-06-03 via uso em R1.2 + R1.3. Pattern: cada domain dir → UM subpath público. Materializado em "Decisões travadas → Subpath exports atuais".
 - **#3 Loaders além de PDF** — RESOLVIDA 2026-06-02 via R1.1. Adoptado libs maduras: `remark` para MD, `rehype` para HTML, raw stdlib para TXT (CSV/DOCX/JSON/URL ficam para depois — YAGNI). Sem interface plugável no MVP (ADR D1 do R1.1 — interface única `Loader<TIn>` não-ABC). Materializado em "Decisões travadas → Componentes do pipeline".
 - **#8 IDs de domínio** — RESOLVIDA IMPLÍCITA em R0.1 (commit `a191a83`). Adoptado `@paralleldrive/cuid2` + `IdSchema(prefix)` runtime guard. Prefixos `col_`/`doc_`/`chk_`/etc. seguem o PRD. Materializado em "Decisões travadas → Componentes do pipeline → ID factory".
 
