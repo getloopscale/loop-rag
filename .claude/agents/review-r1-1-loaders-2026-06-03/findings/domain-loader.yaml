@@ -1,0 +1,217 @@
+agent: review-r1-1-loaders-domain-loader
+review_target: main..HEAD for plan r1-1-loaders v1.1
+domain: loader
+domain_specific_patterns_checked:
+  - mdast heading-depth stack semantics (sibling pop via >=, ancestor preservation)
+  - hast walk recursion + mid-recursion drain on heading boundary
+  - SKIPPED_TAGS HTML strip set (script/style/noscript/template)
+  - PDF 1-indexed pageNumber decoupled from monotonic chunkIndex (EC-6 invariant)
+  - LoadedChunk output shape conformance (D2 — every emit is {text, meta})
+  - unified/remark/rehype canonical import patterns
+  - LoaderError fail-fast with cause preservation (Inquebravel Rule 8)
+  - Rule 9 dep verdict drift (Q7/Q8/Q9 vs package.json pins)
+findings:
+  - id: F-dom-1
+    severity: MAJOR
+    file: package.json
+    line: 86-91
+    plan_ref: ADR D3 — "Total: 6 novas deps prod em package.json"; blueprint Q7 ADOPT remark v15.0.1; blueprint Q8 ADOPT rehype v13.0.2
+    domain_anchor: Inquebravel Rule 9 (Nao Reinvente — adopt deliberately, not by accumulation) + code-quality-golden-rule.md § orphan dep detection
+    summary: |
+      Meta-packages `remark` (^15.0.1) and `rehype` (^13.0.2) are declared in package.json
+      dependencies BUT NEVER imported anywhere in src/ or tests/. The loaders only import
+      the granular sub-packages: `remark-parse` + `unified` (in remark-md-loader.ts) and
+      `rehype-parse` + `unified` (in rehype-html-loader.ts). The umbrella packages bundle
+      `*-stringify` + reflexive re-exports of parse, which the project does not consume.
+      This ships 2 unused production deps to consumers of @usetheo/rag, inflates install
+      time, and would trip /code-quality dead-code detection (knip) on next audit. Plan
+      D3 lists "remark + remark-parse + unified" and "rehype + rehype-parse" as if both
+      are required, which appears to be a Rule 9 blueprint→plan→manifest copy mistake.
+    evidence: |
+      package.json (verified):
+        "rehype": "^13.0.2",          ← UNUSED
+        "rehype-parse": "^9.0.0",     ← used by rehype-html-loader.ts
+        "remark": "^15.0.1",          ← UNUSED
+        "remark-parse": "^11.0.0",    ← used by remark-md-loader.ts
+        "unified": "^11.0.0",         ← used by both loaders
+
+      src/loaders/remark-md-loader.ts:
+        import remarkParse from 'remark-parse';
+        import { unified } from 'unified';
+        # NO import from 'remark'
+
+      src/loaders/rehype-html-loader.ts:
+        import rehypeParse from 'rehype-parse';
+        import { unified } from 'unified';
+        # NO import from 'rehype'
+
+      Confirmation:
+        $ grep -rn "from 'remark'\|from 'rehype'" src/ tests/ → 0 hits
+    recommended_action: |
+      Either (a) remove `remark` and `rehype` from package.json#dependencies (preferred —
+      respects YAGNI + reduces install graph for consumers), and amend plan ADR D3 to
+      drop the umbrella entries; OR (b) refactor loaders to import via the umbrellas
+      (e.g., `import { remark } from 'remark'; remark().parse(text)`) if the umbrella API
+      is preferred for downstream maintenance. The current state is a half-step that
+      ships dead deps. Recommend (a) — the granular imports already match the unified
+      ecosystem canonical pattern (per unifiedjs.com docs).
+
+  - id: F-dom-2
+    severity: MINOR
+    file: src/loaders/rehype-html-loader.ts
+    line: 8
+    plan_ref: T1.4 (RehypeHtmlLoader) + EC-10 DOCUMENT note (HTML fragment auto-wrap)
+    domain_anchor: hast tree-walk canonical strip semantics; OWASP HTML sanitization defense-in-depth
+    summary: |
+      SKIPPED_TAGS = {script, style, noscript, template} but the strip set excludes
+      other content-bearing tags that can legitimately leak non-prose into chunks:
+        - <iframe>...fallback content...</iframe>  (fallback text for non-iframe UAs)
+        - <object>...alt content...</object>       (fallback rendering text)
+        - <svg><script>...</script>...</svg>       (SVG-embedded scripts; tagName is
+          lowercased by hast, so 'script' inside SVG IS matched — OK, but SVG <title>
+          and <desc> may bleed as headings/text inadvertently)
+        - <code>/<pre> raw source blocks    (legitimate prose-ish but pollutes
+          retrieval — e.g., embedded API keys in a how-to page)
+      The plan does NOT require stripping these — but the blueprint's Q6/Q8 references
+      (r2r OWASP-grade extraction) and Inquebravel Rule 8 (fail-fast + defense-in-depth)
+      suggest at least documenting the scope.
+    evidence: |
+      src/loaders/rehype-html-loader.ts:8
+        const SKIPPED_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+
+      No DOCUMENT note in plan v1.1 or blueprint covers iframe/object/embed strip
+      policy. R2R Python parser (blueprint Q6 reference) actually relies on
+      BeautifulSoup .get_text() with a similar minimal strip — so this is parity
+      with prior art, NOT a worse-than-prior-art defect.
+    recommended_action: |
+      Two options, pick one explicitly:
+      (a) Expand SKIPPED_TAGS to include {'iframe', 'object', 'embed'} as a
+          defense-in-depth measure (3 lines added; zero test impact for current
+          fixtures); document the change as "loaders strip non-text-renderable subtrees".
+      (b) Add an explicit DOCUMENT note in the rehype-html-loader.ts header comment
+          stating "SKIPPED_TAGS covers executable+styling+template subtrees only;
+          iframe/object/embed fallback text IS preserved by design — call-site
+          sanitization is consumer responsibility". This honors YAGNI.
+      Either is acceptable; the silent middle ground (current state) is the smell.
+      Recommend (a) for symmetry with R3.x answer pipelines that will feed user-facing
+      HTML untrusted-document content.
+
+  - id: F-dom-3
+    severity: MINOR
+    file: src/loaders/unpdf-loader.ts
+    line: 38
+    plan_ref: D2 — discriminated-union output shape; blueprint Q6 — OCRPDFParser yields dict instead of str
+    domain_anchor: unpdf 1.6.2 API contract (`extractText` returns `{ text: string | string[], totalPages }`)
+    summary: |
+      `Array.isArray(result.text) ? result.text : [result.text]` handles the documented
+      polymorphic return type, but there's no defensive handling for the documented
+      `mergePages` opt (defaults to false in unpdf 1.6.2 → array per page). If a future
+      unpdf bump (within `~1.6.2` patch range) ever returns `result.text === null` or
+      `undefined` for a corrupt-but-not-throwing PDF, `pages = [null]` then
+      `raw = null ?? '' = ''` — soft-handled but the `pages[i] ?? ''` guard masks an
+      unpdf contract breach silently. Worth a one-line invariant check.
+      Lower severity because:
+        1. unpdf strict pin `~1.6.2` defends against minor bumps changing contract.
+        2. The `?? ''` fallback prevents runtime crash.
+        3. No current failure mode in the fixtures exercises it.
+    evidence: |
+      src/loaders/unpdf-loader.ts:30,38,42
+        let result: { text: string | string[]; totalPages: number };
+        result = await extractText(new Uint8Array(input));
+        const pages = Array.isArray(result.text) ? result.text : [result.text];
+        // ...
+        const raw = pages[i] ?? '';
+
+      unpdf README (1.6.2): "Returns { text: string | string[], totalPages: number }.
+      When `mergePages: true`, returns text as string. Default false."
+    recommended_action: |
+      Add a runtime fail-fast assertion at line 30 after extractText returns:
+        if (typeof result?.totalPages !== 'number') {
+          throw new LoaderError('unpdf returned non-conforming shape', undefined, {
+            byteLength: input.length,
+            received: typeof result?.text,
+          });
+        }
+      This honors Inquebravel Rule 8 (fail-fast on contract breach). Optional — the
+      strict-pin defense + current null-coalesce make this advisory.
+
+  - id: F-dom-4
+    severity: INFO
+    file: src/loaders/unpdf-loader.ts
+    line: 51
+    plan_ref: D2 — AsyncIterable streaming; blueprint Q5 — r2r AsyncParser[T] precedent
+    domain_anchor: async generator hygiene — explicit resource cleanup
+    summary: |
+      `async function* load()` does not allocate any closeable resource (unpdf's
+      `extractText` is a one-shot async function that resolves with the full text,
+      not a stream handle). There is NO leak risk in the current impl. This is an
+      INFO finding documenting the analysis result, not a defect.
+    evidence: |
+      Reviewed unpdf 1.6.2 source — `extractText` internally creates a pdfjs-dist
+      document via `getDocument().promise`, awaits all pages, returns. No keep-alive,
+      no streaming handle escapes. JS GC reclaims after function return.
+    recommended_action: |
+      None. If unpdf 2.x ever exposes a `stream: true` mode, revisit to add
+      try/finally with `await reader.releaseLock()` semantics.
+
+  - id: F-dom-5
+    severity: INFO
+    file: src/loaders/remark-md-loader.ts
+    line: 80-89
+    plan_ref: T1.3 — RemarkMdLoader; D2 — headingPath stack semantics
+    domain_anchor: mdast heading depth canonical traversal (per unifiedjs.com/learn)
+    summary: |
+      Heading-depth stack management is canonical. Traced through 3 cases:
+        (a) H1 → content → H2: ancestor preservation works (headingPath=['A','B'])
+        (b) H1 → content → H3 (depth jump): ancestor preserved (['A','C'])
+        (c) H2 sibling → H2 sibling: prior is popped via `>=` predicate (['B'] alone)
+      The `>=` (not `>`) predicate is correct because a sibling at the same depth
+      MUST replace the current frame; using `>` would incorrectly nest siblings.
+    evidence: |
+      remark-md-loader.ts:80-89 — while stack[top].depth >= heading.depth { stack.pop(); }
+      then stack.push(new frame). This matches the canonical mdast walker pattern
+      documented at unifiedjs.com/learn/recipe/find-node-by-heading-text/.
+    recommended_action: |
+      None. Logic is canonical.
+
+  - id: F-dom-6
+    severity: INFO
+    file: src/loaders/rehype-html-loader.ts
+    line: 77-102
+    plan_ref: T1.4 — RehypeHtmlLoader; EC-10 DOCUMENT note (fragment auto-wrap)
+    domain_anchor: hast recursive walk; parse5 fragment auto-wrap behavior
+    summary: |
+      The recursive walk correctly handles mid-tree heading boundaries: drain is
+      invoked at heading time inside the recursion, so content collected before the
+      heading flushes with the OLD headingPath, then the new frame is pushed for
+      subsequent text. Verified for nested <div><h2>...</h2><p>...</p></div> case.
+      The EC-10 concern about synthetic <title> frame polluting headingPath was
+      analyzed: parse5 wraps fragments into <html><head><title></title></head>...
+      but `<title>` is NOT in HEADING_TAGS (only h1-h6), so it never enters the
+      stack. The DOCUMENT note in the code comment is over-cautious but harmless.
+    evidence: |
+      Traced walk for "<div><h2>X</h2><p>Y</p></div>" → emits 1 chunk text='Y'
+      headingPath=['X']. Traced "<p>before</p><div><h2>X</h2></div><p>after</p>"
+      → emits 2 chunks: text='before' headingPath=[] then text='after' headingPath=['X'].
+    recommended_action: |
+      None. Logic is canonical. The EC-10 DOCUMENT note in the file header could be
+      sharpened to clarify that synthetic <title> does NOT enter the heading stack
+      (parse5 wraps but our HEADING_TAGS set excludes it), eliminating the only
+      ambiguity. Optional cosmetic.
+
+summary:
+  total_findings: 6
+  by_severity:
+    BLOCKER: 0
+    CRITICAL: 0
+    MAJOR: 1
+    MINOR: 2
+    INFO: 3
+  verdict_recommendation: |
+    READY_TO_MERGE with one MAJOR addressable in a tiny follow-up PR (F-dom-1 —
+    drop unused remark+rehype meta-packages from package.json, OR amend plan D3).
+    No BLOCKER, no CRITICAL. Core loader-domain logic (heading-stack walks, page
+    indexing, output shape, fail-fast, Rule 9 verdict pinning of unpdf strict ~1.6.2)
+    is canonical and aligned with the plan/blueprint. The two MINOR items (HTML
+    strip scope, unpdf return-shape guard) are documentation/defense-in-depth
+    polish, not defects.
