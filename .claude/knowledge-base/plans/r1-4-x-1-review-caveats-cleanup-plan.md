@@ -524,7 +524,7 @@ VERIFY: grep "ParamBuilder" .claude/knowledge-base/plans/{r1-5,r2-1}-*.md return
 #### Acceptance Criteria
 - [ ] R1.5 SEED tem section "R1.4.x.1 breaking change to absorb"
 - [ ] R2.1 SEED tem section equivalente
-- [ ] Ambas referenciam tag rc.6 (após release T8.1)
+- [ ] Ambas referenciam tag rc.6 (após release phase pos-merge)
 
 #### DoD
 - [ ] 1 caveat absorbed: EC-2 (T6.2)
