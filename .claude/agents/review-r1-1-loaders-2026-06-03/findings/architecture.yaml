@@ -1,0 +1,244 @@
+agent: review-r1-1-loaders-architecture
+review_target: main..develop for plan r1-1-loaders
+plan: .claude/knowledge-base/plans/r1-1-loaders-plan.md
+review_date: 2026-06-03
+files_reviewed:
+  - src/loaders/types.ts
+  - src/loaders/txt-loader.ts
+  - src/loaders/unpdf-loader.ts
+  - src/loaders/remark-md-loader.ts
+  - src/loaders/rehype-html-loader.ts
+  - src/loaders/index.ts
+  - package.json (exports['./loaders'] addition)
+summary:
+  total_findings: 8
+  by_severity:
+    BLOCKER: 0
+    CRITICAL: 0
+    MAJOR: 1
+    MINOR: 4
+    INFO: 3
+findings:
+  - id: F-arch-1
+    severity: MAJOR
+    file: src/loaders/remark-md-loader.ts
+    line: "57-95"
+    plan_ref: T1.3 + T1.4 (REFACTOR step "Optional — share helper")
+    summary: DRY violation — section-walk state machine duplicated nearly verbatim between RemarkMdLoader and RehypeHtmlLoader (drain() closure, HeadingFrame stack, headingPath snapshot, chunkIndex monotonic counter)
+    evidence: |
+      remark-md-loader.ts:57-74 (drain closure) and rehype-html-loader.ts:61-75 (drain closure)
+      share the same logic — both build `{ text, meta: { sourceUri, chunkIndex, headingPath: stack.map(h => h.title) }}`,
+      maintain a `HeadingFrame { depth; title }[]` stack, and pop-then-push on heading depth.
+      The HeadingFrame interface is even DECLARED TWICE with identical shape:
+
+      ```ts
+      // remark-md-loader.ts:8-11 AND rehype-html-loader.ts:11-14 (identical):
+      interface HeadingFrame {
+        depth: number;
+        title: string;
+      }
+      ```
+
+      The plan in T1.3 + T1.4 explicitly noted "REFACTOR: Optional — extract nodeToText to helper if reused"
+      and "REFACTOR: Optional — share helper with T1.3 if both extracted". The implementer chose not to.
+      Per Rule 12 (DRY): this is duplicated knowledge (section-walk algorithm + headingPath data structure),
+      not just duplicated lines. When R1.2 (chunkers) lands and tries a third section-walk variant,
+      the algorithm will fork three ways.
+    rule_violated: DRY (Rule 12) — "Duplique código se necessário, mas NUNCA duplique lógica de negócio."
+    recommended_action: |
+      Extract a shared `src/loaders/_section-walk.ts` internal helper (NOT exported via barrel —
+      keep D6's public surface clean) that owns: (a) the `HeadingFrame` type; (b) a `SectionAccumulator`
+      factory returning `{ pushNode, flush }` over a uniform `node-to-text` strategy. Each loader
+      injects its own AST-specific predicates (is-heading, get-depth, get-title, node-to-text).
+      The Regra-de-3 case is already triggered (R1.2 chunkers WILL need this; this is the 2nd of 3).
+      Acceptable mitigation: file a follow-up ADR scoping the extraction for R1.2 if it stays out of R1.1
+      (Rule 11 YAGNI defense). Mitigation MUST be a recorded follow-up, not silent acceptance.
+  - id: F-arch-2
+    severity: MINOR
+    file: src/loaders/remark-md-loader.ts
+    line: 16
+    plan_ref: T1.3 Acceptance Criteria (lint zero warnings)
+    summary: Type assertion `node.children as Node[]` in nodeToText() — small DIP/typing escape hatch
+    evidence: |
+      ```ts
+      // src/loaders/remark-md-loader.ts:13-19
+      function nodeToText(node: Node): string {
+        if ('value' in node && typeof node.value === 'string') return node.value;
+        if ('children' in node && Array.isArray(node.children)) {
+          return (node.children as Node[]).map(nodeToText).join('');
+        }
+        return '';
+      }
+      ```
+      The `as Node[]` widens whatever mdast emits to `Node[]`. mdast's Parent.children is typed as
+      `(Node | PhrasingContent | BlockContent)[]` depending on the parent variant; a refined check
+      via type-narrowing would be safer.
+    rule_violated: "architecture.md (project rule, paraphrased): no `as` casts where a narrowing predicate suffices."
+    recommended_action: |
+      Replace with a type-guard:
+      ```ts
+      function hasChildren(node: Node): node is Node & { children: Node[] } {
+        return 'children' in node && Array.isArray((node as { children?: unknown }).children);
+      }
+      ```
+      Or accept this MINOR if a follow-up issue is filed; the assertion is constrained to a single
+      shallow location and the unit tests guard the behavior.
+  - id: F-arch-3
+    severity: MINOR
+    file: src/loaders/rehype-html-loader.ts
+    line: "77-102"
+    plan_ref: T1.4 ("Implementation skeleton")
+    summary: walk() closure captures mutable `buffer` + `chunkIndex` + `stack` via closure — function-scoped mutable state inside a generator can confuse readers
+    evidence: |
+      ```ts
+      // src/loaders/rehype-html-loader.ts:77-102
+      function* walk(node: RootContent): Generator<LoadedChunk> {
+        if (node.type === 'element') {
+          ...
+          if (HEADING_TAGS.has(node.tagName)) {
+            const flushed = drain();      // mutates `buffer`, `stack`, `chunkIndex`
+            if (flushed) yield flushed;
+            ...
+            stack.push({ depth, title: getText(node).trim() });   // mutates outer stack
+          }
+          ...
+        }
+        if (node.type === 'text') {
+          ...
+          if (piece.length > 0) buffer.push(piece);   // mutates outer buffer
+        }
+      }
+      ```
+      SRP-adjacent: walk() does both AST traversal AND outer-state mutation. Fine for ~50 LoC, but
+      harder to test in isolation and to refactor when the section-walk helper is extracted (F-arch-1).
+    rule_violated: SRP soft signal — walk() has two responsibilities (traversal + accumulator mutation)
+    recommended_action: |
+      As part of the F-arch-1 extraction (or independently): refactor `walk()` to return a stream of
+      "events" (`{ type: 'text'; value: string } | { type: 'heading-open'; depth: number; title: string }`)
+      consumed by the accumulator. Pure generator + pure accumulator = testable in isolation.
+      Acceptable to defer to R1.2 when the cost of refactor is amortized.
+  - id: F-arch-4
+    severity: MINOR
+    file: src/loaders/types.ts
+    line: 37-39
+    plan_ref: ADR D1 ("interface única `Loader<TIn>`")
+    summary: `Loader<TIn = Buffer>` defaults to Buffer, but MD + HTML accept `Buffer | string` — the default does not advertise the dual mode
+    evidence: |
+      ```ts
+      // src/loaders/types.ts:37-39
+      export interface Loader<TIn = Buffer> {
+        load(input: TIn, opts?: LoadOptions): AsyncIterable<LoadedChunk>;
+      }
+      ```
+      MD + HTML loaders use `Loader<Buffer | string>`, the default is `Buffer` only. A consumer
+      writing `const l: Loader = createRemarkMdLoader()` gets a Loader<Buffer>-typed view that
+      DISCARDS the `string` overload — silent narrowing.
+      D1's stated rationale is "tipar via interface evita 4 conditionals downstream", but the default
+      type parameter still pushes consumers toward a Buffer-only mental model.
+    rule_violated: LSP soft signal — narrowing at the default-binding site can surprise substitution
+    recommended_action: |
+      Either (a) change default to `Buffer | string` so the broadest case is the default; or
+      (b) export named aliases `BufferLoader = Loader<Buffer>` and `TextLoader = Loader<Buffer | string>`
+      so consumers never write the bare `Loader` form. Document the chosen rule in the type's JSDoc.
+      Low-priority but worth landing before consumers code against the barrel.
+  - id: F-arch-5
+    severity: MINOR
+    file: ".claude/rules/architecture.md"
+    line: "n/a (project rule)"
+    plan_ref: CLAUDE.md § Arquitetura — "layout flat per CLAUDE.md (não DIP-layered apesar de architecture.md declarar TODO)"
+    summary: architecture.md declares 4-layer DIP boundaries (`src/domain`, `src/application`, `src/adapters`, `src/infra`) but the actual codebase is flat (`src/core`, `src/vectorstore`, now `src/loaders`). The rule lies about the project's structure.
+    evidence: |
+      `.claude/rules/architecture.md` declares:
+      ```
+      | **domain** | `src/domain/**` | (nothing) |
+      | **application** | `src/application/**` | domain |
+      | **adapters** | `src/adapters/**` | domain, application |
+      | **infra** | `src/infra/**` | domain, application, adapters |
+      ```
+      None of those directories exist. `src/loaders/` is added at the flat top-level alongside
+      `src/core/` and `src/vectorstore/`. CLAUDE.md § Context explicitly acknowledges this and
+      treats the rule as TODO.
+
+      Out-of-scope for R1.1 to fix (this is a project-meta concern), but the FACT that loaders
+      sits "flat at top-level alongside core" gives no signal about whether it is domain-shaped
+      (`Loader<TIn>` interface) vs. adapter-shaped (each concrete loader is an adapter to a
+      3rd-party lib). The architecture rule cannot adjudicate "should `src/loaders/types.ts` be
+      in domain while `src/loaders/unpdf-loader.ts` is in adapters?" because the rule is unwired.
+    rule_violated: project-meta — architecture.md TODO is unresolved
+    recommended_action: |
+      Out of R1.1 scope. File a follow-up issue: either (a) populate architecture.md with the
+      flat layout actually in use + a one-line rationale ("flat-by-design until 2 cross-layer
+      concerns emerge, per Rule 11 YAGNI"), or (b) commit to the declared DIP-layered shape and
+      open a R-future migration plan. The current state (declared-but-not-enforced) traps every
+      future reviewer.
+  - id: F-arch-6
+    severity: INFO
+    file: src/loaders/types.ts
+    line: "n/a (whole file)"
+    plan_ref: T0.1 (ADR D1 + D2)
+    summary: "Clean implementation of the contract layer — no issues found"
+    evidence: |
+      57 LoC. ESM only. Zero `any`. Zero `console.*`. Interfaces are role-shaped (LoadedChunkMeta is
+      separate from LoadedChunk, Loader is separate from LoaderError, LoadOptions is its own type).
+      LoaderError.cause is typed as `unknown` (not `Error`) so 3rd-party throws of plain objects/strings
+      are preserved without lying about the type. JSDoc explicitly cites ADRs D1 + D2 + Inquebrável Rule 8.
+      DIP boundary respected: types.ts has zero non-stdlib imports.
+    rule_violated: none
+    recommended_action: none
+  - id: F-arch-7
+    severity: INFO
+    file: src/loaders/txt-loader.ts
+    line: "n/a (whole file)"
+    plan_ref: T1.1
+    summary: "Trivial 27-LoC loader — no issues found"
+    evidence: |
+      Implements Loader<Buffer> via factory function (D1). Returns `AsyncIterable<LoadedChunk>` (D2).
+      Empty-input → 0 chunks (D1 documented). Default sourceUri = 'memory://buffer' (D1 invariant).
+      Single eslint-disable for require-await with explicit inline rationale citing the Loader contract.
+      No mutation of inputs. No type assertions. No `any`.
+    rule_violated: none
+    recommended_action: none
+  - id: F-arch-8
+    severity: INFO
+    file: src/loaders/index.ts
+    line: "n/a (whole file)"
+    plan_ref: T3.1 + ADR D6
+    summary: "Barrel matches D6 contract exactly — no issues found"
+    evidence: |
+      11 LoC. Exports exactly the 4 factories + 5 types + LoaderError, as D6 stipulates. No leakage of
+      internal helpers (nodeToText, getText, HeadingFrame, SKIPPED_TAGS, HEADING_TAGS). No re-export of
+      3rd-party types (Heading, mdast.Node, hast.Root, etc.) into the public surface. Re-export of
+      LoaderError as a value (not just type) preserves `instanceof LoaderError` semantics for
+      consumers — verified by `src/loaders/__tests__/index.test.ts` ("re-exports LoaderError as a
+      constructible class").
+      `package.json#exports['./loaders']` correctly points types + default both at the index.ts (no
+      build artifact split — consistent with the 9 existing ./contract/* subpaths).
+    rule_violated: none
+    recommended_action: none
+
+invariants_honored:
+  - "DIP — src/core/ and src/vectorstore/ are NOT imported by src/loaders/ (zero coupling upstream)"
+  - "DIP — src/loaders/ imports ONLY from 3rd-party libs (unified, remark-parse, rehype-parse, unpdf, mdast, hast) and ./types.js (sibling). No reverse imports."
+  - "SOLID — Loader interface is role-shaped per D1; no abstract class as forbidden by D1's rationale"
+  - "SOLID — Each loader is a single-responsibility factory; LoaderError is a single-responsibility error type"
+  - "Naming — All files kebab-case (txt-loader.ts, unpdf-loader.ts, remark-md-loader.ts, rehype-html-loader.ts, types.ts, index.ts). Classes PascalCase (LoaderError). Functions camelCase (createXxxLoader, nodeToText, getText). Constants UPPER_SNAKE_CASE (SKIPPED_TAGS, HEADING_TAGS)."
+  - "ESM only — every import has .js suffix; no CommonJS require()"
+  - "Zero `any` in production paths. Zero `console.*` in production paths."
+  - "Subpath export D6 satisfied — package.json exports['./loaders'] resolves both types + default to src/loaders/index.ts; matches the 9 existing ./contract/* subpaths pattern"
+
+top_concern: |
+  F-arch-1 (MAJOR DRY) — the section-walk algorithm + HeadingFrame data type are duplicated
+  between RemarkMdLoader and RehypeHtmlLoader. The plan's T1.3+T1.4 REFACTOR steps explicitly
+  flagged this as "optional", and the implementer chose not to extract. With R1.2 (chunkers)
+  next on the roadmap and almost certainly needing a third section-walk variant, the Regra-de-3
+  trigger is imminent. Either extract now into a private `_section-walk.ts` helper (not exported
+  via the barrel — D6 stays clean) OR file a follow-up issue scoped to R1.2 so the extraction is
+  on a known timeline rather than silent debt.
+
+agent_self_check:
+  read_plan: true
+  read_architecture_md: true
+  read_all_loader_files: true
+  ran_git_diff: true
+  found_zero_findings: false
+  padded_with_fake_criticals: false
