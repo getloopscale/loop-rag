@@ -443,7 +443,7 @@ const { data, error } = await supabase.rpc("match_documents", {
 
 ## ADRs (synthesized from blueprint findings)
 
-### ADR-R1.4-D1 — `Retriever` interface shape: TypeScript `interface` + factory function (mirror Loader/Chunker/Embedder)
+### D1 — `Retriever` interface shape: TypeScript `interface` + factory function (mirror Loader/Chunker/Embedder)
 
 **Decision:** ship `Retriever` as a TypeScript structural `interface` (NOT ABC; NOT class hierarchy). Single method `retrieve(params: RetrieveParams): Promise<ScoredChunk[]>` + optional `dispose?(): void`. Factory `createVectorRetriever(opts: VectorRetrieverOptions): Retriever` returning the interface.
 
@@ -451,7 +451,7 @@ const { data, error } = await supabase.rpc("match_documents", {
 
 **Alternatives:** abstract class (rejected — LoopScaleRag baseline is factories), class hierarchy with subclasses (rejected — adds ceremony without buying anything in TS), one-function-no-interface (rejected — kills LSP substitutability for R2.1 `createHybridRetriever`).
 
-### ADR-R1.4-D2 — Filter strategy: PRE-FILTER via SQL composition (single SQL pass)
+### D2 — Filter strategy: PRE-FILTER via SQL composition (single SQL pass)
 
 **Decision:** compose `WHERE {metadata + collection_id + scope filters}` inline with `ORDER BY embeddings.vector <=> $query_vec::vector LIMIT $top_k` in a single SQL statement. NO post-filter Python-side fallback. The pre-filter pattern uses the HNSW index natively per pgvector 0.5+ behavior.
 
@@ -459,7 +459,7 @@ const { data, error } = await supabase.rpc("match_documents", {
 
 **Alternatives:** post-filter top-k then app-side (rejected — degraded recall, double work), CTE-based two-stage candidate+rerank (rejected — only useful for binary vectors per r2r evidence; FP32 stays single-pass; YAGNI).
 
-### ADR-R1.4-D3 — Distance metric default: cosine only, NO public configurability in v1
+### D3 — Distance metric default: cosine only, NO public configurability in v1
 
 **Decision:** R1.4 MVP ships cosine `<=>` only. R0.2 HNSW index `vector_cosine_ops` is the locked default. The `RetrieveParamsSchema` does NOT expose a `distance_metric` field. Future R2.x can introduce an `IndexMeasure`-style enum (mirror r2r `vector.py:36-76`) when L2/inner-product is genuinely needed.
 
@@ -467,7 +467,7 @@ const { data, error } = await supabase.rpc("match_documents", {
 
 **Alternatives:** ship configurable from day 1 (rejected — index mismatch footgun), default to L2 (rejected — semantic similarity uses cosine universally; R0.2 already pinned).
 
-### ADR-R1.4-D4 — Driver alignment: keep `pg ^8.13.0`; ADOPT `pgvector ^0.2` for encoding
+### D4 — Driver alignment: keep `pg ^8.13.0`; ADOPT `pgvector ^0.2` for encoding
 
 **Decision:** `pg ^8.13.0` remains the runtime driver (CLAUDE.md locked). NEW dep: `pgvector ^0.2.x` to replace inline `vectorToSql = v => '[' + v.join(',') + ']'` (R0.x `tests/integration/retrieval/retrieval.test.ts:53`) with maintained `pgvector.toSql(v)`. Drizzle ORM stays at 0.45 (no bump). Distance helpers via raw `sql\`...\`` template (Drizzle official recommendation).
 
@@ -475,7 +475,7 @@ const { data, error } = await supabase.rpc("match_documents", {
 
 **Alternatives:** `@langchain/community/vectorstores/supabase` REJECT (Q8 — stack break + redundant + ~30 transitive deps); keep inline `vectorToSql` (rejected — maintenance burden + drift risk; `pgvector.toSql` is a single function replacement); switch to Postgres.js / Kysely (rejected — `pg` is CLAUDE.md locked).
 
-### ADR-R1.4-D5 — Test discipline: direct-DB `pool.query` + per-test `setupCleanDb` (lib-pure model)
+### D5 — Test discipline: direct-DB `pool.query` + per-test `setupCleanDb` (lib-pure model)
 
 **Decision:** R1.4 integration tests continue LoopScaleRag's existing R0.3 pattern — `tests/integration/retrievers/vector-retriever.test.ts` uses `getPool()` + `setupCleanDb({beforeEach, afterAll})` to drive a real pgvector container (`ankane/pgvector:v0.5.1` per R0.x). Assert top-1 correctness + score thresholds + filter pre/post semantics. NOT r2r's HTTP-client session-shared pattern.
 
