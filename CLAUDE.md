@@ -19,7 +19,12 @@ LoopScaleRag é uma infraestrutura open-source para criar aplicações de IA que
 3. **[`README.md`](./README.md)** — narrativa pública para consumidores.
 4. **Este arquivo** — contrato de engenharia local. Vence sobre o PRD em decisões de engenharia (linguagem, deps, arquitetura) — porque o PRD foi explicitamente reconciliado com este contexto (ver nota em PRD §12.2). Se divergir, atualize no mesmo PR.
 
-**Status atual (2026-06-02):** boilerplate inicial + PRD travado + decisões de stack consolidadas. Nenhuma fatia de domínio implementada — `src/index.ts` e `src/core/index.ts` são placeholders.
+**Status atual (2026-06-03):** Fase 0 (Foundation) entregue + R1.1 (Loaders) entregue.
+
+- **Fase 0:** contract layer (`src/core/{8 modules}`), DB schema com HNSW (`src/vectorstore/`), 53 integration tests verdes contra `ankane/pgvector:v0.5.1`.
+- **R1.1:** `src/loaders/` com interface `Loader<TIn>` (subpath export `looprag/loaders`) + 4 impls (`createTxtLoader`, `createUnpdfLoader`, `createRemarkMdLoader`, `createRehypeHtmlLoader`); 25 integration tests verdes; dogfood gate `loaded_chunks_count = 4` (target `>= 4`). 12 commits em `develop` aguardando `/review` + merge para arquivar plano.
+
+Próximas fases descritas em `## Roadmap macro` abaixo.
 
 ## Decisões travadas
 
@@ -48,36 +53,105 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Toolchain | espelha o `loopmem` (Vitest 4, ESLint 9, typescript-eslint 8, Drizzle 0.45, `pg` 8) | local |
 | Test layout | três configs Vitest: `contract` (default) / `integration` / `e2e` | local |
 | Container de dev | `ankane/pgvector:v0.5.1` via `docker-compose.yaml` | local |
-| Subpath exports iniciais | `looprag` (default) + `looprag/contract` (tipos) | local |
+| Subpath exports atuais | `looprag` (default) + 9 `looprag/contract/*` (tipos R0.1) + `looprag/loaders` (R1.1) | local |
 
 ### Componentes do pipeline
 
 | Item | Valor | Strategic? |
 | --- | --- | --- |
-| PDF parser | `unpdf` (default, sem interface plugável no MVP — adiciona quando aparecer 2º caso) | local |
+| PDF parser | `unpdf ~1.6.2` (strict pin; R1.1 Done — sem interface plugável no MVP, adiciona quando aparecer 2º caso) | local |
+| Markdown parser | `remark ^15.0.1` + `remark-parse ^11.0.0` + `unified ^11.0.0` (R1.1 Done; mdast AST section-walk preserva `headingPath` como metadata) | local |
+| HTML parser | `rehype ^13.0.2` + `rehype-parse ^9.0.0` (R1.1 Done; hast AST + strip de `<script>`/`<style>`/`<noscript>`/`<template>`). **Refuta cheerio** que era hipótese MVP — collective unifiedjs ganhou por arch consistency com remark (blueprint Q8) | local |
+| TXT parser | stdlib `Buffer.toString('utf-8')` (R1.1 Done) | local |
+| Loader output shape | `AsyncIterable<LoadedChunk>` com `{sourceUri, chunkIndex, pageNumber?, headingPath?}` por chunk (R1.1 ADR D2) | local |
+| Loader error contract | `LoaderError` com `cause` + `context` preservados (fail-fast — R1.1 ADR D1) | local |
 | Chunking | implementação própria (heading-aware/recursive). Sem dep `@langchain/textsplitters` no MVP | local |
 | Tokenizer | `tiktoken` (native binding) | local |
 | Embedders | Três providers via interface `Embedder` (DIP): `stub` (CI/testes), `openai` (já em `optionalDependencies`), `local` (`@xenova/transformers`) | local |
+| ID factory | `@paralleldrive/cuid2` + `IdSchema(prefix)` produzindo 24-char cuid2 + 2-4 char lowercase-alpha prefix (R0.1 D2 + D10 pin); prefixos `col_`, `doc_`, `chk_`, etc. per PRD | local |
 
 ### Adaptação do PRD para o contexto local
 
 O PRD §12.2 prescreve FastAPI/Python/Celery. **Para este repositório**, vale a stack travada acima — TypeScript/Node/lib pura. O PRD continua autoritativo para a visão de produto; a materialização local vive aqui. Não é conflito: o PRD documenta requisitos agnósticos de stack; este arquivo trava a stack para a fatia `looprag`.
+
+## Roadmap macro
+
+Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descrição** (1 frase), **Status** (Done / In progress / Planned / Decision pending / Other repo), **Entregável testável** (artefato concreto verificável), e **Dogfood gate** — uma métrica Goal SMART compatível com `/dogfood-validate` (formato: `metric_name {op} target_value` + comando para gerar evidência). O gate é o que prova que o item está realmente entregue, não apenas escrito.
+
+> Dogfooding = "eat your own dog food". Cada item da lib deve ser exercitado por um teste/cenário que invoca a própria API que entrega. O `/dogfood-validate` skill (em `.claude/skills/dogfood-validate/`) automatiza: lê `validation_command`, compara métrica medida vs `target_value`, persiste evidência em `.claude/knowledge-base/dogfood/evidence/`.
+
+### Fase 0 — Foundation
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R0.1 | Contract layer (Zod) | `core/contract` | **Done** | 8 módulos em `src/core/{_shared,collection,document,chunk,retrieval,webhook,element,answer}/` + 9 subpath exports em `package.json`. **Gate:** `contract_tests_passing >= 134` via `npm test` |
+| R0.2 | DB schema (Drizzle + pgvector + HNSW) | `vectorstore` | **Done** | `src/vectorstore/schema.ts` com 6 tables + HNSW cosine + CHECK source_type/source_uri + 4 unique partial indexes. **Gate:** `tables_count == 6 AND hnsw_index_present == true` via `psql -c "\dt"` + `pg_indexes` |
+| R0.3 | Integration test harness | `tests/integration` | **Done** | `tests/integration/_helpers/{db,env,factories,stub-embedder}.ts` + 8 suites. **Gate:** `integration_tests_passing >= 32` via `npm run test:integration` (atual: 53) |
+
+### Fase 1 — Pipeline core (lib)
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R1.1 | Loaders (PDF + MD + TXT + HTML) | `loaders` | **Done (2026-06-02)** | `Loader<TIn>` interface + 4 impls (`createUnpdfLoader` para PDF, `createRemarkMdLoader` para MD via remark/unified, `createTxtLoader` raw stdlib, `createRehypeHtmlLoader` para HTML via rehype/unified) em `src/loaders/`. Subpath export `looprag/loaders`. **Gate atingido:** `loaded_chunks_count = 4` (target `>= 4`) via `bash scripts/dogfood-loaded-chunks.sh` contra `tests/integration/loaders/fixtures/{txt,md,html,pdf}/`. Plano: `.claude/knowledge-base/plans/r1-1-loaders-plan.md` v1.1 (SHIPPABLE_WITH_CAVEATS 85.2). Aguardando `/review` + merge para arquivamento. |
+| R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | Planned | `Chunker` interface + 2 impls próprios em `src/chunkers/`. **Gate:** chunk de doc 5kB → 5-15 chunks, cada ≤ `max_tokens` declarado; `chunks_within_token_budget == 100%` |
+| R1.3 | Embedders (stub + openai + local) | `embedders` | Partial (stub-only) | `Embedder` interface (DIP) + 3 providers em `src/embedders/`. **Gate:** `cosine(embed(x), embed(x)) == 1.0` + `pairwise_max_cosine_between_distinct_inputs < 0.95` (determinismo + separação) |
+| R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | Partial (raw SQL nos testes) | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
+| R1.5 | Pipeline orchestrator (ingest + query) | `pipeline` | Planned | `src/pipeline/{ingest,query}.ts` compondo loader → chunker → embedder → vectorstore. **Gate:** `e2e_assertions_passing >= 3` cobrindo (a) `ingest(file)` retorna doc_id válido + `chunk_count > 0`, (b) `query(question)` retorna top-1 chunk cujo texto contém o answer fact, (c) citation back-references o chunk_id exato — todas as 3 asserções em UM teste de integration `tests/integration/pipeline/e2e.test.ts` |
+
+### Fase 2 — Quality + observability
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R2.1 | Hybrid retrieval (vector + keyword RRF) | `retrievers` | Planned (schema accepts) | `HybridRetriever` + Postgres `tsvector` FTS + RRF combine em `src/retrievers/hybrid.ts`. **Gate:** rodar 20 queries com termos técnicos raros contra corpus fixo (`tests/integration/retrievers/fixtures/rare-terms.json`); `hybrid_recall_at_5 - vector_recall_at_5 > 0.05` (5 pontos de recall@5 a mais que vector-only). Threshold mais rigoroso que boolean — força o ganho ser mensurável |
+| R2.2 | Reranking (Cohere/Voyage + local cross-encoder) | `rerankers` | Planned (schema accepts `rerank=true`) | `Reranker` interface + Cohere/Voyage API providers + local cross-encoder via `@xenova/transformers`. **Gate:** `rerank=true` reordena top-K; `top-1_rerank_score > top-1_original_score` em ≥ 80% das queries |
+| R2.3 | Evaluation harness | `evaluation` | Planned | `src/evaluation/` com `recall@k`, `precision@k`, `faithfulness`, `MRR`, `NDCG`. **Gate:** dataset de evaluation gold → `recall_at_5 >= 0.80` + `precision_at_5 >= 0.60` |
+| R2.4 | Observability (OpenTelemetry) | `observability` | Planned | `src/observability/trace.ts` com OTel spans em ingest/retrieval/answer + structured logs. **Gate:** UMA invocação de pipeline E2E (ingest + query + answer) produz `traced_spans_per_pipeline_invocation >= 7` (1 span por etapa do pipeline RAG: loader, chunker, embedder, vectorstore.write, retriever, llm_generate, answer_post) — todos exportáveis para Langfuse/Phoenix com `parent_span_id` aninhado |
+
+### Fase 3 — Generation + events
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R3.1 | Answer API (LLM + citations) | `pipeline/answers` | Planned (contract done) | `src/pipeline/answer.ts` compondo retrieval + LLM provider + citation injection. **Gate:** dado fact conhecido em chunk X, `answer(query)` retorna `answer` + `citations[]` onde `citations[0].chunk_id == X.id` |
+| R3.2 | Webhook delivery (HMAC + retry) | `webhooks` | Planned (contract done) | `src/webhooks/delivery.ts` + DLQ via `webhook_deliveries` table. **Gate:** registrar endpoint + disparar `document.created` → endpoint recebe payload assinado em ≤5s; `delivered_at IS NOT NULL` |
+| R3.3 | Streaming answers (SSE) | `pipeline/answers` | Planned | `Answer` schema já aceita `stream: true`; impl SSE em `src/pipeline/stream.ts`. **Gate:** `stream=true` produz fluxo real (não 1-shot disfarçado): `delta_events_count > 1 AND done_event_present == true AND first_delta_arrives_before_done == true` — todas as 3 asserções no mesmo test garantem streaming genuíno |
+
+### Fase 4 — Platform (outros repositórios)
+
+> Itens fora do `looprag` (lib pura). Listados aqui para mapa global; entregue em repos separados.
+
+| ID | Item | Domínio | Status | Entregável + Dogfood gate |
+| --- | --- | --- | --- | --- |
+| R4.1 | REST API server | `looprag-api` (outro repo) | Decision pending (Fastify vs Hono vs NestJS) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
+| R4.2 | SDK TypeScript | `looprag-sdk` (outro repo) | Planned (depende de R4.1) | Cliente TS contra a REST API. **Gate:** exemplo `client.collections.create()` + `client.documents.createFromUrl()` + `client.retrievals.search()` funciona contra API local |
+| R4.3 | SDK Python | `loopknowledge` (outro repo) | Planned | Cliente Python paridade com TS. **Gate:** `pytest examples/` passa contra API local |
+| R4.4 | Dashboard | `looprag-dashboard` (outro repo, Next.js ou Angular) | Decision pending | UI para coleções, documentos, retrieval playground, evaluation runs (PRD §16). **Gate:** E2E Playwright: upload PDF + query no playground devolve chunks com source link |
+| R4.5 | Cloud runtime (LoopScaleCloud RAG) | `loopscalecloud-rag` (outro repo) | **Decision pending** (pergunta em aberto #7) | Versão gerenciada multi-tenant com billing/quotas. **Gate:** signup → instância provisionada em ≤60s; `provisioned_instances_count >= 1` |
+
+### Como o dogfood é exercitado
+
+1. **Toda fase tem um plan** em `.claude/knowledge-base/plans/{slug}-plan.md` com seção `## Dogfood Evolution` (formato em `core/skills/dogfood-validate/SKILL.md`).
+2. **Fluxo do cycle-plan:** `/to-plan` → `/edge-case-plan` → `/deps-audit` → `/plan-confidence` → `/implement` → `/dogfood-validate` → `/review`. O dogfood gate é o gate slice-level entre `/implement` e `/review`.
+3. **Evidência** persistida em `.claude/knowledge-base/dogfood/evidence/{slug}.{json,txt}` por `validation_command` declarado no plan. `/dogfood-validate` lê, compara medido vs target, emite verdict PASS/FAIL/COMMAND_ERROR/NO_CONTRACT.
+4. **R0.* já têm evidência implícita** — os 53 integration tests cobrem o gate. Para os próximos itens, `Dogfood Evolution` será preenchido no plan do slice.
 
 ## Perguntas em aberto
 
 Itens que ainda NÃO foram decididos e cuja resposta vai moldar arquitetura, narrativa ou superfície pública. Não invente respostas — surface a pergunta ao dono antes de assumir.
 
 1. **Voice and tone.** Aspiracional (estilo LoopZero) ou técnico-direto? README atual está em PT-BR, narrativo. Manter? Migrar para inglês? — sem decisão.
-2. **Subpaths futuros.** Estrutura prevista de `src/`: `core/`, `loaders/`, `chunkers/`, `embedders/`, `vectorstore/`, `retrievers/`, `pipeline/`. Cada uma vira subpath export? Quais são públicas vs internas? — definir quando primeira fatia de domínio for implementada.
-3. **Loaders além de PDF.** PRD §9.1 lista PDF, TXT, MD, HTML, DOCX, CSV, JSON, URL. PDF já travado (`unpdf`). Para os demais: usar libs maduras (cheerio/remark/etc) ou interface plugável? Quais entram no MVP da lib vs ficam para depois (YAGNI)?
-4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)?
-5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded?
-6. **LLM provider para answer API (PRD §RF-013).** A lib expõe `generateAnswer()`? Qual provider default? Interface plugável obrigatória desde o início (caso de uso plural justifica DIP)?
+2. **Subpaths futuros.** Pattern estabelecido em R0.1 (`./contract/*`) e R1.1 (`./loaders`): cada domain dir vira UM subpath público; sub-módulos internos não são exportados. R1.2-R1.5 seguirão o mesmo. **Decisão implícita confirmada por uso — promover quando R1.2 shippar com `./chunkers`.**
+4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)? — **bloqueia R2.1**.
+5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded? — **bloqueia R2.2**.
+6. **LLM provider para answer API (PRD §RF-013).** A lib expõe `generateAnswer()`? Qual provider default? Interface plugável obrigatória desde o início (caso de uso plural justifica DIP)? — **bloqueia R3.1; decidir ANTES de R1.5 porque o orchestrator precisa saber se injeta LLM via DIP**.
 7. **Cloud runtime.** PRD §20.2-20.4 descreve LoopScaleCloud Developer/Pro/Enterprise. Esse runtime gerenciado existe no roadmap deste repo (espelhando `loopmem/cloud`) ou fica fora? — não confirmado pelo dono.
-8. **IDs de domínio.** PRD usa prefixos `col_`, `doc_`, `chk_`, `job_`, `trace_`. UUID com prefix? Cuid2 com prefix? Sequencial? — definir antes do schema Drizzle.
-9. **Storage de arquivos.** PRD prescreve S3-compatible (MinIO/R2/S3). Como lib pura, isso fica fora deste repo? Ou expõe interface `BlobStore` para o consumidor injetar?
+9. **Storage de arquivos.** PRD prescreve S3-compatible (MinIO/R2/S3). Como lib pura, isso fica fora deste repo? Ou expõe interface `BlobStore` para o consumidor injetar? — R1.1 mostrou que `Buffer` + ESM `file://` resolvem o MVP sem `BlobStore`; revisitar se 2º consumer pedir abstração.
 
 Cada item resolvido vira uma linha em "Decisões travadas" + entrada no `CHANGELOG.md` + (quando estratégico) ADR sob `.claude/knowledge-base/adrs/` (estrutura ainda não criada).
+
+### Perguntas resolvidas (histórico)
+
+- **#3 Loaders além de PDF** — RESOLVIDA 2026-06-02 via R1.1. Adoptado libs maduras: `remark` para MD, `rehype` para HTML, raw stdlib para TXT (CSV/DOCX/JSON/URL ficam para depois — YAGNI). Sem interface plugável no MVP (ADR D1 do R1.1 — interface única `Loader<TIn>` não-ABC). Materializado em "Decisões travadas → Componentes do pipeline".
+- **#8 IDs de domínio** — RESOLVIDA IMPLÍCITA em R0.1 (commit `a191a83`). Adoptado `@paralleldrive/cuid2` + `IdSchema(prefix)` runtime guard. Prefixos `col_`/`doc_`/`chk_`/etc. seguem o PRD. Materializado em "Decisões travadas → Componentes do pipeline → ID factory".
 
 ## Relação com outros pilares
 

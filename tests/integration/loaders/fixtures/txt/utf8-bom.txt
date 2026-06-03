@@ -1,0 +1,2 @@
+﻿Hello with BOM.
+Line 2.
