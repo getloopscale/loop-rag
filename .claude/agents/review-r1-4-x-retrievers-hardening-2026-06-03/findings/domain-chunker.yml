@@ -1,0 +1,299 @@
+agent: review-r1-4-x-retrievers-hardening-domain-chunker
+review_target: main..HEAD for plan r1-4-x-retrievers-hardening
+domain: chunker
+domain_specific_patterns_checked:
+  - tokenizer_DI_lifecycle_ownership
+  - tokenizer_idempotent_dispose
+  - tokenizer_post_dispose_fail_loud
+  - tokenizer_error_wrapping_with_cause_and_context
+  - oversized_fixture_safety_margin_vs_bpe_drift
+  - fixture_generation_determinism
+  - chunker_public_surface_scope_creep_guard
+
+findings:
+  # =====================================================================
+  # MAJOR — ownership contract ambiguous for "caller-built default tokenizer"
+  # =====================================================================
+  - id: F-dom-chunker-1
+    severity: MAJOR
+    file: src/embedders/openai-embedder.ts
+    line: 183
+    plan_ref: T0.1 EC-1 — _ownsTokenizer flag distinguishes default vs injected
+    domain_anchor: src/chunkers/types.ts:18 Tokenizer interface (lifecycle owned by caller per ADR D6)
+    summary: |
+      The `ownsTokenizer = opts.tokenizer === undefined` flag treats EVERY
+      injected tokenizer as caller-owned, including the scenario where the
+      caller writes `createOpenAIEmbedder({ tokenizer: createTiktokenTokenizer({ encoding: 'cl100k_base' }) })`
+      — i.e., the caller constructed a tokenizer JUST FOR THIS EMBEDDER and
+      reasonably expects the embedder to dispose it. The contract is correct
+      for the R1.5 multi-consumer scenario (shared instance) but is silently
+      wrong for the single-consumer convenience path. Result: a slow WASM
+      heap leak in tests/scripts that pass a tokenizer to override the
+      default encoding (e.g., `o200k_base` for gpt-4o) without explicitly
+      keeping a handle to dispose it.
+    evidence: |
+      ```ts
+      // src/embedders/openai-embedder.ts:183
+      const ownsTokenizer = opts.tokenizer === undefined;
+      ```
+      Plus dispose() at line 239:
+      ```ts
+      dispose() {
+        if (ownsTokenizer) tokenizer.dispose?.();
+      }
+      ```
+      The flag tracks REFERENCE source (parameter passed vs default-constructed)
+      — NOT ownership intent. The two are conflated.
+
+      Neither the public type `OpenAIEmbedderOptions.tokenizer` (line 53) nor
+      the dispose docstring (line 235-240) declares the contract to callers.
+      A user reading the type signature has no way to know they are
+      implicitly responsible for cleanup of a tokenizer they constructed
+      inline.
+    recommended_action: |
+      Two options — pick one and document:
+
+      (A) Keep current semantics, document explicitly. Add JSDoc to
+          `OpenAIEmbedderOptions.tokenizer` clarifying: "When supplied, the
+          caller owns the lifecycle; `embedder.dispose()` will NOT dispose
+          it. To delegate ownership to the embedder, omit this option and
+          set `model` to control encoding."
+      (B) Add an explicit `disposeTokenizer?: boolean` option that overrides
+          the inferred ownership: `const ownsTokenizer = opts.disposeTokenizer ?? (opts.tokenizer === undefined);`
+          Then callers building a tokenizer just for this embedder can opt
+          into auto-disposal: `createOpenAIEmbedder({ tokenizer: t, disposeTokenizer: true })`.
+
+      (A) is cheaper and matches what the plan declared (T0.1 EC-1). (B) is
+      more honest about the ambiguity but adds API surface. R1.5 should
+      revisit if shared-tokenizer usage is the dominant pattern.
+
+  # =====================================================================
+  # MAJOR — T0.1 default_tokenizer_dispose_chains test does NOT actually
+  # verify the dispose chain. Self-acknowledged decorative test.
+  # =====================================================================
+  - id: F-dom-chunker-2
+    severity: MAJOR
+    file: tests/integration/embedders/openai-embedder.test.ts
+    line: 424
+    plan_ref: T0.1 RED — openai_embedder_disposes_default_tokenizer_only
+    domain_anchor: plan §T0.1 TDD "spy on default tokenizer.dispose; assert called exactly once"
+    summary: |
+      The T0.1 `default_tokenizer_dispose_chains` test acknowledges in its
+      OWN comment (lines 434-439) that the assertion is weakened to "dispose
+      runs without error AND a second dispose call also runs without error".
+      The plan's RED requirement was "spy on default tokenizer.dispose;
+      assert called exactly once after embedder.dispose". The shipped test
+      asserts only NO THROW — it would still pass if `dispose()` was a
+      no-op AND `ownsTokenizer` was hardcoded false. The test guarantees
+      idempotency, not the ownership branch.
+
+      The sibling test `injected_tokenizer_lifecycle_not_disposed` (line 445)
+      DOES use a `vi.fn()` spy correctly. The asymmetry is precisely what
+      lets a regression slip past: a future refactor that breaks the
+      default-owned branch would leave both tests green.
+    evidence: |
+      ```ts
+      // openai-embedder.test.ts:434-441
+      // Replace the default tokenizer's dispose via prototype interception is
+      // brittle — instead we exercise the ownership branch by calling dispose
+      // twice and asserting no throw; a real tiktoken handle.dispose() is
+      // idempotent in this implementation. ...
+      expect(() => e.dispose?.()).not.toThrow();
+      expect(() => e.dispose?.()).not.toThrow();
+      ```
+    recommended_action: |
+      Export `createTiktokenTokenizer` factory from a module-mockable path
+      and use `vi.mock('../../src/chunkers/tiktoken-tokenizer.js', ...)` OR
+      restructure `createOpenAIEmbedder` to accept an optional
+      `tokenizerFactory` so the test can inject a spied default. Then assert
+      `defaultSpy.dispose` was called once after `embedder.dispose()`.
+
+      Alternative (cheaper but weaker): split into 2 explicit assertions
+      against `ownsTokenizer` semantics — e.g., expose the flag via a debug
+      symbol guarded by `NODE_ENV === 'test'`. Less invasive than mocking
+      tiktoken at module level.
+
+  # =====================================================================
+  # MINOR — Tokenizer interface contract is silent on dispose idempotency
+  # at the interface level (only the impl docs document it)
+  # =====================================================================
+  - id: F-dom-chunker-3
+    severity: MINOR
+    file: src/chunkers/types.ts
+    line: 27
+    plan_ref: T0.1 EC-1 (ownership contract); R1.2 ADR D6 (Tokenizer lifecycle)
+    domain_anchor: Inquebrável Rule 8 — fail-loud + Rule 13 (interfaces document contracts)
+    summary: |
+      `Tokenizer.dispose?()` JSDoc says "Optional cleanup ... Idempotent."
+      and "After dispose, encode and decode MUST throw ChunkerError". The
+      idempotency clause is a one-word claim with no behavioral spec —
+      ambiguous whether: (a) the second call is a silent no-op, or (b) it
+      throws because the resource is gone, or (c) it returns a specific
+      result. tiktoken-tokenizer.ts:62 chose (a) silent no-op. R1.5
+      consumers stacking multiple `dispose()` calls (e.g., a `using` block
+      + an explicit finalizer) cannot tell from the interface alone whether
+      they will see a throw.
+
+      Also: the JSDoc claims dispose returns void but `dispose?: () => void`
+      is a Promise-incompatible signature — an async cleanup (e.g.,
+      `@huggingface/transformers` for R1.3.x) would not fit this contract.
+      Worth flagging now since the plan's CHANGELOG context mentions R1.5
+      pipeline orchestrator + R1.3.x local embedder both depend on this
+      interface.
+    evidence: |
+      ```ts
+      // src/chunkers/types.ts:23-28
+      /** Optional cleanup (WASM heap, native handles). Idempotent.
+       *
+       * After dispose, `encode` and `decode` MUST throw `ChunkerError`
+       * (Inquebrável Rule 8 — fail-loud over corrupt-silently). */
+      dispose?(): void;
+      ```
+    recommended_action: |
+      Tighten the JSDoc: "Second and subsequent calls to `dispose()` MUST be
+      silent no-ops (return without throwing). Implementations that cannot
+      guarantee this MUST throw `ChunkerError` on the second call rather
+      than corrupting state silently." Also document that the contract is
+      sync; async cleanup needs a follow-up (R1.3.x) ADR. Out of scope for
+      THIS plan, but flag for R1.5 plan author.
+
+  # =====================================================================
+  # MINOR — oversized.txt fixture is committed but generation determinism
+  # is NOT pinned to a tiktoken version in tests
+  # =====================================================================
+  - id: F-dom-chunker-4
+    severity: MINOR
+    file: tests/integration/embedders/fixtures.test.ts
+    line: 47
+    plan_ref: T0.3 EC-3 — safety margin `>= 9000` tokens absorbs BPE drift
+    domain_anchor: T0.3 DoD "Token count >= 9000 verified (EC-3 safety margin above 8191 hard limit)"
+    summary: |
+      The EC-3 safety margin (9000) was chosen to absorb tiktoken BPE drift.
+      The shipped fixture is 44,699 bytes of Lorem Ipsum (≈14,000 tokens per
+      the generator's estimate). Plenty of headroom against the 9000 floor.
+      However: tiktoken bumps that REDUCE token efficiency on Latin prose
+      (hypothetically possible — e.g., dictionary expansion) would push the
+      count UP toward boundaries that affect downstream embedder tests, not
+      DOWN below 9000. The margin protects against drift in the wrong
+      direction.
+
+      No regression test verifies `tokens.length <= 16000` (or similar
+      upper bound). A pathological tiktoken bump generating 20k+ tokens on
+      this fixture would silently change the semantics of any downstream
+      test that uses `oversized.txt` as "just above the limit" content
+      (e.g., truncation re-encode loop tests in openai-embedder.test.ts).
+    evidence: |
+      ```ts
+      // tests/integration/embedders/fixtures.test.ts:52
+      expect(tokens.length).toBeGreaterThanOrEqual(9000);
+      ```
+      Plus tiktoken pinned only at major: `"tiktoken": "^1.0.22"` in
+      package.json — minor + patch bumps could in principle ship vocab
+      changes (though tiktoken has been stable).
+    recommended_action: |
+      Add `expect(tokens.length).toBeLessThanOrEqual(16000)` (or whatever
+      ceiling matches the generator's 100-paragraph design). Cheap defense
+      against silent upstream drift. Alternatively, pin tiktoken to
+      `~1.0.22` (patch range only) if the team treats this as a
+      reproducibility-critical dep. Out of scope to fix here — flag for
+      R1.5 to consider when the orchestrator's E2E tests start depending
+      on this fixture more deeply.
+
+  # =====================================================================
+  # MINOR — truncateToLimit error context is rich for diagnosing but the
+  # test only spot-checks one stage
+  # =====================================================================
+  - id: F-dom-chunker-5
+    severity: MINOR
+    file: src/embedders/openai-embedder.ts
+    line: 111
+    plan_ref: T0.2 Acceptance — truncateToLimit wraps raw tokenizer errors in EmbedderError + cause preserved
+    domain_anchor: Inquebrável Rule 8 — error context for diagnostics
+    summary: |
+      `truncateToLimit` wraps three distinct failure modes (`initial_encode`,
+      `shrink_loop`, "could not fit"). Context payloads are well-shaped —
+      they include `model`, `stage`, `attempt`, `sliceLen` per the agent
+      brief checklist. However the T0.2 test (`wraps_raw_tokenizer_error_in_embedder_error`,
+      line 375) only exercises the `initial_encode` path. The `shrink_loop`
+      wrapping (line 111-115) has no test — if a refactor accidentally
+      strips the try/catch on the slice-loop, the regression goes silent.
+
+      Specifically the test asserts `wrapped.context?.['stage']).toBe('initial_encode')`
+      but no companion test asserts `'shrink_loop'` stage when the
+      tokenizer fails mid-iteration.
+    evidence: |
+      ```ts
+      // src/embedders/openai-embedder.ts:108-116 — shrink_loop wrap (untested)
+      try {
+        candidate = tokenizer.decode(tokens.slice(0, sliceLen));
+        reencoded = tokenizer.encode(candidate);
+      } catch (err) {
+        if (err instanceof EmbedderError) throw err;
+        throw new EmbedderError(
+          'tokenizer encode/decode failed during truncation shrink loop',
+          err,
+          { model, stage: 'shrink_loop', attempt, sliceLen },
+        );
+      }
+      ```
+    recommended_action: |
+      Add ONE companion test in openai-embedder.test.ts: tokenizer whose
+      `encode` succeeds on first call (large array) but whose `decode` or
+      second `encode` throws → assert wrapping with `stage: 'shrink_loop'`
+      and `attempt` present in context. Low cost; closes the regression gap.
+      Optional for this slice (would not block) but valuable before R1.5
+      lands.
+
+  # =====================================================================
+  # INFO — chunker public API surface check: no scope creep
+  # =====================================================================
+  - id: F-dom-chunker-6
+    severity: INFO
+    file: src/chunkers/index.ts
+    line: 1
+    plan_ref: Plan §Integration Tests "NEW public contracts EXTENDED"
+    domain_anchor: CLAUDE.md § Subpath exports (one subpath per domain)
+    summary: |
+      Plan declares only `looprag/retrievers` re-export path change
+      (filter-composer promotion) and NO change to `looprag/chunkers`.
+      Verified: no new exports added to src/chunkers/index.ts in any task.
+      The tokenizer-lifecycle work (T0.1, T0.2) extends behavior internal
+      to createOpenAIEmbedder without touching the chunker public surface.
+      No scope creep observed.
+
+      Forward-looking observation: R1.5 pipeline orchestrator will likely
+      need to share ONE tokenizer instance across embedder + chunker
+      consumers, which is exactly the multi-consumer scenario that motivated
+      T0.1 EC-1. The interface contract (F-dom-chunker-3) and the ownership
+      contract (F-dom-chunker-1) should both be sharpened BEFORE R1.5 ships
+      its first multi-tokenizer-sharing test. Not a defect in R1.4.x —
+      flagged so R1.5 planner has visibility.
+    evidence: ""
+    recommended_action: |
+      No action required for this slice. Surface F-dom-chunker-1 and
+      F-dom-chunker-3 to the R1.5 plan author as input.
+
+summary:
+  total_findings: 6
+  by_severity:
+    BLOCKER: 0
+    CRITICAL: 0
+    MAJOR: 2     # F-dom-chunker-1, F-dom-chunker-2
+    MINOR: 3     # F-dom-chunker-3, F-dom-chunker-4, F-dom-chunker-5
+    INFO: 1      # F-dom-chunker-6
+  recommendation: |
+    Slice is RELEASE-READY from the chunker/tokenizer perspective with two
+    MAJOR caveats worth absorbing before R1.5 work begins. F-dom-chunker-1
+    (ownership contract ambiguity for caller-built default tokenizers) and
+    F-dom-chunker-2 (T0.1 default-dispose test is decorative, not assertive)
+    are the load-bearing ones. The 3 MINOR findings are quality nits that
+    can be deferred. INFO confirms no chunker public-surface scope creep.
+
+    Honest gap: the slice's TDD commitment for T0.1 ("spy on default
+    tokenizer.dispose; assert called exactly once") was substituted at
+    implementation time with an idempotency-only assertion, with the
+    rationale "prototype interception is brittle" surfaced inline. The
+    rationale is reasonable but the substitution was not absorbed as an
+    ADR — the plan still reads as if the original assertion shipped. Worth
+    a one-line plan correction or a follow-up ADR-DEFER marker before
+    archive.
