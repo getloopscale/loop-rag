@@ -80,6 +80,15 @@ INTEGRAÇÃO:
   [ ] O caller recebe erros tipados (Go struct + `errors.Is/As`-friendly) ou panic/genéricos?
   [ ] O contrato de dependência (DIP em `.claude/rules/architecture.md`, enforced por `.claude/hooks/boundary-check.sh`) é respeitado?
   [ ] Public API surface (`pkg/`, gRPC `.proto`) explícita e versionada?
+
+CONTRACTS + INTEGRATION TESTS (added 2026-06-02 — INQUEBRÁVEL):
+  [ ] Plan tem `## Integration Tests` section? (HARD: missing → INVALID 49)
+  [ ] Cada NEW subpath em `package.json#exports` está declarado em "NEW public contracts EXTENDED"?
+  [ ] Cada edit em `tests/integration/**/*.test.ts` está listado em "Existing integration tests TOUCHES" OU "NEW integration tests ADDS"?
+  [ ] NEW test paths declarados batem com vitest integration glob `tests/integration/**/*.test.ts`?
+  [ ] Cada subpath `@usetheo/rag/*` importado no código está listado em "Existing contracts consumed"?
+  [ ] Há scenario em `## Goal` ou `## Objective` que NÃO mapeia para nenhuma linha do "Integration scenarios coverage matrix"? → SHOULD TEST
+  [ ] Algum test file declarado em "NEW" requer env var (ex: `THEORAG_PG_URI`) que pode silenciosamente SKIPar em CI? → DOCUMENT ou MUST FIX dependendo do severity
 ```
 
 **Ignore os checks que não se aplicam.** Nem toda task tem I/O. Nem toda task tem concorrência. Só marque o que é relevante.
