@@ -1,0 +1,242 @@
+agent: review-r1-1-loaders-wiring
+review_target: develop branch — R1.1 loaders slice (CLAUDE.md roadmap R1.1)
+plan: .claude/knowledge-base/plans/r1-1-loaders-plan.md
+plan_version: v1.1
+date: 2026-06-03
+
+scope:
+  files_audited:
+    - src/loaders/index.ts                # barrel
+    - src/loaders/types.ts                # Loader, LoadOptions, LoadedChunk, LoadedChunkMeta, LoaderError
+    - src/loaders/txt-loader.ts
+    - src/loaders/unpdf-loader.ts
+    - src/loaders/remark-md-loader.ts
+    - src/loaders/rehype-html-loader.ts
+    - src/loaders/__tests__/index.test.ts
+    - src/loaders/__tests__/types.test.ts
+    - tests/integration/loaders/*.test.ts (5 files)
+    - tests/integration/loaders/fixtures/** (10 fixtures)
+    - scripts/dogfood-loaded-chunks.sh
+    - package.json (exports['./loaders'])
+
+triad_revalidation:
+  total_new_public_symbols: 10
+  symbols:
+    - createTxtLoader
+    - createUnpdfLoader
+    - createRemarkMdLoader
+    - createRehypeHtmlLoader
+    - Loader        # interface (type-only)
+    - LoadedChunk   # interface (type-only)
+    - LoadedChunkMeta  # interface (type-only)
+    - LoadOptions      # interface (type-only)
+    - LoaderError      # class
+    - "src/loaders/index.ts barrel"  # module-level
+  pillar_a_honest_pass: 10 / 10   # library-public-API surface; package.json exports is the formal "caller contract" (see F-wire-1 rationale)
+  pillar_b_honest_pass: 5 / 10    # only the 4 factories + LoaderError are exercised in tests/integration/; 4 types and barrel are NOT (see F-wire-2)
+  pillar_c_observed: yes          # loaded_chunks_count=4 (target >=4) in dogfood evidence
+
+re_run_commands:
+  - cmd: "npm test"
+    result: "140 passed (14 files), 0 type errors, 755ms"
+  - cmd: "npm run test:integration -- tests/integration/loaders/"
+    result: "25 passed (5 files), 992ms"
+  - cmd: "bash scripts/dogfood-loaded-chunks.sh"
+    result: "loaded_chunks_count = 4"
+  - cmd: "grep -rn 'src/loaders' --include='*.ts'"
+    result: "all consumers identified; barrel referenced only by src/loaders/__tests__/index.test.ts; integration tests use direct file imports"
+
+subpath_drift_check:
+  package_json_export: "./loaders -> ./src/loaders/index.ts"
+  barrel_exports:
+    - createTxtLoader
+    - createUnpdfLoader
+    - createRemarkMdLoader
+    - createRehypeHtmlLoader
+    - "type Loader"
+    - "type LoadOptions"
+    - "type LoadedChunk"
+    - "type LoadedChunkMeta"
+    - LoaderError
+  verdict: NO_DRIFT
+  notes: |
+    package.json exports['./loaders'] correctly points at src/loaders/index.ts.
+    All 9 symbols in the barrel are present in types.ts/loader files. No phantom export.
+
+dip_boundaries:
+  cross_layer_imports_found: 0
+  notes: |
+    src/loaders/* only imports from ./types.js (intra-module) and external packages
+    (unpdf, unified, remark-parse, rehype-parse). No imports from src/core/, src/vectorstore/,
+    or other tier dirs. No violations of architecture.md DIP layer rules.
+
+dead_export_check:
+  candidates:
+    - symbol: Loader
+      status: NOT_DEAD_BUT_UNEXERCISED
+      rationale: Type-only export consumed at compile time by 4 loader files (TIn binding); part of the public lib contract per ADR D1
+    - symbol: LoadedChunkMeta
+      status: NOT_DEAD_BUT_UNEXERCISED
+      rationale: Embedded in LoadedChunk (loaded chunks assert .meta fields). Public-API type; consumers will use it
+    - symbol: LoadOptions
+      status: NOT_DEAD_BUT_UNEXERCISED
+      rationale: Used as parameter type in load() impls; consumers pass {sourceUri}
+    - symbol: LoadedChunk
+      status: NOT_DEAD_BUT_UNEXERCISED
+      rationale: Direct integration tests typecheck import LoadedChunk; runtime usage in collect() helper. Indirect via factories' return type
+
+findings:
+  - id: F-wire-1
+    severity: INFO
+    file: src/loaders/index.ts
+    line: 1
+    plan_ref: "Plan v1.1 § ADR D1 (interface única) + CLAUDE.md § shape (Lib pura)"
+    summary: |
+      Pillar (a) static-caller verdict for the 4 loader factories + LoaderError relies on the
+      `package.json#exports['./loaders']` subpath. NO in-repo production code (outside
+      src/loaders/ itself) imports them today — this is by design for a LIB-PURE repo
+      where the public subpath IS the deliverable.
+    evidence: |
+      grep -rn 'createTxtLoader|createUnpdfLoader|createRemarkMdLoader|createRehypeHtmlLoader' --include='*.ts'
+        → 10 hits across: 4 loader files (definitions), src/loaders/index.ts (re-export),
+          src/loaders/__tests__/index.test.ts (barrel contract test),
+          4 tests/integration/loaders/*.test.ts (direct-file imports).
+        → Zero hits in any other src/ subdir.
+      package.json#exports['./loaders'] → src/loaders/index.ts (this IS the production caller surface for npm consumers).
+    rationale: |
+      The wiring-knowledge skill explicitly warns: "NEVER classify a symbol 'wired' because it's
+      RE-EXPORTED in an index.ts barrel — barrels are not consumers." For a normal application
+      this would be a BLOCKER. For a LIB-PURE repo where the barrel IS the npm subpath export
+      (declared in package.json#exports), the package.json entry serves as the formal
+      caller contract — external npm consumers will import from '@usetheo/rag/loaders'.
+      CLAUDE.md § Decisões travadas explicitly anchors "Shape deste repo: Lib pura".
+      Plan v1.1 T3.1 explicitly creates the barrel as deliverable; T3.2 ships changelog
+      announcing the subpath. This is conscious library-shape design, not orphan code.
+    recommended_action: |
+      Acceptable AS-IS. Future R1.5 (Pipeline orchestrator) will exercise these factories
+      from src/pipeline/ingest.ts — at that point pillar (a) will gain in-repo static
+      callers naturally. Optionally add a publint or arethetypeswrong check in CI to
+      defend the subpath contract.
+
+  - id: F-wire-2
+    severity: MINOR
+    file: src/loaders/types.ts
+    line: 9
+    plan_ref: "cycle-implement.md § Wiring triad pillar (b)"
+    summary: |
+      Types LoadedChunkMeta, LoadOptions, Loader<TIn> are exposed via the barrel but never
+      directly referenced by name in tests/integration/loaders/. Only LoadedChunk and LoaderError
+      appear in test imports. The other 3 types are validated only via TypeScript compilation
+      (e.g., AsyncIterable<LoadedChunk> return type of load() inferred).
+    evidence: |
+      grep -rn 'LoadedChunkMeta\|LoadOptions\|Loader<' tests/ → only Loader< inside src/loaders/.
+      grep -rn 'LoadedChunk\b' tests/integration/loaders/ → 4 hits, one per loader test (collect helper signature).
+      grep -rn 'LoaderError' tests/integration/loaders/ → 4 hits in unpdf-loader.test.ts only.
+    rationale: |
+      cycle-implement.md pillar (b) requires "new behavior exercised in tests/integration/".
+      The behavior IS exercised indirectly: LoadedChunkMeta fields (sourceUri, chunkIndex,
+      pageNumber, headingPath) ARE asserted in tests (e.g., remark-md-loader.test.ts line 35
+      asserts `headingPath: ['Pão de queijo', 'Ingredientes']`). LoadOptions IS exercised by
+      every "opts.sourceUri overrides default" test. Loader<TIn> is exercised by the factory
+      return types. Direct symbolic imports are absent but functional coverage is present.
+    recommended_action: |
+      No action required. Tests assert against the meta structure that the types declare;
+      they just don't name-import the type. Future hardening: add a single typeguard test
+      that imports LoadOptions and LoadedChunkMeta to make the contract explicit.
+
+  - id: F-wire-3
+    severity: MINOR
+    file: src/loaders/__tests__/index.test.ts
+    line: 11
+    plan_ref: "Plan v1.1 T3.1 — barrel test"
+    summary: |
+      The barrel src/loaders/index.ts is exercised by a CONTRACT test (vitest.contract.config.ts)
+      and not by any tests/integration/ file — integration tests import each loader from its
+      direct file path (e.g., '../../../src/loaders/txt-loader.js') rather than from
+      '@usetheo/rag/loaders'. The barrel's pillar (b) "integration test" coverage is therefore
+      via the contract layer.
+    evidence: |
+      grep -rn 'from .*loaders/index' --include='*.ts' → only src/loaders/__tests__/index.test.ts.
+      tests/integration/loaders/*.test.ts → each imports from '../../../src/loaders/{file}.js' directly.
+    rationale: |
+      This is a defensible choice: integration tests need to know the underlying loader file
+      to test its behavior against fixtures; the barrel test verifies the export surface in
+      isolation. The barrel's "wiring" is effectively the npm subpath contract (F-wire-1) +
+      the contract test. Acceptable but not ideal — a future integration test that imports
+      one loader via the barrel (e.g., to simulate the npm-consumer journey) would close
+      the loop. Falls under Inquebrável Rule 6 ("Testes são documentação executável") —
+      such a smoke test documents the public consumer pathway.
+    recommended_action: |
+      Consider adding one integration smoke test that imports a factory via the relative
+      barrel path (src/loaders/index.js) and runs against a fixture, to formally exercise
+      the subpath wiring in integration. Not a blocker for R1.1 ship.
+
+  - id: F-wire-4
+    severity: INFO
+    file: scripts/dogfood-loaded-chunks.sh
+    line: 27
+    plan_ref: "Plan v1.1 T0.4 (EC-4 + EC-5 absorption)"
+    summary: |
+      Pillar (c) runtime-metric proof is honestly observed. The dogfood wrapper script
+      parses Vitest JSON for assertions matching 'loads .* fixture into >= 1 chunks' that
+      passed, then emits {"metric_name":"loaded_chunks_count","value":N}. Exactly 4 such
+      assertions exist (one per loader, lines 15, 16, 15, 15 of the 4 *.test.ts files).
+      Value=4 matches target >=4 with zero margin — this is the minimum honest reading.
+    evidence: |
+      bash scripts/dogfood-loaded-chunks.sh → loaded_chunks_count=4
+      grep -rn 'loads .* fixture into >= 1 chunks' tests/ → 4 hits, one per loader test.
+      Evidence file: .claude/knowledge-base/dogfood/evidence/r1-1-loaders-loaded-chunks-count.json
+        contents: {"metric_name":"loaded_chunks_count","value":4}
+    rationale: |
+      The script is deterministic + honest: it only counts PASSED assertions matching a
+      named convention. No fabrication risk (script does not assert any minimum itself;
+      /dogfood-validate consumes the file and gates against plan-declared target_value).
+      The margin (4 == 4) means any single loader regression would drop the metric and
+      fail the gate.
+    recommended_action: |
+      No action required. As Phase 2 / R1.2 land, additional loader-exercising tests
+      will naturally widen the margin.
+
+  - id: F-wire-5
+    severity: INFO
+    file: src/loaders/types.ts
+    line: 47
+    plan_ref: "Plan v1.1 ADR D1 + Inquebrável Rule 8 (Error Handling)"
+    summary: |
+      LoaderError is genuinely wired: thrown by createUnpdfLoader for empty input (line 26)
+      and unpdf failures (line 34); thrown by createRemarkMdLoader (line 49) and
+      createRehypeHtmlLoader (line 53) for parser failures. Asserted in unpdf-loader.test.ts
+      EC-7 (line 66: instanceof LoaderError + cause + context.byteLength).
+    evidence: |
+      grep -rn 'LoaderError' src/loaders/ → 3 throw sites (unpdf, remark, rehype)
+      grep -rn 'LoaderError' tests/integration/ → unpdf-loader.test.ts: 3 hits (EC-7 + empty buffer test)
+    recommended_action: |
+      None. Consider adding assertion-based tests for the remark/rehype throw paths to
+      close coverage (currently only happy + empty paths exercised for those two).
+      Not a blocker.
+
+cross_pillar_invariants:
+  - invariant: "Every dogfood-counted test increments loaded_chunks_count by exactly 1"
+    verdict: HOLDS
+    evidence: |
+      Script counts passed assertions matching 'loads .* fixture into >= 1 chunks'.
+      There are exactly 4 such assertions in 4 test files (one per loader). Sum = 4.
+  - invariant: "Every loader factory has at least one integration test asserting chunks.length >= 1"
+    verdict: HOLDS
+    evidence: |
+      txt-loader.test.ts L15-19 / unpdf-loader.test.ts L16-20 /
+      remark-md-loader.test.ts L15-19 / rehype-html-loader.test.ts L15-19.
+
+aggregate_verdict:
+  triad_status: PASS (with library-shape caveats documented in F-wire-1 + F-wire-3)
+  blocker_count: 0
+  critical_count: 0
+  major_count: 0
+  minor_count: 2  # F-wire-2, F-wire-3
+  info_count: 3   # F-wire-1, F-wire-4, F-wire-5
+  recommendation: READY_TO_MERGE
+  notes: |
+    R1.1 ships as the first library-product slice; pillar (a) wiring is by design satisfied
+    via the package.json subpath export rather than an in-repo production caller (consistent
+    with CLAUDE.md § shape "Lib pura"). When R1.5 lands (Pipeline orchestrator),
+    src/pipeline/ingest.ts will become the natural in-repo consumer of these factories.

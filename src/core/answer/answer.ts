@@ -19,7 +19,7 @@ export const ConfidenceSchema = z.enum(['high', 'medium', 'low']);
 export type Confidence = z.infer<typeof ConfidenceSchema>;
 
 /**
- * Answer entity (RAG vendor /responses renamed per D6). When status != completed,
+ * Answer entity (upstream /responses renamed per D6). When status != completed,
  * answer is null.
  */
 export const AnswerSchema = z.object({

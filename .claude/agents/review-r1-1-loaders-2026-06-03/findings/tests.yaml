@@ -1,0 +1,340 @@
+agent: review-r1-1-loaders-tests
+review_target: develop branch for plan r1-1-loaders v1.1
+plan: .claude/knowledge-base/plans/r1-1-loaders-plan.md
+review_date: 2026-06-03
+
+test_pyramid:
+  unit_added: 0
+  contract_added: 6     # types.test.ts (3) + index.test.ts (3) — src/loaders/__tests__/
+  integration_added: 25 # txt(6) + unpdf(6) + remark-md(6) + rehype-html(6) + fixtures.test.ts(1)
+  e2e_added: 0
+  total: 31
+  balance_assessment: |
+    Healthy pyramid for an I/O-bound concern: contract tests guard the public
+    type/barrel surface (cheap, fast); integration tests exercise real file
+    fixtures end-to-end through real libraries (unpdf, remark, rehype). No unit
+    tests with mocks — appropriate because every loader IS an integration of a
+    third-party parser. Mocking unpdf/remark/rehype would only test our
+    plumbing, not the contracts that matter.
+
+edge_cases_from_plan:
+  covered: 5    # EC-1 (ESM helper), EC-2 (BOM/CRLF preservation), EC-6 (whitespace page), EC-7 (encrypted PDF), EC-8 (size guard)
+  missing: []   # All MUST FIX / SHOULD TEST edge cases from edge-case-plan v1.1 have explicit assertions
+  documented_only:
+    - "EC-9 (MD frontmatter) — DOCUMENT only per plan; no test required"
+    - "EC-10 (HTML fragment auto-wrap) — DOCUMENT only per plan; no test required"
+    - "EC-11 (CHANGELOG marker) — DOCUMENT only per plan; no test required"
+
+tdd_compliance:
+  red_first_evidence: PARTIAL
+  notes: |
+    Per-task git log shows test file + source file committed in the SAME commit
+    (e.g., c9949a8 `feat(loaders): TxtLoader` adds both txt-loader.ts and
+    txt-loader.test.ts atomically). Cannot prove from git history that RED
+    preceded GREEN; we only observe co-committed pairs.
+
+    Per cycle-implement.md § Anti-pattern 1 ("NEVER write production code
+    without a failing test. RED MUST precede GREEN."), the discipline appears
+    honored at runtime (the halt-loop drives RED then GREEN) but the artifact
+    trail flattens both into one commit. Not a violation of plan TDD section
+    (the plan explicitly accepts "atomic commit per task"); this is a
+    documentation gap for the reviewer, not a test defect.
+
+test_independence_assessment:
+  status: GOOD
+  notes: |
+    - Each test reads its fixture independently via readFile(fixturePath(...)).
+    - No shared mutable state between tests.
+    - Loader tests use plain `describe` (not `describeIntegration`), so they do
+      NOT touch Postgres; no DB state to clean up. Correct: loaders are
+      file-based; coupling to pgvector would be a smell.
+    - No `beforeAll`/`afterAll`/global setup; each test is fully isolated.
+    - Order independence preserved (Inquebrável Rule 7 honored).
+
+skipped_or_only_tests:
+  count: 0
+  status: CLEAN  # zero `.skip`, `.only`, `xit`, `xtest`, `.todo` across all loader tests
+
+aaa_format_assessment:
+  status: GOOD
+  notes: |
+    Tests follow Arrange-Act-Assert with implicit visual separation:
+      Arrange: readFile / Buffer.from + factory invocation
+      Act:     collect(loader.load(buf, ?opts))
+      Assert:  expect(...).to...
+    Test names describe behaviour, not method (e.g., "preserves BOM and CRLF
+    when loading utf8-bom.txt" — not "test_load_1"). No "and" violations in
+    test names except the deliberate "BOM and CRLF" pair (acceptable because
+    both are aspects of the same byte-preservation behaviour the .gitattributes
+    rule guards).
+
+findings:
+  - id: F-tests-1
+    severity: MAJOR
+    file: tests/integration/loaders/{txt,unpdf,remark-md,rehype-html}-loader.test.ts
+    line: 8-12
+    plan_ref: T2.2 Deep Dives — "collectChunks é util inline ... if reused 5+ times identically extract"
+    summary: |
+      `collect()` helper is duplicated verbatim across all 4 loader test files
+      (4 copies of identical 5-line async generator collector).
+    evidence: |
+      grep -n "async function collect" tests/integration/loaders/*.test.ts
+        rehype-html-loader.test.ts:8: async function collect(iter: AsyncIterable<LoadedChunk>) ...
+        remark-md-loader.test.ts:8:   async function collect(iter: AsyncIterable<LoadedChunk>) ...
+        txt-loader.test.ts:8:         async function collect(iter: AsyncIterable<LoadedChunk>) ...
+        unpdf-loader.test.ts:9:       async function collect(iter: AsyncIterable<LoadedChunk>) ...
+      Plan T2.2 REFACTOR step explicitly anticipated: "extract collectChunks
+      helper if reused 5+ times identically". 4 identical copies + 1 future
+      consumer = Rule of 3 satisfied; DRY violation by the plan's own criterion.
+    recommended_action: |
+      Extract into `tests/integration/_helpers/collect.ts` (sibling of
+      fixtures.ts):
+        export async function collectChunks<T>(iter: AsyncIterable<T>): Promise<T[]> {
+          const out: T[] = []; for await (const x of iter) out.push(x); return out;
+        }
+      Import from each loader test. Reduces 4×5 = 20 lines duplication.
+
+  - id: F-tests-2
+    severity: MAJOR
+    file: scripts/dogfood-loaded-chunks.sh
+    line: 37-42
+    plan_ref: T0.4 — "Convenção de naming dos tests ('loads {format} fixture into >= 1 chunks') deve permanecer estável ... Refactor de test names sem update do script quebra silenciosamente o gate."
+    summary: |
+      Dogfood gate is structurally brittle: it relies on test TITLE regex
+      matching as the metric extraction. If a developer renames a test
+      (legitimate refactor) without updating the bash script, the count
+      silently drops and the gate fails for the wrong reason. There is no
+      automated reverse-link between the test names and the script.
+    evidence: |
+      Script line 39: select(.title | test("loads .* fixture into >= 1 chunks"))
+      4 tests match this regex today (one per loader, verified via grep).
+      Nothing in the test suite asserts the regex remains stable. A typo
+      ("loads pdf fixtures..." with plural s) would silently zero out the
+      contribution.
+    recommended_action: |
+      Two options (pick one):
+      (a) Add a meta-test in tests/integration/loaders/fixtures.test.ts that
+          reads the test files and asserts at least 4 occurrences of the
+          canonical title pattern. Fails fast on rename without script update.
+      (b) Replace title-regex extraction with a custom Vitest reporter that
+          emits the metric on a tag/annotation (e.g., it('...', { tag:
+          'dogfood-loaded-chunk' }, ...)). More robust; more upfront cost.
+      Option (a) is the cheaper KISS fix; recommend it.
+
+  - id: F-tests-3
+    severity: MAJOR
+    file: tests/integration/loaders/unpdf-loader.test.ts
+    line: 58-69
+    plan_ref: T2.2 Deep Dives — "EC-7 throws LoaderError on encrypted PDF with cause preserved"
+    summary: |
+      EC-7 test catches via try/catch then asserts on `caught`, but the
+      async generator collector runs the iteration to completion BEFORE
+      throwing — meaning if unpdf's encrypted-PDF behaviour ever changes from
+      "throw on extractText()" to "yield 0 chunks silently", this test would
+      FAIL with `caught === null` and the error message "expected null to be
+      instance of LoaderError" would be confusing. There is no assertion that
+      `chunks` would be non-empty without the throw.
+    evidence: |
+      Lines 60-69:
+        let caught: unknown = null;
+        try {
+          await collect(createUnpdfLoader().load(buf));
+        } catch (err) { caught = err; }
+        expect(caught).toBeInstanceOf(LoaderError);
+      No assertion that the throw actually halted iteration (vs unpdf
+      silently returning 0 pages, which is a real possibility per loader's
+      OCR-only handling on line 845 of plan: "yield 0 chunks. Documentar como
+      limitação MVP; ... NÃO lançar erro").
+    recommended_action: |
+      Tighten the assertion:
+        expect(caught, 'unpdf should throw on encrypted PDF; if it ever starts'
+          + ' returning 0 chunks silently, EC-7 contract is broken').toBeInstanceOf(LoaderError);
+      OR add a parallel positive assertion: `expect(() => collect(...)).rejects
+      .toThrow(LoaderError)` which clearly distinguishes throw-vs-resolve.
+      The existing test at line 35-38 already uses .rejects.toBeInstanceOf for
+      the empty Buffer case — inconsistent style between the two LoaderError
+      tests in the same file.
+
+  - id: F-tests-4
+    severity: MINOR
+    file: tests/integration/loaders/rehype-html-loader.test.ts
+    line: 49-62
+    plan_ref: T2.2 Deep Dives test spec
+    summary: |
+      Plan-specified assertion `expect(allText).toContain('Title')` was
+      adapted to `expect(allHeadings).toContain('Title')` because the impl
+      puts <h1> text in meta.headingPath (not chunk text). This is a
+      CORRECT adaptation to the actual contract (heading text is metadata,
+      not chunk content), but it silently DIVERGES from the plan's stated
+      assertion without an inline comment explaining why.
+    evidence: |
+      Plan T2.2 (line 1339-1340):
+        expect(allText).toContain('Title');
+        expect(allText).toContain('Visible paragraph');
+      Implemented (line 60-61):
+        expect(allText).toContain('Visible paragraph.');
+        expect(allHeadings).toContain('Title');
+      The reviewer wondering "did the impl differ from the plan?" gets no
+      pointer to the answer from the test alone.
+    recommended_action: |
+      Add a 1-line comment above line 61:
+      // <h1> text lives in headingPath metadata (per RehypeHtmlLoader contract,
+      // not in chunk.text); plan T2.2 spec was tightened during impl per ADR.
+      OR file the divergence as an entry in CHANGELOG/plan revision.
+
+  - id: F-tests-5
+    severity: MINOR
+    file: tests/integration/loaders/unpdf-loader.test.ts
+    line: 22-32
+    plan_ref: T1.2 TDD spec line 858
+    summary: |
+      Test "pageNumber >= 1 and chunkIndex monotonically increasing" combines
+      TWO independent behaviours in one test (Inquebrável Rule 7: "Cada teste
+      testa UMA coisa. Se o nome do teste tem 'e' (testa criação e validação e
+      envio), ele testa demais.").
+    evidence: |
+      Test name: "each emitted chunk has pageNumber >= 1 AND chunkIndex
+      monotonically increasing". Two distinct assertions on two distinct
+      pieces of metadata in the same it() block.
+    recommended_action: |
+      Split into:
+        it('emits chunk per page with pageNumber 1-indexed', async () => {...})
+        it('chunkIndex is monotonically increasing per chunk', async () => {...})
+      Minor in practice — both assertions exercise the same fixture; debugging
+      a failure is still localized. Worth fixing on next touch of the file.
+
+  - id: F-tests-6
+    severity: MINOR
+    file: tests/integration/loaders/{remark-md,rehype-html}-loader.test.ts
+    line: remark-md L46-52; rehype-html L41-47
+    plan_ref: T1.1/T1.3/T1.4 TDD lines 758, 999, 1146 — "opts.sourceUri overrides default"
+    summary: |
+      MD and HTML loaders' "sourceUri override" tests assert only on
+      `chunks[0]` — they do not verify the override propagates to ALL chunks
+      emitted. For a multi-section markdown/html doc, only the first chunk is
+      audited, allowing a regression where later chunks fall back to the
+      default to ship undetected.
+    evidence: |
+      remark-md-loader.test.ts:51: expect(chunks[0]?.meta.sourceUri).toBe('file:///tmp/r.md');
+      rehype-html-loader.test.ts:46: expect(chunks[0]?.meta.sourceUri).toBe('file:///tmp/a.html');
+      Both fixtures (recipe.md, article.html) emit >1 chunks per loader impl
+      review — the test under-asserts.
+    recommended_action: |
+      Tighten:
+        for (const c of chunks) expect(c.meta.sourceUri).toBe('file:///tmp/r.md');
+      Same fix in both files. Minor because the impl trivially propagates
+      sourceUri via closure — regression risk is low, but cheap to harden.
+
+  - id: F-tests-7
+    severity: MINOR
+    file: src/loaders/__tests__/types.test.ts
+    line: 1-29
+    plan_ref: T0.1 TDD line 338 — "type-level: Loader<Buffer>.load returns AsyncIterable<LoadedChunk> — type assertion fails before types exist"
+    summary: |
+      Plan T0.1 Task 4 promised `src/loaders/__tests__/types.test-d.ts` with
+      type-level assertions via `expectTypeOf<Loader<Buffer>['load']>().
+      parameters.toEqualTypeOf<[Buffer, LoadOptions?]>()`. The companion
+      `.test-d.ts` file is NOT present in the diff. types.test.ts covers
+      runtime behaviour only (3 LoaderError tests).
+    evidence: |
+      ls src/loaders/__tests__/
+        index.test.ts  types.test.ts
+      No types.test-d.ts. vitest.contract.config.ts:
+        typecheck: { enabled: true, include: ['src/**/__tests__/**/*.test-d.ts'] }
+      The typecheck pipeline is wired but no file feeds it for loaders.
+      Plan acceptance criterion: "Type-level: Loader<Buffer>['load'] retorna
+      AsyncIterable<LoadedChunk>" (line 347) — currently satisfied implicitly
+      by tsc on the impls, not by an explicit type-level test.
+    recommended_action: |
+      Add the deferred `types.test-d.ts`:
+        import { expectTypeOf } from 'vitest';
+        import type { Loader, LoadedChunk, LoadOptions } from '../types.js';
+        expectTypeOf<Loader<Buffer>['load']>().parameters
+          .toEqualTypeOf<[Buffer, LoadOptions?]>();
+        expectTypeOf<ReturnType<Loader<Buffer>['load']>>()
+          .toMatchTypeOf<AsyncIterable<LoadedChunk>>();
+      Closes plan T0.1 step 4 contract gap; cheap (5 lines).
+
+  - id: F-tests-8
+    severity: INFO
+    file: tests/integration/loaders/fixtures.test.ts
+    line: 1-25
+    plan_ref: T2.2 Deep Dives — EC-8 size guard
+    summary: |
+      Single-test file as designed. AAA structure clear, deterministic. The
+      1 MiB threshold (1_048_576) is hard-coded — acceptable per plan, but
+      worth noting that a fixture binary creep would only trip this at
+      runtime, not at PR review time.
+    evidence: |
+      Test passes today (total fixture size ~10KB; 1.0% of budget).
+    recommended_action: |
+      None required. Possibly surface the current actual size in the
+      assertion message for diagnostic value:
+        expect(total, `fixture dir is ${(total/1024).toFixed(1)} KB`).toBeLessThan(1_048_576);
+
+  - id: F-tests-9
+    severity: INFO
+    file: src/loaders/__tests__/index.test.ts
+    line: 19-29
+    plan_ref: T3.1 TDD line 1486
+    summary: |
+      Barrel test asserts factories return objects with `.load` method but
+      does not invoke `.load()` to confirm the returned object actually
+      implements AsyncIterable correctly. This is appropriate scope for a
+      barrel/contract test (the loader-specific integration tests cover the
+      behaviour) — calling out for transparency.
+    evidence: |
+      Lines 19-29: only tests typeof loader.load === 'function'.
+    recommended_action: |
+      None — split between contract and integration is correct. Calling .load
+      here would duplicate integration coverage.
+
+dogfood_gate_assessment:
+  evidence_file: .claude/knowledge-base/dogfood/evidence/r1-1-loaders-loaded-chunks-count.json
+  observed_value: 4
+  target_value: 4
+  status: PASS
+  brittleness: MEDIUM
+  notes: |
+    The gate works today (value: 4 = 4 loaders × 1 happy-path test each that
+    matches the title regex). Brittleness factors documented in F-tests-2:
+    - Title regex is the contract; refactor without script update breaks gate.
+    - Script tolerates ANY vitest exit code via `|| true` — a complete
+      integration suite crash would still report value: 0, which is a HONEST
+      reflection of reality but produces an opaque failure message.
+    - jq returns 0 if vitest JSON is empty/malformed; script treats this as
+      truth (correct, per plan T0.4 invariant "exit 0 SEMPRE").
+
+inquebravel_rule_7_compliance:
+  rule: "Code without test is code working by coincidence; tests must be deterministic, independent, AAA-formatted."
+  status: PASS_WITH_CAVEATS
+  notes: |
+    - DETERMINISTIC: yes — no random data, no time-dependent assertions, no
+      network calls. Fixtures are static binaries.
+    - INDEPENDENT: yes — no shared state, no order coupling.
+    - AAA: yes — visual separation present in every test.
+    - ONE-THING-PER-TEST: mostly yes; F-tests-5 (`pageNumber AND chunkIndex`)
+      flagged as MINOR violation.
+    - REGRESSION TESTS BEFORE FIX: cannot verify TDD red-first ordering from
+      git history (atomic commits combine test+impl); see tdd_compliance
+      block above.
+
+summary_count:
+  blocker: 0
+  critical: 0
+  major: 3
+  minor: 4
+  info: 2
+  total: 9
+
+verdict: NEEDS_FIXES_BUT_NOT_BLOCKING
+verdict_rationale: |
+  Test suite is solid: clean pyramid, edge cases covered, AAA respected,
+  zero skipped/only tests, dogfood gate observably PASSes at the target.
+  Three MAJOR findings are worth addressing before release:
+  - F-tests-1 (DRY: 4× collect() duplication)
+  - F-tests-2 (dogfood gate title-regex brittleness; one-test meta-guard fixes it)
+  - F-tests-3 (EC-7 try/catch could mask the failure mode it claims to test)
+  None are merge-blocking; all are fixable in <30 min total. MINOR findings
+  are polish items. The test suite is RELEASE-READY for R1.1 with these
+  three follow-ups tracked.

@@ -5,7 +5,7 @@ import { MetadataValueSchema } from '../_shared/metadata-value.js';
 /**
  * Chunk metadata can carry any of the MetadataValue primitives.
  * Note: ChunkMetadata is NOT subject to the reserved-key list (unlike
- * MetadataRecord) — internal RAG vendor keys may appear here legitimately.
+ * MetadataRecord) — internal upstream keys may appear here legitimately.
  */
 export const ChunkMetadataSchema = z.record(z.string(), MetadataValueSchema);
 export type ChunkMetadata = z.infer<typeof ChunkMetadataSchema>;

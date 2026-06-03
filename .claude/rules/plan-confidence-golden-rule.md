@@ -52,6 +52,11 @@ The rule closes this gap by forcing minimum structural state PRESENT before the 
 | Renormalization (D8) does NOT bypass hard caps | `final_score_after_caps = min(weighted_avg, smallest_active_cap)` |
 | `/deps-audit` returns FAIL_INSECURE → score ≤ 49 (CVE in declared dep) | v1.1 (2026-05-22) — wired via `run_structural.py` `--invoke-deps-audit` (planned downstream — see `cycle-plan.md` v1.1 § Downstream changes) |
 | `/code-quality` returns FAIL_HARD → score ≤ 49 (unallowlisted dead code OR fabricated symbol) | v1.2 (2026-05-22) — wired via `run_structural.py::_invoke_code_quality()` extension. Stable identifiers: `dead_code_unallowlisted_{python\|typescript\|rust\|go}`, `symbol_fabrication_{python\|typescript\|rust\|go}`, `allowlist_malformed_entry`. |
+| Plan missing `## Integration Tests` section → score ≤ 49 | v1.3 (2026-06-02) — wired via `run_structural.py` → `check_integration_tests.py`. Stable identifier: `plan_integration_tests_section_missing`. Grandfather marker `<!-- INTEGRATION-TESTS-GRANDFATHER: <reason> -->` suppresses for pre-2026-06-03 plans only. See [`contracts-and-integration-tests-golden-rule.md`](./contracts-and-integration-tests-golden-rule.md). |
+| Plan extends `package.json#exports` without declaring it → score ≤ 49 | v1.3 (2026-06-02) — same wiring. Stable identifier: `plan_contract_extension_undeclared`. |
+| Plan declares NEW integration test path outside vitest glob → score ≤ 49 | v1.3 (2026-06-02). Stable identifier: `plan_integration_test_path_unreachable`. |
+| Plan touches existing integration tests without listing them → score ≤ 70 | v1.3 (2026-06-02). Stable identifier: `plan_existing_test_touch_undeclared`. |
+| Plan consumes existing `@usetheo/rag/*` contracts without listing them → score ≤ 70 | v1.3 (2026-06-02). Stable identifier: `plan_contract_consumption_undeclared`. |
 
 ## Soft caps (added Phase 2.8)
 
@@ -60,6 +65,7 @@ These caps DO NOT INVALIDATE the plan; they cap at SHIPPABLE_WITH_CAVEATS (≤ 8
 | Soft cap | Cap | Trigger | How to clear |
 |---|---|---|---|
 | `missing_dogfood_evolution` | 89 | Plan has no `## Dogfood Evolution` section (or it is missing required fields: `metric_name`, `target_value`, `validation_command`, `evidence_path`, `severity`). | Add the section using the canonical structure in `core/skills/to-plan/templates/plan-template.md § Dogfood Evolution`. Bootstrap slices may declare `opt_out: <rationale>`. |
+| `soft_floor_integration_tests_section_empty` | 89 | Plan has `## Integration Tests` section but ALL four sub-tables are empty / placeholder-only. Likely a copy-paste skeleton with no real content. | Populate at least one of the four sub-tables (`Existing contracts consumed`, `Existing integration tests TOUCHED`, `NEW integration tests ADDED`, `NEW public contracts EXTENDED`) with real rows; use literal `(none)` row only when honestly empty. |
 
 The `missing_compaction_boundary` soft cap was REMOVED on 2026-06-01 — Compaction Boundary is now purely optional. See [`discover-blueprint-golden-rule.md`](./discover-blueprint-golden-rule.md) § "Compaction Boundary — OPTIONAL".
 
@@ -89,3 +95,4 @@ PRs that **add** new hard caps (e.g., M3 activates "fabricated citation") follow
 | Date | Change | Authorized by |
 |---|---|---|
 | 2026-05-22 | Extension: added `/deps-audit` (v1.1) + `/code-quality` (v1.2) verdict consumption rows to `## Rules that cannot be bent`. Extension (not softening) per the policy in `## When this rule may change`. Sibling golden rules added to `## Related`. | Project owner via explicit approval. |
+| 2026-06-02 | Extension v1.3: added 5 stable identifiers from the new `contracts-and-integration-tests-golden-rule.md`. Hard caps: `plan_integration_tests_section_missing`, `plan_contract_extension_undeclared`, `plan_integration_test_path_unreachable` (cap 49); `plan_existing_test_touch_undeclared`, `plan_contract_consumption_undeclared` (cap 70). Soft cap: `soft_floor_integration_tests_section_empty` (cap 89). Grandfather marker `<!-- INTEGRATION-TESTS-GRANDFATHER: <reason> -->` recognised for pre-2026-06-03 plans. Wired via `check_integration_tests.py` in `run_structural.py`. R1.1 plan grandfathered as part of this rule's deployment. | Project owner via 95% confidence gate (post-R1.1 retrospective; HARD CAP + deterministic checker chosen via AskUserQuestion). |
