@@ -52,6 +52,10 @@
     "./chunkers": {
       "types": "./src/chunkers/index.ts",
       "default": "./src/chunkers/index.ts"
+    },
+    "./embedders": {
+      "types": "./src/embedders/index.ts",
+      "default": "./src/embedders/index.ts"
     }
   },
   "engines": {
