@@ -150,10 +150,15 @@ describe('createOpenAIEmbedder eager validation (T3.1)', () => {
 });
 
 describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
+  // R1.4 T0.2 / R1.3 F-tests-1: snapshot env before mutation; restore in
+  // afterEach to prevent file-level leakage (mirror T3.1 describe pattern).
+  const SAVED_KEY_T32 = process.env.OPENAI_API_KEY;
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'sk-test-1234';
   });
   afterEach(() => {
+    if (SAVED_KEY_T32 === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = SAVED_KEY_T32;
     vi.restoreAllMocks();
   });
 
