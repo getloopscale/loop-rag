@@ -1,0 +1,264 @@
+agent: review-r1-3-embedders-tests
+review_target: 41a603f..HEAD for plan r1-3-embedders v1.1
+plan: .claude/knowledge-base/plans/r1-3-embedders-plan.md
+verdict: APPROVE_WITH_MINOR_CAVEATS
+
+test_pyramid:
+  unit_added: 20         # src/embedders/__tests__/{types,index,openai-v6-smoke}.test.ts + src/embedders/_internal/__tests__/openai-tables.test.ts
+  integration_added: 49  # tests/integration/embedders/{stub,openai,fixtures,dogfood-gate}.test.ts + _internal/execute-with-backoff.test.ts + chunkers/recursive-character-chunker.test.ts (+1 from T0.1)
+  e2e_added: 0
+  env_gated: 3           # 1 in openai-embedder.test.ts (live API) + 2 in dogfood-gate.test.ts (gated by OPENAI_API_KEY)
+  total: 69
+  pyramid_balance: HEALTHY  # heavy unit + behavioral integration, no E2E (correct for lib slice)
+
+tdd_compliance:
+  status: PASS
+  caveat: |
+    Tests + impl are committed in the SAME commit per task (a3acda9, 102ac14, 186d5d5, etc.).
+    Standard practice for this project's halt-loop (RED→GREEN→COMMIT per task). Cannot
+    audit "test committed before impl" from git log because RED and GREEN end up in the
+    same atomic commit. Plan TDD sections (T1.1, T1.2, T1.3, T2.1, T3.1, T3.2, T5.1)
+    explicitly name RED scenarios; every named scenario maps to an extant test assertion.
+    Acceptable per project convention.
+
+edge_cases_from_plan:
+  covered: 7
+  missing: []
+  mapping:
+    EC-1_unknown_model_runtime_check:    "openai-embedder.test.ts:62 'EC-1: throws EmbedderError on unknown model (not TypeError)'"
+    EC-2_max_input_tokens_table:         "openai-tables.test.ts:24 'EC-2: MODEL_TO_MAX_INPUT_TOKENS = 8191 for both 3-small and 3-large'"
+    EC-3_stub_dim_NaN_Infinity_fraction: "stub-embedder.test.ts:88-106 (3 separate tests for NaN, Infinity, non-integer 0.5)"
+    EC-4_AbortError_no_retry:            "execute-with-backoff.test.ts:90 + openai-embedder.test.ts:228 (both paths covered)"
+    EC-5_openai_6x_response_shape:       "openai-v6-smoke.test.ts:37 'CreateEmbeddingResponse type exposes data: Array<{ embedding: number[] }>'"
+    EC-6_truncation_re_encode_boundary:  "openai-embedder.test.ts:272 'EC-6: truncation re-encode boundary — final input fits maxInputTokens'"
+    EC-7_corpus_fixture_distinct:        "fixtures.test.ts:18 'corpus.json has exactly 10 entries AND all are distinct'"
+
+named_red_scenario_audit:
+  T1_1_types: PASS (6/6)
+  T1_2_executeWithBackoff: PASS (7 tests vs 4 declared — exceeds plan)
+  T1_3_openai_tables: PASS (6/6 incl. EC-2)
+  T2_1_stub_embedder: PASS (13/13 incl. EC-3 trio + EC-7 meta-test + backward-compat re-export)
+  T3_1_openai_validation: PASS (7 declared + 2 implicit "client-injected skip env" branches)
+  T3_2_openai_embed_batch_retry: PASS (12 scenarios incl. EC-4 + EC-6 + fail-loud + dispose + signal forwarding)
+  T0_1_recursive_chunker_fail_fast: PASS (`R1.3 T0.1: fail-fast on second distinct sourceUri (≤ 2 iterations)` at line 160)
+  T5_1_dogfood_gate: PASS (4 named scenarios — 2 stub unconditional + 2 openai gated)
+
+fixture_quality:
+  corpus_json:
+    location: tests/integration/embedders/fixtures/corpus.json
+    entries: 10
+    distinct: true
+    nonempty: true
+    diverse_topics: true  # spans geography, physics, biology, history, biochemistry
+    meta_test_present: true  # fixtures.test.ts EC-7 protective gate
+    NOTES: |
+      Excellent fixture hygiene. The EC-7 meta-test mirrors R1.1 F-tests-2 pattern
+      — protects against silent fixture defects that would manifest as separation
+      gate false-fails. Strings are short (~5-12 tokens each), diverse, and
+      genuinely distinct semantically.
+  oversized_txt:
+    declared_in_plan: yes (Phase 3 T3.2)
+    actually_created: NO — implementation uses synthetic fake tokenizers inline in
+      openai-embedder.test.ts:252-291 instead of a fixture file
+    severity: MINOR — fake tokenizer + 'x'.repeat() is equivalent and arguably more
+      hermetic than a real >8191-token corpus file, but plan declared the fixture
+      explicitly. Either acceptable deviation OR fixture file omission.
+
+skipped_tests_audit:
+  skipIf_count: 3
+  legitimate: 3
+  illegitimate: 0
+  details: |
+    All 3 skipIf instances are gated on `process.env.OPENAI_API_KEY` (or its
+    bracket variant). When the env var is absent, the test SKIPS gracefully —
+    expected behavior for live-API gates per CI policy. NO `.only`, `xit`,
+    `xtest`, `it.skip`, `describe.skip`, or commented-out test blocks found.
+
+aaa_format_compliance:
+  status: PASS
+  sample_inspection: |
+    Tests follow clear Arrange-Act-Assert flow. Names describe behavior, not
+    method ("retries on transient failure then succeeds", "throws after maxRetries
+    when client always fails", "embed delegates to embedBatch and returns the first
+    vector"). No "and" in test names. Spy-based assertions clearly separated from
+    setup.
+
+findings:
+  - id: F-tests-1
+    severity: MINOR
+    file: tests/integration/embedders/openai-embedder.test.ts
+    line: 152-158
+    plan_ref: T3.2 + Inquebrável Rule 7 (deterministic tests, independent state)
+    summary: |
+      Second describe block ('createOpenAIEmbedder embed + batch + truncation (T3.2)')
+      mutates process.env.OPENAI_API_KEY in beforeEach but its afterEach does NOT
+      restore the pre-test value. The first describe block has proper SAVED_KEY
+      restore pattern; the second does not. Because vitest fileParallelism is
+      disabled for integration suites, an env mutation from this file can leak
+      into the next file run.
+    evidence: |
+      Lines 153-155: `process.env.OPENAI_API_KEY = 'sk-test-1234'` in beforeEach.
+      Lines 156-158: `afterEach` only calls `vi.restoreAllMocks()`; no env restore.
+      Compare with the equivalent pattern in lines 42-51 (T3.1 describe) which
+      correctly snapshots SAVED_KEY and restores in afterEach.
+    recommended_action: |
+      Add SAVED_KEY snapshot + restore pattern to the T3.2 describe block:
+      ```ts
+      const SAVED_KEY = process.env.OPENAI_API_KEY;
+      beforeEach(() => { process.env.OPENAI_API_KEY = 'sk-test-1234'; });
+      afterEach(() => {
+        if (SAVED_KEY === undefined) delete process.env.OPENAI_API_KEY;
+        else process.env.OPENAI_API_KEY = SAVED_KEY;
+        vi.restoreAllMocks();
+      });
+      ```
+
+  - id: F-tests-2
+    severity: MINOR
+    file: tests/integration/embedders/openai-embedder.test.ts
+    line: 325-337
+    plan_ref: T3.2 TDD `openai_embedder_fail_loud_on_tokenizer_throw` + ADR D4 (fail-loud)
+    summary: |
+      The "fail-loud on tokenizer encode error" test asserts that the rejection
+      is an EmbedderError. It only succeeds because the *mocked* tokenizer
+      throws an EmbedderError directly. The implementation has no try/catch
+      around tokenizer.encode (verified at src/embedders/openai-embedder.ts:77
+      and :86) — whatever the tokenizer throws is what propagates. If the real
+      tiktoken tokenizer ever threw a generic Error, this test would not catch
+      a regression where the production tokenizer error pierces the public
+      surface as a non-EmbedderError.
+    evidence: |
+      Test:
+        ```ts
+        const tokenizer: Tokenizer = {
+          encode() { throw new EmbedderError('tokenizer corrupted', null); },
+          ...
+        };
+        await expect(e.embed('x')).rejects.toBeInstanceOf(EmbedderError);
+        ```
+      Implementation (openai-embedder.ts:71-102) has no try/catch wrapping
+      tokenizer.encode; the rejection class is whatever the tokenizer threw.
+    recommended_action: |
+      Either (a) tighten test by making the fake tokenizer throw a generic Error
+      and assert that production wraps as EmbedderError (and add wrapping in
+      truncateToLimit), OR (b) rename the test to "propagates tokenizer error
+      without swallowing" so its asserted contract matches what the
+      implementation actually guarantees. Option (a) is stronger; option (b)
+      is the cheaper honest fix per Inquebrável Rule 3 (extreme honesty).
+
+  - id: F-tests-3
+    severity: MINOR
+    file: tests/integration/embedders/openai-embedder.test.ts
+    line: 245-303 (truncation tests)
+    plan_ref: T3.2 Files-to-edit + ADR D4 evidence
+    summary: |
+      Plan declared a fixture file `tests/integration/embedders/fixtures/oversized.txt`
+      for the truncation test. Implementation instead uses inline synthetic fake
+      tokenizers + `'x'.repeat(N)` to simulate oversized input. The fixture file
+      was not created. This is a deliberate-looking deviation that improves
+      hermeticity (no I/O dependency, no real tiktoken behaviour locked-in
+      against cl100k_base BPE peculiarities) but the plan's Files-to-edit
+      contract claims the fixture exists.
+    evidence: |
+      `find tests/integration/embedders/fixtures -name 'oversized*'` returns
+      empty. Plan T3.2 line 829: 'tests/integration/embedders/fixtures/oversized.txt
+      — (NEW) >8191 token text for truncation test'.
+    recommended_action: |
+      Document the deviation in the plan v1.1→v1.2 bump OR in the CHANGELOG
+      Test rationale: a synthetic tokenizer is a more honest abstraction for
+      unit-level truncation behaviour because it isolates the algorithm under
+      test from cl100k_base BPE quirks. The current test design is arguably
+      better than the plan's; just record the swap.
+
+  - id: F-tests-4
+    severity: INFO
+    file: tests/integration/embedders/_internal/execute-with-backoff.test.ts
+    line: 6-21
+    plan_ref: T1.2 TDD (vi.useFakeTimers approach declared in plan)
+    summary: |
+      Plan T1.2 declared timing assertions via `vi.useFakeTimers()`. The
+      implementation uses a hand-rolled `stubSyncTimers()` helper that spies
+      on setTimeout and fires callbacks synchronously. The inline comment
+      documents the rationale (avoids fake-timer scheduler races against
+      microtask resolution). This is a justified deviation, but the plan's
+      TDD verbiage does not reflect the final shape of the test.
+    evidence: |
+      Plan T1.2 line 567: 'backoff_doubles_then_caps_at_maxBackoff() — timing
+      assertions via vi.useFakeTimers'. Test file uses `stubSyncTimers` with
+      inline justification at lines 6-9: 'Avoids real timers AND avoids Vitest
+      fake-timer scheduler race conditions...'
+    recommended_action: |
+      Acceptable as-is. Optional: surface the deviation in the plan
+      retrospective so future plans either prefer the synchronous stub pattern
+      OR explicitly justify `vi.useFakeTimers()` use.
+
+  - id: F-tests-5
+    severity: INFO
+    file: tests/integration/embedders/openai-embedder.test.ts
+    line: 356-365 (forwards EmbedOptions.signal test)
+    plan_ref: ADR D4 + T3.2 (EmbedOptions plumbing)
+    summary: |
+      Test 'forwards EmbedOptions.signal to client.embeddings.create as request
+      option' is an excellent addition not explicitly named in plan TDD. It
+      verifies that the AbortSignal threads end-to-end to the openai client's
+      request-options bag (second arg). Not a finding against the slice — a
+      positive observation worth carrying forward to future review
+      retrospectives as a pattern (signal plumbing is a common silent omission).
+    evidence: |
+      Lines 356-365. Test passes the AbortController.signal and asserts the
+      second arg of the create() spy contains it.
+    recommended_action: |
+      No action. Carry the pattern to R1.4 retrieval tests.
+
+  - id: F-tests-6
+    severity: INFO
+    file: tests/integration/embedders/dogfood-gate.test.ts
+    line: 50-72 + 75-107
+    plan_ref: T5.1 Goal SMART gate + `## Dogfood Evolution`
+    summary: |
+      Dogfood gate test cleanly maps each named observable from the plan's
+      Goal SMART specification to one `it(...)` assertion. The 4 stub +
+      openai assertions match the 4 declared scenarios in T5.1's TDD section.
+      OpenAI gated scenarios are guarded by `it.skipIf(!process.env['OPENAI_API_KEY'])`
+      AT REGISTRATION TIME — correct semantics (vitest evaluates skipIf at
+      discovery, before beforeEach mutations elsewhere in the file would
+      otherwise mask the gate).
+    evidence: |
+      4 named-scenario `it(...)` blocks present (`dogfood gate stub
+      cosine_self_similarity == 1.0`, `dogfood gate stub pairwise_max_cosine...`,
+      `dogfood gate openai cosine_self_similarity == 1.0`, `dogfood gate
+      openai pairwise_max_cosine...`).
+    recommended_action: |
+      No action. The dogfood gate test is the cleanest exemplar in the slice.
+
+runtime_sanity:
+  slow_tests_detected: NO
+  longest_test_timeout: 120000ms  # dogfood-gate.test.ts gated openai (acceptable for live API)
+  flaky_signal: NONE  # no time-dependent assertions without vi.useFakeTimers OR stubSyncTimers
+  determinism: PASS  # all randomness (Math.random) is spied; all timers stubbed in retry tests
+
+mock_hygiene:
+  status: PASS
+  notes: |
+    Fake OpenAI client is built precisely (only `embeddings.create` mocked,
+    no over-mocking). Fake tokenizers are minimal Tokenizer interface impls.
+    Math.random is spied per-test (not globally polluted). No leaky vi.fn()
+    without restoreAllMocks. Each describe block has afterEach that calls
+    vi.restoreAllMocks() — pattern is consistent.
+
+summary:
+  total_findings: 6
+  blockers: 0
+  criticals: 0
+  majors: 0
+  minors: 3
+  infos: 3
+  verdict_explanation: |
+    The R1.3 Embedders test suite is high-quality. 69 new tests cover every
+    plan-declared edge case (EC-1..EC-7), every named RED scenario, all 4
+    dogfood-gate observables, and includes protective fixture meta-tests
+    mirroring R1.1's F-tests-2 pattern. Mock/timer/env hygiene is mostly
+    excellent. The 3 MINOR findings are quality nits (env restore omission
+    in one describe block, weak fail-loud assertion, undocumented fixture
+    file deviation). None of these block the slice or threaten correctness —
+    they are improvements for future cycles. APPROVE WITH MINOR CAVEATS.
