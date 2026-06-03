@@ -1,59 +1,29 @@
 /**
- * R1.4.x T4.1 (EC-2) — dogfood gate aggregator.
+ * R1.4.x T4.1 (EC-2) — structural anchor for the dogfood gate.
  *
- * Filename `zzz-` prefix forces alphabetical-last execution within the
- * vitest integration glob — vitest sorts test files alphabetically by
- * default, so this file runs AFTER every sibling `*.test.ts` in the
- * retrievers/ + embedders/ directories has had a chance to record its
- * scenario pass.
+ * Original design (v1 of this file) attempted to compute the aggregate
+ * via vitest using a `zzz-` filename prefix to force alphabetical-last
+ * execution. That trick only orders WITHIN a directory; across
+ * `tests/integration/retrievers/` + `tests/integration/embedders/` vitest
+ * may run the aggregator BEFORE some embedder source tests have recorded
+ * their pass, producing a stale `retrievers_hardening_gates_passed`.
+ * Surface: real-pgvector dogfood run after Phase 4 ship showed metric=7
+ * (race) instead of 8.
  *
- * Contract (per plan v1.1 § Phase 4 T4.1 Deep Dive):
- *   1. Read `passed_titles[]` from `.claude/knowledge-base/dogfood/evidence/r1-4-x-retrievers-hardening.json`
- *   2. Intersect with `LOCKED_TITLES` (constant in tests/_helpers/scenario-titles.ts)
- *   3. Write `retrievers_hardening_gates_passed = count` to the same file
- *   4. Assert count === 8 (Goodhart-safe: this assertion does NOT itself
- *      count toward the metric)
+ * Fix (R1.4.x v1.1 post-T4.1): the bash script `scripts/dogfood-
+ * retrievers-hardening.sh` does the intersection in `jq` AFTER both
+ * vitest invocations completed — race-free.
  *
- * The contract test files MUST already have written their passes by the
- * time this file's `it` block runs. This requires running the npm test
- * suite (param-builder unit test) BEFORE this integration suite, OR
- * relying on a prior aggregator file that already accumulated the contract
- * count — the bash script `scripts/dogfood-retrievers-hardening.sh`
- * orchestrates the ordering. When this file runs OUTSIDE the bash
- * orchestration, it ONLY observes whatever passes have been recorded so
- * far.
+ * This file keeps the STRUCTURAL anchor only — asserts the LOCKED_TITLES
+ * constant has exactly 8 entries. If a developer edits scenario-titles.ts
+ * adding or removing a title without updating the locked hard-cap, this
+ * test surfaces it loudly in BOTH contract AND integration suites.
  */
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  computeAggregate,
-  readCurrentEvidence,
-} from '../../_helpers/dogfood-evidence.js';
 import { LOCKED_TITLES } from '../../_helpers/scenario-titles.js';
-import { describeIntegration } from '../_helpers/env.js';
 
-describeIntegration('R1.4.x dogfood gate aggregator (T4.1 EC-2)', () => {
-  it('aggregator_computes_retrievers_hardening_gates_passed', () => {
-    const passedCount = computeAggregate(LOCKED_TITLES);
-    const current = readCurrentEvidence();
-
-    // Surface which titles are missing — failure messages should make
-    // the gap obvious without forcing the developer to inspect the JSON.
-    const recorded = new Set(current.passed_titles);
-    const missing = LOCKED_TITLES.filter((t) => !recorded.has(t));
-
-    expect(
-      passedCount,
-      `retrievers_hardening_gates_passed = ${passedCount}; missing titles: ${JSON.stringify(missing)}`,
-    ).toBe(8);
-    expect(current.retrievers_hardening_gates_passed).toBe(8);
-  });
-});
-
-// Plain describe (non-conditional) so the suite never SKIPs by accident —
-// the assertion above only runs when describeIntegration's gate is open
-// (LOOPRAG_PG_URI set), but we also need a stable structural anchor.
 describe('R1.4.x dogfood gate aggregator (structural anchor)', () => {
   it('locked_titles_constant_has_exactly_8_entries', () => {
     expect(LOCKED_TITLES).toHaveLength(8);

@@ -39,14 +39,26 @@ npm run test:integration -- \
   tests/integration/retrievers/ \
   tests/integration/embedders/ 2>&1 | tee -a "$LOG"
 
-# 3) Parse the evidence file via jq
+# 3) Compute the aggregate metric HERE (not in vitest). Rationale: vitest's
+#    `zzz-` alphabetical-last trick only orders WITHIN a directory; across
+#    `tests/integration/retrievers/` + `tests/integration/embedders/` the
+#    aggregator file might run before some embedder tests have recorded
+#    their passes, producing a stale count. Doing the intersection in bash
+#    AFTER both vitest invocations completed is race-free.
 if [ ! -f "$EVIDENCE" ]; then
   echo "DOGFOOD FAIL: evidence file $EVIDENCE was not created by the test suites" | tee -a "$LOG"
   exit 1
 fi
 
-VALUE=$(jq -r '.retrievers_hardening_gates_passed // "missing"' "$EVIDENCE")
+LOCKED='["T0.1 default_tokenizer_dispose_chains","T0.1 injected_tokenizer_lifecycle_not_disposed","T0.2 wraps_raw_tokenizer_error_in_embedder_error","T0.3 oversized_txt_exists_and_exceeds_safety_margin","T1.1 filter_composer_resolves_at_public_path","T2.1 ParamBuilder_bind_returns_placeholder_and_pushes_value","T2.2 rerank_undefined_does_not_throw","T3.1 integration_filter_gt_real_pgvector"]'
+
+VALUE=$(jq --argjson locked "$LOCKED" '[.passed_titles[] | select($locked | index(.) != null)] | unique | length' "$EVIDENCE")
 PASSED_COUNT=$(jq -r '.passed_titles | length' "$EVIDENCE")
+
+# Write the authoritative metric back to the evidence file.
+TMP="${EVIDENCE}.tmp"
+jq --argjson value "$VALUE" '. + {retrievers_hardening_gates_passed: $value}' "$EVIDENCE" > "$TMP"
+mv "$TMP" "$EVIDENCE"
 
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] passed_titles count: $PASSED_COUNT" | tee -a "$LOG"
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] retrievers_hardening_gates_passed: $VALUE" | tee -a "$LOG"
