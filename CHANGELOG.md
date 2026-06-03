@@ -20,7 +20,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `PRD.md` versionado na raiz do repositório, contendo a visão de produto autoritativa, requisitos funcionais (RF-001 a RF-020), requisitos não-funcionais, modelo de dados, APIs, roadmap (Fases 0-4) e estratégia competitiva (PRD intake).
 
 ### Changed
-- Hierarquia de autoridade do `CLAUDE.md` atualizada: Código > `PRD.md` > `README.md` > `CLAUDE.md`; em conflito de engenharia local, `CLAUDE.md` vence sobre o `PRD.md` por reconciliação explícita (PRD intake).
+- `CLAUDE.md` atualizada para refletir o estado pós-R1.1: status atual bumped para 2026-06-03; R1.1 marcado Done com gate `loaded_chunks_count = 4` atingido; subpath exports atualizado (`@usetheo/rag/loaders` adicionado); componentes do pipeline detalhados (PDF unpdf, MD remark/unified, HTML rehype/unified, TXT stdlib, output shape `AsyncIterable<LoadedChunk>`, error contract `LoaderError`, ID factory `@paralleldrive/cuid2`); pergunta em aberto #3 (Loaders além de PDF) e #8 (IDs de domínio) movidas para "Perguntas resolvidas"; #2 (Subpaths futuros) anotada como pattern estabelecido; bloqueadores explícitos adicionados a #4 (R2.1), #5 (R2.2), #6 (R3.1 + R1.5). **Refuta cheerio** que era hipótese MVP — implementação real usou rehype por arch consistency com remark (R1.1).
 - Escopo deste repositório consolidado como **lib pura** `@usetheo/rag` — API REST, workers, dashboard e SDKs em outras linguagens, descritos no PRD, vivem em outros repositórios (PRD intake).
 - Licença confirmada como MIT, espelhando a exceção do `@usetheo/memory` ao padrão Apache-2.0 do monorepo (PRD intake).
 - Posicionamento travado: "Open-source RAG Infrastructure as a Service" (PRD §5.1) (PRD intake).

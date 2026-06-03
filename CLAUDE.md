@@ -19,7 +19,12 @@ TheoRag é uma infraestrutura open-source para criar aplicações de IA que resp
 3. **[`README.md`](./README.md)** — narrativa pública para consumidores.
 4. **Este arquivo** — contrato de engenharia local. Vence sobre o PRD em decisões de engenharia (linguagem, deps, arquitetura) — porque o PRD foi explicitamente reconciliado com este contexto (ver nota em PRD §12.2). Se divergir, atualize no mesmo PR.
 
-**Status atual (2026-06-02):** Fase 0 (Foundation) entregue — contract layer (`src/core/{8 modules}`), DB schema com HNSW (`src/vectorstore/`), 53 integration tests verdes contra `ankane/pgvector:v0.5.1`. Próximas fases descritas em `## Roadmap macro` abaixo.
+**Status atual (2026-06-03):** Fase 0 (Foundation) entregue + R1.1 (Loaders) entregue.
+
+- **Fase 0:** contract layer (`src/core/{8 modules}`), DB schema com HNSW (`src/vectorstore/`), 53 integration tests verdes contra `ankane/pgvector:v0.5.1`.
+- **R1.1:** `src/loaders/` com interface `Loader<TIn>` (subpath export `@usetheo/rag/loaders`) + 4 impls (`createTxtLoader`, `createUnpdfLoader`, `createRemarkMdLoader`, `createRehypeHtmlLoader`); 25 integration tests verdes; dogfood gate `loaded_chunks_count = 4` (target `>= 4`). 12 commits em `develop` aguardando `/review` + merge para arquivar plano.
+
+Próximas fases descritas em `## Roadmap macro` abaixo.
 
 ## Decisões travadas
 
@@ -48,16 +53,22 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Toolchain | espelha o `@usetheo/memory` (Vitest 4, ESLint 9, typescript-eslint 8, Drizzle 0.45, `pg` 8) | local |
 | Test layout | três configs Vitest: `contract` (default) / `integration` / `e2e` | local |
 | Container de dev | `ankane/pgvector:v0.5.1` via `docker-compose.yaml` | local |
-| Subpath exports iniciais | `@usetheo/rag` (default) + `@usetheo/rag/contract` (tipos) | local |
+| Subpath exports atuais | `@usetheo/rag` (default) + 9 `@usetheo/rag/contract/*` (tipos R0.1) + `@usetheo/rag/loaders` (R1.1) | local |
 
 ### Componentes do pipeline
 
 | Item | Valor | Strategic? |
 | --- | --- | --- |
-| PDF parser | `unpdf` (default, sem interface plugável no MVP — adiciona quando aparecer 2º caso) | local |
+| PDF parser | `unpdf ~1.6.2` (strict pin; R1.1 Done — sem interface plugável no MVP, adiciona quando aparecer 2º caso) | local |
+| Markdown parser | `remark ^15.0.1` + `remark-parse ^11.0.0` + `unified ^11.0.0` (R1.1 Done; mdast AST section-walk preserva `headingPath` como metadata) | local |
+| HTML parser | `rehype ^13.0.2` + `rehype-parse ^9.0.0` (R1.1 Done; hast AST + strip de `<script>`/`<style>`/`<noscript>`/`<template>`). **Refuta cheerio** que era hipótese MVP — collective unifiedjs ganhou por arch consistency com remark (blueprint Q8) | local |
+| TXT parser | stdlib `Buffer.toString('utf-8')` (R1.1 Done) | local |
+| Loader output shape | `AsyncIterable<LoadedChunk>` com `{sourceUri, chunkIndex, pageNumber?, headingPath?}` por chunk (R1.1 ADR D2) | local |
+| Loader error contract | `LoaderError` com `cause` + `context` preservados (fail-fast — R1.1 ADR D1) | local |
 | Chunking | implementação própria (heading-aware/recursive). Sem dep `@langchain/textsplitters` no MVP | local |
 | Tokenizer | `tiktoken` (native binding) | local |
 | Embedders | Três providers via interface `Embedder` (DIP): `stub` (CI/testes), `openai` (já em `optionalDependencies`), `local` (`@xenova/transformers`) | local |
+| ID factory | `@paralleldrive/cuid2` + `IdSchema(prefix)` produzindo 24-char cuid2 + 2-4 char lowercase-alpha prefix (R0.1 D2 + D10 pin); prefixos `col_`, `doc_`, `chk_`, etc. per PRD | local |
 
 ### Adaptação do PRD para o contexto local
 
@@ -81,7 +92,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R1.1 | Loaders (PDF + MD + TXT + HTML) | `loaders` | Planned | `Loader` interface + 4 impls (`unpdf` para PDF, `remark` para MD, raw para TXT, `cheerio` para HTML) em `src/loaders/`. **Gate:** `loaded_chunks_count >= 1` por loader contra fixture em `tests/integration/loaders/fixtures/` |
+| R1.1 | Loaders (PDF + MD + TXT + HTML) | `loaders` | **Done (2026-06-02)** | `Loader<TIn>` interface + 4 impls (`createUnpdfLoader` para PDF, `createRemarkMdLoader` para MD via remark/unified, `createTxtLoader` raw stdlib, `createRehypeHtmlLoader` para HTML via rehype/unified) em `src/loaders/`. Subpath export `@usetheo/rag/loaders`. **Gate atingido:** `loaded_chunks_count = 4` (target `>= 4`) via `bash scripts/dogfood-loaded-chunks.sh` contra `tests/integration/loaders/fixtures/{txt,md,html,pdf}/`. Plano: `.claude/knowledge-base/plans/r1-1-loaders-plan.md` v1.1 (SHIPPABLE_WITH_CAVEATS 85.2). Aguardando `/review` + merge para arquivamento. |
 | R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | Planned | `Chunker` interface + 2 impls próprios em `src/chunkers/`. **Gate:** chunk de doc 5kB → 5-15 chunks, cada ≤ `max_tokens` declarado; `chunks_within_token_budget == 100%` |
 | R1.3 | Embedders (stub + openai + local) | `embedders` | Partial (stub-only) | `Embedder` interface (DIP) + 3 providers em `src/embedders/`. **Gate:** `cosine(embed(x), embed(x)) == 1.0` + `pairwise_max_cosine_between_distinct_inputs < 0.95` (determinismo + separação) |
 | R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | Partial (raw SQL nos testes) | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
@@ -128,16 +139,19 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 Itens que ainda NÃO foram decididos e cuja resposta vai moldar arquitetura, narrativa ou superfície pública. Não invente respostas — surface a pergunta ao dono antes de assumir.
 
 1. **Voice and tone.** Aspiracional (estilo TheoKit) ou técnico-direto? README atual está em PT-BR, narrativo. Manter? Migrar para inglês? — sem decisão.
-2. **Subpaths futuros.** Estrutura prevista de `src/`: `core/`, `loaders/`, `chunkers/`, `embedders/`, `vectorstore/`, `retrievers/`, `pipeline/`. Cada uma vira subpath export? Quais são públicas vs internas? — definir quando primeira fatia de domínio for implementada.
-3. **Loaders além de PDF.** PRD §9.1 lista PDF, TXT, MD, HTML, DOCX, CSV, JSON, URL. PDF já travado (`unpdf`). Para os demais: usar libs maduras (cheerio/remark/etc) ou interface plugável? Quais entram no MVP da lib vs ficam para depois (YAGNI)?
-4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)?
-5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded?
-6. **LLM provider para answer API (PRD §RF-013).** A lib expõe `generateAnswer()`? Qual provider default? Interface plugável obrigatória desde o início (caso de uso plural justifica DIP)?
+2. **Subpaths futuros.** Pattern estabelecido em R0.1 (`./contract/*`) e R1.1 (`./loaders`): cada domain dir vira UM subpath público; sub-módulos internos não são exportados. R1.2-R1.5 seguirão o mesmo. **Decisão implícita confirmada por uso — promover quando R1.2 shippar com `./chunkers`.**
+4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)? — **bloqueia R2.1**.
+5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded? — **bloqueia R2.2**.
+6. **LLM provider para answer API (PRD §RF-013).** A lib expõe `generateAnswer()`? Qual provider default? Interface plugável obrigatória desde o início (caso de uso plural justifica DIP)? — **bloqueia R3.1; decidir ANTES de R1.5 porque o orchestrator precisa saber se injeta LLM via DIP**.
 7. **Cloud runtime.** PRD §20.2-20.4 descreve TheoCloud Developer/Pro/Enterprise. Esse runtime gerenciado existe no roadmap deste repo (espelhando `@usetheo/memory/cloud`) ou fica fora? — não confirmado pelo dono.
-8. **IDs de domínio.** PRD usa prefixos `col_`, `doc_`, `chk_`, `job_`, `trace_`. UUID com prefix? Cuid2 com prefix? Sequencial? — definir antes do schema Drizzle.
-9. **Storage de arquivos.** PRD prescreve S3-compatible (MinIO/R2/S3). Como lib pura, isso fica fora deste repo? Ou expõe interface `BlobStore` para o consumidor injetar?
+9. **Storage de arquivos.** PRD prescreve S3-compatible (MinIO/R2/S3). Como lib pura, isso fica fora deste repo? Ou expõe interface `BlobStore` para o consumidor injetar? — R1.1 mostrou que `Buffer` + ESM `file://` resolvem o MVP sem `BlobStore`; revisitar se 2º consumer pedir abstração.
 
 Cada item resolvido vira uma linha em "Decisões travadas" + entrada no `CHANGELOG.md` + (quando estratégico) ADR sob `.claude/knowledge-base/adrs/` (estrutura ainda não criada).
+
+### Perguntas resolvidas (histórico)
+
+- **#3 Loaders além de PDF** — RESOLVIDA 2026-06-02 via R1.1. Adoptado libs maduras: `remark` para MD, `rehype` para HTML, raw stdlib para TXT (CSV/DOCX/JSON/URL ficam para depois — YAGNI). Sem interface plugável no MVP (ADR D1 do R1.1 — interface única `Loader<TIn>` não-ABC). Materializado em "Decisões travadas → Componentes do pipeline".
+- **#8 IDs de domínio** — RESOLVIDA IMPLÍCITA em R0.1 (commit `a191a83`). Adoptado `@paralleldrive/cuid2` + `IdSchema(prefix)` runtime guard. Prefixos `col_`/`doc_`/`chk_`/etc. seguem o PRD. Materializado em "Decisões travadas → Componentes do pipeline → ID factory".
 
 ## Relação com outros pilares
 
