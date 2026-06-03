@@ -143,14 +143,16 @@ function recursiveSplit(
   return finalChunks;
 }
 
-async function collectInput(
-  input: AsyncIterable<LoadedChunk>,
-): Promise<{
+interface CollectedInput {
   text: string;
   sourceUris: Set<string>;
-  pageNumber?: number;
-  headingPath?: string[];
-}> {
+  pageNumber: number | undefined;
+  headingPath: string[] | undefined;
+}
+
+async function collectInput(
+  input: AsyncIterable<LoadedChunk>,
+): Promise<CollectedInput> {
   const parts: string[] = [];
   const sourceUris = new Set<string>();
   let pageNumber: number | undefined;
