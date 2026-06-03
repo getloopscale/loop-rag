@@ -96,16 +96,16 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 | R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | Planned | `Chunker` interface + 2 impls próprios em `src/chunkers/`. **Gate:** chunk de doc 5kB → 5-15 chunks, cada ≤ `max_tokens` declarado; `chunks_within_token_budget == 100%` |
 | R1.3 | Embedders (stub + openai + local) | `embedders` | Partial (stub-only) | `Embedder` interface (DIP) + 3 providers em `src/embedders/`. **Gate:** `cosine(embed(x), embed(x)) == 1.0` + `pairwise_max_cosine_between_distinct_inputs < 0.95` (determinismo + separação) |
 | R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | Partial (raw SQL nos testes) | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
-| R1.5 | Pipeline orchestrator (ingest + query) | `pipeline` | Planned | `src/pipeline/{ingest,query}.ts` compondo loader → chunker → embedder → vectorstore. **Gate:** E2E `ingest(file) → query(question) → top-1 chunk contém answer`; `e2e_pass == true` |
+| R1.5 | Pipeline orchestrator (ingest + query) | `pipeline` | Planned | `src/pipeline/{ingest,query}.ts` compondo loader → chunker → embedder → vectorstore. **Gate:** `e2e_assertions_passing >= 3` cobrindo (a) `ingest(file)` retorna doc_id válido + `chunk_count > 0`, (b) `query(question)` retorna top-1 chunk cujo texto contém o answer fact, (c) citation back-references o chunk_id exato — todas as 3 asserções em UM teste de integration `tests/integration/pipeline/e2e.test.ts` |
 
 ### Fase 2 — Quality + observability
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R2.1 | Hybrid retrieval (vector + keyword RRF) | `retrievers` | Planned (schema accepts) | `HybridRetriever` + Postgres `tsvector` FTS + RRF combine em `src/retrievers/hybrid.ts`. **Gate:** query com termo técnico raro → keyword-side outranks pure-semantic; `hybrid_outperforms_vector_only_on_rare_term == true` (recall@5) |
+| R2.1 | Hybrid retrieval (vector + keyword RRF) | `retrievers` | Planned (schema accepts) | `HybridRetriever` + Postgres `tsvector` FTS + RRF combine em `src/retrievers/hybrid.ts`. **Gate:** rodar 20 queries com termos técnicos raros contra corpus fixo (`tests/integration/retrievers/fixtures/rare-terms.json`); `hybrid_recall_at_5 - vector_recall_at_5 > 0.05` (5 pontos de recall@5 a mais que vector-only). Threshold mais rigoroso que boolean — força o ganho ser mensurável |
 | R2.2 | Reranking (Cohere/Voyage + local cross-encoder) | `rerankers` | Planned (schema accepts `rerank=true`) | `Reranker` interface + Cohere/Voyage API providers + local cross-encoder via `@xenova/transformers`. **Gate:** `rerank=true` reordena top-K; `top-1_rerank_score > top-1_original_score` em ≥ 80% das queries |
 | R2.3 | Evaluation harness | `evaluation` | Planned | `src/evaluation/` com `recall@k`, `precision@k`, `faithfulness`, `MRR`, `NDCG`. **Gate:** dataset de evaluation gold → `recall_at_5 >= 0.80` + `precision_at_5 >= 0.60` |
-| R2.4 | Observability (OpenTelemetry) | `observability` | Planned | `src/observability/trace.ts` com OTel spans em ingest/retrieval/answer + structured logs. **Gate:** invocação produz span exportável para Langfuse/Phoenix; `traced_invocations_count >= 1` |
+| R2.4 | Observability (OpenTelemetry) | `observability` | Planned | `src/observability/trace.ts` com OTel spans em ingest/retrieval/answer + structured logs. **Gate:** UMA invocação de pipeline E2E (ingest + query + answer) produz `traced_spans_per_pipeline_invocation >= 7` (1 span por etapa do pipeline RAG: loader, chunker, embedder, vectorstore.write, retriever, llm_generate, answer_post) — todos exportáveis para Langfuse/Phoenix com `parent_span_id` aninhado |
 
 ### Fase 3 — Generation + events
 
@@ -113,7 +113,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 | --- | --- | --- | --- | --- |
 | R3.1 | Answer API (LLM + citations) | `pipeline/answers` | Planned (contract done) | `src/pipeline/answer.ts` compondo retrieval + LLM provider + citation injection. **Gate:** dado fact conhecido em chunk X, `answer(query)` retorna `answer` + `citations[]` onde `citations[0].chunk_id == X.id` |
 | R3.2 | Webhook delivery (HMAC + retry) | `webhooks` | Planned (contract done) | `src/webhooks/delivery.ts` + DLQ via `webhook_deliveries` table. **Gate:** registrar endpoint + disparar `document.created` → endpoint recebe payload assinado em ≤5s; `delivered_at IS NOT NULL` |
-| R3.3 | Streaming answers (SSE) | `pipeline/answers` | Planned | `Answer` schema já aceita `stream: true`; impl SSE em `src/pipeline/stream.ts`. **Gate:** `stream=true` produz fluxo de eventos `delta` antes do `done`; `delta_events_count >= 1` antes de `done_event` |
+| R3.3 | Streaming answers (SSE) | `pipeline/answers` | Planned | `Answer` schema já aceita `stream: true`; impl SSE em `src/pipeline/stream.ts`. **Gate:** `stream=true` produz fluxo real (não 1-shot disfarçado): `delta_events_count > 1 AND done_event_present == true AND first_delta_arrives_before_done == true` — todas as 3 asserções no mesmo test garantem streaming genuíno |
 
 ### Fase 4 — Platform (outros repositórios)
 
