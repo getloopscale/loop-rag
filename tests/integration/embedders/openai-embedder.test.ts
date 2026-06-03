@@ -9,6 +9,8 @@ import {
   MODEL_TO_MAX_INPUT_TOKENS,
 } from '../../../src/embedders/openai-tables.js';
 import type { Tokenizer } from '../../../src/chunkers/types.js';
+import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
 /** Stub setTimeout so retry backoffs do not block the test loop. */
 function stubSyncTimers(): void {
@@ -396,6 +398,9 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
       expect(wrapped.cause).toBe(rawError); // cause chain preserved
       expect(wrapped.context?.['stage']).toBe('initial_encode');
     }
+    recordScenarioPass(
+      SCENARIO_TITLES.T0_2_wraps_raw_tokenizer_error_in_embedder_error,
+    );
   });
 
   it('R1.4 T0.4 / F-dom-3: throws on content-filter mismatch (response.data.length !== truncated.length)', async () => {
@@ -434,6 +439,7 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     // dispose call also runs without error.
     expect(() => e.dispose?.()).not.toThrow();
     expect(() => e.dispose?.()).not.toThrow();
+    recordScenarioPass(SCENARIO_TITLES.T0_1_default_tokenizer_dispose_chains);
   });
 
   it('T0.1 injected_tokenizer_lifecycle_not_disposed', () => {
@@ -455,6 +461,9 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     const e = createOpenAIEmbedder({ client, tokenizer });
     e.dispose?.();
     expect(disposeSpy).not.toHaveBeenCalled();
+    recordScenarioPass(
+      SCENARIO_TITLES.T0_1_injected_tokenizer_lifecycle_not_disposed,
+    );
   });
 
   it('forwards EmbedOptions.signal to client.embeddings.create as request option', async () => {
