@@ -2,13 +2,9 @@ import type { Heading, Node, Root } from 'mdast';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
+import { createSectionWalker } from './_section-walk.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
-
-interface HeadingFrame {
-  depth: number;
-  title: string;
-}
 
 function nodeToText(node: Node): string {
   if ('value' in node && typeof node.value === 'string') return node.value;
@@ -51,47 +47,23 @@ export function createRemarkMdLoader(): Loader<Buffer | string> {
         });
       }
       const sourceUri = opts?.sourceUri ?? 'memory://buffer';
-      const stack: HeadingFrame[] = [];
-      let buffer: Node[] = [];
-      let chunkIndex = 0;
-      const drain = (): LoadedChunk | null => {
-        const body = buffer
-          .map(nodeToText)
-          .join('\n')
-          .trim();
-        buffer = [];
-        if (body.length === 0) return null;
-        const chunk: LoadedChunk = {
-          text: body,
-          meta: {
-            sourceUri,
-            chunkIndex,
-            headingPath: stack.map((h) => h.title),
-          },
-        };
-        chunkIndex++;
-        return chunk;
-      };
+      const walker = createSectionWalker<Node>({
+        sourceUri,
+        bufferToText: (items) => items.map(nodeToText).join('\n'),
+      });
       for (const child of root.children) {
         if (child.type === 'heading') {
-          const flushed = drain();
-          if (flushed) yield flushed;
           const heading: Heading = child;
-          while (
-            stack.length > 0 &&
-            (stack[stack.length - 1]?.depth ?? 0) >= heading.depth
-          ) {
-            stack.pop();
-          }
-          stack.push({
-            depth: heading.depth,
-            title: nodeToText(heading).trim(),
-          });
+          const flushed = walker.enterHeading(
+            heading.depth,
+            nodeToText(heading).trim(),
+          );
+          if (flushed) yield flushed;
         } else {
-          buffer.push(child);
+          walker.appendToBuffer(child);
         }
       }
-      const tail = drain();
+      const tail = walker.drain();
       if (tail) yield tail;
     },
   };

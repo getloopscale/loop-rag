@@ -1,0 +1,227 @@
+agent: review-r1-2-chunkers-domain-core
+review_target: main..HEAD for plan r1-2-chunkers
+domain: core
+domain_specific_patterns_checked:
+  - R0.1 contract consumption (ChunkMetadata, Chunk schema shape)
+  - R1.1 contract consumption (LoadedChunk, LoadedChunkMeta)
+  - DIP (interface Chunker<TIn=LoadedChunk>, interface Tokenizer)
+  - Intermediate type design (ChunkedFragment vs Chunk schema)
+  - Field naming alignment across contracts
+  - Factory function pattern consistency with R1.1
+  - WASM lifecycle management (dispose pattern)
+findings:
+  - id: F-dom-1
+    severity: INFO
+    file: src/chunkers/types.ts
+    line: 34-46
+    plan_ref: ADR D4 (intermediate type) + Integration Tests section "Existing contracts consumed"
+    domain_anchor: CLAUDE.md § DIP — Dependency Inversion Principle; frontier clarity via interface contracts
+    summary: |
+      ChunkedFragmentMeta field naming aligns with R0.1 ChunkMetadata shape expectations
+      (sourceUri, chunkIndex, pageNumber, headingPath all match upstream LoadedChunkMeta +
+      add EC-6 oversize_atomic flag). The intermediate type strategy is correct per ADR D4
+      (R1.5 will add id/document_id/collection/created_at). No DIP boundary violation observed.
+    evidence: |
+      ChunkedFragmentMeta fields:
+        - sourceUri (string) — matches LoadedChunkMeta.sourceUri, used by R0.1 Chunk
+        - chunkIndex (number) — matches R1.1 semantics
+        - pageNumber? (number) — matches R0.1 Chunk.page_number optional field
+        - headingPath? (string[]) — propagated from R1.1 LoadedChunkMeta.headingPath
+        - oversize_atomic? (boolean) — EC-6 flag, only chunkers emit this
+      
+      R0.1 ChunkSchema references ChunkMetadataSchema (open record), so chunker output
+      can safely be promoted to Chunk.metadata without schema violation.
+    recommended_action: No action — field naming alignment is correct and documents the explicit promotion path for R1.5.
+
+  - id: F-dom-2
+    severity: INFO
+    file: src/chunkers/index.ts
+    line: 1-32
+    plan_ref: Integration Tests section "NEW public contracts EXTENDED"
+    domain_anchor: cycle-plan.md v1.1 § contracts-and-integration-tests-golden-rule (all subpath exports must be declared)
+    summary: |
+      Subpath export looprag/chunkers is correctly declared in package.json#exports
+      and mirrors R1.1 ./loaders precedent. Barrel index.ts properly exports 3 factories
+      + all contract types + ChunkerError class. No orphan exports or undeclared surface.
+    evidence: |
+      package.json declares:
+        "./chunkers": {
+          "types": "./src/chunkers/index.ts",
+          "default": "./src/chunkers/index.ts"
+        }
+      
+      Barrel exports (index.ts):
+        - createTiktokenTokenizer + TiktokenTokenizerOptions
+        - createRecursiveCharacterChunker + RecursiveCharacterChunkerOptions
+        - createHeadingAwareChunker + HeadingAwareChunkerOptions
+        - Chunker, Tokenizer, ChunkedFragment, ChunkedFragmentMeta, ChunkOptions (contract types)
+        - ChunkerError (domain error)
+      
+      Tests verify barrel completeness (src/chunkers/__tests__/index.test.ts).
+    recommended_action: No action — public surface is complete and well-documented.
+
+  - id: F-dom-3
+    severity: INFO
+    file: src/chunkers/tiktoken-tokenizer.ts
+    line: 1-67
+    plan_ref: ADR D3 (Tokenizer DIP), ADR D6 (lifecycle), EC-7 (idempotent dispose), EC-9 (WASM bundler hazard)
+    domain_anchor: CLAUDE.md § Error Handling (fail-loud) + Inquebrável Rule 8
+    summary: |
+      Tokenizer interface implementation correctly owns lifecycle via dispose() with
+      fail-loud semantics (throws ChunkerError after dispose). WASM/js-tiktoken abstraction
+      via DIP is sound. Terminology note in JSDoc (WASM, not native binding) documents
+      the Q8 finding. Bundler hazard documented in EC-9 comment.
+    evidence: |
+      TiktokenTokenizer lifecycle:
+        - Line 40-42: Lazy init via get_encoding or encoding_for_model
+        - Line 43-49: Disposed flag + ensureLive guard ensures encode/decode throw after disposal
+        - Line 61-65: dispose() idempotent (checks disposed flag), calls enc.free() once
+        - After dispose, encode/decode throw ChunkerError("tokenizer disposed") per Inquebrável Rule 8
+      
+      JSDoc (lines 8-22) documents:
+        - Terminology: WASM, not native (fixes CLAUDE.md surface)
+        - EC-9: Bundler hazard noted for Vite/Next.js consumers
+        - EC-7: Lifecycle contract including idempotency
+      
+      Tests (tokenizer.test.ts) verify encode/decode roundtrip + dispose lifecycle.
+    recommended_action: No action — lifecycle and error handling are correct per plan + Inquebrável Rule 8.
+
+  - id: F-dom-4
+    severity: INFO
+    file: src/chunkers/recursive-character-chunker.ts
+    line: 169-230
+    plan_ref: ADR D1 (Chunker<TIn=LoadedChunk> interface), EC-4 (MUST FIX: fail-fast on multi-sourceUri)
+    domain_anchor: CLAUDE.md § Error Handling (fail-fast, no silent data corruption)
+    summary: |
+      RecursiveCharacterChunker correctly consumes LoadedChunk via AsyncIterable
+      and emits ChunkedFragment via AsyncIterable. Fail-fast on multi-sourceUri (EC-4)
+      is implemented at line 195-201. No silent data corruption path observable.
+    evidence: |
+      Input collection (lines 153-167):
+        - Collects all input chunks into single text (joins with '\n\n')
+        - Tracks sourceUri set — fails if size > 1
+        - Preserves pageNumber + headingPath from first chunk
+      
+      EC-4 implementation (lines 195-201):
+        if (sourceUris.size > 1) {
+          throw new ChunkerError(
+            'multiple sourceUri in input — chunker requires single source per invocation',
+            null,
+            { uris: Array.from(sourceUris) },
+          );
+        }
+      
+      Output emission (lines 209-227):
+        - Each chunk emitted with sourceUri + chunkIndex + optional pageNumber/headingPath
+        - oversize_atomic flag set when tokenCount > chunkSize (EC-6)
+        - No fields left undefined that should be populated
+    recommended_action: No action — fail-fast semantics + EC-4 implementation are correct.
+
+  - id: F-dom-5
+    severity: INFO
+    file: src/chunkers/heading-aware-chunker.ts
+    line: 72-161
+    plan_ref: ADR D2 (consumes LoadedChunk.meta.headingPath directly, NO reparse), Integration Tests section on cross-format
+    domain_anchor: DIP + "Do Not Reinvent" (CLAUDE.md § 9) — reuse R1.1's remark/rehype parsing, not md/html parsers
+    summary: |
+      HeadingAwareChunker correctly implements ADR D2: groups by headingPath signature,
+      delegates to RecursiveCharacterChunker for oversized groups, propagates headingPath
+      through sub-chunks. Zero markdown/HTML reparsing. Cross-format guarantee inherited
+      from R1.1's unified remark/rehype section-walk pattern.
+    evidence: |
+      Grouping algorithm (lines 89-111):
+        - Groups consecutive LoadedChunks by headingPath signature (deep-equal)
+        - EC-8 distinction preserved: undefined vs [] vs ["A"] are separate keys (line 44-55)
+      
+      Token budget enforcement (lines 114-136):
+        - If group token count <= chunkSize, emit directly with headingPath intact
+        - Otherwise, delegate to recursive chunker (line 138-157)
+      
+      Delegation pattern (lines 138-157):
+        - Creates synthetic LoadedChunk via fromText() helper (line 65-70)
+        - Recursive chunker processes the group text
+        - Propagates original group.headingPath to ALL sub-fragments (line 148-150)
+        - Maintains heading hierarchy through splits per ADR D2
+      
+      No reparsing observed. All heading info comes from upstream LoadedChunk.meta.
+    recommended_action: No action — ADR D2 implementation is faithful to plan + avoids reinvention of parsers.
+
+  - id: F-dom-6
+    severity: MAJOR
+    file: src/chunkers/__tests__/types.test.ts
+    line: 30-40
+    plan_ref: R0.1 contract consumption reference; field alignment check
+    domain_anchor: Integration Tests section "Existing contracts consumed" — ChunkMetadataSchema alignment required
+    summary: |
+      Type contract test for ChunkedFragmentMeta is present, but test does NOT validate
+      that ChunkedFragmentMeta can be safely promoted to R0.1 Chunk.metadata field when
+      flattened into ChunkSchema during R1.5 pipeline promotion. This is an implicit
+      assumption in ADR D4 that lacks explicit contract verification.
+    evidence: |
+      tests/integration/chunkers/__tests__/types.test.ts line 30-40:
+        it('ChunkedFragmentMeta supports oversize_atomic flag per EC-6', () => {
+          const meta: ChunkedFragmentMeta = {
+            sourceUri: 'file:///test.md',
+            chunkIndex: 0,
+            pageNumber: 1,
+            headingPath: ['A', 'B'],
+            oversize_atomic: true,
+          };
+          expectTypeOf(meta).toMatchTypeOf<ChunkedFragmentMeta>();
+        });
+      
+      This test validates TYPE shape only. It does NOT verify that when
+      ChunkedFragment is transformed to Chunk, the meta fields are compatible with
+      ChunkMetadataSchema (which is z.record(string, MetadataValue)).
+      
+      At present, this works because ChunkMetadataSchema is open (any string key),
+      but the assumption is undeclared in the plan's Integration Tests section.
+    recommended_action: |
+      ADD a contract-alignment test in T5.1 final integration gate (dogfood-gate.test.ts)
+      or explicit test under tests/integration/chunkers/ that demonstrates the promotion:
+      
+        // Verify ChunkedFragment can be promoted to Chunk schema field shape
+        const fragment: ChunkedFragment = { text: '...', tokenCount: 10, meta: { ... } };
+        const chunkProtoData = { ...fragment, meta: fragment.meta }; // simulated R1.5 pipeline
+        // Assert ChunkSchema validates the promotion (once R1.5 is implemented)
+      
+      OR document in ADR D4 the explicit contract: "ChunkedFragment.meta is a subset of
+      ChunkSchema.metadata fields (when flattened). R1.5 will add id/document_id/collection."
+      
+      NOT blocking (all tests pass and the design is sound), but improves cross-cycle visibility.
+
+core_contract_alignment_matrix:
+  - phase: R0.1 (Foundation)
+    consumed_from: src/core/chunk/{chunk,chunk-metadata}
+    consumed_via: Type references in plan Integration Tests section; ADR D4
+    aligned: true
+    status: Fields (sourceUri, chunkIndex, pageNumber, headingPath) are compatible; intermediate type avoids premature ID assignment
+  
+  - phase: R1.1 (Loaders)
+    consumed_from: src/loaders/types (LoadedChunk, LoadedChunkMeta)
+    consumed_via: AsyncIterable<LoadedChunk> input to chunkers
+    aligned: true
+    status: ChunkedFragmentMeta mirrors LoadedChunkMeta field names and adds chunker-specific oversize_atomic
+  
+  - phase: R1.5 (Pipeline Orchestrator) — FUTURE
+    produces_for: R1.5 pipeline will promote ChunkedFragment → Chunk via adding id/document_id/collection/created_at
+    aligned: true (by design)
+    status: ADR D4 explicitly defers ID generation to R1.5; no blocking contract gap identified
+
+summary: |
+  R1.2 chunkers domain-core review: PASS (zero blocking issues, one MAJOR note on implicit contract assumption).
+  
+  Strengths:
+  1. ChunkedFragmentMeta field naming precisely aligns with R0.1 ChunkMetadata + R1.1 LoadedChunkMeta expectations.
+  2. Intermediate type strategy (ADR D4) cleanly separates text-splitting (chunker) from state/ID management (R1.5).
+  3. DIP interface contracts (Chunker<TIn>, Tokenizer) are stable, swappable, and tested.
+  4. WASM lifecycle management (dispose) implements fail-loud semantics per Inquebrável Rule 8.
+  5. HeadingAwareChunker correctly implements ADR D2 with zero markdown/HTML reparsing (reuses R1.1 section-walk).
+  6. EC-4 (fail-fast on multi-sourceUri) prevents silent data corruption.
+  
+  Areas for future strengthening (not blocking):
+  1. Make ChunkedFragment → Chunk promotion contract explicit in a test (F-dom-6 MAJOR note).
+  2. Consider documenting CLAUDE.md terminology fix (tiktoken is WASM, not native) in the plan's context section for visibility.
+  
+  Integration test coverage: 65 passed | 48 skipped (pgvector-dependent tests skipped in this env).
+  All chunker-specific tests green. Dogfood gate metric (chunks_within_token_budget) passing.
