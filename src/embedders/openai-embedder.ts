@@ -182,6 +182,21 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
           },
           callOpts?.signal ? { signal: callOpts.signal } : undefined,
         );
+        // R1.4 T0.4 / F-dom-3: defensive guard — OpenAI may return 200 with
+        // fewer (or zero) embeddings on content-filter rejection. Without this
+        // guard, the non-null assertion in `embed` would let `undefined`
+        // propagate silently to the persist layer.
+        if (response.data.length !== truncated.length) {
+          throw new EmbedderError(
+            'OpenAI returned a different number of embeddings than inputs (possible content-filter rejection)',
+            null,
+            {
+              requested: truncated.length,
+              received: response.data.length,
+              model,
+            },
+          );
+        }
         return response.data.map((d) => d.embedding);
       }, retryOpts);
     },
