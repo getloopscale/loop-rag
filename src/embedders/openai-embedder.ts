@@ -79,9 +79,11 @@ function truncateToLimit(
 
   let sliceLen = maxInputTokens;
   // Cap the shrink loop so we never spin indefinitely if a tokenizer
-  // produces wild drift; 32 is conservative — BPE re-encode drift after
-  // 8191 tokens is empirically ≤ 2 tokens.
-  for (let attempt = 0; attempt < 32; attempt++) {
+  // produces wild drift; 8 is empirically generous — BPE re-encode drift
+  // after 8191 tokens is ≤ 2 tokens (R1.3 review F-arch-4 → R1.4 T0.1
+  // tightened from 32 to 8).
+  const TRUNCATE_SHRINK_CAP = 8;
+  for (let attempt = 0; attempt < TRUNCATE_SHRINK_CAP; attempt++) {
     const candidate = tokenizer.decode(tokens.slice(0, sliceLen));
     const reencoded = tokenizer.encode(candidate);
     if (reencoded.length <= maxInputTokens) return candidate;
@@ -95,9 +97,9 @@ function truncateToLimit(
     }
   }
   throw new EmbedderError(
-    'truncation re-encode loop exceeded 32 attempts',
+    `truncation re-encode loop exceeded ${TRUNCATE_SHRINK_CAP} attempts`,
     null,
-    { model, max_input_tokens: maxInputTokens },
+    { model, max_input_tokens: maxInputTokens, cap: TRUNCATE_SHRINK_CAP },
   );
 }
 
