@@ -2,16 +2,12 @@ import type { Root, RootContent } from 'hast';
 import rehypeParse from 'rehype-parse';
 import { unified } from 'unified';
 
+import { createSectionWalker } from './_section-walk.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
 
 const SKIPPED_TAGS = new Set(['script', 'style', 'noscript', 'template']);
 const HEADING_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-
-interface HeadingFrame {
-  depth: number;
-  title: string;
-}
 
 function getText(node: RootContent): string {
   if (node.type === 'text') return node.value;
@@ -55,39 +51,18 @@ export function createRehypeHtmlLoader(): Loader<Buffer | string> {
         });
       }
       const sourceUri = opts?.sourceUri ?? 'memory://buffer';
-      const stack: HeadingFrame[] = [];
-      let buffer: string[] = [];
-      let chunkIndex = 0;
-      const drain = (): LoadedChunk | null => {
-        const body = buffer.join('\n').trim();
-        buffer = [];
-        if (body.length === 0) return null;
-        const chunk: LoadedChunk = {
-          text: body,
-          meta: {
-            sourceUri,
-            chunkIndex,
-            headingPath: stack.map((h) => h.title),
-          },
-        };
-        chunkIndex++;
-        return chunk;
-      };
+      const walker = createSectionWalker<string>({
+        sourceUri,
+        bufferToText: (items) => items.join('\n'),
+      });
 
       function* walk(node: RootContent): Generator<LoadedChunk> {
         if (node.type === 'element') {
           if (SKIPPED_TAGS.has(node.tagName)) return;
           if (HEADING_TAGS.has(node.tagName)) {
-            const flushed = drain();
-            if (flushed) yield flushed;
             const depth = Number.parseInt(node.tagName.slice(1), 10);
-            while (
-              stack.length > 0 &&
-              (stack[stack.length - 1]?.depth ?? 0) >= depth
-            ) {
-              stack.pop();
-            }
-            stack.push({ depth, title: getText(node).trim() });
+            const flushed = walker.enterHeading(depth, getText(node).trim());
+            if (flushed) yield flushed;
             return;
           }
           for (const child of node.children) {
@@ -97,14 +72,14 @@ export function createRehypeHtmlLoader(): Loader<Buffer | string> {
         }
         if (node.type === 'text') {
           const piece = node.value.trim();
-          if (piece.length > 0) buffer.push(piece);
+          if (piece.length > 0) walker.appendToBuffer(piece);
         }
       }
 
       for (const child of root.children) {
         yield* walk(child);
       }
-      const tail = drain();
+      const tail = walker.drain();
       if (tail) yield tail;
     },
   };
