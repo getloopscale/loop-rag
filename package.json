@@ -48,6 +48,10 @@
     "./loaders": {
       "types": "./src/loaders/index.ts",
       "default": "./src/loaders/index.ts"
+    },
+    "./chunkers": {
+      "types": "./src/chunkers/index.ts",
+      "default": "./src/chunkers/index.ts"
     }
   },
   "engines": {
