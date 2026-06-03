@@ -49,7 +49,12 @@ export interface OpenAIEmbedderOptions {
    * to the largest (last) value for the selected model per ADR D3. */
   dimensions?: number;
   /** Token encoder; defaults to `createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] })`
-   * (R1.4 F-wire-1 absorbed — consumes the lookup table instead of hardcoded literal). */
+   * (R1.4 F-wire-1 absorbed — consumes the lookup table instead of hardcoded literal).
+   *
+   * R1.4.x T0.1 ownership contract: when injected, the CALLER owns the
+   * tokenizer lifecycle. `embedder.dispose()` will NOT dispose an injected
+   * tokenizer. This is required by the R1.5 multi-consumer pattern where
+   * a single tiktoken instance is shared across N embedders. */
   tokenizer?: Tokenizer;
   /** Maximum retry attempts for transient failures. Default 3 (per ADR D4). */
   maxRetries?: number;
