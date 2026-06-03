@@ -31,6 +31,8 @@ import {
   makeDocumentRow,
   makeEmbeddingRow,
 } from '../_helpers/factories.js';
+import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
 /** Embed wrapper that uses the deterministic stub used by the rest of the
  * integration suite. Matches STUB_DIM (1536) so the schema accepts the row. */
@@ -163,6 +165,9 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     // raising any SQL error.
     expect(out).toHaveLength(1);
     expect(out[0]?.text).toBe('alpha');
+    recordScenarioPass(
+      SCENARIO_TITLES.T3_1_integration_filter_gt_real_pgvector,
+    );
   });
 
   it('integration_filter_and_or_real_pgvector — nested $and/$or composes', async () => {

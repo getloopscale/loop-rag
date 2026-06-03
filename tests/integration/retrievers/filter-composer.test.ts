@@ -12,6 +12,8 @@ import {
   FILTER_DEPTH_CAP as FILTER_DEPTH_CAP_FROM_BARREL,
 } from '../../../src/retrievers/index.js';
 import { RetrieverError } from '../../../src/retrievers/types.js';
+import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
 describe('composeFilter (T1.2)', () => {
   it('empty / undefined filter returns no WHERE clause', () => {
@@ -166,5 +168,6 @@ describe('composeFilter (T1.2)', () => {
     const direct = composeFilter({ key: 'value' }, 1);
     const viaBarrel = composeFilterFromBarrel({ key: 'value' }, 1);
     expect(viaBarrel).toEqual(direct);
+    recordScenarioPass(SCENARIO_TITLES.T1_1_filter_composer_resolves_at_public_path);
   });
 });
