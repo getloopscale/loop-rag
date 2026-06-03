@@ -15,10 +15,13 @@ export { RetrieverError } from './types.js';
 // Vector provider (production)
 export { createVectorRetriever, EMBEDDINGS_DIM } from './vector-retriever.js';
 
-// Advanced — surface the SQL filter composer for consumers that need to
-// emit WHERE fragments without bringing in the whole retriever.
+// Advanced — surface the SQL filter composer + ParamBuilder for consumers
+// that need to emit WHERE fragments and thread placeholder numbering
+// alongside their own SQL composition. R1.4.x.1 T2.1 (ADR D1 BREAKING):
+// composeFilter signature changed to `(filter, builder)`; see file JSDoc.
 export type { ComposedFilter } from './filter-composer.js';
 export {
   composeFilter,
   FILTER_DEPTH_CAP,
 } from './filter-composer.js';
+export { ParamBuilder } from './_internal/param-builder.js';
