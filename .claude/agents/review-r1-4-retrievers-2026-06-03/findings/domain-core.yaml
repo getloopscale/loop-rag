@@ -1,0 +1,195 @@
+agent: review-r1-4-retrievers-domain-core
+review_target: main..HEAD for plan r1-4-retrievers
+domain: core
+domain_specific_patterns_checked:
+  - R0.1 contract layer consumption (RetrieveParams, MetadataFilter, ScoredChunk, RetrievalResponse) — strict, no modifications
+  - R0.2 pgvector schema integrity (vector(1536) width, customType encoder swap format-compat)
+  - R0.3 integration helpers consumption pattern
+  - R1.3 Embedder DIP interface — VectorRetrieverOptions accepts any Embedder impl
+  - Inquebrável Rule 8 — typed domain error (RetrieverError) at all error paths
+  - Inquebrável Rule 9 — pgvector npm dep Rule 9 evaluation
+  - Inquebrável Rule 11 — YAGNI: no metric configurability surfaced (cosine only)
+  - Inquebrável Rule 13.5 — DIP: pool + embedder injected; no concrete leaks
+  - CLAUDE.md alignment — xenova legacy mark (line 178), R1.4 status drift
+
+findings:
+  - id: F-core-1
+    severity: INFO
+    file: CLAUDE.md
+    line: 22
+    plan_ref: Plan v1.1 Global DoD — post-merge CLAUDE.md update
+    domain_anchor: CLAUDE.md § Status atual
+    summary: |
+      Line 22 still reads "Status atual (2026-06-03): Fase 0 + R1.1 + R1.2 + R1.3 entregues.
+      Próximo: R1.4 Vector retrieval." This is correct as-of pre-merge but MUST be bumped to
+      include R1.4 once /review verdict READY_TO_MERGE and PR is merged. Plan Global DoD
+      requires the status update; tracked here as INFO so the merge ceremony does not skip it.
+    evidence: |
+      Line 22: "Fase 0 + R1.1 (Loaders) + R1.2 (Chunkers) + R1.3 (Embedders) entregues. Próximo: R1.4 Vector retrieval."
+      Line 99 R1.3 row marked Done. Line 100 R1.4 row still says "Próximo — Partial (raw SQL nos testes)".
+    recommended_action: |
+      Post-merge: update line 22 to "Fase 0 + R1.1 + R1.2 + R1.3 + R1.4 entregues. Próximo: R1.5 Pipeline orchestrator."
+      Update line 100 R1.4 row Status to "Done (2026-06-03)" with retriever factory pointers.
+      Add an R1.4 Done bullet in the status paragraph (lines 23-27).
+
+  - id: F-core-2
+    severity: INFO
+    file: CLAUDE.md
+    line: 58
+    plan_ref: Plan v1.1 Global DoD — Subpath exports list update
+    domain_anchor: CLAUDE.md § Decisões travadas → Stack técnica → Subpath exports atuais
+    summary: |
+      Line 58 lists 4 subpaths (loaders, chunkers, embedders, plus contract/*). package.json#exports
+      already adds "./retrievers" (T3.1, commit 4938e95) but CLAUDE.md row not yet updated.
+      Same expectation as F-core-1: post-merge bookkeeping. Flagged as INFO to ensure merge
+      ceremony picks it up.
+    evidence: |
+      package.json#exports has "./retrievers" entry (verified via npm pack --dry-run-style).
+      CLAUDE.md line 58 row reads: "looprag (default) + 9 looprag/contract/* (tipos R0.1) +
+      looprag/loaders (R1.1) + looprag/chunkers (R1.2) + looprag/embedders (R1.3)"
+      — does NOT include looprag/retrievers (R1.4).
+    recommended_action: |
+      Post-merge: append "+ looprag/retrievers (R1.4)" to the Subpath exports atuais row.
+
+  - id: F-core-3
+    severity: INFO
+    file: src/retrievers/types.ts
+    line: 53-63
+    plan_ref: Plan v1.1 ADR D1 (single Retriever interface + factory functions) + Inquebrável Rule 8
+    domain_anchor: src/loaders/types.ts LoaderError + src/embedders/types.ts EmbedderError + global CLAUDE.md § 8 (Fail-Fast)
+    summary: |
+      RetrieverError mirrors LoaderError + ChunkerError + EmbedderError shape exactly:
+      (message + cause + structured context). Cross-package consistency verified — every R1.x
+      domain dir has its own typed error of the same shape. Inquebrável Rule 8 (fail-fast +
+      typed domain errors) honored. No raw lib errors leak: pg connection errors are caught
+      implicitly by pool.query rejection (caller responsibility, documented in ADR D4); Zod
+      issues from ScoredChunkSchema.safeParse are wrapped in RetrieverError (EC-6 absorbed
+      at vector-retriever.ts:161-166); pgvector errors (vec dim mismatch) caught proactively
+      via EC-3 guard (vector-retriever.ts:93-99) BEFORE issuing SQL.
+    evidence: |
+      types.ts:53-63 — RetrieverError class with (message, cause, context) signature.
+      vector-retriever.ts:60-86 — 4 NOT IMPLEMENTED throws use RetrieverError with defer_to context.
+      vector-retriever.ts:93-99 — EC-3 dim guard throws RetrieverError before raw pg call.
+      vector-retriever.ts:161-166 — ZodError wrapped in RetrieverError, EC-6 absorbed.
+      _internal/filter-composer.ts:71, 77, 94, 113, 162, 193, 208, 219 — all error paths
+      throw RetrieverError (never raw Error / TypeError).
+    recommended_action: None — passing observation. Document this pattern in R1.4 retrospective if a /skill-writer pass happens.
+
+  - id: F-core-4
+    severity: INFO
+    file: src/retrievers/types.ts
+    line: 30-36
+    plan_ref: Plan v1.1 ADR D1 + ADR D4 + Inquebrável Rule 13.5 (DIP)
+    domain_anchor: src/embedders/types.ts Embedder interface
+    summary: |
+      VectorRetrieverOptions correctly declares DI for pg.Pool + Embedder. Pool lifecycle owned
+      by caller (commented at line 32); Embedder is the R1.3 interface — any Embedder impl
+      (stub, OpenAI, future local) substitutable. Inquebrável Rule 13.5 (depend on abstractions
+      at infrastructure boundaries) honored: vector-retriever.ts imports the Embedder TYPE, not
+      a concrete class. Composition root is the caller (R1.5 orchestrator future).
+    evidence: |
+      types.ts:14 — `import type { Pool } from 'pg';` (type-only import; no runtime coupling).
+      types.ts:18 — `import type { Embedder } from '../embedders/types.js';` (type-only).
+      vector-retriever.ts:54-55 — destructure { pool, embedder } from opts; no factory instantiation
+      of either dep inside the retriever.
+    recommended_action: None — passing observation.
+
+  - id: F-core-5
+    severity: INFO
+    file: src/vectorstore/schema.ts
+    line: 26-36
+    plan_ref: Plan v1.1 T0.6 + ADR D4 (pgvector npm Rule 9 ADOPT) + EC-8 smoke
+    domain_anchor: Blueprint R1.4 Q8 — pgvector encoder Rule 9 evaluation
+    summary: |
+      R0.2 customType encoder swap is the ONLY change to the schema file (verified via
+      `git diff main..HEAD -- src/vectorstore/schema.ts` — 7 insertions, 1 deletion). All
+      table definitions (collections, documents, chunks, embeddings, indexes, constraints)
+      UNCHANGED. The swap from inline `[${value.join(',')}]` to `pgvectorToSql(value) as string`
+      is format-compatible — EC-8 smoke test (src/vectorstore/__tests__/pgvector-smoke.test.ts)
+      asserts `toSql([1,2,3]) === '[1,2,3]'`, matching the prior literal exactly. R0.2 schema
+      integrity preserved.
+    evidence: |
+      git diff main..HEAD -- src/vectorstore/schema.ts: only encoder line changed + jsdoc comment added.
+      Vector width unchanged: `dataType() { return 'vector(1536)'; }`.
+      EC-8 smoke test asserts compact format: `expect(toSql([1, 2, 3])).toBe('[1,2,3]');`.
+    recommended_action: None — passing observation.
+
+  - id: F-core-6
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 60-86
+    plan_ref: Plan v1.1 EC-4 + Inquebrável Rule 11 (YAGNI)
+    domain_anchor: CLAUDE.md § Decisões travadas + global § 11 (YAGNI)
+    summary: |
+      Four NOT IMPLEMENTED fail-fast throws: strategy != 'vector', rerank, max_chunks_per_document,
+      recency_bias. Each lists defer_to (R2.1 / R2.2 / generic). YAGNI honored: no premature
+      implementation. R0.1 RetrieveParamsSchema ACCEPTS these knobs (it must, because the public
+      contract is forward-compatible), but the v1 retriever REFUSES them rather than silently
+      ignoring — Inquebrável Rule 8 fail-fast wins over "swallow and degrade gracefully".
+      No metric configurability surfaced (D3) — cosine `<=>` hard-coded; future plan can add
+      configurability when 2nd metric is needed.
+    evidence: |
+      vector-retriever.ts:60-66 — strategy !== 'vector' → RetrieverError(defer_to: 'R2.1').
+      vector-retriever.ts:67-73 — rerank === true → RetrieverError(defer_to: 'R2.2').
+      vector-retriever.ts:74-80 — max_chunks_per_document !== undefined → RetrieverError(defer_to: 'R2.2').
+      vector-retriever.ts:81-86 — recency_bias === true → RetrieverError (no defer_to — generic).
+      vector-retriever.ts:128, 133 — `<=>` literal in SQL; no abstraction for "distance op".
+    recommended_action: None — passing observation. Pattern aligns with R1.1/R1.2/R1.3 deferral discipline.
+
+  - id: F-core-7
+    severity: INFO
+    file: src/retrievers/_internal/filter-composer.ts
+    line: 70-75
+    plan_ref: Plan v1.1 EC-9 + R0.1 MAX_FILTER_DEPTH=8
+    domain_anchor: src/core/retrieval/metadata-filter.ts:8 MAX_FILTER_DEPTH const
+    summary: |
+      FILTER_DEPTH_CAP=8 in composer mirrors R0.1 MAX_FILTER_DEPTH=8 exactly. Defensive belt-and-
+      suspenders: even if a caller bypasses MetadataFilterSchema.parse() and passes a raw filter
+      object directly to composeFilter, the composer raises RetrieverError at depth > 8 BEFORE
+      emitting SQL. Two layers of the same constraint (schema-time + runtime) honor Inquebrável
+      Rule 8 (fail-fast) at both surfaces. Constant duplication is intentional (defensive); a
+      future refactor could import MAX_FILTER_DEPTH from R0.1 to enforce parity at the type
+      level, but that's a polish nit not a defect.
+    evidence: |
+      src/core/retrieval/metadata-filter.ts:8 — `export const MAX_FILTER_DEPTH = 8;`
+      src/retrievers/_internal/filter-composer.ts:39 — `export const FILTER_DEPTH_CAP = 8;`
+      filter-composer.ts:70-75 — `if (depth > FILTER_DEPTH_CAP) throw new RetrieverError(...)`.
+    recommended_action: |
+      Polish (not blocking): consider `import { MAX_FILTER_DEPTH } from '../../core/retrieval/metadata-filter.js'`
+      and `export const FILTER_DEPTH_CAP = MAX_FILTER_DEPTH;` to make the parity authoritative.
+      Defer to next slice if not in scope.
+
+  - id: F-core-8
+    severity: INFO
+    file: package.json
+    line: dependencies block
+    plan_ref: Plan v1.1 ADR D4 + Inquebrável Rule 9 (Não Reinvente)
+    domain_anchor: global CLAUDE.md § 9 (Não Reinvente a Roda)
+    summary: |
+      pgvector ^0.2.1 added as dependency (commit 3d6aa74). Rule 9 ADOPT verdict honored —
+      replaces the prior inline `[v.join(',')]` literal. CLAUDE.md line 178 already lists
+      pgvector in the "todos validados" set. xenova legacy mark also applied at line 178
+      ("@xenova/transformers (legacy — superseded by @huggingface/transformers per R1.3 ADR D6)")
+      per T0.5 (commit a91e0fd). No new deps beyond pgvector. /deps-audit verdict
+      PASS_WITH_CAVEATS (cap 89) — captured in plan v1.1 § Dependencies.
+    evidence: |
+      package.json dependencies: pgvector ^0.2.1 present.
+      CLAUDE.md line 178: "Não reinvente. `pg`, `pgvector`, Drizzle, Zod, Vitest, `unpdf`,
+      `tiktoken`, `@xenova/transformers` (legacy — superseded by `@huggingface/transformers`
+      per R1.3 ADR D6), `openai` — todos validados."
+      commit 3d6aa74 message: "deps(npm): add pgvector ^0.2 + replace inline vectorToSql (T0.6 / ADR D4)".
+      commit a91e0fd message: "docs(claude.md): mark @xenova/transformers as legacy in Não reinvente list (T0.5 / F-core-1)".
+    recommended_action: None — passing observation.
+
+summary_total: 8
+critical: 0
+major: 0
+minor: 0
+info: 8
+verdict: PASS — domain-core layer is structurally sound. R0.1 contracts consumed verbatim
+  (zero modifications under src/core/ between main and HEAD). R0.2 schema integrity preserved
+  (only customType encoder swapped; vector width + table defs untouched; EC-8 smoke verified
+  format compat). R0.3 helpers consumption left to wiring agent. R1.3 Embedder interface
+  consumed via DIP — VectorRetrieverOptions accepts any impl. Inquebrável Rules 8, 9, 11, 13.5
+  all honored. CLAUDE.md xenova mark already applied (line 178). Two post-merge bookkeeping
+  items flagged INFO (F-core-1, F-core-2) for the merge ceremony — not blocking.

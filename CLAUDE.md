@@ -175,7 +175,7 @@ Aplicação literal do `/home/paulo/.claude/CLAUDE.md`. Pontos em que LoopScaleR
 2. **Completude de task.** Não comece feature nova antes da anterior estar 100% (botões, formulários, integrações reais — não mocks).
 3. **Honestidade extrema.** Documentação não pode prometer o que o código não entrega. README atual lista 7 etapas do pipeline; nenhuma está implementada hoje — manter a sinalização honesta até o código existir. PRD descreve plataforma completa; este repo entrega só a lib — não esconda essa fronteira.
 4. **Git.** Trabalho direto em `develop`. Nunca em `main`. Sem `checkout` / `revert` / `reset --hard` / `push --force`.
-5. **Não reinvente.** `pg`, `pgvector`, Drizzle, Zod, Vitest, `unpdf`, `tiktoken`, `@xenova/transformers`, `openai` — todos validados. Para BM25/keyword, reranker, IDs, pesquisar libs maduras antes de implementar do zero (§9 do global).
+5. **Não reinvente.** `pg`, `pgvector`, Drizzle, Zod, Vitest, `unpdf`, `tiktoken`, `@xenova/transformers` (legacy — superseded by `@huggingface/transformers` per R1.3 ADR D6), `openai` — todos validados. Para BM25/keyword, reranker, IDs, pesquisar libs maduras antes de implementar do zero (§9 do global).
 6. **Testes.** Pirâmide: muitos contract, alguns integration contra pgvector real, poucos e2e. TDD: bug fix começa por teste de regressão.
 7. **Error handling.** Fail-fast. Nada de `catch (e) {}`. Erros de domínio tipados (`InvalidEmbeddingDim`, `ChunkTooLarge`, etc. — quando surgirem).
 8. **CHANGELOG.** Toda mudança visível ao consumidor vai pro `[Unreleased]` antes do PR mergear. Decisões travadas neste arquivo são `Changed` visíveis ao consumidor.
