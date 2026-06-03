@@ -45,4 +45,13 @@ describe('TxtLoader (T1.1)', () => {
     expect(chunks[0]?.meta.chunkIndex).toBe(0);
     expect(chunks[0]?.meta.sourceUri).toBe('memory://buffer');
   });
+
+  it('preserves BOM and CRLF when loading utf8-bom.txt (EC-2 byte preservation)', async () => {
+    const buf = await readFile(fixturePath('txt/utf8-bom.txt'));
+    const chunks = await collect(createTxtLoader().load(buf));
+    expect(chunks).toHaveLength(1);
+    // BOM is U+FEFF (encoded as 0xEF 0xBB 0xBF in UTF-8); after decode it appears as the BOM code point at index 0
+    expect(chunks[0]?.text.charCodeAt(0)).toBe(0xfeff);
+    expect(chunks[0]?.text).toContain('\r\n');
+  });
 });

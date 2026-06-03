@@ -50,4 +50,14 @@ describe('RemarkMdLoader (T1.3)', () => {
     );
     expect(chunks[0]?.meta.sourceUri).toBe('file:///tmp/r.md');
   });
+
+  it('preserves headingPath across H1→H3 depth jump (nested-headings.md)', async () => {
+    const buf = await readFile(fixturePath('md/nested-headings.md'));
+    const chunks = await collect(createRemarkMdLoader().load(buf));
+    const h3Chunk = chunks.find((c) =>
+      c.meta.headingPath?.includes('Skip H2 — depth jump'),
+    );
+    expect(h3Chunk).toBeDefined();
+    expect(h3Chunk?.meta.headingPath).toEqual(['Top', 'Skip H2 — depth jump']);
+  });
 });
