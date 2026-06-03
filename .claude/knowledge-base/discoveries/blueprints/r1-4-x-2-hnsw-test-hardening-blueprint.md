@@ -11,6 +11,131 @@
 
 R1.4.x.1 absorveu 10 MAJOR /review caveats. /review subsequente identificou cluster HNSW (1 CRITICAL F-1 + 4 MAJOR F-2/F-3/F-4/F-8) tratado neste discovery via R1.4.x.2 SEED → real plan.
 
+## Objective
+
+Decidir o pattern correto para 5 fixes do R1.4.x.2 implementation plan: (a) connection lifecycle TS para SET LOCAL/SET SESSION; (b) production SQL extraction para reuso production↔test; (c) HNSW seed scale + ANALYZE strategy; (d) behavioral dogfood gate; (e) DDL emission strategy contornar drizzle-kit limit. Sucesso = blueprint Recommendations section fornece UMA proposta concreta por fix, citando r2r OR pgvector/PostgreSQL docs authoritative.
+
+## Coverage Corner 1 — Integration tests
+
+**r2r findings (Q1+Q2):**
+- r2r `test_indices.py` é STUB (todo código comentado) — r2r NÃO valida HNSW post-creation em testes. Honest gap per D4.
+- r2r conftest é client-driven (HTTP via R2RClient), corpus de 4-5 documents — não address seed-scale para HNSW selection.
+- Production HNSW emission via inline f-string em `chunks.py:891-895`.
+
+**prior_art findings (Q8 autoritative):**
+- pgvector docs LITERAL: "BEGIN; SET LOCAL enable_seqscan = off; SELECT ... COMMIT;" — pattern correto para encourage planner a escolher HNSW em testes.
+- "if the table is small, a table scan may be faster" — confirma F-3 (12 chunks pode trigger seq scan).
+- ANALYZE NÃO explicitamente recomendado — R1.4.x.2 pode skipar.
+
+**Test pattern recommendation para R1.4.x.2:**
+- Wrap em `BEGIN; SET LOCAL; EXPLAIN; COMMIT;` em borrowed client (`pool.connect()`)
+- Seed ≥1000 chunks (lever para HNSW selection)
+- Skip ANALYZE (não required per Q8)
+
+**Citation:** `.claude/knowledge-base/references/r2r/py/tests/integration/test_indices.py:1-45`
+**Citation:** `.claude/knowledge-base/references/r2r/py/tests/integration/conftest.py:1-195`
+**Snapshot:** `snapshots/r1-4-x-2-hnsw-test-hardening/b9027092b71378d604459f37292d4cc418798709dcfa690fe8f8a366657f2384.md` (pgvector)
+
+## Coverage Corner 2 — Dependencies
+
+**r2r findings (Q6):**
+
+Per `r2r/py/pyproject.toml`:
+
+| Dep | Version | Role no test infra |
+|---|---|---|
+| `asyncpg` | `>=0.29.0,<0.30.0` | Async pg driver — connection pool `acquire()` pattern |
+| `psycopg-binary` | `>=3.2.3,<4.0.0` | Sync pg driver (secundário) |
+| `sqlalchemy` | `>=2.0.30,<3.0.0` | ORM layer |
+| `alembic` | `>=1.13.3,<2.0.0` | Migrations (não usado para HNSW) |
+| `pytest` | `>=8.2.0,<9.0.0` | Test runner |
+| `pytest-asyncio` | `>=0.23.6,<0.24.0` | Async test support |
+| `pytest-dependency` | `>=0.6.0,<0.7.0` | Test ordering |
+| `pytest-mock` | `>=3.14.0,<4.0.0` | Mocks |
+| `pytest-xdist` | `>=3.6.1,<4.0.0` | Parallel execution |
+
+**R1.4.x.2 dep recommendation:** ZERO new deps. Já temos `pg ^8.13.0` (análogo asyncpg) + vitest (análogo pytest). `pool.connect()` substitui `asyncpg.acquire()`.
+
+**Citation:** `.claude/knowledge-base/references/r2r/py/pyproject.toml`
+
+## Coverage Corner 3 — Tools
+
+**r2r findings (Q5):**
+- r2r split emission strategy:
+  - **Regular indices (btree, GIN)** via alembic migrations (`migrations/versions/d342e632358a_migrate_to_asyncpg.py:119-147` usa `op.create_index(..., postgresql_using="gin")`)
+  - **HNSW indices** AT RUNTIME via API call (`chunks.py:891-911`), NÃO via migrations
+  - Razão: alembic's `op.create_index` doesn't natively support pgvector index methods (mesma limitação do drizzle-kit no nosso projeto)
+
+**R1.4.x.2 tool recommendation:**
+- Mantém drizzle-kit (não trocar tool por causa de uma feature limit)
+- Adicionar `ensureHnswIndex()` helper em `tests/integration/_helpers/db.ts` com idempotent `CREATE INDEX IF NOT EXISTS embeddings_vector_hnsw ON ... USING hnsw (vector vector_cosine_ops)`
+- Document drizzle-kit limitation em CONTRIBUTING.md
+- F-4 fix: behavioral dogfood gate invoca `npm run test:integration` em vez de grep
+
+**Citation:** `.claude/knowledge-base/references/r2r/py/migrations/versions/d342e632358a_migrate_to_asyncpg.py:119-147`
+**Citation:** `.claude/knowledge-base/references/r2r/py/core/providers/database/chunks.py:891-911`
+
+## Coverage Corner 4 — Techniques
+
+**r2r findings (Q3+Q4):**
+
+### Connection lifecycle (Q4 GOLD)
+
+`SemaphoreConnectionPool` em `base.py:14-50`:
+
+```python
+@asynccontextmanager
+async def get_connection(self):
+    async with self.semaphore:
+        async with self.pool.acquire() as conn:
+            yield conn
+```
+
+E uso em `chunks.py:898-906`:
+
+```python
+async with self.connection_manager.pool.get_connection() as conn:
+    await conn.execute("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED")
+    await conn.execute(create_index_sql)
+```
+
+**TS map direto para F-1 fix:**
+
+```ts
+const client = await pool.connect();
+try {
+  await client.query('BEGIN');
+  await client.query('SET LOCAL enable_seqscan = off');
+  // EXPLAIN via client.query()
+  await client.query('ROLLBACK');
+} finally {
+  client.release();
+}
+```
+
+### SQL helper extraction (Q3)
+
+- r2r tem `QueryBuilder` class (`base.py:53+`) para CRUD parametrizado (SELECT/INSERT/UPDATE) — fluent builder
+- HNSW retrieval SQL é built INLINE via f-strings em `chunks.py` — não usa QueryBuilder
+- r2r NÃO soluciona F-2 (production↔test SQL reuse) — production builds, tests não validam
+
+**R1.4.x.2 technique recommendation:**
+- Criar `buildRetrieveSql(vec, opts): { sql, params }` helper próprio (r2r não tem template)
+- Production `vector-retriever.ts` consome o helper
+- Test consome o MESMO helper para EXPLAIN — garante SQL byte-equivalence
+
+### prior_art autoritative (Q7)
+
+PostgreSQL docs literal:
+> "Issuing this outside of a transaction block emits a warning and otherwise has no effect."
+
+**Confirma F-1 root cause.** Recommended pattern: BEGIN/COMMIT wrap OR `SET SESSION` + `RESET` em pool.
+
+**Citation:** `.claude/knowledge-base/references/r2r/py/core/providers/database/base.py:43-47`
+**Citation:** `.claude/knowledge-base/references/r2r/py/core/providers/database/chunks.py:898-906`
+**Citation:** `.claude/knowledge-base/references/r2r/py/core/providers/database/base.py:53-66` (QueryBuilder)
+**Snapshot:** `snapshots/r1-4-x-2-hnsw-test-hardening/cc2737fa8baaa09f31fdb05282adc913b32e7308ab284d9c319e9734017f46f8.md` (PostgreSQL SET LOCAL)
+
 ## Per-project sections
 
 ### r2r (Python pgvector reference)
@@ -172,7 +297,7 @@ Adicionais:
 
 **Snapshot:** `.claude/knowledge-base/discoveries/snapshots/r1-4-x-2-hnsw-test-hardening/b9027092b71378d604459f37292d4cc418798709dcfa690fe8f8a366657f2384.md`
 
-## Cross-cutting comparison
+## Cross-cutting Comparison
 
 | Concern | r2r | PostgreSQL/pgvector docs | Recommendation for R1.4.x.2 |
 |---|---|---|---|
