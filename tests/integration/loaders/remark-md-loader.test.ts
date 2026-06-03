@@ -2,14 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
 import { createRemarkMdLoader } from '../../../src/loaders/remark-md-loader.js';
-import type { LoadedChunk } from '../../../src/loaders/types.js';
+import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
-
-async function collect(iter: AsyncIterable<LoadedChunk>): Promise<LoadedChunk[]> {
-  const out: LoadedChunk[] = [];
-  for await (const c of iter) out.push(c);
-  return out;
-}
 
 describe('RemarkMdLoader (T1.3)', () => {
   it('loads md fixture into >= 1 chunks', async () => {
