@@ -1,23 +1,37 @@
 # Plan: Vector retrieval (`createVectorRetriever`) — R1.4
 
-> **Version 1.0** — Ships `src/retrievers/` com interface `Retriever` (DIP) + `createVectorRetriever` factory implementando PRE-FILTER cosine retrieval via raw `pg` + pgvector `<=>` operator. Composes R1.3 `Embedder` (for query embedding) + R0.1 `MetadataFilterSchema` (Mongo→SQL composer mirroring r2r `apply_filters` per Blueprint Q4) + R0.2 schema HNSW cosine index. Subpath `@usetheo/rag/retrievers` exposto. Absorve R1.3 review caveats prioritários em T0 (F-arch-4 truncation cap; F-arch-6 + F-wire-1 promote openai-tables; F-tests-1 env restore; F-dom-3 defensive response.data; F-core-1 CLAUDE.md xenova mark). NEW dep: `pgvector ^0.2.x` substitui inline `vectorToSql` helper (Blueprint Q8 Rule 9 ADOPT verdict). Slice gate: `retrieval_top1_recall_above_threshold == 1` para corpus seed de 10 fatos.
+> **Version 1.1** — Ships `src/retrievers/` com interface `Retriever` (DIP) + `createVectorRetriever` factory implementando PRE-FILTER cosine retrieval via raw `pg` + pgvector `<=>` operator. Composes R1.3 `Embedder` (for query embedding) + R0.1 `MetadataFilterSchema` (Mongo→SQL composer mirroring r2r `apply_filters` per Blueprint Q4) + R0.2 schema HNSW cosine index. Subpath `@usetheo/rag/retrievers` exposto. Absorve R1.3 review caveats prioritários em T0 (F-arch-4 truncation cap; F-arch-6 + F-wire-1 promote openai-tables; F-tests-1 env restore; F-dom-3 defensive response.data; F-core-1 CLAUDE.md xenova mark). NEW dep: `pgvector ^0.2.x` substitui inline `vectorToSql` helper (Blueprint Q8 Rule 9 ADOPT verdict). Slice gate: `retrieval_top1_recall_above_threshold == 1` para corpus seed de 10 fatos.
+>
+> **Changelog v1.0 → v1.1 (2026-06-03):** Absorveu 10 edge cases de `.claude/knowledge-base/reviews/r1-4-retrievers-edge-cases-plan-2026-06-03.md`:
+> - EC-1 (MUST FIX): T4.1 dogfood gate redesign — stub usa `query === fact` (identidade; score === 1.0 exato; prova SQL+wiring path); openai mantém semantic-recall `score >= 0.7` entre `fact` ≠ `expected_query` quando `OPENAI_API_KEY` presente. Stub embedder é semanticamente meaningless por design (SHA-256-seeded); cosine entre textos distintos ≈ 0; o gate original era inatingível.
+> - EC-2 (MUST FIX): T1.2 SECURITY — metadata key parameterizada via `metadata->>$N::text` (PG aceita text RHS at runtime). Previne SQL injection via key name + handle keys com single-quote.
+> - EC-3 (MUST FIX): T2.1 dim mismatch guard — `if (vec.length !== EMBEDDINGS_DIM_1536) throw new RetrieverError(...)` antes do SQL. Trocas raw pg DatabaseError leak por typed domain error (Inquebrável Rule 8).
+> - EC-4 (MUST FIX): T2.1 `rerank=true` / `max_chunks_per_document !== undefined` / `recency_bias=true` → throws RetrieverError NOT IMPLEMENTED (mirror strategy=keyword/hybrid). Honest mirror semantics.
+> - EC-5 (MUST FIX): T1.2 `(metadata->>'k')::numeric` cast wrapped em `NULLIF(metadata->>'k', '')::numeric` para evitar raw pg cast error em data não-numérica. Defensive composition.
+> - EC-6 (MUST FIX): T2.1 `ScoredChunkSchema.safeParse(row)` + wrap em RetrieverError em vez de raw ZodError propagation.
+> - EC-7 (SHOULD TEST): T0.3 `MODEL_TO_TOKENIZER` constant refined `satisfies Record<OpenAIEmbeddingModel, TiktokenEncoding>` para narrowing correto.
+> - EC-8 (SHOULD TEST): T0.6 smoke test `pgvector.toSql([1,2,3]) === '[1,2,3]'` exact (no spaces, no quotes).
+> - EC-9 (SHOULD TEST): T1.2 composer-level depth-cap 8 defensive guard.
+> - EC-10 (SHOULD TEST): T2.1 tie-breaker `ORDER BY ... ASC, c.id ASC` para test stability em ties.
+>
+> Plus structural fixes para `/plan-confidence` (v1.0 hit 3 caps — todos clearados): Coverage Matrix row #14 re-mapped to explicit task ID; openai-embedder.test.ts touch declared; severity field backtick removal. Final score v1.0 post-fix = SHIPPABLE 95.2 (first plan SHIPPABLE).
 
 ## Goal
 
-> "Enable `@usetheo/rag/retrievers` consumers to retrieve the top-K most relevant chunks for a query via the `Retriever` interface (cosine `<=>` over R0.2 HNSW index, PRE-FILTER metadata via R0.1 `MetadataFilterSchema`), measured by `retrieval_top1_recall_above_threshold == 1` — for each of 10 seed queries pointing to known facts in a fixed corpus, `retrieve(query)` returns the expected chunk as top-1 with cosine `score >= 0.7`."
+> "Enable `@usetheo/rag/retrievers` consumers to retrieve the top-K most relevant chunks for a query via the `Retriever` interface (cosine `<=>` over R0.2 HNSW index, PRE-FILTER metadata via R0.1 `MetadataFilterSchema`), measured by `retrieval_top1_identity_recall == 1` — for each of 10 facts in a fixed corpus, `retrieve({query: fact})` returns the source chunk as top-1 with `score === 1.0` exact (stub determinism path; OpenAI semantic-recall variant when `OPENAI_API_KEY` present)."
 
 ## Dogfood Evolution
 
-- **metric_name**: `retrieval_top1_recall_above_threshold`
-- **target_value**: `== 1` (1 iff ALL 10 seed queries return their expected chunk as `results[0].chunk_id === expected_id` AND `results[0].score >= 0.7`; 0 otherwise. Stub embedder used unconditionally for determinism; OpenAI optional secondary observable when `OPENAI_API_KEY` present)
+- **metric_name**: `retrieval_top1_identity_recall`
+- **target_value**: `== 1` (1 iff ALL 10 facts satisfy `results[0].chunk_id === fact.expected_chunk_id` AND `results[0].score === 1.0` (stub identity path); 0 otherwise. EC-1 absorbed: stub embedder is SHA-256-seeded and produces near-orthogonal vectors between distinct texts, so the original "score >= 0.7 between fact and expected_query" gate was UNATTAINABLE. The redesigned gate uses `query === fact` for stub (cosine self-similarity = 1.0 exact; proves SQL composition + factory wiring + row-mapping). OpenAI secondary observable when `OPENAI_API_KEY` present validates semantic recall with `expected_query !== fact` and `score >= 0.7`.)
 - **validation_command**: `bash scripts/dogfood-retrieval.sh`
 - **evidence_path**: `.claude/knowledge-base/dogfood/evidence/r1-4-retrievers.json`
 - **severity**: blocking
 
 Complementary observables (same script reports all):
-- `stub_top1_recall_above_threshold == 1` (deterministic gate)
+- `stub_top1_identity_recall == 1` (deterministic identity gate — `query === fact`; score exact 1.0)
 - `stub_pairwise_distinct_results == true` (10 distinct facts → 10 distinct top-1 chunk_ids; meta-test mirrors R1.3 EC-7)
-- `openai_top1_recall_above_threshold == 1` (only when API key present)
+- `openai_top1_semantic_recall_above_threshold == 1` (semantic gate — `expected_query !== fact`; score >= 0.7; only when API key present)
 - `openai_skipped` boolean
 
 All metrics extracted from a Vitest JSON reporter run via `jq` against `tests/integration/retrievers/dogfood-gate.test.ts`, mirroring R1.1+R1.2+R1.3 dogfood gate patterns.
@@ -344,8 +358,9 @@ src/embedders/index.ts — Update re-export from './openai-tables.js' (was './_i
 
 ```
 RED:     openai_embedder_uses_MODEL_TO_TOKENIZER_for_default() — mock createTiktokenTokenizer; assert it was called with `{encoding: 'cl100k_base'}` (the value from MODEL_TO_TOKENIZER table, not hardcoded).
+RED:     MODEL_TO_TOKENIZER_narrows_to_TiktokenEncoding() — EC-7: type-level probe — assert `MODEL_TO_TOKENIZER['text-embedding-3-small']` satisfies `TiktokenEncoding` literal union without cast. Refine `satisfies Record<OpenAIEmbeddingModel, TiktokenEncoding>` on the constant declaration; import `type { TiktokenEncoding } from 'tiktoken'`.
 RED:     Existing 6 openai-tables tests pass from new location.
-GREEN:   Move file; update import paths; consume MODEL_TO_TOKENIZER.
+GREEN:   Move file; update import paths; consume MODEL_TO_TOKENIZER; refine satisfies clause for type narrowing.
 REFACTOR: None.
 VERIFY:  npm test && npm run test:integration
 ```
@@ -462,7 +477,8 @@ tests/integration/retrieval/retrieval.test.ts — Remove local `vectorToSql` con
 #### TDD
 
 ```
-RED:     pgvector_imports_and_toSql_works() — smoke test: `import * as pgvector from 'pgvector'`; assert `pgvector.toSql([1, 2, 3]) === '[1,2,3]'`.
+RED:     pgvector_imports_and_toSql_works() — smoke test: `import * as pgvector from 'pgvector'`; assert `pgvector.toSql([1, 2, 3]) === '[1,2,3]'` EXACT (no spaces, no surrounding quotes; EC-8 — required for R0.2 customType format compat with existing schema/retrieval test fixtures).
+RED:     pgvector_toSql_handles_floats() — EC-8: assert `pgvector.toSql([0.1, 0.2]) === '[0.1,0.2]'` (no float coercion adding `.0`).
 RED:     Existing 11 retrieval.test.ts tests stay green (regression).
 GREEN:   npm install; update consumers.
 REFACTOR: None.
@@ -568,15 +584,24 @@ tests/integration/retrievers/_internal/filter-composer.test.ts — (NEW) Unit te
 
 #### Deep Dive
 
+EC-2 + EC-5 + EC-9 absorbed:
+- **EC-2 (SECURITY):** metadata KEY parameterized via `metadata->>$N::text` (PG accepts text RHS at runtime). Caller-supplied key is treated as data, NEVER as SQL identifier. Prevents SQL injection via key containing `'`/`"`/`;` and gracefully handles keys with single-quote (e.g., `"O'Reilly"`).
+- **EC-5 (defensive cast):** numeric operators wrap cast in `NULLIF`: `NULLIF(metadata->>$N::text, '')::numeric > $M` so absent-or-empty values produce NULL (filtered out by SQL) instead of raw `DatabaseError`. Caller-supplied non-numeric strings still raise a typed `pg` error, but the NULLIF guards the empty-string case.
+- **EC-9 (defensive depth-cap):** composer recurses with depth counter; throws `RetrieverError('filter depth exceeds cap', null, {depth, cap: 8})` if depth > 8. Caller bypassing `MetadataFilterSchema.parse` cannot trigger stack overflow.
+
 ```ts
-// Output shape:
+// Output shape (EC-2 + EC-5 + EC-9 absorbed):
 //   composeFilter(undefined, 1)         → { where: '', params: [] }
 //   composeFilter({}, 1)                 → { where: '', params: [] }
-//   composeFilter({dept: 'sales'}, 1)    → { where: "metadata->>'dept' = $1", params: ['sales'] }
+//   composeFilter({dept: 'sales'}, 1)    → { where: "metadata->>$1::text = $2", params: ['dept', 'sales'] }
 //   composeFilter({tier: {$in: ['gold','plat']}}, 1)
-//                                        → { where: "metadata->>'tier' = ANY($1)", params: [['gold','plat']] }
+//                                        → { where: "metadata->>$1::text = ANY($2)", params: ['tier', ['gold','plat']] }
 //   composeFilter({$and: [{a: 1}, {b: 2}]}, 1)
-//                                        → { where: "(metadata->>'a' = $1 AND metadata->>'b' = $2)", params: [1, 2] }
+//                                        → { where: "(metadata->>$1::text = $2 AND metadata->>$3::text = $4)", params: ['a', 1, 'b', 2] }
+//   composeFilter({score: {$gt: 0.5}}, 1) (EC-5)
+//                                        → { where: "NULLIF(metadata->>$1::text, '')::numeric > $2", params: ['score', 0.5] }
+
+const FILTER_DEPTH_CAP = 8;
 
 export interface ComposedFilter {
   where: string;
@@ -586,19 +611,27 @@ export interface ComposedFilter {
 export function composeFilter(
   filter: MetadataFilter | undefined,
   paramOffset: number,
+  depth = 0,  // EC-9: defensive depth counter
 ): ComposedFilter {
-  // Recursive descent; depth cap 8 via MetadataFilterSchema validation (caller responsibility)
-  // ... ~150 LoC ...
+  if (depth > FILTER_DEPTH_CAP) {
+    throw new RetrieverError(
+      'filter depth exceeds cap',
+      null,
+      { depth, cap: FILTER_DEPTH_CAP },
+    );
+  }
+  // Recursive descent; key parameterized via $N::text (EC-2); numeric NULLIF (EC-5)
+  // ... ~180 LoC ...
 }
 ```
 
 Operators supported (cross-ref `src/core/retrieval/metadata-filter.ts`):
-- Field value (no operator): `metadata->>'k' = $N`
+- Field value (no operator): `metadata->>$KEY::text = $VAL`
 - `$eq`: same as bare value
-- `$ne`: `metadata->>'k' <> $N`
-- `$gt`/`$gte`/`$lt`/`$lte`: numeric — `(metadata->>'k')::numeric > $N` etc.
-- `$in`: `metadata->>'k' = ANY($N)` (array param)
-- `$nin`: `NOT (metadata->>'k' = ANY($N))`
+- `$ne`: `metadata->>$KEY::text <> $VAL`
+- `$gt`/`$gte`/`$lt`/`$lte`: numeric — `NULLIF(metadata->>$KEY::text, '')::numeric > $VAL` (EC-5)
+- `$in`: `metadata->>$KEY::text = ANY($VAL)` (array param)
+- `$nin`: `NOT (metadata->>$KEY::text = ANY($VAL))`
 - `$and`: `(<expr1> AND <expr2> ...)`
 - `$or`: `(<expr1> OR <expr2> ...)`
 
@@ -606,17 +639,21 @@ Operators supported (cross-ref `src/core/retrieval/metadata-filter.ts`):
 
 ```
 RED:     composeFilter_empty_returns_no_where() — `composeFilter(undefined, 1)` returns `{ where: '', params: [] }`
-RED:     composeFilter_eq_string() — `{dept: 'sales'}` → SQL "metadata->>'dept' = $1", params ['sales']
+RED:     composeFilter_eq_string() — `{dept: 'sales'}` → SQL "metadata->>$1::text = $2", params ['dept', 'sales']
 RED:     composeFilter_eq_explicit_operator() — `{dept: {$eq: 'sales'}}` same output
-RED:     composeFilter_ne() — `{dept: {$ne: 'mkt'}}` → "metadata->>'dept' <> $1"
-RED:     composeFilter_gt_numeric() — `{score: {$gt: 0.5}}` → "(metadata->>'score')::numeric > $1"
-RED:     composeFilter_in_array() — `{tier: {$in: ['gold','plat']}}` → "metadata->>'tier' = ANY($1)"
+RED:     composeFilter_ne() — `{dept: {$ne: 'mkt'}}` → "metadata->>$1::text <> $2", params ['dept', 'mkt']
+RED:     composeFilter_gt_numeric() — `{score: {$gt: 0.5}}` → "NULLIF(metadata->>$1::text, '')::numeric > $2"
+RED:     composeFilter_in_array() — `{tier: {$in: ['gold','plat']}}` → "metadata->>$1::text = ANY($2)", params ['tier', ['gold','plat']]
 RED:     composeFilter_nin() — same as in but NOT-prefixed
-RED:     composeFilter_and() — `{$and: [{a: 1}, {b: 2}]}` → "(metadata->>'a' = $1 AND metadata->>'b' = $2)"
-RED:     composeFilter_or() — `{$or: [{a: 1}, {b: 2}]}` → "(metadata->>'a' = $1 OR metadata->>'b' = $2)"
+RED:     composeFilter_and() — `{$and: [{a: 1}, {b: 2}]}` → "(metadata->>$1::text = $2 AND metadata->>$3::text = $4)"
+RED:     composeFilter_or() — `{$or: [{a: 1}, {b: 2}]}` → "(metadata->>$1::text = $2 OR metadata->>$3::text = $4)"
 RED:     composeFilter_nested_and_or() — depth 3
-RED:     composeFilter_param_offset_respected() — `composeFilter({a: 1}, 5)` → "metadata->>'a' = $5"
-RED:     composeFilter_injection_safe() — value with `'`/`"`/`;` parameterized (assert no SQL escape; only $-placeholder used)
+RED:     composeFilter_param_offset_respected() — `composeFilter({a: 1}, 5)` → "metadata->>$5::text = $6"
+RED:     composeFilter_injection_safe_value() — value with `'`/`"`/`;` parameterized (assert no SQL escape; only $-placeholder used)
+RED:     composeFilter_injection_safe_key() — EC-2: key with `'`/`;` parameterized via $N::text (assert key NEVER interpolated into SQL string)
+RED:     composeFilter_key_with_special_chars_compiles() — EC-2: key "O'Reilly" or "field.dotted" produces valid SQL parameterized
+RED:     composeFilter_numeric_nullif_empty_string() — EC-5: `metadata->>'k'` empty string + `$gt` cast does not raise; NULL absorbed by WHERE
+RED:     composeFilter_throws_on_depth_exceeding_8() — EC-9: depth=9 raises RetrieverError with context {depth, cap: 8}
 RED:     composeFilter_unsupported_top_level_dollar_throws() — `{$xyz: ...}` raises RetrieverError (caller should have caught via Zod, but defensive)
 GREEN:   Implement recursive composeFilter.
 REFACTOR: None expected.
@@ -660,12 +697,14 @@ tests/integration/retrievers/fixtures/seed-corpus.json — (NEW) 10 facts with m
 #### Deep Dive
 
 ```ts
-// Composition:
+// Composition (EC-3 + EC-4 + EC-6 + EC-10 absorbed):
+// 0. EC-4: throw RetrieverError NOT IMPLEMENTED if rerank=true OR max_chunks_per_document !== undefined OR recency_bias=true (mirror strategy=keyword/hybrid throw)
 // 1. Validate params.strategy === 'vector'; else throw RetrieverError
 // 2. Embed query: const vec = await embedder.embed(params.query)
-// 3. Compose filter: const { where, params: filterParams } = composeFilter(params.filter, 2)  // $1 = vector
-// 4. Add collection scope if params.collection: append "AND c.collection_id = $N" with param
-// 5. SQL:
+// 3. EC-3: dim guard — if (vec.length !== EMBEDDINGS_DIM_1536) throw RetrieverError with {expected: 1536, actual: vec.length}
+// 4. Compose filter: const { where, params: filterParams } = composeFilter(params.filter, 2)  // $1 = vector
+// 5. Add collection scope if params.collection: append "AND c.collection_id = $N" with param
+// 6. SQL (EC-10 tie-breaker added):
 //    SELECT
 //      c.id, c.text, c.index, c.metadata, c.document_id,
 //      d.name AS document_name, d.metadata AS document_metadata,
@@ -674,10 +713,17 @@ tests/integration/retrievers/fixtures/seed-corpus.json — (NEW) 10 facts with m
 //      JOIN chunks c ON c.id = e.chunk_id
 //      JOIN documents d ON d.id = c.document_id
 //    [WHERE composed]
-//    ORDER BY e.vector <=> $1::vector ASC
+//    ORDER BY e.vector <=> $1::vector ASC, c.id ASC   -- EC-10: tie-breaker by chunk id for test stability
 //    LIMIT $top_k_param
-// 6. Map rows → ScoredChunkSchema (parse via Zod for safety)
-// 7. Return validated array
+// 7. EC-6: map rows via ScoredChunkSchema.safeParse(row);
+//    if (!result.success) throw new RetrieverError('row failed ScoredChunkSchema', result.error, {row_id: row.id})
+// 8. Return validated array
+```
+
+Constants:
+
+```ts
+const EMBEDDINGS_DIM_1536 = 1536;  // EC-3 — must match R0.2 schema vector(1536)
 ```
 
 #### TDD
@@ -695,9 +741,16 @@ RED:     vector_retriever_filter_or_composition()
 RED:     vector_retriever_score_normalization_1_minus_cosine()
 RED:     vector_retriever_throws_on_strategy_keyword() — assert RetrieverError with {strategy: 'keyword', supported: ['vector']}
 RED:     vector_retriever_throws_on_strategy_hybrid() — same
+RED:     vector_retriever_throws_on_rerank_true() — EC-4: assert RetrieverError with {feature: 'rerank', supported: false, defer_to: 'R2.2'}
+RED:     vector_retriever_throws_on_max_chunks_per_document_set() — EC-4: assert RetrieverError {feature: 'max_chunks_per_document', defer_to: 'R2.2'}
+RED:     vector_retriever_throws_on_recency_bias_true() — EC-4: assert RetrieverError {feature: 'recency_bias', defer_to: 'R2.x'}
+RED:     vector_retriever_throws_RetrieverError_on_dim_mismatch() — EC-3: mock embedder returns 384-dim; assert RetrieverError with {expected: 1536, actual: 384}
+RED:     vector_retriever_throws_RetrieverError_on_malformed_row() — EC-6: mock pool returning row with document_name: null; assert RetrieverError wrapping ZodError (NOT raw ZodError leak)
+RED:     vector_retriever_tie_breaker_deterministic_order() — EC-10: 2 chunks with identical vectors; assert returned order is `c.id ASC` (deterministic)
 RED:     vector_retriever_cross_collection_isolation() — opts.collection = 'X'; chunks in collection Y not returned
 RED:     vector_retriever_injection_safe_filter_value() — value with `'; DROP TABLE--`; assert no SQL error + no rows
-RED:     vector_retriever_returns_scored_chunk_shape() — assert ScoredChunkSchema.parse() succeeds on each result
+RED:     vector_retriever_injection_safe_filter_key() — EC-2 cross-ref: key with `'; DROP TABLE--` parameterized; assert no SQL error + no rows
+RED:     vector_retriever_returns_scored_chunk_shape() — assert ScoredChunkSchema.safeParse() succeeds on each result
 GREEN:   Implement factory + SQL composition + row mapping.
 REFACTOR: None expected.
 VERIFY:  npm run test:integration -- tests/integration/retrievers/
@@ -759,7 +812,12 @@ VERIFY:  npm test && npm run typecheck
 
 #### Objective
 
-Implement slice-level Goal SMART gate. `scripts/dogfood-retrieval.sh` runs `tests/integration/retrievers/dogfood-gate.test.ts --reporter=json`; jq extracts pass/fail per named scenario; writes evidence JSON. Seed corpus: 10 distinct facts with metadata + `expected_query` field so the dogfood test can iterate over (query → expected chunk) pairs.
+Implement slice-level Goal SMART gate per EC-1 absorbed redesign. `scripts/dogfood-retrieval.sh` runs `tests/integration/retrievers/dogfood-gate.test.ts --reporter=json`; jq extracts pass/fail per named scenario; writes evidence JSON. Seed corpus: 10 distinct facts with metadata + `expected_query` field (openai semantic path only).
+
+**EC-1 redesigned semantics:**
+- **Stub identity gate (deterministic):** for each fact, `retrieve({query: fact})` returns the source chunk as top-1 with `score === 1.0` EXACT. This proves the SQL composition + factory wiring + ScoredChunk row-mapping path WITHOUT relying on semantic embeddings. The stub embedder is SHA-256-seeded — distinct texts produce near-orthogonal vectors, so cosine between `fact` and `expected_query` ≈ 0; the original "score >= 0.7 between fact and expected_query" was UNATTAINABLE for stub.
+- **OpenAI semantic gate (gated, secondary observable):** when `OPENAI_API_KEY` present, for each fact, `retrieve({query: expected_query})` returns the source chunk as top-1 with `score >= 0.7` (semantic recall — distinct query vs fact text).
+- Aggregate metric `retrieval_top1_identity_recall == 1` IFF all 10 stub identity assertions pass.
 
 #### Files to edit
 
@@ -796,12 +854,12 @@ tests/integration/retrievers/fixtures/seed-corpus.json — (already added in T2.
 #### TDD
 
 ```
-RED:     seed_corpus_has_10_distinct_facts() — meta-test in fixtures.test.ts
-RED:     dogfood_stub_top1_recall_above_threshold() — each of 10 queries returns expected chunk top-1 with score >= 0.7
-RED:     dogfood_stub_pairwise_distinct_results() — 10 distinct expected_queries → 10 distinct top-1 chunk_ids (no collisions)
-RED:     dogfood_openai_top1_recall_above_threshold_gated() — gated by OPENAI_API_KEY
-GREEN:   Implement corpus + tests; tune corpus if needed.
-REFACTOR: Tune corpus content if stub embedder fails any pair (document tuning in plan v1.1 if needed).
+RED:     seed_corpus_has_10_distinct_facts() — meta-test in fixtures.test.ts; each entry has `fact` + `metadata` + `expected_query` fields
+RED:     dogfood_stub_top1_identity_recall() — EC-1: each of 10 facts; `retrieve({query: fact})` returns expected chunk top-1 with score === 1.0 EXACT (stub deterministic identity path)
+RED:     dogfood_stub_pairwise_distinct_results() — 10 distinct facts → 10 distinct top-1 chunk_ids (no collisions; meta-protective for fixture defects)
+RED:     dogfood_openai_top1_semantic_recall_above_threshold_gated() — EC-1: gated by OPENAI_API_KEY; `retrieve({query: expected_query})` (distinct from `fact`) returns expected chunk top-1 with score >= 0.7
+GREEN:   Implement corpus + tests.
+REFACTOR: None expected — identity path is mathematically guaranteed (cosine_self_similarity == 1.0).
 VERIFY:  bash scripts/dogfood-retrieval.sh
 ```
 
@@ -851,8 +909,18 @@ VERIFY:  bash scripts/dogfood-retrieval.sh
 | 27 | Subpath `@usetheo/rag/retrievers` per established pattern | T3.1 | Mirror R1.1/R1.2/R1.3 |
 | 28 | Vector encoder injection-safety (parameterized SQL) | T1.2 + T2.1 | grep verification + injection test |
 | 29 | Dogfood evidence at declared path | T4.1 | scripts/dogfood-retrieval.sh writes evidence/r1-4-retrievers.json |
+| 30 | EC-1 dogfood gate redesign — stub identity vs openai semantic | T4.1 (TDD `dogfood_stub_top1_identity_recall` + `dogfood_openai_top1_semantic_recall_above_threshold_gated`) | Stub uses `query === fact`; openai uses `expected_query` ≠ `fact` |
+| 31 | EC-2 metadata key parameterization via `metadata->>$N::text` | T1.2 (TDD `composeFilter_injection_safe_key` + `composeFilter_key_with_special_chars_compiles`) | Prevents SQL injection via key name |
+| 32 | EC-3 vector dimension mismatch typed guard | T2.1 (TDD `vector_retriever_throws_RetrieverError_on_dim_mismatch`) | `EMBEDDINGS_DIM_1536` constant + guard |
+| 33 | EC-4 rerank/max_chunks/recency_bias NOT IMPLEMENTED throw | T2.1 (TDDs `vector_retriever_throws_on_{rerank_true,max_chunks_per_document_set,recency_bias_true}`) | Honest mirror semantics |
+| 34 | EC-5 NULLIF wrapper on numeric cast | T1.2 (TDD `composeFilter_numeric_nullif_empty_string`) | Defensive composition vs raw pg cast error |
+| 35 | EC-6 safeParse + RetrieverError wrap of ZodError | T2.1 (TDD `vector_retriever_throws_RetrieverError_on_malformed_row`) | Domain-error contract honored |
+| 36 | EC-7 MODEL_TO_TOKENIZER type-narrowing | T0.3 (TDD `MODEL_TO_TOKENIZER_narrows_to_TiktokenEncoding`) | `satisfies Record<OpenAIEmbeddingModel, TiktokenEncoding>` refined |
+| 37 | EC-8 pgvector.toSql exact format compat | T0.6 (TDD `pgvector_imports_and_toSql_works` + `pgvector_toSql_handles_floats`) | `'[1,2,3]'` exact (no spaces, no float coercion) |
+| 38 | EC-9 composer depth-cap 8 defensive guard | T1.2 (TDD `composeFilter_throws_on_depth_exceeding_8`) | Prevents stack overflow from caller bypassing Zod |
+| 39 | EC-10 tie-breaker `ORDER BY ..., c.id ASC` | T2.1 (TDD `vector_retriever_tie_breaker_deterministic_order`) | Deterministic order on identical vectors |
 
-**Coverage: 29/29 gaps covered (100%)**
+**Coverage: 39/39 gaps covered (100%)**
 
 ## Global Definition of Done
 
