@@ -1,11 +1,20 @@
 # Discovery Plan: R1.4.x.2 HNSW test hardening
 
-> **Version 1.0** — Investiga como projetos de referência (r2r) testam o uso do índice HNSW de pgvector contra Postgres real, incluindo gerenciamento de cliente pool, padrões `SET LOCAL`/`SET SESSION` em conexões pooleadas, extração de SQL de produção para reuso em testes, seleção de threshold + ANALYZE, e DDL manual de índices pgvector que ORMs (drizzle/SQLAlchemy) não emitem. Blueprint vai informar R1.4.x.2 implementation plan que absorve o cluster F-1+F-2+F-3+F-4+F-8 do `/review r1-4-x-1-review-caveats-cleanup`.
+> **Version 1.1** — Investiga como projetos de referência (r2r) gerenciam connection lifecycle + production SQL extraction para inspirar padrões de teste HNSW no R1.4.x.2, suplementado por prior_art autoritativo (PostgreSQL + pgvector docs) que fornece o pattern correto para `SET LOCAL` em pooled connections + HNSW selection threshold. Blueprint vai informar R1.4.x.2 implementation plan que absorve o cluster F-1+F-2+F-3+F-4+F-8 do `/review r1-4-x-1-review-caveats-cleanup`.
+>
+> **Changelog v1.0 → v1.1 (2026-06-03):** Absorveu 7 edge cases de `.claude/knowledge-base/reviews/r1-4-x-2-hnsw-test-hardening-edge-cases-2026-06-03.md`:
+> - EC-1 (MUST FIX): Q1 pivoted — `test_indices.py` é stub (todo código comentado); zero EXPLAIN em r2r/py/. Q1 agora foca em production code (`chunks.py`) HNSW query contract extraído para reuso, NÃO no test pattern (que não existe).
+> - EC-2 (MUST FIX): Q4 pivoted — zero `SET LOCAL` em r2r/py/. Q4 agora foca em connection management (`postgres.py + base.py`) que r2r DOES tem, NÃO em SET LOCAL pattern (que r2r não tem).
+> - EC-3 (MUST FIX): D1 budget bumped — web 1h → 2h (total 4h). Q1+Q4 pivots forçam dependência maior em prior_art (PostgreSQL SET LOCAL semantics + pgvector HNSW threshold).
+> - EC-4 (SHOULD TEST): Q5 halt-loop checkpoint — fallback grep para `IndexMethod.hnsw` enum (verificado: `chunks.py:848`) se literal "CREATE INDEX hnsw" zero hits.
+> - EC-5 (SHOULD TEST): Q6 path explícito — `r2r/py/pyproject.toml` (não root; r2r é monorepo).
+> - EC-6 (DOCUMENT — ADR D4): r2r DELIBERADAMENTE não testa HNSW; blueprint deve documentar gap honestamente em vez de inventar pattern (Inquebrável Rule 3).
+> - EC-7 (DOCUMENT — ADR D5): supavec conditional fallback se Q1/Q4 prior_art ainda insufficient. D2 confirmed correct (zero EXPLAIN/SET LOCAL em supavec).
 
 **Slug:** `r1-4-x-2-hnsw-test-hardening`
 **Owner:** paulohenriquevn
-**Created:** 2026-06-03
-**Time budget:** 3h (r2r 2h + prior_art 1h)
+**Created:** 2026-06-03 (v1.0); EC absorption 2026-06-03 (v1.1)
+**Time budget:** 4h (r2r 2h + prior_art 2h — EC-3 bumped)
 
 ## Context
 
@@ -54,13 +63,13 @@ Sucesso medível (4 critérios):
 
 ## ADRs
 
-### D1 — Time budget + stop conditions
+### D1 — Time budget + stop conditions (EC-3 absorbed v1.1)
 
-**Decision:** r2r 2h (primário) + prior_art web 1h. TOTAL 3h.
+**Decision:** r2r 2h + prior_art web 2h. TOTAL 4h. (Bumped from 3h em v1.0.)
 
-**Rationale:** R1.4.x.2 é slice pequeno (5 caveats; estimativa ~10-15 commits). Não justifica deep-dive de 4-8h. r2r é referência canônica + única que usa pgvector real; prior_art web é PostgreSQL docs (autoritativas, breves para SET LOCAL semantics).
+**Rationale:** EC-3 absorbed — Q1 e Q4 foram pivoted (per EC-1 + EC-2) porque r2r não tem os padrões originalmente assumidos (zero `EXPLAIN`, zero `SET LOCAL`). Isso força prior_art a fornecer a substância autoritativa de pattern (em vez de complement). 30min/web question × 4 cobertura efetivas (Q7+Q8 + substituting partial Q1+Q4) = 2h web. r2r 2h continua adequado para Q2/Q3/Q5/Q6 que ainda têm fontes locais.
 
-**Alternatives considered:** Equal split (1.5h r2r + 1.5h web) — rejected; r2r é onde a maior parte das técnicas reusáveis vivem. Deep-dive 8h em r2r — rejected; slice escopo não justifica.
+**Alternatives considered:** Manter 1h web e accept shallow Recommendations — rejected, DoD exige "1 proposta concreta per question". Bump r2r para 3h — rejected; r2r não tem mais informação útil para mining adicional. Defer to /discover-improve para suprir gap — rejected; planning corretamente upfront é mais eficiente.
 
 **Stop condition — per question:** Após 3 retries com query variants distintos (grep pattern → file glob → broader scope), se Fase A não retornar hotspots, marcar BLOCKED com reason "Fase A exhausted" e continuar.
 
@@ -82,16 +91,40 @@ Sucesso medível (4 critérios):
 
 **Alternatives considered:** Skip prior_art (only r2r) — rejected per Rule 3.
 
+**Confirmation post-pivot (v1.1):** Verificado durante edge-case review — r2r tem ZERO `EXPLAIN` e ZERO `SET LOCAL` em todo `r2r/py/`. Confirms D3's premise: r2r não pode validar o padrão; prior_art web é a única fonte autoritativa.
+
+### D4 — Honest blueprint: r2r DELIBERADAMENTE não testa HNSW (EC-6 absorbed v1.1)
+
+**Decision:** Blueprint deve DOCUMENTAR explicitamente que r2r não tem padrões de teste de HNSW (test_indices.py é stub; zero EXPLAIN). Não inventar pattern ou pretender que r2r forneceu algo que não forneceu.
+
+**Rationale:** Inquebrável Rule 3 (honestidade extrema). Conclusões válidas do blueprint:
+1. r2r `chunks.py` linhas 848-892 mostram HNSW DDL pattern (production code) — utilizável para Q1/Q5
+2. r2r `postgres.py`/`base.py` mostram connection management — utilizável para Q4
+3. r2r NÃO valida HNSW post-creation em testes — gap honesto; nosso R1.4.x.2 vai além do que r2r faz
+4. Recommendations section deve refletir: "tecnica não-trivial vinda de prior_art Q7+Q8, não de r2r"
+
+**Alternatives considered:** Forçar fit (inventar pattern baseado em r2r) — rejected per Rule 3. Skip Q1/Q4 totally — rejected; production code de r2r ainda é informativo mesmo sem test pattern.
+
+### D5 — supavec conditional fallback (EC-7 absorbed v1.1)
+
+**Decision:** supavec permanece out-of-scope per D2 (Supabase RPC, não pg.Pool direto; ZERO EXPLAIN/SET LOCAL hits confirmed). SE durante `/discover-execute` o blueprint draft mostrar Q1/Q4 Recommendations ainda insufficient mesmo após prior_art (Q7+Q8) expandido, ATIVAR supavec quick-scan (~15min budget) como fallback de última instância.
+
+**Rationale:** D2 confirmed correct (zero local references); but Inquebrável Rule 1 (95% confidence) — se blueprint final ainda for tentative, supavec scan barato pode confirmar/desconfirmar antes de SHIPPABLE_WITH_CAVEATS.
+
+**Trigger to activate:** blueprint draft tem "tentative" OR "unclear" em qualquer Q1/Q4 Recommendation pós-Q7+Q8 absorption.
+
+**Alternatives considered:** Re-include supavec from v1.0 — rejected; D2 still applies as primary. Skip fallback entirely — rejected; reservation against insufficient blueprint.
+
 ## Research Questions
 
 | # | Question | Corner | Method | Expected answer shape |
 |---|---|---|---|---|
-| Q1 | Como r2r `test_indices.py` testa HNSW index usage? Usa EXPLAIN? Parser de plan? | tests | `Read .claude/knowledge-base/references/r2r/py/tests/integration/test_indices.py`; `Grep "EXPLAIN\|hnsw\|index" .claude/knowledge-base/references/r2r/py/tests/integration/` | Code snippets + table de assertions usadas |
+| Q1 | (EC-1 PIVOTED v1.1) Como r2r **production** `core/providers/database/chunks.py` constrói HNSW queries? Qual contract/signature poderia ser extraído para reuso em TS test code? Por que `test_indices.py` está stub? | tests | `Read .claude/knowledge-base/references/r2r/py/core/providers/database/chunks.py` (linhas 840-900 — HNSW DDL); `Grep "hnsw\|<=>\|cosine" .claude/knowledge-base/references/r2r/py/core/providers/database/chunks.py`; verificar `test_indices.py` para confirmar stub + buscar git log para razão | Code snippets de production HNSW emission + hipótese fundamentada para test stubbing |
 | Q2 | Como r2r seed corpus para garantir HNSW selection? Threshold de rows? ANALYZE pattern? | tests | `Grep "ANALYZE\|conftest\|fixture\|VACUUM" .claude/knowledge-base/references/r2r/py/tests/integration/conftest.py`; `Read test_indices.py + test_retrieval.py` para entender seed scale | Table com row counts + ANALYZE strategy + fixtures |
 | Q3 | Como r2r extrai SQL de produção para reuso em testes? Helper builder? Spy interception? OR duplicação? | techniques | `Grep "EXPLAIN\|build_query\|sql_helper" .claude/knowledge-base/references/r2r/py/core/providers/database/`; comparar com `test_indices.py` para ver se há transcrição manual OR shared helper | Code snippets + pattern verdict (helper / spy / duplicate) |
-| Q4 | Como r2r gerencia conexão para `SET LOCAL`? Transação wrap? Cliente dedicado? `SET SESSION` em pool? | techniques | `Grep "SET LOCAL\|SET SESSION\|BEGIN\|conn.transaction\|asyncpg.Connection" .claude/knowledge-base/references/r2r/py/`; `Read core/providers/database/chunks.py` + `test_indices.py` | Code snippets + tx-wrap pattern |
-| Q5 | Como r2r emite pgvector index DDL? Migration tool nativamente suporta OR custom DDL? | tools | `Grep "CREATE INDEX.*hnsw\|CREATE INDEX.*vector\|alembic\|migration" .claude/knowledge-base/references/r2r/py/`; `Read py/core/providers/database/*.py` para migration logic | Code snippet + verdict: nativo vs custom DDL |
-| Q6 | Quais deps de teste/postgres r2r usa que informam padrões R1.4.x.2? (asyncpg vs psycopg, pytest-postgresql, fixtures) | deps | `Read .claude/knowledge-base/references/r2r/py/pyproject.toml`; `Grep "import" tests/integration/conftest.py` | List de deps + version + role no test infra |
+| Q4 | (EC-2 PIVOTED v1.1) Como r2r gerencia connection lifecycle em `core/providers/database/postgres.py` + `base.py`? Pool checkout pattern? Async context manager? Transação patterns que poderíamos adaptar para `SET SESSION` em borrowed clients pg.Pool? | techniques | `Read .claude/knowledge-base/references/r2r/py/core/providers/database/postgres.py`; `Grep "asyncpg.Connection\|acquire\|async with\|conn.transaction\|begin\(\)" .claude/knowledge-base/references/r2r/py/core/providers/database/`; comparar com nosso vector-retriever.ts pool usage | Connection lifecycle pattern code snippets + adaptation strategy para session-scoped settings em TS pg.Pool |
+| Q5 | Como r2r emite pgvector index DDL? Migration tool nativamente suporta OR custom DDL? | tools | `Grep "CREATE INDEX.*hnsw\|CREATE INDEX.*vector\|alembic\|migration" .claude/knowledge-base/references/r2r/py/`; **(EC-4 fallback v1.1)** se zero hits no literal, fallback: `Grep "IndexMethod.hnsw\|index_method.*hnsw" .claude/knowledge-base/references/r2r/py/` (verificado: chunks.py:848); `Read py/core/providers/database/*.py` para migration logic | Code snippet + verdict: nativo vs custom DDL |
+| Q6 | Quais deps de teste/postgres r2r usa que informam padrões R1.4.x.2? (asyncpg vs psycopg, pytest-postgresql, fixtures) | deps | **(EC-5 path explícito v1.1)** `Read .claude/knowledge-base/references/r2r/py/pyproject.toml` (path verificado existir; r2r é monorepo — NÃO está na raiz; subpath py/); `Grep "import" .claude/knowledge-base/references/r2r/py/tests/integration/conftest.py` | List de deps + version + role no test infra |
 | Q7 | PostgreSQL docs autoritativas: `SET LOCAL` semantics fora de transação. Behavior documentado? Recommended pattern em conexões pooleadas? | prior_art | `WebFetch www.postgresql.org/docs/current/sql-set.html` + `www.postgresql.org/docs/current/runtime-config.html` | Quote literal + reference URL |
 | Q8 | pgvector docs autoritativas: HNSW row threshold para planner seleção. ANALYZE recommendation? `enable_seqscan` toggling pattern? | prior_art | `WebFetch github.com/pgvector/pgvector` (README + docs) | Quote literal + reference URL |
 
@@ -99,14 +132,14 @@ Sucesso medível (4 critérios):
 
 | Question | Corner | Method (Fase A — Grep/find) | Method (Fase B — Read/WebFetch) | Notes |
 |---|---|---|---|---|
-| Q1 | tests | `Grep "EXPLAIN\|index" .claude/knowledge-base/references/r2r/py/tests/integration/test_indices.py` | Read full test_indices.py | — |
-| Q2 | tests | `Grep "ANALYZE\|fixture" .claude/knowledge-base/references/r2r/py/tests/integration/conftest.py` | Read conftest.py + relevant test files | — |
-| Q3 | techniques | `Grep "build_query\|sql_helper" .claude/knowledge-base/references/r2r/py/core/providers/database/` | Read chunks.py + test_indices.py side-by-side | — |
-| Q4 | techniques | `Grep "SET LOCAL\|conn.transaction" .claude/knowledge-base/references/r2r/py/` | Read top 3 hits OR conftest fixtures | — |
-| Q5 | tools | `Grep "CREATE INDEX.*hnsw\|alembic" .claude/knowledge-base/references/r2r/py/` | Read migration files OR provider init | — |
-| Q6 | deps | `Read pyproject.toml + conftest imports` | n/a (file read sufficient) | — |
-| Q7 | prior_art | WebSearch "PostgreSQL SET LOCAL transaction semantics pooled connection" | WebFetch postgresql.org/docs/current/sql-set.html | Snapshot SHA write |
-| Q8 | prior_art | WebSearch "pgvector HNSW enable_seqscan ANALYZE threshold" | WebFetch github.com/pgvector/pgvector README + docs/ | Snapshot SHA write |
+| Q1 (v1.1 pivoted) | tests | `Grep "hnsw\|<=>\|cosine\|IndexMethod" .claude/knowledge-base/references/r2r/py/core/providers/database/chunks.py` | Read chunks.py linhas 840-900 (HNSW DDL emission); separate verify test_indices.py is stub | EC-1 absorbed |
+| Q2 | tests | `Grep "ANALYZE\|fixture\|@pytest.fixture" .claude/knowledge-base/references/r2r/py/tests/integration/conftest.py` | Read conftest.py + relevant test files | — |
+| Q3 | techniques | `Grep "build_query\|sql_helper\|_construct_query\|build_sql" .claude/knowledge-base/references/r2r/py/core/providers/database/` | Read chunks.py search-related methods | — |
+| Q4 (v1.1 pivoted) | techniques | `Grep "asyncpg.Connection\|acquire\|async with\|conn.transaction\|begin\(" .claude/knowledge-base/references/r2r/py/core/providers/database/` | Read postgres.py + base.py connection lifecycle | EC-2 absorbed |
+| Q5 | tools | `Grep "CREATE INDEX.*hnsw\|alembic" .claude/knowledge-base/references/r2r/py/`; **fallback se zero hits:** `Grep "IndexMethod.hnsw\|index_method.*hnsw" .claude/knowledge-base/references/r2r/py/` | Read migration files OR provider init OR chunks.py:848+ | EC-4 fallback absorbed |
+| Q6 | deps | `Read .claude/knowledge-base/references/r2r/py/pyproject.toml` (path verificado v1.1 — r2r monorepo subpath py/, NÃO root) + `Grep "^import\|^from" .claude/knowledge-base/references/r2r/py/tests/integration/conftest.py` | n/a (file read sufficient) | EC-5 absorbed |
+| Q7 | prior_art | WebSearch "PostgreSQL SET LOCAL transaction semantics pooled connection" | WebFetch postgresql.org/docs/current/sql-set.html + sql-start-transaction.html | Snapshot SHA write |
+| Q8 | prior_art | WebSearch "pgvector HNSW enable_seqscan ANALYZE threshold" | WebFetch github.com/pgvector/pgvector README + raw.githubusercontent.com pgvector docs/ | Snapshot SHA write |
 
 **Coverage: 8/8 (100%)** — every question has a method.
 
@@ -127,6 +160,13 @@ Per `/discover-execute`, sub-task DONE quando:
 1. **Per question**: Fase A + Fase B completados; answer recorded in blueprint draft com citation (file:line para local OR snapshot SHA para web).
 2. **Per project (r2r)**: 6 r2r questions (Q1-Q6) answered OR budget exhausted.
 3. **Per web batch**: 2 prior_art questions (Q7-Q8) answered with allowlisted domain citations + snapshot file written.
+
+### Halt-loop checkpoints v1.1 (EC-4 + EC-5 absorbed)
+
+- **Q5 fallback**: Se `Grep "CREATE INDEX.*hnsw"` retornar zero hits após Fase A inicial, NÃO marcar BLOCKED. Fallback IMMEDIATE: `Grep "IndexMethod.hnsw\|index_method.*hnsw"` (chunks.py:848 verificado). Apenas marcar BLOCKED se AMBOS retornarem zero.
+- **Q6 path**: pyproject.toml location DEVE ser `r2r/py/pyproject.toml` (não root). Se primeiro Read falhar (path errado), corrigir antes de marcar BLOCKED. Não permitir retry desperdiçado em path errado.
+- **D4 honesty checkpoint**: Após Q1 e Q4 completados, blueprint draft DEVE conter sentença explicit: "r2r não tem padrão de teste de HNSW pos-creation (test_indices.py stub; zero EXPLAIN)" — não inventar resposta.
+- **D5 supavec activation**: Após Q7+Q8 completed, IF blueprint draft tem "tentative" OR "unclear" em qualquer recommendation de Q1/Q4, activate 15min supavec quick-scan como fallback. Se acima de 95% confident sem supavec, skip.
 
 Promise `BLUEPRINT_COMPLETE` quando todas as 8 questions answered OR honest BLOCKED report com remaining gaps.
 
