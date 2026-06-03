@@ -1,4 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import * as pgvector from 'pgvector';
+
 import { RetrieveParamsSchema } from '../../../src/core/retrieval/retrieve-params.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
@@ -39,7 +41,9 @@ const setupCorpus = async (
   return { cid: c.id as string, did: d.id as string };
 };
 
-const vectorToSql = (v: number[]): string => `[${v.join(',')}]`;
+// R1.4 T0.6: thin alias kept for callsite readability; delegates to
+// pgvector.toSql (replaces the inline `[${v.join(',')}]` literal).
+const vectorToSql = (v: number[]): string => pgvector.toSql(v);
 
 describeIntegration('retrieval — POST /retrievals (T2.4)', () => {
   setupCleanDb({ beforeEach, afterAll });
