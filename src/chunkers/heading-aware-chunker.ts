@@ -143,13 +143,16 @@ export function createHeadingAwareChunker(
             text: sub.text,
             tokenCount: sub.tokenCount,
             meta: {
-              ...sub.meta,
+              sourceUri: sub.meta.sourceUri,
               chunkIndex: outIndex,
+              ...(group.pageNumber !== undefined
+                ? { pageNumber: group.pageNumber }
+                : {}),
               ...(group.headingPath !== undefined
                 ? { headingPath: group.headingPath }
                 : {}),
-              ...(group.pageNumber !== undefined
-                ? { pageNumber: group.pageNumber }
+              ...(sub.meta.oversize_atomic === true
+                ? { oversize_atomic: true }
                 : {}),
             },
           };
