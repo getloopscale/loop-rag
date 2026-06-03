@@ -101,7 +101,7 @@
     "vitest": "^4.0.0"
   },
   "optionalDependencies": {
-    "openai": "^4.77.0"
+    "openai": "^6.41.0"
   },
   "repository": {
     "type": "git",
