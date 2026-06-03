@@ -12,7 +12,7 @@
 - **target_value**: `== 1` (1 iff ALL 10 seed queries return their expected chunk as `results[0].chunk_id === expected_id` AND `results[0].score >= 0.7`; 0 otherwise. Stub embedder used unconditionally for determinism; OpenAI optional secondary observable when `OPENAI_API_KEY` present)
 - **validation_command**: `bash scripts/dogfood-retrieval.sh`
 - **evidence_path**: `.claude/knowledge-base/dogfood/evidence/r1-4-retrievers.json`
-- **severity**: `blocking`
+- **severity**: blocking
 
 Complementary observables (same script reports all):
 - `stub_top1_recall_above_threshold == 1` (deterministic gate)
@@ -57,6 +57,7 @@ Per `.claude/rules/contracts-and-integration-tests-golden-rule.md` (effective 20
 | Test file | What changes | Why |
 |---|---|---|
 | `tests/integration/retrieval/retrieval.test.ts` | REPLACE inline `vectorToSql` helper at line 53 with `pgvector.toSql(...)` from new npm dep; preserve all 11 test cases unchanged otherwise | R1.3 review F-wire-1 cross-ref + Blueprint Q8 ADOPT verdict; keeps existing test surface as regression baseline |
+| `tests/integration/embedders/openai-embedder.test.ts` | T0.1 adds RED test `truncateToLimit_caps_at_8_attempts`; T0.2 adds SAVED_KEY snapshot/restore in T3.2 `describe.afterEach`; T0.3 adds RED test `openai_embedder_uses_MODEL_TO_TOKENIZER_for_default`; T0.4 adds RED test `openai_embedder_throws_on_content_filter_mismatch` | R1.3 review F-arch-4 + F-tests-1 + F-arch-6 + F-wire-1 + F-dom-3 absorption (5 caveats), each materializes as a small additional test in this file |
 
 ### NEW integration tests this plan ADDS
 
@@ -834,7 +835,7 @@ VERIFY:  bash scripts/dogfood-retrieval.sh
 | 11 | R1.3 `Embedder` interface for query embedding | T2.1 | DI via VectorRetrieverOptions.embedder |
 | 12 | Inquebrável Rule 8 (fail-fast) | T1.1, T2.1 | RetrieverError typed; strategy=keyword/hybrid throws; invalid filter via Zod |
 | 13 | Inquebrável Rule 9 (Não Reinvente) | T0.6, T1.2 | pgvector npm adopted; composeFilter mirrors r2r apply_filters |
-| 14 | Inquebrável Rule 11 (YAGNI) | ADR D3 | No metric configurability in v1; no post-filter fallback |
+| 14 | Inquebrável Rule 11 (YAGNI) | T2.1 + ADR D3 (cross-ref) | T2.1 throws RetrieverError on strategy=keyword/hybrid (YAGNI — defer to R2.1/R2.2); no metric configurability surfaced in v1; no post-filter fallback. ADR D3 captures rationale. |
 | 15 | Inquebrável Rule 13.5 (DIP) | T1.1, T2.1 | Pool + Embedder injected; Retriever interface |
 | 16 | Contracts + integration tests golden rule | T1.1, T1.2, T2.1, T3.1, T4.1 | `## Integration Tests` section built across all phases |
 | 17 | R1.3 review F-arch-4 absorption | T0.1 | truncateToLimit cap 32 → 8 |
