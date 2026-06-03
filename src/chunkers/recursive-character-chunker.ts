@@ -158,8 +158,15 @@ async function collectInput(
   let pageNumber: number | undefined;
   let headingPath: string[] | undefined;
   for await (const chunk of input) {
-    parts.push(chunk.text);
     sourceUris.add(chunk.meta.sourceUri);
+    if (sourceUris.size > 1) {
+      throw new ChunkerError(
+        'multiple sourceUri in input — chunker requires single source per invocation',
+        null,
+        { uris: Array.from(sourceUris) },
+      );
+    }
+    parts.push(chunk.text);
     if (pageNumber === undefined) pageNumber = chunk.meta.pageNumber;
     if (headingPath === undefined) headingPath = chunk.meta.headingPath;
   }
@@ -192,13 +199,6 @@ export function createRecursiveCharacterChunker(
     ): AsyncIterable<ChunkedFragment> {
       const { text, sourceUris, pageNumber, headingPath } =
         await collectInput(input);
-      if (sourceUris.size > 1) {
-        throw new ChunkerError(
-          'multiple sourceUri in input — chunker requires single source per invocation',
-          null,
-          { uris: Array.from(sourceUris) },
-        );
-      }
       if (text.length === 0) return;
       const resolvedSourceUri =
         opts?.sourceUri ??

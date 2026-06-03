@@ -1,0 +1,244 @@
+agent: review-r1-3-embedders-domain-chunker
+review_target: 41a603f..HEAD on develop (R1.3 T0 chunker absorption commits)
+domain: chunker
+domain_specific_patterns_checked:
+  - "R1.2 ADR D2 — heading-aware delegates to recursive on oversize without reparse"
+  - "R1.2 ADR D1 — SRP fail-fast at smallest possible boundary"
+  - "R1.2 R1.1 contract — single sourceUri per chunker invocation (EC-4)"
+  - "R1.2 dogfood gate — chunks_within_token_budget invariant preserved"
+  - "R1.3 Q8 carryover — tiktoken WASM terminology surfacing"
+  - "Inquebravel Rule 8 — fail-fast at boundary, do not buffer before validating"
+  - "Explicit metadata propagation — no spread of upstream meta in heading-aware oversize path"
+
+commits_reviewed:
+  - sha: 41ee05c
+    title: "refactor(chunkers): collectInput fail-fast on cross-source (T0.1)"
+    files:
+      - src/chunkers/recursive-character-chunker.ts
+      - tests/integration/chunkers/recursive-character-chunker.test.ts
+  - sha: 4e56241
+    title: "refactor(chunkers): HeadingAware explicit metadata assignment (T0.2)"
+    files:
+      - src/chunkers/heading-aware-chunker.ts
+  - sha: 83c1909
+    title: "docs(changelog): R1.3 T0 caveats absorption + openai bump + terminology surface (T0.3)"
+    files:
+      - CHANGELOG.md
+
+verifications_passed:
+  - check: "T0.1 — sourceUris check moved INSIDE for-await loop"
+    evidence: |
+      src/chunkers/recursive-character-chunker.ts:160-168
+      for await (const chunk of input) {
+        sourceUris.add(chunk.meta.sourceUri);
+        if (sourceUris.size > 1) {
+          throw new ChunkerError(
+            'multiple sourceUri in input — chunker requires single source per invocation',
+            null,
+            { uris: Array.from(sourceUris) },
+          );
+        }
+        parts.push(chunk.text);
+        ...
+      }
+    status: PASS
+  - check: "T0.1 — redundant post-collectInput check removed from chunk()"
+    evidence: |
+      git show 41ee05c shows -7 lines deletion of the post-collectInput
+      `if (sourceUris.size > 1) { throw ... }` block in chunk().
+      Current chunk() at src/chunkers/recursive-character-chunker.ts:196-207
+      contains no sourceUris.size guard — only the fail-fast inside collectInput.
+    status: PASS
+  - check: "T0.1 — R1.2 EC-4 test still present and unchanged in semantics"
+    evidence: |
+      tests/integration/chunkers/recursive-character-chunker.test.ts:147-158
+      'EC-4: input with multiple distinct sourceUris throws ChunkerError'
+      asserts both rejects.toBeInstanceOf(ChunkerError) AND
+      rejects.toMatchObject({ message: ..., context: { uris: ['memory://a', 'memory://b'] } }).
+      Error-message + context shape preserved across refactor.
+    status: PASS
+  - check: "T0.1 — new fail-fast test genuinely measures iteration count via closure variable"
+    evidence: |
+      tests/integration/chunkers/recursive-character-chunker.test.ts:160-179
+      `let iterCount = 0` closed over by `fastFailSource()` generator;
+      `iterCount++` runs BEFORE each `yield`. When collectInput throws on
+      receiving the 2nd item (sourceUri 'memory://b'), the for-await calls
+      `.return()` on the generator — no further `.next()`, so iterCount
+      stays at 2. `expect(iterCount).toBeLessThanOrEqual(2)` is a real
+      measurement (the OLD buffered-then-check implementation would advance
+      iterCount to 4 before throwing). Test is a genuine regression guard.
+    status: PASS
+  - check: "T0.2 — oversize-group path no longer uses `{...sub.meta, ...overrides}` spread"
+    evidence: |
+      grep '\.\.\.[a-z]\+\.meta' src/chunkers/heading-aware-chunker.ts
+      returns 0 hits. Diff shows `...sub.meta` removed and replaced with
+      explicit `sourceUri: sub.meta.sourceUri` assignment at line 146.
+    status: PASS
+  - check: "T0.2 — oversize_atomic propagation preserved as discrete branch"
+    evidence: |
+      src/chunkers/heading-aware-chunker.ts:154-156
+      ...(sub.meta.oversize_atomic === true
+        ? { oversize_atomic: true }
+        : {}),
+      Truthy guard on the source `sub.meta.oversize_atomic` propagates the
+      flag without dragging unrelated meta fields. ADR D1 (SRP) honored.
+    status: PASS
+  - check: "T0.2 — all 8 R1.2 HeadingAware tests preserved (semantic equivalence)"
+    evidence: |
+      `grep -cE '^\s*it\(' tests/integration/chunkers/heading-aware-chunker.test.ts` = 8.
+      Validation report .../reviews/r1-3-embedders-implement-validate-2026-06-03.md
+      records "12 R1.2 tests stay green" for chunkers integration suite.
+    status: PASS
+  - check: "F-dom-6 (ChunkedFragment → Chunk test) deferral documented in plan summary"
+    evidence: |
+      .claude/knowledge-base/plans/r1-3-embedders-plan.md:75 explicitly states
+      "F-dom-6 explicitly deferred to R1.5". Plan summary line 1009 also lists
+      the deferral in the R1.2 caveats absorption table with rationale.
+    status: PASS
+  - check: "F-tests-3 + F-xval-{1..5} closed-as-acceptable rationale in CHANGELOG/plan"
+    evidence: |
+      Plan summary line 1010 maps these MINOR findings to T0.3 closure note.
+      CHANGELOG entry (commit 83c1909) "R1.2 review caveats absorbed in R1.3 T0"
+      covers F-arch-4 + F-arch-1 explicitly; F-tests-3 + F-xval-{1..5} closure
+      is captured indirectly via the plan summary table (functional-equivalence
+      rationale from R1.2 review file lines 263-459 unchanged).
+    status: PASS_WITH_NOTE
+    note: |
+      The CHANGELOG block at line 11 does NOT explicitly enumerate F-tests-3
+      or F-xval-{1..5} by id — it covers F-arch-4 + F-arch-1 only. The closure
+      rationale lives ONLY in the plan summary (line 1010). Readers of the
+      CHANGELOG alone would not see those MINOR ids referenced. This is
+      consistent with "closed as acceptable per PR description" but the
+      paper-trail is in two files rather than one. Acceptable trade-off; flag
+      as INFO only.
+  - check: "Q8 carryover — tiktoken WASM terminology surfaced in CHANGELOG"
+    evidence: |
+      CHANGELOG.md line 15 explicitly states:
+      "(1) `Tokenizer | tiktoken (native binding)` → `tiktoken (WASM via @dqbd
+      port; bundled inline)`"
+      AND line 19 (R1.2 Added block):
+      "tiktoken@^1.0.22 runtime dependency (WASM bundled inline; zero npm deps).
+      Note (Q8): despite CLAUDE.md § Componentes do pipeline currently calling
+      this a 'native binding', the package is WASM-bundled — terminology fix
+      pending."
+      Two reinforcing surfacings of the WASM clarification. JSDoc landing in
+      T3.1 (createOpenAIEmbedder) is documented as deferred per ADR D6.
+    status: PASS
+
+findings:
+  - id: F-dom-1
+    severity: INFO
+    file: CHANGELOG.md
+    line: 11
+    plan_ref: "Plan summary row 17 (line 1010) — F-tests-3 + F-xval-{1..5} closure"
+    domain_anchor: "Inquebrável Rule 6 — CHANGELOG é contrato com consumidor"
+    summary: >-
+      CHANGELOG R1.3 T0 absorption block names F-arch-4 + F-arch-1 explicitly
+      but does not enumerate F-tests-3 or F-xval-{1..5} ids. Closure rationale
+      lives only in the plan summary. Acceptable per PR description ("closed
+      as acceptable"), but the audit trail is split across plan + CHANGELOG.
+    evidence: |
+      CHANGELOG.md:11 mentions only:
+        "F-arch-4 CRITICAL" and "F-arch-1 MAJOR"
+      Plan summary line 1010 carries the F-tests-3 + F-xval-{1..5} rationale.
+      A reader of CHANGELOG alone would not see those MINOR ids.
+    recommended_action: >-
+      Optional: append a one-line note to the R1.3 T0 CHANGELOG block:
+      "R1.2 MINOR findings F-tests-3 + F-xval-{1..5} closed as acceptable —
+      see plan summary line 1010 for rationale". Not blocking; INFO only.
+
+  - id: F-dom-2
+    severity: INFO
+    file: src/chunkers/recursive-character-chunker.ts
+    line: 162
+    plan_ref: "R1.3 T0.1 — fail-fast on cross-source"
+    domain_anchor: "Inquebrável Rule 8 — fail-fast, fail-claro, fail-alto"
+    summary: >-
+      Fail-fast implementation is structurally correct, but the error context
+      payload only contains the URIs accumulated so far (`Array.from(sourceUris)`
+      will hold exactly the first two URIs because the check runs immediately
+      after adding the second). This is honest (not misleading) but slightly
+      less informative than the pre-refactor variant that surfaced ALL URIs
+      from the buffered input. Trade-off intentional per ADR (fail-fast > full
+      diagnostic) — flag as INFO for awareness.
+    evidence: |
+      src/chunkers/recursive-character-chunker.ts:160-168
+      sourceUris.add(chunk.meta.sourceUri);
+      if (sourceUris.size > 1) {
+        throw new ChunkerError(
+          'multiple sourceUri in input ...',
+          null,
+          { uris: Array.from(sourceUris) },  // exactly 2 URIs, never more
+        );
+      }
+      EC-4 test at line 153-156 asserts `uris: ['memory://a', 'memory://b']`,
+      which now reflects the fail-fast semantics correctly (was buffered+all
+      URIs before; now first-two-detected-URIs).
+    recommended_action: >-
+      None. The EC-4 test was already updated to assert exactly 2 URIs, which
+      matches the new behavior. Document the intentional trade-off in JSDoc
+      on `collectInput` if a future consumer asks "where are the other URIs?".
+
+  - id: F-dom-3
+    severity: INFO
+    file: src/chunkers/heading-aware-chunker.ts
+    line: 154
+    plan_ref: "R1.3 T0.2 — explicit metadata; preserve oversize_atomic"
+    domain_anchor: "R1.2 ADR D2 — heading-aware delegates oversize to recursive without reparse"
+    summary: >-
+      Oversize-group recursive path now explicitly propagates only
+      sourceUri + chunkIndex + pageNumber? + headingPath? + oversize_atomic?.
+      No upstream meta fields can leak via spread. However, the explicit list
+      assumes the canonical `ChunkedFragment.meta` shape stays stable; if R1.5
+      pipeline orchestrator adds a new meta field (e.g., `embedding_id`),
+      heading-aware will silently drop it on the oversize path. This is the
+      INTENTIONAL trade-off for spread-elimination (F-arch-1) but worth
+      flagging so R1.5 plan absorbs the maintenance touchpoint.
+    evidence: |
+      src/chunkers/heading-aware-chunker.ts:142-160 lists fields explicitly.
+      No fallthrough mechanism if a new field is added to ChunkedFragment.meta.
+      The non-oversize path at lines 120-133 has the same shape (explicit
+      fields), so consistency is preserved across both branches.
+    recommended_action: >-
+      Add a comment near the meta block (both branches) noting that any new
+      ChunkedFragment.meta field requires updating BOTH the joined-group path
+      AND the oversize-recursive path. Helps future maintainers avoid
+      asymmetric drift. Not blocking — INFO only.
+
+summary: |
+  R1.3 T0 chunker absorption is structurally clean and faithful to the R1.2
+  review caveats:
+
+  - **T0.1 (commit 41ee05c)** correctly moves the sourceUri-cardinality check
+    inside the for-await loop, removes the now-unreachable post-collectInput
+    guard from chunk(), and adds a genuine iteration-count regression test
+    that closure-measures the iteration boundary. EC-4 test preserved without
+    semantic change.
+
+  - **T0.2 (commit 4e56241)** eliminates the `{...sub.meta, ...overrides}`
+    spread in the oversize-group path and replaces it with explicit field
+    assignment, preserving `oversize_atomic` propagation as a discrete truthy
+    branch. `grep '\\.\\.\\.[a-z]+\\.meta' src/chunkers/heading-aware-chunker.ts`
+    returns 0 hits. All 8 R1.2 heading-aware tests preserved.
+
+  - **F-dom-6 (ChunkedFragment → Chunk test)** properly DEFERRED to R1.5
+    with explicit rationale in plan summary (lines 75 + 1009).
+
+  - **F-tests-3 + F-xval-{1..5}** closure rationale lives in plan summary
+    line 1010; CHANGELOG enumerates only F-arch-4 + F-arch-1 explicitly. Audit
+    trail is split across two files (INFO finding F-dom-1).
+
+  - **Q8 carryover** — tiktoken WASM clarification surfaced TWICE in CHANGELOG
+    (lines 15 + 19) with the explicit "native binding → WASM" terminology fix
+    + consumer-bundler guidance.
+
+  No CRITICAL, no MAJOR, no MINOR findings. Three INFO findings flag minor
+  documentation / future-maintenance concerns. Verdict: chunker domain is
+  READY_TO_MERGE for R1.3.
+
+verdict: READY_TO_MERGE
+findings_by_severity:
+  CRITICAL: 0
+  MAJOR: 0
+  MINOR: 0
+  INFO: 3
