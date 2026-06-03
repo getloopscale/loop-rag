@@ -48,6 +48,10 @@
     "./loaders": {
       "types": "./src/loaders/index.ts",
       "default": "./src/loaders/index.ts"
+    },
+    "./chunkers": {
+      "types": "./src/chunkers/index.ts",
+      "default": "./src/chunkers/index.ts"
     }
   },
   "engines": {
@@ -78,10 +82,9 @@
     "@paralleldrive/cuid2": "^2.3.1",
     "drizzle-orm": "^0.45.0",
     "pg": "^8.13.0",
-    "rehype": "^13.0.2",
     "rehype-parse": "^9.0.0",
-    "remark": "^15.0.1",
     "remark-parse": "^11.0.0",
+    "tiktoken": "^1.0.22",
     "unified": "^11.0.0",
     "unpdf": "~1.6.2",
     "zod": "^3.25.0"

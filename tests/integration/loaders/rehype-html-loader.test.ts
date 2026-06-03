@@ -2,14 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
 import { createRehypeHtmlLoader } from '../../../src/loaders/rehype-html-loader.js';
-import type { LoadedChunk } from '../../../src/loaders/types.js';
+import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
-
-async function collect(iter: AsyncIterable<LoadedChunk>): Promise<LoadedChunk[]> {
-  const out: LoadedChunk[] = [];
-  for await (const c of iter) out.push(c);
-  return out;
-}
 
 describe('RehypeHtmlLoader (T1.4)', () => {
   it('loads html fixture into >= 1 chunks', async () => {
