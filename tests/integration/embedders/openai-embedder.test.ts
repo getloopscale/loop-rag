@@ -1,0 +1,389 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import OpenAI from 'openai';
+
+import { createOpenAIEmbedder } from '../../../src/embedders/openai-embedder.js';
+import { EmbedderError } from '../../../src/embedders/types.js';
+import {
+  MODEL_TO_DIMENSIONS,
+  MODEL_TO_MAX_INPUT_TOKENS,
+} from '../../../src/embedders/_internal/openai-tables.js';
+import type { Tokenizer } from '../../../src/chunkers/types.js';
+
+/** Stub setTimeout so retry backoffs do not block the test loop. */
+function stubSyncTimers(): void {
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+    cb: () => void,
+  ) => {
+    cb();
+    return 0 as unknown as ReturnType<typeof setTimeout>;
+  }) as typeof setTimeout);
+}
+
+/** Build a fake `OpenAI` client with a controllable `embeddings.create`. */
+function fakeClient(impl: (params: {
+  model: string;
+  input: string[];
+  dimensions: number;
+}) => Promise<{ data: { embedding: number[] }[] }>): OpenAI {
+  const create = vi.fn(impl);
+  const client = {
+    embeddings: { create },
+  } as unknown as OpenAI;
+  // Stash the spy on the object for test introspection.
+  (client as unknown as { __createSpy: typeof create }).__createSpy = create;
+  return client;
+}
+
+function spyOf(client: OpenAI): ReturnType<typeof vi.fn> {
+  return (client as unknown as { __createSpy: ReturnType<typeof vi.fn> }).__createSpy;
+}
+
+describe('createOpenAIEmbedder eager validation (T3.1)', () => {
+  const SAVED_KEY = process.env.OPENAI_API_KEY;
+  beforeEach(() => {
+    delete process.env.OPENAI_API_KEY;
+  });
+  afterEach(() => {
+    if (SAVED_KEY === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = SAVED_KEY;
+    vi.restoreAllMocks();
+  });
+
+  it('throws EmbedderError when OPENAI_API_KEY absent AND no client injected', () => {
+    expect(() => createOpenAIEmbedder()).toThrow(EmbedderError);
+  });
+
+  it('does NOT throw when client is injected (skips env check)', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    expect(() => createOpenAIEmbedder({ client })).not.toThrow();
+  });
+
+  it('EC-1: throws EmbedderError on unknown model (not TypeError)', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    try {
+      createOpenAIEmbedder({
+        client,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        model: 'gpt-4' as any,
+      });
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(EmbedderError);
+      const e = err as EmbedderError;
+      expect(e.context?.['model']).toBe('gpt-4');
+      const allowed = e.context?.['allowed'] as string[] | undefined;
+      expect(allowed).toContain('text-embedding-3-small');
+      expect(allowed).toContain('text-embedding-3-large');
+    }
+  });
+
+  it('throws on unsupported dimension for text-embedding-3-small (384)', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    expect(() =>
+      createOpenAIEmbedder({
+        client,
+        model: 'text-embedding-3-small',
+        dimensions: 384,
+      }),
+    ).toThrow(EmbedderError);
+  });
+
+  it('throws on unsupported dimension for text-embedding-3-large (2048)', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    expect(() =>
+      createOpenAIEmbedder({
+        client,
+        model: 'text-embedding-3-large',
+        dimensions: 2048,
+      }),
+    ).toThrow(EmbedderError);
+  });
+
+  it('accepts all 3-small dimensions [512, 1536]', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    for (const dim of MODEL_TO_DIMENSIONS['text-embedding-3-small']) {
+      expect(() =>
+        createOpenAIEmbedder({
+          client,
+          model: 'text-embedding-3-small',
+          dimensions: dim,
+        }),
+      ).not.toThrow();
+    }
+  });
+
+  it('accepts all 3-large dimensions [256, 1024, 3072]', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    for (const dim of MODEL_TO_DIMENSIONS['text-embedding-3-large']) {
+      expect(() =>
+        createOpenAIEmbedder({
+          client,
+          model: 'text-embedding-3-large',
+          dimensions: dim,
+        }),
+      ).not.toThrow();
+    }
+  });
+
+  it('default model is text-embedding-3-small (verified via embed call)', async () => {
+    const client = fakeClient(async ({ model }) => ({
+      data: [{ embedding: [model.length] }],
+    }));
+    const e = createOpenAIEmbedder({ client });
+    await e.embed('x');
+    expect(spyOf(client).mock.calls[0]?.[0]).toMatchObject({
+      model: 'text-embedding-3-small',
+    });
+  });
+
+  it('default dim = largest of model (1536 for 3-small)', async () => {
+    const client = fakeClient(async ({ dimensions }) => ({
+      data: [{ embedding: new Array(dimensions).fill(0) }],
+    }));
+    const e = createOpenAIEmbedder({ client });
+    await e.embed('x');
+    expect(spyOf(client).mock.calls[0]?.[0]).toMatchObject({
+      dimensions: 1536,
+    });
+  });
+});
+
+describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
+  beforeEach(() => {
+    process.env.OPENAI_API_KEY = 'sk-test-1234';
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('embedBatch calls client.embeddings.create with { model, input, dimensions }', async () => {
+    const client = fakeClient(async ({ input }) => ({
+      data: input.map((s) => ({ embedding: [s.length] })),
+    }));
+    const e = createOpenAIEmbedder({ client });
+    const vectors = await e.embedBatch(['hello', 'world']);
+    expect(vectors).toEqual([[5], [5]]);
+    expect(spyOf(client)).toHaveBeenCalledTimes(1);
+    expect(spyOf(client).mock.calls[0]?.[0]).toMatchObject({
+      model: 'text-embedding-3-small',
+      input: ['hello', 'world'],
+      dimensions: 1536,
+    });
+  });
+
+  it('embed delegates to embedBatch and returns the first vector', async () => {
+    const client = fakeClient(async () => ({
+      data: [{ embedding: [1, 2, 3] }],
+    }));
+    const e = createOpenAIEmbedder({ client });
+    const v = await e.embed('one text');
+    expect(v).toEqual([1, 2, 3]);
+  });
+
+  it('embedBatch on empty array returns empty without hitting the client', async () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    const e = createOpenAIEmbedder({ client });
+    const vs = await e.embedBatch([]);
+    expect(vs).toEqual([]);
+    expect(spyOf(client)).not.toHaveBeenCalled();
+  });
+
+  it('retries on transient failure then succeeds (EC-4 absent path)', async () => {
+    stubSyncTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    let calls = 0;
+    const client = fakeClient(async () => {
+      calls++;
+      if (calls < 3) throw new Error('transient 500');
+      return { data: [{ embedding: [9] }] };
+    });
+    const e = createOpenAIEmbedder({
+      client,
+      maxRetries: 5,
+      initialBackoff: 10,
+      maxBackoff: 100,
+    });
+    const v = await e.embed('x');
+    expect(v).toEqual([9]);
+    expect(calls).toBe(3);
+  });
+
+  it('throws after maxRetries when client always fails', async () => {
+    stubSyncTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const client = fakeClient(async () => {
+      throw new Error('upstream down');
+    });
+    const e = createOpenAIEmbedder({
+      client,
+      maxRetries: 2,
+      initialBackoff: 10,
+      maxBackoff: 100,
+    });
+    await expect(e.embed('x')).rejects.toThrow('upstream down');
+    expect(spyOf(client)).toHaveBeenCalledTimes(2);
+  });
+
+  it('EC-4: propagates AbortError without retry', async () => {
+    stubSyncTimers();
+    const abortErr = new Error('caller canceled');
+    abortErr.name = 'AbortError';
+    const client = fakeClient(async () => {
+      throw abortErr;
+    });
+    const e = createOpenAIEmbedder({
+      client,
+      maxRetries: 5,
+      initialBackoff: 10,
+      maxBackoff: 100,
+    });
+    await expect(e.embed('x')).rejects.toBe(abortErr);
+    expect(spyOf(client)).toHaveBeenCalledTimes(1);
+  });
+
+  it('truncates input via tokenizer when text exceeds max_input_tokens', async () => {
+    const client = fakeClient(async ({ input }) => ({
+      data: input.map((s) => ({ embedding: [s.length] })),
+    }));
+
+    // Fake tokenizer: encode = each codepoint, decode = first N chars. We
+    // simulate text whose encoded length exceeds maxInputTokens=8191.
+    const tokenizer: Tokenizer = {
+      encode(text) {
+        return Array.from(text).map((_, i) => i);
+      },
+      decode(tokens) {
+        // Return a string whose `.encode` length is exactly tokens.length
+        // (one char per token). Re-encode loop converges immediately.
+        return 'x'.repeat(tokens.length);
+      },
+    };
+
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    const max = MODEL_TO_MAX_INPUT_TOKENS['text-embedding-3-small'];
+    const oversized = 'x'.repeat(max + 100);
+    await e.embed(oversized);
+    const passedInput = (spyOf(client).mock.calls[0]?.[0] as { input: string[] })
+      .input[0]!;
+    expect(passedInput.length).toBeLessThanOrEqual(max);
+  });
+
+  it('EC-6: truncation re-encode boundary — final input fits maxInputTokens', async () => {
+    const client = fakeClient(async ({ input }) => ({
+      data: input.map((s) => ({ embedding: [s.length] })),
+    }));
+
+    // Fake tokenizer with deliberate BPE drift: decode/encode adds +2 tokens
+    // for the first 3 attempts, then converges. Forces shrink loop.
+    let driftAttempt = 0;
+    const tokenizer: Tokenizer = {
+      encode(text) {
+        if (driftAttempt < 3) {
+          driftAttempt++;
+          return new Array(text.length + 2).fill(0); // drift
+        }
+        return new Array(text.length).fill(0);
+      },
+      decode(tokens) {
+        return 'x'.repeat(tokens.length);
+      },
+    };
+
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    const max = MODEL_TO_MAX_INPUT_TOKENS['text-embedding-3-small'];
+    // Start with text that initial-encodes > max (drift adds +2 to its length).
+    const text = 'x'.repeat(max + 50);
+    await e.embed(text);
+    const passedInput = (spyOf(client).mock.calls[0]?.[0] as { input: string[] })
+      .input[0]!;
+    // After drift converges, the passed input has length such that re-encode
+    // (which returns one token per char) is <= max.
+    expect(passedInput.length).toBeLessThanOrEqual(max);
+  });
+
+  it('does NOT truncate when text fits under max_input_tokens', async () => {
+    const client = fakeClient(async ({ input }) => ({
+      data: input.map((s) => ({ embedding: [s.length] })),
+    }));
+    const tokenizer: Tokenizer = {
+      encode(text) {
+        return new Array(text.length).fill(0);
+      },
+      decode(tokens) {
+        return 'x'.repeat(tokens.length);
+      },
+    };
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    const small = 'x'.repeat(100);
+    await e.embed(small);
+    const passedInput = (spyOf(client).mock.calls[0]?.[0] as { input: string[] })
+      .input[0]!;
+    expect(passedInput).toBe(small);
+  });
+
+  it('fail-loud on tokenizer encode error (no swallow)', async () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    const tokenizer: Tokenizer = {
+      encode() {
+        throw new EmbedderError('tokenizer corrupted', null);
+      },
+      decode() {
+        return '';
+      },
+    };
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    await expect(e.embed('x')).rejects.toBeInstanceOf(EmbedderError);
+  });
+
+  it('dispose calls tokenizer.dispose when present', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    const disposeSpy = vi.fn();
+    const tokenizer: Tokenizer = {
+      encode() {
+        return [];
+      },
+      decode() {
+        return '';
+      },
+      dispose: disposeSpy,
+    };
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    e.dispose?.();
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards EmbedOptions.signal to client.embeddings.create as request option', async () => {
+    const client = fakeClient(async () => ({
+      data: [{ embedding: [0] }],
+    }));
+    const e = createOpenAIEmbedder({ client });
+    const controller = new AbortController();
+    await e.embed('x', { signal: controller.signal });
+    const secondArg = spyOf(client).mock.calls[0]?.[1];
+    expect(secondArg).toMatchObject({ signal: controller.signal });
+  });
+});
+
+describe('createOpenAIEmbedder gated live integration (T3.2)', () => {
+  it.skipIf(!process.env.OPENAI_API_KEY)(
+    'cosine_self_similarity == 1.0 against real OpenAI API',
+    async () => {
+      const e = createOpenAIEmbedder({ model: 'text-embedding-3-small' });
+      const v1 = await e.embed('LoopScaleRag determinism probe');
+      const v2 = await e.embed('LoopScaleRag determinism probe');
+      let dot = 0;
+      let n1 = 0;
+      let n2 = 0;
+      for (let i = 0; i < v1.length; i++) {
+        dot += v1[i]! * v2[i]!;
+        n1 += v1[i]! * v1[i]!;
+        n2 += v2[i]! * v2[i]!;
+      }
+      const cos = dot / (Math.sqrt(n1) * Math.sqrt(n2));
+      expect(cos).toBeCloseTo(1.0, 5);
+      e.dispose?.();
+    },
+    60000,
+  );
+});
