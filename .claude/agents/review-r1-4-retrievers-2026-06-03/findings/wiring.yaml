@@ -1,0 +1,168 @@
+agent: review-r1-4-retrievers-wiring
+review_target: develop (15 commits) for plan r1-4-retrievers v1.1
+plan: .claude/knowledge-base/plans/r1-4-retrievers-plan.md
+date: 2026-06-03
+
+triad_revalidation:
+  total_new_public_symbols: 8
+  symbols_inventory:
+    - Retriever                  # interface (type)
+    - VectorRetrieverOptions     # interface (type)
+    - RetrieverError             # class
+    - createVectorRetriever      # factory
+    - EMBEDDINGS_DIM             # const
+    - ComposedFilter             # interface (type)
+    - composeFilter              # function
+    - FILTER_DEPTH_CAP           # const
+  pillar_a_honest_pass: 8 / 8
+  pillar_b_honest_pass: 7 / 8           # VectorRetrieverOptions FAILs grep-based check but is exercised transitively via factory signature in 21+ test sites
+  pillar_c_observed: 1 / 1              # single runtime metric retrieval_top1_identity_recall declared at plan-level
+  runtime_metric:
+    name: retrieval_top1_identity_recall
+    target: "== 1"
+    observed: 1
+    aggregation_semantics: binary_all_or_nothing
+    backing_observables:
+      stub_top1_identity_recall_passed: 1
+      stub_pairwise_distinct_passed: 1
+      openai_top1_semantic_recall_passed: 0
+      openai_skipped: true               # CI lacks OPENAI_API_KEY (declared in plan as expected)
+    real_workload_evidence:
+      corpus_size: 10
+      retrieve_calls_per_scenario: 10
+      total_real_db_round_trips_per_run: ~20
+      pg_container: ankane/pgvector:v0.5.1 (per CLAUDE.md)
+      evidence_file_mtime: 2026-06-03T15:52
+      magnitude_sanity: PASS               # not suspiciously low; binary-gate semantics correct
+
+modifications_verified:
+  - artifact: src/embedders/openai-tables.ts promoted to public
+    barrel_re_export: src/embedders/index.ts:30-35
+    consumer_count: 2                     # createOpenAIEmbedder + openai-tables.test.ts
+    consumer_sites:
+      - src/embedders/openai-embedder.ts:39-41
+      - src/embedders/__tests__/openai-tables.test.ts
+      - tests/integration/embedders/openai-embedder.test.ts:10
+    verdict: WIRED_HONEST
+  - artifact: pgvector dep added (^0.2.1)
+    consumer_count_declared_in_plan: 2
+    consumer_count_actual: 4
+    consumer_sites:
+      - src/vectorstore/schema.ts:15         # vector customType (R0.2)
+      - tests/integration/retrieval/retrieval.test.ts:2  # replaces inline vectorToSql at line 46
+      - src/retrievers/vector-retriever.ts:24            # primary R1.4 consumer
+      - src/vectorstore/__tests__/pgvector-smoke.test.ts:3  # EC-8 smoke (planned, additional)
+    verdict: WIRED_HONEST_ABOVE_PLAN
+
+boundary_dip_spotcheck:
+  retrievers_imports_from_other_tiers: false      # no src/local, src/cloud, src/theokit, src/agent-tools (project does not use those tiers)
+  retrievers_imports_from_core: true              # src/core/chunk/scored-chunk.js, src/core/retrieval/retrieve-params.js
+  retrievers_imports_from_embedders: type-only    # import type { Embedder } — DIP-clean
+  retrievers_imports_from_vectorstore: false      # no direct schema import; raw SQL via Pool injection
+  verdict: DIP_RESPECTED
+
+dead_exports_check:
+  internal_only_no_re_export: 0
+  every_export_in_barrel: 8 / 8
+  verdict: NO_DEAD_EXPORTS
+
+reachability_from_entry_points:
+  observation: |
+    Public API is the subpath @usetheo/rag/retrievers itself (lib has no
+    HTTP/CLI entry per CLAUDE.md "lib pura"). R1.5 pipeline orchestrator is
+    the planned downstream consumer; R1.4 ships as producer slice.
+  pillar_a_for_R1_5_consumer: DEFERRED_ACCEPTABLE  # documented in plan + cycle-implement rule allows producer-slice with ADR-DEFER
+  verdict: REACHABLE_FROM_PUBLIC_SUBPATH
+
+findings:
+  - id: F-wire-1
+    severity: INFO
+    file: src/retrievers/types.ts
+    line: 31
+    plan_ref: T1.1 — VectorRetrieverOptions exported as interface
+    summary: VectorRetrieverOptions is an interface (type-only) and check_wiring.py pillar (b) reports HALT for it because grep does not match type-position usage in test files.
+    evidence: |
+      $ python3 .claude/skills/implement/scripts/check_wiring.py --symbol VectorRetrieverOptions
+      "b_integration_test": {"status": "FAIL", "tests_count": 0}
+      But: VectorRetrieverOptions is the construct-time shape of every createVectorRetriever({...}) call.
+      Counted manually: 21+ test sites instantiate factory with the options shape inline.
+      Symbol IS exercised — the static grep is the limitation.
+    recommended_action: |
+      Honest acceptance: type-only exports exercised structurally via consuming factory
+      calls are a known limitation of grep-based wiring checks. No code change needed.
+      Consider future enhancement to check_wiring.py to recognize type-position usage
+      (e.g., parameter type, return type) via ts-morph or tree-sitter. NOT BLOCKING.
+
+  - id: F-wire-2
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 50
+    plan_ref: R1.5 producer-slice deferral
+    summary: createVectorRetriever has zero production callers under src/ outside its own barrel re-export. Pillar (a) honest PASS because the factory IS the public surface; R1.5 pipeline orchestrator (next slice) will be the first src/-level consumer.
+    evidence: |
+      $ grep -rn "createVectorRetriever" src/ — only src/retrievers/index.ts:16 (barrel)
+      $ grep -rn "createVectorRetriever" tests/ — 21+ exercises in vector-retriever.test.ts + dogfood-gate.test.ts
+      Plan v1.1 explicitly defers production wiring to R1.5; cycle-implement rule allows
+      producer-slice with documented ADR-DEFER in plan.
+    recommended_action: Verify R1.5 plan explicitly wires createVectorRetriever from pipeline orchestrator. NOT BLOCKING for R1.4 review.
+
+  - id: F-wire-3
+    severity: INFO
+    file: .claude/knowledge-base/dogfood/evidence/r1-4-retrievers.json
+    line: 1
+    plan_ref: Global DoD — runtime metric proof
+    summary: Runtime metric `retrieval_top1_identity_recall` value=1 is correctly an all-or-nothing binary gate (not a count). Magnitude sanity passes given that corpus=10 and binary aggregation is what the plan declares.
+    evidence: |
+      Evidence file (2026-06-03T15:52):
+        stub_top1_identity_recall_passed: 1   # 10/10 facts top-1 with score==1.0 exact
+        stub_pairwise_distinct_passed:    1   # 10 distinct facts → 10 distinct top-1 chunk_ids
+        openai_top1_semantic_recall_passed: 0
+        openai_skipped: true
+      Dogfood script (scripts/dogfood-retrieval.sh) documents binary aggregation.
+      Real-tree workload confirmed: dogfood-gate.test.ts seeds 10 chunks into real pgvector
+      and runs 10 retrieve() calls per scenario (~20 total real DB round-trips per run).
+    recommended_action: None. Metric is honest; magnitude is correct given binary-gate design.
+
+  - id: F-wire-4
+    severity: MINOR
+    file: tests/integration/retrievers/dogfood-gate.test.ts
+    line: 138-165
+    plan_ref: Plan v1.1 § Goal — OpenAI semantic-recall variant
+    summary: OpenAI semantic-recall variant uses the STUB embedder for both storage and query, not OpenAI embeddings. The test asserts a top-1 chunk_id match — which trivially holds because storage and query use the same deterministic embedder. This does NOT exercise OpenAI-driven semantic recall as documented in the plan.
+    evidence: |
+      Lines 149-152 of dogfood-gate.test.ts:
+        "for real semantic gate the consumer should re-seed with OpenAI embeddings.
+         For R1.4 scope we cover the PATH; production R1.5 orchestrates real embeddings
+         end-to-end."
+      The test comment explicitly admits the OpenAI variant is path-only, not semantic.
+      Since openai_skipped=true in current evidence (no API key in CI), the metric is
+      unaffected — but if OPENAI_API_KEY were present the gate would pass for the wrong reason.
+    recommended_action: |
+      Document the limitation explicitly in plan v1.2 OR mark the OpenAI scenario as
+      pending until R1.5 wires real-embedder end-to-end. Not a blocker for R1.4 merge
+      because openai_skipped=true in evidence and the aggregate metric isn't dependent
+      on the OpenAI path. Defer fix to R1.5 plan-time alongside the orchestrator.
+
+  - id: F-wire-5
+    severity: INFO
+    file: src/vectorstore/__tests__/pgvector-smoke.test.ts
+    line: 3
+    plan_ref: T0.6 / EC-8 smoke test
+    summary: Plan declared 2 consumer sites for the new pgvector dep; reality has 4 (smoke test + vector-retriever added beyond declared). All additions are well-formed.
+    evidence: |
+      Plan declared sites: src/vectorstore/schema.ts + tests/integration/retrieval/retrieval.test.ts
+      Actual sites:        + src/retrievers/vector-retriever.ts + src/vectorstore/__tests__/pgvector-smoke.test.ts
+      Both additions are intentional (vector-retriever is the R1.4 raison d'être; smoke
+      test was EC-8 absorption documented in plan v1.1).
+    recommended_action: None. Above-plan wiring is honest; no contract drift.
+
+summary_verdict: HONEST_WIRED_NO_BLOCKERS
+notes:
+  - Plan-confidence v1.1 was the first SHIPPABLE plan in the project (95.2). Wiring discipline
+    in implementation honors that score.
+  - check_wiring.py reports HALT for VectorRetrieverOptions because of grep limitations
+    on type-position usage. NOT a real wiring gap (F-wire-1).
+  - createVectorRetriever pillar (a) PASS is producer-slice honest (F-wire-2). R1.5 will
+    add the production caller as documented in plan.
+  - Runtime metric pillar (c) is binary-gate semantics, NOT a count. Magnitude sanity passes (F-wire-3).
+  - One MINOR finding (F-wire-4) for OpenAI semantic gate path-only mode. Defer to R1.5.

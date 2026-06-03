@@ -27,9 +27,9 @@ export { createOpenAIEmbedder } from './openai-embedder.js';
 // Advanced — surface model-specific constants for consumers that need
 // to validate dimensions or pick a model at runtime without hitting the
 // _internal path.
-export type { OpenAIEmbeddingModel } from './_internal/openai-tables.js';
+export type { OpenAIEmbeddingModel } from './openai-tables.js';
 export {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_TOKENIZER,
   MODEL_TO_MAX_INPUT_TOKENS,
-} from './_internal/openai-tables.js';
+} from './openai-tables.js';

@@ -56,6 +56,10 @@
     "./embedders": {
       "types": "./src/embedders/index.ts",
       "default": "./src/embedders/index.ts"
+    },
+    "./retrievers": {
+      "types": "./src/retrievers/index.ts",
+      "default": "./src/retrievers/index.ts"
     }
   },
   "engines": {
@@ -86,6 +90,7 @@
     "@paralleldrive/cuid2": "^2.3.1",
     "drizzle-orm": "^0.45.0",
     "pg": "^8.13.0",
+    "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",
     "remark-parse": "^11.0.0",
     "tiktoken": "^1.0.22",
