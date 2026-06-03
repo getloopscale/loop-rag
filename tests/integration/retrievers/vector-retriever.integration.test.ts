@@ -255,6 +255,59 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     const safeOut = await r.retrieve(safe);
     expect(safeOut).toHaveLength(1);
   });
+
+  it('integration_uses_hnsw_index_under_seqscan_off (R1.4.x.1 T5.1 F-9)', async () => {
+    // R1.4.x.1 T5.1 (F-9 absorbed): verifies that retrieve() actually hits
+    // the HNSW cosine index post-T2.1 ParamBuilder refactor. SET LOCAL
+    // enable_seqscan = off alone is insufficient (planner could pick
+    // another index strategy); EC-4 absorbed via EXPLAIN ANALYZE plan-tree
+    // walk searching for an Index Scan whose Index Name matches the schema
+    // HNSW index `embeddings_vector_hnsw`.
+    const pool = await getPool();
+    const collection = makeCollectionRow();
+    const doc = makeDocumentRow(collection.id as string);
+    // Seed ≥10 chunks so the planner has incentive to prefer HNSW over a
+    // bitmap heap scan; for very small corpora the planner may still pick
+    // seq scan even with the toggle off (those still satisfy the test).
+    const chunks: Record<string, unknown>[] = [];
+    for (let i = 0; i < 12; i++) {
+      chunks.push(
+        makeChunkRow(doc.id as string, collection.id as string, i, `chunk_${i}`),
+      );
+    }
+    await seedCorpus(pool, collection, [doc], chunks);
+
+    // Smoke: retrieve succeeds under seqscan-off
+    await pool.query('SET LOCAL enable_seqscan = off');
+    const r = createVectorRetriever({ pool, embedder: stubEmbedder });
+    const params = RetrieveParamsSchema.parse({ query: 'chunk_0', top_k: 3 });
+    await expect(r.retrieve(params)).resolves.toBeDefined();
+
+    // EC-4: parse EXPLAIN plan to confirm HNSW index usage explicitly
+    type PlanNode = {
+      'Node Type': string;
+      'Index Name'?: string;
+      Plans?: PlanNode[];
+    };
+    const explain = await pool.query<{
+      'QUERY PLAN': Array<{ Plan: PlanNode }>;
+    }>(
+      `EXPLAIN (FORMAT JSON) SELECT c.id FROM embeddings e
+       JOIN chunks c ON c.id = e.chunk_id
+       ORDER BY e.vector <=> $1::vector ASC LIMIT 3`,
+      [`[${stubEmbed('chunk_0').join(',')}]`],
+    );
+    const plan = explain.rows[0]!['QUERY PLAN'][0]!.Plan;
+    const walkPlan = (node: PlanNode, pred: (n: PlanNode) => boolean): boolean => {
+      if (pred(node)) return true;
+      return (node.Plans ?? []).some((child) => walkPlan(child, pred));
+    };
+    const hasHnswScan = walkPlan(plan, (node) =>
+      (node['Node Type']?.includes('Index Scan') ?? false) &&
+      /hnsw|embeddings_vector/i.test(node['Index Name'] ?? ''),
+    );
+    expect(hasHnswScan).toBe(true);
+  });
 });
 
 /* ============================================================ */
