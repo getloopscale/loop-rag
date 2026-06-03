@@ -121,7 +121,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R4.1 | REST API server | `@usetheo/rag-api` (outro repo) | Decision pending (Fastify vs Hono vs NestJS) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
+| R4.1 | REST API server | `@usetheo/rag-api` (outro repo) | Decision pending (Hono) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
 | R4.2 | SDK TypeScript | `@usetheo/rag-sdk` (outro repo) | Planned (depende de R4.1) | Cliente TS contra a REST API. **Gate:** exemplo `client.collections.create()` + `client.documents.createFromUrl()` + `client.retrievals.search()` funciona contra API local |
 | R4.3 | SDK Python | `theorag` (outro repo) | Planned | Cliente Python paridade com TS. **Gate:** `pytest examples/` passa contra API local |
 | R4.4 | Dashboard | `@usetheo/rag-dashboard` (outro repo, Next.js ou Angular) | Decision pending | UI para coleções, documentos, retrieval playground, evaluation runs (PRD §16). **Gate:** E2E Playwright: upload PDF + query no playground devolve chunks com source link |
