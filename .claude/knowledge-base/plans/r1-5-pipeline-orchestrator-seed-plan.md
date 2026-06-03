@@ -41,3 +41,28 @@
 
 - Default tokenizer DI (R1.3 F-arch-1 deferred — R1.4.x absorbs first; R1.5 should validate the pattern)
 - OpenAI semantic recall pattern (F-tests-1 above)
+
+## R1.4.x.1 breaking change to absorb (added 2026-06-03)
+
+`composeFilter` signature changed in R1.4.x.1 (released as tag rc.6 post-merge):
+
+- **BEFORE:** `composeFilter(filter: MetadataFilter | undefined, paramOffset: number): ComposedFilter` where `ComposedFilter = { where: string; params: unknown[] }`
+- **AFTER:** `composeFilter(filter: MetadataFilter | undefined, builder: ParamBuilder): ComposedFilter` where `ComposedFilter = { where: string }` (no more `params` — they live in the builder)
+- `ParamBuilder` is now PUBLIC; import from `looprag/retrievers`
+
+Caller pattern (R1.5 pipeline orchestrator will follow this when composing query SQL):
+
+```ts
+import { ParamBuilder, composeFilter } from 'looprag/retrievers';
+
+const builder = new ParamBuilder();
+const vecPh = builder.bind(pgvectorToSql(vec));   // $1
+const { where } = composeFilter(params.filter, builder);  // $2, $3, ...
+const collPh = builder.bind(collectionId);        // next $N
+// ...
+await pool.query(sql, builder.getParams());
+```
+
+Also: composer emits SQL fragments hardcoding the `c.` alias for the `chunks` table. R1.5 must alias `chunks AS c` in its SQL.
+
+When this SEED is promoted to a real plan via `/to-plan`, refresh any pseudo-code that referenced the legacy `paramOffset` API.

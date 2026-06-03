@@ -25,17 +25,13 @@
 import type { MetadataValue } from '../core/_shared/metadata-value.js';
 import type { MetadataFilter } from '../core/retrieval/metadata-filter.js';
 
-import { ParamBuilder } from './_internal/param-builder.js';
+import type { ParamBuilder } from './_internal/param-builder.js';
 import { RetrieverError } from './types.js';
 
 export interface ComposedFilter {
   /** Parameterized SQL `WHERE` body — caller is responsible for the
    * `WHERE` keyword. Empty string when no filter applies. */
   where: string;
-  /** Parameters in the order they appear in `where`. May contain
-   * scalars (string / number / boolean), arrays (for `$in`/`$nin`),
-   * and key strings (for the EC-2 `c.metadata->>$N::text` form). */
-  params: unknown[];
 }
 
 export const FILTER_DEPTH_CAP = 8;
@@ -48,24 +44,29 @@ const NUMERIC_SQL_OPS: Record<string, string> = {
   $lte: '<=',
 };
 
-/** Top-level entry. `paramOffset` is the next free placeholder number
- * (e.g., when the caller has already consumed `$1` for the query vector,
- * pass `paramOffset=2`). Returns the composed `WHERE` body + params; the
- * caller stitches `WHERE ${where}` only when `where` is non-empty.
+/** Top-level entry. The caller supplies the `ParamBuilder` it is using for
+ * its own SQL composition; this composer binds values directly into it so
+ * that placeholder numbering remains globally consistent. Returns the
+ * composed `WHERE` body; the caller stitches `WHERE ${where}` only when
+ * `where` is non-empty.
  *
- * R1.4.x T2.1 (ADR D3): manual `paramOffset + params.length` arithmetic
- * replaced by `ParamBuilder` — placeholder convention centralized. */
+ * R1.4.x.1 T2.1 (ADR D1 BREAKING): replaced legacy `composeFilter(filter,
+ * paramOffset: number): { where, params }` with the single-builder form
+ * below. Eliminates the dual-builder + replay loop pattern flagged as F-3
+ * / F-10 / M-1 by /review r1-4-x-retrievers-hardening.
+ *
+ * F-4 absorbed: emit fragments hardcode the `c.` alias for the chunks
+ * table. Callers MUST alias `chunks AS c` in their SQL composition. If a
+ * future consumer requires a different alias, parameterize via
+ * `opts.tableAlias` (deferred per ADR D2 R1.4.x.1 path a — YAGNI; current
+ * consumer count = 1). */
 export function composeFilter(
   filter: MetadataFilter | undefined,
-  paramOffset: number,
+  builder: ParamBuilder,
 ): ComposedFilter {
-  if (filter === undefined) return { where: '', params: [] };
-  // Builder seeded with `paramOffset - 1` so the first `bind()` returns
-  // `$paramOffset` (preserves the legacy semantics for callers that pass
-  // paramOffset=2 after a $1 query-vector slot).
-  const builder = new ParamBuilder(paramOffset - 1);
+  if (filter === undefined) return { where: '' };
   const fragment = composeNode(filter, builder, 0);
-  return { where: fragment, params: builder.getParams() };
+  return { where: fragment };
 }
 
 function composeNode(
