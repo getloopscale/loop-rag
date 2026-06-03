@@ -29,7 +29,14 @@ export interface Embedder {
   embed(text: string, opts?: EmbedOptions): Promise<number[]>;
   /** Convert N texts into N vectors via the provider's batch API. */
   embedBatch(texts: string[], opts?: EmbedOptions): Promise<number[][]>;
-  /** Optional cleanup (tokenizer WASM heap, native handles). Idempotent. */
+  /** Optional cleanup (tokenizer WASM heap, native handles). Idempotent.
+   *
+   * R1.4.x T0.1 ownership contract: releases resources OWNED by the
+   * embedder (default-constructed tokenizer, native handles). Resources
+   * INJECTED by the caller (e.g. `opts.tokenizer` passed to
+   * `createOpenAIEmbedder`) are NEVER auto-disposed — the caller owns
+   * their lifecycle. This is required by the R1.5 multi-consumer pattern
+   * where N embedders may share a single tiktoken instance. */
   dispose?(): void;
 }
 
