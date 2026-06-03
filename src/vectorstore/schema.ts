@@ -12,17 +12,23 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { toSql as pgvectorToSql } from 'pgvector';
 
 /**
  * pgvector custom type. 1536-dim matches stub embedder + openai
  * text-embedding-3-small. Cross-dimension support deferred (future plan).
+ *
+ * R1.4 T0.6: encoder delegated to the maintained `pgvector` npm package
+ * (Blueprint Q8 ADOPT verdict; replaces the inline `[v.join(',')]` literal).
+ * Format compat with the prior literal verified by EC-8 smoke test.
+ * The package ships untyped (`any`) — we narrow at the boundary.
  */
 export const vector = customType<{ data: number[]; driverData: string }>({
   dataType() {
     return 'vector(1536)';
   },
   toDriver(value: number[]) {
-    return `[${value.join(',')}]`;
+    return pgvectorToSql(value) as string;
   },
   fromDriver(raw: string) {
     return JSON.parse(raw) as number[];

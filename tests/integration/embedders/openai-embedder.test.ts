@@ -7,7 +7,7 @@ import { EmbedderError } from '../../../src/embedders/types.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
-} from '../../../src/embedders/_internal/openai-tables.js';
+} from '../../../src/embedders/openai-tables.js';
 import type { Tokenizer } from '../../../src/chunkers/types.js';
 
 /** Stub setTimeout so retry backoffs do not block the test loop. */
@@ -150,10 +150,15 @@ describe('createOpenAIEmbedder eager validation (T3.1)', () => {
 });
 
 describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
+  // R1.4 T0.2 / R1.3 F-tests-1: snapshot env before mutation; restore in
+  // afterEach to prevent file-level leakage (mirror T3.1 describe pattern).
+  const SAVED_KEY_T32 = process.env.OPENAI_API_KEY;
   beforeEach(() => {
     process.env.OPENAI_API_KEY = 'sk-test-1234';
   });
   afterEach(() => {
+    if (SAVED_KEY_T32 === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = SAVED_KEY_T32;
     vi.restoreAllMocks();
   });
 
@@ -302,6 +307,35 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     expect(passedInput.length).toBeLessThanOrEqual(max);
   });
 
+  it('R1.4 T0.1: truncateToLimit caps at 8 attempts (was 32; BPE drift ≤ 2)', async () => {
+    const client = fakeClient(async () => ({
+      data: [{ embedding: [0] }],
+    }));
+
+    // Pathological tokenizer: encode CONSTANT 8200 regardless of input. The
+    // re-encode shrink loop sees `encoded=8200 > max=8191` every iteration and
+    // shrinks sliceLen by 9 each time. With cap=8, sliceLen never reaches 0,
+    // so the post-loop "exceeded N attempts" throw fires.
+    let encodeCalls = 0;
+    const tokenizer: Tokenizer = {
+      encode() {
+        encodeCalls++;
+        return new Array(8200).fill(0);
+      },
+      decode(tokens) {
+        return 'x'.repeat(tokens.length);
+      },
+    };
+
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    const max = MODEL_TO_MAX_INPUT_TOKENS['text-embedding-3-small'];
+    const text = 'x'.repeat(max + 50);
+    await expect(e.embed(text)).rejects.toBeInstanceOf(EmbedderError);
+    // Initial encode(text) + 8 in-loop encode calls = 9 max (cap=8 exits via
+    // post-loop throw). Was: 1 + 32 = 33 under the old cap.
+    expect(encodeCalls).toBeLessThanOrEqual(9);
+  });
+
   it('does NOT truncate when text fits under max_input_tokens', async () => {
     const client = fakeClient(async ({ input }) => ({
       data: input.map((s) => ({ embedding: [s.length] })),
@@ -334,6 +368,24 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     };
     const e = createOpenAIEmbedder({ client, tokenizer });
     await expect(e.embed('x')).rejects.toBeInstanceOf(EmbedderError);
+  });
+
+  it('R1.4 T0.4 / F-dom-3: throws on content-filter mismatch (response.data.length !== truncated.length)', async () => {
+    const client = fakeClient(async () => ({
+      // Simulate OpenAI content-filter rejection: 200 OK with empty data
+      data: [],
+    }));
+    const e = createOpenAIEmbedder({ client });
+    try {
+      await e.embed('triggers content filter');
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(EmbedderError);
+      const ctx = (err as EmbedderError).context;
+      expect(ctx?.['requested']).toBe(1);
+      expect(ctx?.['received']).toBe(0);
+      expect(ctx?.['model']).toBe('text-embedding-3-small');
+    }
   });
 
   it('dispose calls tokenizer.dispose when present', () => {
