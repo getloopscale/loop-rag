@@ -2,12 +2,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OpenAI from 'openai';
 
+// R1.4.x.1 T1.1 (F-2): Mock createTiktokenTokenizer at module-level so the
+// T0.1 default_tokenizer_dispose_chains test can spy on the embedder's
+// internal `tokenizer.dispose()` cascade. Other tests in this file either
+// inject their own Tokenizer (passed via opts.tokenizer) OR don't call
+// embed (so the mock encode=[] short-circuit is irrelevant). Mock is
+// hoisted; safe in this file because no test relies on the REAL tiktoken
+// for its assertion (only the live-gated T3.2 OpenAI test uses real tokens,
+// and it SKIPs without OPENAI_API_KEY).
+vi.mock('../../../src/chunkers/tiktoken-tokenizer.js', () => ({
+  createTiktokenTokenizer: vi.fn(() => ({
+    encode: () => [],
+    decode: () => '',
+    dispose: vi.fn(),
+  })),
+}));
+
 import { createOpenAIEmbedder } from '../../../src/embedders/openai-embedder.js';
 import { EmbedderError } from '../../../src/embedders/types.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
 } from '../../../src/embedders/openai-tables.js';
+import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
 import type { Tokenizer } from '../../../src/chunkers/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
@@ -422,23 +439,26 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
   });
 
   it('T0.1 default_tokenizer_dispose_chains', () => {
-    // R1.4.x T0.1 (EC-1): when caller does NOT inject a tokenizer, the
-    // embedder owns the default tiktoken instance — its dispose() must
-    // cascade. Spy on the real default tokenizer's `dispose` via a partial
-    // import of tiktoken-tokenizer; here we inject a known fake via an
-    // explicit assertion on construct: pass NO opts.tokenizer, then trigger
-    // dispose and assert the underlying tiktoken handle was released.
-    process.env.OPENAI_API_KEY = 'sk-test-1234';
+    // R1.4.x.1 T1.1 (F-2 absorbed): SPY-BASED assertion replaces the
+    // vacuous `not.toThrow()` test. With createTiktokenTokenizer mocked
+    // at module-level (top of file), the embedder's default-construction
+    // path returns the same mock tokenizer instance. After embedder.dispose(),
+    // we assert that the underlying tokenizer.dispose() was called EXACTLY
+    // ONCE. If `if (ownsTokenizer)` is deleted from openai-embedder.ts,
+    // this test FAILS (negative invariant). Symmetric with the injected-
+    // tokenizer test that uses vi.fn() spy + asserts not-called.
     const client = fakeClient(async () => ({ data: [] }));
+    const mockedFactory = vi.mocked(createTiktokenTokenizer);
+    mockedFactory.mockClear();
     const e = createOpenAIEmbedder({ client });
-    // Replace the default tokenizer's dispose via prototype interception is
-    // brittle — instead we exercise the ownership branch by calling dispose
-    // twice and asserting no throw; a real tiktoken handle.dispose() is
-    // idempotent in this implementation. The functional contract is "no
-    // resource leak"; we assert dispose runs without error AND a second
-    // dispose call also runs without error.
-    expect(() => e.dispose?.()).not.toThrow();
-    expect(() => e.dispose?.()).not.toThrow();
+    // The factory was called exactly once during construction.
+    expect(mockedFactory).toHaveBeenCalledTimes(1);
+    const tokenizerInstance = mockedFactory.mock.results[0]!.value as {
+      dispose: ReturnType<typeof vi.fn>;
+    };
+    expect(tokenizerInstance.dispose).not.toHaveBeenCalled();
+    e.dispose?.();
+    expect(tokenizerInstance.dispose).toHaveBeenCalledTimes(1);
     recordScenarioPass(SCENARIO_TITLES.T0_1_default_tokenizer_dispose_chains);
   });
 

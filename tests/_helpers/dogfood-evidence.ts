@@ -1,17 +1,26 @@
 /**
  * Persistent evidence record consumed by the R1.4.x dogfood gate
- * aggregator + bash script.
+ * orchestrator (`scripts/dogfood-retrievers-hardening.sh`).
  *
- * EC-2 absorbed: each of the 7 source tests calls `recordScenarioPass(title)`
- * at the END of its passing assertion block; the aggregator
- * (`zzz-hardening-aggregator.test.ts`) calls `computeAggregate(LOCKED_TITLES)`
- * to derive `retrievers_hardening_gates_passed` from the intersection.
+ * R1.4.x.1 T4.1 (F-5 + F-6 absorbed): the original module also exposed
+ * `computeAggregate`, `resetEvidence`, and `readCurrentEvidence`. After the
+ * race-fix in R1.4.x commit `3596ac5` (the vitest aggregator was demoted to
+ * a structural anchor), those three exports had zero callers. Deleted as
+ * dead code per /review F-5 + F-6 + Inquebrável Rule 9 (Não Reinvente).
+ *
+ * Architecture (post-cleanup):
+ *  - Each source test calls `recordScenarioPass(title)` at the END of its
+ *    passing `it()` block; this helper appends to the evidence file.
+ *  - Aggregate computation lives in `scripts/dogfood-retrievers-hardening.sh`
+ *    (race-free bash + jq intersection of `passed_titles[]` against the
+ *    LOCKED 8 titles). This helper only RECORDS individual passes; it does
+ *    NOT compute or assert the aggregate.
  *
  * Storage: JSON file at the path declared in plan v1.1 § Dogfood Evolution.
  * Format:
  *   {
  *     "passed_titles": ["T0.1 default_tokenizer_dispose_chains", ...],
- *     "retrievers_hardening_gates_passed": 8
+ *     "retrievers_hardening_gates_passed": 8        // written by bash script
  *   }
  */
 
@@ -56,25 +65,4 @@ export function recordScenarioPass(title: string): void {
     current.passed_titles.push(title);
     writeEvidence(current);
   }
-}
-
-/** Compute final aggregate count: how many LOCKED titles appear in
- * `passed_titles[]`. Writes back as `retrievers_hardening_gates_passed`. */
-export function computeAggregate(lockedTitles: readonly string[]): number {
-  const current = readEvidence();
-  const set = new Set(current.passed_titles);
-  const passed = lockedTitles.filter((t) => set.has(t)).length;
-  current.retrievers_hardening_gates_passed = passed;
-  writeEvidence(current);
-  return passed;
-}
-
-/** Reset the evidence file (used by bash script before a fresh run). */
-export function resetEvidence(): void {
-  writeEvidence({ passed_titles: [] });
-}
-
-/** Test introspection helper — returns the current evidence shape. */
-export function readCurrentEvidence(): EvidenceShape {
-  return readEvidence();
 }

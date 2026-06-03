@@ -4,6 +4,7 @@ import {
   RetrieverError,
   EMBEDDINGS_DIM,
   FILTER_DEPTH_CAP,
+  ParamBuilder,
   composeFilter,
   createVectorRetriever,
 } from '@usetheo/rag/retrievers';
@@ -24,10 +25,13 @@ describe('@usetheo/rag/retrievers subpath barrel (T3.1)', () => {
     expect(FILTER_DEPTH_CAP).toBe(8);
   });
 
-  it('exposes composeFilter for advanced consumers', () => {
-    const r: ComposedFilter = composeFilter(undefined, 1);
+  it('exposes composeFilter + ParamBuilder for advanced consumers (R1.4.x.1 T2.1)', () => {
+    const builder = new ParamBuilder();
+    const r: ComposedFilter = composeFilter(undefined, builder);
     expect(r.where).toBe('');
-    expect(r.params).toEqual([]);
+    expect(builder.getCount()).toBe(0);
+    // Smoke: ParamBuilder is callable from the barrel
+    expect(builder.bind('x')).toBe('$1');
   });
 
   it('Retriever + VectorRetrieverOptions types are importable', () => {
