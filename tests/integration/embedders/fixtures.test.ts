@@ -13,6 +13,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
+import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -51,5 +53,8 @@ describe('embedders fixtures (T2.1 EC-7)', () => {
     } finally {
       tokenizer.dispose?.();
     }
+    recordScenarioPass(
+      SCENARIO_TITLES.T0_3_oversized_txt_exists_and_exceeds_safety_margin,
+    );
   });
 });

@@ -5,6 +5,8 @@ import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/retrievers/v
 import { RetrieverError } from '../../../src/retrievers/types.js';
 import { RetrieveParamsSchema } from '../../../src/core/retrieval/retrieve-params.js';
 import type { Embedder } from '../../../src/embedders/types.js';
+import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
 /** Stub embedder returning a vector of arbitrary dimension. */
 function makeEmbedder(dim = EMBEDDINGS_DIM): Embedder {
@@ -135,6 +137,7 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
     // Parse WITHOUT rerank field — schema default kicks in (rerank=false).
     const params = RetrieveParamsSchema.parse({ query: 'x' });
     await expect(r.retrieve(params)).resolves.toBeDefined();
+    recordScenarioPass(SCENARIO_TITLES.T2_2_rerank_undefined_does_not_throw);
   });
 
   it('vector_retriever_rerank_truthy_but_not_true_still_throws (EC-5)', async () => {
