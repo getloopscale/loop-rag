@@ -1,6 +1,16 @@
 # Plan: R1.4.x.2 — HNSW test hardening (absorb F-1+F-2+F-3+F-4+F-8 cluster)
 
-> **Version 1.0** — Implementation plan promotido do SEED `r1-4-x-2-hnsw-test-hardening-seed-plan.md` + informado pelo blueprint `.claude/knowledge-base/discoveries/blueprints/r1-4-x-2-hnsw-test-hardening-blueprint.md` (SHIPPABLE_WITH_CAVEATS 89). Absorve cluster HNSW (1 CRITICAL F-1 dismissed via ADR + 4 MAJOR F-2/F-3/F-4/F-8) reportado em `/review r1-4-x-1-review-caveats-cleanup`. Slice de hardening — sem nova surface pública (exceto `_internal/build-retrieve-sql.ts` helper privado); zero novo dep.
+> **Version 1.1** — Implementation plan promotido do SEED + blueprint (SHIPPABLE 89). Absorve cluster HNSW (1 CRITICAL + 4 MAJOR). Slice de hardening — sem nova surface pública (exceto `_internal/build-retrieve-sql.ts` helper privado); zero novo dep.
+>
+> **Changelog v1.0 → v1.1 (2026-06-03):** Absorveu 8 ECs de `.claude/knowledge-base/reviews/r1-4-x-2-hnsw-test-hardening-edge-cases-plan-2026-06-03.md`:
+> - EC-1 (MUST FIX): T1.1 — add `buildRetrieveSql_output_matches_vector_retriever_emitted_sql` byte-equivalence test via spy on pool.query (fechar F-2 root cause estruturalmente).
+> - EC-2 (MUST FIX): T2.1 + T3.1 — defensive ANALYZE-and-retry-once if hasHnswScan=false post-seed (planner stats edge case quando index existed pre-seed).
+> - EC-3 (SHOULD TEST): T4.1 — batch multi-VALUES INSERT em vez de 1000 serial queries (~30s → ~3s wall time).
+> - EC-4 (SHOULD TEST): T5.1 — anchored grep patterns (`await\s+pool\.connect\(\)`, `client\.query\('BEGIN'\)` etc) em vez de generic substring match.
+> - EC-5 (SHOULD TEST): T2.1 — defensive nested `try/catch` que executa ROLLBACK em catch (não apenas em finally) caso EXPLAIN throw.
+> - EC-6 (SHOULD TEST): T2.1 + ADR D2 — substituir `ROLLBACK` por `COMMIT` per blueprint Q8 pgvector docs LITERAL ("BEGIN; SET LOCAL ...; SELECT ... COMMIT;"). Honestidade Rule 3 — follow autoritative source verbatim.
+> - EC-7 (DOCUMENT): T2.1 inline note — pgvector pode ainda escolher seq scan em algumas distribuições; fallback documentado: `enable_bitmapscan = off` + `enable_indexonlyscan = on`.
+> - EC-8 (DOCUMENT): T6.1 — CONTRIBUTING.md NÃO existe (verified); clarificar como NEW file (não extend).
 
 ## Goal
 
@@ -95,9 +105,9 @@ Project rules consumed: `architecture.md` (DIP, `_internal/` convention), `testi
 - Production e test share single source of truth para SQL template
 - Future R2.1 hybrid retriever pode promover helper a public se precisar consumer
 
-### D2 — BEGIN/COMMIT (não SET SESSION/RESET) per pgvector docs autoritative
+### D2 — BEGIN/COMMIT (não SET SESSION/RESET) per pgvector docs autoritative — EC-6 absorbed v1.1
 
-**Decision:** F-1 fix usa `BEGIN; SET LOCAL enable_seqscan = off; EXPLAIN ...; COMMIT;` em borrowed client (`pool.connect()`). Não usar `SET SESSION + RESET`.
+**Decision:** F-1 fix usa `BEGIN; SET LOCAL enable_seqscan = off; EXPLAIN ...; COMMIT;` em borrowed client (`pool.connect()`). **EC-6 absorbed v1.1:** COMMIT (não ROLLBACK) per pgvector docs LITERAL quote (blueprint Q8). Em v1.0 essa ADR escolheu ROLLBACK "porque EXPLAIN é read-only"; v1.1 corrige: docs autoritative usa COMMIT, e Inquebrável Rule 3 (honestidade extrema) exige seguir verbatim quando se cita autoritative source. COMMIT em tx que só executou SET LOCAL + EXPLAIN é benign (zero rows changed; pure metadata operations). Não usar `SET SESSION + RESET`.
 
 **Rationale:** Blueprint Q8 cita pgvector docs LITERAL: "BEGIN; SET LOCAL enable_seqscan = off; SELECT ... COMMIT;". This é o autoritative pattern. Q7 PostgreSQL docs confirma SET LOCAL outside transaction = no-op + warning (root cause de F-1). BEGIN/COMMIT é mais explícito + auto-revert on `COMMIT` (no risk de leak ao pool).
 
@@ -235,16 +245,21 @@ RED:    buildRetrieveSql_returns_expected_template_no_filter — assert SQL cont
 RED:    buildRetrieveSql_includes_filter_when_provided — assert WHERE clause presente quando wherePh non-empty
 RED:    buildRetrieveSql_includes_collection_predicate_when_provided
 RED:    buildRetrieveSql_combines_filter_and_collection_with_AND
+RED:    EC-1 absorbed — buildRetrieveSql_output_matches_vector_retriever_emitted_sql:
+        Spy on pool.query em fake-pool test de vector-retriever.test.ts; assert que sql
+        passed para pool.query === buildRetrieveSql(samePlaceholders). Byte-equivalence
+        garantida via String(===) comparison. Fecha F-2 root cause estruturalmente.
 GREEN:  Implement function + composeWhere helper
 REFACTOR: None
-VERIFY: npm test src/retrievers/__tests__/build-retrieve-sql.test.ts (4 new); existing vector-retriever.test.ts ainda passa (fake-pool tests SQL equivalente)
+VERIFY: npm test src/retrievers/__tests__/build-retrieve-sql.test.ts (5 new); existing vector-retriever.test.ts ainda passa
 ```
 
 #### Acceptance Criteria
 - [ ] `src/retrievers/_internal/build-retrieve-sql.ts` exists com `buildRetrieveSql` + `composeWhere` (private)
-- [ ] 4 unit tests pass em `src/retrievers/__tests__/build-retrieve-sql.test.ts`
+- [ ] **5 unit tests pass** em `src/retrievers/__tests__/build-retrieve-sql.test.ts` (4 + EC-1 byte-equivalence test)
 - [ ] `src/retrievers/vector-retriever.ts:127-143` refatorado para consumir helper
-- [ ] Vector-retriever fake-pool tests continuam green (SQL byte-equivalent)
+- [ ] Vector-retriever fake-pool tests continuam green
+- [ ] **EC-1 absorbed**: byte-equivalence assertion present — `buildRetrieveSql_output_matches_vector_retriever_emitted_sql` via spy compares String === String
 - [ ] Integration tests `vector-retriever.integration.test.ts` continuam green (no regression)
 - [ ] Helper NÃO exportado de `src/retrievers/index.ts` (per ADR D1)
 - [ ] Lint + typecheck clean
@@ -268,47 +283,76 @@ tests/integration/retrievers/vector-retriever.integration.test.ts — rewrite th
 
 #### Deep Dive
 
-Substitute the current test body por:
+Substitute the current test body por (v1.1 — EC-2/EC-5/EC-6/EC-7 absorbed):
 
 ```ts
 it('integration_uses_hnsw_index_under_seqscan_off (R1.4.x.2 F-1+F-2)', async () => {
   // R1.4.x.2 absorptions:
   // - F-1: pgvector docs literal "BEGIN; SET LOCAL enable_seqscan = off; SELECT ... COMMIT;"
   // - F-2: EXPLAIN SQL via buildRetrieveSql() — same template as production
-  // Per blueprint D2 ADR.
-  await ensureHnswIndex(pool);  // T3 helper
+  // Per blueprint D2 ADR + EC-6 absorbed (COMMIT vs ROLLBACK).
+  //
+  // EC-7 documented edge: if planner ainda escolher seq scan em algumas distribuições,
+  // fallback é adicionar `SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = on;`
+  // antes do EXPLAIN. Mantém o test fail-loud até essa eventualidade surgir.
+  await ensureHnswIndex(pool);
 
-  // Seed deferred to T4 (≥1000 chunks setup helper)
   const collection = makeCollectionRow();
   const doc = makeDocumentRow(collection.id as string);
-  await seedThousandChunks(pool, collection, doc); // T4 helper
+  await seedThousandChunks(pool, collection, doc);
 
-  // F-1 fix: borrow dedicated client + BEGIN/ROLLBACK + SET LOCAL
+  // F-1 fix: borrow dedicated client + BEGIN/COMMIT + SET LOCAL
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SET LOCAL enable_seqscan = off');
+    // EC-5 absorbed: defensive nested try/catch executa ROLLBACK em catch
+    // se EXPLAIN throw — previne orphan transaction state.
+    let plan: PlanNode;
+    try {
+      await client.query('SET LOCAL enable_seqscan = off');
 
-    // F-2 fix: build EXPLAIN SQL from same helper as production
-    const explainSql = `EXPLAIN (FORMAT JSON) ${buildRetrieveSql({
-      vecPh: '$1',
-      wherePh: '',
-      limitPh: '$2',
-    })}`;
-    const probe = `[${stubEmbed('chunk_0').join(',')}]`;
-    const explain = await client.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
-      explainSql,
-      [probe, 3],
-    );
+      // F-2 fix: build EXPLAIN SQL from same helper as production
+      const explainSql = `EXPLAIN (FORMAT JSON) ${buildRetrieveSql({
+        vecPh: '$1',
+        wherePh: '',
+        limitPh: '$2',
+      })}`;
+      const probe = `[${stubEmbed('chunk_0').join(',')}]`;
+      const explain = await client.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
+        explainSql,
+        [probe, 3],
+      );
+      plan = explain.rows[0]!['QUERY PLAN'][0]!.Plan;
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => undefined); // defensive: best-effort
+      throw e;
+    }
 
-    const plan = explain.rows[0]!['QUERY PLAN'][0]!.Plan;
-    const hasHnswScan = walkPlan(plan, (node) =>
-      (node['Node Type']?.includes('Index Scan') ?? false) &&
-      /hnsw|embeddings_vector/i.test(node['Index Name'] ?? ''),
-    );
+    const detectHnsw = (p: PlanNode): boolean =>
+      walkPlan(p, (node) =>
+        (node['Node Type']?.includes('Index Scan') ?? false) &&
+        /hnsw|embeddings_vector/i.test(node['Index Name'] ?? ''),
+      );
+
+    let hasHnswScan = detectHnsw(plan);
+
+    // EC-2 absorbed: defensive retry once after ANALYZE if planner stats are
+    // stale (HNSW índice created on empty table; seed added 1000 rows after).
+    // pgvector docs don't require ANALYZE (skip per ADR D3 nominal path), but
+    // single retry-after-ANALYZE é cheap insurance contra planner heuristic flake.
+    if (!hasHnswScan) {
+      await client.query('ANALYZE embeddings');
+      const explainRetry = await client.query<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>(
+        `EXPLAIN (FORMAT JSON) ${buildRetrieveSql({ vecPh: '$1', wherePh: '', limitPh: '$2' })}`,
+        [`[${stubEmbed('chunk_0').join(',')}]`, 3],
+      );
+      hasHnswScan = detectHnsw(explainRetry.rows[0]!['QUERY PLAN'][0]!.Plan);
+    }
     expect(hasHnswScan).toBe(true);
 
-    await client.query('ROLLBACK'); // EXPLAIN é read-only; ROLLBACK > COMMIT
+    // EC-6 absorbed v1.1: COMMIT (não ROLLBACK) per pgvector docs LITERAL
+    // (blueprint Q8). EXPLAIN + ANALYZE são zero-row-change; COMMIT é benign.
+    await client.query('COMMIT');
   } finally {
     client.release();
   }
@@ -326,14 +370,17 @@ VERIFY: bash tests/integration/retrievers/vector-retriever.integration.test.ts �
 ```
 
 #### Acceptance Criteria
-- [ ] Test usa `pool.connect()` + `BEGIN` + `SET LOCAL` + `ROLLBACK` + `release()` em `finally`
+- [ ] Test usa `pool.connect()` + `BEGIN` + `SET LOCAL` + `COMMIT` (EC-6) + `release()` em `finally`
 - [ ] EXPLAIN SQL built via `buildRetrieveSql({vecPh: '$1', wherePh: '', limitPh: '$2'})` — SAME helper as production
 - [ ] `walkPlan` assertion still returns true (HNSW hit)
+- [ ] **EC-2 absorbed**: defensive ANALYZE-and-retry-once path implementado
+- [ ] **EC-5 absorbed**: nested try/catch executa ROLLBACK em catch caso EXPLAIN throw
+- [ ] **EC-7 documented**: inline note sobre fallback `enable_bitmapscan = off` se planner ainda fizer seq scan
 - [ ] All 7 other integration scenarios continue green
 - [ ] Comments cite blueprint D2 + pgvector docs LITERAL quote
 
 #### DoD
-- [ ] F-1 + F-2 absorbed; test cita pgvector authoritative pattern; production SQL = test SQL byte-equivalence
+- [ ] F-1 + F-2 absorbed; test cita pgvector authoritative pattern; production SQL = test SQL byte-equivalence; EC-2/5/6/7 absorbed
 
 ---
 
@@ -410,15 +457,58 @@ async function seedThousandChunks(
   // F-3 absorbed: seed ≥1000 chunks to ensure planner picks HNSW.
   // Per blueprint Q8 pgvector docs LITERAL: "if the table is small,
   // a table scan may be faster" — 12 chunks (R1.4.x.1 seed) was below
-  // threshold; 1000+ is safely above. ANALYZE NOT required per docs.
+  // threshold; 1000+ is safely above. ANALYZE NOT required per docs (D3).
+  //
+  // EC-3 absorbed v1.1: batch multi-VALUES INSERT (~3s) em vez de 1000
+  // serial INSERTs (~30s). Wall time crítico para CI budget.
   const SEED_COUNT = 1000;
-  const chunks: Record<string, unknown>[] = [];
-  for (let i = 0; i < SEED_COUNT; i++) {
-    chunks.push(
-      makeChunkRow(doc.id as string, collection.id as string, i, `chunk_${i}`),
+
+  // Insert collection + doc first (these are still single-row inserts)
+  await seedCorpus(pool, collection, [doc], []);
+
+  // EC-3: batch insert chunks + embeddings via multi-VALUES
+  const BATCH_SIZE = 200; // 5 batches of 200 = manageable param count under pg limit (~64k params/query)
+  for (let batchStart = 0; batchStart < SEED_COUNT; batchStart += BATCH_SIZE) {
+    const batchEnd = Math.min(batchStart + BATCH_SIZE, SEED_COUNT);
+    const chunkRows: string[] = [];
+    const chunkParams: unknown[] = [];
+    const embRows: string[] = [];
+    const embParams: unknown[] = [];
+
+    for (let i = batchStart; i < batchEnd; i++) {
+      const chunk = makeChunkRow(
+        doc.id as string,
+        collection.id as string,
+        i,
+        `chunk_${i}`,
+      );
+      const cp = chunkParams.length;
+      chunkRows.push(
+        `($${cp+1}, $${cp+2}, $${cp+3}, $${cp+4}, $${cp+5}, $${cp+6}, $${cp+7}, $${cp+8}, $${cp+9})`,
+      );
+      chunkParams.push(
+        chunk.id, chunk.document_id, chunk.collection_id, chunk.index,
+        chunk.text, JSON.stringify(chunk.metadata),
+        chunk.token_count, chunk.page_number, chunk.section_title,
+      );
+
+      const emb = makeEmbeddingRow(chunk.id as string, chunk.text as string);
+      const ep = embParams.length;
+      embRows.push(
+        `($${ep+1}, $${ep+2}, $${ep+3}, $${ep+4}, $${ep+5}, $${ep+6}::vector)`,
+      );
+      embParams.push(emb.id, emb.chunk_id, emb.provider, emb.model, emb.dimensions, emb.vector);
+    }
+
+    await pool.query(
+      `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title) VALUES ${chunkRows.join(',')}`,
+      chunkParams,
+    );
+    await pool.query(
+      `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ${embRows.join(',')}`,
+      embParams,
     );
   }
-  await seedCorpus(pool, collection, [doc], chunks);
 }
 ```
 
@@ -474,24 +564,30 @@ declare -a MISSES=()
 
 check() { local id="$1" pred="$2"; if [ "$pred" = "true" ]; then ABSORBED=$((ABSORBED+1)); HITS+=("$id"); else MISSES+=("$id"); fi; }
 
-# F-1: test uses BEGIN/ROLLBACK em borrowed client
-if grep -q "pool.connect\(\)" tests/integration/retrievers/vector-retriever.integration.test.ts \
-  && grep -q "BEGIN\|ROLLBACK" tests/integration/retrievers/vector-retriever.integration.test.ts; then
+# EC-4 absorbed v1.1: anchored grep patterns (não generic substring) para
+# previnir false positives.
+
+# F-1: test uses BOTH pool.connect() AND BEGIN AND COMMIT em borrowed client
+TEST_FILE="tests/integration/retrievers/vector-retriever.integration.test.ts"
+if grep -qE "await\s+pool\.connect\(\)" "$TEST_FILE" \
+  && grep -qE "client\.query\('BEGIN'\)" "$TEST_FILE" \
+  && grep -qE "client\.query\('COMMIT'\)" "$TEST_FILE"; then
   check "F-1" "true"
 else
   check "F-1" "false"
 fi
 
-# F-2: buildRetrieveSql exists + consumed por test
+# F-2: buildRetrieveSql exists as exported function + consumed por test
 if [ -f src/retrievers/_internal/build-retrieve-sql.ts ] \
-  && grep -q "buildRetrieveSql" tests/integration/retrievers/vector-retriever.integration.test.ts; then
+  && grep -qE "^export\s+function\s+buildRetrieveSql" src/retrievers/_internal/build-retrieve-sql.ts \
+  && grep -qE "buildRetrieveSql\(\{" "$TEST_FILE"; then
   check "F-2" "true"
 else
   check "F-2" "false"
 fi
 
-# F-3: seedThousandChunks OR SEED_COUNT = 1000 OR similar
-if grep -qE "SEED_COUNT\s*=\s*1000|seedThousandChunks" tests/integration/retrievers/vector-retriever.integration.test.ts; then
+# F-3: anchored seed count constant OR helper function name
+if grep -qE "SEED_COUNT\s*=\s*1000|seedThousandChunks\(" "$TEST_FILE"; then
   check "F-3" "true"
 else
   check "F-3" "false"
@@ -500,8 +596,8 @@ fi
 # F-4: this script exists (self-tautology — proves dogfood é behavioral)
 [ -f scripts/dogfood-hnsw-verification.sh ] && check "F-4" "true" || check "F-4" "false"
 
-# F-8: ensureHnswIndex exists em db.ts
-if grep -q "ensureHnswIndex" tests/integration/_helpers/db.ts; then
+# F-8: ensureHnswIndex exists as exported function em db.ts
+if grep -qE "^export\s+async\s+function\s+ensureHnswIndex" tests/integration/_helpers/db.ts; then
   check "F-8" "true"
 else
   check "F-8" "false"
@@ -560,14 +656,16 @@ VERIFY: bash scripts/dogfood-hnsw-verification.sh — exits 0, evidence file met
 
 ## Phase 6: CONTRIBUTING.md doc (T6.*)
 
-### T6.1 — Document drizzle-kit pgvector DDL limitation
+### T6.1 — Document drizzle-kit pgvector DDL limitation (EC-8 absorbed v1.1)
 
 #### Objective
 Per F-8 secondary. Document the manual DDL pattern + helper for future contributors.
 
+**EC-8 verified v1.1:** `ls CONTRIBUTING.md` returna ENOENT — file does NOT exist em repo root. T6.1 cria NEW file (não extend).
+
 #### Files to edit
 ```
-CONTRIBUTING.md — NEW OR extend existing (depending on what's there)
+CONTRIBUTING.md — NEW (verificado: file não existe pre-T6.1)
 ```
 
 #### Deep Dive
@@ -634,18 +732,26 @@ VERIFY: Run 3x consecutivos; all 3 PASS metric=5
 
 | # | Fix / Concern | Task | Resolution |
 |---|---|---|---|
-| 1 | F-1 SET LOCAL outside transaction | T2.1 | BEGIN/ROLLBACK em borrowed client |
-| 2 | F-2 EXPLAIN SQL drift risk | T1.1 + T2.1 | buildRetrieveSql() helper consumed by both |
-| 3 | F-3 12-chunk threshold | T4.1 | SEED_COUNT = 1000 |
-| 4 | F-4 dogfood grep-only | T5.1 | Behavioral test invocation via npm run |
-| 5 | F-8 manual DDL not in drizzle-kit | T3.1 + T6.1 | ensureHnswIndex() helper + CONTRIBUTING.md |
+| 1 | F-1 SET LOCAL outside transaction | T2.1 | BEGIN/COMMIT em borrowed client (EC-6) |
+| 2 | F-2 EXPLAIN SQL drift risk | T1.1 + T2.1 | buildRetrieveSql() helper + byte-equivalence test (EC-1) |
+| 3 | F-3 12-chunk threshold | T4.1 | SEED_COUNT = 1000 + batch insert (EC-3) |
+| 4 | F-4 dogfood grep-only | T5.1 | Behavioral test invocation + anchored grep (EC-4) |
+| 5 | F-8 manual DDL not in drizzle-kit | T3.1 + T6.1 | ensureHnswIndex() helper + CONTRIBUTING.md NEW (EC-8) |
 | 6 | ADR D1 helper location | T1.1 | _internal/ per architecture convention |
 | 7 | ADR D2 BEGIN/COMMIT pattern | T2.1 | pgvector authoritative literal |
-| 8 | ADR D3 skip ANALYZE | T4.1 | Per pgvector docs not required |
+| 8 | ADR D3 skip ANALYZE (nominal); retry once (EC-2) | T4.1 + T2.1 | Per pgvector docs nominal; defensive retry on flake |
 | 9 | ADR D4 helper location | T3.1 | tests/integration/_helpers/db.ts |
 | 10 | Dogfood evidence + metric | T5.1 + T7.1 | Script + 3-run determinism |
+| 11 | EC-1 SQL byte-equivalence | T1.1 RED | Spy compares helper output vs production emitted SQL |
+| 12 | EC-2 Planner stats retry | T2.1 | Defensive ANALYZE-and-retry-once |
+| 13 | EC-3 Seed perf | T4.1 | Batch multi-VALUES INSERT (~3s vs ~30s) |
+| 14 | EC-4 Dogfood grep anchoring | T5.1 | `await\s+pool\.connect\(\)` + `client\.query\('BEGIN'\)` etc |
+| 15 | EC-5 Defensive ROLLBACK | T2.1 | Nested try/catch executa ROLLBACK em catch |
+| 16 | EC-6 COMMIT (docs literal) | T2.1 + ADR D2 | ROLLBACK → COMMIT per blueprint Q8 |
+| 17 | EC-7 Planner heuristic edge | T2.1 inline doc | Fallback documentado: `enable_bitmapscan = off` |
+| 18 | EC-8 CONTRIBUTING.md = NEW | T6.1 | Verified file não existe; create NEW |
 
-**Coverage: 10/10 (100%)** — all 5 cluster fixes + 4 ADRs + dogfood mapped.
+**Coverage: 18/18 (100%)** — all 5 cluster fixes + 4 ADRs + dogfood + 8 ECs absorbed.
 
 ## Global Definition of Done
 
