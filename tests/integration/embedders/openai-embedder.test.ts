@@ -370,6 +370,24 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     await expect(e.embed('x')).rejects.toBeInstanceOf(EmbedderError);
   });
 
+  it('R1.4 T0.4 / F-dom-3: throws on content-filter mismatch (response.data.length !== truncated.length)', async () => {
+    const client = fakeClient(async () => ({
+      // Simulate OpenAI content-filter rejection: 200 OK with empty data
+      data: [],
+    }));
+    const e = createOpenAIEmbedder({ client });
+    try {
+      await e.embed('triggers content filter');
+      throw new Error('expected throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(EmbedderError);
+      const ctx = (err as EmbedderError).context;
+      expect(ctx?.['requested']).toBe(1);
+      expect(ctx?.['received']).toBe(0);
+      expect(ctx?.['model']).toBe('text-embedding-3-small');
+    }
+  });
+
   it('dispose calls tokenizer.dispose when present', () => {
     const client = fakeClient(async () => ({ data: [] }));
     const disposeSpy = vi.fn();
