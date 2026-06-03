@@ -231,7 +231,7 @@ VERIFY: npm run test:integration -- openai-embedder
 
 #### Objective
 
-Plan T3.2 declared `tests/integration/embedders/fixtures/oversized.txt` but synthetic fake was used. Create real fixture file. **EC-3 absorbed**: safety margin `>= 9000` tokens (not `> 8191`) to absorb tiktoken BPE drift across versions/content variations without intermittent flakes.
+R1.3 plan task-3-2 originally declared `tests/integration/embedders/fixtures/oversized.txt` but a synthetic fake was used at implementation time. Create real fixture file. **EC-3 absorbed**: safety margin `>= 9000` tokens (not `> 8191`) to absorb tiktoken BPE drift across versions/content variations without intermittent flakes.
 
 #### Files to edit
 ```
