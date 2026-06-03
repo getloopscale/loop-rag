@@ -17,8 +17,8 @@ export { createVectorRetriever, EMBEDDINGS_DIM } from './vector-retriever.js';
 
 // Advanced — surface the SQL filter composer for consumers that need to
 // emit WHERE fragments without bringing in the whole retriever.
-export type { ComposedFilter } from './_internal/filter-composer.js';
+export type { ComposedFilter } from './filter-composer.js';
 export {
   composeFilter,
   FILTER_DEPTH_CAP,
-} from './_internal/filter-composer.js';
+} from './filter-composer.js';

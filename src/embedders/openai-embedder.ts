@@ -75,8 +75,23 @@ function truncateToLimit(
   model: OpenAIEmbeddingModel,
   tokenizer: Tokenizer,
 ): string {
+  // R1.4.x T0.2 (EC-7): wrap raw tokenizer encode/decode errors in
+  // EmbedderError with `cause` preserved. Path A chosen per Inquebrável
+  // Rule 8: contract consistency — every failure mode out of this function
+  // is EmbedderError. Callers can rely on a single typed error and walk
+  // `err.cause` to inspect the original tokenizer failure when needed.
   const maxInputTokens = MODEL_TO_MAX_INPUT_TOKENS[model];
-  const tokens = tokenizer.encode(text);
+  let tokens: number[];
+  try {
+    tokens = tokenizer.encode(text);
+  } catch (err) {
+    if (err instanceof EmbedderError) throw err;
+    throw new EmbedderError(
+      'tokenizer.encode failed during truncation',
+      err,
+      { model, stage: 'initial_encode' },
+    );
+  }
   if (tokens.length <= maxInputTokens) return text;
 
   let sliceLen = maxInputTokens;
@@ -86,8 +101,19 @@ function truncateToLimit(
   // tightened from 32 to 8).
   const TRUNCATE_SHRINK_CAP = 8;
   for (let attempt = 0; attempt < TRUNCATE_SHRINK_CAP; attempt++) {
-    const candidate = tokenizer.decode(tokens.slice(0, sliceLen));
-    const reencoded = tokenizer.encode(candidate);
+    let candidate: string;
+    let reencoded: number[];
+    try {
+      candidate = tokenizer.decode(tokens.slice(0, sliceLen));
+      reencoded = tokenizer.encode(candidate);
+    } catch (err) {
+      if (err instanceof EmbedderError) throw err;
+      throw new EmbedderError(
+        'tokenizer encode/decode failed during truncation shrink loop',
+        err,
+        { model, stage: 'shrink_loop', attempt, sliceLen },
+      );
+    }
     if (reencoded.length <= maxInputTokens) return candidate;
     sliceLen -= Math.max(1, reencoded.length - maxInputTokens);
     if (sliceLen <= 0) {
@@ -150,6 +176,11 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
 
   // (4) DI: client + tokenizer.
   const client = opts.client ?? new OpenAI(opts.clientOptions);
+  // R1.4.x T0.1 (EC-1): track tokenizer ownership. When the caller injects a
+  // tokenizer, the caller owns its lifecycle — `embedder.dispose()` must NOT
+  // dispose it (would corrupt the resource for other consumers sharing the
+  // same instance, e.g. R1.5 pipeline orchestrator).
+  const ownsTokenizer = opts.tokenizer === undefined;
   const tokenizer =
     opts.tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] });
 
@@ -202,7 +233,10 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
     },
 
     dispose() {
-      tokenizer.dispose?.();
+      // R1.4.x T0.1 (EC-1): only dispose the tokenizer when WE own it. An
+      // injected tokenizer belongs to the caller; auto-disposing it would
+      // corrupt other consumers sharing the same instance (R1.5 scenario).
+      if (ownsTokenizer) tokenizer.dispose?.();
     },
   };
 }

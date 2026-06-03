@@ -23,11 +23,12 @@
 
 import { toSql as pgvectorToSql } from 'pgvector';
 
-import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
 import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
 import { ScoredChunkSchema } from '../core/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
 
-import { composeFilter } from './_internal/filter-composer.js';
+import { ParamBuilder } from './_internal/param-builder.js';
+import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
 import type { Retriever, VectorRetrieverOptions } from './types.js';
 
@@ -64,21 +65,27 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
           defer_to: 'R2.1',
         });
       }
-      if (params.rerank === true) {
+      // R1.4.x T2.2 (ADR D4): Boolean(...) honors caller intent even when a
+      // caller bypasses Zod and supplies truthy non-bool values (e.g., 1).
+      if (Boolean(params.rerank)) {
         throw new RetrieverError('rerank not implemented', null, {
           feature: 'rerank',
           supported: false,
           defer_to: 'R2.2',
         });
       }
-      if (params.max_chunks_per_document !== undefined) {
+      // R1.4.x T2.2 (EC-5): `!= null` catches BOTH `undefined` and `null`.
+      // Strict `!== undefined` would let a caller bypass Zod with `null`
+      // and slip past this presence-guard silently.
+      if (params.max_chunks_per_document != null) {
         throw new RetrieverError('max_chunks_per_document not implemented', null, {
           feature: 'max_chunks_per_document',
           supported: false,
           defer_to: 'R2.2',
         });
       }
-      if (params.recency_bias === true) {
+      // R1.4.x T2.2 (ADR D4): Boolean(...) — same rationale as rerank above.
+      if (Boolean(params.recency_bias)) {
         throw new RetrieverError('recency_bias not implemented', null, {
           feature: 'recency_bias',
           supported: false,
@@ -98,23 +105,27 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
         );
       }
 
-      // SQL composition. $1 = vector. Filter starts at $2; collection
-      // scope (if any) consumes the next slot; LIMIT consumes the last.
-      const filterRes = composeFilter(params.filter, 2);
-      const sqlParams: unknown[] = [pgvectorToSql(vec) as string, ...filterRes.params];
+      // R1.4.x T2.1 (ADR D3): single ParamBuilder owns placeholder numbering
+      // for the whole SQL — no more `sqlParams.length + 1` arithmetic.
+      const builder = new ParamBuilder();
+      const vecPh = builder.bind(pgvectorToSql(vec) as string); // $1
+      // composeFilter consumes the SAME conceptual sequence — pass paramOffset
+      // = next available slot so the inner builder's placeholders chain on.
+      const filterRes = composeFilter(params.filter, builder.peekNext());
+      // Replay filter params into the master builder to keep the single
+      // source of truth (preserves param ordering and prevents drift).
+      for (const p of filterRes.params) builder.bind(p);
 
       const whereParts: string[] = [];
       if (filterRes.where.length > 0) whereParts.push(filterRes.where);
       if (params.collection !== undefined) {
-        const collParam = sqlParams.length + 1;
-        sqlParams.push(params.collection);
-        whereParts.push(`c.collection_id = $${collParam}`);
+        const collPh = builder.bind(params.collection);
+        whereParts.push(`c.collection_id = ${collPh}`);
       }
       const whereClause =
         whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
 
-      const limitParam = sqlParams.length + 1;
-      sqlParams.push(params.top_k);
+      const limitPh = builder.bind(params.top_k);
 
       const sql = `
         SELECT
@@ -125,16 +136,16 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
           c.document_id,
           d.name AS document_name,
           d.metadata AS document_metadata,
-          1 - (e.vector <=> $1::vector) AS score
+          1 - (e.vector <=> ${vecPh}::vector) AS score
         FROM embeddings e
           JOIN chunks c ON c.id = e.chunk_id
           JOIN documents d ON d.id = c.document_id
         ${whereClause}
-        ORDER BY e.vector <=> $1::vector ASC, c.id ASC
-        LIMIT $${limitParam}
+        ORDER BY e.vector <=> ${vecPh}::vector ASC, c.id ASC
+        LIMIT ${limitPh}
       `;
 
-      const result = await pool.query<RawRetrievalRow>(sql, sqlParams);
+      const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
       return result.rows.map((row) => mapRow(row));
     },
   };
