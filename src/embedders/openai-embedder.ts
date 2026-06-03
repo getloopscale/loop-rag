@@ -36,8 +36,9 @@ import { executeWithBackoff } from './_internal/execute-with-backoff.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
+  MODEL_TO_TOKENIZER,
   type OpenAIEmbeddingModel,
-} from './_internal/openai-tables.js';
+} from './openai-tables.js';
 import { EmbedderError, type Embedder, type EmbedOptions } from './types.js';
 
 /** Construct-time options for `createOpenAIEmbedder`. */
@@ -47,7 +48,8 @@ export interface OpenAIEmbedderOptions {
   /** Vector dimension. Must appear in `MODEL_TO_DIMENSIONS[model]`. Defaults
    * to the largest (last) value for the selected model per ADR D3. */
   dimensions?: number;
-  /** Token encoder; defaults to `createTiktokenTokenizer({ encoding: 'cl100k_base' })`. */
+  /** Token encoder; defaults to `createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] })`
+   * (R1.4 F-wire-1 absorbed — consumes the lookup table instead of hardcoded literal). */
   tokenizer?: Tokenizer;
   /** Maximum retry attempts for transient failures. Default 3 (per ADR D4). */
   maxRetries?: number;
@@ -149,7 +151,7 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
   // (4) DI: client + tokenizer.
   const client = opts.client ?? new OpenAI(opts.clientOptions);
   const tokenizer =
-    opts.tokenizer ?? createTiktokenTokenizer({ encoding: 'cl100k_base' });
+    opts.tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] });
 
   const retryOpts = {
     maxRetries: opts.maxRetries ?? 3,

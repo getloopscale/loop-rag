@@ -7,7 +7,7 @@ import { EmbedderError } from '../../../src/embedders/types.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
-} from '../../../src/embedders/_internal/openai-tables.js';
+} from '../../../src/embedders/openai-tables.js';
 import type { Tokenizer } from '../../../src/chunkers/types.js';
 
 /** Stub setTimeout so retry backoffs do not block the test loop. */
