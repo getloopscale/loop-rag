@@ -302,6 +302,35 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     expect(passedInput.length).toBeLessThanOrEqual(max);
   });
 
+  it('R1.4 T0.1: truncateToLimit caps at 8 attempts (was 32; BPE drift ≤ 2)', async () => {
+    const client = fakeClient(async () => ({
+      data: [{ embedding: [0] }],
+    }));
+
+    // Pathological tokenizer: encode CONSTANT 8200 regardless of input. The
+    // re-encode shrink loop sees `encoded=8200 > max=8191` every iteration and
+    // shrinks sliceLen by 9 each time. With cap=8, sliceLen never reaches 0,
+    // so the post-loop "exceeded N attempts" throw fires.
+    let encodeCalls = 0;
+    const tokenizer: Tokenizer = {
+      encode() {
+        encodeCalls++;
+        return new Array(8200).fill(0);
+      },
+      decode(tokens) {
+        return 'x'.repeat(tokens.length);
+      },
+    };
+
+    const e = createOpenAIEmbedder({ client, tokenizer });
+    const max = MODEL_TO_MAX_INPUT_TOKENS['text-embedding-3-small'];
+    const text = 'x'.repeat(max + 50);
+    await expect(e.embed(text)).rejects.toBeInstanceOf(EmbedderError);
+    // Initial encode(text) + 8 in-loop encode calls = 9 max (cap=8 exits via
+    // post-loop throw). Was: 1 + 32 = 33 under the old cap.
+    expect(encodeCalls).toBeLessThanOrEqual(9);
+  });
+
   it('does NOT truncate when text fits under max_input_tokens', async () => {
     const client = fakeClient(async ({ input }) => ({
       data: input.map((s) => ({ embedding: [s.length] })),
