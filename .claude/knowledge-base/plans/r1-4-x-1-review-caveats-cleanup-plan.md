@@ -1,6 +1,14 @@
 # Plan: R1.4.x.1 — Absorb 10 MAJOR caveats do /review r1-4-x-retrievers-hardening
 
-> **Version 1.0** — Cleanup slice que absorve as 10 MAJOR caveats reportadas pelo `/review r1-4-x-retrievers-hardening` (relatório em `.claude/knowledge-base/reviews/r1-4-x-retrievers-hardening-review-2026-06-03.md`). Slice polish-only: zero nova surface pública, zero novo subpath, zero novo dep. Mantém R1.4.x estado limpo antes de R1.5 começar.
+> **Version 1.1** — Cleanup slice que absorve as 10 MAJOR caveats reportadas pelo `/review r1-4-x-retrievers-hardening` (relatório em `.claude/knowledge-base/reviews/r1-4-x-retrievers-hardening-review-2026-06-03.md`). T2.1 introduz breaking change na API `composeFilter` (ADR D1) + promove `ParamBuilder` ao barrel público. Mantém R1.4.x estado limpo antes de R1.5 começar.
+>
+> **Changelog v1.0 → v1.1 (2026-06-03):** Absorveu 6 edge cases de `.claude/knowledge-base/reviews/r1-4-x-1-review-caveats-cleanup-edge-cases-plan-2026-06-03.md`:
+> - EC-1 (MUST FIX): T2.1 NEW public contracts EXTENDED — declarar `@usetheo/rag/retrievers` mudança de assinatura + ParamBuilder export (era `(none)`; quebraria plan-confidence em 49).
+> - EC-2 (MUST FIX): T6.2 NEW — atualizar R1.5 + R2.1 SEED stubs com nota da breaking change para prevenir drift quando promovidos.
+> - EC-3 (SHOULD TEST): T2.1 — snapshot-based SQL emit comparison para garantir refactor não regride byte-a-byte.
+> - EC-4 (SHOULD TEST): T5.1 — EXPLAIN ANALYZE parse para garantir HNSW index usage (não apenas "no error").
+> - EC-5 (DOCUMENT): T4.1 docstring rewrite — reference explícita a bash script como computer/asserter.
+> - EC-6 (DOCUMENT): T6.1 — pre-write grep para verificar idempotência das CHANGELOG entries.
 
 ## Goal
 
@@ -63,7 +71,7 @@ Relatório /review: `.claude/knowledge-base/reviews/r1-4-x-retrievers-hardening-
 ### NEW public contracts EXTENDED
 | Subpath | Schema location | Why |
 |---|---|---|
-| (none — slice polish-only; mantém surface idêntica) | | |
+| `@usetheo/rag/retrievers` (BREAKING signature change + ParamBuilder NEW export) | `src/retrievers/index.ts` | **EC-1 absorbed**: T2.1 muda assinatura `composeFilter(filter, paramOffset: number)` → `composeFilter(filter, builder: ParamBuilder)` + promove `ParamBuilder` ao export público. R1.5/R2.1 SEED ainda não consumiram externamente (consumer count externo = 0); breaking change interno per ADR D1. CHANGELOG.md entry obrigatória em `Changed`. |
 
 ### Integration scenarios coverage matrix
 | # | Scenario | Test file | Assertion |
@@ -124,13 +132,14 @@ Relatório /review: `.claude/knowledge-base/reviews/r1-4-x-retrievers-hardening-
 ```
 T1 (F-2 + F-11 test cleanup — independent) ⇒ T2 (F-3 ParamBuilder refactor — touches composer + vector-retriever + tests)
                                               ⇓
-T3 (F-9 HNSW test — independent)              T4 (F-4 c. alias JSDoc — independent)
-T5 (F-5 + F-6 dead exports — independent)
-T6 (F-7 + F-8 ADR backfills CHANGELOG — independent)
+T3 (F-4 c. alias JSDoc — independent)         T4 (F-5 + F-6 dead exports — independent)
+T5 (F-9 HNSW test — independent)
+T6.1 (F-7 + F-8 CHANGELOG — independent)
+T6.2 (EC-2 SEED stubs — depends on T2 commit OR release tag rc.6)
 T7 (Dogfood gate — depends on T1-T6)
 ```
 
-T1, T3, T4, T5, T6 são paralelizáveis. T2 toca código compartilhado com T7 (composer + ParamBuilder).
+T1, T3, T4, T5, T6.1 são paralelizáveis. T2 toca código compartilhado. T6.2 deve referenciar tag rc.6 (escrever genericamente; cite tag post-release no archive step).
 
 ## Dependencies
 
@@ -278,6 +287,7 @@ const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
 RED:    Atualizar 13 composer tests para nova assinatura (`composeFilter({...}, new ParamBuilder())`); todos falham antes da impl
 RED:    Atualizar 5 param-builder tests (remove _offset cases; bind sempre começa em $1)
 RED:    Vector-retriever fake-pool tests continuam green (SQL output equivalente)
+RED:    EC-3 absorbed — `composeFilter_with_ParamBuilder_produces_identical_SQL_to_legacy_paramOffset` — snapshot byte-a-byte do SQL emit comparing pre-T2.1 vs post-T2.1 com inputs idênticos (3 cenários: sem filtro, $eq simples, $and aninhado). Garante zero regressão de placeholders.
 GREEN:  Refactor composer + retriever; remove peekNext + _offset
 REFACTOR: Documentar invariant: builder cresce monotonicamente; composer NEVER reseta
 VERIFY: npm test && npm run test:integration -- retrievers/
@@ -342,10 +352,12 @@ VERIFY: grep "c. alias" src/retrievers/filter-composer.ts returns ≥1
 
 ## Phase 4: Dead exports cleanup (T4.*)
 
-### T4.1 — F-5 + F-6: Delete 3 dead exports em dogfood-evidence.ts
+### T4.1 — F-5 + F-6: Delete 3 dead exports em dogfood-evidence.ts (EC-5 absorbed)
 
 #### Objective
 Remove `computeAggregate`, `resetEvidence`, `readCurrentEvidence` — zero callers (verified by /review wiring). Atualizar docstring lines 5-7 refletindo bash-script-owns-intersection.
+
+**EC-5 (DOCUMENT):** Docstring rewrite DEVE explicitamente referenciar `scripts/dogfood-retrievers-hardening.sh` como computer/asserter do metric (não a vitest aggregator que foi reduzido a structural anchor). Frase exemplo: "Aggregate computation lives in `scripts/dogfood-retrievers-hardening.sh` (race-free bash+jq); this helper only records individual passes via `recordScenarioPass()`."
 
 #### Files to edit
 ```
@@ -384,17 +396,35 @@ tests/integration/retrievers/vector-retriever.integration.test.ts — add 1 scen
 ```
 
 #### Deep Dive
+EC-4 absorbed: `SET LOCAL enable_seqscan = off` apenas força planner a evitar seq scan; planner pode escolher outro index strategy. Para garantir HNSW especificamente, parse EXPLAIN ANALYZE plan tree procurando `Index Scan` com index name matching pattern HNSW.
+
 ```ts
 it('integration_uses_hnsw_index_under_seqscan_off', async () => {
   const pool = await getPool();
-  // seed pequeno corpus
+  // seed pequeno corpus (≥10 chunks)
   // ...
   await pool.query('SET LOCAL enable_seqscan = off');
   const r = createVectorRetriever({ pool, embedder: stubEmbedder });
   const params = RetrieveParamsSchema.parse({ query: 'alpha', top_k: 3 });
-  // Se planner não tem alternativa (HNSW unavailable), erro out;
-  // sucesso prova index uso.
+  // Sucesso prova HNSW available; ausência de erro NÃO é suficiente
   await expect(r.retrieve(params)).resolves.toBeDefined();
+
+  // EC-4 — EXPLAIN ANALYZE parsing
+  // Re-executar a query EXATA com EXPLAIN para inspecionar plan
+  // (use raw SQL para evitar re-binding; copy exact query from impl)
+  const explain = await pool.query(
+    `EXPLAIN (FORMAT JSON) SELECT c.id FROM embeddings e
+     JOIN chunks c ON c.id = e.chunk_id
+     ORDER BY e.vector <=> $1::vector ASC LIMIT 3`,
+    [pgvectorToSql(stubEmbed('alpha'))],
+  );
+  const plan = explain.rows[0]['QUERY PLAN'][0].Plan as { 'Node Type': string; 'Index Name'?: string; Plans?: unknown[] };
+  // Walk plan tree procurando por Index Scan + index name contendo 'hnsw' ou 'cosine'
+  const hasHnswScan = walkPlan(plan, (node) =>
+    node['Node Type']?.includes('Index Scan') &&
+    /hnsw|cosine|embedding/i.test(node['Index Name'] ?? ''),
+  );
+  expect(hasHnswScan).toBe(true);
 });
 ```
 
@@ -418,7 +448,16 @@ VERIFY: npm run test:integration -- vector-retriever.integration
 
 ## Phase 6: ADR backfills via CHANGELOG (T6.*)
 
-### T6.1 — F-7 + F-8: CHANGELOG entries documenting EC-5 + SQL hardening
+### T6.1 — F-7 + F-8: CHANGELOG entries documenting EC-5 + SQL hardening (EC-6 absorbed)
+
+**EC-6 (DOCUMENT):** Pre-write check obrigatório antes de adicionar entries:
+```bash
+grep -c "jsonb_typeof" CHANGELOG.md          # se > 0, F-8 extend EXISTING entry (não duplica)
+grep -c "EC-5 semantic" CHANGELOG.md         # se > 0, F-7 entry já existe
+grep -c "max_chunks_per_document" CHANGELOG.md  # contexto para F-7
+```
+Se entries já presentes, modificar OS existentes ao invés de adicionar duplicatas.
+
 
 #### Objective
 Per ADR D3. Backfill em CHANGELOG.md `[Unreleased] > Changed`.
@@ -444,9 +483,51 @@ F-8 entry (extend existing):
 - [ ] 2 entries em CHANGELOG.md `[Unreleased] > Changed`
 - [ ] Entries referenciam F-7 e F-8 stable IDs
 - [ ] Linkam para `.claude/knowledge-base/reviews/r1-4-x-retrievers-hardening-review-2026-06-03.md`
+- [ ] EC-6 absorbed — pre-write grep ran; sem duplicação de prosa
 
 #### DoD
 - [ ] 2 caveats absorbed: F-7, F-8
+
+### T6.2 — EC-2 absorbed: Update R1.5 + R2.1 SEED stubs com nota da breaking change
+
+#### Objective
+EC-2: R1.5 SEED + R2.1 SEED stubs referenciam composeFilter implicitamente (ADR D1 do R1.4.x plan archived menciona ambos como consumers futuros). Breaking change em T2.1 deixa SEEDs stale; quando promovidos via /to-plan, code-author vai assumir API antiga.
+
+#### Files to edit
+```
+.claude/knowledge-base/plans/r1-5-pipeline-orchestrator-seed-plan.md — add nota
+.claude/knowledge-base/plans/r2-1-hybrid-retrieval-seed-plan.md — add nota
+```
+
+#### Deep Dive
+
+Adicionar section em ambos SEEDs:
+```markdown
+## R1.4.x.1 breaking change to absorb
+
+`composeFilter` signature mudou em R1.4.x.1 (PR #6 / tag rc.6):
+- ANTES: `composeFilter(filter: MetadataFilter | undefined, paramOffset: number): ComposedFilter`
+- DEPOIS: `composeFilter(filter: MetadataFilter | undefined, builder: ParamBuilder): { where: string }`
+- `ParamBuilder` agora é público — importar de `@usetheo/rag/retrievers`
+
+Quando este SEED for promovido a real plan, atualize qualquer assinatura referenciada accordingly.
+```
+
+#### TDD
+```
+RED:    SEEDs não mencionam breaking change
+GREEN:  Sections adicionadas
+REFACTOR: None
+VERIFY: grep "ParamBuilder" .claude/knowledge-base/plans/{r1-5,r2-1}-*.md returns ≥ 1 each
+```
+
+#### Acceptance Criteria
+- [ ] R1.5 SEED tem section "R1.4.x.1 breaking change to absorb"
+- [ ] R2.1 SEED tem section equivalente
+- [ ] Ambas referenciam tag rc.6 (após release T8.1)
+
+#### DoD
+- [ ] 1 caveat absorbed: EC-2 (T6.2)
 
 ---
 
@@ -530,15 +611,21 @@ echo "DOGFOOD PASS: review_caveats_absorbed=10"
 | 8 | F-6 aggregator coverage loss | T4.1 | combined with F-5 |
 | 9 | F-7 EC-5 ADR backfill | T6.1 | CHANGELOG entry |
 | 10 | F-8 SQL hardening ADR | T6.1 | CHANGELOG extend |
-| 11 | F-9 HNSW test | T5.1 | enable_seqscan=off scenario |
+| 11 | F-9 HNSW test | T5.1 | enable_seqscan=off + EXPLAIN parse (EC-4) |
 | 12 | M-2 + M-12 c. alias (forward flags) | T3.1 (M-2) / DEFERRED (M-12) | JSDoc OR document in R1.5 design |
-| 13 | Dogfood evidence | T7.1 | Script + metric |
+| 13 | EC-1 NEW public contracts EXTENDED declaration | T2.1 plan section | absorbed via plan v1.1 table update |
+| 14 | EC-2 R1.5/R2.1 SEED stale | T6.2 | nota breaking change em ambos SEEDs |
+| 15 | EC-3 SQL snapshot test | T2.1 RED | snapshot test added |
+| 16 | EC-4 EXPLAIN ANALYZE HNSW | T5.1 RED | EXPLAIN parse added |
+| 17 | EC-5 docstring rewrite refs bash script | T4.1 | absorbed inline |
+| 18 | EC-6 pre-write grep idempotência | T6.1 | absorbed inline |
+| 19 | Dogfood evidence | T7.1 | Script + metric |
 
-**Coverage: 13/13 (100%)** — 10 MAJOR todas mapeadas; M-1/M-2 também absorbidas; M-12 documented; F-9 endereçada.
+**Coverage: 19/19 (100%)** — 10 MAJOR + 6 ECs do edge-case review + 3 MINOR absorbed.
 
 ## Global Definition of Done
 
-- [ ] All 7 tasks complete
+- [ ] All 8 tasks complete (T1.1, T1.2, T2.1, T3.1, T4.1, T5.1, T6.1, T6.2, T7.1)
 - [ ] `npm test` + `npm run test:integration` green
 - [ ] `npm run lint` 0 errors + `npm run typecheck` 0 errors
 - [ ] File-size budgets respected (todos sob 500 LoC)
