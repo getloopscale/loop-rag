@@ -30,6 +30,7 @@ from check_adr_completeness import ADRReport, check_adr_completeness
 from check_architecture_compliance import check_architecture_compliance
 from check_coverage_matrix import CoverageReport, check_coverage_matrix
 from check_dogfood_evolution import DogfoodEvolutionReport, check_dogfood_evolution
+from check_integration_tests import IntegrationTestsReport, check_integration_tests
 from check_spec_smells import SmellReport, check_spec_smells
 from check_tdd_in_bugfix import TDDReport, check_tdd_in_bugfix
 
@@ -279,6 +280,7 @@ def run_structural(
     smells = check_spec_smells(plan_path, rubric_path)
     compliance = check_architecture_compliance(plan_path)
     dogfood = check_dogfood_evolution(plan_path)
+    integration = check_integration_tests(plan_path)
 
     # Compute per-dimension scores
     completude, completude_motivos = _compute_completude(cov, adr, tdd)
@@ -326,9 +328,29 @@ def run_structural(
         final_score = 89.0
         hard_cap_ids.append("soft_floor_missing_dogfood_evolution")
 
+    # Contracts + Integration Tests golden rule (2026-06-02 — INQUEBRÁVEL).
+    # Grandfather marker short-circuits all checks.
+    if not integration.is_grandfathered:
+        # Hard caps (49) — section missing OR unreachable test path OR undeclared
+        # touch of existing integration tests.
+        for hc in integration.hard_caps:
+            hard_cap_ids.append(hc)
+            final_score = min(final_score, 49.0)
+        # Soft cap (89) — section present but every sub-table is empty.
+        for sc in integration.soft_caps:
+            hard_cap_ids.append(sc)
+            if final_score > 89.0:
+                final_score = 89.0
+
     verdict = _lookup_verdict(final_score, bands)
     # Hard cap "coverage_lt_100" forces INVALID regardless of bands.
     if "coverage_lt_100" in hard_cap_ids:
+        verdict = "INVALID"
+    # Contracts + Integration Tests hard caps also force INVALID band.
+    if any(c.startswith("plan_integration_tests_section_missing") or
+           c.startswith("plan_contract_extension_undeclared") or
+           c.startswith("plan_integration_test_path_unreachable")
+           for c in hard_cap_ids):
         verdict = "INVALID"
 
     motivos_map: dict[str, list[Motivo]] = {
@@ -396,6 +418,22 @@ def run_structural(
                 "issues": list(dogfood.issues),
                 "soft_cap_should_trigger": dogfood.soft_cap_should_trigger,
                 "summary": dogfood.summary,
+            },
+            "integration_tests": {
+                "section_present": integration.section_present,
+                "is_grandfathered": integration.is_grandfathered,
+                "grandfather_reason": integration.grandfather_reason,
+                "subsections_present": list(integration.subsections_present),
+                "subsections_missing": list(integration.subsections_missing),
+                "subsection_row_counts": dict(integration.subsection_row_counts),
+                "all_subtables_empty": integration.all_subtables_empty,
+                "declared_test_paths": list(integration.declared_test_paths),
+                "declared_contract_subpaths": list(integration.declared_contract_subpaths),
+                "touched_undeclared_tests": list(integration.touched_undeclared_tests),
+                "new_paths_outside_glob": list(integration.new_paths_outside_glob),
+                "hard_caps": list(integration.hard_caps),
+                "soft_caps": list(integration.soft_caps),
+                "summary": integration.summary,
             },
         },
     )
