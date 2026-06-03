@@ -5,6 +5,8 @@ import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/retrievers/v
 import { RetrieverError } from '../../../src/retrievers/types.js';
 import { RetrieveParamsSchema } from '../../../src/core/retrieval/retrieve-params.js';
 import type { Embedder } from '../../../src/embedders/types.js';
+import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
 /** Stub embedder returning a vector of arbitrary dimension. */
 function makeEmbedder(dim = EMBEDDINGS_DIM): Embedder {
@@ -111,6 +113,110 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
       recency_bias: true,
     });
     await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
+  });
+
+  it('T2.2 rerank_undefined_does_not_throw', async () => {
+    // R1.4.x T2.2 (ADR D4): schema default = false; explicit undefined
+    // (post-Zod) is falsy and must NOT trigger the NOT IMPLEMENTED guard.
+    // Locked title for scenario #7 of the T4.1 dogfood gate.
+    const r = createVectorRetriever({
+      pool: fakePool(() => [
+        {
+          id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa',
+          text: 'hello',
+          index: 0,
+          metadata: {},
+          document_id: 'doc_aaaaaaaaaaaaaaaaaaaaaaaa',
+          document_name: 'doc.txt',
+          document_metadata: {},
+          score: 0.9,
+        },
+      ]),
+      embedder: makeEmbedder(),
+    });
+    // Parse WITHOUT rerank field — schema default kicks in (rerank=false).
+    const params = RetrieveParamsSchema.parse({ query: 'x' });
+    await expect(r.retrieve(params)).resolves.toBeDefined();
+    recordScenarioPass(SCENARIO_TITLES.T2_2_rerank_undefined_does_not_throw);
+  });
+
+  it('vector_retriever_rerank_truthy_but_not_true_still_throws (EC-5)', async () => {
+    // R1.4.x T2.2 (ADR D4 EC-5): a caller bypassing Zod with `rerank: 1`
+    // (truthy non-bool) MUST still trip the guard. Boolean(1) === true.
+    const r = createVectorRetriever({
+      pool: fakePool(() => []),
+      embedder: makeEmbedder(),
+    });
+    // Construct params manually (bypass Zod) to inject truthy non-bool.
+    const params = {
+      ...RetrieveParamsSchema.parse({ query: 'x' }),
+      rerank: 1 as unknown as boolean,
+    };
+    await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
+  });
+
+  it('vector_retriever_max_chunks_per_document_concrete_value_throws (EC-5)', async () => {
+    // R1.4.x T2.2 (EC-5): a concrete value (Zod-validated `number`) trips
+    // the NOT IMPLEMENTED guard.
+    const r = createVectorRetriever({
+      pool: fakePool(() => []),
+      embedder: makeEmbedder(),
+    });
+    const params = {
+      ...RetrieveParamsSchema.parse({ query: 'x' }),
+      max_chunks_per_document: 5 as unknown as number,
+    };
+    await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
+  });
+
+  it('vector_retriever_max_chunks_per_document_null_does_not_throw (EC-5)', async () => {
+    // R1.4.x T2.2 (EC-5) — semantic resolution: `null` and `undefined` are
+    // both treated as "not provided" via `!= null` (Zod-style omit). This is
+    // the principled fix the plan's Deep Dive code chose (the plan's RED
+    // bullet had an inverted assertion that contradicted its own Deep Dive
+    // code; we honor the Deep Dive — null is opt-out, not opt-in).
+    const r = createVectorRetriever({
+      pool: fakePool(() => [
+        {
+          id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa',
+          text: 'hello',
+          index: 0,
+          metadata: {},
+          document_id: 'doc_aaaaaaaaaaaaaaaaaaaaaaaa',
+          document_name: 'doc.txt',
+          document_metadata: {},
+          score: 0.9,
+        },
+      ]),
+      embedder: makeEmbedder(),
+    });
+    const paramsWithNull = {
+      ...RetrieveParamsSchema.parse({ query: 'x' }),
+      max_chunks_per_document: null as unknown as number | undefined,
+    };
+    await expect(r.retrieve(paramsWithNull)).resolves.toBeDefined();
+  });
+
+  it('vector_retriever_max_chunks_per_document_undefined_does_not_throw (EC-5)', async () => {
+    // Explicit undefined (post-Zod default) — must NOT trigger the guard.
+    const r = createVectorRetriever({
+      pool: fakePool(() => [
+        {
+          id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa',
+          text: 'hello',
+          index: 0,
+          metadata: {},
+          document_id: 'doc_aaaaaaaaaaaaaaaaaaaaaaaa',
+          document_name: 'doc.txt',
+          document_metadata: {},
+          score: 0.9,
+        },
+      ]),
+      embedder: makeEmbedder(),
+    });
+    const params = RetrieveParamsSchema.parse({ query: 'x' }); // max_chunks_per_document omitted
+    expect(params.max_chunks_per_document).toBeUndefined();
+    await expect(r.retrieve(params)).resolves.toBeDefined();
   });
 
   it('EC-3: throws RetrieverError on dimension mismatch', async () => {
