@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CollectionLimitsSchema, CollectionNameSchema } from './collection.js';
 
 /**
- * Request body for POST /collections (was POST /partitions in RAG vendor).
+ * Request body for POST /collections (was POST /partitions upstream).
  */
 export const CreateCollectionParamsSchema = z
   .object({

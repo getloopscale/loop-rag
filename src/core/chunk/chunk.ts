@@ -7,7 +7,7 @@ import { ChunkMetadataSchema } from './chunk-metadata.js';
 export const ChunkIdSchema = IdSchema('chk');
 
 /**
- * Chunk entity. `index` allows -1 for legacy pre-2024-09-18 RAG vendor chunks.
+ * Chunk entity. `index` allows -1 for legacy pre-2024-09-18 chunks (upstream compatibility).
  */
 export const ChunkSchema = z.object({
   id: ChunkIdSchema,

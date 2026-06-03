@@ -1,0 +1,3 @@
+Hello, LoopScaleRag.
+
+This is a plain text fixture exercising the TxtLoader happy path.

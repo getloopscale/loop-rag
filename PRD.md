@@ -119,7 +119,7 @@ Criar uma infraestrutura RAG open-source e production-ready que permita a qualqu
 * Permitir avaliação contínua da qualidade do retrieval.
 * Ser open-source por padrão.
 * Ter opção cloud gerenciada para empresas que não querem operar infraestrutura.
-* Ser competitivo com managed RAG vendors and cloud providers e soluções internas com LangChain/LlamaIndex.
+* Ser competitivo com managed RAG vendors e soluções internas com LangChain/LlamaIndex.
 
 ## 3.3 Objetivos técnicos
 
@@ -260,29 +260,6 @@ Com LoopScaleRag, um desenvolvedor deve conseguir:
 ---
 
 # 7. Análise Competitiva
-
-## 7.1 RAG vendor
-
-RAG vendor comunica uma engine multimodal com suporte a áudio, vídeo, PDFs, imagens e texto. Seu pipeline destaca parsing, extração, refinamento, chunking, indexing e retrieval.
-
-**Forças:**
-
-* mensagem clara de "advanced RAG engine";
-* foco em multimodalidade;
-* pipeline completo;
-* retrieval com filtros e reranking;
-* apelo forte para produção.
-
-**Como competir:**
-
-* oferecer core open-source;
-* entregar self-hosted real;
-* pricing mais previsível;
-* observabilidade mais técnica;
-* avaliação nativa;
-* foco em desenvolvedores e empresas que querem controle.
-
----
 
 ## 7.2 Unstructured
 
@@ -1766,7 +1743,7 @@ Inclui:
 
 ## 21.1 Competir com players muito capitalizados
 
-RAG vendors and cloud providers e cloud providers têm mais recursos.
+RAG vendors e cloud providers têm mais recursos.
 
 **Mitigação:**
 
