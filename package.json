@@ -56,6 +56,10 @@
     "./embedders": {
       "types": "./src/embedders/index.ts",
       "default": "./src/embedders/index.ts"
+    },
+    "./retrievers": {
+      "types": "./src/retrievers/index.ts",
+      "default": "./src/retrievers/index.ts"
     }
   },
   "engines": {
