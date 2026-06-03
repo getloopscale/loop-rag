@@ -1,0 +1,360 @@
+agent: review-r1-4-retrievers-architecture
+review_target: main..HEAD for plan r1-4-retrievers
+plan: .claude/knowledge-base/plans/r1-4-retrievers-plan.md
+plan_version: v1.1
+commits_reviewed: af8382a..81d88b5 (15 commits, T0.1..T4.1)
+sources_consulted:
+  - .claude/rules/architecture.md (project rule — mostly TODO; layer table declares src/{domain,application,adapters,infra} which does NOT match the actual src/{core,loaders,chunkers,embedders,retrievers,vectorstore} structure; see F-arch-1)
+  - .claude/rules/cycle-implement.md § Quality rules (SOLID + Clean Code + DRY)
+  - /home/paulo/.claude/CLAUDE.md § 13 (SOLID) + § 12 (DRY) + § 10 (KISS) + § 11 (YAGNI)
+  - .claude/knowledge-base/plans/r1-4-retrievers-plan.md v1.1 (ADRs D1-D5, EC-1..EC-10)
+
+summary:
+  total_findings: 8
+  by_severity:
+    BLOCKER: 0
+    CRITICAL: 0
+    MAJOR: 2
+    MINOR: 4
+    INFO: 2
+  verdict: READY_TO_MERGE_WITH_CAVEATS
+  rationale: |
+    Architecture is solid: DIP cleanly applied (Pool + Embedder injected via
+    VectorRetrieverOptions; zero concrete leaks across the embedder boundary);
+    SRP respected per file (types, factory, composer, barrel each ≤ 223 LoC,
+    all below the 500 LoC ceiling); OCP demonstrably extensible to
+    createKeywordRetriever / createHybridRetriever via the same `Retriever`
+    interface; LSP preserved (single impl today, but the optional `dispose?`
+    contract is honored); ISP respected (Retriever interface has only the
+    methods every consumer needs). EC-2/EC-3/EC-4/EC-5/EC-6/EC-9/EC-10 each
+    landed in the correct layer. The two MAJORs are convention/process gaps,
+    not implementation defects.
+
+findings:
+  - id: F-arch-1
+    severity: MAJOR
+    file: .claude/rules/architecture.md
+    line: 5-11
+    plan_ref: cross-cutting (not a single task)
+    summary: |
+      Project architecture rule declares DIP layers `src/{domain,application,
+      adapters,infra}/**` which do NOT match the actual code structure
+      `src/{core,loaders,chunkers,embedders,retrievers,vectorstore}/**`. The
+      R1.3 review surfaced this same gap (F-arch-7 — deferred to a
+      project-level architecture.md ADR) and R1.4 plan reasserted that
+      deferral, but the architecture.md is still TODO. R1.4 added a 4th
+      vertical-slice domain (`retrievers/`) with the same shape — every new
+      slice widens the gap between the declared DIP rule and reality.
+    evidence: |
+      ```md
+      | Layer | Path | May import |
+      | **domain** | `src/domain/**` | (nothing) |
+      | **application** | `src/application/**` | domain |
+      | **adapters** | `src/adapters/**` | domain, application |
+      | **infra** | `src/infra/**` | domain, application, adapters |
+      ```
+      vs `ls src/`:
+      ```
+      core/  chunkers/  embedders/  loaders/  retrievers/  vectorstore/
+      ```
+    recommended_action: |
+      File a `project_architecture_layers` ADR in a dedicated plan
+      (R1.4.x or pre-R1.5) reconciling the actual vertical-slice shape with
+      the rule file. The boundary-check.sh hook also references the stale
+      paths and is silently passing because none of those paths exist.
+
+  - id: F-arch-2
+    severity: MAJOR
+    file: src/retrievers/index.ts
+    line: 19-24
+    plan_ref: T3.1 (barrel + subpath export)
+    summary: |
+      Public barrel re-exports `composeFilter`, `FILTER_DEPTH_CAP`, and
+      `ComposedFilter` directly from `_internal/filter-composer.js`. The
+      `_internal/` naming convention (project-wide) signals "boundary-private"
+      — confirmed by R1.3 review F-arch-6/F-wire-1 which promoted
+      openai-tables.ts OUT of `_internal/` for exactly this reason and which
+      this plan absorbed in T0.3. The same fix was NOT applied here even
+      though composer symbols are now part of the documented public API
+      ("advanced surface — surface the SQL filter composer for consumers
+      that need to emit WHERE fragments"). Either composer is internal (and
+      should not be re-exported), or it is public (and should sit at
+      `src/retrievers/filter-composer.ts`).
+    evidence: |
+      ```ts
+      // src/retrievers/index.ts:19-24
+      // Advanced — surface the SQL filter composer for consumers that need to
+      // emit WHERE fragments without bringing in the whole retriever.
+      export type { ComposedFilter } from './_internal/filter-composer.js';
+      export {
+        composeFilter,
+        FILTER_DEPTH_CAP,
+      } from './_internal/filter-composer.js';
+      ```
+      Contrast with R1.4 T0.3 commit c2e7982: `_internal/openai-tables.ts`
+      → `openai-tables.ts` because it became part of the public surface.
+    recommended_action: |
+      Apply the same T0.3 promotion pattern: move
+      `src/retrievers/_internal/filter-composer.ts` → `src/retrievers/filter-composer.ts`
+      in a follow-up commit (R1.4.x or absorbed into R1.5 plan T0). Update
+      `vector-retriever.ts` import and barrel export. Alternative (less
+      preferred): drop the public re-export from `index.ts` and require
+      consumers to use only `createVectorRetriever`. The current state is
+      inconsistent with the project's promotion pattern just established
+      one plan earlier.
+
+  - id: F-arch-3
+    severity: MINOR
+    file: src/retrievers/vector-retriever.ts
+    line: 54-141
+    plan_ref: T2.1 (createVectorRetriever)
+    summary: |
+      `createVectorRetriever` returns an inline object literal whose
+      `retrieve` method has 80+ LoC mixing 4 concerns: (a) NOT IMPLEMENTED
+      guards (lines 59-86, EC-4), (b) dim guard + embedding (87-99, EC-3),
+      (c) SQL assembly (101-135), (d) execution + mapping (137-138). SRP at
+      the function level is borderline; helper extraction would aid
+      readability + future R2.1 reuse (HybridRetriever will share filter
+      composition + SQL assembly skeleton).
+    evidence: |
+      `wc -l src/retrievers/vector-retriever.ts` → 168 LoC; the `retrieve`
+      closure spans lines 58-139 (81 LoC inside the factory).
+    recommended_action: |
+      Extract three private functions in R1.5/R2.1 follow-up:
+      `assertSupportedParams(params)` (EC-4), `assertEmbeddingDim(vec)`
+      (EC-3), `buildSql(filter, collection, top_k)` (SQL assembly). Keep
+      the orchestration in `retrieve` ≤ 25 LoC. Defer if R2.1 absorbs
+      this refactor (HybridRetriever needs the same primitives).
+
+  - id: F-arch-4
+    severity: MINOR
+    file: src/retrievers/_internal/filter-composer.ts
+    line: 53-62 + 64-103
+    plan_ref: T1.2 ADR D2 (PRE-FILTER composer)
+    summary: |
+      `composeFilter` uses a closure-captured `params` mutated by
+      `composeNode`/`composeLogical`/`composeField`/`composeOperator` and
+      a `next()` closure capturing `paramOffset + params.length`. Five
+      mutually recursive functions share two mutable closures. This works
+      and is well-tested, but it is the most KISS-violating shape in the
+      diff — most recursive descent parsers pass an explicit accumulator
+      (or builder) instead of mutating shared state via closures. Slight
+      readability cost; testability is unaffected because the public API
+      is pure (input → output).
+    evidence: |
+      ```ts
+      // line 58-61
+      const params: unknown[] = [];
+      const next = (): number => paramOffset + params.length;
+      const fragment = composeNode(filter, next, params, 0);
+      ```
+      Every helper takes `next, params, depth` and mutates `params`.
+    recommended_action: |
+      Optional refactor — introduce a `ParamAccumulator` class (or just an
+      object `{push(v): number}` returning the new param index in one call)
+      so call sites are `acc.push(key); acc.push(val);` instead of paired
+      `params.push(); next();` interleaving. Lower priority than F-arch-2;
+      defer to a future cleanup pass.
+
+  - id: F-arch-5
+    severity: MINOR
+    file: src/retrievers/vector-retriever.ts
+    line: 60-86 (4 guards)
+    plan_ref: T2.1 EC-4 (NOT IMPLEMENTED knobs)
+    summary: |
+      Four near-identical `if (...) throw new RetrieverError('X not
+      implemented', null, { ... defer_to: ... })` blocks. Mild DRY
+      violation; readable today but introduces 4 maintenance points each
+      time the error shape evolves. When R2.1/R2.2 lifts these defers,
+      each path will need its own removal.
+    evidence: |
+      Lines 60, 67, 74, 81 — same throw shape with different feature names.
+    recommended_action: |
+      Optional helper:
+      `function assertNotImplemented(cond, feature, defer_to?) { ... }`.
+      Defer to R2.1; the explicit form is more readable for now (KISS wins).
+
+  - id: F-arch-6
+    severity: MINOR
+    file: src/vectorstore/schema.ts
+    line: 26-36
+    plan_ref: T0.6 (pgvector adoption / Blueprint Q8 Rule 9 ADOPT)
+    summary: |
+      `pgvector` npm package is consumed via `toSql as pgvectorToSql` but
+      the type cast `as string` at line 31 is needed because the package
+      ships untyped (`any`). This is a justified boundary cast (DIP — narrow
+      at the boundary, not at every call site) and the inline comment is
+      honest about it. The 2nd identical cast at vector-retriever.ts:104
+      (`pgvectorToSql(vec) as string`) re-asserts the same narrowing at
+      the call site — minor duplication of the boundary-narrowing
+      responsibility.
+    evidence: |
+      ```ts
+      // schema.ts:31
+      return pgvectorToSql(value) as string;
+      // vector-retriever.ts:104
+      const sqlParams: unknown[] = [pgvectorToSql(vec) as string, ...];
+      ```
+    recommended_action: |
+      Optional: introduce a one-line internal helper
+      `function toSqlString(vec: number[]): string { return pgvectorToSql(vec) as string; }`
+      in `src/vectorstore/_internal/pgvector-bridge.ts` (or similar). Then
+      both schema.ts and vector-retriever.ts import the narrowed helper.
+      Defer; current form is acceptable.
+
+  - id: F-arch-7
+    severity: INFO
+    file: src/retrievers/types.ts
+    line: 24-28
+    plan_ref: D1 (DIP — single Retriever interface)
+    summary: |
+      Retriever interface is correctly minimal (ISP — one method `retrieve`
+      + optional cleanup `dispose?`). Matches Loader<TIn> / Chunker<TIn> /
+      Embedder pattern documented in CLAUDE.md "Decisões travadas". Future
+      `createKeywordRetriever` / `createHybridRetriever` substitute cleanly
+      via the same interface (LSP-clean). VectorRetrieverOptions only
+      requires `pool` + `embedder` — both injected; no concrete imports
+      leak from `pg` or `openai` across the boundary. Zero defects.
+    evidence: |
+      ```ts
+      export interface Retriever {
+        retrieve(params: RetrieveParams): Promise<ScoredChunk[]>;
+        dispose?(): void;
+      }
+      ```
+    recommended_action: |
+      No action — exemplar DIP + SOLID. Document the pattern as the
+      canonical shape for R1.5 pipeline + R2.x retriever providers.
+
+  - id: F-arch-8
+    severity: INFO
+    file: src/embedders/openai-tables.ts (PROMOTED from _internal/)
+    line: 1-57
+    plan_ref: T0.3 (R1.3 review F-arch-6 + F-wire-1 absorption)
+    summary: |
+      Promotion pattern executed correctly: file moved out of `_internal/`,
+      barrel re-exports added (`src/embedders/index.ts:30,35`), `satisfies
+      Record<OpenAIEmbeddingModel, TiktokenEncoding>` clause added (EC-7),
+      `MODEL_TO_TOKENIZER` consumed by openai-embedder.ts:154 instead of
+      hardcoded `'cl100k_base'` literal. This is the textbook resolution
+      of "is this _internal or public?" — answer: it became public when a
+      second consumer (openai-embedder test) needed it and the cross-import
+      was crossing the implicit `_internal/` boundary. Same archetype as
+      F-arch-2 — see that finding for the symmetric gap not yet fixed.
+    evidence: |
+      Commit c2e7982 — file moved + barrel updated + satisfies refined.
+    recommended_action: |
+      No action — this is the reference pattern for future _internal → public
+      promotions. Cite this commit in any future ADR codifying the pattern.
+
+solid_summary:
+  SRP:
+    verdict: PASS_WITH_NOTE
+    note: |
+      types.ts (data), filter-composer.ts (Mongo→SQL translation),
+      vector-retriever.ts (factory + retrieve orchestration), index.ts
+      (barrel) — each file owns ONE responsibility. F-arch-3 notes the
+      `retrieve` closure is borderline (4 sub-concerns inline) but per-file
+      SRP is clean.
+  OCP:
+    verdict: PASS
+    note: |
+      Retriever interface is extensible: R2.1 will add
+      createKeywordRetriever + createHybridRetriever returning the same
+      shape — no switch/case in vector-retriever.ts to add cases to. RetrieveParams.strategy
+      enum lets the caller route, and individual retrievers fail-fast on
+      unsupported strategies (the EC-4 NOT IMPLEMENTED guards).
+  LSP:
+    verdict: PASS
+    note: |
+      Only one impl today (createVectorRetriever). Optional `dispose?`
+      contract honored (returned object omits it, callers code-defensively).
+      Future retrievers MUST honor `Promise<ScoredChunk[]>` + raise
+      RetrieverError on domain failures — substitutable.
+  ISP:
+    verdict: PASS
+    note: |
+      Retriever has 1 required + 1 optional method. VectorRetrieverOptions
+      has 2 fields, both required, both used by every consumer.
+  DIP:
+    verdict: PASS
+    note: |
+      Pool + Embedder injected via VectorRetrieverOptions. No `pg.Client`
+      construction inside the factory. No `openai` import in retrievers/.
+      Composer takes only domain types (MetadataFilter + MetadataValue) +
+      RetrieverError. The only concrete import in vector-retriever.ts is
+      `pgvector.toSql` which is a thin encoder, justified by F-arch-6 note.
+
+design_patterns_audit:
+  - pattern: Factory Function (createVectorRetriever)
+    justification: Plan ADR D1; mirrors Loader<TIn> / Chunker<TIn> / Embedder pattern
+    correct: true
+    note: Returns the interface, not a class instance. Closes over injected pool + embedder.
+  - pattern: Recursive Descent (composeFilter → composeNode → composeOperator)
+    justification: Algorithm shape from r2r `apply_filters` (Blueprint Q4)
+    correct: true
+    note: F-arch-4 flags closure-mutation style as KISS-borderline but pattern itself is correct.
+  - pattern: Domain Error wrapping (RetrieverError extends Error)
+    justification: Inquebrável Rule 8 (typed errors + cause + context)
+    correct: true
+    note: Mirrors LoaderError + ChunkerError + EmbedderError exactly. EC-6 wraps ZodError correctly.
+  - pattern: Pre-filter SQL composition
+    justification: ADR D2; Blueprint Q4 evidence from r2r `semantic_search`
+    correct: true
+
+file_size_budget:
+  budget_ceiling: 500 LoC per file (architecture.md guideline)
+  measurements:
+    src/retrievers/index.ts: 24 LoC (OK)
+    src/retrievers/types.ts: 63 LoC (OK)
+    src/retrievers/vector-retriever.ts: 168 LoC (OK; well under)
+    src/retrievers/_internal/filter-composer.ts: 223 LoC (OK; F-arch-4 notes complexity)
+    src/embedders/openai-tables.ts: 56 LoC (OK)
+    src/embedders/openai-embedder.ts: 208 LoC (OK; T0.1 cap reduction kept it small)
+
+ec_layer_audit:
+  EC-1: T4.1 dogfood gate redesign — landed in test layer (dogfood-gate.test.ts). Correct.
+  EC-2: Composer parameterizes metadata keys via `metadata->>$N::text`. Landed in composer (correct layer — composer owns SQL safety).
+  EC-3: Dim guard at vector-retriever.ts:93-99. Landed in retriever (correct — runtime contract between Embedder + retriever).
+  EC-4: 4 throws at vector-retriever.ts:60-86. Landed in retriever (correct — retriever owns strategy routing).
+  EC-5: `NULLIF(... , '')::numeric` at composer.ts:204. Landed in composer (correct — composer owns SQL casts).
+  EC-6: `ScoredChunkSchema.safeParse` + wrap at vector-retriever.ts:157-166. Landed in retriever (correct — retriever owns row mapping).
+  EC-9: Depth cap in composer.ts:70-75. Landed in composer (correct — composer owns recursion safety).
+  EC-10: `ORDER BY ..., c.id ASC` at vector-retriever.ts:133. Landed in SQL (correct — only SQL ORDER BY can enforce tie-breaker).
+  verdict: ALL 8 ECs landed in the correct layer. No mis-attribution.
+
+naming_and_module_hygiene:
+  file_casing: PASS (kebab-case: vector-retriever.ts, filter-composer.ts, openai-tables.ts)
+  class_casing: PASS (RetrieverError, EmbedderError — PascalCase)
+  function_casing: PASS (composeFilter, createVectorRetriever — camelCase)
+  constant_casing: PASS (EMBEDDINGS_DIM, FILTER_DEPTH_CAP, NUMERIC_OPERATORS, NUMERIC_SQL_OPS, MODEL_TO_DIMENSIONS — UPPER_SNAKE_CASE)
+  any_usage: PASS (no `any` introduced in retrievers/ — only the documented `as string` cast at the pgvector boundary)
+  console_log: PASS (zero `console.*` in production paths)
+  esm: PASS (`type: module` in package.json; all imports use .js extension; no CommonJS)
+
+coupling_and_cohesion:
+  retrievers_imports:
+    - core/chunk/scored-chunk.js (domain type — OK)
+    - core/retrieval/retrieve-params.js (domain type — OK)
+    - core/retrieval/metadata-filter.js (domain type — OK)
+    - core/_shared/metadata-value.js (domain type — OK)
+    - embedders/types.js (sibling domain — Embedder interface only, no concrete openai import — OK)
+    - pg (peerDep; pool TYPE only — OK)
+    - pgvector (npm dep; thin encoder — OK)
+  ascending_imports_to_high_level: 0 (clean)
+  circular_dependencies: 0 (clean — verified via import graph)
+  high_fan_in: none (retrievers/ has 0 importers today; consumed externally via subpath only)
+  cross_package_concerns: 0
+  verdict: PASS
+
+recommendations_for_R1.5_R2.1:
+  - Apply F-arch-2 promotion to filter-composer.ts before R2.1 ships HybridRetriever (which will reuse the composer).
+  - Consider F-arch-3 helper extraction during R2.1 — HybridRetriever will need the same SQL skeleton (assertSupportedParams, buildSql, mapRow).
+  - File the project-level architecture.md ADR (F-arch-1) BEFORE R1.5 lands a 5th vertical slice — the gap widens with each slice.
+  - Document the _internal → public promotion pattern (F-arch-8) as canonical in a project_architecture_layers ADR.
+
+verdict_final: READY_TO_MERGE_WITH_CAVEATS
+caveats_to_track:
+  - F-arch-1 (architecture.md drift) — project-level deferred to R1.4.x / pre-R1.5
+  - F-arch-2 (composer promotion) — apply in next plan touching retrievers (R1.5 or R2.1 T0)
+  - F-arch-3 (vector-retriever retrieve helper extraction) — absorb into R2.1
