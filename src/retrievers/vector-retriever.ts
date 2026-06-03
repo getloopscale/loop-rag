@@ -105,16 +105,13 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
         );
       }
 
-      // R1.4.x T2.1 (ADR D3): single ParamBuilder owns placeholder numbering
-      // for the whole SQL — no more `sqlParams.length + 1` arithmetic.
+      // R1.4.x.1 T2.1 (ADR D1): single shared ParamBuilder owns placeholder
+      // numbering for the WHOLE SQL — composer binds directly on this builder
+      // (no replay loop, no double-builder). Eliminates F-3/F-10/M-1 from
+      // /review r1-4-x-retrievers-hardening.
       const builder = new ParamBuilder();
       const vecPh = builder.bind(pgvectorToSql(vec) as string); // $1
-      // composeFilter consumes the SAME conceptual sequence — pass paramOffset
-      // = next available slot so the inner builder's placeholders chain on.
-      const filterRes = composeFilter(params.filter, builder.peekNext());
-      // Replay filter params into the master builder to keep the single
-      // source of truth (preserves param ordering and prevents drift).
-      for (const p of filterRes.params) builder.bind(p);
+      const filterRes = composeFilter(params.filter, builder);   // $2, $3, ...
 
       const whereParts: string[] = [];
       if (filterRes.where.length > 0) whereParts.push(filterRes.where);

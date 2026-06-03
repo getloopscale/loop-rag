@@ -2,16 +2,22 @@
  * Centralized placeholder-numbering helper for PostgreSQL parameterized
  * queries composed in pieces across multiple modules.
  *
- * Per plan r1-4-x-retrievers-hardening v1.1 ADR D3 + EC-8:
+ * Per plan r1-4-x-retrievers-hardening v1.1 ADR D3 + EC-8, AND R1.4.x.1
+ * T2.1 (ADR D1 — single shared builder; eliminated double-builder + replay
+ * pattern flagged as F-3 / F-10 / M-1 in /review):
  *
  *  - Consumers: `vector-retriever.ts` + `filter-composer.ts`. Both
  *    historically tracked placeholder counts manually (`paramOffset`
- *    closures, `sqlParams.length + 1` arithmetic). The reviewer flagged the
- *    cognitive load as MAJOR in `/review r1-4-retrievers`.
+ *    closures, `sqlParams.length + 1` arithmetic). The R1.4.x ParamBuilder
+ *    had an optional `offset` constructor parameter to bridge two separate
+ *    builders (one in vector-retriever, one in composeFilter). R1.4.x.1
+ *    eliminated the dual-builder pattern: vector-retriever creates ONE
+ *    builder and threads it INTO composeFilter, which binds directly on it.
+ *    Single source of truth; no replay loop.
  *
- *  - `bind(value)` returns the `$N` literal AND records the value. A single
- *    counter (the underlying params array length) is the single source of
- *    truth — no separate `paramOffset` to keep in sync.
+ *  - `bind(value)` returns the `$N` literal AND records the value. First
+ *    bind returns `$1`. Caller responsibility to thread the SAME builder
+ *    instance through composeFilter + any subsequent binds.
  *
  *  - EC-8 absorbed: `bind` accepts `value: unknown` per Inquebrável Rule 11
  *    (YAGNI). `RetrieveParamsSchema.parse()` upstream guarantees no
@@ -19,25 +25,19 @@
  *    caller bypassing Zod and binding `undefined` lets the pg driver raise
  *    at query time — typed domain-error wrapping is the consumer's job, not
  *    this helper's.
+ *
+ *  - Public API: ParamBuilder is now re-exported from `looprag/retrievers`
+ *    so external consumers of composeFilter can construct a shared builder.
  */
 
 export class ParamBuilder {
   private readonly _params: unknown[] = [];
-  private readonly _offset: number;
 
-  /** `offset` is the number of placeholder slots ALREADY consumed by the
-   * caller before this builder existed. When `offset = 1`, the first
-   * `bind()` returns `$2` — matches the legacy `composeFilter(filter, 2)`
-   * semantics where `$1` was the query-vector placeholder. Default 0 means
-   * the first bind returns `$1`. */
-  constructor(offset = 0) {
-    this._offset = offset;
-  }
-
-  /** Bind a value; returns the `$N` placeholder for it. */
+  /** Bind a value; returns the `$N` placeholder for it. The first `bind()`
+   * returns `$1`. */
   bind(value: unknown): string {
     this._params.push(value);
-    return `$${this._offset + this._params.length}`;
+    return `$${this._params.length}`;
   }
 
   /** Defensive copy so caller mutation does not affect internal state. */
@@ -48,11 +48,5 @@ export class ParamBuilder {
   /** Current number of bound values. */
   getCount(): number {
     return this._params.length;
-  }
-
-  /** Index of the next placeholder this builder will emit (1-based). Useful
-   * for callers that need to peek before binding. */
-  peekNext(): number {
-    return this._offset + this._params.length + 1;
   }
 }
