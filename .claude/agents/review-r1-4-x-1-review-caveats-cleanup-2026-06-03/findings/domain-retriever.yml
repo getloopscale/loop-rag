@@ -1,0 +1,141 @@
+agent: review-r1-4-x-1-review-caveats-cleanup-domain-retriever
+review_target: main..HEAD for plan r1-4-x-1-review-caveats-cleanup
+domain: retriever
+domain_specific_patterns_checked:
+  - PRE-FILTER cosine retrieval placeholder sequencing
+  - single-shared-ParamBuilder pattern (ADR D1)
+  - EC-6 jsonb_typeof numeric guard
+  - EC-3 SQL emit snapshot lock
+  - EC-10 ORDER BY tie-breaker (c.id ASC)
+  - EC-6 ScoredChunkSchema.safeParse + RetrieverError wrap at mapRow
+  - HNSW EXPLAIN integration verification
+  - cross-collection isolation
+  - c. alias coupling (F-4 absorbed)
+  - ParamBuilder public API surface (bind/getParams/getCount)
+findings:
+  - id: F-dom-retriever-1
+    severity: MINOR
+    file: src/retrievers/_internal/param-builder.ts
+    line: 38
+    plan_ref: R1.4.x.1 ADR D1 — single shared ParamBuilder
+    summary: bind(value:unknown) uses unknown but does not surface a generic type parameter to callers
+    evidence: |
+      `bind(value: unknown): string` discards caller type information. Composer
+      binds keys (string), bare values (MetadataValue), and arrays
+      (MetadataValue[]) — all collapsing to unknown[] in getParams(). Pg
+      driver tolerates, but call sites lose IDE-level safety on what was bound.
+    recommended_action: Optional follow-up — make bind generic (`bind<T>(value:T):string`) and have getParams return `unknown[]` still; cost is near-zero and improves discoverability. NOT a blocker since EC-8 explicitly accepts the `unknown` shape per Inquebrável Rule 11 (YAGNI). Defer unless a real consumer emerges that wants typed param echo.
+  - id: F-dom-retriever-2
+    severity: MINOR
+    file: src/retrievers/filter-composer.ts
+    line: 58-62
+    plan_ref: R1.4.x.1 ADR D2 path a — F-4 absorbed (c. alias hardcoded)
+    summary: c. alias hardcoding documented in file JSDoc but NOT in the exported composeFilter() function-level JSDoc that consumers read at usage site
+    evidence: |
+      File-level JSDoc (lines 58-62) explains the hardcode + deferral rationale.
+      The exported composeFilter() function JSDoc (lines 47-62, which is the
+      same block — confirmed) does cover it. However: external consumers of
+      looprag/retrievers (R1.5 pipeline, R2.1 hybrid) discovering composeFilter
+      via IDE intellisense / TypeScript LSP will typically see only the IMMEDIATE
+      function signature popup, NOT the file-level block. The "MUST alias chunks
+      AS c" requirement is a runtime correctness contract (wrong alias → SQL
+      error) that warrants surfacing at the symbol's TSDoc line, not only the
+      file-level docblock.
+    recommended_action: Add a one-line @example or precondition note directly above the `export function composeFilter` signature: e.g. `* @precondition Caller SQL MUST alias chunks AS c (e.g., `FROM chunks AS c`). Emit fragments reference `c.metadata`.` Cheap; defends downstream R1.5/R2.1 plan integration against runtime SQL errors.
+  - id: F-dom-retriever-3
+    severity: MINOR
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 259-310
+    plan_ref: R1.4.x.1 T5.1 F-9 — HNSW integration
+    summary: integration_uses_hnsw_index_under_seqscan_off uses 12 rows + SET LOCAL enable_seqscan=off but does NOT ANALYZE — planner stats are stale on freshly seeded table
+    evidence: |
+      For pgvector HNSW with 12 rows AND seqscan disabled, the planner WILL
+      pick the index in practice (smoke-PASSed in CI per plan). However, the
+      test contains no ANALYZE after seedCorpus and no fallback for the
+      legitimate case where planner picks a bitmap on small tables. The
+      EXPLAIN regex `/hnsw|embeddings_vector/i` IS sufficiently liberal to
+      match both `Index Scan using embeddings_vector_hnsw` AND `Index Cond`
+      forms — that's defensive. BUT: the test will flake on future pgvector
+      versions that emit a different plan node type (e.g., a new "HNSW Scan"
+      node post-pgvector 0.7). Worth noting in the test docstring.
+    recommended_action: Optional — add `await pool.query('ANALYZE chunks; ANALYZE embeddings;')` after seedCorpus to ensure stats reflect the 12 rows; add a docstring note "test asserts presence of an Index Scan whose name matches /hnsw|embeddings_vector/i; future pgvector node-type renames may require updating the regex". Not blocking — current test PASSes per dogfood evidence.
+  - id: F-dom-retriever-4
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 112-145
+    plan_ref: R1.4.x.1 T2.1 ADR D1 — placeholder sequencing post-refactor
+    summary: SQL placeholder sequencing verified end-to-end and correct
+    evidence: |
+      Verified by tracing builder.bind() call order in retrieve():
+      L113: vec → $1
+      L114: composeFilter(filter, builder) → $2..$K (key+val pairs per WHERE node)
+      L119: collection → $(K+1) when present
+      L125: top_k → $(K+2) or $(K+1) when no collection
+      The SQL template at L127-143 references vecPh=$1 (used twice: SELECT
+      score expr + ORDER BY), filter fragments inline emit `$N` via builder,
+      collection emits `c.collection_id = ${collPh}`, LIMIT ${limitPh}. ALL
+      `$N` references derive from builder.bind() return values — no manual
+      arithmetic. EC-3 snapshot tests (filter-composer.test.ts lines 205-231)
+      lock the 3 canonical shapes; sequencing is provably correct for ANY
+      filter tree because numbering is owned by the single builder instance.
+      Concerns about "scenarios not in 3 snapshots (e.g. $gt+$and+$in nested)"
+      are resolved structurally: the builder makes the numbering CORRECT BY
+      CONSTRUCTION — every composeOperator/composeField path goes through
+      builder.bind which monotonically increments. No code path can emit a
+      stale `$N` literal because there is no `$N` literal anywhere except
+      builder.bind() return values.
+    recommended_action: None. Architectural correctness verified.
+  - id: F-dom-retriever-5
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 165-175
+    plan_ref: R1.4 EC-6 ScoredChunkSchema.safeParse + RetrieverError wrap
+    summary: EC-6 wrap preserved correctly at mapRow level post-refactor
+    evidence: |
+      mapRow() (L151-176) parses every row via ScoredChunkSchema.safeParse;
+      on failure wraps the ZodError in a RetrieverError with {row_id} context.
+      Confirmed by EC-6 unit test at vector-retriever.test.ts L266-283.
+      Refactor did not touch mapRow — preserved verbatim.
+    recommended_action: None.
+  - id: F-dom-retriever-6
+    severity: INFO
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 208-229
+    plan_ref: R1.4 scenario 6 — cross-collection isolation
+    summary: Cross-collection isolation works correctly with the shared-builder pattern
+    evidence: |
+      Scenario 6 (integration_cross_collection_isolation_real_pgvector) seeds
+      2 collections each with a doc + chunk + embedding; queries with
+      collection=collA; asserts exactly 1 row returned (the docA chunk).
+      The shared-builder pattern threads collection_id through the SAME
+      builder used by filter, AFTER filter binds. Numbering is correct;
+      isolation is enforced at the WHERE `c.collection_id = $N` predicate
+      regardless of whether filter is present or absent.
+    recommended_action: None.
+  - id: F-dom-retriever-7
+    severity: INFO
+    file: src/retrievers/filter-composer.ts
+    line: 196-204
+    plan_ref: R1.4.x EC-6 jsonb_typeof guard
+    summary: EC-6 jsonb_typeof numeric guard preserved across the refactor and exercised by integration test scenario 4
+    evidence: |
+      composeOperator at L203 emits the LOCKED form:
+      `(jsonb_typeof(c.metadata->${keyPh}::text) = 'number' AND
+        (c.metadata->>${keyPh}::text)::numeric ${sqlOp} ${vPh}::numeric)`
+      EXACT-text asserted by filter-composer.test.ts L60-63. Integration
+      scenario 4 (T3.1 integration_filter_gt_real_pgvector, lines 130-171)
+      seeds the mixed-type corpus {0.8, 0.3, "abc", missing} and asserts
+      ONLY chunk A (numeric 0.8 > 0.5) is returned — proves the SQL guard
+      runs against real pgvector AND filters out string + missing fields
+      without raising `invalid input syntax for type numeric`.
+    recommended_action: None.
+summary:
+  total_findings: 7
+  by_severity:
+    BLOCKER: 0
+    CRITICAL: 0
+    MAJOR: 0
+    MINOR: 3
+    INFO: 4
+  domain_correctness: SOLID — single-shared-builder refactor is structurally correct by construction; all EC absorptions preserved; integration scenarios exercise real pgvector for the load-bearing paths (PRE-FILTER ordering, jsonb_typeof guard, HNSW index hit, cross-collection isolation, injection safety).
+  recommendation: NO_BLOCKERS — proceed to merge. 3 MINOR items are cosmetic/defensive improvements suitable for follow-up cycles, none gate the release.
