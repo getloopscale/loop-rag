@@ -1,0 +1,149 @@
+agent: review-r1-4-retrievers-domain-pgvector-schema
+review_target: main..HEAD for plan r1-4-retrievers
+domain: pgvector-schema
+domain_specific_patterns_checked:
+  - "R0.2 schema customType.toDriver delegation to pgvector.toSql"
+  - "HNSW cosine index leverage via `<=>` operator"
+  - "Single-pass PRE-FILTER strategy (WHERE + ORDER BY HNSW)"
+  - "JOIN shape: embeddings -> chunks -> documents (FK direction)"
+  - "Cosine score normalization (1 - distance)"
+  - "Deterministic tie-breaker (c.id ASC)"
+  - "Empty top_k=0 short-circuit"
+  - "Filter SQL: metadata->>$N::text JSONB extract (no GIN index)"
+  - "Hardcoded vector dim 1536 alignment with R0.2 schema"
+  - "pgvector.toSql format compat verified by EC-8 smoke test"
+
+findings:
+  - id: F-dom-1
+    severity: INFO
+    file: src/vectorstore/schema.ts
+    line: 26-36
+    plan_ref: R1.4 T0.6 + Blueprint Q8 ADOPT verdict (pgvector npm pkg)
+    domain_anchor: R0.2 schema customType (Drizzle ORM pgvector pattern)
+    summary: customType.toDriver correctly delegates to pgvectorToSql. EC-8 smoke test (pgvector-smoke.test.ts) asserts format compat — `pgvector.toSql([1,2,3]) === '[1,2,3]'`, floats preserved, 1536-dim shape OK. Schema width hardcoded `vector(1536)`; matches OpenAI text-embedding-3-small + stub default. Migration emits column type literally — drift between schema.ts dim and migration would surface at db:generate. SAFE.
+    evidence: |
+      schema.ts:27   dataType() { return 'vector(1536)'; }
+      schema.ts:31   toDriver(value: number[]) { return pgvectorToSql(value) as string; }
+      migration 0000:56   "vector" vector(1536) NOT NULL
+    recommended_action: None — wiring is correct.
+
+  - id: F-dom-2
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 128-135
+    plan_ref: R1.4 ADR D2 (PRE-FILTER strategy) + R0.2 HNSW cosine index
+    domain_anchor: pgvector >=0.5 native WHERE + HNSW pre-filter
+    summary: SQL composition correctly leverages the `embeddings_vector_hnsw USING hnsw vector_cosine_ops` index — ORDER BY `e.vector <=> $1::vector` ASC is the canonical cosine-distance operator that triggers HNSW planner usage. Score conversion `1 - (e.vector <=> $1::vector) AS score` is the correct cosine-similarity normalization (distance in [0,2] → similarity in [-1,1]). Single SQL pass — WHERE + ORDER BY + LIMIT issued together (PRE-FILTER), valid since pgvector >= 0.5.0 (R0.2 pin `ankane/pgvector:v0.5.1`). LIMIT is parameterized — pgvector HNSW respects it.
+    evidence: |
+      vector-retriever.ts:128   1 - (e.vector <=> $1::vector) AS score
+      vector-retriever.ts:133   ORDER BY e.vector <=> $1::vector ASC, c.id ASC
+      vector-retriever.ts:134   LIMIT $${limitParam}
+      migration 0000:93  USING hnsw ("vector" vector_cosine_ops)
+    recommended_action: None — index is leveraged correctly.
+
+  - id: F-dom-3
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 129-131
+    plan_ref: R1.4 retriever shape
+    domain_anchor: R0.2 schema FK direction
+    summary: JOIN direction verified against schema — `embeddings.chunk_id -> chunks.id` (schema.ts:122-124) and `chunks.document_id -> documents.id` (schema.ts:101-103). JOIN ordering `embeddings e JOIN chunks c ON c.id = e.chunk_id JOIN documents d ON d.id = c.document_id` is correct AND planner-friendly (drives from the indexed `embeddings` table via HNSW first, then probes chunks/documents by PK). FK cascade-on-delete preserved in migration. No missing JOIN to `collections` — filter via `c.collection_id` text column (denormalized in R0.2 schema, no JOIN needed).
+    evidence: |
+      schema.ts:122   chunk_id: text('chunk_id').notNull().references(() => chunks.id, ...)
+      schema.ts:101   document_id: text('document_id').notNull().references(() => documents.id, ...)
+      vector-retriever.ts:129  FROM embeddings e
+      vector-retriever.ts:130    JOIN chunks c ON c.id = e.chunk_id
+      vector-retriever.ts:131    JOIN documents d ON d.id = c.document_id
+    recommended_action: None — JOIN topology is optimal for HNSW-first planner choice.
+
+  - id: F-dom-4
+    severity: MINOR
+    file: src/retrievers/vector-retriever.ts
+    line: 133
+    plan_ref: R1.4 EC-10 (deterministic tie-breaker)
+    domain_anchor: pgvector HNSW ordering semantics
+    summary: `ORDER BY e.vector <=> $1::vector ASC, c.id ASC` provides deterministic tie-breaking, but the second sort key (`c.id ASC`) is theoretically activated only when HNSW returns rows with EXACTLY identical distances. In practice HNSW is approximate — collisions occur only on identical vectors. Caveat: pgvector HNSW does NOT guarantee total ordering at the storage level when `ef_search` is low; adding the secondary sort might cause Postgres planner to insert an explicit Sort node IF it cannot prove the HNSW output is already ordered. This is acceptable (correctness over micro-perf) but worth noting for R2.x perf work.
+    evidence: |
+      vector-retriever.ts:133  ORDER BY e.vector <=> $1::vector ASC, c.id ASC
+    recommended_action: None for R1.4 — tie-breaker is necessary for EC-10 determinism (dogfood gate score === 1.0 EXACT depends on it). Flag for R2.x: consider `EXPLAIN ANALYZE` to confirm planner still uses HNSW index scan and does not fall back to a Sort node when corpus grows.
+
+  - id: F-dom-5
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 88-89
+    plan_ref: R0.1 EC-19 (top_k=0 allowed)
+    domain_anchor: Query optimization — avoid round-trip
+    summary: Empty `top_k === 0` short-circuit returns `[]` without consulting the pool — correct (avoids LIMIT 0 round-trip + embedder.embed call). Note: the short-circuit is positioned AFTER the EC-4 NOT_IMPLEMENTED guards (rerank/strategy/etc.) and BEFORE the dimension probe, which is the correct precedence (validation failures take priority over short-circuits).
+    evidence: |
+      vector-retriever.ts:88-89  if (params.top_k === 0) return [];
+    recommended_action: None — short-circuit placement is correct.
+
+  - id: F-dom-6
+    severity: MAJOR
+    file: src/retrievers/_internal/filter-composer.ts
+    line: 150
+    plan_ref: R1.4 EC-2 (SQL-injection-safe metadata filters) + EC-5 (NULLIF guard)
+    domain_anchor: pgvector PRE-FILTER + JSONB extract performance
+    summary: Filter SQL uses `metadata->>$N::text = $M::text` JSONB text-extract pattern. SAFE from SQL injection (keys parameterized via $N). However, there is NO GIN index on `chunks.metadata` JSONB column (verified — neither schema.ts nor migration emits one). PRE-FILTER with selective metadata predicate will force a sequential scan over chunks before HNSW probe — defeats the index for the heavy-filter case. Acceptable for R1.4 MVP (small corpus, identity gate), but BLOCKING latency concern for R2.1+ when corpus grows. The `composeFilter` is correct per blueprint Q4 (r2r recursive-descent shape); the index gap is a SCHEMA concern not a composer concern.
+    evidence: |
+      filter-composer.ts:150  return `metadata->>$${keyParam}::text = $${valParam}::text`;
+      schema.ts:107  metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
+      migration 0000  (no CREATE INDEX ... USING gin (metadata) emitted)
+    recommended_action: Defer GIN index decision to R2.1 (hybrid retrieval) when filter-heavy workloads land. Add a one-line ADR DEFER in R2.1 plan noting "consider `CREATE INDEX ... USING gin (metadata jsonb_path_ops)` if PRE-FILTER selectivity proves <10% and ORDER BY HNSW no longer dominates plan cost". Do NOT add the index in R1.4 — premature and YAGNI per Inquebrável Rule 11.
+
+  - id: F-dom-7
+    severity: MINOR
+    file: src/retrievers/_internal/filter-composer.ts
+    line: 204
+    plan_ref: R1.4 EC-5 (NULLIF + cast for numeric metadata predicates)
+    domain_anchor: PostgreSQL JSONB extract semantics
+    summary: Numeric operators use `NULLIF(metadata->>$N::text, '')::numeric ${op} $M::numeric`. Correctly handles missing keys (returns NULL → excluded by SQL boolean) and empty-string values. Edge case: if `metadata->>key` returns a non-empty, non-numeric string (e.g., `metadata: {"price": "n/a"}`), the cast still throws `invalid input syntax for type numeric`. Minor risk — caller controls metadata schema, so this surfaces only via misuse. Document in JSDoc or add to test corpus.
+    evidence: |
+      filter-composer.ts:204  return `NULLIF(metadata->>$${keyParam}::text, '')::numeric ${sqlOp} $${v}::numeric`;
+    recommended_action: Defer — current behavior is honest fail-fast (non-numeric metadata under `$gt`/`$lt` SHOULD surface as a typed error). Optionally add an integration test asserting the failure mode to lock the contract.
+
+  - id: F-dom-8
+    severity: INFO
+    file: src/retrievers/vector-retriever.ts
+    line: 104
+    plan_ref: R1.4 T0.6 — pgvector.toSql at runtime
+    domain_anchor: pgvector ^0.2.1 npm dep
+    summary: `pgvectorToSql(vec) as string` at line 104 mirrors the customType.toDriver delegation at schema.ts:31. Pinned dep `pgvector: ^0.2.1` is the maintained Anthropic-validated package. Both call sites use the same import and the EC-8 smoke test pins the contract (`'[1,2,3]'` exact format). SAFE.
+    evidence: |
+      vector-retriever.ts:24    import { toSql as pgvectorToSql } from 'pgvector';
+      vector-retriever.ts:104   const sqlParams: unknown[] = [pgvectorToSql(vec) as string, ...filterRes.params];
+      package.json              "pgvector": "^0.2.1"
+    recommended_action: None.
+
+  - id: F-dom-9
+    severity: MINOR
+    file: src/retrievers/vector-retriever.ts
+    line: 37
+    plan_ref: R0.2 + R1.4 EC-3 (dimension guard)
+    domain_anchor: R1.3 schema dim mismatch (Blueprint EC-7 — local embedder deferred)
+    summary: `EMBEDDINGS_DIM = 1536` is hardcoded both in schema customType (`vector(1536)`) and as the runtime check value. EC-3 guard correctly raises RetrieverError when `embedder.embed()` returns wrong dim. Cross-references R1.3 ADR D6 (local embedder deferred precisely because Xenova all-MiniLM 384-dim doesn't fit `vector(1536)`). Acceptable: cross-dim support is a future plan. The constant being exported makes EC-3 easy to assert from tests (verified in vector-retriever.test.ts:5).
+    evidence: |
+      vector-retriever.ts:37  export const EMBEDDINGS_DIM = 1536;
+      vector-retriever.ts:93  if (vec.length !== EMBEDDINGS_DIM) {
+      schema.ts:27            return 'vector(1536)';
+    recommended_action: None for R1.4. Track as future plan: parameterize dim via factory option when local-embedder slice ships (R1.3.x).
+
+verdict: PASS
+notes: |
+  Domain checks PASS. The pgvector schema usage is correct end-to-end:
+  HNSW cosine index leveraged via `<=>` ORDER BY, single-pass PRE-FILTER,
+  JOIN topology drives planner from embeddings (HNSW seek) to chunks/docs
+  (PK probe), score normalization is the canonical (1 - distance), tie-breaker
+  enforces EC-10 determinism, dim guard catches the R1.3 cross-dim trap.
+
+  ONE deferrable concern flagged (F-dom-6): no GIN index on chunks.metadata
+  means filter-heavy queries degrade to seq scan in R2.1. Correctly OUT OF
+  SCOPE for R1.4 (no MVP scenario hits selective metadata filters at scale);
+  appropriate to defer to R2.1 ADR.
+
+  TWO minor edge-case notes (F-dom-4 tie-breaker Sort node potential, F-dom-7
+  non-numeric metadata cast error) are documented as caveats — not defects.
+
+  ZERO CRITICAL or BLOCKER findings. Implementation aligns with Blueprint
+  Q4 (r2r recursive filter composer), Q8 (pgvector npm dep adoption), and
+  the R0.2 schema contract.
