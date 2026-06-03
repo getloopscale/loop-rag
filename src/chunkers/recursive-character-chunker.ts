@@ -1,0 +1,228 @@
+/**
+ * Recursive character chunker.
+ *
+ * Algorithm adapted from langchain's `RecursiveCharacterTextSplitter` (MIT).
+ * Reference Python ancestor used during R1.2 discovery:
+ *   `.claude/knowledge-base/references/r2r/py/shared/utils/splitter/text.py`
+ *   lines 1219-1764 (RecursiveCharacterTextSplitter), 421-619 (TextSplitter ABC),
+ *   lines 502-546 (_merge_splits sliding window with overlap).
+ *
+ * Per plan r1-2-chunkers v1.1 ADRs:
+ *  - D1: single `Chunker<LoadedChunk>` interface, factory function.
+ *  - D4: emits `ChunkedFragment` (intermediate type) not R0.1 `Chunk`.
+ *  - D7: default `chunkSize=256, chunkOverlap=32` for embedding-context budget.
+ *  - EC-4 (MUST FIX): throws when input mixes multiple sourceUris (fail-fast).
+ *  - EC-6 (SHOULD TEST): emits chunks with `oversize_atomic = true` when a
+ *    single token-budget-overflow chunk cannot be split further.
+ *  - EC-10 (DOCUMENT): MVP joins entire input stream into a single string
+ *    before splitting (simpler than streaming windowed merge); revisit when
+ *    100MB+ docs are measured.
+ */
+
+import type { LoadedChunk } from '../loaders/types.js';
+
+import { ChunkerError, type ChunkOptions, type ChunkedFragment, type Chunker, type Tokenizer } from './types.js';
+
+/** Default separator hierarchy: paragraph → line → word → char. */
+const DEFAULT_SEPARATORS: readonly string[] = ['\n\n', '\n', ' ', ''];
+
+export interface RecursiveCharacterChunkerOptions {
+  tokenizer: Tokenizer;
+  /** Max tokens per chunk. Default 256 per ADR D7. */
+  chunkSize?: number;
+  /** Overlap in tokens between adjacent chunks. Default 32 per ADR D7.
+   * MUST be strictly less than chunkSize (equal would loop infinitely). */
+  chunkOverlap?: number;
+  /** Override separator hierarchy. Default `['\n\n', '\n', ' ', '']`. */
+  separators?: readonly string[];
+}
+
+interface InternalOptions {
+  tokenizer: Tokenizer;
+  chunkSize: number;
+  chunkOverlap: number;
+  separators: readonly string[];
+}
+
+function escapeForRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Splits text by the given separator. Empty separator splits to single
+ * characters (matches langchain semantics). */
+function splitByRaw(text: string, separator: string): string[] {
+  if (separator === '') return Array.from(text);
+  return text.split(new RegExp(escapeForRegex(separator)));
+}
+
+/** Sliding-window merge with overlap. Mirrors r2r `_merge_splits` (text.py
+ * lines 502-546). Length function is token count via injected tokenizer. */
+function mergeSplits(
+  splits: string[],
+  separator: string,
+  opts: InternalOptions,
+): string[] {
+  const { tokenizer, chunkSize, chunkOverlap } = opts;
+  const sepLen = tokenizer.encode(separator).length;
+  const out: string[] = [];
+  let current: string[] = [];
+  let total = 0;
+  for (const piece of splits) {
+    const pieceLen = tokenizer.encode(piece).length;
+    if (
+      total + pieceLen + (current.length > 0 ? sepLen : 0) >
+      chunkSize
+    ) {
+      if (current.length > 0) {
+        out.push(current.join(separator));
+        // Maintain overlap: pop from front until total cumulative drops to
+        // <= chunkOverlap OR adding the next piece still overflows.
+        while (
+          total > chunkOverlap ||
+          (total + pieceLen + (current.length > 0 ? sepLen : 0) > chunkSize &&
+            total > 0)
+        ) {
+          const head = current[0];
+          if (head === undefined) break;
+          total -= tokenizer.encode(head).length + (current.length > 1 ? sepLen : 0);
+          current = current.slice(1);
+        }
+      }
+    }
+    current.push(piece);
+    total += pieceLen + (current.length > 1 ? sepLen : 0);
+  }
+  if (current.length > 0) {
+    out.push(current.join(separator));
+  }
+  return out;
+}
+
+function recursiveSplit(
+  text: string,
+  separators: readonly string[],
+  opts: InternalOptions,
+): string[] {
+  const finalChunks: string[] = [];
+  let separator = separators[separators.length - 1] ?? '';
+  let newSeparators: readonly string[] = [];
+  for (let i = 0; i < separators.length; i++) {
+    const candidate = separators[i] ?? '';
+    if (candidate === '') {
+      separator = candidate;
+      break;
+    }
+    if (new RegExp(escapeForRegex(candidate)).test(text)) {
+      separator = candidate;
+      newSeparators = separators.slice(i + 1);
+      break;
+    }
+  }
+  const splits = splitByRaw(text, separator);
+  let goodSplits: string[] = [];
+  for (const s of splits) {
+    if (opts.tokenizer.encode(s).length < opts.chunkSize) {
+      goodSplits.push(s);
+    } else {
+      if (goodSplits.length > 0) {
+        finalChunks.push(...mergeSplits(goodSplits, separator, opts));
+        goodSplits = [];
+      }
+      if (newSeparators.length === 0) {
+        // Leaf — accept the oversized split as-is; will be flagged
+        // oversize_atomic at emit time.
+        finalChunks.push(s);
+      } else {
+        finalChunks.push(...recursiveSplit(s, newSeparators, opts));
+      }
+    }
+  }
+  if (goodSplits.length > 0) {
+    finalChunks.push(...mergeSplits(goodSplits, separator, opts));
+  }
+  return finalChunks;
+}
+
+async function collectInput(
+  input: AsyncIterable<LoadedChunk>,
+): Promise<{
+  text: string;
+  sourceUris: Set<string>;
+  pageNumber?: number;
+  headingPath?: string[];
+}> {
+  const parts: string[] = [];
+  const sourceUris = new Set<string>();
+  let pageNumber: number | undefined;
+  let headingPath: string[] | undefined;
+  for await (const chunk of input) {
+    parts.push(chunk.text);
+    sourceUris.add(chunk.meta.sourceUri);
+    if (pageNumber === undefined) pageNumber = chunk.meta.pageNumber;
+    if (headingPath === undefined) headingPath = chunk.meta.headingPath;
+  }
+  return { text: parts.join('\n\n'), sourceUris, pageNumber, headingPath };
+}
+
+export function createRecursiveCharacterChunker(
+  options: RecursiveCharacterChunkerOptions,
+): Chunker {
+  const chunkSize = options.chunkSize ?? 256;
+  const chunkOverlap = options.chunkOverlap ?? 32;
+  if (chunkOverlap >= chunkSize) {
+    throw new ChunkerError(
+      'chunkOverlap must be strictly less than chunkSize',
+      null,
+      { chunkSize, chunkOverlap },
+    );
+  }
+  const internal: InternalOptions = {
+    tokenizer: options.tokenizer,
+    chunkSize,
+    chunkOverlap,
+    separators: options.separators ?? DEFAULT_SEPARATORS,
+  };
+
+  return {
+    async *chunk(
+      input: AsyncIterable<LoadedChunk>,
+      opts?: ChunkOptions,
+    ): AsyncIterable<ChunkedFragment> {
+      const { text, sourceUris, pageNumber, headingPath } =
+        await collectInput(input);
+      if (sourceUris.size > 1) {
+        throw new ChunkerError(
+          'multiple sourceUri in input — chunker requires single source per invocation',
+          null,
+          { uris: Array.from(sourceUris) },
+        );
+      }
+      if (text.length === 0) return;
+      const resolvedSourceUri =
+        opts?.sourceUri ??
+        sourceUris.values().next().value ??
+        'memory://buffer';
+      const pieces = recursiveSplit(text, internal.separators, internal);
+      let chunkIndex = 0;
+      for (const piece of pieces) {
+        if (piece.length === 0) continue;
+        const tokenCount = internal.tokenizer.encode(piece).length;
+        const fragment: ChunkedFragment = {
+          text: piece,
+          tokenCount,
+          meta: {
+            sourceUri: resolvedSourceUri,
+            chunkIndex,
+            ...(pageNumber !== undefined ? { pageNumber } : {}),
+            ...(headingPath !== undefined ? { headingPath } : {}),
+            ...(tokenCount > internal.chunkSize
+              ? { oversize_atomic: true }
+              : {}),
+          },
+        };
+        chunkIndex++;
+        yield fragment;
+      }
+    },
+  };
+}
