@@ -45,4 +45,19 @@ describe('RehypeHtmlLoader (T1.4)', () => {
     );
     expect(chunks[0]?.meta.sourceUri).toBe('file:///tmp/a.html');
   });
+
+  it('strips all script/style/noscript content from script-tag.html', async () => {
+    const buf = await readFile(fixturePath('html/script-tag.html'));
+    const chunks = await collect(createRehypeHtmlLoader().load(buf));
+    const allText = chunks.map((c) => c.text).join(' ');
+    const allHeadings = chunks.flatMap((c) => c.meta.headingPath ?? []);
+    // Stripped content must never appear in any chunk text
+    expect(allText).not.toContain('console.log');
+    expect(allText).not.toContain('"secret"');
+    expect(allText).not.toContain('color: red');
+    expect(allText).not.toContain('fallback');
+    // Visible <p> body lands in chunk text; <h1> title lands in headingPath metadata
+    expect(allText).toContain('Visible paragraph.');
+    expect(allHeadings).toContain('Title');
+  });
 });
