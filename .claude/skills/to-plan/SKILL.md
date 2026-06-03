@@ -84,6 +84,42 @@ The plan SHALL:
 
 If the agent does not honor Step 0, `/plan-confidence` will deduct via the `architecture_compliance` sub-report and may apply `soft_floor_low_architecture_compliance` (cap 89).
 
+### Step 0e — MANDATORY: Inventory existing public contracts + integration tests (added 2026-06-02 — INQUEBRÁVEL)
+
+Source of truth: [`.claude/rules/contracts-and-integration-tests-golden-rule.md`](../../rules/contracts-and-integration-tests-golden-rule.md). Plans missing the resulting `## Integration Tests` section in their body are capped at INVALID (49) by `/plan-confidence` — no exception except the documented grandfather marker.
+
+Before drafting tasks, build a working inventory of TWO categories:
+
+**1. Existing public contracts.** Read `package.json#exports` and list every subpath the plan will CONSUME or EXTEND:
+
+```bash
+# Enumerate every subpath the project currently exports.
+jq -r '.exports | keys[]' package.json
+```
+
+For each subpath, decide:
+- **CONSUME** — plan imports types or symbols from it (record in "Existing contracts consumed" subtable).
+- **EXTEND** — plan adds a NEW subpath (record in "NEW public contracts EXTENDED" subtable AND in the relevant task's `Files to edit`).
+- **NEITHER** — plan does not interact (do NOT list).
+
+Silent extension of `package.json#exports` triggers the hard cap `plan_contract_extension_undeclared` (49).
+
+**2. Existing integration tests.** Enumerate the current `tests/integration/` tree and list every test file the plan will TOUCH or ADD:
+
+```bash
+# Enumerate every integration test file currently in the repo.
+find tests/integration -name "*.test.ts" -type f | sort
+```
+
+For each test file, decide:
+- **TOUCH** — plan will edit an EXISTING file (record in "Existing integration tests this plan TOUCHES" subtable AND in the relevant task's `Files to edit`).
+- **ADD** — plan creates a NEW file (record in "NEW integration tests this plan ADDS" subtable, declare scenarios, fixtures, env vars).
+- **NEITHER** — plan does not interact (do NOT list).
+
+Silent edit of an existing integration test triggers `plan_existing_test_touch_undeclared` (cap 70). NEW test paths that violate the active vitest glob (e.g., `src/loaders/*.integration.ts` instead of `tests/integration/loaders/*.test.ts`) trigger `plan_integration_test_path_unreachable` (49).
+
+**Output:** the four required sub-tables of the `## Integration Tests` section in the plan body. Use the literal `(none)` row for honestly empty categories — empty all four → soft cap 89.
+
 #### Pre-flight path validation (added 2026-05-26 — closes v0-4a T0.1 retrospective gap)
 
 Every plan task's `#### Files to edit` AND `#### TDD` test paths MUST be reachable by an existing test runner config. The `/to-plan` author MUST validate path patterns BEFORE writing the plan, by running:
