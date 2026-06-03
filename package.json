@@ -52,6 +52,10 @@
     "./chunkers": {
       "types": "./src/chunkers/index.ts",
       "default": "./src/chunkers/index.ts"
+    },
+    "./embedders": {
+      "types": "./src/embedders/index.ts",
+      "default": "./src/embedders/index.ts"
     }
   },
   "engines": {
@@ -101,7 +105,7 @@
     "vitest": "^4.0.0"
   },
   "optionalDependencies": {
-    "openai": "^4.77.0"
+    "openai": "^6.41.0"
   },
   "repository": {
     "type": "git",

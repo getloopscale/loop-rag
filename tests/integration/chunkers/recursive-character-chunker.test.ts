@@ -157,6 +157,27 @@ describe('createRecursiveCharacterChunker (T2.1)', () => {
     tokenizer.dispose?.();
   });
 
+  it('R1.3 T0.1: fail-fast on second distinct sourceUri (≤ 2 iterations)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer });
+    let iterCount = 0;
+    async function* fastFailSource(): AsyncIterable<LoadedChunk> {
+      iterCount++;
+      yield { text: 'one', meta: { sourceUri: 'memory://a', chunkIndex: 0 } };
+      iterCount++;
+      yield { text: 'two', meta: { sourceUri: 'memory://b', chunkIndex: 0 } };
+      iterCount++;
+      yield { text: 'three', meta: { sourceUri: 'memory://b', chunkIndex: 1 } };
+      iterCount++;
+      yield { text: 'four', meta: { sourceUri: 'memory://b', chunkIndex: 2 } };
+    }
+    await expect(collect(chunker.chunk(fastFailSource()))).rejects.toBeInstanceOf(
+      ChunkerError,
+    );
+    expect(iterCount).toBeLessThanOrEqual(2);
+    tokenizer.dispose?.();
+  });
+
   it('EC-6: leaf split that exceeds budget is flagged oversize_atomic', async () => {
     const tokenizer = createTiktokenTokenizer();
     // Korean chars '안' and '녕' each BPE to 2 tokens in cl100k_base.
