@@ -36,8 +36,9 @@ import { executeWithBackoff } from './_internal/execute-with-backoff.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
+  MODEL_TO_TOKENIZER,
   type OpenAIEmbeddingModel,
-} from './_internal/openai-tables.js';
+} from './openai-tables.js';
 import { EmbedderError, type Embedder, type EmbedOptions } from './types.js';
 
 /** Construct-time options for `createOpenAIEmbedder`. */
@@ -47,7 +48,8 @@ export interface OpenAIEmbedderOptions {
   /** Vector dimension. Must appear in `MODEL_TO_DIMENSIONS[model]`. Defaults
    * to the largest (last) value for the selected model per ADR D3. */
   dimensions?: number;
-  /** Token encoder; defaults to `createTiktokenTokenizer({ encoding: 'cl100k_base' })`. */
+  /** Token encoder; defaults to `createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] })`
+   * (R1.4 F-wire-1 absorbed — consumes the lookup table instead of hardcoded literal). */
   tokenizer?: Tokenizer;
   /** Maximum retry attempts for transient failures. Default 3 (per ADR D4). */
   maxRetries?: number;
@@ -79,9 +81,11 @@ function truncateToLimit(
 
   let sliceLen = maxInputTokens;
   // Cap the shrink loop so we never spin indefinitely if a tokenizer
-  // produces wild drift; 32 is conservative — BPE re-encode drift after
-  // 8191 tokens is empirically ≤ 2 tokens.
-  for (let attempt = 0; attempt < 32; attempt++) {
+  // produces wild drift; 8 is empirically generous — BPE re-encode drift
+  // after 8191 tokens is ≤ 2 tokens (R1.3 review F-arch-4 → R1.4 T0.1
+  // tightened from 32 to 8).
+  const TRUNCATE_SHRINK_CAP = 8;
+  for (let attempt = 0; attempt < TRUNCATE_SHRINK_CAP; attempt++) {
     const candidate = tokenizer.decode(tokens.slice(0, sliceLen));
     const reencoded = tokenizer.encode(candidate);
     if (reencoded.length <= maxInputTokens) return candidate;
@@ -95,9 +99,9 @@ function truncateToLimit(
     }
   }
   throw new EmbedderError(
-    'truncation re-encode loop exceeded 32 attempts',
+    `truncation re-encode loop exceeded ${TRUNCATE_SHRINK_CAP} attempts`,
     null,
-    { model, max_input_tokens: maxInputTokens },
+    { model, max_input_tokens: maxInputTokens, cap: TRUNCATE_SHRINK_CAP },
   );
 }
 
@@ -147,7 +151,7 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
   // (4) DI: client + tokenizer.
   const client = opts.client ?? new OpenAI(opts.clientOptions);
   const tokenizer =
-    opts.tokenizer ?? createTiktokenTokenizer({ encoding: 'cl100k_base' });
+    opts.tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] });
 
   const retryOpts = {
     maxRetries: opts.maxRetries ?? 3,
@@ -178,6 +182,21 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
           },
           callOpts?.signal ? { signal: callOpts.signal } : undefined,
         );
+        // R1.4 T0.4 / F-dom-3: defensive guard — OpenAI may return 200 with
+        // fewer (or zero) embeddings on content-filter rejection. Without this
+        // guard, the non-null assertion in `embed` would let `undefined`
+        // propagate silently to the persist layer.
+        if (response.data.length !== truncated.length) {
+          throw new EmbedderError(
+            'OpenAI returned a different number of embeddings than inputs (possible content-filter rejection)',
+            null,
+            {
+              requested: truncated.length,
+              received: response.data.length,
+              model,
+            },
+          );
+        }
         return response.data.map((d) => d.embedding);
       }, retryOpts);
     },

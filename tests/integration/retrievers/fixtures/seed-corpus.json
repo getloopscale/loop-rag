@@ -1,0 +1,52 @@
+[
+  {
+    "fact": "The Eiffel Tower was completed in 1889 for the World's Fair.",
+    "metadata": { "topic": "history", "century": 19, "tier": "gold" },
+    "expected_query": "When was the Eiffel Tower built?"
+  },
+  {
+    "fact": "Octopuses have three hearts and blue copper-based blood.",
+    "metadata": { "topic": "biology", "century": 21, "tier": "gold" },
+    "expected_query": "How many hearts does an octopus have?"
+  },
+  {
+    "fact": "Mount Everest grows roughly four millimeters taller every year.",
+    "metadata": { "topic": "geology", "century": 21, "tier": "silver" },
+    "expected_query": "Is Mount Everest still growing?"
+  },
+  {
+    "fact": "Photosynthesis converts carbon dioxide and water into glucose using sunlight.",
+    "metadata": { "topic": "biology", "century": 19, "tier": "platinum" },
+    "expected_query": "What does photosynthesis produce?"
+  },
+  {
+    "fact": "The Great Wall of China stretches over twenty-one thousand kilometers.",
+    "metadata": { "topic": "history", "century": 18, "tier": "platinum" },
+    "expected_query": "How long is the Great Wall of China?"
+  },
+  {
+    "fact": "Honey does not spoil when stored in a sealed container.",
+    "metadata": { "topic": "chemistry", "century": 20, "tier": "silver" },
+    "expected_query": "Can honey go bad?"
+  },
+  {
+    "fact": "Albatrosses can sleep while gliding above the open ocean.",
+    "metadata": { "topic": "biology", "century": 21, "tier": "gold" },
+    "expected_query": "Do albatrosses sleep mid-flight?"
+  },
+  {
+    "fact": "Bicycles are the most energy-efficient form of human transport.",
+    "metadata": { "topic": "engineering", "century": 19, "tier": "gold" },
+    "expected_query": "Which transport mode is most efficient for humans?"
+  },
+  {
+    "fact": "Quantum entanglement links particles across arbitrary distances instantly.",
+    "metadata": { "topic": "physics", "century": 20, "tier": "platinum" },
+    "expected_query": "What is quantum entanglement?"
+  },
+  {
+    "fact": "The mitochondrion produces ATP energy inside every eukaryotic cell.",
+    "metadata": { "topic": "biology", "century": 20, "tier": "silver" },
+    "expected_query": "What does the mitochondrion do?"
+  }
+]

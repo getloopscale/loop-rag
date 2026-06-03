@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
+import type { TiktokenEncoding } from 'tiktoken';
 
 import {
   MODEL_TO_DIMENSIONS,
@@ -7,7 +9,7 @@ import {
   type OpenAIEmbeddingModel,
 } from '../openai-tables.js';
 
-describe('openai-tables (T1.3)', () => {
+describe('openai-tables (T1.3 / T0.3 promoted)', () => {
   it('MODEL_TO_DIMENSIONS matches r2r openai.py:27-31 (Blueprint Q5)', () => {
     expect(MODEL_TO_DIMENSIONS['text-embedding-3-small']).toEqual([512, 1536]);
     expect(MODEL_TO_DIMENSIONS['text-embedding-3-large']).toEqual([
@@ -19,6 +21,16 @@ describe('openai-tables (T1.3)', () => {
     for (const [, encoding] of Object.entries(MODEL_TO_TOKENIZER)) {
       expect(encoding).toBe('cl100k_base');
     }
+  });
+
+  it('R1.4 EC-7: MODEL_TO_TOKENIZER[model] narrows to TiktokenEncoding (no cast)', () => {
+    // Type-level probe — if the satisfies clause was `string` instead of
+    // `TiktokenEncoding`, this assignment would require an `as TiktokenEncoding`
+    // cast or fail typecheck. The narrowing is what `createOpenAIEmbedder`
+    // relies on to pick the encoding without hardcoding the literal.
+    const enc: TiktokenEncoding = MODEL_TO_TOKENIZER['text-embedding-3-small'];
+    expect(enc).toBe('cl100k_base');
+    expectTypeOf(MODEL_TO_TOKENIZER['text-embedding-3-small']).toMatchTypeOf<TiktokenEncoding>();
   });
 
   it('EC-2: MODEL_TO_MAX_INPUT_TOKENS = 8191 for both 3-small and 3-large', () => {
