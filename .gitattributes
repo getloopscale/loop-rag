@@ -1,0 +1,8 @@
+# Preserve exact bytes in loader fixtures (BOM, CRLF, binary).
+# Required by plan r1-1-loaders v1.1 EC-2 — without these rules Git would
+# normalise CRLF↔LF on Windows / `core.autocrlf=true` setups, breaking the
+# UTF-8 BOM + CRLF edge test against `tests/integration/loaders/fixtures/txt/utf8-bom.txt`.
+tests/integration/loaders/fixtures/**/*.txt  -text
+tests/integration/loaders/fixtures/**/*.md   -text
+tests/integration/loaders/fixtures/**/*.html -text
+tests/integration/loaders/fixtures/**/*.pdf  binary

@@ -57,6 +57,54 @@ The list of specific, measurable sub-goals that, taken together, compose the **G
 
 If the list of sub-goals has more than ~7 entries, the Goal is likely too broad — split the plan.
 
+## Integration Tests
+
+**MANDATORY section.** Source of truth: [`.claude/rules/contracts-and-integration-tests-golden-rule.md`](../../../rules/contracts-and-integration-tests-golden-rule.md). Plans missing this section are capped at INVALID (49) by `/plan-confidence` (stable identifier: `plan_integration_tests_section_missing`).
+
+Declares the plan's interaction with **existing public contracts** (the surface exposed via `package.json#exports` subpaths) and **integration tests** (the `tests/integration/**/*.test.ts` files that exercise behaviour against real I/O and dependencies). Required because:
+
+1. Cross-cycle visibility — `/review` cannot audit "did the diff actually cover the public surface" without an explicit declaration of what surface the plan claimed to touch.
+2. CI honesty — a test that SKIPS without being declared "out of scope" creates false-positive Dogfood gates (R1.1 retrospective evidence).
+3. Forward planning — downstream plans need a stable inventory of contracts; implicit additions to `package.json#exports` are silent breakage.
+
+All four sub-tables are REQUIRED. Use the literal `(none)` row when honestly empty (an empty all four → soft cap 89 `soft_floor_integration_tests_section_empty`).
+
+### Existing contracts consumed
+
+| Subpath | Used for | Reference |
+|---|---|---|
+| `looprag/contract/<module>` | <why this plan needs it> | <ADR / Roadmap ID> |
+| (none) | | |
+
+### Existing integration tests this plan TOUCHES
+
+| Test file | What changes | Why |
+|---|---|---|
+| `tests/integration/<area>/<file>.test.ts` | <add scenario / refactor setup / etc.> | <evidence> |
+| (none) | | |
+
+### NEW integration tests this plan ADDS
+
+| Test file | Scenarios covered | Fixtures used | Env vars required |
+|---|---|---|---|
+| `tests/integration/<area>/<file>.test.ts` | <comma-separated scenarios> | <path to fixtures or "(none — pure in-memory)"> | <e.g., `LOOPRAG_PG_URI` or "(none)"> |
+| (none) | | | |
+
+### NEW public contracts EXTENDED
+
+| Subpath | Schema location | Why |
+|---|---|---|
+| `looprag/<new-subpath>` | `src/<area>/index.ts` | <what consumers can now import> |
+| (none) | | |
+
+### Integration scenarios coverage matrix
+
+Maps each named scenario from the plan's `## Objective` and `## Goal` to the test that asserts it. Used by `/review` to cross-validate that the implemented diff actually exercised every claimed behaviour.
+
+| # | Scenario | Test file | Assertion |
+|---|---|---|---|
+| 1 | <scenario in plan-prose> | `tests/integration/<...>.test.ts` | <e.g., `chunks.length >= 1`, `loaded_chunks_count == 4`> |
+
 ## ADRs
 
 Architecture Decision Records for this plan. Each decision gets:

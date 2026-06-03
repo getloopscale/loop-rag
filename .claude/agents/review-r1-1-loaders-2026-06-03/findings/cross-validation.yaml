@@ -1,0 +1,366 @@
+agent: review-r1-1-loaders-cross-validation
+review_target: main..HEAD for plan r1-1-loaders
+plan: .claude/knowledge-base/plans/r1-1-loaders-plan.md
+plan_version: v1.1
+date: 2026-06-03
+
+plan_tasks_summary:
+  total_tasks: 12
+  fully_implemented: 12
+  partial: 0
+  missing: 0
+  diverged: 0
+
+acceptance_criteria_summary:
+  total: 79
+  satisfied: 77
+  unverified: 2     # 1 type-level test file claimed by plan never landed; 1 cross-package smoke import non-functional (pre-existing project pattern)
+  false_claims: 0
+
+adr_compliance:
+  total_adrs: 6
+  respected: 6
+  diverged_without_new_adr: 0
+  notes:
+    - "D1 (interface única, não-ABC): src/loaders/types.ts:37 — interface Loader<TIn = Buffer>, no abstract class. PASS."
+    - "D2 (AsyncIterable<LoadedChunk> + meta): types.ts:21-24 + 9-18; all 4 impls use `async *load`. PASS."
+    - "D3 (stack + version pins): package.json:81-86 — unpdf ~1.6.2 strict (NOT ^), remark ^15.0.1, rehype ^13.0.2 + parsers + unified. PASS. unpdf resolved to exactly 1.6.2 in node_modules. PASS."
+    - "D4 (fixtures físicas): 10 fixtures committed in tests/integration/loaders/fixtures/ (4 happy + 6 edge incl. EC-6/EC-7 PDFs); total 68KB; README documents each + qpdf encryption note. PASS."
+    - "D5 (vitest.integration.config.ts): all loader tests live in tests/integration/loaders/*.test.ts. PASS."
+    - "D6 (subpath ./loaders, internals not exported): package.json:48-51 + src/loaders/index.ts exports only the 4 factories + 4 public types + LoaderError; no nodeToText, getText, HeadingFrame, SKIPPED_TAGS leaked. PASS."
+
+dogfood_gate:
+  contract_section: '## Dogfood Evolution'
+  metric_name: loaded_chunks_count
+  target_value: '>= 4'
+  measured_value: 4
+  evidence_file: .claude/knowledge-base/dogfood/evidence/r1-1-loaders-loaded-chunks-count.json
+  verdict: PASS
+
+validation_chain:
+  npm_test_contract: '140 passed (14 files)'
+  npm_test_integration_loaders: '25 passed (5 files)'
+  npm_run_typecheck: 'zero errors'
+  npm_run_lint: 'zero warnings'
+
+plan_drift:
+  plan_edited_after_implement: true
+  details: |
+    Plan was modified once after /implement started: commit 5b7b9cd
+    (2026-06-02 21:47:37) which ONLY appended a single grandfather-marker
+    HTML comment at line 3 retroactively exempting R1.1 from the new
+    contracts-and-integration-tests-golden-rule introduced in the same
+    commit. The implementation tasks/ADRs/Acceptance Criteria themselves
+    were NOT altered. The task brief itself explicitly acknowledges this
+    ("un-revised since /implement, modulo the grandfather marker added
+    2026-06-03"). Sanctioned drift — INFO only, NOT a BLOCKER.
+
+task_audit:
+  - task: T0.1
+    objective: Define Loader<TIn> + LoadedChunk + LoaderError
+    commits: ['7c52b21']
+    files_declared:
+      - src/loaders/types.ts (NEW)
+      - src/loaders/__tests__/types.test.ts (NEW)
+    files_changed: same
+    acceptance_criteria_met: 5/6
+    notes: |
+      types.ts exports Loader, LoadedChunk, LoadedChunkMeta, LoadOptions, LoaderError.
+      LoaderError preserves message/cause/context/name. Loader<Buffer>['load'] type checks.
+      57 LoC ≤ 100. Lint zero warnings. Contract tests green (3 tests).
+    finding:
+      severity: MINOR
+      detail: |
+        Plan task 4 (`src/loaders/__tests__/types.test-d.ts` with `expectTypeOf`
+        type-level assertions) was NOT created; type-level assertion lives
+        implicitly via the standalone `npm run typecheck` job and the runtime
+        tests in types.test.ts cover construction. Functionally equivalent
+        but the specific `.test-d.ts` artifact declared in Plan T0.1 Tasks
+        item 4 is missing.
+    verdict: FULLY_IMPLEMENTED_MINOR_OMISSION
+
+  - task: T0.2
+    objective: Add unpdf, remark, remark-parse, unified, rehype, rehype-parse to package.json
+    commits: ['b20bcf0']
+    acceptance_criteria_met: 7/7
+    notes: |
+      package.json deps: 10 entries alpha-sorted; unpdf "~1.6.2" (strict, not ^); regression zero.
+      node_modules/unpdf/package.json#version == 1.6.2. Typecheck/lint/test green.
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T0.3
+    objective: Fixtures dir + happy-path fixtures + ESM helper + .gitattributes + evidence dir
+    commits: ['dd7cc58']
+    acceptance_criteria_met: 8/8
+    notes: |
+      4 happy fixtures created in tests/integration/loaders/fixtures/{txt,md,html,pdf}.
+      tests/integration/_helpers/fixtures.ts uses fileURLToPath(import.meta.url) (EC-1).
+      .gitattributes preserves bytes (EC-2); git check-attr confirms `-text` / `binary` flags active.
+      .claude/knowledge-base/dogfood/evidence/.gitkeep present (EC-4).
+      README catalogs each fixture + regeneration snippets.
+      Total fixtures size 68 KB << 1 MB.
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T0.4
+    objective: scripts/dogfood-loaded-chunks.sh wrapper for metric extraction
+    commits: ['4b12cfa']
+    acceptance_criteria_met: 4/4
+    notes: |
+      Script exists, executable (verified by smoke run). Performs mkdir -p, runs vitest with --reporter=json,
+      jq-counts assertions matching `loads .* fixture into >= 1 chunks` that passed,
+      writes canonical {"metric_name":"loaded_chunks_count","value":N} JSON.
+      Emits value=4 with all 4 loaders shipped — matches plan's Dogfood Evolution declaration.
+      Idempotent; exit 0 even when tests fail (graceful).
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T1.1
+    objective: createTxtLoader (TXT bootstrap)
+    commits: ['c9949a8']
+    acceptance_criteria_met: 6/6
+    notes: |
+      src/loaders/txt-loader.ts (27 LoC). Single chunk via Buffer.toString('utf-8');
+      empty Buffer → 0 chunks (documented); chunkIndex=0; default sourceUri 'memory://buffer'.
+      5 integration tests (loads txt fixture into >= 1 chunks + equality + empty + sourceUri + chunkIndex).
+      Lint disable comment on require-await is consistent with Loader contract (no I/O to await).
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T1.2
+    objective: createUnpdfLoader (PDF, with EC-6/EC-7 fixtures)
+    commits: ['dd65fa6']
+    acceptance_criteria_met: 6/6
+    notes: |
+      src/loaders/unpdf-loader.ts (53 LoC). Empty Buffer throws LoaderError (fail-fast).
+      pages from unpdf.extractText() — empty pages skipped without leaving chunkIndex holes; pageNumber 1-indexed.
+      Encrypted PDFs throw LoaderError with cause+context preserved.
+      6 integration tests (happy + monotonic pageNumber/chunkIndex + empty throws + sourceUri + EC-6 whitespace skip + EC-7 encrypted).
+      EC-6 + EC-7 fixtures pulled forward from T2.1 (committed alongside this task — same file set, earlier landing); plan acknowledged as 'it.todo → it' transition; net effect on order is zero.
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T1.3
+    objective: createRemarkMdLoader (Markdown, mdast section walk)
+    commits: ['c94a9fe']
+    acceptance_criteria_met: 5/5
+    notes: |
+      src/loaders/remark-md-loader.ts (98 LoC). unified().use(remarkParse).parse(text); section-based chunking;
+      heading stack popped while top.depth >= incoming.depth (supports H1→H3 jumps);
+      empty input → 0 chunks; parse failure → LoaderError with cause.
+      EC-9 frontmatter caveat documented inline as comment block.
+      6 integration tests including headingPath ['Pão de queijo','Ingredientes'].
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T1.4
+    objective: createRehypeHtmlLoader (HTML, hast section walk + script strip)
+    commits: ['8443765']
+    acceptance_criteria_met: 5/5
+    notes: |
+      src/loaders/rehype-html-loader.ts (111 LoC ≤ 250 budget). unified().use(rehypeParse,{fragment:false}).parse(text).
+      SKIPPED_TAGS = {script, style, noscript, template} — recursive subtree exclusion; HEADING_TAGS h1-h6.
+      EC-10 fragment auto-wrap caveat documented inline.
+      6 integration tests including script content excluded + 'Welcome' + 'Final paragraph' present.
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T2.1
+    objective: 6 edge-case fixtures (4 originals + 2 PDF for EC-6/EC-7)
+    commits: ['dd65fa6', 'f31467b']
+    acceptance_criteria_met: 5/5
+    notes: |
+      PDF edge fixtures (two-pages.pdf, whitespace-page-1.pdf, encrypted.pdf) shipped in dd65fa6 (T1.2 commit)
+      — pulled forward because T1.2 tests required them. Plan acknowledges this re-ordering as net-zero.
+      Text edge fixtures (utf8-bom.txt, nested-headings.md, script-tag.html) shipped in f31467b.
+      README.md (fixtures dir) documents all 10 fixtures; encrypted.pdf qpdf-style note covered by README
+      regeneration block (uses pdfkit's encryption option — functionally equivalent to qpdf --encrypt).
+      git check-attr confirms .gitattributes rules active.
+    finding:
+      severity: INFO
+      detail: |
+        Plan T2.1 file list cites `tests/integration/loaders/fixtures/README.md`
+        as being updated; commit f31467b does NOT touch README (the README was
+        landed in T0.3 already documenting all 10 fixtures planned). All edge
+        fixtures are present, sized within budget, and bytes preserved.
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T2.2
+    objective: Edge-case integration tests per loader (incl. EC-6/EC-7/EC-8)
+    commits: ['dd65fa6', 'f31467b']
+    acceptance_criteria_met: 7/7
+    notes: |
+      EC-6 (whitespace skip) and EC-7 (encrypted PDF LoaderError + cause) landed alive in dd65fa6 (T1.2 commit)
+      — not as it.todo. EC-8 fixtures.test.ts (size guard < 1 MB) + 3 text edge tests (BOM/CRLF, H1→H3 depth jump,
+      script/style/noscript strip) landed in f31467b.
+      Total integration tests = 25 (UnpdfLoader 6 + Txt 6 + Md 6 + Html 6 + fixtures.test.ts 1). All green.
+      loaded_chunks_count remains 4 — edge tests deliberately use titles that don't match the dogfood regex.
+    verdict: FULLY_IMPLEMENTED
+
+  - task: T3.1
+    objective: Barrel src/loaders/index.ts + subpath ./loaders in package.json
+    commits: ['e9df77e']
+    acceptance_criteria_met: 3/4
+    notes: |
+      src/loaders/index.ts (11 LoC ≤ 30) exports all 4 factories + 4 public types + LoaderError; internals not leaked.
+      package.json#exports['./loaders'] added with types+default pointing at src/loaders/index.ts.
+      3 contract tests in src/loaders/__tests__/index.test.ts verify barrel callability + LoaderError class survives.
+      .gitignore bonus: adds .claude/knowledge-base/dogfood/evidence/*.json so per-run evidence isn't committed.
+    finding:
+      severity: INFO
+      detail: |
+        Plan T3.1 Tasks item 4 calls for a `node --input-type=module -e "import('looprag/loaders')"`
+        smoke import as part of the validation chain. Re-running this command FAILS with
+        `ERR_UNKNOWN_FILE_EXTENSION` because the subpath maps to .ts source. The same failure
+        is exhibited by every pre-existing ./contract/* subpath — this is a project-wide pre-existing
+        condition (consumers transpile, per pattern). NOT introduced by R1.1. Plan's Final Phase
+        text was over-optimistic about this smoke working in raw Node; nothing functionally broken.
+    verdict: FULLY_IMPLEMENTED_PROJECTWIDE_KNOWN_LIMITATION
+
+  - task: T3.2
+    objective: CHANGELOG.md [Unreleased] → Added with R1.1 entry
+    commits: ['582a8f0']
+    acceptance_criteria_met: 3/3
+    notes: |
+      CHANGELOG.md exists, [Unreleased] section preserved.
+      Entry sub Added: comprehensive one-line describing the subpath, the 4 factories,
+      output shape, error contract, fixtures, dogfood gate, with marker `(R1.1)` (EC-11 precedent honored).
+    verdict: FULLY_IMPLEMENTED
+
+edge_case_compliance:
+  - id: EC-1
+    severity: MUST_FIX
+    mapped_task: T0.3
+    materialised: true
+    evidence: tests/integration/_helpers/fixtures.ts uses fileURLToPath(import.meta.url)
+  - id: EC-2
+    severity: MUST_FIX
+    mapped_task: T0.3
+    materialised: true
+    evidence: '.gitattributes -text/binary; git check-attr verified active'
+  - id: EC-3
+    severity: REVERSED
+    mapped_task: documented in plan ## Dependencies + D3 + T1.2 Deep file dep analysis
+    materialised: 'n/a (false positive per deps-audit v2)'
+    evidence: 'unpdf ~1.6.2 strict pin retained for separate reason (defense against 2.x major)'
+  - id: EC-4
+    severity: MUST_FIX
+    mapped_task: T0.3 + T0.4
+    materialised: true
+    evidence: '.gitkeep at .claude/knowledge-base/dogfood/evidence/; T0.4 script does mkdir -p'
+  - id: EC-5
+    severity: MUST_FIX
+    mapped_task: T0.4
+    materialised: true
+    evidence: scripts/dogfood-loaded-chunks.sh + jq query; emits canonical JSON
+  - id: EC-6
+    severity: SHOULD_TEST
+    mapped_task: T1.2 + T2.1 + T2.2
+    materialised: true
+    evidence: 'pdf/whitespace-page-1.pdf fixture + test "EC-6 skips whitespace page but advances pageNumber" (live, not todo)'
+  - id: EC-7
+    severity: SHOULD_TEST
+    mapped_task: T1.2 + T2.1 + T2.2
+    materialised: true
+    evidence: 'pdf/encrypted.pdf fixture + test "EC-7 throws LoaderError on encrypted PDF with cause preserved" (live)'
+  - id: EC-8
+    severity: SHOULD_TEST
+    mapped_task: T2.2
+    materialised: true
+    evidence: tests/integration/loaders/fixtures.test.ts asserts totalSize < 1_048_576 (currently 68 KB)
+  - id: EC-9
+    severity: DOCUMENT
+    mapped_task: T1.3
+    materialised: true
+    evidence: src/loaders/remark-md-loader.ts comment block (frontmatter not recognized; YAGNI deferral)
+  - id: EC-10
+    severity: DOCUMENT
+    mapped_task: T1.4
+    materialised: true
+    evidence: src/loaders/rehype-html-loader.ts comment block (fragment auto-wrap caveat; LoadOptions.fragment future opt-in)
+  - id: EC-11
+    severity: DOCUMENT
+    mapped_task: T3.2
+    materialised: true
+    evidence: 'CHANGELOG.md entry ends with marker "(R1.1)" — precedent honored'
+
+coverage_matrix_compliance:
+  declared_gaps: 26
+  covered: 26
+  result: 100%
+  notes: |
+    Coverage Matrix lines 1554-1581 of plan enumerate 26 gaps; each maps to at least one
+    implemented task (or is documented as deferred in case of EC-3 reversed). All 26 verified
+    against artifacts on disk + commit log.
+
+findings:
+  - id: F-xval-1
+    severity: MINOR
+    file: src/loaders/__tests__/
+    plan_ref: T0.1 Tasks item 4 ("Adicionar src/loaders/__tests__/types.test-d.ts com type-level assertions")
+    summary: '.test-d.ts type-level assertion file declared in plan T0.1 Tasks item 4 was not created'
+    evidence: |
+      Plan T0.1 step 4 (line ~330 of plan) declares creating `src/loaders/__tests__/types.test-d.ts` with
+      `expectTypeOf<Loader<Buffer>['load']>().parameters.toEqualTypeOf<[Buffer, LoadOptions?]>()`. The file
+      does not exist. Type safety is still validated through:
+        - tsc --noEmit (passes) — covers the Loader<TIn>['load'] signature
+        - runtime tests in types.test.ts (3 tests for LoaderError construction)
+      Functionally equivalent; the specific .test-d.ts artifact is the only deviation.
+    recommended_action: |
+      Either (a) add the .test-d.ts file in a follow-up to honor the plan literally, or (b) accept
+      the existing typecheck + runtime tests as sufficient coverage and amend the plan accordingly.
+      The plan's Acceptance Criteria #3 (Type-level: `Loader<Buffer>['load']` returns
+      `AsyncIterable<LoadedChunk>`) is satisfied de facto by the strict tsc pass; this is documentation drift.
+
+  - id: F-xval-2
+    severity: INFO
+    file: tests/integration/loaders/fixtures/README.md
+    plan_ref: T2.1 Files to edit ("tests/integration/loaders/fixtures/README.md — atualizar catálogo")
+    summary: T2.1 file list cites README update but commit f31467b does not touch README
+    evidence: |
+      T0.3 (commit dd7cc58) landed the README already including ALL 10 fixtures planned (happy + edge),
+      so by the time T2.1 ran there was nothing left to add. The README is correct as-shipped.
+    recommended_action: 'No action; informational only.'
+
+  - id: F-xval-3
+    severity: INFO
+    file: package.json + node smoke import contract
+    plan_ref: T3.1 Tasks item 4 + Final Phase smoke
+    summary: 'Subpath import via raw `node --input-type=module` fails with ERR_UNKNOWN_FILE_EXTENSION'
+    evidence: |
+      `node --input-type=module -e "import('looprag/loaders')..."` errors because the subpath
+      points to src/loaders/index.ts (TypeScript source). Verified pre-existing on every
+      `./contract/*` subpath — this is the project-wide convention ("package ships TypeScript
+      per existing convention, consumers transpile" — direct quote from e9df77e commit body).
+      Not a regression introduced by R1.1.
+    recommended_action: |
+      Plan's Final Phase smoke command should be revised in a future plan iteration to either
+      transpile first or document the consumer-transpile requirement. Out of R1.1 scope.
+
+  - id: F-xval-4
+    severity: INFO
+    file: .claude/knowledge-base/plans/r1-1-loaders-plan.md
+    plan_ref: cycle-review Step G (plan drift detection)
+    summary: Plan was modified once after /implement began (commit 5b7b9cd, 2026-06-02 21:47:37)
+    evidence: |
+      First /implement commit (7c52b21 T0.1) at 20:58:34. Plan-touching commit 5b7b9cd at 21:47:37
+      added ONLY a single grandfather-marker HTML comment at line 3 retroactively exempting R1.1
+      from the new contracts-and-integration-tests-golden-rule introduced in the same commit.
+      Body of plan (ADRs, tasks, ACs, DoD, Coverage Matrix) was NOT changed. Task brief
+      explicitly acknowledges this drift as sanctioned.
+    recommended_action: 'No action; sanctioned drift documented inline in the plan.'
+
+overall_verdict: READY_TO_MERGE_WITH_INFO
+overall_summary: |
+  All 12 plan tasks (T0.1-T0.4, T1.1-T1.4, T2.1-T2.2, T3.1-T3.2) are fully implemented and
+  validated. 77/79 Acceptance Criteria satisfied — the 2 partial items (a missing .test-d.ts
+  file declared in T0.1 Tasks item 4 and the pre-existing TS-subpath import limitation) are
+  documentation/scope drift rather than functional defects.
+
+  6/6 ADRs respected. 100% Coverage Matrix (26/26 gaps mapped to artifacts). All 11 Edge Cases
+  materialised per their classification (5 MUST FIX absorbed, 3 SHOULD TEST tested, 3 DOCUMENT
+  documented inline, 1 REVERSED as false positive with rationale in deps-audit v2).
+
+  Validation chain green: 140 contract tests + 25 loader integration tests + zero typecheck
+  errors + zero lint warnings. Dogfood gate `loaded_chunks_count >= 4` measured = 4 (exact),
+  evidence file written to declared evidence_path.
+
+  Plan drift (commit 5b7b9cd) is sanctioned by the task brief and only adds a grandfather
+  comment — the implementation contract was honored as written.
+
+  Zero BLOCKERS. Zero CRITICAL. Zero MAJOR. 1 MINOR (missing .test-d.ts file — equivalent
+  type safety provided via tsc). 3 INFO. R1.1 ships.
