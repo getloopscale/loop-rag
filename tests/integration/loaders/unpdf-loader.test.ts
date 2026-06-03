@@ -3,14 +3,8 @@ import { readFile } from 'node:fs/promises';
 
 import { createUnpdfLoader } from '../../../src/loaders/unpdf-loader.js';
 import { LoaderError } from '../../../src/loaders/types.js';
-import type { LoadedChunk } from '../../../src/loaders/types.js';
+import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
-
-async function collect(iter: AsyncIterable<LoadedChunk>): Promise<LoadedChunk[]> {
-  const out: LoadedChunk[] = [];
-  for await (const c of iter) out.push(c);
-  return out;
-}
 
 describe('UnpdfLoader (T1.2)', () => {
   it('loads pdf fixture into >= 1 chunks', async () => {
@@ -54,17 +48,14 @@ describe('UnpdfLoader (T1.2)', () => {
     expect(chunks[0]?.meta.chunkIndex).toBe(0);
   });
 
-  // EC-7 (SHOULD TEST from edge-case-plan v1.1): encrypted PDF throws LoaderError with cause
-  it('EC-7 throws LoaderError on encrypted PDF with cause preserved', async () => {
+  // EC-7 (SHOULD TEST from edge-case-plan v1.1) + R1.2 T0.3 (F-tests-3): encrypted PDF throws LoaderError with cause + context preserved
+  it('EC-7 throws LoaderError on encrypted PDF with cause + context preserved', async () => {
     const buf = await readFile(fixturePath('pdf/encrypted.pdf'));
-    let caught: unknown = null;
-    try {
-      await collect(createUnpdfLoader().load(buf));
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeInstanceOf(LoaderError);
-    expect((caught as LoaderError).cause).toBeDefined();
-    expect((caught as LoaderError).context?.byteLength).toBe(buf.length);
+    const promise = collect(createUnpdfLoader().load(buf));
+    await expect(promise).rejects.toBeInstanceOf(LoaderError);
+    await expect(promise).rejects.toMatchObject({
+      cause: expect.anything(),
+      context: { byteLength: buf.length },
+    });
   });
 });
