@@ -60,6 +60,10 @@
     "./retrievers": {
       "types": "./src/retrievers/index.ts",
       "default": "./src/retrievers/index.ts"
+    },
+    "./llm-providers": {
+      "types": "./src/llm-providers/index.ts",
+      "default": "./src/llm-providers/index.ts"
     }
   },
   "engines": {
