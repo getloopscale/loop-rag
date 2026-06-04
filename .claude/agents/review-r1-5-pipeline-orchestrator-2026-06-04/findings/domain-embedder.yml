@@ -1,0 +1,135 @@
+agent: review-r1-5-pipeline-orchestrator-domain-embedder
+review_target: 6689857..HEAD for plan r1-5-pipeline-orchestrator
+domain: embedder
+domain_specific_patterns_checked:
+  - "ADR D5 cross-domain `_internal/` import scoped to `executeWithBackoff` only (Rule 11 YAGNI deferral)"
+  - "JSDoc cites ADR D5 + planned R1.6 migration when 3rd consumer triggers Rule of 3"
+  - "src/embedders/** has ZERO diff in R1.5 slice (verified via git diff 6689857..HEAD)"
+  - "STUB_DIM = 1536 matches R0.2 schema vector(1536) dimensionality"
+  - "createStubEmbedder public factory NOT consumed by production R1.5 code (test adapter only)"
+  - "Test-layer createTestEmbedder() correctly adapts stubEmbed to Embedder interface"
+  - "executeWithBackoff function is dep-free / no embedder-specific code referenced (pure retry + AbortSignal)"
+
+findings:
+  - id: F-dom-emb-1
+    severity: INFO
+    file: src/embedders/
+    line: 0
+    plan_ref: ADR D5 + Plan invariant "R1.5 should not modify embedders"
+    domain_anchor: R1.3 done; R1.5 consumes infrastructure cross-domain only
+    summary: >-
+      Verified ZERO diff in src/embedders/ across 6689857..HEAD. R1.5 introduces
+      no embedder code changes — consumption is pure cross-domain import +
+      test-fixture reuse, as the plan requires.
+    evidence: |
+      `git diff 6689857..HEAD --stat -- 'src/embedders/'` → empty output
+      `git log 6689857..HEAD --oneline -- src/embedders/` → no commits
+    recommended_action: None — invariant respected.
+
+  - id: F-dom-emb-2
+    severity: INFO
+    file: src/llm-providers/openai-llm-provider.ts
+    line: 31
+    plan_ref: ADR D5 — Cross-domain `_internal/` import of executeWithBackoff
+    domain_anchor: Rule 11 (YAGNI) + Rule 9 (não reinvente) + architecture.md `_internal/` convention
+    summary: >-
+      ADR D5 is correctly applied: openai-llm-provider.ts imports ONLY
+      `executeWithBackoff` from `../embedders/_internal/execute-with-backoff.js`.
+      No other embedder internals are pulled across the domain boundary.
+      Grep on `src/llm-providers/` + `src/pipeline/` confirms: the only
+      cross-domain `_internal/` import is this single function; `Embedder`
+      TYPE imports (in pipeline) consume the public `types.ts` surface
+      (not `_internal/`), which is the legitimate DIP-compliant path.
+    evidence: |
+      Line 31: `import { executeWithBackoff } from '../embedders/_internal/execute-with-backoff.js';`
+      grep `from.*embedders/_internal` across src/ → ONLY this single match.
+      executeWithBackoff itself (src/embedders/_internal/execute-with-backoff.ts)
+      is dep-free — depends only on `EmbedderError` (acceptable: shared error
+      shape; replacement upon R1.6 _shared/ extraction will swap to a neutral
+      error class).
+    recommended_action: None — scoping is correct.
+
+  - id: F-dom-emb-3
+    severity: INFO
+    file: src/llm-providers/openai-llm-provider.ts
+    line: 1-27
+    plan_ref: ADR D5 documentation requirement ("JSDoc comment citing this ADR D5 + planned R1.6 migration")
+    domain_anchor: Plan v1.1 line 191 "Inline JSDoc + this ADR D5 make the deferral explicit and auditable"
+    summary: >-
+      The JSDoc header explicitly documents the Rule 11 deferral with: (a)
+      reference to ADR D5, (b) reason `_internal/` ownership is per-parent-dir,
+      (c) planned R1.6 migration trigger (3rd consumer = Anthropic provider),
+      (d) Rule-of-3 promotion path to `src/_shared/_internal/`, (e) statement
+      that the function is dep-free. Audit trail is COMPLETE.
+    evidence: |
+      Lines 7-14: "ADR D5 (Rule 11 deferral): this file imports
+      `executeWithBackoff` from `src/embedders/_internal/execute-with-backoff.ts`
+      cross-domain. Strictly, `_internal/` is owned by its parent domain dir.
+      Per Rule 11 YAGNI, we defer the extraction to `src/_shared/_internal/`
+      until R1.6 introduces the 3rd consumer (likely
+      `createAnthropicLlmProvider`)."
+    recommended_action: None — exemplary deferral documentation.
+
+  - id: F-dom-emb-4
+    severity: INFO
+    file: tests/integration/pipeline/e2e.test.ts
+    line: 32-69, 110, 131
+    plan_ref: R1.5 e2e test consumes R1.3 stub fixture (R0.3 lineage)
+    domain_anchor: STUB_DIM == EMBEDDINGS_DIM (1536) invariant
+    summary: >-
+      The e2e test correctly reuses the R0.3/R1.3 stub fixture in
+      `tests/integration/_helpers/stub-embedder.ts` (which re-exports
+      `stubEmbed, STUB_DIM` from the public `src/embedders/stub-embedder.ts`).
+      It defines `createTestEmbedder()` as a thin local adapter wrapping
+      stubEmbed into the Embedder interface — NOT the public factory
+      `createStubEmbedder`. This is an intentional and correct test-layer
+      adapter pattern. STUB_DIM = 1536 matches the schema's `vector(1536)`
+      (verified in src/vectorstore/schema.ts line 28 and stub-embedder.ts
+      line 22).
+    evidence: |
+      e2e.test.ts:32 `import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';`
+      e2e.test.ts:60-69 `function createTestEmbedder(): Embedder { ... return stubEmbed(text) ... }`
+      e2e.test.ts:131 `expect(result.embedding_dim).toBe(STUB_DIM);`
+      _helpers/stub-embedder.ts:8 `export { stubEmbed, STUB_DIM } from '../../../src/embedders/stub-embedder.js';`
+      src/embedders/stub-embedder.ts:22 `export const STUB_DIM = 1536;`
+      src/vectorstore/schema.ts:28 `return 'vector(1536)';`
+    recommended_action: None — STUB_DIM/schema-dim contract is preserved end-to-end.
+
+  - id: F-dom-emb-5
+    severity: INFO
+    file: src/embedders/index.ts, src/pipeline/*
+    line: n/a
+    plan_ref: "createStubEmbedder is a test/CI fixture only"
+    domain_anchor: Rule 11 — no premature consumption of test fixture in production
+    summary: >-
+      `createStubEmbedder` (public factory promoted in R1.3 T2.1) is NOT
+      consumed by any R1.5 production code under src/pipeline/ or
+      src/llm-providers/. Production code consumes only the `Embedder`
+      INTERFACE TYPE from `src/embedders/types.ts` (legitimate DIP). The
+      stub is intentionally kept as an injected dependency at test time
+      (consumer supplies via PipelineDeps.embedder), preserving the
+      composition root pattern.
+    evidence: |
+      grep `createStubEmbedder` across src/ → only matches are:
+        - src/embedders/__tests__/index.test.ts (own unit tests)
+        - src/embedders/stub-embedder.ts (definition)
+        - src/embedders/index.ts (re-export)
+        - src/embedders/types.ts (JSDoc reference)
+      Zero matches in src/pipeline/, src/llm-providers/, src/retrievers/.
+    recommended_action: None — DIP boundary respected.
+
+summary:
+  status: PASS
+  hard_findings: 0
+  major_findings: 0
+  minor_findings: 0
+  info_findings: 5
+  verdict: >-
+    The R1.5 slice respects every embedder-domain invariant: (1) src/embedders/
+    untouched (zero diff); (2) ADR D5 cross-domain import is correctly scoped
+    to the single dep-free function `executeWithBackoff`; (3) JSDoc audit trail
+    documents the Rule 11 deferral + R1.6 migration trigger comprehensively;
+    (4) stub fixture consumption preserves the STUB_DIM=1536 contract aligned
+    with the R0.2 schema; (5) `createStubEmbedder` public factory remains a
+    test-only fixture not leaked to production. No findings warrant
+    remediation.
