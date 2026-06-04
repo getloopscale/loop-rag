@@ -27,6 +27,7 @@ import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
 import { ScoredChunkSchema } from '../core/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
 
+import { buildRetrieveSql } from './_internal/build-retrieve-sql.js';
 import { ParamBuilder } from './_internal/param-builder.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
@@ -113,34 +114,19 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       const vecPh = builder.bind(pgvectorToSql(vec) as string); // $1
       const filterRes = composeFilter(params.filter, builder);   // $2, $3, ...
 
-      const whereParts: string[] = [];
-      if (filterRes.where.length > 0) whereParts.push(filterRes.where);
-      if (params.collection !== undefined) {
-        const collPh = builder.bind(params.collection);
-        whereParts.push(`c.collection_id = ${collPh}`);
-      }
-      const whereClause =
-        whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
-
+      // R1.4.x.2 T1.1 (ADR D1 / F-2 absorbed): SQL template is now produced
+      // by `buildRetrieveSql()` so the F-9 HNSW integration test can build
+      // the EXACT same string and EXPLAIN it under `SET LOCAL`. Single
+      // source of truth — drift impossible.
+      const collPh =
+        params.collection !== undefined ? builder.bind(params.collection) : undefined;
       const limitPh = builder.bind(params.top_k);
-
-      const sql = `
-        SELECT
-          c.id,
-          c.text,
-          c.index,
-          c.metadata,
-          c.document_id,
-          d.name AS document_name,
-          d.metadata AS document_metadata,
-          1 - (e.vector <=> ${vecPh}::vector) AS score
-        FROM embeddings e
-          JOIN chunks c ON c.id = e.chunk_id
-          JOIN documents d ON d.id = c.document_id
-        ${whereClause}
-        ORDER BY e.vector <=> ${vecPh}::vector ASC, c.id ASC
-        LIMIT ${limitPh}
-      `;
+      const sql = buildRetrieveSql({
+        vecPh,
+        wherePh: filterRes.where,
+        collPh,
+        limitPh,
+      });
 
       const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
       return result.rows.map((row) => mapRow(row));
