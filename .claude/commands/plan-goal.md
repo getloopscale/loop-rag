@@ -1,5 +1,5 @@
 ---
-description: "Bridge an active TheMemory plan to Claude Code's built-in /goal primitive. Derives a goal condition from the plan (all sub-goals checked + Global DoD satisfied) and invokes /goal. Composes with the cycle without replacing ralph-loop in skills that still use it."
+description: "Bridge an active plan to Claude Code's built-in /goal primitive. Derives a goal condition from the plan (all sub-goals checked + Global DoD satisfied) and invokes /goal. Composes with the cycle without replacing ralph-loop in skills that still use it."
 disable-model-invocation: true
 allowed-tools: "Bash Read"
 ---
@@ -10,11 +10,11 @@ Bridge the active plan to Claude Code's `/goal` primitive.
 
 1. Resolve the active plan:
    - Prefer `${PLAN_SLUG}` env var
-   - Then `.claude/.active_plan` pointer
-   - Then newest `.claude/knowledge-base/plans/*-plan.md` by mtime
+   - Then `.active_plan` pointer
+   - Then newest `knowledge-base/plans/*-plan.md` by mtime
 2. Read the resolved plan file.
 3. Derive a goal condition from the plan's content:
-   - **Default condition:** "all Objective checkboxes in `.claude/knowledge-base/plans/{slug}-plan.md` are checked AND the named metric in the Goal section is observable AND the Global DoD section's checkboxes all check"
+   - **Default condition:** "all Objective checkboxes in `knowledge-base/plans/{slug}-plan.md` are checked AND the named metric in the Goal section is observable AND the Global DoD section's checkboxes all check"
    - If the user passed an argument (e.g., `/plan-goal until tests pass`), append it as an extra clause.
 4. Issue Claude Code's `/goal {derived-condition}` invocation.
 5. Confirm to the user:
@@ -28,7 +28,7 @@ Bridge the active plan to Claude Code's `/goal` primitive.
 
 This complements the existing ralph-loop-based halt-loops in `/implement`, `/discover-execute`, and `/plan-improve`. Those skills can either:
 
-- Continue using `ralph-loop:ralph-loop` (current default; see `.claude/rules/loop-engine-convention.md`), OR
+- Continue using `ralph-loop:ralph-loop` (current default; see `rules/loop-engine-convention.md`), OR
 - Be migrated incrementally to `/plan-goal` + `/plan-loop` composition (cheaper; uses Claude Code primitives; avoids the promise-detection regex bug seen in `/discover-execute` and `/plan-improve` iterations).
 
 This file ships the BRIDGE — it does NOT mandate migration. Skills opt in when their authors prefer.
@@ -48,9 +48,5 @@ This is the lightweight equivalent of ralph-loop's `--completion-promise` mechan
 
 - `/plan-goal` does NOT replace `/goal`. Users can still run `/goal "any condition"` directly.
 - The derived condition stays under `/goal`'s 4000-char limit by quoting only Objective + Goal-metric lines, not full task bodies.
-- If `.claude/knowledge-base/plans/{slug}-plan.md` does not exist, this command refuses with "no plan found; run /to-plan first".
+- If `knowledge-base/plans/{slug}-plan.md` does not exist, this command refuses with "no plan found; run /to-plan first".
 - Pairs naturally with `/plan-attest`: attest first to lock the plan; then `/plan-goal` to drive execution against the locked content.
-
-## Inspired by
-
-`planning-with-files` v2.43.0's `commands/plan-goal.md` pattern (MIT, OthmanAdi). Adapted to TheMemory's plan file convention (`.claude/knowledge-base/plans/{slug}-plan.md` instead of `./task_plan.md` or `.planning/{slug}/task_plan.md`).

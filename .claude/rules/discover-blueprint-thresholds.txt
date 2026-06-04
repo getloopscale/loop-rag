@@ -1,6 +1,6 @@
-# Discover-Blueprint Score Thresholds (TEMPLATE)
+# Discover-Blueprint Score Thresholds
 #
-# Copy this file to `.claude/rules/discover-blueprint-thresholds.txt` in your project.
+# Per-project Source of Truth for /discover-confidence thresholds.
 #
 # Format: <band-name>|<min-score>|<sunset-date>|<adr-ref>
 #
@@ -15,7 +15,7 @@
 # Customize cutoffs to your project's calibration. Defaults (90/70/50/0) are
 # SOTA-equivalent from plan-confidence — adjust after your holdout calibration.
 #
-# Sunset = revisão trimestral. Update sunset + ADR ref when you recalibrate.
+# Sunset = quarterly review. Update sunset + ADR ref when you recalibrate.
 #
 SHIPPABLE|90|2027-01-31|YOUR_ADR_REF
 SHIPPABLE_WITH_CAVEATS|70|2027-01-31|YOUR_ADR_REF

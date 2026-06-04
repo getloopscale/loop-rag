@@ -5,7 +5,7 @@
 **Slug:** `{slug}`
 **Source plan:** `.claude/knowledge-base/plans/{slug}-plan.md`
 **Plan verdict:** `{SHIPPABLE / SHIPPABLE_WITH_CAVEATS}` (score `{N}`)
-**Working branch:** `develop` (Inquebrável Rule 4 — all work happens on `develop`; `main` is release-only)
+**Working branch:** `develop` (Unbreakable Rule 4 — all work happens on `develop`; `main` is release-only)
 **Started:** `{YYYY-MM-DD}`
 
 ## Pre-condition audit (verified at /implement start)
@@ -89,7 +89,7 @@ Recommended human action: {specific next step}
 - [ ] `npm run typecheck` exit 0
 - [ ] `npm run lint` exit 0
 - [ ] Coverage ≥ 90% on changed files (100% on critical paths declared in plan)
-- [ ] CHANGELOG.md `[Unreleased]` updated with each task that introduces user-facing change (per Inquebrável Rule 6)
+- [ ] CHANGELOG.md `[Unreleased]` updated with each task that introduces user-facing change (per Unbreakable Rule 6)
 
 ## Halt-loop audit trail
 
