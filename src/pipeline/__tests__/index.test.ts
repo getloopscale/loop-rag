@@ -69,7 +69,7 @@ describe('createAnswerPipeline factory (R1.5 T3.5)', () => {
 
   it('createAnswerPipeline_throws_on_embedder_without_model_field', () => {
     const deps = makeDeps();
-    const broken = { ...deps, embedder: { ...deps.embedder, model: '' } } as unknown as Parameters<typeof createAnswerPipeline>[0];
+    const broken = { ...deps, embedder: { ...deps.embedder, model: '' } };
     expect(() => createAnswerPipeline(broken)).toThrow(PipelineError);
   });
 });
