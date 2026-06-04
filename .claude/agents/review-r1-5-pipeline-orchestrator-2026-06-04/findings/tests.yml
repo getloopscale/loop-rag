@@ -1,0 +1,300 @@
+agent: review-r1-5-pipeline-orchestrator-tests
+review_target: 6689857..HEAD for plan r1-5-pipeline-orchestrator
+plan: .claude/knowledge-base/plans/r1-5-pipeline-orchestrator-plan.md
+generated_at: 2026-06-04
+
+test_pyramid:
+  unit_added: 78
+  unit_breakdown:
+    T1_1_types: 5
+    T1_2_stub_llm: 6
+    T1_3_openai_llm: 12
+    T1_4_barrel_smoke: 2
+    T2_1_citations: 10
+    T2_2_prompt: 5
+    T3_1_pipeline_types: 5
+    T3_2_ingest: 10
+    T3_3_query: 7
+    T3_4_answer: 12
+    T3_5_factory: 4
+  integration_added: 6
+  integration_breakdown:
+    pipeline_e2e: 6
+  e2e_added: 0
+  total: 84
+  pyramid_shape: HEALTHY (78 unit : 6 integration : 0 e2e; ~13:1 ratio honors Inquebrável testing.md pyramid)
+  contract_suite_status: 280 passed / 280 total (after R1.5 land)
+
+tdd_compliance:
+  approach: Tests + implementation shipped in same commit per task (RED → GREEN within a single atomic commit per ralph-loop discipline).
+  red_phase_evidence: Verified per task — every implementation commit also adds the test file (e.g., 2dd2d76 `ingest.ts + 10 tests`, 87fdaa6 `answer.ts + 12 tests`, 086db9e `openai-llm-provider + 12 tests`).
+  red_phase_status: COMPLIANT — TDD section in plan was honored for all 11 tasks with tests.
+  notes: Atomic test+impl commits are the project's standard ralph-loop pattern; isolating RED-only commits would split tasks beyond plan granularity.
+
+aaa_format:
+  status: COMPLIANT
+  notes: All tests follow Arrange-Act-Assert; tests are named behaviorally (e.g., `ingest_dim_guard_throws_PipelineError_on_mismatch`, `answer_citations_0_chunk_id_matches_top_1_chunk_Goal_SMART_c`). No test name contains "and" (single-behavior tests).
+
+edge_cases_from_plan:
+  total_required: 9
+  covered: 7
+  partial: 2
+  missing: 0
+  ec_table:
+    EC-1_dim_mismatch_guard:
+      status: COVERED
+      file: src/pipeline/__tests__/ingest.test.ts
+      line: 189
+      assertion: PipelineError thrown with context.expected=1536 + context.actual=384 + pool.connect NOT called (no transaction began).
+    EC-2_BEGIN_COMMIT_transaction_wrap:
+      status: COVERED
+      file: src/pipeline/__tests__/ingest.test.ts
+      line: 207
+      assertion: Mock pool client.query intercepts mid-batch chunks INSERT failure; ROLLBACK fired, COMMIT NOT fired, documents.status='failed' update attempted.
+    EC-3_citation_marker_collision:
+      status: COVERED
+      file: src/pipeline/__tests__/citations.test.ts
+      line: 41
+      assertion: Two chunks with identical 7-char suffix forced via id factory; second chunk falls back to 8-char marker; shortIdMap has 2 distinct entries; extractCitations round-trips both.
+    EC-4_empty_corpus_answer:
+      status: COVERED
+      file: src/pipeline/__tests__/answer.test.ts
+      line: 152
+      assertion: Stub LLM emits prose without markers despite 2-chunk corpus; result.answer preserved; result.citations === []; NO throw. Distinguishes zero-corpus path from LLM-compliance-fail path.
+    EC-5_openai_partial_usage_coercion:
+      status: COVERED
+      file: src/llm-providers/__tests__/openai-llm-provider.test.ts
+      line: 167
+      assertion: completion_tokens=null in usage object → r.usage === undefined (defensive omit).
+    EC-6_openai_null_content_tool_calls:
+      status: COVERED
+      file: src/llm-providers/__tests__/openai-llm-provider.test.ts
+      line: 182
+      assertion: choice.message.content === null + finish_reason='tool_calls' → r.text === '' (coerced), r.finishReason === 'tool_calls'.
+    EC-7_idempotency_on_duplicate_doc:
+      status: PARTIAL
+      file: tests/integration/pipeline/e2e.test.ts
+      line: 184
+      assertion: Verifies distinct doc_ids when same source ingested twice — proves NON-idempotent behavior is the contract.
+      gap: |
+        Plan terminology "idempotency on duplicate doc" was reframed in the
+        test as "consumer dedups". The test confirms the consumer-responsible
+        dedup contract but does NOT exercise an idempotent-key path
+        (e.g., would a hash-based dedup return same doc_id?). This is a
+        deliberate contract decision honored by the test, but the EC-7
+        label suggests stronger guarantees than what is tested.
+        Acceptable for R1.5 — the consumer-dedups model is the documented
+        baseline. Future R3.x may add idempotency keys.
+    EC-8_openai_env_gated_live_test:
+      status: PARTIAL
+      file: src/llm-providers/openai-llm-provider.ts (JSDoc lines 24-25 only)
+      gap: |
+        Plan declared a separate integration test file
+        `tests/integration/llm-providers/openai-llm-provider.test.ts`
+        (env-gated live smoke test mirror R1.3 precedent). That file was
+        NEVER CREATED. The JSDoc in openai-llm-provider.ts:24-25 refers
+        to a path that does not exist. The plan's "NEW integration tests
+        ADDED" sub-table row for this file is unmet.
+        Impact: no live-network smoke verification for openai-llm-provider
+        analogous to R1.3 `tests/integration/embedders/openai-embedder.test.ts`.
+        The plan documented this as an integration test row; it is missing.
+      recommended_action: |
+        EITHER (a) Create tests/integration/llm-providers/openai-llm-provider.test.ts
+        with `it.skipIf(!process.env.OPENAI_API_KEY)` live smoke; OR
+        (b) Update the plan with an EC-8 ADR-DEFER row stating R1.3
+        embedder live smoke already validates the openai SDK auth path
+        — i.e., explicitly downgrade the integration test sub-table claim.
+    EC-9_3_char_prefix_trace_id:
+      status: COVERED
+      file: src/pipeline/__tests__/answer.test.ts
+      line: 162
+      assertion: trace_id matches /^trc_[a-z0-9]{20,}$/ — pins IdSchema 3-char prefix range. AnswerSchema.parse() at answer.ts boundary acts as belt-and-suspenders.
+
+mock_fixture_hygiene:
+  status: GOOD
+  notes:
+    - Unit tests use precise mocks (fake pool, fake retriever, fake embedder, fake llm, fake openai client via DI).
+    - Integration test reuses canonical R0.3 factories (setupCleanDb, getPool, makeCollectionRow) + R1.4.x.2 ensureHnswIndex.
+    - No random data, no time-dependent assertions without explicit guards (timestamps in answer.ts asserted only by `typeof === 'string'`).
+    - Integration test resets DB state via setupCleanDb({ beforeEach, afterAll }).
+
+skipped_tests_scan:
+  it_skip_count: 0
+  test_skip_count: 0
+  xit_count: 0
+  xtest_count: 0
+  it_only_count: 0
+  test_only_count: 0
+  it_todo_count: 0
+  test_todo_count: 0
+  commented_out_test_blocks: 0
+  status: CLEAN — zero skipped/commented/only tests in R1.5 diff.
+
+runtime_sanity:
+  contract_suite_total: 280 tests / 37 files in 1.41s (typecheck included)
+  integration_runtime_per_test: not measured in this review pass; e2e test uses real pgvector + 5 chunks × 64 token chunks — well under 30s soft cap.
+
+findings:
+  - id: F-tests-1
+    severity: MAJOR
+    file: tests/integration/llm-providers/openai-llm-provider.test.ts
+    line: NOT CREATED
+    plan_ref: T1.3 "NEW integration tests ADDED" sub-table row + Coverage Matrix entry #28 (EC-8 absorbed)
+    summary: Plan declared a NEW integration test file `tests/integration/llm-providers/openai-llm-provider.test.ts` (env-gated live smoke + mock retry verification). The directory `tests/integration/llm-providers/` does not exist in the diff. Plan's Integration Tests sub-table row is unfulfilled.
+    evidence: |
+      ls tests/integration/llm-providers/ → DIR MISSING
+      ls tests/integration/pipeline/ → e2e.test.ts (only file)
+      Plan line 90: `tests/integration/llm-providers/openai-llm-provider.test.ts` declared with `OPENAI_API_KEY for live smoke (env-gated)`.
+      Plan line 89: `tests/integration/llm-providers/stub-llm-provider.test.ts` ALSO declared, ALSO not created.
+      JSDoc src/llm-providers/openai-llm-provider.ts:24-25 references the missing path.
+    recommended_action: |
+      EITHER (a) create the two integration test files per plan, OR
+      (b) update plan/CHANGELOG with an ADR-DEFER explaining why the
+      unit-test mocks + R1.3 embedder live smoke suffice, AND remove
+      the dangling JSDoc reference in openai-llm-provider.ts:24-25.
+      Option (a) preferred — plan Coverage Matrix row #28 (EC-8) explicitly
+      cites this file.
+
+  - id: F-tests-2
+    severity: MAJOR
+    file: tests/integration/llm-providers/stub-llm-provider.test.ts
+    line: NOT CREATED
+    plan_ref: T1.2 "NEW integration tests ADDED" sub-table row
+    summary: Plan declared a stub-llm-provider integration test (determinism + marker injection contract + dispose? no-op). Not created. Stub determinism IS exercised end-to-end in pipeline e2e test (scenario "stub LLM determinism: 3 consecutive answer() runs identical") which transitively validates the stub, but the dedicated integration test row remains unmet.
+    evidence: |
+      Plan line 89 declares `tests/integration/llm-providers/stub-llm-provider.test.ts`.
+      Filesystem: directory absent.
+      Mitigation: tests/integration/pipeline/e2e.test.ts:160 ('stub LLM determinism: 3 consecutive answer() runs identical') exercises stub determinism end-to-end.
+    recommended_action: |
+      Likely safe to fold into the plan's CHANGELOG as a deliberate
+      consolidation (stub is so simple that unit + e2e cover it; a
+      dedicated integration suite adds noise). Document the consolidation
+      in the plan's Integration Tests sub-table row OR create the file
+      for symmetry with stub-embedder precedent.
+
+  - id: F-tests-3
+    severity: MINOR
+    file: src/llm-providers/__tests__/openai-llm-provider.test.ts
+    line: 102-114
+    plan_ref: T1.3 TDD lines 459-461 (Q7 error hierarchy)
+    summary: Plan TDD called for 3 distinct error-wrap tests (RateLimitError, AuthenticationError, ContentFilter) — only one generic "wraps upstream error" test covers them. Q7 hierarchy table is partially tested.
+    evidence: |
+      grep -n "RateLimit\|Authentication\|ContentFilter" src/llm-providers/__tests__/openai-llm-provider.test.ts
+      → 1 match (line 103 — RateLimitError named in one test).
+      Plan TDD lines 459-461 enumerate: rate-limit + auth + connection +
+      content-filter + length-finish-reason + AbortError. Of these, only
+      RateLimit (1 test, generic), AbortError (line 88), and content_filter
+      via finish_reason enum (line 66) are exercised. Auth + Connection +
+      LengthFinishReason absent.
+    recommended_action: |
+      Add 3 explicit error-wrap tests asserting that AuthenticationError /
+      ConnectionError / LengthFinishReasonError each wrap into
+      LlmProviderError with cause preserved. Bumps openai-llm-provider.test.ts
+      from 12 → 15 tests. Aligns Q7 hierarchy coverage.
+
+  - id: F-tests-4
+    severity: MINOR
+    file: src/llm-providers/__tests__/openai-llm-provider.test.ts
+    line: ABSENT
+    plan_ref: T1.3 TDD line 462 (`generate_consumes_execute_with_backoff`)
+    summary: Plan TDD called for a test verifying retry-with-jitter behavior via mock (`generate_consumes_execute_with_backoff`). No such test exists — only the import is exercised. The actual retry semantics are inherited from R1.3 `executeWithBackoff` tests, but the consumption contract for openai-llm-provider is unverified.
+    evidence: |
+      grep "executeWithBackoff" src/llm-providers/__tests__/openai-llm-provider.test.ts → 0 matches
+      grep "executeWithBackoff" src/llm-providers/openai-llm-provider.ts:104 → import used.
+      R1.3 src/embedders/_internal/execute-with-backoff.test.ts already
+      verifies retry semantics; openai-llm-provider just imports.
+    recommended_action: |
+      Either (a) add a test mocking a transient failure to verify that
+      executeWithBackoff is invoked + retries, OR (b) downgrade this from
+      the plan TDD list as redundant with R1.3 existing coverage. Option
+      (b) likely acceptable per DRY (testing R1.3 behavior here would
+      duplicate). Document in plan.
+
+  - id: F-tests-5
+    severity: MINOR
+    file: src/pipeline/__tests__/citations.test.ts
+    line: 41-70
+    plan_ref: EC-3 absorbed test
+    summary: EC-3 collision test contains scratch-pad dead variables (c1, c2, c1b, c2b) that are silenced via `void [...]` instead of being removed during refactor.
+    evidence: |
+      Lines 43-52 declare c1/c2/c1b/c2b as exploratory id-suffix mocks that
+      do not satisfy the 7-char collision requirement; final values c1c/c2c
+      are what the test asserts on. Line 52: `void [c1, c2, c1b, c2b];`
+    recommended_action: |
+      Cleanup pass — delete the 4 unused mock chunks. Test logic remains
+      identical. Improves readability + avoids confusion for future readers.
+
+  - id: F-tests-6
+    severity: INFO
+    file: src/pipeline/__tests__/answer.test.ts
+    line: 129-136
+    plan_ref: T3.4 TDD `answer_validates_against_AnswerSchema_eager`
+    summary: The "AnswerSchema eager validation" test does not exercise an INVALID-input branch — it only confirms the happy-path call. A truly eager-validation test would force an invalid Answer shape (e.g., status='unknown') and expect a ZodError. Current test is a tautology — passes because the impl produces valid Answer naturally.
+    evidence: |
+      Test body just calls answerImpl(...) with valid mocks and asserts
+      .status === 'completed'. Comment at line 130 admits "covered transitively
+      by the success path".
+    recommended_action: |
+      Optional: add a test that injects something that would make
+      AnswerSchema.parse() throw (e.g., monkey-patch answerImpl to skip
+      schema parse and confirm absence of parse breaks downstream).
+      Strictly an exercise — current coverage is fine via type system.
+
+  - id: F-tests-7
+    severity: INFO
+    file: tests/integration/pipeline/e2e.test.ts
+    line: 199-203
+    plan_ref: n/a
+    summary: Trailing dead code — `void ({} as unknown as AsyncIterableIterator<unknown> | undefined); void ({} as ChunkedFragment | undefined);` exists as linter appeasement for type-only imports. Acceptable but a comment explaining the workaround would help future readers.
+    evidence: |
+      Lines 199-203 explicitly say "Silence unused-import linter for the
+      type-only import (Node 22 stream type that older glibc may not
+      surface)."
+    recommended_action: |
+      Leave as-is; the explanatory comment is already present.
+      Alternatively use `// eslint-disable-next-line @typescript-eslint/no-unused-vars`
+      on the import block instead of the runtime void pattern.
+
+  - id: F-tests-8
+    severity: INFO
+    file: tests/integration/pipeline/e2e.test.ts
+    line: 71 (describeIntegration)
+    plan_ref: Plan line 88 — `THEORAG_PG_URI (mandatory — no silent skip per R1.4.x.2 T5.1 precedent)`
+    summary: Plan explicitly required "no silent skip" for THEORAG_PG_URI, but the e2e test uses `describeIntegration` (which silently skips when env var absent). Behavior mirrors all sibling integration tests; the dogfood gate script `scripts/dogfood-pipeline-e2e.sh` enforces THEORAG_PG_URI presence and refuses to run otherwise — so the "no silent skip" guarantee is provided AT THE GATE level, not at the test level.
+    evidence: |
+      tests/integration/_helpers/env.ts: describeIntegration = describe.skipIf(!hasDb)
+      tests/integration/pipeline/e2e.test.ts:71: describeIntegration('pipeline e2e (R1.5 T4.1)', ...)
+      scripts/dogfood-pipeline-e2e.sh:11-13 (planned): refuses if THEORAG_PG_URI not set.
+    recommended_action: |
+      Acceptable trade-off honored by R1.4.x.2 precedent: per-test skipIf
+      enables flexible local dev; dogfood gate at the script level enforces
+      production-grade requirement. No change needed; clarify plan wording
+      next slice if intent was test-level enforcement.
+
+summary:
+  total_findings: 8
+  blockers: 0
+  critical: 0
+  major: 2
+  minor: 3
+  info: 3
+  test_coverage_verdict: |
+    R1.5 ships strong test coverage — 78 unit + 6 integration = 84 new
+    tests with 7/9 ECs FULLY covered, 2/9 PARTIAL (EC-7 is contract-correct
+    but mislabeled "idempotency"; EC-8 has missing integration test file).
+    Test pyramid is healthy (13:1 unit:integration). Zero skipped/only/todo
+    tests. AAA format consistent. TDD compliance per-task atomic commits.
+    Two MAJOR findings (F-tests-1, F-tests-2) target plan-declared
+    integration tests under tests/integration/llm-providers/ that were
+    never created. These do NOT block /review handoff because (a) the
+    pipeline e2e test exercises the stub end-to-end and (b) the openai
+    SDK live path is already validated by R1.3 embedder live smoke
+    (which uses the same openai client + auth). However, the plan's
+    "NEW integration tests ADDED" sub-table is materially incomplete
+    relative to the absorbed EC-8.
+  recommendation_to_review_orchestrator: |
+    READY_TO_MERGE with addressed-in-followup MAJOR findings. The 2
+    MAJOR findings should be tracked as drift events for /implement-feedback
+    OR resolved before tag v0.0.0-rc.4 — either by creating the planned
+    integration test files OR by amending the plan + CHANGELOG with an
+    explicit ADR-DEFER for the unfulfilled rows.
