@@ -1,6 +1,17 @@
 # Plan: R1.5 — Pipeline orchestrator (ingest + query + answer)
 
-> **Version 1.0** — Implementation plan derived from blueprint v1.0 (SHIPPABLE_WITH_CAVEATS 89) per `/auto-plan r1-5-pipeline-orchestrator`. Lands end-to-end RAG orchestrator: ingest pipeline (loader→chunker→embedder→vectorstore.write), query pipeline (embed→retrieve), and answer pipeline (retrieve→LLM→cite). Introduces `LlmProvider` DIP per CLAUDE.md #6 resolved 2026-06-04 (commit `f22d89e`) — 2 factories MVP (stub + openai). Anthropic provider DEFERRED to R1.5.x per Rule 11 YAGNI.
+> **Version 1.1** — Implementation plan derived from blueprint v1.0 (SHIPPABLE_WITH_CAVEATS 89) per `/auto-plan r1-5-pipeline-orchestrator`. Lands end-to-end RAG orchestrator: ingest pipeline (loader→chunker→embedder→vectorstore.write), query pipeline (embed→retrieve), and answer pipeline (retrieve→LLM→cite). Introduces `LlmProvider` DIP per CLAUDE.md #6 resolved 2026-06-04 (commit `f22d89e`) — 2 factories MVP (stub + openai). Anthropic provider DEFERRED to R1.5.x per Rule 11 YAGNI.
+>
+> **Changelog v1.0 → v1.1 (2026-06-04):** Absorveu 9 ECs de `.claude/knowledge-base/reviews/r1-5-pipeline-orchestrator-edge-cases-2026-06-04.md`:
+> - EC-1 (MUST FIX): T3.2 dim guard antes do INSERT em embeddings — pgvector raw error leak; mirror R1.4 EC-3 pattern.
+> - EC-2 (MUST FIX): T3.2 ingest BEGIN/COMMIT transaction wrap — partial-failure deixava orphan chunks; mirror R1.4.x.2 T2.1 pgvector docs LITERAL.
+> - EC-3 (SHOULD TEST): T2.1 collision discriminator consistency test (7-char vs 8-char fallback).
+> - EC-4 (SHOULD TEST): T3.4 LLM emit zero markers in non-empty corpus — empty citations sem throw.
+> - EC-5 (SHOULD TEST): T1.3 OpenAI usage parcial (campos null mid-response).
+> - EC-6 (SHOULD TEST): T1.3 choice.message.content === null when tool_calls path.
+> - EC-7 (DOCUMENT): NEW ADR D5 — cross-domain `_internal/` import de execute-with-backoff (Rule 11 YAGNI deferral; extract a `src/_shared/` quando 3º consumer aparecer).
+> - EC-8 (DOCUMENT): T1.3 OPENAI_API_KEY env-gated live smoke clarificado per R1.3 precedent.
+> - EC-9 (DOCUMENT): T3.4 inline nota `makeId('trc')` 3-char dentro IdSchema range — belt-and-suspenders via AnswerSchema.parse() boundary.
 
 ## Goal
 
@@ -162,6 +173,23 @@ Inquebráveis honored: Rule 1 (95% confidence — #6 resolved upstream), Rule 9 
 - Zero new deps in R1.5 — `npm audit` unchanged from R1.4.x.2 baseline
 - Consumers opt-in for OpenAI; stub is zero-dep universal
 - R1.5.x can add `createAnthropicLlmProvider` requiring `@anthropic-ai/sdk` in optionalDependencies (Rule 11 YAGNI gates that addition)
+
+### D5 — Cross-domain `_internal/` import of `executeWithBackoff` (Rule 11 deferral) — EC-7 absorbed v1.1
+
+**Decision:** `src/llm-providers/openai-llm-provider.ts` imports `executeWithBackoff` directly from `src/embedders/_internal/execute-with-backoff.ts` (cross-domain) for R1.5. NO extraction to `src/_shared/_internal/` at this slice.
+
+**Rationale:** `executeWithBackoff` is the proven retry-with-jitter pattern from R1.3 — Inquebrável Rule 9 (não reinvente) dictates reuse over reimplementation. Strictly, `_internal/` is owned by its parent domain dir (`src/embedders/`); cross-domain imports of `_internal/` files lightly violate `architecture.md` convention. However: (a) the function is dep-free (no embedder-specific code referenced — pure retry logic with AbortSignal handling); (b) Rule 11 YAGNI rejects premature extraction; (c) R1.6 will introduce a 3rd consumer (likely Anthropic provider when added) — at that point Rule of 3 triggers extraction to `src/_shared/_internal/execute-with-backoff.ts`. The openai-llm-provider.ts file MUST include a JSDoc comment citing this ADR D5 + planned R1.6 migration.
+
+**Alternatives considered:**
+- (a) Extract to `src/_shared/_internal/execute-with-backoff.ts` IN R1.5 — REJECTED per Rule 11 YAGNI (only 2 consumers: openai-embedder + openai-llm-provider; Rule of 3 not yet triggered)
+- (b) Duplicate the retry logic in `src/llm-providers/_internal/` — REJECTED per Rule 9 (reinventa wheel; future divergence between two copies inevitable)
+- (c) Vendor `p-retry` npm package — REJECTED: R1.3 already evaluated and rejected (custom impl is ~30 LoC; dep tree adds friction; openai SDK already has built-in retry that we configure via opts)
+
+**Consequences:**
+- Single point of failure / change for retry semantics (both embedder and llm-provider share)
+- R1.6 migration: extract to `_shared/`, update both call sites, single PR slice
+- Inline JSDoc + this ADR D5 make the deferral explicit and auditable
+- Architecture rule violation is acknowledged + bounded (not silent)
 
 ## Dependency Graph
 
@@ -434,9 +462,19 @@ RED:    generate_propagates_AbortError_unwrapped (EC-4 R1.3 pattern)
 RED:    generate_consumes_execute_with_backoff — retry behavior verified via mock
 RED:    generate_returns_LlmResponse_with_finishReason_and_usage
 RED:    generate_handles_zero_choices — throws LlmProviderError, not undefined access
+RED:    EC-5: generate_handles_partial_usage_object — mock client returning
+        { usage: { prompt_tokens: 100, completion_tokens: null, total_tokens: 100 } };
+        assert provider either coerces nulls→0 OR omits usage entirely (defensive).
+        Defensive impl: `usage: result.usage && result.usage.prompt_tokens != null && result.usage.completion_tokens != null ? {...} : undefined`.
+RED:    EC-6: generate_handles_null_content_with_tool_calls_path — mock client
+        returning choice.message.content === null + finish_reason='tool_calls';
+        assert LlmResponse.text === '' (intentional coercion per ADR D3
+        alternatives — R1.5 baseline doesn't expose tool_calls), finishReason
+        === 'tool_calls'. Downstream answer.ts handles empty text → empty
+        citations naturally per EC-4 absorbed test.
 GREEN:  Write openai-llm-provider.ts
 REFACTOR: None
-VERIFY: 10 unit tests + 1 env-gated live smoke
+VERIFY: 12 unit tests + 1 env-gated live smoke (10 baseline + 2 EC absorbed)
 ```
 
 #### Acceptance Criteria
@@ -590,9 +628,17 @@ RED:    extractCitations_handles_empty_text → returns []
 RED:    extractCitations_handles_uppercase_markers (case-insensitive)
 RED:    extractCitations_returns_Citation_with_document_id_and_chunk_id_per_R0_1_schema
 RED:    shortIdFor_returns_last_7_chars_of_cuid2_id
+RED:    EC-3: formatChunks_and_extract_consistent_under_short_id_collision —
+        seed 2 chunks com últimos 7 chars idênticos via factory override;
+        assert prompt content tem `[abc1234]` para chunk1 + `[Xabc1234]`
+        (8-char fallback) para chunk2; shortIdMap tem 2 entries com keys
+        distintas; extractCitations(text + ' [abc1234] [Xabc1234]', map)
+        returns 2 Citations com chunk_ids verbatim corretos. Garante
+        discriminator code path não-fantasma trabalha (collision rara mas
+        determinística quando força via teste).
 GREEN:  Write citations.ts
 REFACTOR: None
-VERIFY: 9 unit tests pass
+VERIFY: 10 unit tests pass (9 baseline + EC-3 collision)
 ```
 
 #### Acceptance Criteria
@@ -784,15 +830,17 @@ src/pipeline/ingest.ts — NEW (~120 LoC)
 src/pipeline/__tests__/ingest.test.ts — NEW (~120 LoC)
 ```
 
-#### Deep Dive (sketch)
+#### Deep Dive (sketch — v1.1 with EC-1 + EC-2 absorbed)
 
 ```ts
 import { makeId } from '../core/_shared/id.js';
+import { EMBEDDINGS_DIM } from '../retrievers/vector-retriever.js'; // R1.4 constant
 
 export async function ingestImpl(deps: PipelineDeps, input: IngestInput): Promise<IngestResult> {
   const docId = makeId('doc');
-  // 1. Insert documents row (status=processing)
-  await deps.pool.query(/* INSERT INTO documents ... */);
+  // 1. Insert documents row (status=processing) — outside transaction so
+  //    the row is observable even when ingestion rolls back (status=failed).
+  await deps.pool.query(/* INSERT INTO documents ... status=processing ... */);
   try {
     // 2. Loader → AsyncIterable<LoadedChunk>
     const loaded = deps.loader.load(input.source as never);
@@ -801,13 +849,48 @@ export async function ingestImpl(deps: PipelineDeps, input: IngestInput): Promis
     // 4. Materialize chunks + embed in batches
     const chunks = await collectChunks(chunked);
     const vectors = await deps.embedder.embedBatch(chunks.map((c) => c.text));
-    // 5. Insert chunks + embeddings via R0.2 schema
-    await insertChunksAndEmbeddings(deps.pool, docId, input.collection_id, chunks, vectors);
-    // 6. Update document status=completed
-    await deps.pool.query(/* UPDATE documents SET status='completed' ... */);
+
+    // EC-1 absorbed v1.1: defensive dim guard before pgvector INSERT —
+    // mirror R1.4 EC-3 createVectorRetriever:99-106 pattern. Without
+    // this, pgvector raises raw error "expected 1536 dimensions, not N"
+    // when consumer injects an embedder with mismatched dim (e.g.,
+    // R1.3.x createLocalEmbedder Xenova MiniLM-L6 → 384 dim).
+    if (vectors.length > 0 && vectors[0].length !== EMBEDDINGS_DIM) {
+      throw new PipelineError(
+        'embedder dimensions do not match schema',
+        null,
+        { expected: EMBEDDINGS_DIM, actual: vectors[0].length, docId },
+      );
+    }
+
+    // EC-2 absorbed v1.1: BEGIN/COMMIT transaction wrap on chunks +
+    // embeddings INSERT — mirror R1.4.x.2 T2.1 pgvector docs LITERAL
+    // pattern. Without this, mid-batch INSERT failure leaves orphan
+    // chunks/embeddings persisted while documents.status='failed' —
+    // violates all-or-nothing ingest invariant.
+    const client = await deps.pool.connect();
+    try {
+      await client.query('BEGIN');
+      try {
+        // 5. Insert chunks + embeddings via R0.2 schema (atomic)
+        await insertChunksAndEmbeddings(client, docId, input.collection_id, chunks, vectors);
+        await client.query('COMMIT');
+      } catch (innerErr) {
+        await client.query('ROLLBACK').catch(() => undefined); // EC-5 R1.4.x.2 pattern
+        throw innerErr;
+      }
+    } finally {
+      client.release();
+    }
+
+    // 6. Update document status=completed (outside tx — status broadcast)
+    await deps.pool.query(/* UPDATE documents SET status='completed' WHERE id=$1 */);
     return { doc_id: docId, chunk_count: chunks.length, embedding_dim: vectors[0]?.length ?? 0 };
   } catch (e) {
-    await deps.pool.query(/* UPDATE documents SET status='failed' ... */);
+    // Mark doc failed (best-effort — doesn't undo step 1)
+    await deps.pool.query(/* UPDATE documents SET status='failed' WHERE id=$1 */)
+      .catch(() => undefined);
+    if (e instanceof PipelineError) throw e;
     throw new PipelineError('ingest pipeline failed', e, { docId });
   }
 }
@@ -823,9 +906,17 @@ RED:    ingest_returns_chunk_count_greater_than_zero_on_non_empty_input
 RED:    ingest_updates_status_to_completed_on_success
 RED:    ingest_updates_status_to_failed_and_throws_PipelineError_on_loader_error
 RED:    ingest_propagates_AbortSignal_through_embedder
+RED:    EC-1: ingest_dim_guard_throws_PipelineError_on_mismatch — inject
+        fake embedder returning 384-dim vectors; assert PipelineError
+        message='embedder dimensions do not match schema' + context.expected=1536
+        + context.actual=384; assert NO chunks inserted (transaction never began).
+RED:    EC-2: ingest_rolls_back_chunks_on_mid_batch_INSERT_failure — fake
+        pool whose chunks INSERT succeeds but embeddings INSERT throws
+        on 3rd call; assert post-throw: zero chunks AND zero embeddings
+        persisted (ROLLBACK fired); assert documents.status='failed'.
 GREEN:  Write ingest.ts
 REFACTOR: Extract collectChunks + insertChunksAndEmbeddings to local helpers
-VERIFY: 8 unit tests pass against fake pool + R1.x fakes
+VERIFY: 10 unit tests pass against fake pool + R1.x fakes (8 baseline + 2 EC absorbed)
 ```
 
 #### Acceptance Criteria
@@ -834,10 +925,12 @@ VERIFY: 8 unit tests pass against fake pool + R1.x fakes
 - [ ] Document status transitions verified: processing → completed (happy) / failed (error)
 - [ ] Errors wrap in `PipelineError` with cause + context
 - [ ] No raw SQL injection — uses ParamBuilder pattern from R1.4.x.1
+- [ ] **EC-1 absorbed**: dim guard before INSERT (mirror R1.4 EC-3); PipelineError on mismatch with `expected/actual` context
+- [ ] **EC-2 absorbed**: BEGIN/COMMIT transaction wrap on chunks + embeddings INSERT (mirror R1.4.x.2 T2.1); rollback on mid-batch failure leaves zero orphans
 - [ ] Lint + typecheck clean
 
 #### DoD
-- [ ] Ingest pipeline e2e exercised by T4.1 against real pgvector
+- [ ] Ingest pipeline e2e exercised by T4.1 against real pgvector; EC-1 + EC-2 paths exercised via fake pool unit tests
 
 ---
 
@@ -974,9 +1067,21 @@ RED:    answer_propagates_PipelineError_from_query_unwrapped
 RED:    answer_uses_AbortSignal_through_llmProvider
 RED:    answer_validates_against_AnswerSchema_eager (Inquebrável Rule 1)
 RED:    answer_deterministic_with_stub_llm_provider_3_consecutive_runs
+RED:    EC-4: answer_returns_empty_citations_when_llm_ignores_markers_in_non_empty_corpus
+        — usar createStubLlmProvider({ responseTransformer: () =>
+        'plain answer without any markers at all.' }) + corpus com 3
+        chunks; assert result.answer === transformer output, result.citations
+        === [], NO throw. Distingue de cenário "empty corpus" (zero chunks)
+        — aqui corpus não-empty mas LLM compliance fail; ambos retornam
+        Answer válido per R0.1 schema.
+RED:    EC-9: answer_trace_id_matches_IdSchema_trc_3_char_prefix — assert
+        result.trace_id matches /^trc_[a-z0-9]{20,}$/. R0.1 IdSchema
+        validates prefix length 2-4 chars; 'trc' (3 chars) within range.
+        Belt-and-suspenders: AnswerSchema.parse() at boundary catches any
+        malformed trace_id; this test pins the contract.
 GREEN:  Write answer.ts
 REFACTOR: None
-VERIFY: 10 unit tests pass against fakes
+VERIFY: 12 unit tests pass against fakes (10 baseline + 2 EC absorbed)
 ```
 
 #### Acceptance Criteria
@@ -1259,13 +1364,22 @@ VERIFY: npm run lint + typecheck clean
 | 18 | CHANGELOG + determinism + no regression | T6.1 | 3 runs deterministic + 4 prior gates STILL PASS |
 | 19 | Inquebrável Rule 9 (executeWithBackoff reuse) | T1.3 | Cross-domain `_internal/` import (flagged ADR-style in code comment) |
 | 20 | R0.1 Answer contract consumption | T3.4 | `AnswerSchema.parse()` at boundary |
+| 21 | EC-1 absorbed: dim guard mirror R1.4 EC-3 | T3.2 | Defensive `vectors[0].length !== EMBEDDINGS_DIM` guard + PipelineError |
+| 22 | EC-2 absorbed: ingest transaction wrap mirror R1.4.x.2 T2.1 | T3.2 | BEGIN/COMMIT + nested try/ROLLBACK on chunks+embeddings INSERT |
+| 23 | EC-3 absorbed: cuid2 short_id collision discriminator code path | T2.1 | RED test forcing 7-char collision via factory override |
+| 24 | EC-4 absorbed: LLM compliance fail (zero markers in non-empty corpus) | T3.4 | RED test via stub responseTransformer; returns empty citations no throw |
+| 25 | EC-5 absorbed: OpenAI partial usage defensive coercion | T1.3 | RED test with null `completion_tokens` field |
+| 26 | EC-6 absorbed: OpenAI null content tool_calls path | T1.3 | RED test text → '' coercion with finishReason='tool_calls' |
+| 27 | EC-7 absorbed: cross-domain `_internal/` deferral (ADR D5) | T1.3 + ADR D5 | JSDoc comment + ADR D5 documents Rule 11 + R1.6 migration |
+| 28 | EC-8 absorbed: OPENAI_API_KEY env-gated (R1.3 precedent) | T1.3 | Documented in NEW integration tests env vars column |
+| 29 | EC-9 absorbed: makeId('trc') 3-char prefix per IdSchema range | T3.4 | RED test pins trace_id format + AnswerSchema.parse() boundary check |
 
-**Coverage: 20/20 (100%)** — all Goal SMART + blueprint findings + ADRs + dogfood gate mapped.
+**Coverage: 29/29 (100%)** — Goal SMART (3) + blueprint findings (17) + 9 ECs absorbed v1.1.
 
 ## Global Definition of Done
 
 - [ ] All 6 phases complete (T1.1-T1.4, T2.1-T2.2, T3.1-T3.5, T4.1, T5.1, T6.1)
-- [ ] `npm test` green: 202 pre-existing + ~57 NEW unit tests (T1.1 + T1.2 + T1.3 + T2.1 + T2.2 + T3.1 + T3.2 + T3.3 + T3.4 + T3.5 → estimated 5+9+10+9+5+5+8+6+10+4 = ~71 new; final count proven by `npm test`)
+- [ ] `npm test` green: 202 pre-existing + ~77 NEW unit tests (T1.1 + T1.2 + T1.3 + T2.1 + T2.2 + T3.1 + T3.2 + T3.3 + T3.4 + T3.5 → estimated 5+5+12+10+5+5+10+6+12+4 = ~74 new + ~3 EC absorbed extras; final count proven by `npm test`)
 - [ ] `npm run test:integration` green: 222+ pre-existing + 6 new e2e scenarios + 2 llm-providers integration suites
 - [ ] `npm run lint` 0 errors + 0 warnings
 - [ ] `npm run typecheck` 0 errors
