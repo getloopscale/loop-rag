@@ -10,14 +10,13 @@ Os princípios inquebráveis globais aplicam-se incondicionalmente. As regras es
 
 LoopScaleRag é uma infraestrutura open-source para criar aplicações de IA que respondem com base em documentos próprios. Pipeline de 7 etapas: ingestão → processamento → chunking → embeddings → indexação → recuperação → resposta. Stack alinhada ao `loopmem` (TypeScript + Drizzle + Postgres + pgvector).
 
-**Este repositório (`looprag`) entrega apenas a lib pura** que executa o pipeline programaticamente. A "plataforma" descrita no PRD (API REST `POST /v1/*`, workers assíncronos, dashboard, SDK Python) vive em outros repositórios — não aqui.
+**Este repositório (`looprag`) entrega apenas a lib pura** que executa o pipeline programaticamente. Outras peças da plataforma (API REST `POST /v1/*` em `looprag-api` neste mesmo monorepo, workers assíncronos, dashboard, SDK Python) vivem em outros pacotes ou repositórios — não confunda com esta lib.
 
 ### Hierarquia de autoridade
 
 1. **Código** (quando existir) — realidade.
-2. **[`PRD.md`](./PRD.md)** — visão de produto e requisitos. Vence sobre o README em conflito de produto.
-3. **[`README.md`](./README.md)** — narrativa pública para consumidores.
-4. **Este arquivo** — contrato de engenharia local. Vence sobre o PRD em decisões de engenharia (linguagem, deps, arquitetura) — porque o PRD foi explicitamente reconciliado com este contexto (ver nota em PRD §12.2). Se divergir, atualize no mesmo PR.
+2. **[`README.md`](./README.md)** — narrativa pública para consumidores.
+3. **Este arquivo** — contrato de engenharia local (decisões travadas, roadmap, perguntas em aberto). Vence sobre o README em decisões de engenharia (linguagem, deps, arquitetura). Se divergir, atualize no mesmo PR com a razão de uma linha no commit.
 
 **Status atual (2026-06-04):** Fase 0 + R1.1 (Loaders) + R1.2 (Chunkers) + R1.3 (Embedders) + R1.4 + R1.4.x + R1.4.x.1 + R1.4.x.2 (Retrievers + hardening) + R1.5 (Pipeline orchestrator + LlmProvider DIP) + R1.5.x (review caveats cleanup) entregues. **Próximo: R2.1 Hybrid retrieval.**
 
@@ -42,7 +41,7 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Nome de marketing | LoopScaleRag | strategic |
 | Diretório do repositório | `looprag-workspace` | strategic |
 | Licença | MIT (espelha exceção do `loopmem` ao Apache-2.0 do monorepo) | strategic |
-| Posicionamento | Open-source RAG Infrastructure as a Service (ver PRD §5.1) | strategic |
+| Posicionamento | Open-source RAG Infrastructure as a Service | strategic |
 | Shape deste repo | Lib pura — sem API HTTP, sem workers, sem dashboard, sem SDK de outras linguagens (esses ficam em outros repos) | strategic |
 | Relação com `loopmem` | Totalmente independente — sem deps cruzadas, sem código compartilhado. Apenas espelha toolchain | strategic |
 
@@ -72,12 +71,8 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Chunking | implementação própria (heading-aware/recursive). Sem dep `@langchain/textsplitters` no MVP. R1.2 Done: `Chunker<TIn>` + 2 factories (recursive + heading-aware) | local |
 | Tokenizer | `tiktoken ^1.0.22` (WASM via @dqbd port; bundled inline; zero npm deps). R1.2 Done: `Tokenizer` DIP interface + `createTiktokenTokenizer` factory (cl100k_base default; model override resolves via `encoding_for_model`) | local |
 | Embedders | Interface `Embedder` (DIP). R1.3 Done: `createStubEmbedder` (CI/testes; SHA-256 + L2 norm; arbitrary dim) + `createOpenAIEmbedder` (`openai ^6.41.0` in `optionalDependencies`; Matryoshka discrete dims `MODEL_TO_DIMENSIONS`; retry-with-jitter; precise tiktoken truncation). **R1.5.x extension (2026-06-04)**: interface gains 2 required readonly fields `provider: 'stub' \| 'openai'` + `model: string` — pipeline lê deps.embedder.provider/.model para persistir identity em `embeddings.provider` + `embeddings.model` (F-arch-1 fix). Quando `createLocalEmbedder` shippar (R1.3.x; Blueprint EC-7 — schema dim mismatch), o literal union estende para `'stub' \| 'openai' \| 'local'`. `createLocalEmbedder` quando shippar, adota `@huggingface/transformers ^4.2.0`, refuta legacy `@xenova/transformers@2.17.2`. | local |
-| ID factory | `@paralleldrive/cuid2` + `IdSchema(prefix)` produzindo 24-char cuid2 + 2-4 char lowercase-alpha prefix (R0.1 D2 + D10 pin); prefixos `col_`, `doc_`, `chk_`, etc. per PRD | local |
+| ID factory | `@paralleldrive/cuid2` + `IdSchema(prefix)` produzindo 24-char cuid2 + 2-4 char lowercase-alpha prefix (R0.1 D2 + D10 pin); prefixos `col_`, `doc_`, `chk_`, etc. (convenção do ecossistema LoopScale) | local |
 | LLM providers (R1.5 answer API) | **R1.5 Done.** Interface `LlmProvider` (DIP) — pattern espelha R1.3 Embedders. R1.5 MVP shipped: 2 factories — `createStubLlmProvider` (CI/testes; echo + synthetic `[shortId]` markers) + `createOpenAILlmProvider` (production; chat completions via `openai ^6.41.0` em optionalDependencies). Subpath público `looprag/llm-providers`. `createAnthropicLlmProvider` continua DEFERRED quando 2º consumer concreto aparecer (Rule 11 YAGNI). Refuta Vercel AI SDK como provider único — adoptamos interface própria por consistência arquitetural + para encapsular citations shape RAG-specific. | strategic |
-
-### Adaptação do PRD para o contexto local
-
-O PRD §12.2 prescreve FastAPI/Python/Celery. **Para este repositório**, vale a stack travada acima — TypeScript/Node/lib pura. O PRD continua autoritativo para a visão de produto; a materialização local vive aqui. Não é conflito: o PRD documenta requisitos agnósticos de stack; este arquivo trava a stack para a fatia `looprag`.
 
 ## Roadmap macro
 
@@ -127,10 +122,10 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R4.1 | REST API server | `looprag-api` (outro repo) | Decision pending (Hono) | Servidor expondo `POST /v1/collections`, `POST /v1/documents`, `POST /v1/retrievals`, `POST /v1/answers` (PRD §14). **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
+| R4.1 | REST API server | `looprag-api` (este monorepo, `packages/api/`) | **Em progresso (2026-06-04)** | Servidor Hono + `@hono/zod-openapi` expondo `POST /v1/collections` (in-memory store no MVP), seguido por `/documents`, `/retrievals`, `/answers` em fatias subsequentes. **Gate:** `curl POST /v1/collections` retorna 201 com `id: col_*` |
 | R4.2 | SDK TypeScript | `looprag-sdk` (outro repo) | Planned (depende de R4.1) | Cliente TS contra a REST API. **Gate:** exemplo `client.collections.create()` + `client.documents.createFromUrl()` + `client.retrievals.search()` funciona contra API local |
 | R4.3 | SDK Python | `looprag` (outro repo) | Planned | Cliente Python paridade com TS. **Gate:** `pytest examples/` passa contra API local |
-| R4.4 | Dashboard | `looprag-dashboard` (outro repo, Next.js ou Angular) | Decision pending | UI para coleções, documentos, retrieval playground, evaluation runs (PRD §16). **Gate:** E2E Playwright: upload PDF + query no playground devolve chunks com source link |
+| R4.4 | Dashboard | `looprag-dashboard` (outro repo, Next.js ou Angular) | Decision pending | UI para coleções, documentos, retrieval playground, evaluation runs. **Gate:** E2E Playwright: upload PDF + query no playground devolve chunks com source link |
 | R4.5 | Cloud runtime (LoopScaleCloud RAG) | `loopscalecloud-rag` (outro repo) | **Decision pending** (pergunta em aberto #7) | Versão gerenciada multi-tenant com billing/quotas. **Gate:** signup → instância provisionada em ≤60s; `provisioned_instances_count >= 1` |
 
 ### Como o dogfood é exercitado
@@ -146,11 +141,11 @@ Itens que ainda NÃO foram decididos e cuja resposta vai moldar arquitetura, nar
 
 1. **Voice and tone.** Aspiracional (estilo LoopZero) ou técnico-direto? README atual está em PT-BR, narrativo. Manter? Migrar para inglês? — sem decisão.
 2. ~~**Subpaths futuros.** Pattern estabelecido em R0.1 (`./contract/*`) e R1.1 (`./loaders`).~~ **RESOLVIDA 2026-06-03** — confirmado por uso em R1.2 (`./chunkers`) e R1.3 (`./embedders`); cada domain dir vira UM subpath público; sub-módulos internos não são exportados. R1.4+ seguirá o mesmo. Pattern materializado em "Decisões travadas → Subpath exports atuais".
-4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)? — **bloqueia R2.1**.
-5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded? — **bloqueia R2.2**.
+4. **Retrieval híbrido.** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)? — **bloqueia R2.1**.
+5. **Reranker.** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded? — **bloqueia R2.2**.
 <!-- #6 resolved 2026-06-04 — moved to "Perguntas resolvidas" below -->
-7. **Cloud runtime.** PRD §20.2-20.4 descreve LoopScaleCloud Developer/Pro/Enterprise. Esse runtime gerenciado existe no roadmap deste repo (espelhando `loopmem/cloud`) ou fica fora? — não confirmado pelo dono.
-9. **Storage de arquivos.** PRD prescreve S3-compatible (MinIO/R2/S3). Como lib pura, isso fica fora deste repo? Ou expõe interface `BlobStore` para o consumidor injetar? — R1.1 mostrou que `Buffer` + ESM `file://` resolvem o MVP sem `BlobStore`; revisitar se 2º consumer pedir abstração.
+7. **Cloud runtime.** Runtime gerenciado multi-tenant (espelhando `loopmem/cloud`) existe no roadmap deste repo ou fica fora? — não confirmado pelo dono.
+9. **Storage de arquivos.** Suporte a S3-compatible (MinIO/R2/S3) fica fora deste repo ou expõe interface `BlobStore` para o consumidor injetar? — R1.1 mostrou que `Buffer` + ESM `file://` resolvem o MVP sem `BlobStore`; revisitar se 2º consumer pedir abstração.
 
 Cada item resolvido vira uma linha em "Decisões travadas" + entrada no `CHANGELOG.md` + (quando estratégico) ADR sob `.claude/knowledge-base/adrs/` (estrutura ainda não criada).
 
@@ -158,7 +153,7 @@ Cada item resolvido vira uma linha em "Decisões travadas" + entrada no `CHANGEL
 
 - **#2 Subpaths futuros** — RESOLVIDA 2026-06-03 via uso em R1.2 + R1.3. Pattern: cada domain dir → UM subpath público. Materializado em "Decisões travadas → Subpath exports atuais".
 - **#3 Loaders além de PDF** — RESOLVIDA 2026-06-02 via R1.1. Adoptado libs maduras: `remark` para MD, `rehype` para HTML, raw stdlib para TXT (CSV/DOCX/JSON/URL ficam para depois — YAGNI). Sem interface plugável no MVP (ADR D1 do R1.1 — interface única `Loader<TIn>` não-ABC). Materializado em "Decisões travadas → Componentes do pipeline".
-- **#8 IDs de domínio** — RESOLVIDA IMPLÍCITA em R0.1 (commit `a191a83`). Adoptado `@paralleldrive/cuid2` + `IdSchema(prefix)` runtime guard. Prefixos `col_`/`doc_`/`chk_`/etc. seguem o PRD. Materializado em "Decisões travadas → Componentes do pipeline → ID factory".
+- **#8 IDs de domínio** — RESOLVIDA IMPLÍCITA em R0.1 (commit `a191a83`). Adoptado `@paralleldrive/cuid2` + `IdSchema(prefix)` runtime guard. Prefixos `col_`/`doc_`/`chk_`/etc. seguem convenção do ecossistema LoopScale. Materializado em "Decisões travadas → Componentes do pipeline → ID factory".
 - **#6 LLM provider para answer API** — RESOLVIDA 2026-06-04 (pré R1.5 / `/auto-plan` blocker resolution). Decisões: (a) R1.5 INCLUI `generateAnswer()` end-to-end (não defere para R3.1); (b) provider default = `createOpenAILlmProvider` (reutiliza `openai ^6.41.0` já em optionalDependencies); (c) interface `LlmProvider` (DIP) obrigatória — pattern espelha R1.3 Embedders, com `createStubLlmProvider` para CI/testes determinísticos. Rejeitou: (i) Vercel AI SDK como provider único (consistência arquitetural + citations RAG-specific); (ii) OpenAI hardcoded (viola Rule 13.5 DIP). `createAnthropicLlmProvider` DEFERRED a R1.5.x quando 2º consumer concreto aparecer (Rule 11 YAGNI). Materializado em "Decisões travadas → Componentes do pipeline → LLM providers" + abre caminho para `/auto-plan R1.5 Pipeline orchestrator (ingest + query + answer)`.
 
 ## Relação com outros pilares
@@ -178,16 +173,16 @@ Aplicação literal do `/home/paulo/.claude/CLAUDE.md`. Pontos em que LoopScaleR
 
 1. **Regra de 95%.** Especialmente sobre as perguntas em aberto acima — não infera voice, loaders ou retrieval híbrido sem confirmar.
 2. **Completude de task.** Não comece feature nova antes da anterior estar 100% (botões, formulários, integrações reais — não mocks).
-3. **Honestidade extrema.** Documentação não pode prometer o que o código não entrega. README atual lista 7 etapas do pipeline; nenhuma está implementada hoje — manter a sinalização honesta até o código existir. PRD descreve plataforma completa; este repo entrega só a lib — não esconda essa fronteira.
+3. **Honestidade extrema.** Documentação não pode prometer o que o código não entrega. Sinalize claramente o que está pronto vs planejado no README e nas tabelas de roadmap deste arquivo — não esconda a fronteira entre lib (`looprag`) e plataforma (REST API + dashboard + cloud).
 4. **Git.** Trabalho direto em `develop`. Nunca em `main`. Sem `checkout` / `revert` / `reset --hard` / `push --force`.
 5. **Não reinvente.** `pg`, `pgvector`, Drizzle, Zod, Vitest, `unpdf`, `tiktoken`, `@xenova/transformers` (legacy — superseded by `@huggingface/transformers` per R1.3 ADR D6), `openai` — todos validados. Para BM25/keyword, reranker, IDs, pesquisar libs maduras antes de implementar do zero (§9 do global).
 6. **Testes.** Pirâmide: muitos contract, alguns integration contra pgvector real, poucos e2e. TDD: bug fix começa por teste de regressão.
 7. **Error handling.** Fail-fast. Nada de `catch (e) {}`. Erros de domínio tipados (`InvalidEmbeddingDim`, `ChunkTooLarge`, etc. — quando surgirem).
 8. **CHANGELOG.** Toda mudança visível ao consumidor vai pro `[Unreleased]` antes do PR mergear. Decisões travadas neste arquivo são `Changed` visíveis ao consumidor.
-9. **Sem emojis** em código, README, CHANGELOG, CLAUDE.md, PRD.md (a menos que o dono peça explicitamente).
+9. **Sem emojis** em código, README, CHANGELOG, CLAUDE.md (a menos que o dono peça explicitamente).
 
 ## Quando este arquivo está errado
 
-O código (quando existir) é autoritativo sobre tudo. Em conflito de produto, [`PRD.md`](./PRD.md) vence sobre o README. Em conflito de engenharia local, **este arquivo vence** sobre o PRD — porque o PRD foi explicitamente reconciliado com este contexto. Se algo divergir, atualize no mesmo PR com a razão de uma linha no commit.
+O código é autoritativo sobre tudo. Em conflito de engenharia local (linguagem, deps, arquitetura) entre este arquivo e o README, **este arquivo vence**. Se algo divergir do código real, atualize no mesmo PR com a razão de uma linha no commit.
 
 **Itens travados** (tabelas "Decisões travadas" com `Strategic?` = `strategic`) exigem revisão explícita com o dono antes de alterar. Surface o conflito; não edite silenciosamente.
