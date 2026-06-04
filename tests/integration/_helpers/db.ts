@@ -38,6 +38,28 @@ export async function truncateAll(): Promise<void> {
   );
 }
 
+/**
+ * F-8 absorbed (R1.4.x.2 T3.1 / ADR D4): ensure the HNSW index
+ * `embeddings_vector_hnsw` exists on `embeddings.vector`. Idempotent
+ * (CREATE INDEX IF NOT EXISTS).
+ *
+ * Required because drizzle-kit does NOT natively emit pgvector index
+ * DDL. The migration SQL at
+ * `src/vectorstore/migrations/0000_striped_bloodstorm.sql:92-93`
+ * carries the manual statement, but a fresh test environment that
+ * applies the schema via `npm run db:push` may produce a schema WITHOUT
+ * the HNSW index. Tests that depend on planner HNSW selection (the F-9
+ * EXPLAIN-under-SET-LOCAL scenario) MUST call this before seeding.
+ *
+ * Localized to test infra per ADR D4 — does NOT modify the migration
+ * SQL nor the `npm run db:push` flow.
+ */
+export async function ensureHnswIndex(pool: Pool): Promise<void> {
+  await pool.query(
+    'CREATE INDEX IF NOT EXISTS embeddings_vector_hnsw ON embeddings USING hnsw (vector vector_cosine_ops)',
+  );
+}
+
 export async function closePool(): Promise<void> {
   if (_pool) {
     await _pool.end();
