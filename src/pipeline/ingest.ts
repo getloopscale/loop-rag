@@ -92,7 +92,7 @@ export async function ingestImpl(
   // Visible even if subsequent steps roll back.
   await pool.query(
     `INSERT INTO documents (id, collection_id, status, current_step, name, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors)
-     VALUES ($1, $2, 'processing', 'ingest', $3, 'inline', $4, 0, NULL, 0, $5, ARRAY[]::text[])`,
+     VALUES ($1, $2, 'processing', 'ingest', $3, 'raw', $4, 0, NULL, 0, $5, ARRAY[]::text[])`,
     [
       docId,
       collectionId,
