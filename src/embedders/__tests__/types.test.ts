@@ -9,8 +9,10 @@ import type {
 import { EmbedderError } from '../types.js';
 
 describe('Embedder types (T1.1)', () => {
-  it('Embedder interface signature compiles with embed/embedBatch/dispose', () => {
+  it('Embedder interface signature compiles with embed/embedBatch/dispose + provider + model', () => {
     const fake: Embedder = {
+      provider: 'stub',
+      model: 'test-model',
       async embed(text, _opts?: EmbedOptions) {
         return [text.length];
       },
@@ -28,6 +30,8 @@ describe('Embedder types (T1.1)', () => {
 
   it('Embedder.dispose is optional (compile + runtime check)', () => {
     const fake: Embedder = {
+      provider: 'openai',
+      model: 'text-embedding-3-small',
       async embed() {
         return [0];
       },
@@ -36,6 +40,40 @@ describe('Embedder types (T1.1)', () => {
       },
     };
     expect(fake.dispose).toBeUndefined();
+  });
+
+  // R1.5.x F-arch-1 / T1.1 fix: provider + model REQUIRED readonly fields
+  it('Embedder interface requires provider field (R1.5.x F-arch-1)', () => {
+    const fake: Embedder = {
+      provider: 'stub',
+      model: 'stub',
+      async embed() {
+        return [0];
+      },
+      async embedBatch() {
+        return [[0]];
+      },
+    };
+    // Compile-time: TS would reject if provider were absent. Runtime: assert literal narrowed value.
+    expect(fake.provider).toBe('stub');
+    // provider is 'stub' | 'openai' union; literal narrowing works
+    const _typed: 'stub' | 'openai' = fake.provider;
+    void _typed;
+  });
+
+  it('Embedder interface requires model field (R1.5.x F-arch-1)', () => {
+    const fake: Embedder = {
+      provider: 'openai',
+      model: 'text-embedding-3-large',
+      async embed() {
+        return [0];
+      },
+      async embedBatch() {
+        return [[0]];
+      },
+    };
+    expect(fake.model).toBe('text-embedding-3-large');
+    expect(typeof fake.model).toBe('string');
   });
 
   it('ChunkedEmbedding type accepts vector + provider/model/dimensions', () => {

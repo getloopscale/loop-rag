@@ -23,8 +23,23 @@ export interface EmbedOptions {
 
 /** Text-to-vector embedder. Implementations are produced by `createStubEmbedder`,
  * `createOpenAIEmbedder` (R1.3 MVP) and — DEFERRED to R1.3.x follow-up plan —
- * `createLocalEmbedder` (schema dimension mismatch per Blueprint EC-7 path c). */
+ * `createLocalEmbedder` (schema dimension mismatch per Blueprint EC-7 path c).
+ *
+ * R1.5.x F-arch-1 fix (ADR D1): exposes `provider` and `model` as required
+ * readonly fields so the R1.5 pipeline can persist real embedder identity
+ * into the R0.2 `embeddings.provider` + `embeddings.model` columns (unique
+ * index `(chunk_id, provider, model)`). Without these fields the pipeline
+ * was forced to hardcode `'stub'/'pipeline'` literals — schema-honesty
+ * defect that broke under any non-stub Embedder injection. */
 export interface Embedder {
+  /** Provider tag mapping 1-to-1 to the R0.2 `embeddings.provider` column.
+   * Future R1.3.x `createLocalEmbedder` (EC-6 absorbed) will extend the
+   * union to `'stub' | 'openai' | 'local'`. */
+  readonly provider: 'stub' | 'openai';
+  /** Provider-specific model identifier mapping to `embeddings.model`. For
+   * the stub embedder the value is `'stub'` (no underlying model). For
+   * OpenAI the value is the resolved model name (e.g. `'text-embedding-3-small'`). */
+  readonly model: string;
   /** Convert a single text into a numeric vector. */
   embed(text: string, opts?: EmbedOptions): Promise<number[]>;
   /** Convert N texts into N vectors via the provider's batch API. */

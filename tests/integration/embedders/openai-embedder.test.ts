@@ -78,6 +78,17 @@ describe('createOpenAIEmbedder eager validation (T3.1)', () => {
     expect(() => createOpenAIEmbedder({ client })).not.toThrow();
   });
 
+  it('exposes provider="openai" + model=<resolved> per R1.5.x F-arch-1 contract', () => {
+    const client = fakeClient(async () => ({ data: [] }));
+    const eDefault = createOpenAIEmbedder({ client });
+    expect(eDefault.provider).toBe('openai');
+    expect(eDefault.model).toBe('text-embedding-3-small');
+
+    const eLarge = createOpenAIEmbedder({ client, model: 'text-embedding-3-large' });
+    expect(eLarge.provider).toBe('openai');
+    expect(eLarge.model).toBe('text-embedding-3-large');
+  });
+
   it('EC-1: throws EmbedderError on unknown model (not TypeError)', () => {
     const client = fakeClient(async () => ({ data: [] }));
     try {

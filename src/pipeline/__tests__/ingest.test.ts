@@ -74,6 +74,8 @@ const fakeChunker: Chunker<unknown> = {
 
 function makeFakeEmbedder(dim: number): Embedder {
   return {
+    provider: 'stub',
+    model: 'fake-test',
     async embed(_text: string) {
       return new Array(dim).fill(0.1) as number[];
     },
@@ -164,6 +166,8 @@ describe('ingestImpl (R1.5 T3.2)', () => {
   it('ingest_wraps_embedder_error_in_PipelineError', async () => {
     const pool = makeMockPool();
     const brokenEmbedder: Embedder = {
+      provider: 'stub',
+      model: 'broken',
       embed: () => Promise.resolve([]),
       embedBatch: () => Promise.reject(new Error('embedder bombed')),
     };
