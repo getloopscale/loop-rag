@@ -31,6 +31,24 @@ export function createAnswerPipeline(deps: PipelineDeps): Pipeline {
       );
     }
   }
+  // R1.5.x EC-4 absorbed: defensive runtime guards against consumers
+  // mutating the Embedder via `as any` to omit identity fields. TS narrowing
+  // catches the common case at compile time; this is the belt for `as any`
+  // bypass and JSON-deserialized config.
+  if (typeof deps.embedder.provider !== 'string' || !deps.embedder.provider) {
+    throw new PipelineError(
+      'createAnswerPipeline: deps.embedder.provider must be a non-empty string',
+      null,
+      { embedder_provider: deps.embedder.provider },
+    );
+  }
+  if (typeof deps.embedder.model !== 'string' || !deps.embedder.model) {
+    throw new PipelineError(
+      'createAnswerPipeline: deps.embedder.model must be a non-empty string',
+      null,
+      { embedder_model: deps.embedder.model },
+    );
+  }
   return {
     ingest: (input: IngestInput) => ingestImpl(deps, input),
     query: (question: string, opts?: QueryOptions) => queryImpl(deps, question, opts),
