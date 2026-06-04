@@ -1,194 +1,238 @@
 # TheoRag
 
-**TheoRag é uma infraestrutura open-source para criar aplicações de IA que respondem com base nos seus próprios documentos, arquivos e dados.**
+> Infraestrutura open-source de RAG (Retrieval-Augmented Generation) — TypeScript-first, ancorada em Postgres + pgvector, pronta para produção.
 
-Em vez de depender apenas do conhecimento geral de uma IA, o TheoRag permite que você conecte documentos, PDFs, textos, páginas, bases internas e outras fontes de dados para que a IA consiga buscar informações reais antes de responder.
+**Status:** pre-1.0 (`@usetheo/rag@0.0.0-rc.8`). Pipeline RAG completo end-to-end (loader → chunker → embedder → vectorstore → retriever → LLM → answer com citations), 50+ testes de integração contra pgvector real. REST API server (`@usetheo/rag-api`) em construção.
 
-Na prática, o TheoRag ajuda você a criar sistemas como:
-
-- assistentes de atendimento ao cliente;
-- bots internos para empresas;
-- busca inteligente em documentos;
-- análise automática de arquivos;
-- chat com base de conhecimento;
-- copilotos de suporte, vendas, jurídico, operações ou produto.
-
-A ideia é simples: **sua IA deixa de "chutar" respostas e passa a responder usando informações encontradas nos seus próprios dados.**
+```
+Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   MIT
+```
 
 ---
 
-## O que é RAG?
+## Por que TheoRag?
 
-**RAG significa Retrieval-Augmented Generation**, ou, em português, **Geração Aumentada por Recuperação de Informações**.
+A maioria das libs de RAG escolhe por você: o vectorstore, o LLM provider, o formato de chunk, a estratégia de retrieval. TheoRag escolhe o oposto — define **interfaces injetáveis** em cada estágio do pipeline e te dá fábricas prontas que você pode trocar sem cirurgia no resto.
 
-Parece técnico, mas o conceito é simples.
+- **TypeScript-first, ESM puro.** Tipado de ponta a ponta com Zod nas fronteiras. Sem `any` escondido em wrappers.
+- **pgvector nativo, sem intermediários.** Drizzle ORM + `pg` direto contra Postgres com a extensão pgvector. Índice HNSW cosine, filtros JSONB, schemas versionados.
+- **DIP por padrão.** `Loader`, `Chunker`, `Embedder`, `Retriever`, `LlmProvider` são interfaces. Stub determinístico para CI; OpenAI para produção; troque por Anthropic/Voyage/local quando quiser.
+- **TDD-first.** 50+ testes de integração rodando contra Postgres real (não mock). Contract tests Zod em todas as fronteiras públicas.
+- **Sem lock-in.** MIT, código auditável, sem dependência de SaaS proprietário no caminho crítico.
 
-Imagine que uma IA precisa responder uma pergunta sobre sua empresa. Se ela não tiver acesso aos seus documentos, ela vai usar apenas o conhecimento geral que já possui. Isso pode gerar respostas incompletas, desatualizadas ou até incorretas.
+## Status — o que está pronto
 
-Com RAG, o processo muda:
+| Fase | Componente | Status | Release |
+|---|---|---|---|
+| R0.1 | Contract layer (8 módulos Zod) | done | `rc.1` |
+| R0.2 | DB schema (Drizzle + pgvector + HNSW) | done | `rc.1` |
+| R0.3 | Integration test harness | done | `rc.1` |
+| R1.1 | Loaders (PDF · Markdown · HTML · TXT) | done | `rc.1` |
+| R1.2 | Chunkers (recursive · heading-aware) + tiktoken | done | `rc.2` |
+| R1.3 | Embedders (stub · OpenAI) | done | `rc.3` |
+| R1.4 | Vector retriever (pgvector cosine + HNSW) | done | `rc.7` |
+| R1.5 | Pipeline orchestrator (ingest · query · answer) | done | `rc.8` |
+| R1.5 | LLM providers (stub · OpenAI) | done | `rc.8` |
+| R2.1 | Hybrid retrieval (vector + keyword RRF) | planned | — |
+| R2.2 | Reranking (Cohere/Voyage · cross-encoder local) | planned | — |
+| R2.3 | Evaluation harness (recall@k · MRR · NDCG) | planned | — |
+| R2.4 | Observability (OpenTelemetry) | planned | — |
+| R3.1 | Answer API hardening (Anthropic · streaming) | planned | — |
+| R3.2 | Webhook delivery (HMAC + retry) | planned | — |
+| R3.3 | Streaming answers (SSE) | planned | — |
+| R4.1 | REST API server (`@usetheo/rag-api`) | em progresso | — |
 
-1. O usuário faz uma pergunta.
-2. O sistema busca nos documentos da empresa as informações mais relevantes.
-3. A IA usa essas informações como contexto.
-4. A resposta final é gerada com base nos dados encontrados.
+Roadmap completo em [`CLAUDE.md § Roadmap macro`](./CLAUDE.md).
 
-Ou seja: **RAG é uma forma de dar memória documental para a IA.**
+## Quick start
+
+### Pré-requisitos
+
+- Node.js ≥ 20
+- pnpm ≥ 10 (`corepack enable && corepack prepare pnpm@latest --activate`)
+- Docker (para pgvector local)
+
+### Setup
+
+```bash
+git clone https://github.com/usetheodev/theo-rag-engine.git
+cd theo-rag-engine
+pnpm install
+pnpm compose:up                                    # sobe ankane/pgvector:v0.5.1 em :5432
+export THEORAG_PG_URI=postgres://postgres:postgres@localhost:5432/postgres
+pnpm --filter @usetheo/rag db:push                 # aplica schema + extensão pgvector
+```
+
+### Hello, RAG
+
+```typescript
+import { Pool } from 'pg';
+import { createTxtLoader } from '@usetheo/rag/loaders';
+import {
+  createRecursiveCharacterChunker,
+  createTiktokenTokenizer,
+} from '@usetheo/rag/chunkers';
+import { createStubEmbedder } from '@usetheo/rag/embedders';
+import { createVectorRetriever } from '@usetheo/rag/retrievers';
+import { createStubLlmProvider } from '@usetheo/rag/llm-providers';
+import { createAnswerPipeline } from '@usetheo/rag/pipeline';
+
+const pool = new Pool({ connectionString: process.env.THEORAG_PG_URI });
+const tokenizer = createTiktokenTokenizer();
+const embedder = createStubEmbedder({ dimensions: 1536 });
+
+const pipeline = createAnswerPipeline({
+  pool,
+  loader: createTxtLoader(),
+  chunker: createRecursiveCharacterChunker({
+    tokenizer,
+    chunkSize: 512,
+    chunkOverlap: 50,
+  }),
+  embedder,
+  retriever: createVectorRetriever({ pool, embedder }),
+  llmProvider: createStubLlmProvider(),
+});
+
+await pipeline.ingest({
+  collection_id: 'col_v4t8w0kdthsx0jjcq3llml73',
+  source: Buffer.from('TheoRag é uma lib de RAG escrita em TypeScript.', 'utf-8'),
+  sourceUri: 'inline://readme-example',
+});
+
+const answer = await pipeline.answer('O que é TheoRag?');
+console.log(answer.text);        // resposta com markers [shortId] inline
+console.log(answer.citations);   // ScoredChunk[] das fontes citadas
+```
+
+Quer ir pra produção? Troque `createStubEmbedder` por `createOpenAIEmbedder({ apiKey, model: 'text-embedding-3-small' })` e `createStubLlmProvider` por `createOpenAILlmProvider({ apiKey, model: 'gpt-4o-mini' })`. Mesma interface, mesma `createAnswerPipeline` — só os providers mudam.
+
+## Arquitetura
+
+```
+   PDF/MD/HTML/TXT
+         │
+         ▼
+   ┌───────────┐     ┌───────────┐     ┌───────────┐
+   │  Loader   │ ──▶ │  Chunker  │ ──▶ │ Embedder  │
+   └───────────┘     └───────────┘     └───────────┘
+                                            │
+                                            ▼
+                                     ┌──────────────┐
+                                     │  pgvector    │  HNSW cosine + JSONB filters
+                                     │  (Postgres)  │
+                                     └──────────────┘
+                                            ▲
+                                            │ top-K
+                                            │
+   pergunta ─────────────────────▶  ┌───────────┐
+                                    │ Retriever │
+                                    └───────────┘
+                                            │
+                                            ▼
+                                    ┌──────────────┐
+                                    │ LlmProvider  │ ──▶ Answer { text, citations[] }
+                                    └──────────────┘
+```
+
+Cada caixa é uma **interface injetável** (DIP). Você troca uma sem reescrever as outras. O orquestrador (`createAnswerPipeline`) só compõe — não conhece nenhuma implementação concreta.
+
+## Packages do monorepo
+
+| Pacote | Descrição | Versão atual |
+|---|---|---|
+| [`@usetheo/rag`](./packages/rag) | Lib core do pipeline RAG (loaders, chunkers, embedders, retriever, pipeline, LLM providers) | `0.0.0-rc.8` |
+| [`@usetheo/rag-api`](./packages/api) | Servidor REST sobre `@usetheo/rag` (Hono + `@hono/zod-openapi`) | `0.0.0-rc.0` (em construção) |
+
+### Subpath exports de `@usetheo/rag`
+
+```typescript
+import { ... } from '@usetheo/rag';                // barrel
+import { ... } from '@usetheo/rag/contract';       // todos os schemas Zod
+import { ... } from '@usetheo/rag/contract/collection';
+import { ... } from '@usetheo/rag/contract/document';
+import { ... } from '@usetheo/rag/contract/chunk';
+import { ... } from '@usetheo/rag/contract/retrieval';
+import { ... } from '@usetheo/rag/contract/element';
+import { ... } from '@usetheo/rag/contract/answer';
+import { ... } from '@usetheo/rag/contract/webhook';
+import { ... } from '@usetheo/rag/loaders';        // R1.1
+import { ... } from '@usetheo/rag/chunkers';       // R1.2
+import { ... } from '@usetheo/rag/embedders';      // R1.3
+import { ... } from '@usetheo/rag/retrievers';     // R1.4
+import { ... } from '@usetheo/rag/llm-providers';  // R1.5
+import { ... } from '@usetheo/rag/pipeline';       // R1.5
+```
+
+## Tech stack
+
+**Core (`@usetheo/rag`)**
+
+- TypeScript 5.4+, ESM, Node ≥ 20
+- Drizzle ORM + `pg` (sem `@supabase/supabase-js`)
+- `pgvector` ≥ 0.5 com índice HNSW cosine
+- Zod 3.25 nas fronteiras públicas
+- `tiktoken` WASM (cl100k_base + per-model resolution)
+- `unpdf` (PDF), `remark`/`rehype`/`unified` (Markdown + HTML)
+- `@paralleldrive/cuid2` para IDs prefixados (`col_`, `doc_`, `chk_`, etc.)
+- `openai ^6.41.0` em `optionalDependencies` (embedder + LLM provider)
+
+**REST API (`@usetheo/rag-api`)**
+
+- Hono + `@hono/zod-openapi` (OpenAPI 3.1 auto-gerado do schema)
+- `@hono/node-server` (adapter Node 20+)
+- Docker multi-stage (node:20-alpine)
+
+**Test & quality**
+
+- Vitest 4 com 3 configs (contract default, integration, e2e)
+- ESLint 9 + typescript-eslint 8
+- Postgres via `ankane/pgvector:v0.5.1` (Docker Compose)
+
+## Documentação
+
+| Documento | Propósito |
+|---|---|
+| [`CLAUDE.md`](./CLAUDE.md) | Contrato de engenharia (decisões travadas, roadmap, perguntas em aberto) |
+| [`CHANGELOG.md`](./CHANGELOG.md) | Histórico [Keep a Changelog](https://keepachangelog.com/) + [SemVer](https://semver.org/) |
+| [`packages/rag/`](./packages/rag) | Lib core — código + testes |
+| [`packages/api/`](./packages/api) | REST API server — em construção (ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio) |
+
+## Desenvolvimento
+
+```bash
+pnpm install                                       # bootstrap do workspace
+pnpm compose:up                                    # pgvector local em :5432
+pnpm typecheck                                     # TypeScript em todos os pacotes
+pnpm test                                          # vitest contract em todos os pacotes
+pnpm test:integration                              # testes contra pgvector real
+pnpm test:e2e                                      # testes end-to-end
+pnpm lint                                          # ESLint em todos os pacotes
+pnpm --filter @usetheo/rag-api smoke               # smoke test do REST API
+pnpm compose:down                                  # derruba pgvector
+```
+
+Variável obrigatória para testes de integração + e2e:
+
+```bash
+export THEORAG_PG_URI=postgres://postgres:postgres@localhost:5432/postgres
+```
+
+## Contribuindo
+
+TheoRag está em pre-1.0 — várias decisões arquiteturais ainda passam por revisão explícita. Antes de abrir PR:
+
+1. Leia [`CLAUDE.md § Decisões travadas`](./CLAUDE.md). Itens marcados `strategic` exigem aprovação do mantenedor.
+2. Confira [`CLAUDE.md § Perguntas em aberto`](./CLAUDE.md). Algumas áreas (voice/tone do README, hybrid retrieval backend, reranker provider, runtime gerenciado) ainda não foram decididas — não invente respostas.
+3. Toda mudança visível ao consumidor entra no `CHANGELOG.md` em `[Unreleased]` antes do merge ([Keep a Changelog](https://keepachangelog.com/)).
+4. Bug fix começa por teste de regressão. Sem teste, não funciona — princípio inquebrável.
+
+Issues e PRs: <https://github.com/usetheodev/theo-rag-engine/issues>.
+
+## Licença
+
+[MIT](./LICENSE).
 
 ---
 
-## Por que isso importa?
-
-Empresas possuem muitas informações espalhadas em documentos, planilhas, PDFs, sistemas internos, páginas, contratos, manuais e bases de conhecimento.
-
-Sem uma infraestrutura de RAG, a IA não consegue usar esses dados de forma confiável.
-
-Com o TheoRag, você pode transformar esses dados em uma base pesquisável por IA.
-
-Isso permite:
-
-**Respostas mais confiáveis**
-A IA responde com base nos seus documentos, não apenas com conhecimento genérico.
-
-**Informações atualizadas**
-Quando seus documentos mudam, a base da IA também pode ser atualizada.
-
-**Menos alucinações**
-A IA passa a ter contexto real antes de responder.
-
-**Busca mais inteligente**
-O sistema entende o significado da pergunta, não apenas palavras exatas.
-
-**Mais controle sobre os dados**
-Por ser open-source, você pode entender, adaptar e controlar como a infraestrutura funciona.
-
----
-
-## O que é o TheoRag?
-
-**TheoRag é uma plataforma open-source para processar, organizar, buscar e entregar contexto para aplicações de IA.**
-
-Ele cuida das partes técnicas necessárias para transformar documentos em conhecimento utilizável por modelos de linguagem.
-
-Isso inclui:
-
-- receber documentos e fontes de dados;
-- extrair o conteúdo;
-- limpar e organizar as informações;
-- dividir documentos em partes menores;
-- gerar embeddings;
-- indexar os dados para busca;
-- recuperar os trechos mais relevantes;
-- entregar contexto para a IA gerar uma resposta melhor.
-
-Em termos simples:
-
-**TheoRag pega seus documentos, organiza tudo para busca inteligente e entrega para a IA exatamente o contexto que ela precisa para responder melhor.**
-
----
-
-## Como o TheoRag funciona?
-
-### 1. Entrada de dados
-
-Você envia documentos, textos ou outras fontes de informação para o TheoRag.
-
-Exemplos:
-
-- PDFs;
-- arquivos de texto;
-- Markdown;
-- HTML;
-- documentos internos;
-- bases de conhecimento;
-- conteúdos de sistemas externos.
-
-### 2. Processamento
-
-O TheoRag lê esses arquivos e transforma o conteúdo em um formato mais limpo e organizado.
-
-Essa etapa ajuda a remover ruídos, estruturar informações e preparar os dados para uso com IA.
-
-### 3. Divisão em partes menores
-
-Documentos grandes são divididos em pequenos blocos de informação.
-
-Esses blocos são chamados de **chunks**.
-
-Isso é importante porque a IA não precisa receber um documento inteiro. Ela precisa receber apenas os trechos mais relevantes para responder uma pergunta.
-
-### 4. Geração de embeddings
-
-Cada trecho do documento é transformado em uma representação numérica chamada **embedding**.
-
-Embedding é uma forma de representar o significado de um texto para que o sistema consiga fazer buscas por semelhança.
-
-Exemplo: mesmo que o usuário pergunte "como cancelar minha conta?" e o documento diga "encerramento de assinatura", o sistema pode entender que os dois textos estão relacionados.
-
-### 5. Indexação
-
-Depois que os embeddings são criados, o TheoRag organiza tudo em uma base de busca.
-
-Essa base permite encontrar rapidamente os trechos mais relevantes quando alguém faz uma pergunta.
-
-### 6. Recuperação de contexto
-
-Quando o usuário faz uma pergunta, o TheoRag procura os trechos mais importantes dentro da base.
-
-Ele seleciona os conteúdos mais relevantes e envia esse contexto para a IA.
-
-### 7. Resposta final
-
-A IA usa o contexto recuperado para gerar uma resposta mais precisa, útil e conectada aos dados reais.
-
----
-
-## Para quem é o TheoRag?
-
-TheoRag foi criado para desenvolvedores, startups e empresas que querem construir aplicações de IA com dados próprios.
-
-Ele pode ser usado por:
-
-- desenvolvedores criando produtos com IA;
-- empresas que querem automatizar atendimento;
-- times que precisam pesquisar documentos internos;
-- plataformas SaaS que desejam adicionar IA ao produto;
-- equipes que querem criar copilotos internos;
-- negócios que precisam reduzir respostas incorretas da IA.
-
----
-
-## Principais recursos
-
-- Infraestrutura open-source para RAG.
-- API simples para integração.
-- Processamento de documentos.
-- Geração de embeddings.
-- Busca semântica.
-- Recuperação inteligente de contexto.
-- Base preparada para aplicações em produção.
-- Código transparente e extensível.
-- Construído com tecnologias conhecidas, como Supabase e OpenAI.
-
----
-
-## Por que open-source?
-
-O TheoRag nasce com uma visão simples:
-
-**infraestrutura de IA precisa ser transparente, confiável e sustentável.**
-
-Projetos fechados podem mudar de direção, encerrar serviços ou criar dependência excessiva para quem constrói em cima deles.
-
-Com uma base open-source, desenvolvedores e empresas podem:
-
-- entender como o sistema funciona;
-- adaptar a solução às próprias necessidades;
-- evitar dependência total de uma única empresa;
-- contribuir com melhorias;
-- construir produtos mais duráveis.
-
----
-
-## Resumo em uma frase
-
-**TheoRag é uma infraestrutura open-source que transforma seus documentos em conhecimento pesquisável por IA, permitindo criar assistentes, buscas e copilotos que respondem com base nos seus próprios dados.**
+TheoRag faz parte do ecossistema [Theo](https://usetheo.dev), ao lado de [`@usetheo/memory`](https://github.com/usetheodev/theo-memory) (managed memory). TheoKit (framework) e TheoCloud (runtime gerenciado) estão em definição — ver [`CLAUDE.md § Perguntas em aberto`](./CLAUDE.md).
