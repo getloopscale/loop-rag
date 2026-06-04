@@ -36,12 +36,15 @@ if [ -f .claude/.active_plan ]; then
   fi
 fi
 
-# Fallback: newest plan by mtime (skip completed/ subdir)
+# Fallback: newest plan by mtime (skip completed/ subdir and *-seed-plan.md stubs)
 if [ -z "$RESOLVED_PLAN" ] && [ -d .claude/knowledge-base/plans ]; then
   NEWEST=""
   NEWEST_MT=0
   for f in .claude/knowledge-base/plans/*-plan.md; do
     [ -f "$f" ] || continue
+    case "$f" in
+      *-seed-plan.md) continue ;;
+    esac
     m=$(stat -c '%Y' "$f" 2>/dev/null || stat -f '%m' "$f" 2>/dev/null || echo 0)
     if [ "$m" -gt "$NEWEST_MT" ] 2>/dev/null; then
       NEWEST_MT="$m"
