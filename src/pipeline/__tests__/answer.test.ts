@@ -42,6 +42,8 @@ function makeDeps(retriever: Retriever, llm: LlmProvider) {
     loader: { load: async function* (): AsyncGenerator<never, void, void> {} } as unknown as Loader<unknown>,
     chunker: { chunk: async function* (): AsyncGenerator<never, void, void> {} } as unknown as Chunker<unknown>,
     embedder: {
+      provider: 'stub',
+      model: 'stub',
       embed: () => Promise.resolve([]),
       embedBatch: () => Promise.resolve([]),
     } as Embedder,

@@ -196,6 +196,12 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
   };
 
   return {
+    // R1.5.x F-arch-1 fix (ADR D1): expose provider + model identity at
+    // the interface boundary so the R1.5 pipeline can persist real labels
+    // into embeddings.provider + embeddings.model. Model is the value
+    // resolved at construction time (after EC-1 whitelist check above).
+    provider: 'openai' as const,
+    model,
     async embed(text: string, callOpts?: EmbedOptions): Promise<number[]> {
       const [vec] = await this.embedBatch([text], callOpts);
       return vec!;
