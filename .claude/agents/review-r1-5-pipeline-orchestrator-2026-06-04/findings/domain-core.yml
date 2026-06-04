@@ -1,0 +1,75 @@
+agent: review-r1-5-pipeline-orchestrator-domain-core
+review_target: 6689857..HEAD for plan r1-5-pipeline-orchestrator
+domain: core
+domain_specific_patterns_checked:
+  - "src/core/** zero-diff invariant (R0.1 contract layer untouched)"
+  - "AnswerSchema.parse() at boundary (R0.1 D2 belt-and-suspenders)"
+  - "Citation construction conforms to R0.1 CitationSchema (document_id + chunk_id)"
+  - "makeId('ans'|'trc'|'doc'|'chk'|'emb') with EC-9 3-char prefix in IdSchema 2-4 range"
+  - "EMBEDDINGS_DIM sourced from retrievers/vector-retriever.js (NOT src/core/)"
+  - "PipelineError + LlmProviderError mirror R0.1 LoaderError pattern (cause + context preserved — Inquebrável Rule 8)"
+  - "R0.1 9x ./contract/* subpath exports intact"
+verification_evidence:
+  src_core_diff: "git diff 6689857..HEAD -- 'src/core/**' returned EMPTY — zero modifications to R0.1 contract layer"
+  package_json_subpath_diff: "Only '+./llm-providers' and '+./pipeline' added; 9x ./contract/* untouched"
+  id_prefix_consumption: "makeId('doc'), makeId('chk'), makeId('emb') in ingest.ts; makeId('ans'), makeId('trc') in answer.ts — all 3-char (PREFIX_REGEX /^[a-z0-9]{2,4}$/)"
+  answer_schema_boundary: "answer.ts line 66: return AnswerSchema.parse(answer) — boundary validation present"
+  citation_shape: "_internal/citations.ts line 77-80 constructs { document_id: chunk.document_id, chunk_id: chunk.id } — conforms to CitationSchema"
+  embeddings_dim_import: "ingest.ts line 23: import { EMBEDDINGS_DIM } from '../retrievers/vector-retriever.js' — honors plan declaration"
+  error_pattern_parity: "PipelineError (types.ts:77-87) + LlmProviderError (llm-providers/types.ts:71-81) match LoaderError shape exactly (override readonly name, override readonly cause, public readonly context: Record<string, unknown>)"
+findings:
+  - id: F-dom-core-1
+    severity: INFO
+    file: src/core/**
+    line: n/a
+    plan_ref: "Plan v1.1 — ZERO DIFF invariant for src/core/ in R1.5 slice"
+    domain_anchor: "R0.1 contract layer (committed in Phase 0; locked per CLAUDE.md Status: Fase 0 Done)"
+    summary: "src/core/** has zero diff between 6689857..HEAD. R0.1 contract layer integrity preserved."
+    evidence: "git diff 6689857..HEAD -- 'src/core/**' returned empty output"
+    recommended_action: "None — invariant honored"
+  - id: F-dom-core-2
+    severity: INFO
+    file: src/pipeline/answer.ts
+    line: 66
+    plan_ref: "Plan v1.1 T3.4 + EC-9 — AnswerSchema.parse() at boundary"
+    domain_anchor: "R0.1 D2 schema-at-boundary discipline + Inquebrável Rule 8 (fail-fast typed errors)"
+    summary: "answerImpl validates the constructed Answer through AnswerSchema.parse() before return — belt-and-suspenders correctly applied. EC-9 trace_id 'trc' prefix (3 char) within IdSchema PREFIX_REGEX 2-4 range — verified."
+    evidence: "answer.ts line 66: return AnswerSchema.parse(answer); id.ts PREFIX_REGEX = /^[a-z0-9]{2,4}$/"
+    recommended_action: "None"
+  - id: F-dom-core-3
+    severity: INFO
+    file: src/pipeline/_internal/citations.ts
+    line: "77-80"
+    plan_ref: "Plan v1.1 T2.1 + R0.1 CitationSchema consumption"
+    domain_anchor: "src/core/answer/citation.ts — Citation = { document_id, chunk_id, source?, page?, span? }"
+    summary: "extractCitations constructs { document_id: chunk.document_id, chunk_id: chunk.id } — matches R0.1 required fields. Optional fields (source/page/span) honestly omitted (not fabricated)."
+    evidence: "citations.ts lines 77-80; cross-referenced to core/answer/citation.ts"
+    recommended_action: "None"
+  - id: F-dom-core-4
+    severity: INFO
+    file: "src/pipeline/types.ts + src/llm-providers/types.ts"
+    line: "77-87 + 71-81"
+    plan_ref: "Plan v1.1 — Inquebrável Rule 8 typed errors"
+    domain_anchor: "R0.1 LoaderError pattern (src/loaders/types.ts:47-54)"
+    summary: "PipelineError + LlmProviderError follow sibling pattern: override readonly name; constructor preserves cause (override) + context (Record<string, unknown>). Parity with LoaderError/ChunkerError/EmbedderError/RetrieverError."
+    evidence: "types.ts:77-87; llm-providers/types.ts:71-81; cross-referenced to loaders/types.ts:47-54"
+    recommended_action: "None"
+  - id: F-dom-core-5
+    severity: INFO
+    file: src/pipeline/ingest.ts
+    line: 23
+    plan_ref: "Plan v1.1 — EMBEDDINGS_DIM sourced from retrievers/vector-retriever.js"
+    domain_anchor: "Existing convention: dim constant lives in retriever module (NOT src/core/)"
+    summary: "ingest.ts imports EMBEDDINGS_DIM from '../retrievers/vector-retriever.js' as plan declares. Dim validation at lines 129-134 + result return at 171 use the imported constant."
+    evidence: "ingest.ts line 23 + lines 129/134/171"
+    recommended_action: "None"
+overall_verdict: PASS
+notes: |
+  R1.5 slice respects the R0.1 contract layer's zero-diff invariant.
+  R0.1 contracts (Answer, Citation, IdSchema, ScoredChunk, RetrieveParams)
+  consumed correctly at the four R1.5 boundaries (answer/query/ingest/types).
+  Domain error types (PipelineError, LlmProviderError) match R0.1 sibling
+  shape exactly. EC-9 3-char prefix invariant ('ans'+'trc') within
+  IdSchema 2-4 range verified by PREFIX_REGEX /^[a-z0-9]{2,4}$/.
+  9x ./contract/* subpath exports in package.json intact; only
+  ./llm-providers + ./pipeline added per plan.
