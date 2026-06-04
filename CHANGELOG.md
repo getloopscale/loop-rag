@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- **R4.1 T2.1 — `looprag-api` scaffold**: new `packages/api/` workspace package with Hono + `@hono/zod-openapi` stack (same as `@getloopscale/loop-mem`). `createApp(options): OpenAPIHono` factory in `src/server/app.ts` with DIP-aware `CreateAppOptions` (auth/tracer/readiness slots reserved). `GET /v1/healthz` registered. `POST /v1/collections` placeholder handler (real implementation lands in next commit, T3.x). Node entrypoint at `src/server.ts` via `@hono/node-server`. `Dockerfile` multi-stage build (builder + runtime) targeting node:20-alpine. Smoke gate `scripts/smoke.sh` committed alongside scaffold. Depends on `looprag` via `workspace:*` (verified — `pnpm ls looprag` resolves to `link:../rag`). Verification: `pnpm --filter looprag-api typecheck` PASS; `pnpm -r test` PASS (rag 288/288 + api passes with no tests via `passWithNoTests: true`).
+
 ### Changed
 - **R4.1 T1.2 — monorepo migration**: source moved from root to `packages/rag/`. Root `package.json` reduced to workspace orchestrator (private, no runtime deps, scripts delegate via `pnpm -r`). New `packages/rag/package.json` carries the `looprag@0.0.0-rc.0` manifest (deps, exports, scripts) unchanged — consumers of `looprag` see no surface change. Tests stay green: `pnpm -r test` → 37 files / 288 tests / 0 type errors / lint clean. Sources covered in blueprint `r4-1-monorepo-api-layout-blueprint.md`: family-loopscale (5 internal repos using `packages/*` layout) + supavec external reference. No Turborepo introduced (ADR D1 in plan; deferred until workspace ≥4 packages).
 
