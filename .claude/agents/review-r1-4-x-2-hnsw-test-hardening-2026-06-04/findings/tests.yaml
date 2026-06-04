@@ -1,0 +1,257 @@
+agent: review-r1-4-x-2-hnsw-test-hardening-tests
+review_target: 68d1b23..HEAD for plan r1-4-x-2-hnsw-test-hardening v1.1
+plan: .claude/knowledge-base/plans/r1-4-x-2-hnsw-test-hardening-plan.md
+review_date: 2026-06-04
+reviewer_model: haiku
+
+test_pyramid:
+  unit_added: 5      # src/retrievers/__tests__/build-retrieve-sql.test.ts (1 of which is EC-1 byte-equivalence)
+  integration_added: 2  # tests/integration/_helpers/db.test.ts (creates_missing + idempotent)
+  integration_modified: 1  # tests/integration/retrievers/vector-retriever.integration.test.ts (HNSW scenario rewritten + seedThousandChunks helper)
+  e2e_added: 0
+  total_new: 7
+
+test_runtime:
+  unit_layer: "build-retrieve-sql.test.ts ran 5 tests in 6ms (vitest unit; well under 30s soft warn)"
+  integration_full_suite: "162 passed + 64 skipped in 9.69s (npm run test:integration), well below 30s soft warn"
+  hnsw_scenario_observed_seed_time: "Not directly measured in this review (no isolated timing flag). seedThousandChunks uses 5 batched multi-VALUES INSERTs (200 rows × 9 params each = 1800 params/batch, safely below pg's ~64k cap). Plan's EC-3 absorbed states ~3s vs ~30s. Code structure confirms batched implementation."
+  acceptance_criterion_seed_time_le_10s: "STRUCTURALLY MET (batched INSERT pattern matches EC-3 implementation note); not independently profiled (timing not exposed by vitest reporter; would require explicit performance.now() instrumentation OR running scenario in isolation)."
+
+edge_cases_from_plan:
+  covered:
+    - "EC-1 (MUST FIX) — byte-equivalence spy: src/retrievers/__tests__/build-retrieve-sql.test.ts:55-100"
+    - "EC-2 (MUST FIX) — defensive ANALYZE-and-retry-once: vector-retriever.integration.test.ts:381-389"
+    - "EC-3 (SHOULD TEST) — batch multi-VALUES INSERT: vector-retriever.integration.test.ts:485-555 seedThousandChunks"
+    - "EC-5 (SHOULD TEST) — nested try/catch ROLLBACK in catch: vector-retriever.integration.test.ts:391-395"
+    - "EC-6 (SHOULD TEST) — COMMIT (not ROLLBACK) per pgvector docs LITERAL: vector-retriever.integration.test.ts:397"
+    - "EC-7 (DOCUMENT) — inline note on fallback enable_bitmapscan=off: vector-retriever.integration.test.ts:309-314"
+  missing: []
+  out_of_scope_for_this_agent:
+    - "EC-4 (SHOULD TEST) anchored grep — lives in scripts/dogfood-hnsw-verification.sh, owned by wiring/dogfood agent."
+  count_covered: 6
+  count_missing: 0
+
+skipped_tests: []
+only_leaks: []
+commented_test_blocks: []
+
+tdd_compliance:
+  commit_48c6f33_T1_1:
+    helper_and_test_co_committed: true
+    classification: "ACCEPTABLE — commit message explicitly states 'Tests added' alongside helper. Co-commit pattern is acceptable when the commit IS the GREEN per cycle-implement v1.0 § Phase contracts. Forensic verification: build-retrieve-sql.ts and build-retrieve-sql.test.ts were added in the SAME commit, both new files. The 5 tests would have failed at HEAD~ (no helper existed); they cannot retroactively be made RED-first, but the test SCENARIOS (especially EC-1) prove behavior, not implementation."
+  commit_62fa470_T3_1:
+    helper_and_test_co_committed: true
+    classification: "ACCEPTABLE — same pattern. db.test.ts asserts the helper from absent-index RED state (line 12 explicit DROP INDEX before the create assertion). The drop pattern simulates the RED phase inside the test itself, making the GREEN observable."
+  commit_2bb1889_T2_1_T4_1:
+    classification: "MODIFICATION of existing test file. The HNSW scenario was REWRITTEN from prior (passing-by-organic-planner-choice) form to behaviorally robust form. seedThousandChunks added in same commit. TDD-violating risk is low because the prior scenario was the bug (F-1) being fixed."
+
+findings:
+  - id: F-tests-1
+    severity: INFO
+    file: src/retrievers/__tests__/build-retrieve-sql.test.ts
+    line: 55-100
+    plan_ref: "T1.1 / EC-1 absorbed"
+    summary: "EC-1 byte-equivalence spy test is structurally strong."
+    evidence: |
+      The spy captures the SQL string emitted by createVectorRetriever via
+      a fake Pool whose query method records the SQL. The expected SQL is
+      built via buildRetrieveSql() with a fresh ParamBuilder bound to dummy
+      values in the same order the production code binds. Assertion is
+      `expect(captured.sql).toBe(expectedSql)` — a strict reference-string
+      comparison (vitest's .toBe uses Object.is, which on strings is
+      character-by-character equality). This IS byte-equivalence in the
+      JS sense (Strings are UTF-16 — same code units == same bytes).
+    recommended_action: "None. This is the structurally correct way to close F-2 — superior to ADR D1's rejected alternative (b) which characterized spy as 'fragile'. The spy here is NOT fragile because it isolates the SQL string captured by pool.query and compares it against the helper, not against an arbitrary snapshot."
+
+  - id: F-tests-2
+    severity: MINOR
+    file: src/retrievers/__tests__/build-retrieve-sql.test.ts
+    line: 9-53
+    plan_ref: "T1.1 AAA hygiene"
+    summary: "First 4 unit tests use no AAA visual separators (Arrange/Act/Assert phases not commented or blank-line-separated)."
+    evidence: |
+      Tests 1-4 are tightly scoped (single-line Act, multi-line Assert).
+      Not a BLOCKER because intent is unambiguous, but per testing rule
+      'every it() has clear Arrange, Act, Assert phases' the convention
+      would benefit from blank-line phase separators (or // Arrange / //
+      Act / // Assert comments) for consistency with the EC-1 test, which
+      DOES separate phases via inline narrative comments.
+    recommended_action: "Optional polish — add blank-line separators between setup and assertion in tests 1-4. Not blocking."
+
+  - id: F-tests-3
+    severity: INFO
+    file: tests/integration/_helpers/db.test.ts
+    line: 1-52
+    plan_ref: "T3.1 / F-8"
+    summary: "ensureHnswIndex tests follow correct Arrange/Act/Assert pattern with DROP-before-create simulating RED."
+    evidence: |
+      Test 1 (creates_missing): Arrange = pg drops index in beforeAll; Act
+      = ensureHnswIndex(pool); Assert = SELECT FROM pg_indexes returns 1
+      row. Test 2 (idempotent): Arrange = previous test left index; Act =
+      ensureHnswIndex called TWICE; Assert = index count still 1.
+      afterAll restores the index for downstream suites — correct
+      isolation discipline; no global state leak.
+    recommended_action: None.
+
+  - id: F-tests-4
+    severity: MAJOR
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 259-401
+    plan_ref: "F-9 HNSW assertion fail-loud"
+    summary: "HNSW assertion (line 390 `expect(hasHnswScan).toBe(true)`) is fail-loud as required — does NOT degrade to 'any index'. CONFIRMED."
+    evidence: |
+      detectHnsw() walker (lines 338-344) only returns true when:
+        (a) Node Type contains "Index Scan", AND
+        (b) Index Name matches /hnsw|embeddings_vector/i
+      Both predicates must hold. A Sort node, Bitmap Heap Scan, or Seq
+      Scan would NOT satisfy the assertion. The defensive ANALYZE+retry
+      (EC-2) gives one extra chance; if still false, the test fails with
+      a clear failure on the .toBe(true) assertion. NO 'any index'
+      fallback. Inquebrável Rule 3 honored.
+    recommended_action: None — this is correctly implemented.
+
+  - id: F-tests-5
+    severity: MAJOR
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 270-290
+    plan_ref: "drift event D-001 (F-2 production↔EXPLAIN SQL drift)"
+    summary: "HNSW scenario deliberately uses a DIFFERENT SQL shape (no c.id ASC tie-breaker) than production. Drift D-001 explicitly noted."
+    evidence: |
+      Production SQL has 'ORDER BY e.vector <=> $1::vector ASC, c.id ASC'
+      tie-breaker (R0.1 EC-10). HNSW cannot deliver a multi-key sort, so
+      including the tie-breaker forces a Sort node and DISQUALIFIES HNSW.
+      The integration test EXPLAIN SQL (lines 352-360) DROPS the c.id ASC
+      and ONLY orders by vector distance. This is correctly documented
+      inline (lines 273-290). The F-2 byte-equivalence guarantee is
+      provided by the SIBLING unit test (build-retrieve-sql.test.ts EC-1
+      spy), not by this integration scenario.
+    recommended_action: |
+      Verify that the cross-validation reviewer flags this divergence as
+      ACCEPTABLE-by-design and not as a structural drift risk. The drift
+      is acknowledged + a structural compensator exists. From test-quality
+      perspective, this is honest. Consider promoting the inline note to
+      a JSDoc on the test fn so it's easier to find when planning R2.1
+      hybrid retriever (which may want the tie-breaker AND HNSW).
+
+  - id: F-tests-6
+    severity: MINOR
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 485-555
+    plan_ref: "T4.1 / EC-3 batched insert"
+    summary: "seedThousandChunks: deterministic, no global state pollution, correctly batched. No independent runtime measurement."
+    evidence: |
+      Helper isolation: collection/doc/chunk rows are made via factories
+      that produce deterministic IDs (per R0.1 D2 — cuid2 is itself
+      seeded, but factories accept arguments and produce deterministic
+      shapes within a single test invocation). setupCleanDb's beforeEach
+      truncates all tables → no inter-test pollution. Embeddings use
+      stubEmbed which is SHA-256-seeded → deterministic for identical
+      input texts.
+      Batched insert correctness: 200 rows per batch × 5 batches = 1000
+      rows total. Param indexing via running cp/ep counters is correct
+      (`$${cp+1}` ... `$${cp+9}`). pg parameter cap per query is ~65535;
+      1800 params per chunks batch + 1200 per embeddings batch = safe.
+      EC-3 absorbed correctly.
+    recommended_action: |
+      OPTIONAL: add a single `console.time('seedThousandChunks')` /
+      `console.timeEnd` to expose the seed timing in CI logs once, to
+      prove EC-3 claim (~3s) empirically. Currently the EC-3 claim is
+      design-validated but never measured in CI output.
+
+  - id: F-tests-7
+    severity: MINOR
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 51-74
+    plan_ref: "testing.md § BDD test-name convention"
+    summary: "Test names mix two conventions: snake_case + em-dash + freeform description, and pure snake_case. Inconsistent."
+    evidence: |
+      Examples:
+        'integration_top_k_ordering — top_k=3 returns 3 chunks in score order'
+        'T3.1 integration_filter_gt_real_pgvector'  (pure snake_case)
+        'integration_uses_hnsw_index_under_seqscan_off (R1.4.x.2 F-1+F-3+F-8)'
+      All names describe BEHAVIOR (not method), so testing.md § BDD core
+      requirement is met. The mixed style is a minor consistency issue,
+      not a structural problem. Title-as-dogfood-evidence (the
+      T3.1 prefix on filter_gt_real_pgvector) is correctly preserved per
+      the dogfood scenario titles registry.
+    recommended_action: "Optional polish — pick ONE naming convention per file. Not blocking."
+
+  - id: F-tests-8
+    severity: INFO
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 362-400
+    plan_ref: "EC-5 + EC-6 absorbed"
+    summary: "Nested try/catch + COMMIT/ROLLBACK pattern is canonical pg-pool checkout discipline."
+    evidence: |
+      Outer try ... finally release() guarantees client returns to pool.
+      Inner try ... catch(e) { ROLLBACK.catch(()=>undefined); throw e; }
+      ensures transaction state is cleaned BEFORE the client is released
+      even if EXPLAIN throws. COMMIT after the inner try (line 397) only
+      runs on success path. Note: the inner catch swallows the ROLLBACK
+      error with .catch(() => undefined) — correct defensively because
+      a ROLLBACK failure on an already-aborted transaction is harmless
+      and double-throwing would mask the original EXPLAIN error.
+    recommended_action: None.
+
+  - id: F-tests-9
+    severity: MINOR
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 320
+    plan_ref: "Helper isolation"
+    summary: "seedThousandChunks calls seedCorpus(pool, collection, [doc], []) to insert collection+doc with empty chunks array. seedCorpus then loops through chunks (length 0) — no-op. Slightly indirect but correct."
+    evidence: |
+      Lines 500: `await seedCorpus(pool, collection, [doc], []);` — reuses
+      existing seedCorpus helper for collection/doc INSERTs. Then the
+      batched insert handles chunks/embeddings separately. The single-row
+      collection/doc INSERTs through seedCorpus are NOT batched (only
+      chunks/embeddings are). This is intentional (only 1 row each) but
+      slightly subtle.
+    recommended_action: "Optional polish — add a 1-line comment at line 500 explaining the design ('collection/doc are single-row each; batching is reserved for chunks/embeddings')."
+
+  - id: F-tests-10
+    severity: INFO
+    file: tests/integration/retrievers/vector-retriever.integration.test.ts
+    line: 326-328
+    plan_ref: "F-9 smoke retrieve()"
+    summary: "Smoke `r.retrieve(...)` invocation is performed OUTSIDE the SET LOCAL transaction (lines 325-327). Correct design — proves end-to-end retrieval works against the 1000-chunk corpus independently of the planner-pinning experiment."
+    evidence: |
+      Line 325-327: creates retriever, builds params, calls retrieve(). At
+      this point no transaction is open. The smoke proves the production
+      SQL emitter (with c.id ASC tie-breaker, intentionally distinct from
+      the EXPLAIN test SQL) works on the seeded corpus. The HNSW assertion
+      runs separately on the borrowed-client transaction. This separation
+      is correct.
+    recommended_action: None.
+
+mock_and_fixture_hygiene:
+  unit_tests:
+    fake_pool_in_ec1_test:
+      assessment: "Minimal mock — fake Pool exposes ONLY query(sql, params) and records the sql string. No over-mocking. Correctly scoped to capture the surface under test."
+    fake_embedder_in_ec1_test:
+      assessment: "Returns deterministic zero-vector of correct dimension (EMBEDDINGS_DIM). Both embed and embedBatch implemented. No randomness."
+  integration_tests:
+    pgvector_real_dependency:
+      assessment: "Real pgvector container (ankane/pgvector:v0.5.1) per docker-compose.yaml. No mock at SQL/index/HNSW boundary. Inquebrável Rule 5 (use real impl in integration) honored."
+    stub_embedder:
+      assessment: "stubEmbed is SHA-256-seeded → deterministic identical-input → identical-vector. STUB_DIM matches schema vector(1536). No network, no timing dependency."
+    truncateAll_between_tests:
+      assessment: "setupCleanDb hook truncates all tables in beforeEach. No state bleeding between scenarios."
+
+deterministic_no_randomness_check:
+  network_calls: "None in tests. All external dependencies (pg) are local container."
+  timer_or_sleep: "No setTimeout, no sleep, no Date.now-dependent assertions."
+  random_data: "Factories use cuid2 (random), but per-scenario rows; no cross-test dependency on specific IDs. Embedder uses SHA-256-seeded stub (deterministic)."
+  flaky_risk: "Lowest risk vector is HNSW planner choice (EC-2 already mitigates with retry+ANALYZE). Outside that, no flakiness vectors identified."
+
+inquebravel_compliance_summary:
+  rule_5_TDD: "ACCEPTABLE with caveat — co-commit (helper+test in same commit) per cycle-implement v1.0 § Phase contracts. RED phase observable in db.test.ts via explicit DROP INDEX in beforeAll. build-retrieve-sql.test.ts cannot observe RED retroactively but the EC-1 spy structurally proves the contract holds at all SQL emission points."
+  rule_7_no_skipped_tests: "PASS — zero .skip, zero .only, zero xit/xtest, zero commented-out test blocks across the 3 new/modified test files."
+  rule_8_error_handling: "PASS — nested try/catch in HNSW scenario follows fail-fast + clean-rollback discipline. ROLLBACK swallowed with .catch(()=>undefined) is correct (double-throw would mask original error)."
+
+overall_verdict: "STRONG (tests-domain). The slice introduces tests that exercise behavior, are deterministic, follow pyramid (5 unit + 2 integration + 1 modified integration), and absorb 6 of 7 ECs in code (EC-4 is out of scope for this domain — owned by wiring/dogfood). One MAJOR finding (F-tests-5) flags a deliberate-by-design SQL divergence between integration EXPLAIN and production retrieve which is correctly documented + structurally compensated by the EC-1 byte-equivalence unit test."
+
+handoff_to_consolidator:
+  open_questions_for_other_agents:
+    - "Wiring/dogfood agent: please confirm EC-4 (anchored grep) is implemented in scripts/dogfood-hnsw-verification.sh — out of scope here."
+    - "Cross-validation agent: please cross-check that drift event D-001 (F-2 production↔EXPLAIN SQL divergence) is structurally closed by the EC-1 spy test in unit layer."
+    - "Domain-retriever agent: please confirm that the spy-vs-production SQL byte-equivalence (vitest .toBe on captured pool.query SQL) is sufficient regression coverage."
