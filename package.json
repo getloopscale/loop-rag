@@ -1,7 +1,7 @@
 {
   "name": "@usetheo/rag",
   "version": "0.0.0-rc.0",
-  "description": "Open-source RAG (Retrieval-Augmented Generation) engine for the usetheo ecosystem. Pre-release.",
+  "description": "Open-source RAG (Retrieval-Augmented Generation) engine for the Theo ecosystem. Pre-release.",
   "type": "module",
   "license": "MIT",
   "exports": {
