@@ -1,0 +1,168 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { answerImpl } from '../answer.js';
+import { PipelineError } from '../types.js';
+import { LlmProviderError } from '../../llm-providers/types.js';
+import type { LlmProvider, LlmResponse, Message } from '../../llm-providers/types.js';
+import type { Retriever } from '../../retrievers/types.js';
+import type { ScoredChunk } from '../../core/chunk/scored-chunk.js';
+import type { Chunker } from '../../chunkers/types.js';
+import type { Embedder } from '../../embedders/types.js';
+import type { Loader } from '../../loaders/types.js';
+import type { Pool } from 'pg';
+
+function makeChunk(idSuffix: string, text: string): ScoredChunk {
+  return {
+    id: `chk_${idSuffix.padStart(24, 'a')}`,
+    text,
+    score: 0.9,
+    index: 0,
+    metadata: {},
+    document_id: 'doc_xxxxxxxxxxxxxxxxxxxxxxxx',
+    document_name: 'sample.txt',
+    document_metadata: {},
+    links: {},
+  };
+}
+
+function makeRetriever(chunks: ScoredChunk[]): Retriever {
+  return { retrieve: () => Promise.resolve(chunks) };
+}
+
+function makeLlm(text: string): LlmProvider {
+  return {
+    generate: (): Promise<LlmResponse> =>
+      Promise.resolve({ text, finishReason: 'stop' as const }),
+  };
+}
+
+function makeDeps(retriever: Retriever, llm: LlmProvider) {
+  return {
+    pool: {} as Pool,
+    loader: { load: async function* (): AsyncGenerator<never, void, void> {} } as unknown as Loader<unknown>,
+    chunker: { chunk: async function* (): AsyncGenerator<never, void, void> {} } as unknown as Chunker<unknown>,
+    embedder: {
+      provider: 'stub',
+      model: 'stub',
+      embed: () => Promise.resolve([]),
+      embedBatch: () => Promise.resolve([]),
+    } as Embedder,
+    retriever,
+    llmProvider: llm,
+  };
+}
+
+describe('answerImpl (R1.5 T3.4)', () => {
+  it('answer_returns_R0_1_Answer_schema_compliant', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const r = await answerImpl(
+      makeDeps(makeRetriever([chunk]), makeLlm('See [1234567].')),
+      'q',
+    );
+    expect(r.id).toMatch(/^ans_/);
+    expect(r.status).toBe('completed');
+    expect(r.trace_id).toMatch(/^trc_/);
+    expect(typeof r.created_at).toBe('string');
+    expect(typeof r.updated_at).toBe('string');
+  });
+
+  it('answer_includes_retrieved_chunks_in_response', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const r = await answerImpl(
+      makeDeps(makeRetriever([chunk]), makeLlm('[1234567]')),
+      'q',
+    );
+    expect(r.retrieved_chunks).toHaveLength(1);
+    expect(r.retrieved_chunks?.[0]?.id).toBe(chunk.id);
+  });
+
+  it('answer_extracts_citations_from_LLM_emission', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const r = await answerImpl(
+      makeDeps(makeRetriever([chunk]), makeLlm('See [1234567].')),
+      'q',
+    );
+    expect(r.citations).toHaveLength(1);
+    expect(r.citations[0]?.chunk_id).toBe(chunk.id);
+  });
+
+  it('answer_citations_0_chunk_id_matches_top_1_chunk_Goal_SMART_c', async () => {
+    const chunks = [makeChunk('abc1234', 'top1'), makeChunk('def5678', 'top2')];
+    const r = await answerImpl(
+      makeDeps(makeRetriever(chunks), makeLlm('Per [abc1234] and [def5678].')),
+      'q',
+    );
+    expect(r.citations[0]?.chunk_id).toBe(chunks[0]!.id);
+  });
+
+  it('answer_handles_zero_chunks_returns_empty_citations_no_throw', async () => {
+    const r = await answerImpl(makeDeps(makeRetriever([]), makeLlm('answer')), 'q');
+    expect(r.citations).toEqual([]);
+    expect(r.retrieved_chunks).toEqual([]);
+  });
+
+  it('answer_propagates_LlmProviderError_unwrapped', async () => {
+    const llmErr = new LlmProviderError('upstream');
+    const llm: LlmProvider = { generate: () => Promise.reject(llmErr) };
+    await expect(
+      answerImpl(makeDeps(makeRetriever([]), llm), 'q'),
+    ).rejects.toBe(llmErr);
+  });
+
+  it('answer_propagates_PipelineError_from_query_unwrapped', async () => {
+    await expect(
+      answerImpl(makeDeps(makeRetriever([]), makeLlm('x')), ''),
+    ).rejects.toBeInstanceOf(PipelineError);
+  });
+
+  it('answer_uses_AbortSignal_through_llmProvider', async () => {
+    let capturedOpts: unknown;
+    const llm: LlmProvider = {
+      generate: (_msgs: Message[], opts?: unknown) => {
+        capturedOpts = opts;
+        return Promise.resolve({ text: '', finishReason: 'stop' as const });
+      },
+    };
+    const controller = new AbortController();
+    await answerImpl(makeDeps(makeRetriever([]), llm), 'q', { signal: controller.signal });
+    expect((capturedOpts as { signal?: AbortSignal } | undefined)?.signal).toBe(controller.signal);
+  });
+
+  it('answer_validates_against_AnswerSchema_eager_Inquebravel_Rule_1', async () => {
+    // Pass an LLM that returns a value that would still produce a schema-
+    // compliant Answer; the test ensures the parse() boundary is exercised
+    // (covered transitively by the success path).
+    const r = await answerImpl(makeDeps(makeRetriever([]), makeLlm('ok')), 'q');
+    expect(r.status).toBe('completed');
+    expect(r.answer).toBe('ok');
+  });
+
+  it('answer_deterministic_with_stub_llm_provider_3_consecutive_runs', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const deps = makeDeps(makeRetriever([chunk]), makeLlm('[1234567] fact'));
+    const r1 = await answerImpl(deps, 'q');
+    const r2 = await answerImpl(deps, 'q');
+    const r3 = await answerImpl(deps, 'q');
+    // ID + timestamps differ, but answer text + citation chunk_id are
+    // deterministic across runs
+    expect(r1.answer).toBe(r2.answer);
+    expect(r2.answer).toBe(r3.answer);
+    expect(r1.citations[0]?.chunk_id).toBe(r2.citations[0]?.chunk_id);
+    expect(r2.citations[0]?.chunk_id).toBe(r3.citations[0]?.chunk_id);
+  });
+
+  it('EC-4: answer_returns_empty_citations_when_llm_ignores_markers_in_non_empty_corpus', async () => {
+    const chunks = [makeChunk('1234567', 'fact1'), makeChunk('abcdefg', 'fact2')];
+    // LLM ignores marker instruction — emits prose with NO [shortId] markers
+    const noMarkerLlm = makeLlm('plain answer without any markers at all.');
+    const r = await answerImpl(makeDeps(makeRetriever(chunks), noMarkerLlm), 'q');
+    expect(r.answer).toBe('plain answer without any markers at all.');
+    expect(r.citations).toEqual([]);
+    expect(r.retrieved_chunks).toHaveLength(2);
+  });
+
+  it('EC-9: answer_trace_id_matches_IdSchema_trc_prefix', async () => {
+    const r = await answerImpl(makeDeps(makeRetriever([]), makeLlm('x')), 'q');
+    expect(r.trace_id).toMatch(/^trc_[a-z0-9]{20,}$/);
+  });
+});

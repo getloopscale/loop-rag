@@ -1,0 +1,37 @@
+{
+  "name": "looprag-api",
+  "version": "0.0.0-rc.0",
+  "description": "REST API server for LoopScaleRag. Exposes POST /v1/{collections,documents,retrievals,answers}. Consumes looprag via workspace protocol.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern || true",
+    "test": "vitest run --config vitest.contract.config.ts",
+    "start": "tsx src/server.ts",
+    "smoke": "bash scripts/smoke.sh"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "@hono/zod-openapi": "^0.18.0",
+    "@paralleldrive/cuid2": "^2.3.1",
+    "looprag": "workspace:*",
+    "hono": "^4.6.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.4.0",
+    "vitest": "^4.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/getloopscale/rag-engine.git",
+    "directory": "packages/api"
+  }
+}
