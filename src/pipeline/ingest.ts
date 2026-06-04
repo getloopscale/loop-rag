@@ -191,6 +191,16 @@ export async function ingestImpl(
       .query(`UPDATE documents SET status='failed' WHERE id=$1`, [docId])
       .catch(() => undefined);
     if (e instanceof PipelineError) throw e;
+    // R1.5.x F-dom-1 fix (ADR D4): unwrap downstream domain errors so
+    // callers can discriminate concretely (mirror query.ts + answer.ts).
+    if (
+      e instanceof Error &&
+      (e.name === 'LoaderError' ||
+        e.name === 'ChunkerError' ||
+        e.name === 'EmbedderError')
+    ) {
+      throw e;
+    }
     throw new PipelineError('ingest pipeline failed', e, { docId, sourceUri });
   }
 }

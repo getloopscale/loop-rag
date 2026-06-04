@@ -271,6 +271,36 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     expect(params[3]).not.toBe('pipeline');
   });
 
+  // R1.5.x T2.3 — F-dom-1 fix: ingest catch unwraps typed Loader/Chunker/
+  // Embedder errors (parity with query.ts + answer.ts per Inquebrável Rule 8).
+  it('ingest_propagates_LoaderError_unwrapped_not_wrapped_in_PipelineError', async () => {
+    // Build a Loader that throws an Error with name='LoaderError'
+    // (matching the LoaderError shape from src/loaders/types.ts)
+    const loaderErr = new Error('synthetic load failure');
+    loaderErr.name = 'LoaderError';
+    const brokenLoader: Loader<unknown> = {
+      // eslint-disable-next-line require-yield
+      async *load() {
+        throw loaderErr;
+      },
+    };
+    const pool = makeMockPool();
+    let caught: unknown;
+    try {
+      await ingestImpl(
+        { ...makeDeps(pool), loader: brokenLoader },
+        { source: 'hi', collection_id: 'col_test123456789012345678' },
+      );
+    } catch (e) {
+      caught = e;
+    }
+    // F-dom-1 fix: caught error MUST be the LoaderError verbatim, NOT
+    // wrapped in PipelineError. Restores parity with query.ts / answer.ts.
+    expect(caught).toBe(loaderErr);
+    expect((caught as Error).name).toBe('LoaderError');
+    expect(caught).not.toBeInstanceOf(PipelineError);
+  });
+
   // R1.5.x T2.1 — F-arch-2 fix: collection_id is REQUIRED (TS type) +
   // runtime guard against `as any` bypass.
   it('ingest_throws_PipelineError_on_empty_collection_id', async () => {
