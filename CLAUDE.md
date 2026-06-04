@@ -97,7 +97,7 @@ Status + tag + dogfood gate compacto. Plano completo + comando do gate vivem em 
 
 | ID | Componente | Local | Status |
 |---|---|---|---|
-| R4.1 | REST API (`looprag-api`) | `packages/api/` (este monorepo) | **Em progresso (2026-06-04)** — `POST /v1/collections` (in-memory) done; `/documents`/`/retrievals`/`/answers` em fatias seguintes |
+| R4.1 | REST API (`looprag-api`) | `packages/api/` (este monorepo) | **Em progresso (2026-06-04)** — slicing por domínio em [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md). R4.1.1 (collections in-memory) baseline em progresso |
 | R4.2 | SDK TypeScript | `looprag-sdk` (outro repo) | Planned (depende de R4.1) |
 | R4.3 | SDK Python | `looprag` (outro repo) | Planned |
 | R4.4 | Dashboard | `looprag-dashboard` (outro repo) | Decision pending |
