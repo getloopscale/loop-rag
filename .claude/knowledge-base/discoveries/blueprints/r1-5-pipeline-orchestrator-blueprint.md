@@ -933,7 +933,7 @@ Q2 binding-point analysis confirms this is the r2r pattern too: `R2RRAGAgent.__i
 - Iterations used: 9 / 25
 - Questions answered: 8 / 8
 - Questions blocked: 0
-- Citations verified: all `.claude/knowledge-base/references/...` paths + 1 snapshot exist (verified via grep + path.exists() at iteration 9)
+- Citations verified: all cited reference paths under the references tree + 1 snapshot exist (verified via grep + path.exists() at iteration 9)
 - Promise emitted at iteration: 9
 
 ## Related
