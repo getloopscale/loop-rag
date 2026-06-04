@@ -87,7 +87,7 @@ export async function ingestImpl(
   input: IngestInput,
   pool: Pool = deps.pool,
 ): Promise<IngestResult> {
-  // R1.5.x F-arch-2 fix (ADR D2): no `DEFAULT_COLLECTION_ID` sentinel.
+  // R1.5.x F-arch-2 fix (ADR D2): no default-collection sentinel.
   // collection_id is required at the type system (IngestInput); this
   // runtime guard defends against `as any` bypass at JSON/IPC boundaries.
   if (typeof input.collection_id !== 'string' || !input.collection_id) {
