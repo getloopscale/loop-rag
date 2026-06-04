@@ -22,7 +22,14 @@ import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
 import type { Retriever } from '../retrievers/types.js';
 
-/** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider. */
+/** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
+ *
+ * R1.5.x F-arch-11 (ADR D3): `loader: Loader<unknown>` + `chunker:
+ * Chunker<unknown>` are intentionally type-erased at the pipeline boundary.
+ * The CONCRETE loader validates `IngestInput.source` shape at runtime per
+ * R1.1 ADR D1; threading a TIn generic through `PipelineDeps<TIn>` would
+ * leak per-consumer type variance into the factory signature without
+ * runtime benefit (Rule 11 YAGNI). */
 export interface PipelineDeps {
   pool: Pool;
   loader: Loader<unknown>;

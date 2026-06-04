@@ -116,15 +116,15 @@ export async function ingestImpl(
   );
 
   try {
-    // Step 2 — Loader → AsyncIterable<LoadedChunk>
-    const loaded: AsyncIterable<LoadedChunk> = deps.loader.load(
-      input.source as never,
-    );
+    // R1.5.x F-arch-11 fix (ADR D3): drop `as never` casts. PipelineDeps
+    // widens `loader: Loader<unknown>` + `chunker: Chunker<unknown>`, so
+    // input.source flows as unknown. Runtime input-shape validation is
+    // the CONCRETE loader's responsibility (R1.1 ADR D1) — the pipeline
+    // is intentionally opaque to TIn at the type level.
+    const loaded: AsyncIterable<LoadedChunk> = deps.loader.load(input.source);
 
-    // Step 3 — Chunker → AsyncIterable<ChunkedFragment>
-    const chunked: AsyncIterable<ChunkedFragment> = deps.chunker.chunk(
-      loaded as AsyncIterable<never>,
-    );
+    // Same applies to Chunker — concrete chunker validates fragment shape.
+    const chunked: AsyncIterable<ChunkedFragment> = deps.chunker.chunk(loaded);
 
     // Step 4 — Materialize + embed in batch
     const fragments = await collectChunks(chunked);
