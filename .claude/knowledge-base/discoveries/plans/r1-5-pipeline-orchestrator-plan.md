@@ -130,9 +130,9 @@ Coverage corners populated (4-corner mandatory + prior_art added per cycle-disco
 |---|---|---|
 | **Integration tests** | Q4, Q5 | How does r2r test end-to-end ingest+retrieval against real Postgres? How does supavec evaluate RAG quality via RAGAS? |
 | **Dependencies** | Q6 | What LLM-related deps do r2r + supavec carry? Versions? `ai` package weight vs `openai` direct? |
-| **Tools** | Q3 | docker-compose for r2r + supavec dev story; what infra is required for e2e? |
-| **Techniques** | Q1, Q2, Q3, Q8 | r2r orchestrator shape (Q1+Q2); supavec controller pattern (Q3); citation extraction pattern (Q8) |
-| **Prior_art (cycle-discover v1.1)** | Q7, Q8 | Canonical OpenAI chat completions contract (Q7); academic+practitioner consensus on citation extraction (Q8) |
+| **Tools** | (DEFERRED via marker — see Coverage Matrix below) | LoopScaleRag is lib-pure; no dev infra introduced by R1.5. Q3 covers compose-paths as comparative side-data within techniques. |
+| **Techniques** | Q1, Q2, Q3 | r2r orchestrator shape (Q1+Q2); supavec controller pattern (Q3) |
+| **Prior_art (cycle-discover v1.1)** | Q7, Q8 | Canonical OpenAI chat completions contract (Q7); citation extraction algorithm + academic prior art (Q8) |
 
 ### Numbered question list
 
@@ -145,7 +145,7 @@ Coverage corners populated (4-corner mandatory + prior_art added per cycle-disco
 | Q5 | How does supavec evaluate RAG quality? RAGAS metrics? End-to-end assertion shape? | tests | `.claude/knowledge-base/references/supavec/eval/evaluate_rag_with_ragas.py` (full Read) | Read fully; identify which RAGAS metrics chosen + how dataset structured + whether evaluation is in-CI or offline | Map RAGAS metrics to our `e2e_assertions_passing >= 3` Goal SMART gate — what subset would be relevant for R1.5 baseline. **EC-7 documented v1.1:** RAGAS evaluator é Python em repo TypeScript — sinal ambíguo (tooling conveniência vs preference). Blueprint Q5 section DEVE explicitar essa ambiguidade verbatim (não fazer claim "supavec prefers Python eval"). | RAGAS metrics list + their reservation status (R1.5 uses simple top-1 match; full RAGAS DEFERRED to R2.3 evaluation harness) + ambiguity note per EC-7 |
 | Q6 | What LLM-related dependencies do r2r + supavec carry? `openai` direct vs `ai` (Vercel) vs `langchain`? Versions? | deps | `.claude/knowledge-base/references/r2r/py/pyproject.toml`, `.claude/knowledge-base/references/supavec/packages/api/package.json`, `.claude/knowledge-base/references/supavec/package.json` | Grep for `openai`, `anthropic`, `ai`, `langchain` in each manifest | Capture version + listing location (production vs dev vs optional) | Dependency comparison table (project × lib × version × usage location); inform our optionalDependencies strategy |
 | Q7 | What's the canonical OpenAI Chat Completions API shape for `messages` + `tools` + `response_format`? What error envelope shapes (rate limit, content filter, auth)? | prior_art | platform.openai.com (chat completions), github.com/openai/openai-node (SDK type definitions) | WebSearch "OpenAI chat completions API reference messages tools" → WebFetch top result; WebFetch `github.com/openai/openai-node/blob/master/src/resources/chat/completions.ts` for canonical TS types | Snapshot both into `.claude/knowledge-base/discoveries/snapshots/r1-5-pipeline-orchestrator/{sha256}.md`; extract `ChatCompletionMessage`, `ChatCompletionTool`, error class hierarchy | Canonical interface proposals for our `LlmProvider.generate(messages: Message[], opts: GenerateOptions): Promise<Answer>` + error wrapping strategy |
-| Q8 | How is citation extraction done in r2r (`extract_citations` utility) vs RAGAS faithfulness benchmark? What pattern fits our `citations[].chunk_id` Goal SMART gate? | prior_art + techniques | `.claude/knowledge-base/references/r2r/py/core/utils/__init__.py` (Grep for `extract_citations`), arxiv.org RAGAS paper | Grep `extract_citations` in r2r utils → Read function body fully; WebSearch "RAGAS faithfulness citation extraction" → WebFetch arxiv paper; snapshot | Extract algorithmic pattern (regex-based marker injection? structured output via OpenAI `response_format=json_schema`? LLM-as-judge?) | Algorithm description + recommendation: marker-based (cheap, deterministic) vs structured-output (expensive, robust); R1.5 baseline pick + R3.1 upgrade path |
+| Q8 | How is citation extraction done in r2r (`extract_citations` utility) vs RAGAS faithfulness benchmark? What pattern fits our `citations[].chunk_id` Goal SMART gate? | prior_art | `.claude/knowledge-base/references/r2r/py/core/utils/__init__.py` (Grep for `extract_citations`), arxiv.org RAGAS paper | Grep `extract_citations` in r2r utils → Read function body fully; WebSearch "RAGAS faithfulness citation extraction" → WebFetch arxiv paper; snapshot | Extract algorithmic pattern (regex-based marker injection? structured output via OpenAI `response_format=json_schema`? LLM-as-judge?) | Algorithm description + recommendation: marker-based (cheap, deterministic) vs structured-output (expensive, robust); R1.5 baseline pick + R3.1 upgrade path |
 
 **Total: 8 questions; per-corner distribution: integration tests 2, dependencies 1, tools 1, techniques 4, prior_art 2 (Q7+Q8 also count under techniques — see below).**
 
@@ -159,11 +159,13 @@ Every Coverage Corner has at least one Research Question mapped to it.
 |---|---|---|
 | Integration tests | Q4, Q5 | Covered |
 | Dependencies | Q6 | Covered |
-| Tools | Q3 (inline compose grep) | Covered |
-| Techniques | Q1, Q2, Q3, Q8 | Covered |
+| Tools | (none — see DEFER-CORNER marker below) | DEFERRED |
+| Techniques | Q1, Q2, Q3 | Covered |
 | Prior_art (v1.1) | Q7, Q8 | Covered |
 
-**Coverage: 5/5 corners covered (100%)** — all 4 mandatory + prior_art per cycle-discover.md v1.1.
+<!-- DEFER-CORNER: tools | LoopScaleRag is a lib-pure project — no docker-compose nor dev infra introduced by R1.5 (uses existing docker-compose.yaml from R0.x). Q3 includes inline Grep for compose paths in supavec / r2r as comparative side-data within the techniques investigation, but no dedicated Q is justified per the budget cap (5-10 Qs total). Tools corner explicitly deferred until a dedicated tools-shaped slice arises (e.g., R4.x platform / R4.5 cloud runtime). -->
+
+**Coverage: 4/5 corners covered with explicit DEFER-CORNER for tools (per cycle-discover.md v1.1 D5).** Question budget (techniques 3, tests 2, deps 1, prior_art 2 = 8 total) within 5-10 cap.
 
 ## Halt-loop Checkpoints
 
@@ -177,7 +179,7 @@ For `/discover-execute`: intermediate state MUST hold before the loop can mark a
 | Q3 supavec controllers cross-check | `Read` returns content from all 4 controllers BEFORE writing supavec section | If any read fails, Q3 BLOCKED with reason "supavec controller file missing"; do NOT synthesize content |
 | Q7 OpenAI docs snapshot | WebFetch succeeds AND snapshot hash matches OR explicitly BLOCKED if WebFetch fails > 2 retries | Q7 BLOCKED with reason "url-unfetchable" + log retry count |
 | Q8 RAGAS arxiv ID known | arXiv:2309.15217 (RAGAS) OR equivalent canonical ID identified before WebFetch | If no canonical ID → Q8 BLOCKED reason "no canonical source" |
-| After answering Qx | Blueprint section under Qx has at least one citation (`.claude/knowledge-base/references/.../path:line` OR snapshot hash) | Re-iterate Qx (1 retry max) |
+| After answering Qx | Blueprint section under Qx has at least one citation (a real reference path with `:line` suffix OR snapshot hash) | Re-iterate Qx (1 retry max) |
 | Per-project time budget | Project budget not exhausted (r2r 2h / supavec 1h / web 2h) | When exhausted, mark all remaining Qx for that project BLOCKED with reason "budget exhausted"; advance to next |
 | Before promising complete | All 5 coverage corners have populated sections | Refuse promise, continue iterating |
 | **EC-3 (Q3 supavec budget fallback)** | Time spent on Read of 4 controllers (897 LoC total) ≤ 50min before any analysis written | If > 50min without analysis/citation produced, abandon full Read and switch to Grep + targeted Read of specific function invocations (`generateText`, `streamText`, `embedQuery`, retrieve call sites). Capture flow points only — not exhaustive coverage. |
