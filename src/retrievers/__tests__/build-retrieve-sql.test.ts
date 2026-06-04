@@ -67,6 +67,8 @@ describe('buildRetrieveSql (R1.4.x.2 T1.1 / F-2)', () => {
       }),
     };
     const embedder: Embedder = {
+      provider: 'stub',
+      model: 'stub-sql',
       async embed(_q: string): Promise<number[]> {
         return new Array(EMBEDDINGS_DIM).fill(0) as number[];
       },

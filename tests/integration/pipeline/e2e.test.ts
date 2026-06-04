@@ -56,9 +56,15 @@ function createTestLoader(): Loader<string> {
   };
 }
 
-/** Embedder that adapts the R1.3 stubEmbed to the Embedder interface. */
+/** Embedder that adapts the R1.3 stubEmbed to the Embedder interface.
+ * R1.5.x F-arch-1 fix (ADR D1 + D6 atomicity): expose provider + model
+ * identity so the new Embedder contract is satisfied. Uses 'stub' tag to
+ * match the stub-embedder convention; the persisted DB row in the F-arch-1
+ * fix-verification scenario asserts these literal values. */
 function createTestEmbedder(): Embedder {
   return {
+    provider: 'stub' as const,
+    model: 'stub-test',
     async embed(text: string): Promise<number[]> {
       return stubEmbed(text);
     },

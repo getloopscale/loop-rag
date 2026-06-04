@@ -72,6 +72,12 @@ export function createStubEmbedder(opts: StubEmbedderOptions = {}): Embedder {
     );
   }
   return {
+    // R1.5.x F-arch-1 fix (ADR D1): expose provider + model identity at
+    // the interface boundary so the R1.5 pipeline can persist real labels
+    // into embeddings.provider + embeddings.model. Stub has no underlying
+    // model — both values are the literal 'stub' (honest tag).
+    provider: 'stub' as const,
+    model: 'stub',
     embed(text) {
       // Interface returns `Promise<number[]>`; this impl is synchronous
       // (pure hash + arithmetic) so we lift the result into a resolved

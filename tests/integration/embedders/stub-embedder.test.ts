@@ -48,6 +48,12 @@ describe('createStubEmbedder (T2.1)', () => {
     expect(maxCos).toBeLessThan(0.95);
   });
 
+  it('exposes provider="stub" + model="stub" per R1.5.x F-arch-1 contract', () => {
+    const e = createStubEmbedder();
+    expect(e.provider).toBe('stub');
+    expect(e.model).toBe('stub');
+  });
+
   it('default dimension is 1536 (R0.2 schema match)', async () => {
     const e = createStubEmbedder();
     const v = await e.embed('x');
