@@ -82,15 +82,23 @@ async function insertChunksAndEmbeddings(
   }
 }
 
-const DEFAULT_COLLECTION_ID = 'col_default';
-
 export async function ingestImpl(
   deps: PipelineDeps,
   input: IngestInput,
   pool: Pool = deps.pool,
 ): Promise<IngestResult> {
+  // R1.5.x F-arch-2 fix (ADR D2): no `DEFAULT_COLLECTION_ID` sentinel.
+  // collection_id is required at the type system (IngestInput); this
+  // runtime guard defends against `as any` bypass at JSON/IPC boundaries.
+  if (typeof input.collection_id !== 'string' || !input.collection_id) {
+    throw new PipelineError(
+      'ingest requires a non-empty input.collection_id',
+      null,
+      { collection_id: input.collection_id },
+    );
+  }
   const docId = makeId('doc');
-  const collectionId = input.collection_id ?? DEFAULT_COLLECTION_ID;
+  const collectionId = input.collection_id;
   const sourceUri = input.sourceUri ?? 'pipeline:inline';
 
   // Step 1 — Insert documents row OUTSIDE transaction (status=processing).
