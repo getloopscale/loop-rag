@@ -19,6 +19,8 @@ Outras peças (workers assíncronos, dashboard, SDK Python, cloud runtime gerenc
 
 **Status (2026-06-04):** `looprag` Done end-to-end (Fase 0 + R1.1-R1.5 + R1.5.x; tag `v0.0.0-rc.8`). `looprag-api` em progresso (R4.1 T1-T3.x committed em `develop`). **Próximo na lib:** R2.1 Hybrid retrieval, bloqueado pela pergunta em aberto #4.
 
+> **IMPORTANTE — Roadmap da REST API tem arquivo próprio.** Para qualquer trabalho em `packages/api/` (endpoints, slicing por domínio, gates, perguntas em aberto específicas da API), **a fonte de verdade é [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md)**, não este arquivo. Aqui só existe a linha-resumo na tabela Fase 4 abaixo. Mapeia 7 domínios (collections, documents, chunks, retrievals, answers, elements, webhooks) → endpoints REST → schemas Zod reutilizados, + 6 fatias cross-cutting (auth, openapi-public, observability, rate-limiting, deploy, ci-workspaces), + 7 perguntas em aberto A1-A7 distintas das #1/#4/#5/#7/#9 da lib.
+
 ## Decisões travadas
 
 ### Stack e identidade
@@ -95,9 +97,11 @@ Status + tag + dogfood gate compacto. Plano completo + comando do gate vivem em 
 
 ### Fase 4 — Platform
 
+> R4.1 (REST API) tem roadmap próprio em [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md). Toda decisão de slicing (R4.1.1 collections → R4.1.7 chunks/elements), endpoints, perguntas A1-A7 e gates por domínio vivem lá — **não as duplique aqui**.
+
 | ID | Componente | Local | Status |
 |---|---|---|---|
-| R4.1 | REST API (`looprag-api`) | `packages/api/` (este monorepo) | **Em progresso (2026-06-04)** — slicing por domínio em [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md). R4.1.1 (collections in-memory) baseline em progresso |
+| R4.1 | REST API (`looprag-api`) | `packages/api/` (este monorepo) | **Em progresso (2026-06-04)** — ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio. R4.1.1 (collections in-memory) baseline em progresso |
 | R4.2 | SDK TypeScript | `looprag-sdk` (outro repo) | Planned (depende de R4.1) |
 | R4.3 | SDK Python | `looprag` (outro repo) | Planned |
 | R4.4 | Dashboard | `looprag-dashboard` (outro repo) | Decision pending |
