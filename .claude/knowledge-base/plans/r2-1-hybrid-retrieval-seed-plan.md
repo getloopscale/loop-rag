@@ -4,7 +4,7 @@
 
 ## Status
 
-**BLOCKED on CLAUDE.md pergunta em aberto #4** (Retrieval híbrido — PRD §RF-011):
+**BLOCKED on CLAUDE.md pergunta em aberto #4** (Retrieval híbrido):
 - Keyword backend: FTS nativo do Postgres? `pg_trgm`? Implementação custom?
 - Score combination: RRF (Reciprocal Rank Fusion)? Weighted sum? Other?
 - Index strategy on `chunks.text`: `tsvector` GIN? `pg_trgm` GIN?
