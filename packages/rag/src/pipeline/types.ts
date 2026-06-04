@@ -1,0 +1,100 @@
+/**
+ * Public Pipeline contract for `@usetheo/rag/pipeline`.
+ *
+ * Per plan r1-5-pipeline-orchestrator v1.1:
+ *  - D1 (blueprint + plan inherited) — ONE `createAnswerPipeline(deps)`
+ *    factory returns an object with bound `ingest`, `query`, `answer`
+ *    methods. NO r2r-style service+workflow split.
+ *  - D2 — LlmProvider is consumed via DIP (`PipelineDeps.llmProvider`)
+ *    and lives in dedicated `@usetheo/rag/llm-providers` subpath.
+ *  - Mirrors R1.4 `createVectorRetriever({pool, embedder}): Retriever`
+ *    factory precedent.
+ */
+
+import type { Pool } from 'pg';
+
+import type { Chunker } from '../chunkers/types.js';
+import type { Answer } from '../core/answer/answer.js';
+import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
+import type { Embedder } from '../embedders/types.js';
+import type { LlmProvider } from '../llm-providers/types.js';
+import type { Loader } from '../loaders/types.js';
+import type { Retriever } from '../retrievers/types.js';
+
+/** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
+ *
+ * R1.5.x F-arch-11 (ADR D3): `loader: Loader<unknown>` + `chunker:
+ * Chunker<unknown>` are intentionally type-erased at the pipeline boundary.
+ * The CONCRETE loader validates `IngestInput.source` shape at runtime per
+ * R1.1 ADR D1; threading a TIn generic through `PipelineDeps<TIn>` would
+ * leak per-consumer type variance into the factory signature without
+ * runtime benefit (Rule 11 YAGNI). */
+export interface PipelineDeps {
+  pool: Pool;
+  loader: Loader<unknown>;
+  chunker: Chunker<unknown>;
+  embedder: Embedder;
+  retriever: Retriever;
+  llmProvider: LlmProvider;
+}
+
+/** Input shape for `pipeline.ingest`. Source can be raw bytes, a path, or
+ * a streaming buffer source — concrete loader handles the variants.
+ *
+ * R1.5.x F-arch-2 fix (ADR D2): `collection_id` is REQUIRED. The previous
+ * baseline used `'col_default'` sentinel which (a) does not conform to
+ * R0.1 IdSchema('col') shape (cuid2 body required) and (b) would FK-fail
+ * in production without a pre-seeded row. Fail-fast at the type system
+ * per Inquebrável Rule 8. */
+export interface IngestInput {
+  source: string | Buffer | AsyncIterable<Buffer>;
+  sourceUri?: string;
+  collection_id: string;
+  metadata?: Record<string, unknown>;
+}
+
+/** Result shape returned by `pipeline.ingest`. */
+export interface IngestResult {
+  doc_id: string;
+  chunk_count: number;
+  embedding_dim: number;
+}
+
+/** Options for `pipeline.query`. */
+export interface QueryOptions {
+  /** Default 5. */
+  top_k?: number;
+  filter?: RetrieveParams['filter'];
+  collection?: string;
+}
+
+/** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side
+ * controls. */
+export interface AnswerOptions extends QueryOptions {
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}
+
+export interface Pipeline {
+  ingest(input: IngestInput): Promise<IngestResult>;
+  query(question: string, opts?: QueryOptions): Promise<ScoredChunk[]>;
+  answer(question: string, opts?: AnswerOptions): Promise<Answer>;
+}
+
+/** Domain error raised by the pipeline orchestrator. Mirrors the
+ * `LoaderError` / `ChunkerError` / `EmbedderError` / `RetrieverError` /
+ * `LlmProviderError` shape — Inquebrável Rule 8 (typed errors). */
+export class PipelineError extends Error {
+  override readonly name = 'PipelineError';
+
+  constructor(
+    message: string,
+    public override readonly cause?: unknown,
+    public readonly context?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}

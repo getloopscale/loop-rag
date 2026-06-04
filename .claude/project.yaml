@@ -16,7 +16,7 @@ cycles_engine_version: "^1.0"
 
 project:
   name: theo-rag-engine
-  description: TheoRag — open-source RAG (Retrieval-Augmented Generation) engine for the usetheo ecosystem. TypeScript + Postgres/pgvector + Drizzle. 7-stage pipeline (ingest → process → chunk → embed → index → retrieve → answer). Pre-release; boilerplate stage.
+  description: TheoRag — open-source RAG (Retrieval-Augmented Generation) engine for the Theo ecosystem. TypeScript + Postgres/pgvector + Drizzle. 7-stage pipeline (ingest → process → chunk → embed → index → retrieve → answer). Pre-release; boilerplate stage.
 
 stack:
   language: typescript
