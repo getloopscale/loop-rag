@@ -33,11 +33,17 @@ export interface PipelineDeps {
 }
 
 /** Input shape for `pipeline.ingest`. Source can be raw bytes, a path, or
- * a streaming buffer source — concrete loader handles the variants. */
+ * a streaming buffer source — concrete loader handles the variants.
+ *
+ * R1.5.x F-arch-2 fix (ADR D2): `collection_id` is REQUIRED. The previous
+ * baseline used `'col_default'` sentinel which (a) does not conform to
+ * R0.1 IdSchema('col') shape (cuid2 body required) and (b) would FK-fail
+ * in production without a pre-seeded row. Fail-fast at the type system
+ * per Inquebrável Rule 8. */
 export interface IngestInput {
   source: string | Buffer | AsyncIterable<Buffer>;
   sourceUri?: string;
-  collection_id?: string;
+  collection_id: string;
   metadata?: Record<string, unknown>;
 }
 

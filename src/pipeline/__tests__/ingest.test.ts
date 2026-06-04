@@ -108,7 +108,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
   it('ingest_creates_document_record_with_processing_status', async () => {
     const pool = makeMockPool();
     const deps = makeDeps(pool);
-    await ingestImpl(deps, { source: 'hi' });
+    await ingestImpl(deps, { source: 'hi', collection_id: 'col_test123456789012345678' });
     const firstCall = pool.query.mock.calls[0]?.[0] as string;
     expect(firstCall).toContain('INSERT INTO documents');
     expect(firstCall).toContain("'processing'");
@@ -117,7 +117,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
   it('ingest_loader_to_chunker_to_embedder_flow_invoked', async () => {
     const pool = makeMockPool();
     const deps = makeDeps(pool);
-    const r = await ingestImpl(deps, { source: 'hi' });
+    const r = await ingestImpl(deps, { source: 'hi', collection_id: 'col_test123456789012345678' });
     expect(r.chunk_count).toBe(2);
     expect(r.embedding_dim).toBe(1536);
   });
@@ -127,20 +127,20 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     const embedder = makeFakeEmbedder(1536);
     const embedSpy = vi.spyOn(embedder, 'embed');
     const embedBatchSpy = vi.spyOn(embedder, 'embedBatch');
-    await ingestImpl({ ...makeDeps(pool), embedder }, { source: 'hi' });
+    await ingestImpl({ ...makeDeps(pool), embedder }, { source: 'hi', collection_id: 'col_test123456789012345678' });
     expect(embedSpy).not.toHaveBeenCalled();
     expect(embedBatchSpy).toHaveBeenCalledTimes(1);
   });
 
   it('ingest_returns_doc_id_with_doc_prefix_per_R0_1', async () => {
     const pool = makeMockPool();
-    const r = await ingestImpl(makeDeps(pool), { source: 'hi' });
+    const r = await ingestImpl(makeDeps(pool), { source: 'hi', collection_id: 'col_test123456789012345678' });
     expect(r.doc_id).toMatch(/^doc_/);
   });
 
   it('ingest_updates_status_to_completed_on_success', async () => {
     const pool = makeMockPool();
-    await ingestImpl(makeDeps(pool), { source: 'hi' });
+    await ingestImpl(makeDeps(pool), { source: 'hi', collection_id: 'col_test123456789012345678' });
     const updateCalls = pool.query.mock.calls.filter(
       (c) => typeof c[0] === 'string' && c[0].includes("status='completed'"),
     );
@@ -155,7 +155,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
       },
     };
     await expect(
-      ingestImpl({ ...makeDeps(pool), loader: brokenLoader }, { source: 'hi' }),
+      ingestImpl({ ...makeDeps(pool), loader: brokenLoader }, { source: 'hi', collection_id: 'col_test123456789012345678' }),
     ).rejects.toBeInstanceOf(PipelineError);
     const failedCalls = pool.query.mock.calls.filter(
       (c) => typeof c[0] === 'string' && c[0].includes("status='failed'"),
@@ -174,6 +174,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     await expect(
       ingestImpl({ ...makeDeps(pool), embedder: brokenEmbedder }, {
         source: 'hi',
+        collection_id: 'col_test123456789012345678',
       }),
     ).rejects.toBeInstanceOf(PipelineError);
   });
@@ -186,7 +187,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
       },
     };
     await expect(
-      ingestImpl({ ...makeDeps(pool), loader: emptyLoader }, { source: 'hi' }),
+      ingestImpl({ ...makeDeps(pool), loader: emptyLoader }, { source: 'hi', collection_id: 'col_test123456789012345678' }),
     ).rejects.toBeInstanceOf(PipelineError);
   });
 
@@ -195,7 +196,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     const deps = makeDeps(pool, /* embedderDim */ 384);
     let caught: unknown;
     try {
-      await ingestImpl(deps, { source: 'hi' });
+      await ingestImpl(deps, { source: 'hi', collection_id: 'col_test123456789012345678' });
     } catch (e) {
       caught = e;
     }
@@ -226,7 +227,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
       },
     });
     await expect(
-      ingestImpl(makeDeps(pool), { source: 'hi' }),
+      ingestImpl(makeDeps(pool), { source: 'hi', collection_id: 'col_test123456789012345678' }),
     ).rejects.toBeInstanceOf(PipelineError);
     // Verify ROLLBACK was issued
     const rollbackCalls = pool.client.query.mock.calls.filter(
@@ -256,7 +257,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
       embedBatch: (texts: string[]) =>
         Promise.resolve(texts.map(() => new Array(1536).fill(0.1) as number[])),
     };
-    await ingestImpl({ ...makeDeps(pool), embedder: openaiLikeEmbedder }, { source: 'hi' });
+    await ingestImpl({ ...makeDeps(pool), embedder: openaiLikeEmbedder }, { source: 'hi', collection_id: 'col_test123456789012345678' });
     const embeddingsInsert = pool.client.query.mock.calls.find(
       (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO embeddings'),
     );
@@ -270,6 +271,22 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     expect(params[3]).not.toBe('pipeline');
   });
 
+  // R1.5.x T2.1 — F-arch-2 fix: collection_id is REQUIRED (TS type) +
+  // runtime guard against `as any` bypass.
+  it('ingest_throws_PipelineError_on_empty_collection_id', async () => {
+    const pool = makeMockPool();
+    const deps = makeDeps(pool);
+    let caught: unknown;
+    try {
+      // Forcibly violate via `as any` to simulate JSON-deserialized input
+      await ingestImpl(deps, { source: 'hi', collection_id: '' } as never);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(PipelineError);
+    expect((caught as PipelineError).message).toMatch(/collection_id/i);
+  });
+
   it('ingest_persists_embedder_model_per_injected_identity', async () => {
     const pool = makeMockPool();
     const largeEmbedder: Embedder = {
@@ -279,7 +296,7 @@ describe('ingestImpl (R1.5 T3.2)', () => {
       embedBatch: (texts: string[]) =>
         Promise.resolve(texts.map(() => new Array(1536).fill(0.2) as number[])),
     };
-    await ingestImpl({ ...makeDeps(pool), embedder: largeEmbedder }, { source: 'hi' });
+    await ingestImpl({ ...makeDeps(pool), embedder: largeEmbedder }, { source: 'hi', collection_id: 'col_test123456789012345678' });
     const embeddingsInsert = pool.client.query.mock.calls.find(
       (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO embeddings'),
     );
