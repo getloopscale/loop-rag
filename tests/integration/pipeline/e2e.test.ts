@@ -163,6 +163,30 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
     expect(result.citations[0]?.chunk_id).toBe(top1.id);
   });
 
+  // R1.5.x F-arch-1 fix verification: persisted embeddings.provider +
+  // embeddings.model reflect the injected Embedder identity (NOT the
+  // R1.5 baseline hardcoded 'stub'/'pipeline' literals).
+  it('embeddings DB row reflects injected embedder identity (F-arch-1 fix)', async () => {
+    const { pipeline, deps } = await makePipeline();
+    const result = await pipeline.ingest({
+      source: SEEDED_FACT,
+      collection_id: collectionId,
+    });
+    const pool = await getPool();
+    const dbRow = await pool.query<{ provider: string; model: string }>(
+      `SELECT e.provider, e.model FROM embeddings e
+       JOIN chunks c ON c.id = e.chunk_id
+       WHERE c.document_id = $1
+       LIMIT 1`,
+      [result.doc_id],
+    );
+    expect(dbRow.rows.length).toBeGreaterThan(0);
+    expect(dbRow.rows[0]!.provider).toBe(deps.embedder.provider);
+    expect(dbRow.rows[0]!.model).toBe(deps.embedder.model);
+    // Defense vs F-arch-1 regression: literal 'pipeline' must NOT be present
+    expect(dbRow.rows[0]!.model).not.toBe('pipeline');
+  });
+
   it('stub LLM determinism: 3 consecutive answer() runs identical', async () => {
     const { pipeline } = await makePipeline();
     await pipeline.ingest({
