@@ -6,7 +6,9 @@ settings:
 
 importers:
 
-  .:
+  .: {}
+
+  packages/rag:
     dependencies:
       '@paralleldrive/cuid2':
         specifier: ^2.3.1
