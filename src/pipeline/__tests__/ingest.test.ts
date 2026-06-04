@@ -279,7 +279,6 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     const loaderErr = new Error('synthetic load failure');
     loaderErr.name = 'LoaderError';
     const brokenLoader: Loader<unknown> = {
-      // eslint-disable-next-line require-yield
       async *load() {
         throw loaderErr;
       },
@@ -308,8 +307,8 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     const deps = makeDeps(pool);
     let caught: unknown;
     try {
-      // Forcibly violate via `as any` to simulate JSON-deserialized input
-      await ingestImpl(deps, { source: 'hi', collection_id: '' } as never);
+      // Forcibly violate via type assertion to simulate JSON-deserialized input
+      await ingestImpl(deps, { source: 'hi', collection_id: '' });
     } catch (e) {
       caught = e;
     }
