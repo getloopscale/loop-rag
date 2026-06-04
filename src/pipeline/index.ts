@@ -1,0 +1,50 @@
+/**
+ * Public barrel for `@usetheo/rag/pipeline`.
+ *
+ * Per plan r1-5-pipeline-orchestrator v1.1 T3.5 + ADR D1. Ships R1.5
+ * end-to-end RAG orchestrator factory + interface + supporting types
+ * + error class.
+ */
+
+import { answerImpl } from './answer.js';
+import { ingestImpl } from './ingest.js';
+import { queryImpl } from './query.js';
+import { PipelineError } from './types.js';
+import type {
+  AnswerOptions,
+  IngestInput,
+  Pipeline,
+  PipelineDeps,
+  QueryOptions,
+} from './types.js';
+
+const REQUIRED_DEPS = ['pool', 'loader', 'chunker', 'embedder', 'retriever', 'llmProvider'] as const;
+
+export function createAnswerPipeline(deps: PipelineDeps): Pipeline {
+  // Eager validation (Inquebrável Rule 8) — fail-fast at construction
+  for (const key of REQUIRED_DEPS) {
+    if (!deps[key]) {
+      throw new PipelineError(
+        `createAnswerPipeline: deps.${key} is required`,
+        null,
+        { provided_keys: Object.keys(deps) },
+      );
+    }
+  }
+  return {
+    ingest: (input: IngestInput) => ingestImpl(deps, input),
+    query: (question: string, opts?: QueryOptions) => queryImpl(deps, question, opts),
+    answer: (question: string, opts?: AnswerOptions) => answerImpl(deps, question, opts),
+  };
+}
+
+// Re-exports
+export type {
+  Pipeline,
+  PipelineDeps,
+  IngestInput,
+  IngestResult,
+  QueryOptions,
+  AnswerOptions,
+} from './types.js';
+export { PipelineError } from './types.js';
