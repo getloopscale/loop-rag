@@ -14,7 +14,7 @@ argument-hint: "<topic, audience, or file>"
 > SEMPRE QUE PRECISAR DE UMA DECISÃO DO USUÁRIO, APRESENTE
 > OPÇÕES PARA ELE ESCOLHER.
 >
-> Ver `/home/paulo/.claude/CLAUDE.md` § 1 (Confiança de 95%).
+> See `/home/paulo/.claude/CLAUDE.md` § 1 (95% Confidence).
 
 Orchestrates `/marp-slide` and `/excalidraw` into a single end-to-end workflow. One command produces a complete presentation with diagrams, slides, and rendered outputs.
 
@@ -23,15 +23,14 @@ Orchestrates `/marp-slide` and `/excalidraw` into a single end-to-end workflow. 
 **Project rules consumed:**
 - `.claude/rules/public-copy.md` — voice rules apply to any deck that may surface in README/PITCH or marketing material.
 - `.claude/rules/dogfood-golden-rule.md` — NEVER produce a deck claiming "production-ready" / "v1.0" / "production-grade" for the project without recorded dogfood evidence. Invoke `/dogfood` BEFORE generating any status-claim deck.
-- `.claude/rules/token-budget.md` — full `/deck` invocation costs roughly `/excalidraw × N_diagrams + /marp-slide` (typically 60-150k tokens).
 
 ---
 
 ## When to Trigger
 
-- User asks for a "presentation with diagrams", "deck completo", "apresentação visual"
+- User asks for a "presentation with diagrams", "complete deck", "visual presentation"
 - User wants slides AND diagrams created together
-- User says "crie uma apresentação sobre X" and the topic clearly benefits from visual diagrams
+- User says "create a presentation about X" and the topic clearly benefits from visual diagrams
 - User explicitly invokes `/deck`
 
 **When NOT to use:** If the user only wants slides (no diagrams) → use `/marp-slide`. If the user only wants a diagram → use `/excalidraw`.

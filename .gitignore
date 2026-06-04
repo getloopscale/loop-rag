@@ -66,3 +66,7 @@ htmlcov/
 
 # Compaction snapshots
 .claude/.compaction-snapshots/
+
+# Local backups (e.g., .claude.cadence.bak/, CLAUDE.md.bak from framework migration)
+*.bak
+*.bak/

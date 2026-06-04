@@ -29,17 +29,17 @@ def _write(tmp_path: Path, content: str, name: str = "plan.md") -> Path:
 
 def test_reads_project_rules_when_present() -> None:
     """When invoked on a real project plan, finds .claude/rules/*.md."""
-    # Try any *-plan.md present under COMPLETED_DIR; skip cleanly if none exists.
-    real_plan = next(iter(COMPLETED_DIR.glob("*-plan.md")), None) if COMPLETED_DIR.is_dir() else None
-    if real_plan is None or not real_plan.exists():
-        pytest.skip("no completed plan present to validate against")
+    real_plan = COMPLETED_DIR / "theo-cli-cohesion-remediation-plan.md"
+    if not real_plan.exists():
+        pytest.skip("real plan not found")
     report = check_architecture_compliance(real_plan)
     assert not report.fallback_to_defaults
     assert len(report.project_rules_found) > 0
-    # Engine ships with these canonical rules
+    # A real project has many rules — at least these canonical ones
     rule_names = list(report.project_rules_found)
     assert "architecture.md" in rule_names
     assert "testing.md" in rule_names
+    assert "domain-boundary.md" in rule_names
 
 
 def test_falls_back_to_defaults_when_no_rules(tmp_path: Path) -> None:
@@ -180,9 +180,9 @@ def test_compliance_motivos_are_informative(tmp_path: Path) -> None:
         "# Plan\n\n## Coverage Matrix\n\n| # | Gap | Task(s) | Resolution |\n|---|---|---|---|\n| 1 | x | T1.1 | y |\n",
     )
     report = check_architecture_compliance(plan)
-    assert len(report.motivos) >= 4
+    assert len(report.reasons) >= 4
     # At least one motivo should say "does NOT" since this plan has nothing
-    assert any("does NOT" in m or "does not" in m.lower() for m in report.motivos)
+    assert any("does NOT" in m or "does not" in m.lower() for m in report.reasons)
 
 
 def test_compliance_report_is_dataclass() -> None:

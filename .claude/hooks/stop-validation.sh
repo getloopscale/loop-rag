@@ -1,22 +1,38 @@
 #!/bin/bash
-# Stop hook: end-of-session sanity checks for Theo Database (Go + K8s).
+# Stop hook: end-of-session sanity checks (agnostic).
 #
-# Behavior (all warn-first — output is advisory context for Claude, never blocking):
-#   1. TDD gate: for every changed Go production file (cmd/, internal/, pkg/, api/),
-#      check whether a matching _test.go exists in the same package. If not, warn.
-#   2. Locked-item drift: if CLAUDE.md was modified in lines touching the locked
-#      anchors (Stack alvo, Postgres versions, anchor dogfood, Git rules,
-#      extension whitelist), warn — strategic review required.
-#   3. Pre-release honesty: if README.md was modified, scan for production-ready claims.
-#   4. CHANGELOG discipline (Inquebrável Rule 6): if Go source under cmd/internal/pkg/api/
-#      changed but CHANGELOG.md did not, warn.
+# Behavior:
+#   1. TDD gate (warn-first): for every changed production source file, warn
+#      if no sibling test file is detected in the same directory (heuristic;
+#      supports common *_test.* / *.test.* / *.spec.* / test_*.* naming).
+#   2. CHANGELOG discipline (HARD GATE — Inquebrável Rule 6 + cycle-review BLOCKER):
+#      if production source changed but CHANGELOG.md did not, BLOCK.
+#   3. Secret leak (HARD GATE — cycle-review BLOCKER): if newly tracked files
+#      match secret patterns (.env / credentials* / *.pem / *.key), BLOCK.
+#   4. Pre-release honesty (warn-first): if README.md was modified, scan for
+#      unverified production-ready / SLA claims.
 #
-# Always exit 0 — stdout is fed back to Claude.
+# Hard gates align with rules/cycle-review.md § Hard gates (BLOCKER-level).
+# Warn-first items are advisory — output is fed to Claude as context.
+#
+# Exit codes:
+#   0 — clean OR only advisory warnings emitted
+#   2 — hard-gate violation (CHANGELOG missing or secrets committed)
+#
+# Override: setting STOP_VALIDATION_WARN_ONLY=1 reverts every gate to warn-first
+# (escape hatch for legitimate bulk reorgs; document the rationale in CHANGELOG).
 
 set -uo pipefail
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
 cd "$PROJECT_DIR"
+
+# Detect ecosystem layout: standalone (./) or plugin install (./.claude/)
+if [ -d ".claude/rules" ]; then
+  ECO=".claude"
+else
+  ECO="."
+fi
 
 # ----------------------------------------------------------------------------
 # Collect ALL modified files (unstaged + staged + last commit)
@@ -32,18 +48,30 @@ if [ -z "$ALL_FILES" ]; then
 fi
 
 WARNINGS=()
+BLOCKERS=()
+
+# Escape hatch
+WARN_ONLY="${STOP_VALIDATION_WARN_ONLY:-0}"
 
 # ----------------------------------------------------------------------------
-# 1. TDD gate (warn-first) — Go convention: foo_test.go next to foo.go
+# 1. TDD gate (warn-first) — heuristic test pairing
 # ----------------------------------------------------------------------------
-# Scope: production Go under cmd/, internal/, pkg/, api/. Exclude:
-#   - _test.go files themselves
-#   - zz_generated_*.go (controller-runtime / deepcopy generated)
-#   - doc.go (package-level docs)
-SRC_CHANGED=$(echo "$ALL_FILES" | grep -E '^(cmd|internal|pkg|api)/.+\.go$' \
-  | grep -vE '_test\.go$' \
+# Recognized source extensions: .go .py .ts .tsx .js .jsx .rs .java .kt .rb .cs
+# Recognized test-name patterns in the same directory:
+#   <name>_test.<ext>          (Go, Python, etc.)
+#   <name>.test.<ext>          (TS/JS Jest convention)
+#   <name>.spec.<ext>          (TS/JS Jasmine/RSpec)
+#   test_<name>.<ext>          (Python pytest)
+# Falls back to "ANY test file in the same directory" (idiomatic in some langs).
+# Skips generated/doc files and obvious vendored/third-party trees.
+SRC_CHANGED=$(echo "$ALL_FILES" \
+  | grep -E '\.(go|py|ts|tsx|js|jsx|rs|java|kt|rb|cs)$' \
+  | grep -vE '(^|/)(node_modules|vendor|dist|build|target|\.venv|__pycache__|\.next|\.nuxt)/' \
+  | grep -vE '(_test|\.test|\.spec)\.[a-z]+$' \
+  | grep -vE '(^|/)test_[^/]+\.[a-z]+$' \
   | grep -vE '(^|/)zz_generated[^/]*\.go$' \
-  | grep -vE '(^|/)doc\.go$' || true)
+  | grep -vE '(^|/)doc\.go$' \
+  || true)
 
 if [ -n "$SRC_CHANGED" ]; then
   MISSING_TESTS=()
@@ -51,16 +79,22 @@ if [ -n "$SRC_CHANGED" ]; then
     [ -z "$src_file" ] && continue
 
     pkg_dir=$(dirname "$src_file")
-    base_no_ext=$(basename "$src_file" .go)
+    base_no_ext="${src_file##*/}"
+    base_no_ext="${base_no_ext%.*}"
+    ext="${src_file##*.}"
 
-    # Candidate: <name>_test.go in the same package directory
-    if [ -f "${pkg_dir}/${base_no_ext}_test.go" ]; then
+    # Candidate file names in same directory
+    if [ -f "${pkg_dir}/${base_no_ext}_test.${ext}" ] || \
+       [ -f "${pkg_dir}/${base_no_ext}.test.${ext}" ] || \
+       [ -f "${pkg_dir}/${base_no_ext}.spec.${ext}" ] || \
+       [ -f "${pkg_dir}/test_${base_no_ext}.${ext}" ]; then
       continue
     fi
 
-    # Fallback: ANY *_test.go in the same package directory (Go tests are package-level,
-    # not file-level — a single suite per package is idiomatic)
-    found=$(find "$pkg_dir" -maxdepth 1 -name '*_test.go' -print -quit 2>/dev/null || true)
+    # Fallback: ANY test-named file in the same package directory
+    found=$(find "$pkg_dir" -maxdepth 1 \( \
+        -name "*_test.${ext}" -o -name "*.test.${ext}" -o -name "*.spec.${ext}" -o -name "test_*.${ext}" \
+      \) -print -quit 2>/dev/null || true)
     if [ -n "$found" ]; then
       continue
     fi
@@ -69,68 +103,82 @@ if [ -n "$SRC_CHANGED" ]; then
   done <<< "$SRC_CHANGED"
 
   if [ ${#MISSING_TESTS[@]} -gt 0 ]; then
-    msg="TDD gate (warn-first) — Inquebrável Rule 5 + 7: the following Go source files have no _test.go in their package:"
+    msg="TDD gate (warn-first) — Inquebrável Rule 7: the following production source files have no sibling test file detected:"
     for f in "${MISSING_TESTS[@]}"; do
       msg+="\n    - $f"
     done
-    msg+="\n  Theo Database testing rules require unit tests for every translation (TheoDatabaseCluster spec → CNPG resources). See .claude/rules/testing.md."
+    msg+="\n  See $ECO/rules/testing.md for the project's test pairing convention."
     WARNINGS+=("$msg")
   fi
 fi
 
 # ----------------------------------------------------------------------------
-# 2. Locked-item drift in CLAUDE.md
+# 2. CHANGELOG discipline (HARD GATE — Inquebrável Rule 6 + cycle-review BLOCKER)
 # ----------------------------------------------------------------------------
-# Theo Database locks: Stack alvo (CNPG/ArgoCD/Barman/PgBouncer/cert-manager/External Secrets),
-# Postgres versions (16, 17), anchor dogfood (control-plane-self-host),
-# Inquebrável Git rules, extension whitelist.
-if echo "$ALL_FILES" | grep -qE '^CLAUDE\.md$'; then
-  DIFF=$(git diff CLAUDE.md 2>/dev/null || true)
-  if [ -n "$DIFF" ]; then
-    if echo "$DIFF" | grep -qE '^[-+].*(Stack alvo|Cloud Native PG|CNPG|ArgoCD|Barman|PgBouncer|cert-manager|External Secrets|controller-runtime|grpc-gateway)'; then
-      WARNINGS+=("CLAUDE.md was modified in lines that touch the locked Stack alvo (§ 2). Stack changes require ADR — confirm strategic review before considering the task done.")
+if [ -f "CHANGELOG.md" ]; then
+  CODE_CHANGED=$(echo "$ALL_FILES" \
+    | grep -E '\.(go|py|ts|tsx|js|jsx|rs|java|kt|rb|cs)$' \
+    | grep -vE '(_test|\.test|\.spec)\.[a-z]+$' \
+    | grep -vE '(^|/)(node_modules|vendor|dist|build|target|\.venv|__pycache__)/' \
+    || true)
+  if [ -n "$CODE_CHANGED" ] && ! echo "$ALL_FILES" | grep -qE '^CHANGELOG\.md$'; then
+    msg="CHANGELOG.md not updated despite production source changes (Inquebrável Rule 6; cycle-review BLOCKER). Add an entry to [Unreleased] before stopping. Override with STOP_VALIDATION_WARN_ONLY=1 only when the change is a bulk reorg with the rationale documented separately."
+    if [ "$WARN_ONLY" = "1" ]; then
+      WARNINGS+=("$msg")
+    else
+      BLOCKERS+=("$msg")
     fi
-    if echo "$DIFF" | grep -qE '^[-+].*(Postgres 16|Postgres 17|PostgreSQL 16|PostgreSQL 17|Versões suportadas)'; then
-      WARNINGS+=("CLAUDE.md was modified in lines that touch the supported Postgres versions. Per § 2, MVP supports 16 and 17 only — expansion requires ADR.")
-    fi
-    if echo "$DIFF" | grep -qE '^[-+].*(control-plane-self-host|anchor scenario|Anchor scenario)'; then
-      WARNINGS+=("CLAUDE.md was modified in lines that touch the dogfood anchor scenario. Per dogfood-golden-rule.md, the anchor MUST NOT be silently swapped — ADR required.")
-    fi
-    if echo "$DIFF" | grep -qE '^[-+].*(pg_stat_statements|pgcrypto|postgis|pg_trgm|uuid-ossp|pgvector|whitelist curada)'; then
-      WARNINGS+=("CLAUDE.md was modified in lines that touch the extension whitelist (§ 4.2). Adding/removing an extension requires an ADR.")
-    fi
-    if echo "$DIFF" | grep -qE '^[-+].*(git checkout|git revert|git push --force|git reset --hard)'; then
-      WARNINGS+=("CLAUDE.md was modified in lines that touch the Inquebrável Git rules. These are NON-NEGOTIABLE — softening requires explicit policy reversal at the team level.")
-    fi
+  fi
+fi
+
+# ----------------------------------------------------------------------------
+# 2b. Secret leak (HARD GATE — cycle-review BLOCKER)
+# ----------------------------------------------------------------------------
+SECRET_HITS=$(echo "$ALL_FILES" \
+  | grep -E '(^|/)(\.env(\.[a-z0-9_-]+)?|credentials([._-][a-z0-9]+)?|[a-z0-9_-]*secret[s]?(\.[a-z0-9_-]+)?\.(ya?ml|json|env|txt))$|\.(pem|key|p12|pfx|jks)$' \
+  || true)
+if [ -n "$SECRET_HITS" ]; then
+  msg="Secret-pattern files appear in this session's diff (cycle-review BLOCKER). Verify they are intentionally NOT secrets, or remove them before stopping:"
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    msg+="\n    - $f"
+  done <<< "$SECRET_HITS"
+  if [ "$WARN_ONLY" = "1" ]; then
+    WARNINGS+=("$msg")
+  else
+    BLOCKERS+=("$msg")
   fi
 fi
 
 # ----------------------------------------------------------------------------
 # 3. README.md production claims
 # ----------------------------------------------------------------------------
-if echo "$ALL_FILES" | grep -qE '^README\.md$'; then
-  README_DIFF=$(git diff README.md 2>/dev/null || true)
+if echo "$ALL_FILES" | grep -qE '(^|/)README\.md$'; then
+  README_DIFF=$(git diff -- '*README.md' 2>/dev/null || true)
   if echo "$README_DIFF" | grep -qiE '^\+.*\bproduction[[:space:]]?-?[[:space:]]?(ready|grade)\b'; then
-    WARNINGS+=("README.md introduces a 'production-ready' claim. Theo Database is pre-release until v1.0 with PRD §11 acceptance criteria green AND /dogfood EVIDENCE_SUFFICIENT per dogfood-golden-rule.md. Invoke /dogfood before publishing.")
+    WARNINGS+=("README.md introduces a 'production-ready' claim. Until v1.0 with measured evidence, prefer 'designed for' or 'targeted at' framings ($ECO/rules/public-copy.md).")
   fi
   if echo "$README_DIFF" | grep -qiE '^\+.*\b(99\.9|99\.95|99\.99)[[:space:]]?%[[:space:]]?(uptime|sla)'; then
-    WARNINGS+=("README.md introduces a specific SLA/uptime number. Per CLAUDE.md § 6 (Honestidade pré-release), specific SLAs require ≥ 90 days of measurement in real production. Remove or qualify.")
-  fi
-fi
-
-# ----------------------------------------------------------------------------
-# 4. CHANGELOG discipline (Inquebrável Rule 6) — Go layout
-# ----------------------------------------------------------------------------
-if [ -f "CHANGELOG.md" ]; then
-  CODE_OR_TESTS=$(echo "$ALL_FILES" | grep -E '^(cmd|internal|pkg|api|test)/.+\.go$' || true)
-  if [ -n "$CODE_OR_TESTS" ] && ! echo "$ALL_FILES" | grep -qE '^CHANGELOG\.md$'; then
-    WARNINGS+=("CHANGELOG.md not updated despite changes under cmd/, internal/, pkg/, api/, or test/. Inquebrável Rule 6: every code change updates the [Unreleased] section.")
+    WARNINGS+=("README.md introduces a specific SLA/uptime number. Per the honesty rule, specific SLAs require sustained production measurement. Remove or qualify with 'target SLO' / 'designed to support'.")
   fi
 fi
 
 # ----------------------------------------------------------------------------
 # Report
 # ----------------------------------------------------------------------------
+if [ ${#BLOCKERS[@]} -gt 0 ]; then
+  echo "============================================" >&2
+  echo "  STOP VALIDATION — HARD-GATE VIOLATION" >&2
+  echo "============================================" >&2
+  echo "" >&2
+  for b in "${BLOCKERS[@]}"; do
+    echo -e "  [BLOCK] $b" >&2
+    echo "" >&2
+  done
+  echo "--------------------------------------------" >&2
+  echo "Resolve every BLOCK above before stopping. To override for a documented reason, re-run with STOP_VALIDATION_WARN_ONLY=1." >&2
+fi
+
 if [ ${#WARNINGS[@]} -gt 0 ]; then
   echo "============================================"
   echo "  STOP VALIDATION — ADVISORY WARNINGS"
@@ -142,6 +190,10 @@ if [ ${#WARNINGS[@]} -gt 0 ]; then
   done
   echo "--------------------------------------------"
   echo "These are advisory (warn-first). Address them or document why they are intentional before considering the session complete."
+fi
+
+if [ ${#BLOCKERS[@]} -gt 0 ]; then
+  exit 2
 fi
 
 exit 0

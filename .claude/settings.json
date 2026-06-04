@@ -1,7 +1,35 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_comment_": "Template for PLUGIN INSTALL layout (consumer project's .claude/ contains the plan ecosystem). Used by scripts/install.sh. For standalone use (the plan repo itself), see settings.json.",
+  "env": {
+    "CLAUDE_DEBUG_HOOKS": "0"
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/statusline.sh\""
+  },
   "permissions": {
+    "defaultMode": "default",
     "allow": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Bash(ls *)",
+      "Bash(tree *)",
+      "Bash(wc *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(find *)",
+      "Bash(cat *)",
+      "Bash(mkdir *)",
+      "Bash(mv *)",
+      "Bash(cp *)",
+      "Bash(rm *)",
+      "Bash(jq *)",
+      "Bash(yq *)",
+      "Bash(ast-grep *)",
+      "Bash(sg *)",
+      "Bash(python3 *)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -12,41 +40,15 @@
       "Bash(git show *)",
       "Bash(git remote -v)",
       "Bash(git ls-files *)",
-      "Bash(git switch *)",
-      "Bash(ls *)",
-      "Bash(tree *)",
-      "Bash(wc *)",
-      "Bash(head *)",
-      "Bash(tail *)",
-      "Bash(find *)",
-      "Bash(mkdir *)",
-      "Bash(mv *)",
-      "Bash(cp *)",
-      "Bash(rm *)",
-      "Bash(jq *)",
-      "Bash(yq *)",
-      "Bash(cat *)",
-      "Bash(ast-grep *)",
-      "Bash(sg *)",
-      "Bash(python3 *)",
-      "Read",
-      "Glob",
-      "Grep",
-      "Bash(node *)",
-      "Bash(npm *)",
-      "Bash(npx *)",
-      "Bash(pnpm *)",
-      "Bash(yarn *)",
-      "Bash(eslint *)",
-      "Bash(prettier *)",
-      "Bash(tsc *)",
-      "Bash(vitest *)",
-      "Bash(jest *)",
-      "Bash(knip *)"
+      "Bash(git switch *)"
     ],
     "ask": [
       "Bash(curl *)",
-      "Bash(wget *)"
+      "Bash(wget *)",
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(pnpm *)",
+      "Bash(node *)"
     ],
     "deny": [
       "Bash(rm -rf /)",
@@ -68,24 +70,31 @@
       "Read(**/*secret*)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
-      "Read(**/*kubeconfig*)",
       "Edit(.claude/knowledge-base/references/**)",
       "Write(.claude/knowledge-base/references/**)",
       "Edit(.claude/knowledge-base/tools/**)",
-      "Write(.claude/knowledge-base/tools/**)",
-      "Bash(npm publish *)",
-      "Bash(npm publish)",
-      "Bash(npm unpublish *)",
-      "Bash(pnpm publish *)"
+      "Write(.claude/knowledge-base/tools/**)"
     ]
   },
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/sessionstart-context.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/userpromptsubmit-inject.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/userpromptsubmit-inject.sh\"",
+            "timeout": 30
           }
         ]
       }
@@ -96,7 +105,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/validate-command.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/validate-command.sh\"",
+            "timeout": 10
           }
         ]
       },
@@ -105,7 +115,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/boundary-check.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/boundary-check.sh\"",
+            "timeout": 10
           }
         ]
       }
@@ -116,7 +127,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-check.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-check.sh\"",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/public-copy-lint.sh\"",
+            "timeout": 10
           }
         ]
       }
@@ -138,7 +155,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/precompact-preserve.sh\""
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/precompact-preserve.sh\"",
+            "timeout": 30
           }
         ]
       }

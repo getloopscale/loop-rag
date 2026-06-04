@@ -5,21 +5,24 @@ Deterministic (no LLM). Scans repo state for signals that the requested topic
 has enough prior art for plan-only mode vs needs full discover.
 
 Signals + weights:
-  - References match (.claude/knowledge-base/references/{project}/ matches keyword)              +30 each match (cap +30)
-  - Tools match (.claude/knowledge-base/tools/{tool}/ matches keyword OR alias)                  +25 each match (cap +25)
-  - Patterns skill (.claude/skills/*-patterns/ description contains keyword)                     +25 each match (cap +25)
-  - ADR match (.claude/knowledge-base/adrs/ title contains keyword)                              +20 cumulative (cap +20)
-  - ROADMAP.md mention (slug verbatim +20; ≥2 keywords +10)                                      +20 OR +10
-  - CLAUDE.md roadmap mention (slug or keywords appear)                                          +10
-  - Completed plan match (.claude/knowledge-base/plans/completed/ name contains keyword)         +10 each (cap +20)
-  - User context length (passed via --context-length flag)                                       +5 (>200 chars) OR +10 (>1000)
-  - Baseline                                                                                     +10 (always)
+  - References match (knowledge-base/references/{project}/ matches keyword)              +30 each match (cap +30)
+  - Tools match (knowledge-base/tools/{tool}/ matches keyword OR alias)                  +25 each match (cap +25)
+  - Patterns skill (skills/*-patterns/ description contains keyword)                     +25 each match (cap +25)
+  - ADR match (knowledge-base/adrs/ title contains keyword)                              +20 cumulative (cap +20)
+  - ROADMAP.md mention (slug verbatim +20; ≥2 keywords +10)                              +20 OR +10
+  - CLAUDE.md roadmap mention (slug or keywords appear)                                  +10
+  - Completed plan match (knowledge-base/plans/completed/ name contains keyword)         +10 each (cap +20)
+  - User context length (passed via --context-length flag)                               +5 (>200 chars) OR +10 (>1000)
+  - Baseline                                                                             +10 (always)
 
 Categories explained:
-  - references/ = SIMILAR projects (architectural inspiration — "how did they solve it?").
-                  Declared in project.yaml.references.upstream.
-  - tools/      = runtime/test dependencies of the consumer ("how to use this lib/tool?").
-                  Free-form; consumer manages the subtree.
+  - references/ = projects SIMILAR to ours, kept as architectural inspiration — "how did they solve it?"
+  - tools/      = tools we DEPEND ON at runtime/test (read-only study material) — "how to use it?"
+
+The TOOL_ALIASES map below is INTENTIONALLY EMPTY. Each project may populate
+it with its own short→canonical mappings (e.g., {"k8s": "kubernetes",
+"pg": "postgresql"}). Without aliases the script still works — it just won't
+recognize abbreviations as keyword hits against tool directory names.
 
 Final score is sum, capped at 100.
 
@@ -31,10 +34,6 @@ Verdict bands:
 
 Usage:
   python3 assess_confidence.py <topic-slug> [--context-length=N] [--json]
-
-Examples:
-  python3 assess_confidence.py v0-4a-reflection-pipeline --context-length=500
-  python3 assess_confidence.py memory-prefix-aware --json
 """
 from __future__ import annotations
 
@@ -56,51 +55,15 @@ def tokenize_slug(slug: str) -> list[str]:
     return [t for t in raw if t and t not in stopwords and len(t) > 1]
 
 
-# Tool aliases — slug/keywords may use short/canonical names, but tool dirs use
-# their upstream repo name. Loaded at runtime from
-# project.yaml.references.upstream[].aliases via _load_tool_aliases().
-# Empty by default — consumers declare what they need.
+# Tool aliases — populated per-project. Keys are short/colloquial names that may
+# appear in slugs; values are the canonical directory names under
+# knowledge-base/tools/. Leave empty by default.
 TOOL_ALIASES: dict[str, str] = {}
-
-
-def _load_tool_aliases(repo: Path) -> dict[str, str]:
-    """Merge project.yaml-declared aliases with the (empty by default) TOOL_ALIASES.
-
-    project.yaml shape:
-        references:
-          upstream:
-            - name: cloudnative-pg
-              aliases: [cnpg, cloudnative, postgres]
-            - name: argo-cd
-              aliases: [argocd, argo, gitops]
-
-    Returns alias -> canonical_name. Existing TOOL_ALIASES keys win on conflict.
-    """
-    merged: dict[str, str] = dict(TOOL_ALIASES)
-    cfg = repo / ".claude" / "project.yaml"
-    if not cfg.is_file():
-        return merged
-    try:
-        import yaml
-        data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
-        return merged
-    upstream = ((data.get("references") or {}).get("upstream")) or []
-    for ref in upstream:
-        if not isinstance(ref, dict):
-            continue
-        canonical = ref.get("name")
-        if not canonical:
-            continue
-        for alias in ref.get("aliases") or []:
-            if isinstance(alias, str) and alias not in merged:
-                merged[alias] = canonical
-    return merged
 
 
 def score_references(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
     """+30 if any reference project matches a keyword."""
-    refs_dir = repo / ".claude" / "knowledge-base" / "references"
+    refs_dir = repo / "knowledge-base" / "references"
     if not refs_dir.is_dir():
         return 0, []
     signals = []
@@ -116,10 +79,9 @@ def score_references(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
 
 def score_tools(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
     """+25 if any tool/{name} matches a keyword or its alias."""
-    tools_dir = repo / ".claude" / "knowledge-base" / "tools"
+    tools_dir = repo / "knowledge-base" / "tools"
     if not tools_dir.is_dir():
         return 0, []
-    aliases = _load_tool_aliases(repo)
     signals = []
     for child in tools_dir.iterdir():
         if not child.is_dir() or child.name.startswith("."):
@@ -130,7 +92,7 @@ def score_tools(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
                 signals.append(f"tools/{child.name}/")
                 break
             # Alias match (keyword maps to a canonical tool name that matches dir)
-            alias = aliases.get(kw)
+            alias = TOOL_ALIASES.get(kw)
             if alias and alias in child.name.lower():
                 signals.append(f"tools/{child.name}/ (via alias '{kw}'→'{alias}')")
                 break
@@ -153,7 +115,7 @@ def score_roadmap_md(repo: Path, keywords: list[str], slug: str) -> tuple[int, l
 
 def score_patterns_skills(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
     """+25 if any *-patterns skill description matches a keyword."""
-    skills_dir = repo / ".claude" / "skills"
+    skills_dir = repo / "skills"
     if not skills_dir.is_dir():
         return 0, []
     signals = []
@@ -176,7 +138,7 @@ def score_patterns_skills(repo: Path, keywords: list[str]) -> tuple[int, list[st
 
 def score_adrs(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
     """+20 if any ADR title/filename matches a keyword."""
-    adrs_dir = repo / ".claude" / "knowledge-base" / "adrs"
+    adrs_dir = repo / "knowledge-base" / "adrs"
     if not adrs_dir.is_dir():
         return 0, []
     signals = []
@@ -210,7 +172,7 @@ def score_claude_md(repo: Path, keywords: list[str], slug: str) -> tuple[int, li
 
 def score_completed_plans(repo: Path, keywords: list[str]) -> tuple[int, list[str]]:
     """+10 each completed plan matching a keyword (cap +20)."""
-    plans_dir = repo / ".claude" / "knowledge-base" / "plans" / "completed"
+    plans_dir = repo / "knowledge-base" / "plans" / "completed"
     if not plans_dir.is_dir():
         return 0, []
     signals = []
@@ -251,7 +213,7 @@ def main() -> int:
                     help="Length of user-provided context (passed by orchestrator)")
     ap.add_argument("--extra-keywords", default="",
                     help="Comma-separated extra keywords from user context "
-                         "(e.g., tech stack inferred from ROADMAP.md slice row)")
+                         "(e.g., tech stack inferred from ROADMAP.md row)")
     ap.add_argument("--json", action="store_true", help="Output structured JSON")
     ap.add_argument("--repo", default=".", help="Repo root (default: cwd)")
     args = ap.parse_args()

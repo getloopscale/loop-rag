@@ -14,7 +14,7 @@ argument-hint: "<topic or file>"
 > SEMPRE QUE PRECISAR DE UMA DECISÃO DO USUÁRIO, APRESENTE
 > OPÇÕES PARA ELE ESCOLHER.
 >
-> Ver `/home/paulo/.claude/CLAUDE.md` § 1 (Confiança de 95%).
+> Ver `/home/paulo/.claude/CLAUDE.md` § 1 (95% Confidence).
 
 Generate Marp presentations with embedded CSS themes. No external files needed — each output is a self-contained `.md` ready for Marp CLI or VS Code.
 
@@ -26,7 +26,6 @@ Generate Marp presentations with embedded CSS themes. No external files needed �
 **Project rules consumed:**
 - `.claude/rules/public-copy.md` — voice for slides that surface in README/PITCH.
 - `.claude/rules/dogfood-golden-rule.md` — NEVER produce slides claiming "production-ready" / "v1.0" / "production-grade" for the project without recorded dogfood evidence. Apply the gate before generating any status-claim slide.
-- `.claude/rules/token-budget.md` — Marp render is ~zero LLM tokens; slide drafting itself costs 10-30k tokens (depending on slide count + audience research depth).
 
 ---
 
@@ -34,7 +33,7 @@ Generate Marp presentations with embedded CSS themes. No external files needed �
 
 - User asks to create slides, a presentation, or a deck
 - User mentions Marp explicitly
-- User says "make slides about X", "apresentação sobre X", "create a presentation"
+- User says "make slides about X", "presentation about X", "create a presentation"
 
 ---
 

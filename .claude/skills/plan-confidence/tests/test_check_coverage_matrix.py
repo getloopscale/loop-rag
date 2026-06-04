@@ -199,17 +199,25 @@ def test_coverage_matrix_out_of_scope_variant_phrases(tmp_path: Path) -> None:
     assert report.is_complete is True
 
 
-def test_coverage_matrix_real_plan_if_present() -> None:
-    """End-to-end: any completed real plan should have a parseable Coverage Matrix."""
-    engine_root = Path(__file__).parent.parent.parent.parent.parent
-    plans_dir = engine_root / ".claude" / "knowledge-base" / "plans"
-    candidate = next(iter(plans_dir.glob("*-plan.md")), None) if plans_dir.is_dir() else None
-    if candidate is None:
-        pytest.skip("no real plan present at the engine root to validate against")
-    report = check_coverage_matrix(candidate)
-    # Either the matrix is present + complete OR explicitly missing — both are valid;
-    # this test asserts only that the parser does not crash on a real plan.
-    assert report is not None
+def test_coverage_matrix_real_plan_example() -> None:
+    """End-to-end: a real project plan should pass coverage-matrix completeness.
+
+    Gracefully skips when no real plan file is available in the host project."""
+    project_root = Path(__file__).parent.parent.parent.parent.parent  # repo root
+    plans_dir = project_root / "knowledge-base" / "plans"
+    if not plans_dir.is_dir():
+        pytest.skip(f"plans dir not found: {plans_dir}")
+    candidates = list(plans_dir.glob("*-plan.md"))
+    if not candidates:
+        pytest.skip(f"no real plans under {plans_dir}")
+    plan_path = candidates[0]
+    report = check_coverage_matrix(plan_path)
+    # F-CODE-01 is explicitly out-of-scope via D9 — should be deferred, not unmapped.
+    assert report.deferred_gaps >= 1
+    assert report.is_complete is True, (
+        f"theo-cli plan should be complete after out-of-scope fix; "
+        f"got mapped={report.mapped_gaps}, deferred={report.deferred_gaps}, total={report.total_gaps}"
+    )
 
 
 def test_coverage_matrix_truly_unmapped_still_fails(tmp_path: Path) -> None:

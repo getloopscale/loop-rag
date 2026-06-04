@@ -150,6 +150,31 @@ Os 13 princípios do global aplicam-se literalmente. Surface redobrada aqui:
 4. **Erros de domínio tipados** com `cause` preservado: `LoaderError`, `ChunkerError`, `EmbedderError`, `RetrieverError`, `LlmProviderError`, `PipelineError`. Fail-fast; sem `catch (e) {}`.
 5. **CHANGELOG.** Toda decisão travada nova → entrada `Changed` em `[Unreleased]` antes do merge.
 
+## Pipeline de ciclos (plan ecosystem)
+
+Instalado em `.claude/` via `bash scripts/install.sh` do template [`plan`](file:///home/paulo/Projetos/plan). Substitui o framework `cadence` anterior — backup completo preservado em `.claude.cadence.bak/` (consultar quando precisar das skills-of-knowledge `review-r1-*-knowledge` por slice ou do `dogfood-validate` slice-level).
+
+**Comandos disponíveis:**
+
+- **Plan**: `/grill-me`, `/to-plan`, `/edge-case-plan`, `/deps-audit`, `/plan-confidence`, `/plan-improve`
+- **Discover**: `/discover-plan`, `/discover-edge-cases`, `/discover-plan-confidence`, `/discover-execute`, `/discover-confidence`, `/discover-improve`
+- **Implement**: `/implement` (halt-loop RED → GREEN → REFACTOR → WIRING → COMMIT)
+- **Quality**: `/code-quality`
+- **Review**: `/review` (5–7 specialist agents)
+- **Release**: `/release` (develop→main PR + semver tag)
+- **Honesty gate**: `/dogfood` (anchor-level — `dogfood-validate` slice-level do cadence não tem equivalente direto no plan; ver § "Como o dogfood é exercitado" acima)
+- **Orchestrator**: `/auto-plan {topic-slug}`
+
+**Hooks ativos** (`.claude/settings.json`): SessionStart, UserPromptSubmit, PreToolUse(Bash + Edit|Write), PostToolUse(linter + public-copy-lint), Stop (TDD + CHANGELOG gate), PreCompact (plan snapshot).
+
+**Contratos**: `.claude/rules/cycle-*.md` (chain, hard gates, anti-patterns, rollback) + `.claude/rules/*-golden-rule.md` (rubricas travadas).
+
+**Comandos do cadence que deixam de existir no plan**: `cycles-init`, `cycles-doctor`, `dogfood-validate`, `plan-auto-improve`, `discover-auto-improve`, `implement-feedback`, `deps-audit-absorb`. Para `*-auto-improve` use `/plan-improve` ou `/discover-improve`.
+
+**Caminhos que mudaram com a migração** (verificar antes de citar):
+- `.claude/knowledge-base/plans/completed/` (cadence) → `.claude/knowledge-base/plans/` (plan, sem subdir)
+- `.claude/skills/dogfood-validate/SKILL.md` (cadence) → `.claude/skills/dogfood/SKILL.md` (plan)
+
 ## Quando este arquivo está errado
 
 O código é autoritativo sobre tudo. Em conflito de engenharia local entre este arquivo e o README, **este arquivo vence**. Se algo divergir do código real, atualize no mesmo PR com a razão de uma linha no commit. Itens `strategic` exigem aprovação do dono antes de alterar — surface o conflito, não edite silenciosamente.

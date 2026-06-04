@@ -1,25 +1,27 @@
-# Discover-Plan Score Thresholds (project-level)
+# Discover-Plan Score Thresholds — per-project tuning.
 #
-# Sibling of plan-confidence-thresholds.txt and discover-blueprint-thresholds.txt.
-# Consumed by .claude/skills/discover-plan-confidence/scripts/run_discover_plan_score.py.
+# Authoritative source: rules/discover-plan-golden-rule.md
 #
-# Format: <band-name>|<min-score>|<sunset-date>|<adr-ref>
+# Format (one entry per line):
+#   KEY = VALUE
 #
-# Bands (descending):
-#   90+   -> SHIPPABLE              (verde, discovery plan pronto para /discover-execute)
-#   70-89 -> SHIPPABLE_WITH_CAVEATS (ressalvas explicitas; revisar antes de execute)
-#   50-69 -> NON_SHIPPABLE          (qualidade insuficiente; re-rodar /discover-plan + /discover-edge-cases)
-#   0-49  -> INVALID                (hard cap fired; ver discover-plan-golden-rule.md)
+# Lines starting with `#` and blank lines are skipped.
+# Defaults shipped with the skill at:
+#   skills/discover-plan-confidence/templates/ (when present)
 #
-# Comparison is >= (inclusive). Score == 70 -> SHIPPABLE_WITH_CAVEATS.
-#
-# Customize cutoffs after holdout calibration (target: 30 entries; Cohen's
-# kappa measured). Defaults (90/70/50/0) are SOTA-equivalent from siblings.
-#
-# Sunset = revisão trimestral. Update sunset + ADR ref when recalibrating.
-# run_discover_plan_score.py emits WARN: PROVISIONAL_v1 calibration until holdout lands.
-#
-SHIPPABLE|90|2027-01-31|YOUR_ADR_REF
-SHIPPABLE_WITH_CAVEATS|70|2027-01-31|YOUR_ADR_REF
-NON_SHIPPABLE|50|2027-01-31|YOUR_ADR_REF
-INVALID|0|2027-01-31|YOUR_ADR_REF
+# Per-project overrides go here and are CHANGELOG-tracked.
+
+# Soft caps
+soft_cap.question_count_low = 3
+soft_cap.coverage_corner_thin = 1   # questions per corner below which a soft cap fires
+
+# Hard caps
+hard_cap.question_count_max = 15
+hard_cap.fabricated_citation = 49
+hard_cap.empty_corner = 49
+
+# Verdict bands
+band.shippable = 90
+band.shippable_with_caveats = 70
+band.needs_revision = 50
+band.invalid = 0

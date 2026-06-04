@@ -34,7 +34,7 @@ Before writing any test, invoke the SEPA via `Agent` tool:
 - `subagent_type`: `implement-{PLAN_SLUG}-sepa` (Primary) OR `general-purpose` (Fallback — pass SEPA file path in prompt)
 - `prompt`: read `.claude/agents/implement-{PLAN_SLUG}-{DATE}/sepa.md` for the role brief, then advise on task {T-ID} — recap what the plan declares for this task; surface gotchas, ADR-link expectations, files-to-edit verification, and TDD shape concerns. Return ONLY the structured advice format from the brief.
 
-The SEPA's response is markdown advice. Read it BEFORE writing the test. If SEPA flags `[CRITICAL]`, treat as HALT trigger unless you have explicit Inquebrável-Rule-1 (95% confidence) justification to proceed.
+The SEPA's response is markdown advice. Read it BEFORE writing the test. If SEPA flags `[CRITICAL]`, treat as HALT trigger unless you have explicit Unbreakable-Rule-1 (95% confidence) justification to proceed.
 
 Append SEPA's response to `.claude/knowledge-base/implementations/{PLAN_SLUG}/sepa-iterations/iteration-{ITERATION}-pre-red.md` for audit trail (NOT `.claude/agents/` — that dir holds agent definitions only per Claude Code spec; logs go under knowledge-base/implementations/).
 
@@ -135,7 +135,7 @@ Standard commit instructions (apply whether routed or inline):
   Closes: {issue-ref if applicable}
   ```
   Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
-- NEVER `git commit --no-verify` — if pre-commit hook fails, fix the underlying issue (Inquebrável Rule)
+- NEVER `git commit --no-verify` — if pre-commit hook fails, fix the underlying issue (Unbreakable Rule)
 - Capture the commit SHA from `git rev-parse HEAD`
 
 Update progress file: task status → `committed`, log SHA + iteration outcome.
@@ -197,6 +197,6 @@ If `iterations_used >= {MAX_ITERATIONS}` OR `time_budget` exhausted OR the same 
 
 - Mark all remaining `pending` tasks as `blocked` with reason "loop exhausted"
 - Emit the promise WITH the honest blocked-tasks report
-- Do NOT pretend the implementation is complete (Inquebrável Rule 3)
+- Do NOT pretend the implementation is complete (Unbreakable Rule 3)
 
 The downstream validation gate (`run_validation.py`) will catch incomplete work regardless. Honest BLOCKED over false completion.
