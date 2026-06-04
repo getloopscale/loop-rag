@@ -196,7 +196,7 @@ import { ... } from 'looprag/pipeline';       // R1.5
 | [`CLAUDE.md`](./CLAUDE.md) | Contrato de engenharia (decisões travadas, roadmap, perguntas em aberto) |
 | [`CHANGELOG.md`](./CHANGELOG.md) | Histórico [Keep a Changelog](https://keepachangelog.com/) + [SemVer](https://semver.org/) |
 | [`packages/rag/`](./packages/rag) | Lib core — código + testes |
-| [`packages/api/`](./packages/api) | REST API server — em construção |
+| [`packages/api/`](./packages/api) | REST API server — em construção (ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio) |
 
 ## Desenvolvimento
 
