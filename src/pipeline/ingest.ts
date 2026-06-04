@@ -41,6 +41,8 @@ async function insertChunksAndEmbeddings(
   collectionId: string,
   fragments: ChunkedFragment[],
   vectors: number[][],
+  provider: string,
+  model: string,
 ): Promise<void> {
   for (let i = 0; i < fragments.length; i++) {
     const fragment = fragments[i]!;
@@ -62,14 +64,17 @@ async function insertChunksAndEmbeddings(
         fragment.meta.headingPath?.join(' > ') ?? null,
       ],
     );
+    // R1.5.x F-arch-1 fix (ADR D1): provider + model come from the injected
+    // Embedder identity (NOT hardcoded literals). Honors R0.2 unique index
+    // (chunk_id, provider, model) and Inquebrável Rule 3 (data-layer honesty).
     await client.query(
       `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
        VALUES ($1, $2, $3, $4, $5, $6::vector)`,
       [
         embeddingId,
         chunkId,
-        'stub',
-        'pipeline',
+        provider,
+        model,
         vector.length,
         `[${vector.join(',')}]`,
       ],
@@ -149,6 +154,8 @@ export async function ingestImpl(
           collectionId,
           fragments,
           vectors,
+          deps.embedder.provider,
+          deps.embedder.model,
         );
         await client.query('COMMIT');
       } catch (innerErr) {

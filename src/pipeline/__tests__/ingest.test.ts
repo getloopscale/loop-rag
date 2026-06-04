@@ -244,4 +244,46 @@ describe('ingestImpl (R1.5 T3.2)', () => {
     );
     expect(failedCalls).toHaveLength(1);
   });
+
+  // R1.5.x T1.4 — F-arch-1 fix: provider + model must come from injected
+  // Embedder identity, NOT hardcoded 'stub'/'pipeline' literals.
+  it('ingest_persists_embedder_provider_in_embeddings_INSERT_params', async () => {
+    const pool = makeMockPool();
+    const openaiLikeEmbedder: Embedder = {
+      provider: 'openai',
+      model: 'text-embedding-3-small',
+      embed: () => Promise.resolve(new Array(1536).fill(0.1) as number[]),
+      embedBatch: (texts: string[]) =>
+        Promise.resolve(texts.map(() => new Array(1536).fill(0.1) as number[])),
+    };
+    await ingestImpl({ ...makeDeps(pool), embedder: openaiLikeEmbedder }, { source: 'hi' });
+    const embeddingsInsert = pool.client.query.mock.calls.find(
+      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO embeddings'),
+    );
+    expect(embeddingsInsert).toBeDefined();
+    const params = embeddingsInsert![1] as unknown[];
+    // params: [embeddingId, chunkId, provider, model, dimensions, vector]
+    expect(params[2]).toBe('openai');
+    expect(params[3]).toBe('text-embedding-3-small');
+    // Defense: no leftover hardcoded literals
+    expect(params[2]).not.toBe('stub');
+    expect(params[3]).not.toBe('pipeline');
+  });
+
+  it('ingest_persists_embedder_model_per_injected_identity', async () => {
+    const pool = makeMockPool();
+    const largeEmbedder: Embedder = {
+      provider: 'openai',
+      model: 'text-embedding-3-large',
+      embed: () => Promise.resolve(new Array(1536).fill(0.2) as number[]),
+      embedBatch: (texts: string[]) =>
+        Promise.resolve(texts.map(() => new Array(1536).fill(0.2) as number[])),
+    };
+    await ingestImpl({ ...makeDeps(pool), embedder: largeEmbedder }, { source: 'hi' });
+    const embeddingsInsert = pool.client.query.mock.calls.find(
+      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO embeddings'),
+    );
+    const params = embeddingsInsert![1] as unknown[];
+    expect(params[3]).toBe('text-embedding-3-large');
+  });
 });

@@ -57,4 +57,19 @@ describe('createAnswerPipeline factory (R1.5 T3.5)', () => {
     expect(typeof createAnswerPipeline).toBe('function');
     expect(typeof PipelineError).toBe('function');
   });
+
+  // R1.5.x EC-4 — runtime guard defends against consumer using `as any` to
+  // wire an Embedder without the new required provider/model fields.
+  it('createAnswerPipeline_throws_on_embedder_without_provider_field', () => {
+    const deps = makeDeps();
+    // Forcibly violate the contract via `as any` to simulate JSON-deserialized config
+    const broken = { ...deps, embedder: { ...deps.embedder, provider: undefined } } as unknown as Parameters<typeof createAnswerPipeline>[0];
+    expect(() => createAnswerPipeline(broken)).toThrow(PipelineError);
+  });
+
+  it('createAnswerPipeline_throws_on_embedder_without_model_field', () => {
+    const deps = makeDeps();
+    const broken = { ...deps, embedder: { ...deps.embedder, model: '' } } as unknown as Parameters<typeof createAnswerPipeline>[0];
+    expect(() => createAnswerPipeline(broken)).toThrow(PipelineError);
+  });
 });
