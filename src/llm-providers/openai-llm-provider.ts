@@ -21,9 +21,12 @@
  * R1.5 baseline doesn't expose tool_calls; downstream answer.ts handles
  * empty text → empty citations naturally per Goal SMART gate (c).
  *
- * EC-8 absorbed: live smoke tests live under `tests/integration/
- * llm-providers/openai-llm-provider.test.ts` and skip when OPENAI_API_KEY
- * is absent (R1.3 dogfood-embeddings precedent).
+ * EC-8 absorbed (R1.5.x T2.4 ADR D5 amendment): live smoke for this
+ * provider is DEFERRED — the openai SDK auth path + retry semantics are
+ * validated by R1.3 live smoke at `tests/integration/embedders/
+ * openai-embedder.test.ts` (same client + OPENAI_API_KEY env gating).
+ * Unit-test coverage for this provider lives at `src/llm-providers/
+ * __tests__/openai-llm-provider.test.ts` (12 tests).
  */
 
 import OpenAI from 'openai';

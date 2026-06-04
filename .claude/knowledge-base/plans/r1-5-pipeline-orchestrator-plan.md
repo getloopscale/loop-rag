@@ -1,6 +1,8 @@
 # Plan: R1.5 — Pipeline orchestrator (ingest + query + answer)
 
-> **Version 1.1** — Implementation plan derived from blueprint v1.0 (SHIPPABLE_WITH_CAVEATS 89) per `/auto-plan r1-5-pipeline-orchestrator`. Lands end-to-end RAG orchestrator: ingest pipeline (loader→chunker→embedder→vectorstore.write), query pipeline (embed→retrieve), and answer pipeline (retrieve→LLM→cite). Introduces `LlmProvider` DIP per CLAUDE.md #6 resolved 2026-06-04 (commit `f22d89e`) — 2 factories MVP (stub + openai). Anthropic provider DEFERRED to R1.5.x per Rule 11 YAGNI.
+> **Version 1.2** — Implementation plan derived from blueprint v1.0 (SHIPPABLE_WITH_CAVEATS 89) per `/auto-plan r1-5-pipeline-orchestrator`. Lands end-to-end RAG orchestrator: ingest pipeline (loader→chunker→embedder→vectorstore.write), query pipeline (embed→retrieve), and answer pipeline (retrieve→LLM→cite). Introduces `LlmProvider` DIP per CLAUDE.md #6 resolved 2026-06-04 (commit `f22d89e`) — 2 factories MVP (stub + openai). Anthropic provider DEFERRED to R1.5.x per Rule 11 YAGNI.
+>
+> **Changelog v1.1 → v1.2 (2026-06-04 — R1.5.x T2.4 ADR D5 amendment):** The 2 declared integration test files `tests/integration/llm-providers/{stub,openai}-llm-provider.test.ts` are ADR-DEFERRED per `/review r1-5` F-tests-1+2/F-xval-1 findings. Rationale: (a) stub LLM determinism is exercised end-to-end by `tests/integration/pipeline/e2e.test.ts:166-179` ("stub LLM determinism: 3 consecutive answer() runs identical"); (b) OpenAI SDK auth path + retry semantics are validated by R1.3 live smoke at `tests/integration/embedders/openai-embedder.test.ts` (same client + `OPENAI_API_KEY` env gating); (c) unit tests at `src/llm-providers/__tests__/{stub,openai}-llm-provider.test.ts` (6 + 12 tests) cover the contract surfaces with precision. NO sunset — duplicating existing coverage would violate Rule 11 YAGNI. Sub-tables below updated accordingly.
 >
 > **Changelog v1.0 → v1.1 (2026-06-04):** Absorveu 9 ECs de `.claude/knowledge-base/reviews/r1-5-pipeline-orchestrator-edge-cases-2026-06-04.md`:
 > - EC-1 (MUST FIX): T3.2 dim guard antes do INSERT em embeddings — pgvector raw error leak; mirror R1.4 EC-3 pattern.
@@ -86,8 +88,9 @@ Inquebráveis honored: Rule 1 (95% confidence — #6 resolved upstream), Rule 9 
 | Test file | Scenarios covered | Fixtures used | Env vars required |
 |---|---|---|---|
 | `tests/integration/pipeline/e2e.test.ts` | (1) ingest() returns `doc_id + chunk_count > 0`; (2) query() top-1 contains fact; (3) answer() returns `answer + citations[0].chunk_id == top-1.id`; (4) ingest happy-path + duplicate-doc behavior; (5) answer() handles zero-results gracefully (returns answer without citations); (6) stub LLM determinism (3 consecutive runs identical) | reuse R0.3 `setupCleanDb` + `getPool` + `makeCollectionRow` + `makeDocumentRow` + `makeChunkRow` factories; new local `seedFactCorpus(pool, fact)` helper | `LOOPRAG_PG_URI` (mandatory — no silent skip per R1.4.x.2 T5.1 precedent) |
-| `tests/integration/llm-providers/stub-llm-provider.test.ts` | stub determinism + marker injection contract + `dispose?` no-op | n/a (zero-dep) | (none) |
-| `tests/integration/llm-providers/openai-llm-provider.test.ts` | constructor validation (api key required) + error wrapping (mock OpenAI client) + retry-with-jitter consumes `_internal/execute-with-backoff.ts` | mock openai client via vi.mock | `OPENAI_API_KEY` for live smoke (env-gated; pre-existing skip pattern) |
+| ~~`tests/integration/llm-providers/stub-llm-provider.test.ts`~~ | ~~stub determinism + marker injection contract + `dispose?` no-op~~ | ~~n/a (zero-dep)~~ | ~~(none)~~ |
+| ~~`tests/integration/llm-providers/openai-llm-provider.test.ts`~~ | ~~constructor validation (api key required) + error wrapping (mock OpenAI client) + retry-with-jitter consumes `_internal/execute-with-backoff.ts`~~ | ~~mock openai client via vi.mock~~ | ~~`OPENAI_API_KEY` for live smoke (env-gated; pre-existing skip pattern)~~ |
+| **ADR-DEFERRED v1.2** | Both rows above deferred per R1.5.x T2.4 ADR D5. Mitigation: pipeline e2e exercises stub end-to-end; R1.3 embedder live smoke validates OpenAI auth path; unit tests at `src/llm-providers/__tests__/` cover contract surfaces (6+12 tests). NO sunset (permanent deferral). | | |
 
 ### NEW public contracts EXTENDED
 
