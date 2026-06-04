@@ -4,6 +4,11 @@
   "description": "Open-source RAG (Retrieval-Augmented Generation) engine for the Theo ecosystem. Pre-release.",
   "type": "module",
   "license": "MIT",
+  "private": true,
+  "packageManager": "pnpm@10.34.1",
+  "workspaces": [
+    "packages/*"
+  ],
   "exports": {
     ".": {
       "types": "./src/index.ts",
