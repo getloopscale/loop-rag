@@ -1,6 +1,6 @@
 # CLAUDE.md — LoopScaleRag
 
-Contrato entre o Claude e o projeto **LoopScaleRag / `looprag`** — a infraestrutura de RAG (Retrieval-Augmented Generation) open-source do ecossistema [getloopscale](https://getloopscale.com). Leia este arquivo **e** o `CLAUDE.md` global (`/home/paulo/.claude/CLAUDE.md`) antes de editar qualquer coisa neste repositório.
+Contrato entre o Claude e o projeto **LoopScaleRag / `looprag`** — a infraestrutura de RAG (Retrieval-Augmented Generation) open-source do ecossistema [LoopScale](https://getloopscale.com). Leia este arquivo **e** o `CLAUDE.md` global (`/home/paulo/.claude/CLAUDE.md`) antes de editar qualquer coisa neste repositório.
 
 Os princípios inquebráveis globais aplicam-se incondicionalmente. As regras específicas do LoopScaleRag abaixo apenas adicionam contexto e travamentos locais — nunca relaxam o global.
 
@@ -55,7 +55,7 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Toolchain | espelha o `loopmem` (Vitest 4, ESLint 9, typescript-eslint 8, Drizzle 0.45, `pg` 8) | local |
 | Test layout | três configs Vitest: `contract` (default) / `integration` / `e2e` | local |
 | Container de dev | `ankane/pgvector:v0.5.1` via `docker-compose.yaml` | local |
-| Subpath exports atuais | `looprag` (default) + 9 `looprag/contract/*` (tipos R0.1) + `looprag/loaders` (R1.1) + `looprag/chunkers` (R1.2) + `looprag/embedders` (R1.3) | local |
+| Subpath exports atuais | `looprag` (default) + 9 `looprag/contract/*` (tipos R0.1) + `looprag/loaders` (R1.1) + `looprag/chunkers` (R1.2) + `looprag/embedders` (R1.3) + `looprag/retrievers` (R1.4) — R1.5 vai adicionar `looprag/llm-providers` + `looprag/pipeline` | local |
 
 ### Componentes do pipeline
 
@@ -71,6 +71,7 @@ Decisões já tomadas. Alterar qualquer linha exige update neste arquivo + entra
 | Tokenizer | `tiktoken ^1.0.22` (WASM via @dqbd port; bundled inline; zero npm deps). R1.2 Done: `Tokenizer` DIP interface + `createTiktokenTokenizer` factory (cl100k_base default; model override resolves via `encoding_for_model`) | local |
 | Embedders | Interface `Embedder` (DIP). R1.3 Done: `createStubEmbedder` (CI/testes; SHA-256 + L2 norm; arbitrary dim) + `createOpenAIEmbedder` (`openai ^6.41.0` in `optionalDependencies`; Matryoshka discrete dims `MODEL_TO_DIMENSIONS`; retry-with-jitter; precise tiktoken truncation). `createLocalEmbedder` DEFERRED para R1.3.x (Blueprint EC-7 — schema dim mismatch; quando shippar, adota `@huggingface/transformers ^4.2.0`, refuta legacy `@xenova/transformers@2.17.2`) | local |
 | ID factory | `@paralleldrive/cuid2` + `IdSchema(prefix)` produzindo 24-char cuid2 + 2-4 char lowercase-alpha prefix (R0.1 D2 + D10 pin); prefixos `col_`, `doc_`, `chk_`, etc. per PRD | local |
+| LLM providers (R1.5 answer API) | Interface `LlmProvider` (DIP) — pattern espelha R1.3 Embedders. R1.5 MVP: 2 factories — `createStubLlmProvider` (CI/testes; echo + synthetic citations) + `createOpenAILlmProvider` (production; chat completions via `openai ^6.41.0` já em optionalDependencies). Subpath público `looprag/llm-providers`. `createAnthropicLlmProvider` DEFERRED a R1.5.x quando 2º consumer aparecer (Rule 11 YAGNI). Refuta Vercel AI SDK como provider único — adoptamos interface própria por consistência arquitetural + para encapsular citations shape RAG-specific. | strategic |
 
 ### Adaptação do PRD para o contexto local
 
@@ -98,7 +99,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 | R1.2 | Chunkers (recursive + heading-aware) | `chunkers` | **Done (2026-06-03)** | `Chunker<TIn>` + `Tokenizer` interfaces + 3 factories (`createTiktokenTokenizer`, `createRecursiveCharacterChunker` separator hierarchy `['\n\n','\n',' ','']` + sliding-window overlap, `createHeadingAwareChunker` consome `LoadedChunk.meta.headingPath` direct). Subpath `looprag/chunkers`. **Gate atingido:** `chunks_within_token_budget = 1.0` (target `>= 0.99`) via `bash scripts/dogfood-chunks-within-token-budget.sh`. PR #2 mergeado; tag `v0.0.0-rc.2`; plano arquivado. |
 | R1.3 | Embedders (stub + openai; local DEFERRED) | `embedders` | **Done (2026-06-03)** | `Embedder` interface (DIP) + 2 factories em `src/embedders/` (`createStubEmbedder` SHA-256-seeded + L2-norm; `createOpenAIEmbedder` com Matryoshka discrete dims + retry-with-jitter + precise tiktoken truncation). Subpath `looprag/embedders`. `openai ^4.77.0` → `^6.41.0`. **Gate atingido:** `embeddings_determinism_and_separation = 1` (target `== 1`) via `bash scripts/dogfood-embeddings.sh`. `createLocalEmbedder` DEFERRED a R1.3.x. Aguardando `/review` + merge para tag `v0.0.0-rc.3`. |
 | R1.4 | Vector retrieval (cosine via pgvector) | `retrievers` | **Próximo — Partial (raw SQL nos testes)** | `Retriever` interface + `VectorRetriever` em `src/retrievers/vector.ts` consumindo `RetrieveParams`. **Gate:** dado um fact conhecido em chunk X, `retrieve(query)` retorna X no top-1 com `score >= 0.7` |
-| R1.5 | Pipeline orchestrator (ingest + query) | `pipeline` | Planned | `src/pipeline/{ingest,query}.ts` compondo loader → chunker → embedder → vectorstore. **Gate:** `e2e_assertions_passing >= 3` cobrindo (a) `ingest(file)` retorna doc_id válido + `chunk_count > 0`, (b) `query(question)` retorna top-1 chunk cujo texto contém o answer fact, (c) citation back-references o chunk_id exato — todas as 3 asserções em UM teste de integration `tests/integration/pipeline/e2e.test.ts` |
+| R1.5 | Pipeline orchestrator (ingest + query + answer) | `pipeline` + `llm-providers` | Planned (post #6 resolved 2026-06-04) | `src/pipeline/{ingest,query,answer}.ts` compondo loader → chunker → embedder → vectorstore → retriever → llm-provider. Plus `src/llm-providers/` com `LlmProvider` interface (DIP) + `createStubLlmProvider` (CI/testes) + `createOpenAILlmProvider` (production via `openai ^6.41.0`). Subpath público `looprag/llm-providers`. **Gate:** `e2e_assertions_passing >= 3` cobrindo (a) `ingest(file)` retorna doc_id válido + `chunk_count > 0`, (b) `query(question)` retorna top-1 chunk cujo texto contém o answer fact, (c) `answer(question)` retorna `answer` + `citations[]` onde `citations[0].chunk_id == top-1.id` — todas as 3 asserções em UM teste de integration `tests/integration/pipeline/e2e.test.ts` rodando contra `createStubLlmProvider` (determinístico). Real OpenAI semantic gate fica env-gated, mesmo padrão R1.3 |
 
 ### Fase 2 — Quality + observability
 
@@ -113,7 +114,7 @@ Cada item declara: **Domínio** (qual layer da arquitetura DIP toca), **Descriç
 
 | ID | Item | Domínio | Status | Entregável + Dogfood gate |
 | --- | --- | --- | --- | --- |
-| R3.1 | Answer API (LLM + citations) | `pipeline/answers` | Planned (contract done) | `src/pipeline/answer.ts` compondo retrieval + LLM provider + citation injection. **Gate:** dado fact conhecido em chunk X, `answer(query)` retorna `answer` + `citations[]` onde `citations[0].chunk_id == X.id` |
+| R3.1 | Answer API hardening (additional providers + production-grade) | `pipeline/answers` + `llm-providers` | Planned (R1.5 ships baseline 2026-06-04) | R1.5 ships baseline `answer()` + `createStubLlmProvider` + `createOpenAILlmProvider`. R3.1 adds: `createAnthropicLlmProvider` (when 2nd consumer concrete), production-grade prompt templates, streaming hooks for R3.3, observability spans (R2.4 deps). **Gate:** multi-provider parity — same prompt yields semantically equivalent answer across OpenAI + Anthropic; latency < 5s p95 |
 | R3.2 | Webhook delivery (HMAC + retry) | `webhooks` | Planned (contract done) | `src/webhooks/delivery.ts` + DLQ via `webhook_deliveries` table. **Gate:** registrar endpoint + disparar `document.created` → endpoint recebe payload assinado em ≤5s; `delivered_at IS NOT NULL` |
 | R3.3 | Streaming answers (SSE) | `pipeline/answers` | Planned | `Answer` schema já aceita `stream: true`; impl SSE em `src/pipeline/stream.ts`. **Gate:** `stream=true` produz fluxo real (não 1-shot disfarçado): `delta_events_count > 1 AND done_event_present == true AND first_delta_arrives_before_done == true` — todas as 3 asserções no mesmo test garantem streaming genuíno |
 
@@ -144,7 +145,7 @@ Itens que ainda NÃO foram decididos e cuja resposta vai moldar arquitetura, nar
 2. ~~**Subpaths futuros.** Pattern estabelecido em R0.1 (`./contract/*`) e R1.1 (`./loaders`).~~ **RESOLVIDA 2026-06-03** — confirmado por uso em R1.2 (`./chunkers`) e R1.3 (`./embedders`); cada domain dir vira UM subpath público; sub-módulos internos não são exportados. R1.4+ seguirá o mesmo. Pattern materializado em "Decisões travadas → Subpath exports atuais".
 4. **Retrieval híbrido (PRD §RF-011).** Vetorial via pgvector já travado. Para keyword search (`POST /retrievals` com `strategy: "keyword"|"hybrid"`): FTS nativo do Postgres? `pg_trgm`? Implementação custom? Como combinar scores no híbrido (RRF? weighted sum)? — **bloqueia R2.1**.
 5. **Reranker (PRD §RF-012).** Provider e modelo? Cohere/Voyage via API? Cross-encoder local via `@xenova/transformers`? Como expor — interface plugável ou hard-coded? — **bloqueia R2.2**.
-6. **LLM provider para answer API (PRD §RF-013).** A lib expõe `generateAnswer()`? Qual provider default? Interface plugável obrigatória desde o início (caso de uso plural justifica DIP)? — **bloqueia R3.1; decidir ANTES de R1.5 porque o orchestrator precisa saber se injeta LLM via DIP**.
+<!-- #6 resolved 2026-06-04 — moved to "Perguntas resolvidas" below -->
 7. **Cloud runtime.** PRD §20.2-20.4 descreve LoopScaleCloud Developer/Pro/Enterprise. Esse runtime gerenciado existe no roadmap deste repo (espelhando `loopmem/cloud`) ou fica fora? — não confirmado pelo dono.
 9. **Storage de arquivos.** PRD prescreve S3-compatible (MinIO/R2/S3). Como lib pura, isso fica fora deste repo? Ou expõe interface `BlobStore` para o consumidor injetar? — R1.1 mostrou que `Buffer` + ESM `file://` resolvem o MVP sem `BlobStore`; revisitar se 2º consumer pedir abstração.
 
@@ -155,6 +156,7 @@ Cada item resolvido vira uma linha em "Decisões travadas" + entrada no `CHANGEL
 - **#2 Subpaths futuros** — RESOLVIDA 2026-06-03 via uso em R1.2 + R1.3. Pattern: cada domain dir → UM subpath público. Materializado em "Decisões travadas → Subpath exports atuais".
 - **#3 Loaders além de PDF** — RESOLVIDA 2026-06-02 via R1.1. Adoptado libs maduras: `remark` para MD, `rehype` para HTML, raw stdlib para TXT (CSV/DOCX/JSON/URL ficam para depois — YAGNI). Sem interface plugável no MVP (ADR D1 do R1.1 — interface única `Loader<TIn>` não-ABC). Materializado em "Decisões travadas → Componentes do pipeline".
 - **#8 IDs de domínio** — RESOLVIDA IMPLÍCITA em R0.1 (commit `a191a83`). Adoptado `@paralleldrive/cuid2` + `IdSchema(prefix)` runtime guard. Prefixos `col_`/`doc_`/`chk_`/etc. seguem o PRD. Materializado em "Decisões travadas → Componentes do pipeline → ID factory".
+- **#6 LLM provider para answer API** — RESOLVIDA 2026-06-04 (pré R1.5 / `/auto-plan` blocker resolution). Decisões: (a) R1.5 INCLUI `generateAnswer()` end-to-end (não defere para R3.1); (b) provider default = `createOpenAILlmProvider` (reutiliza `openai ^6.41.0` já em optionalDependencies); (c) interface `LlmProvider` (DIP) obrigatória — pattern espelha R1.3 Embedders, com `createStubLlmProvider` para CI/testes determinísticos. Rejeitou: (i) Vercel AI SDK como provider único (consistência arquitetural + citations RAG-specific); (ii) OpenAI hardcoded (viola Rule 13.5 DIP). `createAnthropicLlmProvider` DEFERRED a R1.5.x quando 2º consumer concreto aparecer (Rule 11 YAGNI). Materializado em "Decisões travadas → Componentes do pipeline → LLM providers" + abre caminho para `/auto-plan R1.5 Pipeline orchestrator (ingest + query + answer)`.
 
 ## Relação com outros pilares
 
