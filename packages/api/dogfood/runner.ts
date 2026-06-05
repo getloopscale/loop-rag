@@ -25,6 +25,7 @@ import { Pool } from 'pg';
 import { createApp } from '../src/server/app.js';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
+import { isPgBoundSlug } from './_helpers/pg-bound-slugs.js';
 import { detectRegressions } from './_helpers/regression.js';
 
 const VERDICT_BEGIN = '=== DOGFOOD-RUN VERDICT ===';
@@ -110,10 +111,10 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // with a false-positive DOGFOOD_REGRESSION.
   //
   // The set of pg-bound slugs is intentionally explicit (vs heuristic) so
-  // operator typos surface quickly; expand when R4.1.3+ pg slices land.
+  // operator typos surface quickly; expand by editing _helpers/pg-bound-slugs.ts
+  // when R4.1.3+ pg slices land (F-arch-pass2-7 absorbed: shared SoT).
   const pgUri = process.env['THEORAG_PG_URI'];
-  const PG_BOUND_SLUGS = new Set(['r4-api-collections-pg']);
-  if (PG_BOUND_SLUGS.has(slice) && (pgUri === undefined || pgUri === '')) {
+  if (isPgBoundSlug(slice) && (pgUri === undefined || pgUri === '')) {
     const v: VerdictJson = {
       verdict: 'DOGFOOD_BLOCKED',
       score_cap: 0,

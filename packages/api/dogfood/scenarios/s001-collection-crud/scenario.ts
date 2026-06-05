@@ -16,6 +16,7 @@
  */
 
 import type { ScenarioResult } from '../../_helpers/evidence.js';
+import { isPgBoundSlug } from '../../_helpers/pg-bound-slugs.js';
 
 interface ScenarioCtx {
   readonly baseUrl: string;
@@ -239,7 +240,8 @@ async function _subCase8_deleteRemoves(ctx: ScenarioCtx): Promise<SubCaseResult>
  * WHERE id = $1` to prove persistence reached Postgres.
  */
 async function _subCase9_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCaseResult> {
-  if (process.env['SLICE_SLUG'] !== 'r4-api-collections-pg') {
+  // F-arch-pass2-7 absorbed: shared pg-bound-slugs source of truth.
+  if (!isPgBoundSlug(process.env['SLICE_SLUG'])) {
     return { name: 'persistence_roundtrip_pg', passed: true };
   }
   const pgUri = process.env['THEORAG_PG_URI'];

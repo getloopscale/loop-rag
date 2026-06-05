@@ -48,8 +48,11 @@ export interface CollectionsRepository {
 export function createInMemoryCollectionsRepository(): CollectionsRepository {
   const store = new Map<string, Collection>();
 
+  // F-arch-7 absorbed: in-memory impl methods don't `await` because Map ops
+  // are sync. We return resolved Promises explicitly to satisfy the async
+  // interface contract without faking awaits — honest about the sync nature.
   return {
-    async create(input) {
+    create(input) {
       const collection: Collection = {
         id: `${ID_PREFIX}${createId()}`,
         name: typeof input.name === 'string' ? input.name : null,
@@ -57,20 +60,21 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
         created_at: new Date().toISOString(),
       };
       store.set(collection.id, collection);
-      return collection;
+      return Promise.resolve(collection);
     },
-    async get(id) {
-      return store.get(id);
+    get(id) {
+      return Promise.resolve(store.get(id));
     },
-    async list() {
+    list() {
       // Stable order by created_at ASC for deterministic clients.
-      return Array.from(store.values()).sort((a, b) =>
+      const sorted = Array.from(store.values()).sort((a, b) =>
         a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
       );
+      return Promise.resolve(sorted);
     },
-    async update(id, input) {
+    update(id, input) {
       const existing = store.get(id);
-      if (existing === undefined) return undefined;
+      if (existing === undefined) return Promise.resolve(undefined);
       // Partial update: undefined fields preserve existing values; explicit
       // null on name clears it. Metadata fully REPLACES (not merged) when
       // provided — keeps slice-mínimo semantics simple; deep-merge can land
@@ -81,10 +85,10 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
         metadata: input.metadata === undefined ? existing.metadata : input.metadata,
       };
       store.set(id, updated);
-      return updated;
+      return Promise.resolve(updated);
     },
-    async delete(id) {
-      return store.delete(id);
+    delete(id) {
+      return Promise.resolve(store.delete(id));
     },
   };
 }

@@ -11,31 +11,29 @@
  * helpers' exact-match reversal contract; the integration suite
  * proves the helpers wire correctly into actual Drizzle queries.
  */
+import type { collections } from '@usetheo/rag/vectorstore';
 import { describe, expect, it } from 'vitest';
-
-import { collections } from '@usetheo/rag/vectorstore';
 
 import { _mapRow, _synthesizeName } from './collections-store-pg.js';
 
 type Row = typeof collections.$inferSelect;
 
-const baseRow = (overrides: Partial<Row>): Row =>
-  ({
-    id: 'col_abcdef0123456789',
-    name: 'placeholder',
-    description: null,
-    is_default: false,
-    context_aware: false,
-    metadata_schema: null,
-    pages_hosted_limit_monthly: null,
-    pages_processed_limit_monthly: null,
-    pages_hosted_limit_max: null,
-    pages_processed_limit_max: null,
-    limit_exceeded_at: null,
-    created_at: new Date('2026-06-05T12:00:00Z'),
-    updated_at: new Date('2026-06-05T12:00:00Z'),
-    ...overrides,
-  }) as Row;
+const baseRow = (overrides: Partial<Row>): Row => ({
+  id: 'col_abcdef0123456789',
+  name: 'placeholder',
+  description: null,
+  is_default: false,
+  context_aware: false,
+  metadata_schema: null,
+  pages_hosted_limit_monthly: null,
+  pages_processed_limit_monthly: null,
+  pages_hosted_limit_max: null,
+  pages_processed_limit_max: null,
+  limit_exceeded_at: null,
+  created_at: new Date('2026-06-05T12:00:00Z'),
+  updated_at: new Date('2026-06-05T12:00:00Z'),
+  ...overrides,
+});
 
 describe('_synthesizeName', () => {
   it('uses last-8-chars suffix of id for typical cuid2-prefixed ids', () => {
@@ -85,7 +83,7 @@ describe('_mapRow metadata coercion (slice-mínimo invariant)', () => {
   it('passes through non-null metadata_schema as-is', () => {
     const meta = { tier: 'gold', owner: 'paulo' };
     expect(
-      _mapRow(baseRow({ metadata_schema: meta as unknown as Row['metadata_schema'] })).metadata,
+      _mapRow(baseRow({ metadata_schema: meta })).metadata,
     ).toEqual(meta);
   });
 });

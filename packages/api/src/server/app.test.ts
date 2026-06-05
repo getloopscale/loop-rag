@@ -4,6 +4,7 @@
  * for createApp wiring that were skipped during /implement. These
  * tests pin the DIP boundary contract without requiring Postgres.
  */
+import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from './app.js';
@@ -44,12 +45,13 @@ describe('createApp DIP wiring (T2.1)', () => {
   });
 
   it('with pool option present, attempts to construct PostgresCollectionsRepository', () => {
-    // Pass a fake Pool object — createApp constructs the repository factory
-    // eagerly. We never invoke any DB method so a fake satisfies the type.
-    const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) };
+    // Pass a fake Pool — we never invoke any DB method so a shape stub
+    // satisfies createApp's eager construction without opening a real
+    // connection. The pg Pool surface is large; we narrow via the
+    // already-loose Pool type from pg (no any).
+    const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
     expect(() => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const app = createApp({ pool: fakePool as any });
+      const app = createApp({ pool: fakePool });
       // Successful construction is the assertion; we don't exercise routes here.
       expect(app).toBeDefined();
     }).not.toThrow();
