@@ -1,9 +1,11 @@
 # Discovery Plan: r4-api-documents-ingest-at-scale
 
-**Version:** 1.1
+**Version:** 1.2
 **Slug:** `r4-api-documents-ingest-at-scale`
 
 > **v1.1 (2026-06-05)** — Post-clone path verification corrected 3 fabricated citations from v1.0: (a) r2r ingestion lives at `py/core/providers/ingestion/r2r/` (provider-shape) NOT `py/core/main/services/ingestion/service.py` (services-shape — R2R refactored); (b) pg-boss source files are `.ts` NOT `.js` (project ported to TypeScript); (c) BullMQ has NO dedicated `src/classes/rate-limiter.ts` — rate-limit logic is inline in `worker.ts` + `queue.ts` + `scripts.ts` plus canonical docs at `docs/gitbook/guide/rate-limiting.md`. All 13 paths now verified to resolve post `--depth=1` clone. Prerequisites operator-step (6 clones + allowlist seed) COMPLETED 2026-06-05.
+>
+> **v1.2 (2026-06-05)** — Absorbed 2 MUST FIX from `/discover-edge-cases` review at `.claude/knowledge-base/reviews/r4-api-documents-ingest-at-scale-edge-cases-2026-06-05.md`: **EC-1** llama-index clone documented as **828MB unavoidable with checkout** (initial v1.2 attempt with `--filter=blob:none` did NOT reduce on-disk because `git clone` checks out blobs immediately; real reduction requires `--no-checkout` + sparse-checkout which adds operational friction). Honest disposition: keep `--depth=1` plain; document 828MB as Accepted Risk for disk-constrained operators; sparse-checkout instruction available below as opt-in. **EC-2** `osv.dev` added to allowlist (cleaner CVE JSON API; supplements GitHub Advisories HTML). Plus 5 SHOULD TEST items added to `## Halt-loop checkpoints` + 5 DOCUMENT items surfaced as caveats the blueprint executor MUST emit per RQ.
 **Owner:** paulohenriquevn
 **Date:** 2026-06-05
 **Cycle:** [`cycle-discover`](../../../rules/cycle-discover.md) Phase 1
@@ -103,10 +105,10 @@ git clone --depth=1 https://github.com/Mintplex-Labs/anything-llm anythingllm
 git clone --depth=1 https://github.com/timgit/pg-boss pg-boss
 git clone --depth=1 https://github.com/taskforcesh/bullmq bullmq
 git clone --depth=1 https://github.com/inngest/inngest-js inngest-js
-git clone --depth=1 https://github.com/run-llama/llama_index llama-index
+git clone --depth=1 https://github.com/run-llama/llama_index llama-index   # 828MB on-disk
 ```
 
-**Rationale:** Per `cycle-discover.md`, `/discover-execute` reads exclusively from `.claude/knowledge-base/references/` (enforced by `hooks/boundary-check.sh`). Without clones, the execute phase falls back to WebFetch only — slower, less reproducible, and limited by URL allowlist coverage. `--depth=1` keeps disk footprint reasonable (~500MB total estimate). Operator runs the clones; this discovery plan declares them as prerequisite.
+**Rationale:** Per `cycle-discover.md`, `/discover-execute` reads exclusively from `.claude/knowledge-base/references/` (enforced by `hooks/boundary-check.sh`). Without clones, the execute phase falls back to WebFetch only — slower, less reproducible, and limited by URL allowlist coverage. `--depth=1` keeps history shallow but llama-index's monorepo packs core + integrations + docs into the working tree (~828MB unavoidable with default checkout). EC-1 v1.2 attempted `--filter=blob:none` to reduce size — verified empirically this does NOT help with default checkout (blobs are fetched immediately to populate working tree). Disk-constrained operators may use the opt-in `sparse-checkout` sequence in the Prerequisites checklist below (reduces llama-index to <100MB by restricting checkout to `llama-index-core/llama_index/core/ingestion/` only). Operator runs the clones; this discovery plan declares them as prerequisite.
 
 **Alternatives considered:**
 - (a) WebFetch-only via GitHub blob URLs — rejected: GitHub UI HTML is parser-unfriendly; ast-grep/grep work on local files only; reproducibility suffers.
@@ -127,6 +129,7 @@ docs.cohere.com
 docs.pinecone.io
 www.inngest.com
 docs.bullmq.io
+osv.dev                # EC-2 absorbed: cleaner CVE JSON API; supplements GitHub Advisories HTML for RQ6
 ```
 
 **Rationale:** Web docs complement local clones (managed-service pattern docs aren't on disk). Allowlist scope intentionally narrow per `cycle-discover.md`. Operator adds entries before `/discover-execute`; the skill fails-fast if a fetched URL's domain isn't allowlisted.
@@ -255,6 +258,30 @@ Halt-loop pauses + asks operator if:
 - A reference path doesn't resolve (clone missing OR subdir not in scope)
 - A fetched URL's domain isn't allowlisted
 
+### EC-absorbed SHOULD TEST checkpoints (v1.2)
+
+5 additional checkpoints from `/discover-edge-cases` review:
+
+| Checkpoint | RQ | Trigger |
+|---|---|---|
+| **CKPT-1 (EC-3)** Before iterating into individual r2r orchestration files | RQ1 | Run `ls .claude/knowledge-base/references/r2r/py/core/main/orchestration/` + select top-3 by import-frequency OR file size; log selection criterion in iteration record |
+| **CKPT-2 (EC-4)** Before marking RQ2 done | RQ2 | Blueprint section must have TWO sub-headings (Multi-tenancy + Idempotency) each with ≥1 file:line citation; if only one, RQ2 stays in_progress |
+| **CKPT-3 (EC-5)** RQ3 expected-answer table | RQ3 | Table headers: "primitive shape per lib" (concurrency-cap / token-bucket / cloud-throttled / none-native) — NOT assume convergence. Cell `not native — must layer externally` is acceptable |
+| **CKPT-4 (EC-6)** Inngest backpressure fallback | RQ3 | If `Read inngest-js/packages/inngest/src/components/InngestFunction.ts` doesn't surface backpressure pattern, fall back to `WebFetch www.inngest.com/docs/functions/concurrency` + `/throttling` |
+| **CKPT-5 (EC-7)** r2r/AnythingLLM test orchestration cost | RQ5 | After reading top-3 test files per project, ALSO read `conftest.py` (r2r) + `docker-compose.test.yml` (if exists); capture services boot + embeddings stub strategy + wall-clock cost |
+
+### EC-absorbed DOCUMENT caveats (v1.2) — blueprint executor MUST emit per RQ
+
+5 caveats to surface as "Transferability" sub-section in blueprint answers:
+
+| Caveat | RQ | Note |
+|---|---|---|
+| **CAV-1 (EC-8)** | RQ1 | r2r may use Hatchet managed workflow service — normalize answer to "without managed workflow service" for our Node+Postgres stack |
+| **CAV-2 (EC-9)** | RQ2 | AnythingLLM tenancy is workspace-level (single-team), NOT collection-level (multi-customer SaaS) like ours — emit transferability score per finding (high/medium/low) |
+| **CAV-3 (EC-10)** | RQ4 | llama_index is library-style in-process iterator NOT distributed worker — emit normalization step ("how would this look in a worker context?") |
+| **CAV-4 (EC-11)** | RQ6 | osv.dev is PRIMARY source for CVE; GitHub Advisories HTML scraping is CONFIRMATION only (HTML parse fragile) |
+| **CAV-5 (EC-12)** | All | `--depth=1` clones are floating-HEAD snapshots; if maintainer pushes refactor between v1.2 and execute, paths may go stale — halt-loop verifies each Read pre-execution |
+
 ## Acceptance Criteria
 
 - [ ] All 7 RQs answered with ≥ 2 independent references (file:line or URL) per RQ
@@ -289,8 +316,17 @@ git clone --depth=1 https://github.com/Mintplex-Labs/anything-llm anythingllm
 git clone --depth=1 https://github.com/timgit/pg-boss pg-boss
 git clone --depth=1 https://github.com/taskforcesh/bullmq bullmq
 git clone --depth=1 https://github.com/inngest/inngest-js inngest-js
-git clone --depth=1 https://github.com/run-llama/llama_index llama-index
+git clone --depth=1 https://github.com/run-llama/llama_index llama-index   # 828MB; opt-in sparse-checkout below for disk-constrained operators
 cd -
+
+# OPT-IN (only if disk-constrained): re-clone llama-index sparse to <100MB
+# rm -rf .claude/knowledge-base/references/llama-index
+# git clone --depth=1 --filter=blob:none --no-checkout https://github.com/run-llama/llama_index .claude/knowledge-base/references/llama-index
+# cd .claude/knowledge-base/references/llama-index
+# git sparse-checkout init --cone
+# git sparse-checkout set llama-index-core/llama_index/core/ingestion
+# git checkout
+# cd -
 
 # 3. Seed web allowlist (1 line per domain)
 cat >> .claude/rules/discover-web-allowlist.txt <<'EOF'
@@ -301,6 +337,7 @@ docs.cohere.com
 docs.pinecone.io
 www.inngest.com
 docs.bullmq.io
+osv.dev
 EOF
 ```
 
