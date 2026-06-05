@@ -1,15 +1,17 @@
 /**
  * Scenario s001 — Collections CRUD via real HTTP.
  *
- * Exercises POST /v1/collections four ways (mirror of smoke.sh +
- * collections.contract.test.ts) against a real HTTP listener, asserting
- * the response shape matches what the @usetheo/rag/contract/collection
- * schema would validate. No mocks; real fetch over TCP.
+ * Exercises the full /v1/collections surface (POST + GET list + GET by_id
+ * + PATCH + DELETE + 404 paths) against a real HTTP listener. This is
+ * the INTEGRATION layer for @usetheo/rag-api per testing.md pyramid
+ * + cycle-dogfood-run.md (E2E lane).
  *
- * Does NOT call OpenAI (collections endpoint doesn't ingest). Future
- * sN-document-ingest scenarios will incur OpenAI cost.
+ * No mocks; real fetch over TCP. Does NOT call OpenAI (collections
+ * endpoint doesn't ingest). Future sN-document-ingest scenarios will
+ * incur OpenAI cost.
  *
- * Plan: dogfood-run v1.1 T3.2
+ * Plan: dogfood-run v1.1 T3.2 (POST sub-cases) +
+ *       r4-api-collections-baseline close-out (GET/PATCH/DELETE/404 sub-cases)
  * ADR: D1 (real HTTP via @hono/node-server, NOT in-process app.request)
  */
 
@@ -99,14 +101,129 @@ async function _subCase4_noBody201(ctx: ScenarioCtx): Promise<SubCaseResult> {
   }
 }
 
+async function _subCase5_listIncludesCreated(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  try {
+    const created = await (await _postCollection(ctx, { name: 'list-target' })).json() as { id?: string };
+    if (typeof created.id !== 'string') {
+      return { name: 'list_includes_created', passed: false, error: 'POST did not return an id' };
+    }
+    const res = await ctx.fetch(`${ctx.baseUrl}/v1/collections`);
+    if (res.status !== 200) return { name: 'list_includes_created', passed: false, error: `expected 200, got ${res.status}` };
+    const body = await res.json() as { items?: { id: string }[] };
+    if (!Array.isArray(body.items)) {
+      return { name: 'list_includes_created', passed: false, error: 'response missing items[] array' };
+    }
+    const found = body.items.some((item) => item.id === created.id);
+    if (!found) {
+      return { name: 'list_includes_created', passed: false, error: `created id ${created.id} not in list of ${body.items.length} items` };
+    }
+    return { name: 'list_includes_created', passed: true };
+  } catch (err) {
+    return { name: 'list_includes_created', passed: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function _subCase6_getByIdRoundtrip(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  try {
+    const created = await (await _postCollection(ctx, { name: 'getbyid-target' })).json() as { id?: string };
+    if (typeof created.id !== 'string') {
+      return { name: 'get_by_id_roundtrip', passed: false, error: 'POST did not return an id' };
+    }
+    const res = await ctx.fetch(`${ctx.baseUrl}/v1/collections/${created.id}`);
+    if (res.status !== 200) return { name: 'get_by_id_roundtrip', passed: false, error: `expected 200, got ${res.status}` };
+    const body = await res.json() as { id?: string; name?: string | null };
+    if (body.id !== created.id) {
+      return { name: 'get_by_id_roundtrip', passed: false, error: `id mismatch: created ${created.id}, got ${body.id}` };
+    }
+    if (body.name !== 'getbyid-target') {
+      return { name: 'get_by_id_roundtrip', passed: false, error: `name mismatch: expected 'getbyid-target', got ${JSON.stringify(body.name)}` };
+    }
+
+    // 404 path for unknown id
+    const notFoundRes = await ctx.fetch(`${ctx.baseUrl}/v1/collections/col_does_not_exist_xyz`);
+    if (notFoundRes.status !== 404) {
+      return { name: 'get_by_id_roundtrip', passed: false, error: `unknown id should 404, got ${notFoundRes.status}` };
+    }
+    return { name: 'get_by_id_roundtrip', passed: true };
+  } catch (err) {
+    return { name: 'get_by_id_roundtrip', passed: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function _subCase7_patchRename(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  try {
+    const created = await (await _postCollection(ctx, { name: 'patch-original' })).json() as { id?: string };
+    if (typeof created.id !== 'string') {
+      return { name: 'patch_rename', passed: false, error: 'POST did not return an id' };
+    }
+    const patchRes = await ctx.fetch(`${ctx.baseUrl}/v1/collections/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'patch-renamed' }),
+    });
+    if (patchRes.status !== 200) return { name: 'patch_rename', passed: false, error: `expected 200, got ${patchRes.status}` };
+    const body = await patchRes.json() as { name?: string | null };
+    if (body.name !== 'patch-renamed') {
+      return { name: 'patch_rename', passed: false, error: `expected name 'patch-renamed', got ${JSON.stringify(body.name)}` };
+    }
+
+    // 404 path
+    const notFoundRes = await ctx.fetch(`${ctx.baseUrl}/v1/collections/col_unknown_patch`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'whatever' }),
+    });
+    if (notFoundRes.status !== 404) {
+      return { name: 'patch_rename', passed: false, error: `unknown id PATCH should 404, got ${notFoundRes.status}` };
+    }
+    return { name: 'patch_rename', passed: true };
+  } catch (err) {
+    return { name: 'patch_rename', passed: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function _subCase8_deleteRemoves(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  try {
+    const created = await (await _postCollection(ctx, { name: 'delete-target' })).json() as { id?: string };
+    if (typeof created.id !== 'string') {
+      return { name: 'delete_removes', passed: false, error: 'POST did not return an id' };
+    }
+    const delRes = await ctx.fetch(`${ctx.baseUrl}/v1/collections/${created.id}`, { method: 'DELETE' });
+    if (delRes.status !== 204) return { name: 'delete_removes', passed: false, error: `expected 204, got ${delRes.status}` };
+
+    // Verify the GET now 404s
+    const getRes = await ctx.fetch(`${ctx.baseUrl}/v1/collections/${created.id}`);
+    if (getRes.status !== 404) {
+      return { name: 'delete_removes', passed: false, error: `GET after DELETE should 404, got ${getRes.status}` };
+    }
+
+    // Second DELETE returns 404 (operator-visible idempotency)
+    const delRes2 = await ctx.fetch(`${ctx.baseUrl}/v1/collections/${created.id}`, { method: 'DELETE' });
+    if (delRes2.status !== 404) {
+      return { name: 'delete_removes', passed: false, error: `second DELETE should 404, got ${delRes2.status}` };
+    }
+    return { name: 'delete_removes', passed: true };
+  } catch (err) {
+    return { name: 'delete_removes', passed: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export default async function s001CollectionCrud(ctx: ScenarioCtx): Promise<ScenarioResult> {
   const startedAt = Date.now();
 
+  // POST sub-cases (Promise.all — each creates its own collection; no shared
+  // state between them, so concurrent is safe).
+  // GET/PATCH/DELETE sub-cases (also Promise.all — each is self-contained:
+  // POSTs its own target, then operates on it. No cross-sub-case dependency.)
   const subCases = await Promise.all([
     _subCase1_status201WithIdPattern(ctx),
     _subCase2_echoesProvidedName(ctx),
     _subCase3_consecutiveCallsReturnDifferentIds(ctx),
     _subCase4_noBody201(ctx),
+    _subCase5_listIncludesCreated(ctx),
+    _subCase6_getByIdRoundtrip(ctx),
+    _subCase7_patchRename(ctx),
+    _subCase8_deleteRemoves(ctx),
   ]);
 
   const passed = subCases.filter((s) => s.passed).length;
