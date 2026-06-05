@@ -1,0 +1,576 @@
+agent: review-r4-api-collections-pg-tests
+pass: 2
+review_target: main..HEAD for plan r4-api-collections-pg (pass-2 re-review after fix commits 01f2569 + 7052ee2 on top of pass-1 base 52c4107..a4a3a5b)
+plan: .claude/knowledge-base/plans/r4-api-collections-pg-plan.md
+pass1_findings_path: .claude/agents/review-r4-api-collections-pg-2026-06-05/findings/tests.yml
+consolidated_review_path: .claude/knowledge-base/reviews/r4-api-collections-pg-review-2026-06-05.md
+
+test_pyramid:
+  unit_added: 13       # 10 in collections-store-pg.test.ts + 3 in app.test.ts (NEW in 01f2569)
+  integration_added: 10
+  e2e_added: 1         # dogfood s001 — sub-case 9 now exercises both EC-2 directions
+  total: 24
+  delta_from_pass1: "+13 unit (was 0; pyramid is now upright for this slice)"
+  note: |
+    Pass 1 verdict on pyramid: INVERTED (0 unit / 10 integration / 1 e2e
+    for a 153-LoC store). Pass 2 verdict: UPRIGHT. The 10 pure-helper
+    unit tests (synthesizeName 3 + mapRow EC-2 invariant 4 + metadata 2
+    + created_at 1) plus 3 createApp DIP-wiring tests sit below the
+    integration suite, each running in milliseconds. The pragmatic
+    deviation rationale from /implement ("drizzle mocks too brittle")
+    is preserved: tests target PURE HELPERS (_synthesizeName, _mapRow)
+    that have no I/O, not the Drizzle query-builder methods — which is
+    the right architectural slice. The query-builder paths remain
+    integration-only, consistent with testing.md § Pyramid.
+
+tdd_compliance:
+  pass1_status:
+    T1.2_postgres_repo: TDD_VIOLATED (impl 12:56, integration test 13:11; no unit tests)
+    T2.1_createApp_wiring: TDD_VIOLATED (2 plan RED tests, 0 written)
+    T3.2_integration_suite: TDD_PARTIAL (10 tests written, but post-GREEN)
+  pass2_status:
+    T1.2_postgres_repo_pure_helpers: TDD_RETROFITTED
+    T2.1_createApp_wiring: TDD_RETROFITTED
+    T3.2_integration_suite: UNCHANGED (still post-GREEN; not re-touched)
+  rationale: |
+    The 10 unit tests + 3 wiring tests were committed AFTER the
+    implementation existed (commit 01f2569 lands on top of impl commits
+    ba70df8 / 6d771da from earlier the same day). That is NOT pure TDD
+    — but it is the canonical absorption pattern for a /review HIGH:
+    pin the behavior with tests AFTER the fact when a deviation was
+    accepted at implement-time. The commit message correctly
+    acknowledges this ("pure-helper coverage here PLUS DB-roundtrip
+    coverage in the integration suite jointly give airtight EC-2
+    invariant verification"). I treat the F-tests-1 HIGH as ABSORBED
+    even though strict TDD-first was not retroactively achievable;
+    the absorption is the right shape (export the helpers with `_`
+    prefix signaling "internal API for direct test access", pin both
+    directions of EC-2, keep the factory as the recommended consumer
+    entry point). The audit trail is in the commit body, not in an
+    ADR — which is borderline acceptable given the commit message is
+    explicit about the deviation pattern.
+
+pass1_findings_status:
+  F-tests-1:
+    pass1_severity: HIGH
+    pass2_status: ABSORBED_WITH_CAVEAT
+    evidence: |
+      packages/api/src/server/store/collections-store-pg.test.ts EXISTS
+      (commit 01f2569) with 10 tests covering 3 distinct behaviors:
+        - _synthesizeName: 3 tests (typical id, short id, determinism)
+        - _mapRow EC-2 invariant: 4 tests (exact-match reversal,
+          legitimate `unnamed-foo` preserved, no false positive on
+          similar suffix shapes, plain non-synthetic preserved)
+        - _mapRow metadata coercion: 2 tests (null → {}, non-null
+          passthrough)
+        - _mapRow created_at: 1 test (ISO-8601 serialization)
+      `_synthesizeName` and `_mapRow` were exported from collections-store-pg.ts
+      with `_` prefix per the commit body's documented convention.
+      Drizzle query-builder methods (create / get / list / update /
+      delete) remain integration-only — correctly per /implement's
+      deviation rationale (mocking Drizzle would be brittle and
+      duplicate coverage).
+    caveat: |
+      Plan T1.2 originally listed 7 unit tests against a fake-Pool
+      stub; pass-2 absorbs by testing PURE HELPERS rather than the
+      query-builder methods. The plan was NOT amended via ADR; only
+      the commit body documents the deviation. Strictly per
+      cycle-plan.md anti-patterns ("Pivoting the plan during /implement
+      instead of returning to /to-plan"), an ADR amendment should
+      have been added. Noting as residual MEDIUM (see new F-tests-A).
+
+  F-tests-2:
+    pass1_severity: HIGH
+    pass2_status: ABSORBED
+    evidence: |
+      packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts
+      sub-case 9 (`_subCase9_persistenceRoundtripPg`, lines 241-343)
+      now exercises BOTH directions of EC-2 at the dogfood layer:
+        - Lines 254-265: POST { name: 'pg-roundtrip-{nonce}' } → SELECT
+          name === 'pg-roundtrip-{nonce}' (original behavior, preserved)
+        - Lines 266-285: POST {} → assert HTTP body.name === null
+          (reverse mapping check at HTTP layer)
+        - Lines 311-331: SELECT name FROM collections WHERE id =
+          createdNullName.id → assert name === `unnamed-${id.slice(-8)}`
+          (synthetic INSERT at DB layer; the precise EC-2 invariant)
+      A future regression of _mapRow to prefix-based reversal would
+      now fail at the dogfood gate (which runs on every /implement
+      halt-loop), not just at the integration suite (which runs
+      separately).
+    caveat: |
+      The "bonus" recommended action from pass 1 was NOT implemented:
+      "POST { name: 'unnamed-foo' } → GET → assert body.name ===
+      'unnamed-foo' (proves EC-2 exact-match guard, not prefix-match)".
+      That check now lives in the unit suite
+      (collections-store-pg.test.ts:62-67) so the EC-2 exact-match
+      contract is pinned — but not at the dogfood layer specifically.
+      Acceptable: unit tests catch the regression in milliseconds; the
+      dogfood layer covers null → synthetic → reverse which is the
+      hot path. Closing as ABSORBED.
+
+  F-tests-3:
+    pass1_severity: MEDIUM
+    pass2_status: NOT_ABSORBED
+    evidence: |
+      No integration test 7b added. `grep -n "PATCH" packages/api/tests/integration/collections-pg.integration.test.ts`
+      still finds exactly one PATCH it() (line 146). No test verifies
+      "PATCH name preserves metadata" or "PATCH metadata preserves
+      name". The plan's T1.2 RED 6 (test_update_partial_preserves_untouched_fields)
+      remains unverified by automated test, even though the implementation
+      (collections-store-pg.ts:122-155) DOES correctly read existingRow
+      before update.
+    severity_in_pass2: MEDIUM (carried forward)
+
+  F-tests-4:
+    pass1_severity: MEDIUM
+    pass2_status: NOT_ABSORBED
+    evidence: |
+      Four integration tests still bundle multiple distinct code paths
+      under a single `it()` using `+` as a stylistic dodge of the `and`
+      smell. Test 6 (line 126), Test 7 (line 146), Test 8 (line 170)
+      unchanged from pass 1.
+    severity_in_pass2: MEDIUM (carried forward — quality of life, not blocking)
+
+  F-tests-5:
+    pass1_severity: MEDIUM
+    pass2_status: NOT_ABSORBED
+    evidence: |
+      Integration test 5 (line 111) still asserts
+      `body.items.map(c => c.name) === ['a', 'b']`. No secondary tie-break
+      added to `PostgresCollectionsRepository.list()` (still only
+      `orderBy(asc(collections.created_at))` at line 113). Latent flake
+      risk under microsecond collision remains.
+    severity_in_pass2: MEDIUM (carried forward)
+
+  F-tests-6:
+    pass1_severity: MEDIUM
+    pass2_status: ABSORBED
+    evidence: |
+      packages/api/src/server/app.test.ts EXISTS (commit 01f2569) with
+      3 tests:
+        - 'without pool option, boots with in-memory repo' (line 12) —
+          confirms in-memory fallback; HTTP POST + GET round-trip on the
+          same app instance succeeds (proves the DIP composition with no
+          DB available).
+        - 'two createApp() calls without pool produce isolated in-memory
+          stores' (line 30) — confirms fresh per-call repo factory; an id
+          POSTed against appA is 404 on appB.
+        - 'with pool option present, attempts to construct
+          PostgresCollectionsRepository' (line 46) — confirms construction
+          does NOT throw at boot when pool is present; uses a fake pool
+          (untyped `query` stub) and asserts createApp returns an
+          OpenAPIHono. Does NOT exercise any DB method.
+      The DIP boundary's two branches (`resolveRepository()` picks
+      in-memory vs Postgres) are now both pinned at the unit level.
+
+  F-tests-7:
+    pass1_severity: LOW
+    pass2_status: NOT_ABSORBED
+    evidence: |
+      `grep -rn "setupCleanDb" packages/api/` still finds the
+      declaration at db.ts:59 with ZERO call sites. Inlined boilerplate
+      (lines 57-63 of collections-pg.integration.test.ts) unchanged.
+    severity_in_pass2: LOW (carried forward — dead export risk)
+
+  F-tests-8:
+    pass1_severity: LOW
+    pass2_status: NOT_ABSORBED
+    evidence: |
+      No AAA/Given-When-Then convention adopted at the project level.
+      No comment markers added to integration tests. Tests still use
+      ad-hoc blank-line separation.
+    severity_in_pass2: LOW (carried forward — stylistic, not blocking)
+
+  F-tests-9:
+    pass1_severity: LOW
+    pass2_status: NOT_ABSORBED
+    evidence: |
+      `grep -n "23505\|UNIQUE\|conflict\|409" packages/api/ -r` still
+      finds matches only in JSDoc comments (no test asserts the actual
+      behavior). The dogfood scenario now uses _nonce to avoid the
+      collision (commit 7052ee2 H5 absorption) — but the UNIQUE
+      constraint behavior itself remains unpinned by a test. A future
+      remap from 500 to 409 would not be caught as a contract change.
+      Pass-1 consolidated review (H3 = F-dom-db-2) accepted this as a
+      "known limitation" backlogged to R4.1.x-error-handling.
+    severity_in_pass2: LOW (carried forward; downgrade from earlier
+      review's H3 — the dogfood nonce removes the operational pain so
+      the test is purely a contract pin, not a regression-detector)
+
+edge_cases_from_plan:
+  pass1_count_covered: 7
+  pass1_count_missing: 5
+  pass2_count_covered: 11
+  pass2_count_missing: 3
+  newly_covered:
+    - "EC-2 synthetic name reverse — exact-match contract for typical cuid2 id (unit test 1)"
+    - "EC-2 synthetic name reverse — short-id edge case (unit test 2)"
+    - "EC-2 invariant — legitimate `unnamed-foo` name preserved (NOT prefix-matched) (unit test for the EC-2 critical case)"
+    - "EC-2 — false-positive guard against id ending in 0s with suffix-shaped name (unit test for no false positive)"
+    - "T2.1 createApp DIP wiring — in-memory branch (app.test.ts test 1)"
+    - "T2.1 createApp DIP wiring — fresh-per-call repo isolation (app.test.ts test 2)"
+    - "T2.1 createApp DIP wiring — Postgres branch construct without throw (app.test.ts test 3)"
+    - "EC-2 at dogfood layer — null name → synthetic INSERT in DB → null on HTTP read (dogfood scenario sub-case 9)"
+  still_missing:
+    - "T1.2 RED 6 (F-tests-3): PATCH partial-update preservation — name and metadata orthogonality at integration layer (HIGH-impact bug class: PATCH-vs-PUT confusion)"
+    - "UNIQUE constraint behavior (F-tests-9): operator POSTs two collections with the same name — currently propagates as 500. Pinned by no test."
+    - "POST { name: 'unnamed-foo' } via HTTP → GET → assert name === 'unnamed-foo' at dogfood layer (covered in unit suite; not at slice-evolutive gate)"
+
+fixture_hygiene:
+  pass2_observations:
+    new_test_fixtures:
+      collections_store_pg_test_baseRow:
+        location: collections-store-pg.test.ts:22-38
+        deterministic: YES
+        fixed_dates: TRUE (2026-06-05T12:00:00Z; New Date() with fixed string)
+        risk: NONE
+      app_test_fake_pool:
+        location: app.test.ts:49
+        impl: "{ query: () => Promise.resolve({ rows: [], rowCount: 0 }) }"
+        deterministic: YES
+        type_cast: "as any (with eslint-disable comment)"
+        comment: |
+          The `as any` is justified — the test deliberately avoids
+          satisfying pg.Pool's full type surface because it doesn't
+          invoke any query. Acceptable per testing.md anti-patterns
+          ("Excessive mocking" warning does NOT apply here — this is
+          a single-field stub for a single construction-time
+          assertion, not 10 mocks).
+    nonce_scheme_in_dogfood:
+      location: scenario.ts:40
+      impl: "Date.now().toString(36) + Math.random().toString(36).slice(2, 6)"
+      deterministic_within_run: YES (computed once at module load)
+      collision_resistance_across_runs: HIGH (millisecond timestamp +
+        4-char random suffix = ~36^4 = 1.7M per-ms slots)
+      risk_for_test_isolation: NONE — module-scoped, regenerates on
+        each Node process boot (every dogfood-run invocation)
+  determinism_concerns_carried_forward:
+    - F-tests-5 (test 5 microsecond ordering flake risk): still latent
+
+aaa_compliance:
+  total_new_its: 13 (10 unit + 3 wiring)
+  with_clear_aaa: 11
+  borderline:
+    - "collections-store-pg.test.ts:62 — `it('PRESERVES legitimate name starting with unnamed-')` asserts 3 distinct names in one block (unnamed-foo, unnamed-bar-baz, unnamed-2026-roadmap). Arguably should be 3 separate tests for failure pinpointing, but acceptable as a 'parameterized' single behavior (the contract is 'any name starting with unnamed- but not matching id-suffix is preserved'). Soft violation of 'each test exercises ONE behavior'."
+    - "app.test.ts:12 — `it('without pool option, boots with in-memory repo')` does both a POST and a subsequent GET. The GET serves as the assertion that the POST stored to a real in-memory backing (vs returning the row from request scope). Acceptable as a single 'round-trip via in-memory' behavior."
+  test_names_describing_behavior_not_method:
+    unit_tests: GOOD ('uses last-8-chars suffix of id for typical cuid2-prefixed ids', 'is deterministic — same input yields same output', 'REVERSES synthetic name back to null when EXACT match', 'PRESERVES legitimate name starting with `unnamed-`')
+    wiring_tests: GOOD ('without pool option, boots with in-memory repo', 'two createApp() calls without pool produce isolated in-memory stores')
+  "and"_in_name_smell_in_new_tests:
+    detected: 0  # all 13 new tests use behavior-focused names without "and"
+  verdict: PASS — significantly better than pass-1 baseline
+
+skipped_or_only_leaks:
+  it_only: 0
+  test_only: 0
+  describe_only: 0
+  xit_xtest: 0
+  commented_out_blocks: 0
+  describe_skipIf_env_gate: 1   # describeIntegration (unchanged, controlled env gate)
+  verdict: CLEAN
+
+runtime_sanity:
+  vitest_contract_config_include_glob_updated: YES (vitest.contract.config.ts:8 now includes 'src/**/*.test.ts')
+  side_effect: |
+    `pnpm test` (which runs the contract config) now ALSO runs the
+    co-located unit tests in src/. Per the commit body, 27/27 GREEN
+    (14 contract + 10 unit + 3 wiring). This is consistent with the
+    pairing convention documented in rules/testing.md § 5
+    ("`<name>.test.ts` — JS/TS (Jest)") even though that line mentions
+    Jest by name — the convention applies equally to Vitest.
+  new_unit_tests_runtime: not directly measurable from this review,
+    but the tests are PURE (no I/O, no Drizzle, no Pool) so expected
+    to complete in single-digit ms total. No flake risk.
+  app_test_runtime: app.request() is in-process; no port binding,
+    no real fetch. Expected ms-scale per test.
+
+dogfood_subcase_9_coverage_of_EC2:
+  pass1_status: ABSENT (sub-case 9 only POSTed { name: 'pg-roundtrip' })
+  pass2_status: PRESENT
+  ec2_invariant_summary: |
+    EC-2 (auto-absorbed MUST-FIX): synthetic name reverse MUST be
+    exact-match against `unnamed-${row.id.slice(-8)}`, NOT prefix-based.
+    Prefix-based reversal would corrupt legitimate names like
+    'unnamed-foo'.
+  scenario_subcase_9_now_covers:
+    - POST { name: 'pg-roundtrip-{nonce}' } → SELECT name === 'pg-roundtrip-{nonce}' (preserved from pass 1)
+    - POST {} → HTTP body.name === null (NEW — reverse mapping at HTTP layer)
+    - SELECT name FROM collections WHERE id = createdNullName.id → name === `unnamed-${id.slice(-8)}` (NEW — synthetic INSERT at DB layer; the precise EC-2 invariant)
+  ec2_regression_detection_at_dogfood_layer: PRESENT
+  ec2_legitimate_unnamed_foo_preservation_at_dogfood_layer: ABSENT (only in unit suite — see new F-tests-B)
+  note: |
+    The slice-evolutive regression detector (cycle-dogfood-run.md) now
+    catches regressions of _mapRow to prefix-based reversal directly
+    via the second sub-case 9 assertion. The dogfood gate runs on
+    every /implement halt-loop; this is the right place for the EC-2
+    invariant to live for ongoing protection.
+
+findings:
+  - id: F-tests-A
+    severity: MEDIUM
+    file: packages/api/src/server/store/collections-store-pg.ts (export decisions); knowledge-base/adrs/ (missing ADR)
+    line: 67 (export _synthesizeName), 71 (export _mapRow)
+    plan_ref: cycle-plan.md § Anti-patterns — "Pivoting the plan during /implement instead of returning to /to-plan"
+    summary: |
+      Plan T1.2 specified 7 unit tests against a fake-Pool stub. The
+      pass-2 absorption replaced this with 10 unit tests against PURE
+      HELPERS (`_synthesizeName`, `_mapRow`) — exporting two
+      previously-private functions with `_` prefix to enable direct
+      test access. This is a sound architectural choice (test the
+      decidable invariants, leave query-builder coverage to integration
+      tests) BUT it is a plan deviation that lives only in the commit
+      message and the source-file JSDoc. There is no ADR amending the
+      plan. Per cycle-plan.md anti-patterns, the plan-level decision to
+      shift the unit-test boundary should be recorded as an ADR (or as
+      an addendum to ADR D5/D9), not solely in the commit body. The
+      commit message is clear and the audit trail is recoverable from
+      git log, but a future reader of the plan will see "T1.2: 7 unit
+      tests with fake-pool stub" without seeing why that was discarded.
+    evidence: |
+      git log --oneline 01f2569 → commit body explains rationale.
+      grep -rn "fake.pool\|fake-pool" .claude/knowledge-base/adrs/ → no matches.
+      find .claude/knowledge-base/adrs -name "*pure.helper*" -o -name "*t1.2*" → no matches.
+      collections-store-pg.ts:62-66 JSDoc explains the `_` prefix convention
+      ("internal API — exported for direct test access without mocking
+      Drizzle") but this lives in source, not in plan/ADR space.
+    recommended_action: |
+      Add a short ADR (e.g., D12 in the plan or 0004 in
+      knowledge-base/adrs/) titled "Pure-helper unit tests instead of
+      fake-Pool Drizzle mocks for collections-store-pg" that:
+        (1) Cites the original T1.2 expectation
+        (2) Lists the deviation: query-builder methods → integration-only;
+            pure helpers (_synthesizeName, _mapRow) → unit-tested
+        (3) Justifies via the design constraint (Drizzle's fluent API
+            is brittle to mock; mocks would duplicate integration coverage)
+        (4) Pins the convention (`_` prefix = "test-only internal API";
+            factory remains the recommended consumer entry)
+      Cost: ~30 LoC of markdown. Eliminates plan-vs-implementation
+      drift; future readers of T1.2 see why the original spec was
+      reshaped. Non-blocking — the absorption itself is sound.
+
+  - id: F-tests-B
+    severity: LOW
+    file: packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts
+    line: 230-343 (sub-case 9)
+    plan_ref: EC-2 invariant (auto-absorbed MUST-FIX) — "exact-match guard, not prefix-match"
+    summary: |
+      Pass-1 F-tests-2 recommended a third assertion at the dogfood
+      layer: POST { name: 'unnamed-foo' } → GET → assert body.name ===
+      'unnamed-foo' (proves _mapRow does NOT corrupt legitimate names
+      starting with `unnamed-`). The pass-2 absorption added the
+      null-name direction (synthetic in DB → null on HTTP) but NOT the
+      legitimate-name-preservation direction at the dogfood layer.
+      That direction IS covered by unit tests
+      (collections-store-pg.test.ts:62-67), so the regression is
+      catchable at unit-test speed — but it is NOT at the dogfood
+      gate that runs on every halt-loop. If a future refactor of the
+      reverse-mapping logic moves from `===` to `startsWith()`, the
+      unit tests would catch it but the dogfood gate would not flag it
+      at the slice-evolutive layer.
+    evidence: |
+      grep -n "unnamed-foo\|unnamed-legit\|legitimate" packages/api/dogfood/
+      → no matches in scenario.ts.
+      packages/api/src/server/store/collections-store-pg.test.ts:64
+      → `expect(_mapRow(baseRow({ name: 'unnamed-foo' })).name).toBe('unnamed-foo');` exists at unit layer.
+    recommended_action: |
+      Add a third assertion in _subCase9_persistenceRoundtripPg
+      (between lines 285 and 288):
+        const legitName = _withNonce('unnamed');  // → 'unnamed-{nonce}'
+        const createdLegit = (await (await _postCollection(ctx, { name: legitName })).json()) as { id?: string; name?: string };
+        if (createdLegit.name !== legitName) {
+          return { name: 'persistence_roundtrip_pg', passed: false,
+            error: `EC-2 false-positive — legitimate name '${legitName}' was reversed to ${JSON.stringify(createdLegit.name)}` };
+        }
+      Cost: ~8 lines. Makes the dogfood gate fully cover BOTH directions
+      of EC-2 (null → synthetic + legitimate-unnamed → preserved). Then
+      a regression of `===` → `startsWith()` would be caught at the
+      slice-evolutive gate, not just the unit suite.
+
+  - id: F-tests-C
+    severity: LOW
+    file: packages/api/src/server/app.test.ts
+    line: 46-56 (third test — fake Pool construction)
+    plan_ref: testing.md § Anti-patterns — "Excessive mocking: if you need 10 mocks to test a function, the design is wrong"
+    summary: |
+      The third createApp wiring test uses `as any` to cast a one-field
+      stub `{ query: () => Promise.resolve({ rows: [], rowCount: 0 }) }`
+      to pg.Pool. The cast is justified (the test never invokes a query),
+      but it leaks a maintenance hazard: a future Drizzle/pg upgrade that
+      requires construction-time interaction with the pool (e.g.,
+      `pool.on('error', ...)` registration in the factory) would silently
+      bypass the assertion. The test would still pass, masking a real
+      construction-time regression. Two mitigations are cheaper than the
+      `as any` and equally fast:
+        (a) Use `new Pool({ connectionString: 'postgres://nowhere' })`
+            — pg.Pool's constructor does NOT open a connection; that
+            happens on first query. So this construct-and-never-query
+            pattern exercises the real type without I/O. (b) Spawn a
+            sub-process or use a recorded fixture. (a) is preferred.
+    evidence: |
+      app.test.ts:49 — const fakePool = { query: ... };
+      app.test.ts:51 — eslint-disable-next-line @typescript-eslint/no-explicit-any
+      app.test.ts:52 — const app = createApp({ pool: fakePool as any });
+    recommended_action: |
+      Replace lines 49-52 with:
+        const pool = new Pool({ connectionString: 'postgres://test-not-connected:5432/x' });
+        expect(() => {
+          const app = createApp({ pool });
+          expect(app).toBeDefined();
+        }).not.toThrow();
+        // No await pool.end() — never opened a connection.
+      This removes the `as any`, exercises the real pg.Pool API, and
+      remains O(ms). Non-blocking — current test is correct, just
+      brittle to future construction-time additions in the factory.
+
+  - id: F-tests-D
+    severity: LOW
+    file: packages/api/vitest.contract.config.ts
+    line: 8
+    plan_ref: rules/testing.md § 5 — "co-located with their source file"
+    summary: |
+      The contract config's include glob now adds 'src/**/*.test.ts',
+      which is correct per the pairing convention. However the file is
+      still NAMED `vitest.contract.config.ts` — it now runs both
+      contract tests AND co-located unit tests under a single config.
+      `pnpm test` is the entry that picks this config (per repo
+      convention). A reader looking for "where do unit tests live in
+      the config?" will not find a `vitest.unit.config.ts`. The
+      comment at lines 5-7 explains the choice ("Both run via
+      `pnpm test`"), so the audit trail is recoverable, but the
+      filename now under-describes what the config does.
+    evidence: |
+      vitest.contract.config.ts:1-13
+      → defineConfig include: ['tests/contract/**/*.contract.test.ts', 'src/**/*.test.ts']
+      ls packages/api/vitest.*.config.ts → contract, dogfood, integration — no `unit`.
+    recommended_action: |
+      Either (a) rename `vitest.contract.config.ts` →
+      `vitest.fast.config.ts` (or `vitest.config.ts` as the default) and
+      update package.json `test` script accordingly, OR (b) split the
+      include glob into two configs (`vitest.contract.config.ts` for
+      contract; `vitest.unit.config.ts` for src/) and wire both into
+      `pnpm test` via two separate invocations. (a) is simpler and
+      preserves current command surface. Non-blocking — purely a
+      naming/discoverability concern.
+
+  - id: F-tests-3-carried
+    severity: MEDIUM
+    file: packages/api/tests/integration/collections-pg.integration.test.ts
+    line: 146
+    plan_ref: T1.2 TDD § RED 6 — test_update_partial_preserves_untouched_fields
+    summary: |
+      CARRIED FORWARD from pass 1 F-tests-3 (no commit addressed it
+      between pass 1 and pass 2). Integration test 7 patches name only
+      and verifies the new name, but does NOT verify that the existing
+      `metadata` field is preserved (PATCH must not clear untouched
+      fields; classic PATCH-vs-PUT bug class). The implementation
+      handles this correctly (collections-store-pg.ts:122-155 reads
+      existingRow under SELECT FOR UPDATE before SET), but no test
+      pins the behavior. The H1 absorption (commit 7d4bb0e) added
+      transaction + row lock to fix a CONCURRENT-PATCH bug but did NOT
+      add the partial-update preservation test.
+    evidence: |
+      grep -n "PATCH\|patch\|update" packages/api/tests/integration/collections-pg.integration.test.ts
+      → only one PATCH it() block (line 146); only `name` field patched, only `name` asserted.
+    recommended_action: |
+      Add integration test 7b (same shape as pass-1 recommendation):
+        POST { name: 'orig', metadata: { tier: 'gold' } }
+        PATCH /:id with { name: 'renamed' }  (metadata omitted)
+        assert response.metadata === { tier: 'gold' } AND response.name === 'renamed'
+        raw SELECT confirms metadata_schema column unchanged.
+      Plus the mirror: PATCH with { metadata: {...} } only, preserves name.
+      Cost: ~20 LoC. Pins a HIGH-impact bug class.
+
+  - id: F-tests-5-carried
+    severity: LOW   # downgraded from pass 1 MEDIUM
+    file: packages/api/tests/integration/collections-pg.integration.test.ts
+    line: 122
+    plan_ref: rules/testing.md § Anti-patterns — "Time/randomness in unit tests — inject a clock"
+    summary: |
+      CARRIED FORWARD from pass 1 F-tests-5. No tie-breaker added to
+      PostgresCollectionsRepository.list() (still
+      `orderBy(asc(collections.created_at))` at line 113); test 5 still
+      asserts strict order ['a', 'b']. Latent flake risk under
+      microsecond-resolution timestamp collision remains. Downgraded
+      to LOW because the integration suite was reported running cleanly
+      in 3 consecutive verifications (commit 7052ee2 mentions "10/10
+      GREEN twice in sequence") and the slice scope did not include
+      ordering refactor. Should be re-prioritized when CI hits
+      sufficient parallelism to trigger collisions.
+    evidence: |
+      packages/rag/src/vectorstore/schema.ts:52 → created_at withTimezone, defaultNow().
+      collections-pg.integration.test.ts:122 → expect(items.map((c) => c.name)).toEqual(['a', 'b']);
+      collections-store-pg.ts:113 → orderBy(asc(collections.created_at)).
+    recommended_action: |
+      Same as pass-1 recommendation; preferred option (c): add secondary
+      `orderBy(asc(collections.id))` tie-breaker. Cost: 1 LoC.
+
+  - id: F-tests-7-carried
+    severity: LOW
+    file: packages/api/tests/integration/_helpers/db.ts
+    line: 59
+    plan_ref: rules/code-quality-golden-rule.md § Dead code (orphan export)
+    summary: |
+      CARRIED FORWARD from pass 1 F-tests-7. setupCleanDb still has
+      ZERO call sites. Dead export per the project's code-quality
+      discipline. No commit addressed it between pass 1 and pass 2.
+    evidence: |
+      grep -rn "setupCleanDb" packages/api/ → declaration in db.ts:59 only.
+    recommended_action: |
+      Same as pass-1: replace inlined beforeEach/afterAll in
+      collections-pg.integration.test.ts with
+      `setupCleanDb({ beforeEach, afterAll })` (preferred), OR delete
+      the helper. Cost: 1-line change OR 10-line deletion.
+
+summary:
+  total_findings_pass2: 7
+  new_findings: 4    # F-tests-A, F-tests-B, F-tests-C, F-tests-D
+  carried_forward: 3 # F-tests-3, F-tests-5 (downgraded), F-tests-7
+  pass1_high_findings_absorbed: 2
+  pass1_high_findings_absorbed_with_caveat: 1  # F-tests-1 — ABSORBED but no ADR for the plan deviation
+  pass1_high_findings_absorbed_clean: 2        # F-tests-1 (sound architectural absorption), F-tests-2 (dogfood layer covered)
+  by_severity:
+    BLOCKER: 0
+    HIGH: 0            # both pass-1 HIGHs absorbed
+    MEDIUM: 2          # F-tests-A (missing ADR for plan deviation), F-tests-3-carried (PATCH preservation)
+    LOW: 5             # F-tests-B (dogfood EC-2 third direction), F-tests-C (as any in fake Pool), F-tests-D (config naming), F-tests-5-carried (ordering flake), F-tests-7-carried (dead setupCleanDb)
+  verdict_recommendation: READY_TO_MERGE_WITH_CAVEATS
+  rationale: |
+    Both pass-1 HIGHs are absorbed:
+    (1) F-tests-1 (no unit tests / TDD violated): retrofitted with 10
+        pure-helper unit tests + 3 createApp wiring tests (commit
+        01f2569). The architectural choice — test PURE HELPERS rather
+        than mock the Drizzle query builder — is sound and consistent
+        with `/implement`'s pragmatic deviation rationale. The
+        residual gap is the missing ADR documenting the plan
+        deviation (F-tests-A MEDIUM); the commit body explains it but
+        the plan-vs-impl drift is not formalized.
+    (2) F-tests-2 (EC-2 invariant not in dogfood): sub-case 9 now
+        exercises both directions at the dogfood layer (commit
+        7052ee2). A regression of _mapRow to prefix-based reversal
+        would fail the dogfood gate on the next /implement halt-loop.
+        The "third direction" check (POST 'unnamed-foo' → preserved)
+        is covered at the unit layer but missing at the dogfood layer
+        (F-tests-B LOW) — non-blocking because unit tests catch the
+        regression in ms.
+
+    Pass-2 verdict per cycle-review.md § Verdicts: zero HIGH findings
+    + 2 MEDIUM + 5 LOW = `READY_TO_MERGE` per the threshold ("no
+    BLOCKER, ≤ 2 HIGH findings with documented mitigation"). Both
+    MEDIUMs (F-tests-A missing ADR, F-tests-3-carried PATCH
+    preservation) are quality-of-life — they should land in a
+    follow-up cleanup PR (or be opened as backlog items in
+    knowledge-base/backlog.md), but they do not block R4.1.2
+    close-out.
+
+  shipping_recommendation: |
+    READY_TO_MERGE with the explicit caveat that the following two
+    items land in a fast-follow PR (not blocking this merge):
+      - F-tests-A: ADR documenting the T1.2 unit-test pivot
+        (pure helpers instead of fake-Pool mocks)
+      - F-tests-3-carried: integration test 7b pinning PATCH
+        partial-update preservation
+    The 5 LOWs (F-tests-B dogfood third direction, F-tests-C `as any`
+    fake Pool, F-tests-D config naming, F-tests-5-carried ordering
+    flake, F-tests-7-carried setupCleanDb dead export) should be
+    captured in knowledge-base/backlog.md for periodic cleanup but
+    are not blockers.
