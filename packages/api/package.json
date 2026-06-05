@@ -12,8 +12,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern || true",
     "test": "vitest run --config vitest.contract.config.ts",
+    "test:dogfood": "vitest run --config vitest.dogfood.config.ts",
     "start": "tsx src/server.ts",
-    "smoke": "bash scripts/smoke.sh"
+    "smoke": "bash scripts/smoke.sh",
+    "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
