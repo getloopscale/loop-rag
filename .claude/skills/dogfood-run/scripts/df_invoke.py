@@ -31,15 +31,22 @@ _VERDICT_RE = re.compile(
 )
 
 
-def invoke(plan_slug: str, repo_root: Path, *, timeout_s: int = 600) -> dict | None:
+def invoke(plan_slug: str, repo_root: Path, *, timeout_s: int = 600, write_evidence: bool = True) -> dict | None:
     """Run `pnpm --filter looprag-api dogfood-run` and parse verdict JSON.
 
     The runner writes its verdict between fixed markers in stdout. We extract
     the JSON block via regex (resilient to surrounding pnpm/server log noise)
     and return the parsed dict.
 
-    Forwards `DOGFOOD_WRITE_EVIDENCE` and `SLICE_SLUG` env when set (plan EC-5
-    absorbed: write-evidence controlled via env var, not CLI flag).
+    Args:
+      plan_slug:      Plan slug, forwarded as SLICE_SLUG env (tags evidence files).
+      repo_root:      Project root (cwd for the pnpm subprocess).
+      timeout_s:      Subprocess timeout. Default 600s for OpenAI roundtrips.
+      write_evidence: When False, propagates DOGFOOD_WRITE_EVIDENCE=0 env so the
+                      runner skips writing the evidence file (e.g., CI dry-runs,
+                      programmatic gate checks where the JSON verdict suffices).
+                      Default True per plan T2.2 spec + EC-5 (env-var mechanism,
+                      NOT a CLI flag).
 
     Returns parsed JSON dict on success, or None on failure (gracefully
     degraded — callers handle as SKIP per WARN-only invariant).
@@ -51,10 +58,13 @@ def invoke(plan_slug: str, repo_root: Path, *, timeout_s: int = 600) -> dict | N
 
     cmd = ["pnpm", "--filter", "looprag-api", "dogfood-run"]
 
-    # Forward env (slice slug helps the runner tag evidence files)
+    # Forward env: slice slug tags evidence files; DOGFOOD_WRITE_EVIDENCE
+    # gates evidence file write (env-var mechanism per EC-5, NOT a CLI flag)
     env = os.environ.copy()
     if plan_slug:
         env.setdefault("SLICE_SLUG", plan_slug)
+    if not write_evidence:
+        env["DOGFOOD_WRITE_EVIDENCE"] = "0"
 
     try:
         result = subprocess.run(
