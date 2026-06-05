@@ -2,7 +2,6 @@
 name: ast-grep
 description: Structural search and refactor across multi-language codebases via tree-sitter patterns. Use when you need queries Grep can't express — function signatures, class hierarchies, decorator + function, call sites, async patterns, type definitions. Especially useful inside knowledge-base/references/ during /discover-execute. Composable from any context.
 user-invocable: true
-paths: ["**/*.go", "**/*.py", "**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.rs", "**/*.java", "**/*.kt", "**/*.cs", "**/*.rb", "**/*.cpp", "**/*.c", "**/*.h"]
 allowed-tools: Bash Read Glob
 argument-hint: "{pattern} [--lang LANG] [--path PATH]"
 ---
