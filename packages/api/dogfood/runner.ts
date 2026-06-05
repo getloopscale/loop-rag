@@ -112,9 +112,18 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     });
   });
 
+  // F-dom-2 absorbed: wrap server.close() in an awaitable Promise so the
+  // teardown actually drains before we proceed. Fire-and-forget close leaks
+  // file descriptors between back-to-back runner invocations.
+  const closeServer = async (): Promise<void> => {
+    await new Promise<void>((resolveClose) => {
+      server.close(() => resolveClose());
+    });
+  };
+
   const address = server.address();
   if (address === null || typeof address === 'string') {
-    server.close();
+    await closeServer();
     const v: VerdictJson = {
       verdict: 'DOGFOOD_BLOCKED',
       score_cap: 0,
@@ -151,7 +160,7 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       }
     }
   } finally {
-    server.close();
+    await closeServer();
   }
 
   const regression = await detectRegressions(slice, results, { projectRoot: opts.projectRoot });
