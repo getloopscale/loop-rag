@@ -1,0 +1,238 @@
+agent: review-r4-api-collections-pg-domain-infrastructure
+review_target: main..HEAD for plan r4-api-collections-pg
+domain: infrastructure
+domain_anchors_consulted:
+  - .claude/knowledge-base/plans/r4-api-collections-pg-plan.md (ADRs D3, D4, D5, D7, D8, D9, D10; EC-1, EC-3, EC-4)
+  - .claude/rules/architecture.md § DIP, layered boundaries
+  - .claude/rules/cycle-dogfood-run.md § preconditions + WARN-only invariant
+  - .claude/rules/dogfood-run-golden-rule.md § 3 hard caps (LOOPRAG_PG_URI/Postgres)
+  - packages/rag/tests/integration/_helpers/db.ts (pattern source for api helper)
+  - packages/rag/src/vectorstore/schema.ts (collections table — name notNull/unique, metadata_schema only)
+  - docker-compose.yaml (pgvector v0.5.1)
+  - packages/rag/package.json scripts.db:push (drizzle-kit + CREATE EXTENSION bootstrap)
+domain_specific_patterns_checked:
+  - Pool lifecycle ownership — caller owns (ADR D4)
+  - SIGTERM/SIGINT cleanup chain (server.close → pool.end → process.exit)
+  - Dogfood runner closePool() in finally after closeServer()
+  - Env propagation through df_invoke subprocess → pnpm → node --env-file
+  - docker-compose pgvector container + healthcheck readiness
+  - Migration story reuses packages/rag db:push (no new tooling per ADR D3)
+  - Schema mapping slice-mínimo vs richer R0.2 schema (ADR D5, EC-1)
+  - INSERT default safety on extra columns (description, is_default partial unique, context_aware, limits)
+  - TRUNCATE CASCADE scope adequacy for slice-mínimo
+  - drizzle-orm node-postgres driver wiring (drizzle(pool) factory)
+findings:
+  - id: F-dom-1
+    severity: HIGH
+    file: .claude/skills/dogfood-run/scripts/df_invoke.py
+    line: 59-67
+    plan_ref: Plan v1.1 Final Phase Integration Validation; cycle-dogfood-run.md § preconditions; dogfood-run-golden-rule § 3 hard cap #3 (Postgres reachable)
+    domain_anchor: cycle-dogfood-run.md § "Required environment — LOOPRAG_PG_URI exported AND docker compose up -d pgvector healthy"
+    summary: |
+      The /implement halt-loop run for r4-api-collections-pg surfaced a dogfood_run WARN because the
+      runner's persistence_roundtrip_pg sub-case reported "SLICE_SLUG=r4-api-collections-pg but
+      LOOPRAG_PG_URI is not set" (evidence file 2026-06-05-164706-r4-api-collections-pg/run.json
+      verdict: DOGFOOD_REGRESSION; prior 2026-06-05-164249-r4-api-collections-pg verdict: DOGFOOD_PASS).
+      Root cause: df_invoke.py does `os.environ.copy()` + adds only SLICE_SLUG. The runner script
+      relies on `node --env-file=../../.env` (packages/api/package.json:19) as the SOLE source of
+      LOOPRAG_PG_URI for the spawned Node process when invoked via pnpm by df_invoke. If the .env
+      file is absent (e.g., CI without secret materialization), gitignored (so a fresh clone never
+      has it), or located at a different working-tree depth (the path is relative to packages/api/
+      cwd), the env var is NOT propagated and the persistence sub-case fails — producing a spurious
+      DOGFOOD_REGRESSION evidence file that is preserved in audit trail forever, polluting the
+      regression baseline (next run compares against this red baseline).
+    evidence: |
+      ```python
+      # .claude/skills/dogfood-run/scripts/df_invoke.py:63-67
+      env = os.environ.copy()
+      if plan_slug:
+          env.setdefault("SLICE_SLUG", plan_slug)
+      if not write_evidence:
+          env["DOGFOOD_WRITE_EVIDENCE"] = "0"
+      # NO explicit forwarding of LOOPRAG_PG_URI / DOGFOOD_USD_CAP / other dogfood prereqs
+      ```
+      ```json
+      // .claude/knowledge-base/dogfood/evidence/2026-06-05-164706-r4-api-collections-pg/run.json
+      "verdict": "DOGFOOD_REGRESSION",
+      "errors": [ "persistence_roundtrip_pg: SLICE_SLUG=r4-api-collections-pg but LOOPRAG_PG_URI is not set" ]
+      ```
+    recommended_action: |
+      Two complementary fixes (both small, both within slice scope):
+      1. In df_invoke.py, explicitly propagate the documented dogfood-run prereq envs even if not
+         present in os.environ — emit a clear SKIP/BLOCKED reason rather than silently running
+         and failing the persistence sub-case. Concretely: if SLICE_SLUG triggers a pg-slice (the
+         set is small enough to enumerate or detect via runner's own logic), pre-check that
+         LOOPRAG_PG_URI is set in env before invoking pnpm; on absence, return a synthesized
+         DOGFOOD_BLOCKED dict with reason='LOOPRAG_PG_URI not propagated to df_invoke env' so the
+         operator sees the gap and no false-positive REGRESSION evidence file is written.
+      2. In runner.ts, when SLICE_SLUG identifies a pg-bound slice (currently hardcoded
+         'r4-api-collections-pg' at line 114) AND LOOPRAG_PG_URI is unset, emit DOGFOOD_BLOCKED
+         (hard cap #3 per golden rule) BEFORE the scenarios run — not after sub-case 9 fails.
+         Currently the runner happily boots in in-memory mode, sub-case 9 returns failed result,
+         regression detector promotes it to DOGFOOD_REGRESSION. The correct hard-cap behavior is
+         BLOCKED at preflight, which writes no failure evidence and does not pollute baseline.
+
+  - id: F-dom-2
+    severity: MEDIUM
+    file: packages/api/dogfood/runner.ts
+    line: 113-115
+    plan_ref: ADR D4 — pool ownership at runner top + lifecycle in finally; ADR D6 — env-gated sub-case 9
+    domain_anchor: architecture.md § "Composition root is at the top... All wiring of concretes into interfaces happens there"
+    summary: |
+      The runner hardcodes the slice slug for pg-mode triggering: `usesPg = slice === 'r4-api-collections-pg' && pgUri !== undefined && pgUri !== ''`. This couples generic infrastructure (the runner) to a specific slice name and will not scale — the next pg-bound slice (R4.1.3 documents-pg, R4.1.4 chunks-pg per ROADMAP) will silently boot in-memory until somebody remembers to add another `|| slice === 'r4-api-documents-pg'` clause. The contract should be inverted: "use pool when LOOPRAG_PG_URI is set, regardless of slice slug; the in-memory fallback exists only for the slug-less / no-env case the runner already supports". The current SLICE_SLUG gate is appropriate for the SCENARIO sub-case 9 (which is slice-specific), not for the POOL injection (which is generic infrastructure).
+    evidence: |
+      ```ts
+      // packages/api/dogfood/runner.ts:113-115
+      const pgUri = process.env['LOOPRAG_PG_URI'];
+      const usesPg = slice === 'r4-api-collections-pg' && pgUri !== undefined && pgUri !== '';
+      const pool = usesPg ? new Pool({ connectionString: pgUri }) : undefined;
+      ```
+    recommended_action: |
+      Change the predicate to `const usesPg = pgUri !== undefined && pgUri !== ''`. The scenario-side
+      env gate (SLICE_SLUG !== 'r4-api-collections-pg' → skip sub-case 9) remains in scenario.ts and
+      continues to do its job. The runner's only responsibility is "if Postgres is reachable, wire
+      it; else in-memory". This also makes the runner's behavior align with src/server.ts (which
+      already inverts the dependency correctly — `pool = pgUri === undefined ? undefined : new Pool(...)`
+      at server.ts:22, without any slug coupling).
+
+  - id: F-dom-3
+    severity: MEDIUM
+    file: packages/api/src/server.ts
+    line: 50-54
+    plan_ref: ADR D4 — SIGTERM cleanup chain (server.close → pool.end → process.exit); EC-3 (silent in-memory fallback in prod)
+    domain_anchor: cycle-dogfood-run.md § "Real HTTP + real Postgres + real OpenAI — no mocks"; Unbreakable Rule 8 (fail-fast)
+    summary: |
+      The prod entrypoint shutdown sequence is correct in principle (server.close → pool.end → process.exit) but lacks two production hygiene safeguards that the runner.ts version DOES have:
+      (a) No try/finally around pool.end() — if pool.end() throws (e.g., connection already broken, in-flight queries error), process.exit(0) is never reached and the container hangs until killed externally (Docker kills after timeout, costing 10-30s on every deploy). The runner uses `await closePool();` inside a finally block (runner.ts:183-186) — same pattern should apply here.
+      (b) No timeout safety net — both server.close and pool.end can hang indefinitely if a client connection is wedged. Production deployments need a worst-case shutdown deadline (e.g., `setTimeout(() => process.exit(1), 30_000).unref()` at the top of shutdown()) to guarantee the container exits even when graceful drain fails.
+    evidence: |
+      ```ts
+      // packages/api/src/server.ts:38-54
+      async function shutdown(signal: string): Promise<void> {
+        console.log(`[looprag-api] received ${signal}; shutting down...`);
+        await new Promise<void>((resolve, reject) => {
+          server.close((err) => { if (err) reject(err); else resolve(); });
+        });
+        if (pool !== undefined) {
+          await pool.end();  // <-- if this throws, process.exit(0) below is unreachable
+        }
+        process.exit(0);
+      }
+      ```
+    recommended_action: |
+      Wrap the pool.end() in try/finally and add a shutdown deadline:
+      ```ts
+      async function shutdown(signal: string): Promise<void> {
+        console.log(`[looprag-api] received ${signal}; shutting down...`);
+        const deadline = setTimeout(() => {
+          console.error('[looprag-api] graceful shutdown timeout; force exit');
+          process.exit(1);
+        }, 30_000);
+        deadline.unref();
+        try {
+          await new Promise<void>((resolve, reject) => {
+            server.close((err) => { if (err) reject(err); else resolve(); });
+          });
+        } finally {
+          if (pool !== undefined) {
+            try { await pool.end(); }
+            catch (err) { console.error('[looprag-api] pool.end failed:', err); }
+          }
+          process.exit(0);
+        }
+      }
+      ```
+
+  - id: F-dom-4
+    severity: MEDIUM
+    file: packages/api/src/server/store/collections-store-pg.ts
+    line: 75-152
+    plan_ref: ADR D4 — caller owns pool lifecycle; ADR D10 — pg ^8.13 + drizzle-orm ^0.45
+    domain_anchor: architecture.md § "Composition root... wiring of concretes into interfaces happens there" / "Adapters implement domain interfaces"
+    summary: |
+      The Postgres repository factory takes a `Pool` directly. There is no pool tuning anywhere in the new code (server.ts:22 also passes only `{connectionString: pgUri}`). Default node-postgres Pool settings are: max=10, idleTimeoutMillis=10000, connectionTimeoutMillis=0 (infinite). For a slice-mínimo this is acceptable, but two of these defaults bite in production:
+      (a) connectionTimeoutMillis=0 — a misconfigured / firewalled LOOPRAG_PG_URI causes the FIRST request to hang INDEFINITELY (until the OS-level TCP retry timeout, typically ~120s). The healthz endpoint would not catch this since healthz currently doesn't probe the pool. Operators will discover the misconfig only via end-user-facing timeouts.
+      (b) statement_timeout not set on the connection / pool — a hung query holds a pool slot until killed manually. For collections CRUD this is unlikely, but the pattern lands here for all future R4.1.x slices to inherit.
+      Per ADR D4 the operator owns lifecycle; per the same ADR the pool is created at the COMPOSITION ROOT. That makes server.ts the right place to tune — but no tuning exists there either. The repository factory is opinion-free, which is correct; the gap is in the composition root.
+    evidence: |
+      ```ts
+      // packages/api/src/server.ts:22
+      const pool = pgUri === undefined ? undefined : new Pool({ connectionString: pgUri });
+      // No max, idleTimeoutMillis, connectionTimeoutMillis, statement_timeout, application_name
+      ```
+      ```ts
+      // packages/api/dogfood/runner.ts:115
+      const pool = usesPg ? new Pool({ connectionString: pgUri }) : undefined;
+      // Same — defaults only
+      ```
+    recommended_action: |
+      Add explicit production-friendly defaults at the composition root (server.ts) — at minimum a connectionTimeoutMillis (5_000 ms is reasonable to fail-fast on misconfig) and an application_name (helps Postgres-side query identification in pg_stat_activity). Example:
+      ```ts
+      const pool = pgUri === undefined ? undefined : new Pool({
+        connectionString: pgUri,
+        connectionTimeoutMillis: 5_000,
+        idleTimeoutMillis: 30_000,
+        application_name: 'looprag-api',
+      });
+      ```
+      Document the choice in a brief comment referencing ADR D4. The dogfood runner can keep defaults since it boots ephemerally; only the prod entrypoint matters.
+
+  - id: F-dom-5
+    severity: LOW
+    file: packages/api/tests/integration/_helpers/db.ts
+    line: 42-45
+    plan_ref: ADR D8 — TRUNCATE between tests
+    domain_anchor: testing.md § "Tests are independent — no shared mutable state, no order dependency"
+    summary: |
+      The api package's truncateAll() does `TRUNCATE TABLE collections RESTART IDENTITY CASCADE`. CASCADE correctly propagates to documents (FK ON DELETE CASCADE) → chunks → embeddings. However, the rag package's equivalent helper (packages/rag/tests/integration/_helpers/db.ts:34-38) lists ALL tables explicitly: `TRUNCATE TABLE webhook_deliveries, webhook_endpoints, embeddings, chunks, documents, collections RESTART IDENTITY CASCADE`. The api's narrower scope leaves webhook_endpoints / webhook_deliveries un-truncated; if a future slice (R3.2 webhook delivery) inserts webhook rows in api integration tests, they will leak across runs. The plan's ADR D8 already anticipates this ("when R4.1.3 documents/chunks/embeddings entrarem, truncateAll() expande para cobrir cascade order") but is silent on the unrelated webhook tables. Minor today; will become a regression when webhook handler tests land.
+    evidence: |
+      ```ts
+      // packages/api/tests/integration/_helpers/db.ts:44
+      await pool.query('TRUNCATE TABLE collections RESTART IDENTITY CASCADE');
+      ```
+      ```ts
+      // packages/rag/tests/integration/_helpers/db.ts:36-37
+      await pool.query(
+        'TRUNCATE TABLE webhook_deliveries, webhook_endpoints, embeddings, chunks, documents, collections RESTART IDENTITY CASCADE',
+      );
+      ```
+    recommended_action: |
+      For the slice-mínimo this is fine — flag it as a deferred-fix to be addressed when the first non-cascade-reachable table (webhook_endpoints) enters api integration test scope. Add a TODO comment in db.ts:42 referencing the future expansion to keep the next reviewer/implementer aware. No urgent change for r4-api-collections-pg merge.
+
+  - id: F-dom-6
+    severity: LOW
+    file: docker-compose.yaml
+    line: 16
+    plan_ref: ADR D3 — REUSE existing infra (no new tooling for migrations)
+    domain_anchor: cycle-dogfood-run.md § "OPENAI_API_KEY exported AND LOOPRAG_PG_URI exported AND docker compose up -d pgvector healthy"
+    summary: |
+      docker-compose pins `ankane/pgvector:v0.5.1`. The ankane/pgvector image was deprecated in late 2024 — the upstream now lives at `pgvector/pgvector`. The version v0.5.1 is also two minor versions behind current upstream (latest stable is 0.8.x as of 2026-06). This is fine for slice-mínimo today (the api uses no pgvector-specific features beyond the extension presence check) but: (a) the deprecated image will eventually stop receiving security patches; (b) the rag package's R1.4 HNSW retriever DOES depend on pgvector features and would benefit from newer versions. Plan ADR D3 says "reuse what works" — but cycle-deps-audit is supposed to catch image / dependency drift. This was not flagged in deps-audit because the audit only scans package.json manifests, not docker-compose.
+    evidence: |
+      ```yaml
+      # docker-compose.yaml:16
+      image: ankane/pgvector:v0.5.1
+      ```
+    recommended_action: |
+      Defer to a separate slice (not r4-api-collections-pg scope) but raise as a follow-up: open a backlog entry for "migrate docker-compose to pgvector/pgvector:pg16-v0.8.0 (or current stable)". Validate via the existing api + rag integration suites — both should pass since the extension API is backward-compatible. No action needed for this PR merge.
+
+  - id: F-dom-7
+    severity: LOW
+    file: packages/api/package.json
+    line: 19
+    plan_ref: ADR D6 — sub-case 9 opens its own pg.Client via env; ADR D3 — REUSE existing infra
+    domain_anchor: cycle-dogfood-run.md § "OPENAI_API_KEY exported... loaded via `node --env-file=.env` or shell export"; Unbreakable Rule 3 (extreme honesty)
+    summary: |
+      The `dogfood-run` script is hardcoded to `node --env-file=../../.env`. Two infrastructure consequences:
+      (a) The path `../../.env` is relative to the pnpm-filter-resolved cwd (packages/api/). If anyone invokes the script from a different cwd or via a Docker context where the .env is mounted elsewhere, the env-file silently misses. Node 20+ will FAIL the process if the env-file is missing (per Node CLI docs: `--env-file` errors when the file doesn't exist). That's actually a good failure mode (loud, not silent), BUT it conflicts with the WARN-only invariant — the runner exits NON-ZERO if --env-file fails, which df_invoke.py:84 treats as `returncode != 0` → returns None → check_dogfood_run reports SKIP, not the intended BLOCKED. The infra fails the wrong way: silent (SKIP) instead of loud (BLOCKED with explicit reason).
+      (b) The .env file is gitignored (.gitignore:18) so a fresh clone never has it. The .env.example template documents what env vars are expected (LOOPRAG_PG_URI is referenced in README); the path coupling means a developer who copies .env.example to packages/api/.env (a natural instinct) would not have the script find it. The only valid location is the repo root.
+    evidence: |
+      ```json
+      // packages/api/package.json:19
+      "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
+      ```
+      `.gitignore:18` lists `.env` as gitignored. The path `../../.env` resolves only from packages/api/ as cwd.
+    recommended_action: |
+      Two small mitigations:
+      1. Use Node's optional env-file syntax: `node --env-file-if-exists=../../.env --import tsx ...` (Node 22+) OR fall back to a wrapper that pre-checks existence. This converts the silent-miss into an explicit log.
+      2. Document the expected .env location (repo root, NOT packages/api/) in a HOW-TO section of packages/api/ROADMAP.md or a new packages/api/README.md. The README absence is itself a smell — operators have no entrypoint to "how do I run this?" beyond reading pnpm scripts.
+      Neither is blocking for the slice; both reduce operator friction on first-run.
