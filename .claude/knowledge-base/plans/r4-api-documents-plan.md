@@ -1,0 +1,598 @@
+# Plan: R4.1.3 — `r4-api-documents` — Async document ingest at thousands-of-users scale
+
+> **Version 1.0** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+
+## Goal
+
+> "Enable `looprag-api` `/v1/documents` async ingest at thousands-of-users scale via pg-boss worker + 4-state status machine + SHA256 content-hash idempotency + token-bucket backpressure + per-stage Postgres checkpoints, measured by `SLICE_SLUG=r4-api-documents LOOPRAG_PG_URI=... OPENAI_API_KEY=... pnpm --filter looprag-api dogfood-run` returning DOGFOOD_PASS with NEW scenario `s002-document-ingest-async` (3 sub-cases: POST raw TXT → poll until status=ready ≤ 30s → raw SELECT documents+chunks+embeddings counts > 0; duplicate POST same content returns 200 X-Idempotent:cached with same id; POST with invalid collection_id returns 404)."
+
+## Context
+
+`/grill-me r4-api-documents` halted at Q2 with NEEDS_DISCOVERY verdict when user surfaced thousands-of-users scale concern. Resolved decisions in [grill log](../grills/r4-api-documents-grill.md):
+- **Q1** (root): Single-slice FAANG-grade NOW (NOT split R4.1.3a+b). User explicitly chose to ship pg-boss + worker integration in one slice vs sliced.
+
+`/discover-plan r4-api-documents-ingest-at-scale` SHIPPABLE 96.0 + `/discover-execute` BLUEPRINT_COMPLETE + `/discover-confidence` SHIPPABLE 97.9 produced [blueprint v1.1](../discoveries/blueprints/r4-api-documents-ingest-at-scale-blueprint.md) with 6 ADRs (D1-D6) grounded in 25 verified citations across 6 reference projects (r2r + AnythingLLM + pg-boss + BullMQ + inngest-js + llama_index).
+
+Blueprint ADR map (this plan locks each as a concrete task):
+- **D1** (Async ingest architecture): r2r state-machine + Postgres checkpoints (PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED)
+- **D2** (Queue + worker pattern): pg-boss v12.18.2 + separate `worker.ts` process; SIGTERM drain via `@ladjs/graceful` pattern
+- **D3** (Backpressure): in-process token-bucket layered over pg-boss group tiers; per-collection isolation
+- **D4** (Multi-tenancy): collection_id query scoping + namespace isolation per AnythingLLM pattern (workspace → collection adaptation)
+- **D5** (Idempotency): SHA256 content hash + collection_id composite key dedupe
+- **D6** (Partial-failure recovery): per-stage Postgres checkpoint writes + POST /retry endpoint
+
+Critical disclosure surfaced in blueprint Coverage Corner 2: **CVE-2026-31072** (CRITICAL 9.8 RCE in r2r/apscheduler — NO FIX AVAILABLE). This plan REJECTS apscheduler/Hatchet path; pg-boss is CVE-clean.
+
+Project rules consulted (Step 0 mandatory):
+- `architecture.md` — DIP nas fronteiras (lib/HTTP-API/persistência/worker); pool ownership at composition root; lib stateless
+- `testing.md` — pyramid unit/integration/E2E; flake intolerance
+- `cycle-dogfood-run.md` — anchor scenario s002 (NEW); env-gated by `SLICE_SLUG=r4-api-documents`
+- `code-quality-golden-rule.md` — wiring triad (caller + integration test + runtime metric) per new symbol
+- `dogfood-run-golden-rule.md § 4` — WARN-only invariant respected
+- `deps-audit-golden-rule.md` — pg-boss + @ladjs/graceful CVE audit gate
+- Unbreakable Rule 9 (não reinvente) — pg-boss + @ladjs/graceful adopted, NOT reimplemented
+
+Zero `*-patterns` skills available (`ls .claude/skills/ | grep -- '-patterns$'` empty). Blueprint serves as patterns-skill-equivalent.
+
+## Objective
+
+Each checkbox below MUST be ticked AND Goal metric observed:
+
+- [ ] `pg-boss` v12.18.2 added to `packages/api/package.json` deps + schema applied to looprag Postgres
+- [ ] NEW `packages/api/src/server/store/documents-store.ts` (in-memory + interface) + `documents-store-pg.ts` (Postgres impl with 5 methods + checkpoint writes) following collections-store pattern (slice-mínimo HTTP shape preserved)
+- [ ] NEW `packages/api/src/server/store/checkpoints-store-pg.ts` (per-stage checkpoint persistence per D6)
+- [ ] NEW `packages/api/src/server/lib/sha256-hash.ts` (content-hash dedupe helper per D5)
+- [ ] NEW `packages/api/src/server/lib/token-bucket.ts` (per-(provider, model) backpressure per D3)
+- [ ] NEW `packages/api/src/server/lib/queue.ts` (pg-boss client factory + job-name constants; injected via createApp({queue}))
+- [ ] NEW `packages/api/src/server/handlers/documents.ts` (POST raw + POST url + GET by_id + GET list + PATCH + DELETE + POST :id/retry) — handler enqueues to queue + responds 202 with status:pending
+- [ ] NEW `packages/api/src/worker.ts` (pg-boss worker entrypoint; processes ingest job; updates status state-machine + checkpoints; graceful drain via @ladjs/graceful)
+- [ ] NEW `packages/api/src/server/lib/ingest-state-machine.ts` (PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED transitions; checkpoint reads to enable per-stage resume)
+- [ ] NEW `packages/api/tests/integration/documents-pg.integration.test.ts` (≥ 12 scenarios: 4 POST + 2 GET list + 2 GET by_id + 2 PATCH + 2 DELETE + 1 idempotency + 1 invalid collection_id + 1 retry endpoint)
+- [ ] NEW `packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts` + `expected.md` (3 sub-cases per Goal)
+- [ ] `packages/api/dogfood/runner.ts` extended to boot worker subprocess when `SLICE_SLUG=r4-api-documents` (alongside HTTP server)
+- [ ] `packages/api/src/server/app.ts` `CreateAppOptions.queue?: pg-boss Boss` slot added
+- [ ] `packages/api/dogfood/_helpers/pg-bound-slugs.ts` updated: PG_BOUND_SLUGS includes `r4-api-documents`
+- [ ] Docker-compose service `worker` added (mirrors api shape; `pnpm --filter looprag-api worker`)
+- [ ] CHANGELOG `[Unreleased] § Added` entry
+- [ ] `packages/api/ROADMAP.md` R4.1.3 status → Done
+
+## ADRs
+
+### D1 — pg-boss v12.18.2 as queue engine (blueprint D2 absorbed)
+
+**Decision:** `pg-boss ^12.18.2` added as runtime dep in `packages/api/package.json`. Schema installed to looprag Postgres on first worker boot via `pg-boss`'s native auto-migration (creates `pgboss` schema with tables `job`, `archive`, `version`, `subscription`).
+
+**Rationale:** Per blueprint Coverage Corner 2: pg-boss is CVE-clean (0 osv.dev + 0 GitHub Advisories results); actively maintained (last commit 2026-05-01); uses Postgres-already-present (zero new infrastructure). Avoid Hatchet (cross-tenant disclosure GHSA-55gc-6fmc-fpx9 + Go backend dep), APScheduler (CRITICAL CVE-2026-31072 RCE without fix), Inngest (SaaS lock-in). Per Unbreakable Rule 9 (não reinvente).
+
+**Alternatives considered:** (a) BullMQ — viable but requires NEW Redis dep; not justified for the slice (Postgres-only baseline). (b) Hatchet — REJECTED per CVE. (c) APScheduler — REJECTED per CRITICAL CVE. (d) Inngest SaaS — REJECTED (lock-in).
+
+**Consequences:** `pg-boss` is a peer in the dep graph alongside `drizzle-orm`/`pg`. Worker is a 2nd long-running process. Schema migrations are pg-boss-native (auto on Boss.start()).
+
+### D2 — Separate worker process via `packages/api/src/worker.ts` (blueprint D2 absorbed)
+
+**Decision:** NEW `packages/api/src/worker.ts` (mirrors `src/server.ts` shape). Boots pg-boss `Boss({connectionString: env.LOOPRAG_PG_URI})` + registers ingest handler + SIGTERM drain. Operator runs `pnpm --filter looprag-api worker` (separate process from `pnpm start`). Docker compose +1 service `worker`.
+
+**Rationale:** Per blueprint Coverage Corner 4 + 6 ADR D2: HTTP latency profile ≠ ingest CPU profile (handler wants p99 low; ingest is CPU-heavy + OpenAI I/O). Cohabitar gera tail latency drift. Worker crash NÃO derruba HTTP (resiliência operacional). Scaling independent. Mirror `src/server.ts` DIP boundary: `resolvePool(env, warn, buildPool)` + `resolveQueue(env, warn, buildQueue)` exported as pure functions for `worker.test.ts` (testable without real Postgres).
+
+**Alternatives considered:** (a) Same process (HTTP + worker cohabit) — REJECTED per blueprint Q2 (architecture.md SRP + scaling decoupling). (b) Worker pool spawned by HTTP server — REJECTED (process-supervisor responsibility belongs to PID 1 / docker, not Node).
+
+**Consequences:** New deploy artifact (worker container). SIGTERM handler drains pg-boss before pool.end. Operator surface +1 process to monitor.
+
+### D3 — State-machine status with per-stage Postgres checkpoints (blueprint D1 + D6 absorbed)
+
+**Decision:** `documents.status` follows 4-state enum per R0.1: `pending | processing | ready | failed`. Internal `current_step` field tracks fine-grained progress: `received | parsing | embedding | storing | success | failed`. NEW tables `document_checkpoints(doc_id, stage_name, output_ref, completed_at)` write after each stage completes. Failure handler updates `status='failed'` + appends to `documents.errors[]` text array.
+
+**Rationale:** Per blueprint Coverage Corner 4 (r2r simple orchestration) + ADR D1 + D6: state-machine is the abstraction that survives swapping orchestration engine. Postgres checkpoints (vs llama_index's in-memory cache) enable cross-restart resume. POST `/v1/documents/{id}/retry` reads checkpoints + skips completed stages → avoids re-embedding cost (real $ saving on OpenAI bills).
+
+**Alternatives considered:** (a) llama_index hash-based caching — REJECTED (in-memory only, no cross-restart resume per blueprint Q1). (b) Hatchet single-step with retries=0 — REJECTED (no within-step resume + Hatchet adds Go-backend dep). (c) Full restart on every retry — REJECTED (re-embedding OpenAI cost per retry).
+
+**Consequences:** New table `document_checkpoints` (NOT in schema R0.2; needs migration). Worker MUST write checkpoint BEFORE state transition. Retry endpoint reads + skips.
+
+### D4 — SHA256 content-hash idempotency keyed on (collection_id, sha256_hash) (blueprint D5 absorbed)
+
+**Decision:** Before enqueuing ingest job: compute `SHA256(file_content)`; query `documents WHERE sha256_hash = ? AND collection_id = ?`. Found → 200 OK with existing `id` + `X-Idempotent: cached` header. Not found → 202 Accepted with new id + enqueue. NEW column `documents.sha256_hash text NOT NULL` + UNIQUE idx `(collection_id, sha256_hash)`.
+
+**Rationale:** Per blueprint Coverage Corner 4 + ADR D5: AnythingLLM does NOT enforce idempotency (negative finding); their `uuidv4()` per upload burns embedding cost on duplicates. Industry-standard pattern (OpenAI Vector Stores, Pinecone) is content-hash. Saves real $ on OpenAI bills + prevents quota waste. Mirror `external_id` partial-unique-idx (already in schema R0.2) for caller-provided idempotency keys (header `Idempotency-Key`).
+
+**Alternatives considered:** (a) Filename-only dedupe (AnythingLLM pattern) — REJECTED (file rename evades). (b) `external_id` only — REJECTED (caller may not provide it; first-time uploads dedupe-able). (c) Skip entirely — REJECTED (quota waste + cost).
+
+**Consequences:** New `documents.sha256_hash` column + unique idx requires schema migration (add to `packages/rag/src/vectorstore/schema.ts`; coordinate with lib slice). SHA256 compute happens in handler BEFORE enqueue.
+
+### D5 — Token-bucket backpressure layered over pg-boss group tiers (blueprint D3 absorbed)
+
+**Decision:** NEW `packages/api/src/server/lib/token-bucket.ts` — in-process LRU-backed `Map<key, {tokens, lastRefill}>` where key = `(provider, model)`. Default ceiling = OpenAI tier-1 (500 RPM embeddings). On embedder call: decrement; on 0, sleep `(tokens_needed * 60_000 / tier_RPM) ms`. Per-collection isolation via pg-boss group tiers (`{collection_id: max_concurrency}` from `collection_quotas` table).
+
+**Rationale:** Per blueprint Coverage Corner 4 + ADR D3: pg-boss provides concurrency cap natively (`.../pg-boss/src/manager.ts:154-199` cited in blueprint) but NOT token-bucket. Layering an in-process token-bucket gives both primitives without adding Redis (BullMQ alternative).
+
+**Alternatives considered:** (a) Switch to BullMQ for native token-bucket — REJECTED per D1 (no Redis). (b) Inngest cloud-throttled — REJECTED (SaaS).
+
+**Consequences:** ~50 LoC of token-bucket helper. Per-collection quota table feeds bucket capacity.
+
+### D6 — Collection_id query scoping + namespace isolation for multi-tenancy (blueprint D4 absorbed)
+
+**Decision:** Mirror AnythingLLM's workspace-scoped query pattern (`.../anythingllm/server/models/documents.js:34-36,209-211`), adapted to collection-scoped. Every `documents` query MUST include `WHERE collection_id = ?`. FK constraint already in schema R0.2 (`documents.collection_id → collections.id ON DELETE CASCADE`). Per-collection quotas table NEW: `collection_quotas(collection_id, monthly_doc_count_limit, monthly_storage_gb_limit, monthly_embed_usd_limit)`. Enforced at create-time (handler-side) NOT after. Vector namespace = `collection_id` (mirror their `namespace = workspace.slug`).
+
+**Rationale:** Per blueprint ADR D4: AnythingLLM's pattern is production-proven for per-tenant isolation; workspace-vs-collection delta is a label change. CAV-2 transferability MEDIUM (workspace-centric NOT multi-customer SaaS — we adapt).
+
+**Alternatives considered:** (a) RLS (row-level security) — REJECTED (complex setup, harder to debug). (b) Per-collection database schemas — REJECTED (scaling nightmare).
+
+**Consequences:** New `collection_quotas` table. Middleware enforces tenant scope on every collection-touching query. Quota check before SHA256 compute (cheap fail-fast).
+
+### D7 — Schema migration coordinated with packages/rag (NEW — emerged from inline analysis)
+
+**Decision:** New columns `documents.sha256_hash` + `documents.idempotency_key` AND new tables `document_checkpoints` + `collection_quotas` ADDED to `packages/rag/src/vectorstore/schema.ts`. Migration applied via existing `pnpm --filter looprag run db:push` (drizzle-kit). Coordinated as part of THIS slice (not a separate lib slice) per KISS — schema changes ARE the slice.
+
+**Rationale:** Per Unbreakable Rule 11 (YAGNI) + KISS: lifting schema changes to a separate slice ahead of R4.1.3 would delay the document slice for no benefit. The lib's schema.ts is the canonical source-of-truth and R4.1.3 is the consumer that proves the columns are needed. Slip schema changes into this slice's T0.1 preflight (mirror R4.1.2's T1.1 EC-4 absorbed pattern).
+
+**Alternatives considered:** (a) Lib slice ahead of R4.1.3 — REJECTED YAGNI. (b) Inline schema in api package — REJECTED (DRY violation; schema is SoT in lib).
+
+**Consequences:** `packages/rag/src/vectorstore/schema.ts` gains 2 columns + 2 tables. `pnpm --filter looprag run db:push` migration shipped in T0.1.
+
+### D8 — POST /v1/documents/raw vs POST /v1/documents/url separate endpoints (NEW)
+
+**Decision:** Two distinct endpoints: `POST /v1/documents/raw` (body = `{content, name?, external_id?, collection_id, metadata?, mode?}`) + `POST /v1/documents/url` (body = `{url, name?, external_id?, collection_id, metadata?, mode?}`). Per Zod schemas already defined in `packages/rag/src/core/document/create-document-params.ts` (CreateDocumentRawParams + CreateDocumentFromUrlParams separate types).
+
+**Rationale:** Lib already commits to discriminated types. Single endpoint with discriminated union body would conflate request validation semantics. Separate endpoints = simpler OpenAPI spec + simpler client SDK + matches r2r pattern (their `ingest_files` vs `ingest_chunks` separate).
+
+**Alternatives considered:** (a) Single endpoint `POST /v1/documents` with discriminated body — REJECTED (Zod types already separate). (b) `POST /v1/documents/upload` (multipart) — DEFERRED to a later slice (R4.1.x-upload); MVP supports raw + url only.
+
+**Consequences:** Two route registrations. Both share the same job-enqueue path. PATCH gets analogous split: `PATCH /v1/documents/:id/raw` + `PATCH /v1/documents/:id/url` + `PATCH /v1/documents/:id/metadata` (metadata-only).
+
+### D9 — mode validation: reject non-fast at handler boundary (NEW)
+
+**Decision:** Handler validates `mode ∈ {fast}` per EC-23 (lib only implements fast). Non-fast values rejected with 422 `{error: "mode_not_supported", supported: ["fast"], received: "<val>"}`. Zod schema accepts hi_res/agentic_ocr for forward compat, but handler narrows.
+
+**Rationale:** Reject is honest (per Unbreakable Rule 3). Fallback-to-fast is confusing (caller asks for hi_res, gets fast silently). Future slice that implements hi_res relaxes the narrow.
+
+**Alternatives considered:** (a) Accept all modes + fallback to fast silently — REJECTED (honesty). (b) Accept all + queue separately — REJECTED YAGNI (no hi_res impl).
+
+**Consequences:** Handler narrows mode before enqueue. Test asserts 422 on hi_res.
+
+### D10 — Webhook events: write to webhook_deliveries table but defer delivery to R4.1.6
+
+**Decision:** Worker MUST insert rows into `webhook_deliveries` table on each state transition (document.created, document.status_changed, document.deleted) with `delivered_at = NULL`. R4.1.6 (webhooks slice) wires the delivery worker. Until then events accumulate as queue but no HTTP POSTs fire.
+
+**Rationale:** Per blueprint Q1 + R0.1 schema (webhook_deliveries table already exists). Decoupling event-write from event-deliver allows R4.1.6 to ship independently. Avoids write-throwaway rework — events written today are valid R4.1.6 inputs.
+
+**Alternatives considered:** (a) Skip event writes entirely in R4.1.3 — REJECTED (re-work cost when R4.1.6 lands). (b) Implement delivery here — REJECTED (scope creep; pushes R4.1.3 past 25 tasks).
+
+**Consequences:** Worker writes 3 rows per successful ingest (created + status_changed final + chunks done). DELETE writes 1 row (document.deleted). R4.1.6's delivery picks them up.
+
+## Dependency Graph
+
+```
+T0 (preflight) ──► T1 (deps install + schema migration)
+                       ├──► T2 (DocumentsRepository in-memory + interface)
+                       ├──► T3 (sha256-hash lib + token-bucket lib)
+                       ├──► T4 (queue lib + pg-boss factory)
+                       └──► T5 (CheckpointsRepository + ingest-state-machine)
+                                  ├──► T6 (PostgresDocumentsRepository — Drizzle queries with checkpoint writes)
+                                  └──► T7 (Worker handler — pipeline.ingest invocation + state transitions)
+                                            └──► T8 (Handler /v1/documents — POST raw + url, GET, PATCH, DELETE, /retry, idempotency, mode validation, quota check)
+                                                      └──► T9 (createApp({queue}) wiring + src/server.ts env→Queue)
+                                                                ├──► T10 (NEW src/worker.ts entrypoint + @ladjs/graceful drain)
+                                                                └──► T11 (vitest.integration + 12+ scenarios)
+                                                                          └──► T12 (Dogfood s002 scenario + expected.md)
+                                                                                    └──► T13 (runner.ts boot worker subprocess when SLICE_SLUG=r4-api-documents)
+                                                                                              └──► T14 (CHANGELOG + ROADMAP)
+                                                                                                        └──► T15 (Integration Validation phase)
+```
+
+T2/T3/T4/T5 can parallelize (independent files). T6/T7/T8 sequential. T11+T12+T13 wire E2E.
+
+---
+
+## Phase 0: Pre-flight infrastructure
+
+### T0.1 — Verify pgvector + schema migration applied (mirrors R4.1.2 T0.1)
+
+**Objective:** pgvector container + schema (including R4.1.3 NEW columns/tables per D7) ready before any code.
+
+**Evidence:** R4.1.2 T0.1 precedent. Plan ADR D7 (schema in lib slice).
+
+**Files to edit:** NONE (smoke gate only).
+
+**Tasks:**
+1. `docker compose up -d pgvector` → healthy
+2. `psql $LOOPRAG_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector"`
+3. (depends on T1.2) `pnpm --filter looprag run db:push` after T1.2 schema additions
+
+**TDD:**
+```
+RED:     N/A (infrastructure)
+GREEN:   psql $LOOPRAG_PG_URI -c "\d documents" returns table with sha256_hash + idempotency_key columns; "\d document_checkpoints" returns 4 columns
+VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_sha256_hash_unique'" returns 1 row
+```
+
+**Acceptance Criteria:**
+- [ ] `\d documents` includes `sha256_hash text NOT NULL` + `idempotency_key text`
+- [ ] `\d document_checkpoints` exists with `(doc_id text FK, stage_name text, output_ref text, completed_at timestamptz)`
+- [ ] `\d collection_quotas` exists with limits columns
+- [ ] Unique idx `(collection_id, sha256_hash)` present
+
+**DoD:**
+- [ ] All AC ticked
+- [ ] Operator can re-run idempotently
+
+---
+
+## Phase 1: Schema + deps
+
+### T1.1 — Add `pg-boss` + `@ladjs/graceful` to `packages/api/package.json`
+
+**Objective:** Enable queue + graceful drain libs per ADRs D1 + D2.
+
+**Evidence:** Blueprint ADR D2 (pg-boss CVE-clean) + Coverage Corner 3 (AnythingLLM uses @ladjs/graceful).
+
+**Files to edit:**
+```
+packages/api/package.json — add pg-boss ^12.18.2 (dep) + @ladjs/graceful ^3.x (dep)
+pnpm-lock.yaml — auto-updated
+```
+
+**Deep file dependency analysis:** pg-boss installs ~5 transitive deps (cron-parser, pg, serialize-error). @ladjs/graceful is ~3 transitive (debug, http-errors, p-event). Run `/deps-audit` against this slice to confirm CVE-clean post-install (per Unbreakable Rule 9).
+
+**TDD:**
+```
+RED:     N/A (deps mgmt)
+GREEN:   pnpm install; pnpm --filter looprag-api typecheck still PASS
+VERIFY:  jq '.dependencies."pg-boss"' packages/api/package.json
+```
+
+**Acceptance Criteria:**
+- [ ] `pg-boss ^12.18.2` in dependencies
+- [ ] `@ladjs/graceful ^3.x` in dependencies
+- [ ] `pnpm install` completes
+- [ ] Typecheck PASS
+
+**DoD:**
+- [ ] AC all ticked
+- [ ] `/deps-audit r4-api-documents` returns PASS_WITH_CAVEATS or PASS
+
+### T1.2 — Schema migration: add columns + tables per D7
+
+**Objective:** New columns `documents.sha256_hash` + `documents.idempotency_key` + new tables `document_checkpoints` + `collection_quotas` in lib schema.
+
+**Evidence:** ADR D7 (schema-in-lib decision). Verified `packages/rag/src/vectorstore/schema.ts` currently lacks these.
+
+**Files to edit:**
+```
+packages/rag/src/vectorstore/schema.ts — append: sha256_hash text NOT NULL + unique idx (collection_id, sha256_hash); idempotency_key text + partial unique idx; document_checkpoints table; collection_quotas table
+```
+
+**Deep file dependency analysis:** schema.ts is the SoT for Drizzle types. Adding columns updates `documents.$inferSelect` shape consumed by api's PostgresCollectionsRepository (will need re-typecheck — R4.1.2 test asserts on shape).
+
+**TDD:**
+```
+RED:     pnpm --filter looprag-api typecheck FAIL before column added (no, schema is additive — typecheck should PASS still)
+GREEN:   pnpm --filter looprag run db:push applies columns; pnpm -r typecheck PASS
+VERIFY:  psql -c "\d documents" includes sha256_hash + idempotency_key
+```
+
+**Acceptance Criteria:**
+- [ ] schema.ts has 2 new columns on documents + 2 new tables
+- [ ] db:push applies cleanly
+- [ ] All workspace typecheck PASS
+- [ ] R4.1.2 PostgresCollectionsRepository tests still GREEN (no regression)
+
+**DoD:**
+- [ ] AC ticked
+- [ ] Schema also documented in `packages/rag/ROADMAP.md` R0.2 evolution note
+
+---
+
+## Phase 2: Helper libs (parallelizable)
+
+### T2.1 — NEW `packages/api/src/server/lib/sha256-hash.ts`
+
+**Objective:** Pure-function helper for D5 idempotency.
+
+**Files to edit:**
+```
+packages/api/src/server/lib/sha256-hash.ts — (NEW) export sha256(buffer | string) -> hex
+packages/api/src/server/lib/sha256-hash.test.ts — (NEW) 3+ unit tests
+```
+
+**TDD:**
+```
+RED:     test_sha256_of_known_input_returns_expected_hex
+RED:     test_sha256_of_empty_input
+RED:     test_sha256_handles_buffer_and_string_equivalently_when_content_matches
+GREEN:   implement via node:crypto createHash('sha256')
+REFACTOR: ensure no Buffer.from(string, 'binary') gotchas
+```
+
+**Acceptance:** 3 tests GREEN; pure function (no I/O); ≤ 30 LoC.
+
+### T2.2 — NEW `packages/api/src/server/lib/token-bucket.ts`
+
+**Objective:** Per-(provider, model) token-bucket backpressure per D5.
+
+**Files to edit:**
+```
+packages/api/src/server/lib/token-bucket.ts — (NEW) createTokenBucket({ratePerMinute, burst}) factory; consume(n) async returns when n tokens available
+packages/api/src/server/lib/token-bucket.test.ts — (NEW) 5+ unit tests
+```
+
+**TDD:**
+```
+RED:     test_consume_returns_immediately_when_tokens_available
+RED:     test_consume_sleeps_when_budget_exhausted
+RED:     test_refill_at_rate_per_minute_correct
+RED:     test_burst_size_caps_max_tokens
+RED:     test_multiple_keys_independent_buckets
+GREEN:   impl with fake timer (vi.useFakeTimers)
+```
+
+**Acceptance:** 5 tests GREEN; deterministic (vi.useFakeTimers); ≤ 80 LoC.
+
+### T2.3 — NEW `packages/api/src/server/lib/queue.ts` — pg-boss factory
+
+**Objective:** DIP wrapper around `pg-boss.Boss` per Unbreakable Rule 11.
+
+**Files to edit:**
+```
+packages/api/src/server/lib/queue.ts — (NEW) export createQueue(connStr): Boss; JOB_NAMES const ('ingest_document', etc); resolveQueue(env, warn, buildQueue) pure-function pattern mirroring resolvePool
+packages/api/src/server/lib/queue.test.ts — (NEW) 3+ tests using fake Boss stub
+```
+
+**TDD:**
+```
+RED:     test_resolveQueue_returns_undefined_when_LOOPRAG_PG_URI_absent_and_warns
+RED:     test_resolveQueue_builds_Boss_with_connectionString_when_env_set
+RED:     test_JOB_NAMES_const_is_frozen_record
+GREEN:   impl
+```
+
+**Acceptance:** 3 tests GREEN; pure-function resolveQueue testable without real pg-boss.
+
+### T2.4 — NEW `packages/api/src/server/lib/ingest-state-machine.ts`
+
+**Objective:** State transitions per D3.
+
+**Files to edit:**
+```
+packages/api/src/server/lib/ingest-state-machine.ts — (NEW) transitions table + canTransition(from, to) + nextStage(current) + isTerminal(state) helpers
+packages/api/src/server/lib/ingest-state-machine.test.ts — (NEW) 6+ tests
+```
+
+**TDD:**
+```
+RED:     test_pending_can_transition_to_processing
+RED:     test_processing_can_transition_to_ready_or_failed
+RED:     test_ready_is_terminal
+RED:     test_failed_is_terminal
+RED:     test_cannot_transition_from_terminal
+RED:     test_nextStage_progression_through_internal_steps
+GREEN:   impl pure state-machine
+```
+
+**Acceptance:** 6 tests GREEN; pure functions; ≤ 50 LoC.
+
+---
+
+## Phase 3: Stores + repository
+
+### T3.1 — NEW `packages/api/src/server/store/documents-store.ts` (interface + in-memory)
+
+**Objective:** DocumentsRepository contract + in-memory impl (mirror collections-store pattern).
+
+**Files to edit:**
+```
+packages/api/src/server/store/documents-store.ts — (NEW) interface + InMemoryDocumentsRepository (5 methods: create, get, list, update, delete + checkContentHash for idempotency)
+packages/api/tests/contract/documents.contract.test.ts — (NEW) 6+ contract tests
+```
+
+**TDD:** Mirror R4.1.2 T1.1+T2.1 pattern. 6 contract tests cover happy path + 404 + idempotency hash match.
+
+### T3.2 — NEW `packages/api/src/server/store/documents-store-pg.ts` + tests
+
+**Objective:** Drizzle-backed implementation of DocumentsRepository + checkpoint writes per D3.
+
+**Files to edit:**
+```
+packages/api/src/server/store/documents-store-pg.ts — (NEW) PostgresDocumentsRepository factory; mirror PostgresCollectionsRepository shape; methods write checkpoints transactionally with status changes
+packages/api/src/server/store/documents-store-pg.test.ts — (NEW) ≥10 unit tests on pure helpers (_mapRow, _validateStateTransition, etc per T2.4)
+```
+
+**TDD:** Mirror T1.2 of R4.1.2 (`db.transaction` + `SELECT FOR UPDATE` for status updates; checkpoint INSERT in same tx).
+
+### T3.3 — NEW `packages/api/src/server/store/checkpoints-store-pg.ts`
+
+**Objective:** Per-stage checkpoint table CRUD per D3.
+
+**Files to edit:**
+```
+packages/api/src/server/store/checkpoints-store-pg.ts — (NEW) writeCheckpoint(docId, stage, outputRef) + readCheckpoints(docId) + listCompletedStages(docId)
+packages/api/src/server/store/checkpoints-store-pg.test.ts — (NEW) 4+ unit tests on _mapRow + ordering invariants
+```
+
+---
+
+## Phase 4: Worker + handler
+
+### T4.1 — NEW `packages/api/src/worker.ts`
+
+**Objective:** Worker entrypoint per D2. Boots pg-boss + registers ingest handler + @ladjs/graceful drain.
+
+**Files to edit:**
+```
+packages/api/src/worker.ts — (NEW) similar shape to src/server.ts; resolvePool + resolveQueue (re-use from server.ts); registers job handler that consumes pipeline.ingest; SIGTERM drain via graceful.stopBree(...)-equivalent for pg-boss (boss.stop)
+packages/api/src/worker.test.ts — (NEW) 3+ tests on resolveQueue + handler registration (no real pg-boss)
+```
+
+**TDD:**
+```
+RED:     test_worker_boots_and_registers_handler_when_queue_resolved
+RED:     test_worker_drain_calls_boss_stop_then_pool_end_in_order
+RED:     test_worker_handler_propagates_PipelineError_to_pg_boss_DLQ
+GREEN:   impl
+```
+
+### T4.2 — NEW `packages/api/src/server/handlers/documents.ts`
+
+**Objective:** All 6+ HTTP endpoints per D8 + idempotency check per D4 + mode validation per D9 + quota check per D6.
+
+**Files to edit:**
+```
+packages/api/src/server/handlers/documents.ts — (NEW) POST /v1/documents/raw + POST /v1/documents/url + GET /v1/documents + GET /v1/documents/:id + PATCH /v1/documents/:id/{raw,url,metadata} + DELETE /v1/documents/:id + POST /v1/documents/:id/retry
+packages/api/tests/contract/documents.contract.test.ts — (extended from T3.1) +6 contract tests covering each endpoint
+```
+
+**TDD:** Each route gets RED test before impl. Idempotency test: 2 POSTs with same content+collection → second returns 200 + same id + X-Idempotent header.
+
+### T4.3 — `packages/api/src/server/app.ts` + `src/server.ts` wiring extensions
+
+**Objective:** `CreateAppOptions.queue?: Boss` + `resolveQueue` in src/server.ts.
+
+**Files to edit:**
+```
+packages/api/src/server/app.ts — add queue?: Boss; conditional handler wiring (skip POST /v1/documents/* if queue undefined; serve 503 instead)
+packages/api/src/server.ts — call resolveQueue + pass to createApp({pool, queue})
+packages/api/src/server.test.ts — (extended) test resolveQueue cases
+```
+
+---
+
+## Phase 5: Tests + dogfood
+
+### T5.1 — vitest.integration `documents-pg.integration.test.ts` (≥ 12 scenarios)
+
+**Files to edit:**
+```
+packages/api/tests/integration/documents-pg.integration.test.ts — (NEW) 12+ scenarios
+```
+
+Scenarios:
+1. POST raw → 202 + id + status:pending; poll status → eventually 'ready'
+2. POST url with valid URL → fetched + ingested
+3. POST raw with same content + collection → 200 + same id + X-Idempotent:cached
+4. POST with invalid collection_id (FK violation) → 404 collection_not_found
+5. POST with mode=hi_res → 422 mode_not_supported
+6. GET list returns inserted in created_at ASC
+7. GET by_id 200 + 404
+8. PATCH metadata only preserves content + re-runs idempotent
+9. PATCH content re-ingests + status returns to pending
+10. DELETE cascades chunks + embeddings (assert via SELECT counts)
+11. POST /v1/documents/:id/retry on failed doc → re-runs from last checkpoint
+12. Concurrent POST same content × 5 via Promise.all → all return same id (idempotency under race)
+
+### T5.2 — Dogfood s002 + runner extension
+
+**Files to edit:**
+```
+packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts — (NEW) 3 sub-cases per Goal
+packages/api/dogfood/scenarios/s002-document-ingest-async/expected.md — (NEW)
+packages/api/dogfood/runner.ts — boot worker subprocess when SLICE_SLUG=r4-api-documents (mirror existing pool conditional)
+packages/api/dogfood/_helpers/pg-bound-slugs.ts — PG_BOUND_SLUGS += 'r4-api-documents'
+```
+
+### T5.3 — Docker compose worker service
+
+**Files to edit:**
+```
+docker-compose.yaml — add worker service (image same as api; command: pnpm --filter looprag-api worker; depends on pgvector)
+packages/api/Dockerfile — multi-target: api default + worker entrypoint override
+```
+
+---
+
+## Phase 6: Docs
+
+### T6.1 — CHANGELOG `[Unreleased] § Added`
+
+### T6.2 — `packages/api/ROADMAP.md` R4.1.3 status update
+
+---
+
+## Coverage Matrix
+
+| # | Requirement / Gap | Task(s) | Resolution |
+|---|---|---|---|
+| 1 | pg-boss queue engine adopted (D1) | T1.1 | dep added + CVE-clean verified |
+| 2 | Worker process separate from HTTP (D2) | T4.1, T4.3 | NEW worker.ts + docker compose service |
+| 3 | State-machine + checkpoints (D3) | T2.4, T3.3, T7 | state-machine lib + checkpoints store + worker writes |
+| 4 | SHA256 idempotency (D4 + D5 from blueprint) | T2.1, T4.2 | sha256 helper + handler check + 200 X-Idempotent |
+| 5 | Token-bucket backpressure (D5) | T2.2, T4.1 | token-bucket lib + worker consume before embedder |
+| 6 | Collection_id tenancy (D6 + D4 blueprint) | T4.2, schema | middleware-style scoping + namespace |
+| 7 | Schema migration (D7) | T1.2 | schema.ts additions + db:push |
+| 8 | Separate POST raw + url endpoints (D8) | T4.2 | both routes |
+| 9 | Mode validation (D9) | T4.2 | 422 on hi_res |
+| 10 | Webhook events written (D10) | T4.1 | worker INSERTs to webhook_deliveries |
+| 11 | DocumentsRepository (interface + 2 impls) | T3.1, T3.2 | in-memory + Postgres |
+| 12 | Integration tests 12+ | T5.1 | full scenario suite |
+| 13 | Dogfood s002 + runner | T5.2 | scenario + worker boot |
+| 14 | Docker compose | T5.3 | worker service |
+| 15 | CHANGELOG + ROADMAP | T6.1, T6.2 | docs |
+
+**Coverage: 15/15 requirements covered (100%)**
+
+## Accepted Risks
+
+**Risk 1 — Schema migration coupling** (D7): we ship lib schema changes inside an api slice. Mitigation: T1.2 also bumps `packages/rag/ROADMAP.md` to record schema evolution; review will flag if lib slice was warranted.
+
+**Risk 2 — pg-boss schema auto-creation** (D1): Boss.start() runs migrations against `pgboss` schema. Operator must understand the table proliferation. Document in T0.1 + README.
+
+**Risk 3 — Async dogfood test latency** (Goal): s002 must wait ≤30s for status=ready. Tier-1 OpenAI rate limit + real embedding cost. Operator runs with `OPENAI_API_KEY` + budget awareness. Cost cap via `DOGFOOD_USD_CAP` env (set to $0.10 in s002).
+
+**Risk 4 — Cross-restart resume not tested in s002** (D3+D6): s002 doesn't simulate worker crash mid-ingest. Tested in T5.1 integration but not dogfood. Acceptable: dogfood is happy-path E2E; crash-resume is integration-test territory.
+
+**Risk 5 — Token-bucket clock skew under fake timers** (D5): T2.2 uses `vi.useFakeTimers`; real-clock behavior at production scale could differ. Mitigation: T5.1 has 1 scenario that exercises real-clock pacing (POST 10 docs in flight → assert worker doesn't 429-burst OpenAI).
+
+## Global Definition of Done
+
+- [ ] All 6 phases (P0-P6) completed
+- [ ] All workspace tests GREEN (`pnpm -r test`)
+- [ ] `pnpm --filter looprag-api typecheck` exit 0
+- [ ] `pnpm --filter looprag-api lint` exit 0
+- [ ] File-size budget respected (all new files ≤ 500 LoC per `architecture.md`)
+- [ ] CHANGELOG.md updated under `[Unreleased] § Added`
+- [ ] Backward compat: rc.10 dogfood-run (without SLICE_SLUG) still PASSes
+- [ ] **Plan-specific criteria:**
+  - [ ] `pnpm --filter looprag-api test:integration` 100% GREEN
+  - [ ] `SLICE_SLUG=r4-api-documents LOOPRAG_PG_URI=... OPENAI_API_KEY=... pnpm --filter looprag-api dogfood-run` → DOGFOOD_PASS with 3/3 sub-cases (per Goal metric)
+  - [ ] Evidence file at `.claude/knowledge-base/dogfood/evidence/{date}-r4-api-documents/run.json` with `outcome: pass`
+  - [ ] `openai_cost_usd > 0` in evidence (first slice with real OpenAI cost)
+- [ ] **Runtime metric**: worker process drains gracefully on SIGTERM (no orphaned in-flight jobs)
+- [ ] **Plan archived**: after `/review` returns `READY_TO_MERGE`, move plan to `.claude/knowledge-base/plans/completed/`
+
+## Final Phase: Integration Validation (MANDATORY)
+
+```bash
+# 1. Preconditions
+docker compose up -d pgvector
+psql "$LOOPRAG_PG_URI" -c "CREATE EXTENSION IF NOT EXISTS vector"
+pnpm install
+pnpm --filter looprag run db:push
+
+# 2. Workspace tests (contract + dogfood + rag)
+pnpm -r test
+
+# 3. Typecheck + lint
+pnpm --filter looprag-api typecheck
+pnpm --filter looprag-api lint
+
+# 4. Integration suite vs real pgvector
+LOOPRAG_PG_URI="$LOOPRAG_PG_URI" pnpm --filter looprag-api test:integration
+
+# 5. Dogfood end-to-end (real OpenAI cost)
+SLICE_SLUG=r4-api-documents pnpm --filter looprag-api dogfood-run
+
+# 6. Evidence
+ls .claude/knowledge-base/dogfood/evidence/*-r4-api-documents/run.json
+cat .claude/knowledge-base/dogfood/evidence/*-r4-api-documents/run.json | jq '.openai_cost_usd, .results[0].sub_cases, .results[0].passed'
+```
+
+### Acceptance Criteria
+
+- [ ] Workspace tests GREEN
+- [ ] test:integration 100% GREEN
+- [ ] DOGFOOD_PASS with 3/3 sub-cases
+- [ ] Evidence file shows `openai_cost_usd > 0` (first slice incurring real cost)
+- [ ] R4.1.2 backwards compat: dogfood without SLICE_SLUG still PASSes 9/9 sub-cases (rc.10 baseline)
+
+### If Validation Fails
+
+1. Identify root cause: worker process? pg-boss schema? ingest pipeline?
+2. Fix; re-run validation chain
+3. Pre-existing issues documented in PR description (NOT blocking)
