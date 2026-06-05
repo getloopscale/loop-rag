@@ -2,7 +2,7 @@
 
 **Date:** 2026-06-05
 **Overall:** PARTIAL
-**Total checks:** 7 (PASS: 3, WARN: 1, FAIL: 0, SKIP: 3)
+**Total checks:** 7 (PASS: 4, WARN: 0, FAIL: 0, SKIP: 3)
 
 ## Checks
 
@@ -23,7 +23,7 @@
 
 - Reason: no progress file found — implement may not have been invoked
 
-### dogfood_run — `WARN`
+### dogfood_run — `PASS`
 
 
 ### code_quality — `SKIP`
