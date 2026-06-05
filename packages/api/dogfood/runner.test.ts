@@ -45,6 +45,31 @@ describe('runDogfood orchestration', () => {
     expect(verdict.scenarios_run).toBe(0);
   });
 
+  // F-wire-5 / H6 absorbed: PG_BOUND_SLUGS preflight test
+  it('emits DOGFOOD_BLOCKED when slice in PG_BOUND_SLUGS but LOOPRAG_PG_URI absent', async () => {
+    delete process.env['LOOPRAG_PG_URI'];
+    const verdict = await runDogfood({ writeEvidence: false, slice: 'r4-api-collections-pg' });
+    expect(verdict.verdict).toBe('DOGFOOD_BLOCKED');
+    expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');
+    expect(verdict.scenarios_run).toBe(0);
+    expect(verdict.reason).toMatch(/LOOPRAG_PG_URI/);
+  });
+
+  it('emits DOGFOOD_BLOCKED when slice in PG_BOUND_SLUGS but LOOPRAG_PG_URI empty string', async () => {
+    process.env['LOOPRAG_PG_URI'] = '';
+    const verdict = await runDogfood({ writeEvidence: false, slice: 'r4-api-collections-pg' });
+    expect(verdict.verdict).toBe('DOGFOOD_BLOCKED');
+    expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');
+  });
+
+  it('NON-pg-bound slice does NOT trigger pg-uri preflight (rc.9 backward compat)', async () => {
+    delete process.env['LOOPRAG_PG_URI'];
+    const verdict = await runDogfood({ writeEvidence: false, slice: 'rc-9-baseline-non-pg' });
+    // Should NOT be BLOCKED by the pg-uri preflight; it runs scenarios
+    // against the in-memory fallback (just like rc.9 did).
+    expect(verdict.hard_caps_triggered).not.toContain('dogfood_run_postgres_uri_missing');
+  });
+
   it('discovers and runs scenarios via globby against the seeded s001', async () => {
     // The actual repo contains s001-collection-crud (T3.2). Boot the runner;
     // it will discover at least one scenario and exit with PASS or REGRESSION

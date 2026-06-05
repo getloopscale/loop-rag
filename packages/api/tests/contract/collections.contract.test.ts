@@ -2,6 +2,32 @@ import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 
+interface CollectionBody {
+  id: string;
+  name: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+interface ListBody {
+  items: CollectionBody[];
+}
+
+interface NotFoundBody {
+  error: string;
+  id: string;
+}
+
+async function postCollection(app: ReturnType<typeof createApp>, body: object = {}): Promise<CollectionBody> {
+  const res = await app.request('/v1/collections', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()) as CollectionBody;
+}
+
 describe('POST /v1/collections — R4.1 slice mínimo contract', () => {
   it('returns 201 with body { id: col_<cuid2>, name: null, created_at: ISO }', async () => {
     const app = createApp();
@@ -13,7 +39,7 @@ describe('POST /v1/collections — R4.1 slice mínimo contract', () => {
     });
 
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { id: string; name: string | null; created_at: string };
+    const body = (await res.json()) as CollectionBody;
     expect(body.id).toMatch(/^col_[a-z0-9]+$/);
     expect(body.id.length).toBeGreaterThanOrEqual(8);
     expect(body.name).toBeNull();
@@ -30,7 +56,7 @@ describe('POST /v1/collections — R4.1 slice mínimo contract', () => {
     });
 
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { id: string; name: string | null };
+    const body = (await res.json()) as CollectionBody;
     expect(body.name).toBe('docs-internal');
   });
 
@@ -61,5 +87,128 @@ describe('POST /v1/collections — R4.1 slice mínimo contract', () => {
     expect(res.status).toBe(201);
     const body = (await res.json()) as { id: string };
     expect(body.id).toMatch(/^col_/);
+  });
+});
+
+describe('GET /v1/collections — list (R4.1.1 close-out)', () => {
+  it('returns 200 with empty items array on a fresh app', async () => {
+    const app = createApp();
+    const res = await app.request('/v1/collections');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ListBody;
+    expect(body.items).toEqual([]);
+  });
+
+  it('returns 200 with all created collections in created_at ASC order', async () => {
+    const app = createApp();
+    const a = await postCollection(app, { name: 'alpha' });
+    const b = await postCollection(app, { name: 'bravo' });
+
+    const res = await app.request('/v1/collections');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ListBody;
+    expect(body.items).toHaveLength(2);
+    expect(body.items[0]?.id).toBe(a.id);
+    expect(body.items[1]?.id).toBe(b.id);
+  });
+});
+
+describe('GET /v1/collections/:id — by_id (R4.1.1 close-out)', () => {
+  it('returns 200 with the matching collection', async () => {
+    const app = createApp();
+    const created = await postCollection(app, { name: 'lookup-target' });
+
+    const res = await app.request(`/v1/collections/${created.id}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CollectionBody;
+    expect(body.id).toBe(created.id);
+    expect(body.name).toBe('lookup-target');
+  });
+
+  it('returns 404 with { error, id } on unknown id', async () => {
+    const app = createApp();
+    const res = await app.request('/v1/collections/col_unknown_xxx');
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as NotFoundBody;
+    expect(body.error).toBe('collection_not_found');
+    expect(body.id).toBe('col_unknown_xxx');
+  });
+});
+
+describe('PATCH /v1/collections/:id — update (R4.1.1 close-out)', () => {
+  it('returns 200 with updated name on partial body', async () => {
+    const app = createApp();
+    const created = await postCollection(app, { name: 'original' });
+
+    const res = await app.request(`/v1/collections/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'renamed' }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CollectionBody;
+    expect(body.id).toBe(created.id);
+    expect(body.name).toBe('renamed');
+  });
+
+  it('preserves untouched fields when body is empty {}', async () => {
+    const app = createApp();
+    const created = await postCollection(app, { name: 'unchanged', metadata: { tag: 'x' } });
+
+    const res = await app.request(`/v1/collections/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CollectionBody;
+    expect(body.name).toBe('unchanged');
+    expect(body.metadata).toEqual({ tag: 'x' });
+  });
+
+  it('returns 404 on unknown id', async () => {
+    const app = createApp();
+    const res = await app.request('/v1/collections/col_does_not_exist', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'whatever' }),
+    });
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as NotFoundBody;
+    expect(body.error).toBe('collection_not_found');
+  });
+});
+
+describe('DELETE /v1/collections/:id — delete (R4.1.1 close-out)', () => {
+  it('returns 204 with no body on success and removes from list', async () => {
+    const app = createApp();
+    const created = await postCollection(app, { name: 'to-delete' });
+
+    const res = await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe('');
+
+    const listRes = await app.request('/v1/collections');
+    const list = (await listRes.json()) as ListBody;
+    expect(list.items.find((c) => c.id === created.id)).toBeUndefined();
+  });
+
+  it('returns 404 on unknown id', async () => {
+    const app = createApp();
+    const res = await app.request('/v1/collections/col_never_existed', { method: 'DELETE' });
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as NotFoundBody;
+    expect(body.error).toBe('collection_not_found');
+  });
+
+  it('is idempotent for the operator: second DELETE on same id returns 404', async () => {
+    const app = createApp();
+    const created = await postCollection(app, {});
+
+    const res1 = await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
+    expect(res1.status).toBe(204);
+
+    const res2 = await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
+    expect(res2.status).toBe(404);
   });
 });

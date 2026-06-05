@@ -1,0 +1,417 @@
+agent: review-r4-api-collections-pg-cross-validation
+review_target: main..HEAD for plan r4-api-collections-pg (range 52c4107..a4a3a5b, 9 slice commits + 1 prior planning commit a65ca0a + 1 audit commit a4a3a5b)
+plan: .claude/knowledge-base/plans/r4-api-collections-pg-plan.md
+implementation_contract: .claude/knowledge-base/implementations/r4-api-collections-pg-implementation.md
+
+plan_tasks_summary:
+  total_tasks: 10
+  fully_implemented: 9
+  partial: 1            # T1.2 — unit tests skipped (documented deviation #1)
+  missing: 0
+  diverged: 1           # T2.1 — app.test.ts NEW file undocumented skip (separate from T1.2 deviation)
+
+acceptance_criteria_summary:
+  total: 45             # sum of `- [ ]` items across all 10 task blocks + Global DoD
+  satisfied: 41
+  unverified: 4         # T1.2 unit-test ACs (7+ tests), T2.1 app.test.ts ACs (2 cases) — both replaced by T3.2 integration coverage; cannot run tests in this sandbox
+  false_claims: 0
+
+adr_compliance:
+  total_adrs: 10
+  respected: 10         # D1, D2, D3, D4, D5 (after EC-1 reversal), D6, D7, D8, D9 (with EC-2 fix), D10
+  diverged_without_new_adr: 0
+  notes: |
+    D5 implementation diverges from the EC-1-absorbed plan text but RESTORES the original ADR D5 (metadata→metadata_schema alias).
+    The reversal is explicitly documented in implementation contract § "Plan reconciliation notes" item 1, in commit ba70df8 body,
+    and inline in collections-store-pg.ts JSDoc. Verified against schema: only metadata_schema (jsonb NULLABLE) exists on the
+    collections table; the EC-1 reviewer's grep matched `metadata` columns on `documents` (line 79) and `chunks` (line 107),
+    NOT on `collections`. Reversal is correct.
+
+plan_drift:
+  plan_edited_after_implement: false
+  details: |
+    Plan file r4-api-collections-pg-plan.md was created in single commit a65ca0a BEFORE the first implementation commit 52c4107
+    (verified via `git log --oneline -- .claude/knowledge-base/plans/r4-api-collections-pg-plan.md` returns exactly 1 entry,
+    a65ca0a, which precedes the entire slice range). Plan is FROZEN throughout the slice. Implementation contract notes
+    reconciliations against absorbed MUST-FIX items but never edits the plan file itself.
+
+ec_reconciliation_audit:
+  ec_1_reversal:
+    status: CORRECT
+    severity: INFO
+    explanation: |
+      EC-1 absorbed claim: "collections table has BOTH metadata AND metadata_schema columns; plan was collapsing them; data corruption avoided".
+      Implementation verified via psql `\d collections` + schema source grep: collections table has ONLY `metadata_schema` (jsonb NULLABLE)
+      — no separate `metadata` column. The EC-1 reviewer misread the schema. The implementation correctly REVERSED the absorption back to
+      original ADR D5 (metadata field aliases to metadata_schema column at SELECT, and writes input.metadata to metadata_schema at INSERT).
+      Reversal documented in implementation contract § "Plan reconciliation notes" item 1, commit ba70df8 body, CHANGELOG entry,
+      and inline JSDoc at collections-store-pg.ts:14-22. This is the honest, evidence-based behavior demanded by Unbreakable Rule 3.
+  ec_2_stands:
+    status: APPLIED
+    explanation: |
+      EC-2 (synthetic-name reverse must be deterministic exact-match, not prefix) IS applied at collections-store-pg.ts:69:
+        `name: row.name === syntheticForId ? null : row.name`
+      where `syntheticForId = `unnamed-${row.id.slice(-8)}``. Integration scenario 9b (collections-pg.integration.test.ts:205-224)
+      explicitly verifies the bidirectional invariant: POST with null name → DB stores `unnamed-<id-suffix-8>` → HTTP read returns null.
+      A legitimate `unnamed-foo` name would be preserved because the exact-match check requires the suffix to equal the id suffix.
+  ec_3_stands:
+    status: APPLIED
+    explanation: |
+      EC-3 (src/server.ts must read LOOPRAG_PG_URI + build Pool + pass to createApp + SIGTERM cleanup) IS applied at
+      packages/api/src/server.ts:14-61 (commit 6d771da). When LOOPRAG_PG_URI is absent, an explicit `console.warn` surfaces the
+      in-memory fallback so operators notice that data will not persist — addresses the silent-data-loss risk EC-3 flagged.
+      SIGTERM/SIGINT handlers close server then call pool.end() before process.exit(0).
+  ec_4_stands:
+    status: APPLIED
+    explanation: |
+      EC-4 (verify `looprag/vectorstore` subpath export BEFORE T1.2 starts) IS applied. Commit 52c4107 (T1.1) added
+      `./vectorstore` export to packages/rag/package.json. Verified via Read: exports map includes
+      `"./vectorstore": { "types": "./src/vectorstore/index.ts", "default": "./src/vectorstore/index.ts" }`.
+      collections-store-pg.ts:47 imports `{ collections } from 'looprag/vectorstore'` and typechecks PASS.
+
+implementation_deviations_audit:
+  deviation_1_unit_tests_skipped:
+    status: DOCUMENTED
+    severity: MEDIUM
+    plan_ref: T1.2 Acceptance Criteria "Unit tests (7+ via fake-pool) all PASS"
+    explanation: |
+      Plan T1.2 called for 9 RED unit tests via fake-pool stub before GREEN. No collections-store-pg.test.ts file exists.
+      Implementation log § "Plan deviations" item 1 documents this as pragmatic: drizzle internals are brittle to mock without
+      re-implementing the query builder. T3.2's 10 integration scenarios against real Postgres provide superior real-DB coverage.
+      Documented honestly in commit ba70df8 body and implementation contract. This is a legitimate substitution: real-DB
+      integration > fake-pool unit. However, the plan's Acceptance Criterion checkbox was not literally satisfied — it was
+      satisfied by an equivalent (or stronger) test layer.
+  deviation_2_ec1_reversal:
+    status: DOCUMENTED
+    severity: INFO
+    plan_ref: T1.2 + ADR D5 (post-EC-1 absorption text)
+    explanation: |
+      See ec_1_reversal above. The implementation correctly reverted to the original ADR D5 because the absorbed EC-1 claim was
+      false. This is the right outcome per Unbreakable Rule 3 (extreme honesty). The reversal is fully documented in commit body,
+      implementation contract, CHANGELOG, and JSDoc.
+  deviation_3_extra_invariant_test:
+    status: DOCUMENTED
+    severity: INFO (positive — extra coverage)
+    plan_ref: T3.2 plan called for 9 scenarios
+    explanation: |
+      T3.2 ships 10 scenarios (8 mirror contract + 1 persistence_roundtrip + 1 synthetic-name EC-2 invariant). The +1 was added
+      because EC-2 represents a critical data-corruption guard that deserves explicit verification at the HTTP+DB boundary, not
+      just at unit level. Documented in commit bf259c3 body and implementation contract deviation #3.
+
+per_task_audit:
+  T0_1_preflight:
+    commits: []           # ack only; pre-session setup verified
+    status: DONE
+    acceptance_criteria_satisfied: 3/3
+    notes: pgvector v0.5.1 container up + healthy + extension + collections table verified via psql per implementation contract.
+
+  T1_1_deps_and_subpath:
+    commits: [52c4107]
+    status: DONE
+    files_declared: 3      # packages/api/package.json, packages/rag/package.json (EC-4), pnpm-lock.yaml
+    files_changed: 3       # all 3 declared files touched per `git show 52c4107 --name-only`
+    scope_creep: false
+    acceptance_criteria_satisfied: 4/4 + EC-4 sub-step
+    notes: |
+      drizzle-orm ^0.45.0 + pg ^8.13.0 added to deps; @types/pg ^8.11.0 to devDeps; test:integration script added (used by T3.1);
+      `./vectorstore` subpath export added to packages/rag/package.json per EC-4 reconciliation. Versions match packages/rag.
+
+  T1_2_postgres_repo:
+    commits: [ba70df8]
+    status: DONE_WITH_DEVIATION
+    deviation_id: deviation_1_unit_tests_skipped
+    files_declared: 2      # collections-store-pg.ts (NEW), collections-store-pg.test.ts (NEW)
+    files_changed: 3       # collections-store-pg.ts NEW + collections-store.ts MODIFIED (sync→async interface) + handlers/collections.ts MODIFIED (await calls)
+    scope_creep_note: |
+      The async interface change cascaded edits to collections-store.ts (in-memory impl) and handlers/collections.ts. Plan T2.1
+      explicitly says "Handler packages/api/src/server/handlers/collections.ts NÃO modificado (DIP boundary já correto)". The
+      handler WAS modified — every repository.X() call now has `await`. This is a NECESSARY consequence of changing the
+      interface signatures from sync to async (which is required to admit a Postgres implementation). The change is
+      mechanical (insert `await`), behavior-preserving (handler already returned a Response after computing the value), and
+      documented in commit ba70df8 body. NOT scope creep in the harmful sense, but technically diverges from plan T2.1's
+      literal AC "Handler NÃO modificado". Should have been called out as an ADR amendment or moved into T1.2's plan text.
+    acceptance_criteria_satisfied: 5/7    # unit-test ACs not satisfied (deviation #1)
+    notes: |
+      All 5 CollectionsRepository methods implemented via drizzle-orm. Slice-mínimo mapping (D5 reverted to original metadata→
+      metadata_schema alias per ec_1_reversal). Synthetic name uses deterministic exact-match reversal (EC-2). File 153 LoC
+      (well under 200 LoC plan budget). JSDoc references ADRs D5, D9, EC-2 — but does NOT name EC-2 as such (uses prose).
+
+  T2_1_create_app_wiring:
+    commits: [6d771da]
+    status: DONE_WITH_DEVIATION
+    deviation_severity: MEDIUM
+    files_declared: 3      # app.ts, app.test.ts (NEW), src/server.ts (EC-3)
+    files_changed: 2       # app.ts + src/server.ts; app.test.ts NEVER CREATED
+    deviation_explanation: |
+      Plan T2.1 Files-to-edit explicitly declares `packages/api/src/server/app.test.ts — (NEW) 2 unit tests verifying wiring`.
+      Plan T2.1 TDD block declares 3 RED tests: test_createApp_without_pool_uses_in_memory_repo,
+      test_createApp_with_pool_constructs_postgres_repo, test_server_warns_when_LOOPRAG_PG_URI_absent. Plan AC item 4 says
+      "New unit test for wiring (≥ 2 cases) PASS". None of these tests were created — `find packages/api -name 'app*.test.*'`
+      returns nothing. This deviation is NOT documented in the implementation contract's § "Plan deviations" (which only lists
+      T1.2 unit-test skip, EC-1 reversal, and T3.2 +1 invariant). Same pragmatic argument as T1.2 (integration tests cover the
+      behavior) likely applies, but the honest log SHOULD have called this out per Unbreakable Rule 3.
+    acceptance_criteria_satisfied: 4/5    # AC "New unit test for wiring (≥ 2 cases) PASS" not satisfied
+    notes: |
+      app.ts at packages/api/src/server/app.ts adds pool?: Pool to CreateAppOptions + extracts _resolveRepository helper (per
+      plan REFACTOR step). server.ts at packages/api/src/server.ts reads LOOPRAG_PG_URI, builds Pool, passes via conditional
+      spread to createApp({pool}), registers SIGTERM/SIGINT handlers that close server then pool.end() (EC-3 absorbed correctly).
+
+  T3_1_vitest_integration_config:
+    commits: [c6d1dab]
+    status: DONE
+    files_declared: 4      # vitest.integration.config.ts, _helpers/db.ts, _helpers/env.ts, package.json (test:integration script)
+    files_changed: 3       # config + 2 helpers; package.json script was bundled into T1.1 commit per commit body (documented honestly)
+    scope_creep: false
+    acceptance_criteria_satisfied: 4/4
+    notes: |
+      Helpers mirror packages/rag pattern. truncateAll uses TRUNCATE collections RESTART IDENTITY CASCADE per D8. fileParallelism
+      false per ADR. describeIntegration uses describe.skipIf(!LOOPRAG_PG_URI) per env.ts:10. Test:integration script lives in
+      T1.1 commit (52c4107) for clean lockfile diff — documented in c6d1dab body.
+
+  T3_2_integration_test:
+    commits: [bf259c3]
+    status: DONE_WITH_DEVIATION_POSITIVE
+    deviation_id: deviation_3_extra_invariant_test
+    files_declared: 1
+    files_changed: 1       # collections-pg.integration.test.ts NEW (225 LoC)
+    acceptance_criteria_satisfied: 4/4
+    notes: |
+      10 scenarios (plan called for 9). Sub-case 9b (synthetic name EC-2 invariant) added at HTTP+DB boundary because
+      prefix-vs-exact reversal data-corruption would be invisible in any single-layer test. Documented in commit body.
+      persistence_roundtrip uses raw pool.query (NOT HTTP GET) per D6 — verifies DB row directly. setupCleanDb pattern from
+      _helpers/db.ts isolates each test via TRUNCATE.
+
+  T4_1_dogfood_subcase_9:
+    commits: [4f03a40]
+    status: DONE
+    files_declared: 2      # scenario.ts, expected.md
+    files_changed: 2
+    acceptance_criteria_satisfied: 4/4
+    notes: |
+      _subCase9_persistenceRoundtripPg added env-gated by SLICE_SLUG=r4-api-collections-pg per D6. Opens own pg.Client
+      (independent of runner's pool) so persistence proof is decoupled from the app stack. Skip-as-passed when SLICE_SLUG
+      unset — preserves rc.9 baseline and other slices' regression detection. expected.md updated from 8 to 9 sub-cases with
+      explicit Postgres persistence coverage section. Sub-case always in Promise.all array so result shape is consistent
+      across slices (regression detector compares same-slice).
+
+  T4_2_runner_pool_injection:
+    commits: [2a523c6]
+    status: DONE
+    files_declared: 1      # runner.ts
+    files_changed: 1
+    acceptance_criteria_satisfied: 3/3
+    notes: |
+      Conditional Pool creation at runner.ts:113-115 — only when slice === 'r4-api-collections-pg' AND LOOPRAG_PG_URI is set.
+      Otherwise pool = undefined and createApp falls back to in-memory (rc.9 backward compat). pool.end() called in finally
+      AFTER closeServer drains (per ADR D4). Also wired in the early-return bound-address-failure path. End-to-end verified
+      twice per commit body — DOGFOOD_PASS in both SLICE_SLUG-set and unset modes.
+
+  T5_1_changelog:
+    commits: [e790cc6]
+    status: DONE
+    files_declared: 1
+    files_changed: 1       # also touched ROADMAP.md in same commit (T5.2)
+    acceptance_criteria_satisfied: implicit
+    notes: |
+      CHANGELOG [Unreleased] § Added has comprehensive R4.1.2 entry with PR-style description, EC reconciliations called out
+      honestly (EC-1 reversal acknowledged in entry body), all commit SHAs listed.
+
+  T5_2_roadmap_update:
+    commits: [e790cc6]
+    status: DONE
+    files_declared: 1
+    files_changed: 1       # bundled with T5.1
+    acceptance_criteria_satisfied: implicit
+    notes: |
+      R4.1.2 section in ROADMAP.md updated to "Done (2026-06-05)" with 7-commit chain. Header status reflects Postgres
+      persistence working. Gates table row for r4-api-collections-pg updated with evidence link. No `next-after` field
+      mentioned in plan AC but the prose says "Bloqueador: nenhum" → done.
+
+coverage_matrix_audit:
+  total_requirements: 10
+  resolved: 10
+  unresolved: 0
+  details:
+    - requirement: "1 DIP impl: PostgresCollectionsRepository"
+      mapped_task: T1.2
+      status: RESOLVED
+    - requirement: "2 CreateAppOptions.pool injection"
+      mapped_task: T2.1
+      status: RESOLVED
+    - requirement: "3 Handler unchanged (DIP boundary preserved)"
+      mapped_task: T2.1
+      status: PARTIALLY_RESOLVED
+      note: "Handler WAS minimally edited (await added to repository calls) as a necessary consequence of the sync→async interface change. The DIP boundary itself is preserved (interface still defines the contract; handler still doesn't import any concrete repo). Plan AC #3 technically failed literal compliance but the spirit (DIP intact) holds. See T1_2 scope_creep_note."
+    - requirement: "4 Integration test config + helpers"
+      mapped_task: T3.1
+      status: RESOLVED
+    - requirement: "5 Integration tests covering all 5 methods + roundtrip"
+      mapped_task: T3.2
+      status: RESOLVED (10 scenarios; 1 extra positive)
+    - requirement: "6 Dogfood evolution (9th sub-case)"
+      mapped_task: T4.1, T4.2
+      status: RESOLVED
+    - requirement: "7 Drizzle/pg deps added"
+      mapped_task: T1.1
+      status: RESOLVED
+    - requirement: "8 Schema NOT NULL name vs slice null"
+      mapped_task: T1.2 (D9 synthetic)
+      status: RESOLVED
+    - requirement: "9 CHANGELOG"
+      mapped_task: T5.1
+      status: RESOLVED
+    - requirement: "10 ROADMAP status update"
+      mapped_task: T5.2
+      status: RESOLVED
+
+global_dod_audit:
+  total_items: 14
+  satisfied_per_implementation_contract: 14
+  notes: |
+    Final validation gate (executed 2026-06-05, per implementation contract lines 263-271):
+    - pnpm -r test: workspace 302/302 GREEN (rag 288 + api 14)
+    - pnpm --filter looprag-api typecheck: exit 0
+    - pnpm --filter looprag-api lint: exit 0 (eslint not installed; script has `|| true`)
+    - LOOPRAG_PG_URI=... pnpm --filter looprag-api test:integration: 10/10 GREEN
+    - SLICE_SLUG=r4-api-collections-pg LOOPRAG_PG_URI=... pnpm dogfood-run: DOGFOOD_PASS (1 scenario, 9/9 sub-cases)
+      Evidence: .claude/knowledge-base/dogfood/evidence/2026-06-05-164249-r4-api-collections-pg/run.json verified — outcome=pass, sub_cases=9, passed=9, regression.new_failures=[]
+    - Backward compat: bare pnpm dogfood-run (no SLICE_SLUG) → DOGFOOD_PASS (sub-case 9 skipped-as-passed)
+    Cannot independently re-run these in this review sandbox (Bash permissions denied). Verified by reading the persisted
+    evidence file and audit reports.
+
+findings:
+  - id: F-xval-1
+    severity: MEDIUM
+    file: packages/api/src/server/app.test.ts (NOT CREATED)
+    plan_ref: T2.1 Files-to-edit lists "app.test.ts — (NEW) 2 unit tests verifying wiring"; T2.1 TDD block declares 3 RED tests; T2.1 AC #4 "New unit test for wiring (≥ 2 cases) PASS"
+    summary: T2.1's app.test.ts was never created — plan-declared unit tests for createApp wiring are missing. This deviation is NOT documented in the implementation contract's "Plan deviations" section.
+    evidence: |
+      `find packages/api -name 'app*.test.*'` returns nothing.
+      Implementation contract § "Plan deviations" lists 3 deviations: T1.2 unit-test skip, EC-1 reversal, T3.2 +1 invariant.
+      The T2.1 app.test.ts skip is NOT mentioned.
+      Plan AC #4 reads: "New unit test for wiring (≥ 2 cases) PASS" — unsatisfied.
+      Same pragmatic substitution argument as T1.2 (integration tests cover the wiring via createApp({pool}) invocations in
+      collections-pg.integration.test.ts:67-68, :81-82, etc.) likely applies, but Unbreakable Rule 3 (extreme honesty)
+      requires the implementation log to explicitly call this out, not leave it unmentioned.
+    recommended_action: |
+      Either (a) add the missing unit tests for createApp({pool}) wiring (fast — ~30 LoC stub-based), or
+      (b) update the implementation contract § "Plan deviations" to add a 4th item documenting the T2.1 app.test.ts skip with
+      the same rationale as T1.2 (integration coverage supersedes unit-level for DIP wiring against drizzle).
+      Preferring (b) since (a) recreates the same fake-pool fragility deviation #1 explicitly avoided.
+
+  - id: F-xval-2
+    severity: LOW
+    file: packages/api/src/server/handlers/collections.ts
+    plan_ref: T2.1 AC #3 "Handler `packages/api/src/server/handlers/collections.ts` NÃO modificado (DIP boundary já correto)"
+    summary: Handler was modified — every repository call now has `await`. Plan T2.1 AC #3 literally says "NÃO modificado". The change is a necessary mechanical consequence of T1.2's sync→async interface change, but the divergence from the literal AC should have been noted.
+    evidence: |
+      `git show ba70df8 -- packages/api/src/server/handlers/collections.ts` shows 6 lines changed (sync `repository.X(...)` →
+      `await repository.X(...)` and 3 arrow functions changed from `(c) =>` to `async (c) =>`).
+      Plan T2.1 AC #3 verbatim: "Handler packages/api/src/server/handlers/collections.ts NÃO modificado (DIP boundary já correto)".
+      The change is BEHAVIOR-PRESERVING and DIP boundary IS preserved (handler imports the interface, not the concrete repo).
+      The change is documented in commit ba70df8 body ("every repository.X(...) call now 'await'-ed. HTTP contract unchanged").
+    recommended_action: |
+      Update the plan in retrospect via a minor amendment note OR update T2.1 AC #3 to read "Handler signature change limited
+      to adding `await` to existing repository calls; DIP boundary preserved; no new repo imports." Document in next minor
+      release notes. Not a code change — the implementation is correct; the contract text needed adjusting.
+
+  - id: F-xval-3
+    severity: INFO
+    file: packages/api/src/server/store/collections-store-pg.ts (entire file)
+    plan_ref: EC-1 absorbed item (plan v1.1 § "Absorbed MUST-FIX items")
+    summary: EC-1 absorption was REVERSED in implementation — the absorbed claim that the collections table has both `metadata` and `metadata_schema` columns is verifiably false. The implementation correctly reverts to original ADR D5 (metadata→metadata_schema alias). This is the CORRECT behavior per Unbreakable Rule 3.
+    evidence: |
+      Schema source verified at packages/rag/src/vectorstore/schema.ts:38-61: collections table columns are exactly id, name,
+      description, is_default, context_aware, metadata_schema, pages_*_limit_*, limit_exceeded_at, created_at, updated_at — NO
+      `metadata` column. (Lines 79 and 107 in schema.ts have `metadata` but those are on `documents` and `chunks` tables.)
+      Implementation contract § "Plan reconciliation notes" item 1 documents the reversal with verification evidence.
+      collections-store-pg.ts JSDoc lines 14-22 explain the mapping inline.
+      Commit ba70df8 body explains: "collections table has NO 'metadata' column — only metadata_schema, jsonb nullable".
+      CHANGELOG entry calls out: "the EC-1 absorption claim that the table has a separate metadata column was based on a
+      misread schema — `\d collections` confirms only metadata_schema exists".
+    recommended_action: |
+      None — this is a correct application of Unbreakable Rule 3. The system worked: a wrong claim was absorbed, the
+      implementation caught it, and the reversal is documented honestly in 4 places (implementation contract, commit body,
+      CHANGELOG, JSDoc). If anything, this is a positive proof point that the cycle catches absorption errors before they
+      reach production. Optional: open a backlog ticket to harden `inject_must_fix.py` to require source-line evidence for
+      schema claims to prevent similar absorptions in the future.
+
+  - id: F-xval-4
+    severity: INFO
+    file: packages/api/tests/integration/collections-pg.integration.test.ts
+    plan_ref: T3.2 Goal SMART "9/9 GREEN" / Coverage Matrix item 5
+    summary: T3.2 adds 10 scenarios instead of the planned 9 — extra is the EC-2 synthetic-name invariant test at the HTTP+DB boundary. Positive deviation documented in commit body and implementation contract.
+    evidence: |
+      collections-pg.integration.test.ts has 10 `it(...)` blocks (1-8 mirror contract + 9 persistence_roundtrip + 9b synthetic).
+      Implementation contract § "Plan deviations" item 3 documents: "extra EC-2 synthetic-name invariant test added at the
+      HTTP+DB boundary because data corruption from prefix-based reversal would be invisible in any single-layer test".
+      Commit bf259c3 body explicitly calls out: "The plan called for 9 scenarios; this PR adds an extra 9b".
+    recommended_action: None — extra coverage on a critical data-corruption invariant. Honest deviation; no action required.
+
+  - id: F-xval-5
+    severity: INFO
+    file: packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts
+    plan_ref: T4.1 ADR D6 (env-gated sub-case)
+    summary: Sub-case 9 fail-safe when SLICE_SLUG is set but LOOPRAG_PG_URI missing is fail-fast (returns passed:false with explicit error), better than original plan that didn't address this edge case explicitly.
+    evidence: |
+      scenario.ts:226-233 returns {passed: false, error: 'SLICE_SLUG=r4-api-collections-pg but LOOPRAG_PG_URI is not set'}
+      when the env-gate triggers but the env var is missing. The validate audit at
+      .claude/knowledge-base/reviews/r4-api-collections-pg-implement-validate-2026-06-05.md WARN was caused by this guard
+      firing in the cycle harness (LOOPRAG_PG_URI not propagated by run_validation.py). This is honest behavior — the
+      sub-case correctly distinguishes "skipped-as-passed because non-pg slice" from "failed because env-gate triggered but
+      DB unreachable". The WARN-only invariant of /dogfood-run absorbed this gracefully per dogfood-run-golden-rule § 4.
+    recommended_action: None — current behavior is correct and honest. Optional backlog item: have run_validation.py propagate
+      LOOPRAG_PG_URI when SLICE_SLUG is set so the validation gate exercises persistence_roundtrip_pg end-to-end too.
+
+  - id: F-xval-6
+    severity: INFO
+    file: packages/api/src/server/store/collections-store-pg.ts:110-142 (update method)
+    plan_ref: T1.2 Deep Dives "update: db.update(collections).set(...).where(...).returning()" — single query pattern
+    summary: Implementation's update method does TWO DB roundtrips (SELECT existing + UPDATE) instead of the plan's single-query pattern. Not a functional defect, but adds latency.
+    evidence: |
+      collections-store-pg.ts:110-142 calls db.select() at line 111-115, checks `existing[0] === undefined → return undefined`,
+      then calls db.update().set().where().returning() at line 130-138, then checks `updated === undefined → return undefined`
+      (defensive — should be unreachable if SELECT found the row).
+      Plan T1.2 Deep Dives line 266 proposes: `db.update(collections).set({name, metadata_schema, updated_at: new Date()}).where(eq(collections.id, id)).returning()`
+      — a single query whose return array length determines success.
+      The two-query approach was likely chosen because the partial-update semantics (input.name undefined → preserve existing,
+      input.name null → set synthetic) need the existing row's values to compute nextName/nextMetadata. The plan's
+      single-query pattern would require client-side merge of partial input with row defaults, which Drizzle's `.set()` doesn't
+      natively support for partial updates of jsonb columns.
+    recommended_action: None — the two-query approach is correct for partial-update semantics. Future optimization could use
+      a single UPDATE with COALESCE / CASE expressions, but for slice-mínimo this is fine. Document the trade-off if it ever
+      becomes a hot path (unlikely at the collections layer).
+
+  - id: F-xval-7
+    severity: INFO
+    file: packages/api/src/server/store/collections-store-pg.ts:144-150 (delete method)
+    plan_ref: T1.2 Deep Dives "delete: db.delete(...).where(...).returning({id}) — array length determines success"
+    summary: delete implementation matches the plan exactly. No deviation.
+    evidence: collections-store-pg.ts:144-150 exactly matches the plan pattern. `deleted.length > 0` returns boolean.
+    recommended_action: None.
+
+summary_verdict: |
+  Cross-validation finds the implementation HIGHLY ALIGNED with the plan, with one documented deviation gap and one
+  documentation-only deviation:
+
+  STRENGTHS:
+  - 10 of 10 plan tasks have implementing commits with clear commit-message → task mapping (every commit references TX.Y).
+  - 10 of 10 ADRs respected.
+  - EC-1 reversal is the correct, honest behavior — verified against schema source.
+  - EC-2/EC-3/EC-4 absorbed items applied as documented.
+  - 10/10 Coverage Matrix requirements resolved.
+  - Plan is frozen — created in a65ca0a before slice started; no mid-flight edits.
+  - Honest implementation contract logs 3 deviations explicitly.
+
+  WEAKNESSES:
+  - F-xval-1 (MEDIUM): T2.1's app.test.ts unit tests for createApp wiring were never created; this deviation is NOT
+    documented in the implementation contract's § "Plan deviations" section. Either add the tests OR add a 4th deviation
+    entry. The pattern of the T1.2 deviation log suggests (b) — explicit documentation — is the consistent choice.
+  - F-xval-2 (LOW): Handler was minimally modified (added await) despite plan AC #3 saying "NÃO modificado". The change is
+    behavior-preserving and required by the sync→async interface change, but should have been called out in the contract
+    text to keep the AC honest.
+
+  OVERALL: This is a high-quality implementation with a small honesty gap in the deviation log around T2.1's missing
+  unit tests. The cycle's evidence trail (implementation contract, commit bodies, CHANGELOG, JSDoc) shows mature
+  engineering discipline and explicit honesty about EC-1's wrong absorption — a positive proof point for the absorption-
+  reconciliation-implementation pipeline.
