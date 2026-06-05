@@ -1,6 +1,8 @@
 # Plan: R4.1.3 — `r4-api-documents` — Async document ingest at thousands-of-users scale
 
-> **Version 1.0** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+> **Version 1.1** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+>
+> **v1.1 (2026-06-05)** — Absorbed 5 MUST FIX from `.claude/knowledge-base/reviews/r4-api-documents-edge-cases-2026-06-05.md`: **EC-1** (T2.5 NEW lib/url-safety.ts blocking SSRF in POST /url); **EC-2** (T4.2 idempotency try/catch 23505 + cached-via-race-recovery); **EC-3** (D3 + T2.4 add `deleting` state; T4.2 DELETE calls boss.cancel before cascade; T4.1 worker checks status mid-stage); **EC-4** (ADR D5 + docker compose declare single-worker MVP via `replicas: 1`; backlog Postgres-backed bucket as r4-api-worker-horizontal-scale); **EC-5** (split T0.1 → T0.1 container+EXTENSION + T0.2 db:push post-T1.2). Plus 6 SHOULD TEST added to T5.1 (EC-7..EC-13) + 3 DOCUMENT items as inline ADR notes (EC-14..EC-16). All 5 listed in `## Absorbed MUST-FIX items` section at end with exact fix instructions.
 
 ## Goal
 
@@ -44,6 +46,7 @@ Each checkbox below MUST be ticked AND Goal metric observed:
 - [ ] NEW `packages/api/src/server/lib/sha256-hash.ts` (content-hash dedupe helper per D5)
 - [ ] NEW `packages/api/src/server/lib/token-bucket.ts` (per-(provider, model) backpressure per D3)
 - [ ] NEW `packages/api/src/server/lib/queue.ts` (pg-boss client factory + job-name constants; injected via createApp({queue}))
+- [ ] NEW `packages/api/src/server/lib/url-safety.ts` (assertPublicUrl SSRF guard per EC-1)
 - [ ] NEW `packages/api/src/server/handlers/documents.ts` (POST raw + POST url + GET by_id + GET list + PATCH + DELETE + POST :id/retry) — handler enqueues to queue + responds 202 with status:pending
 - [ ] NEW `packages/api/src/worker.ts` (pg-boss worker entrypoint; processes ingest job; updates status state-machine + checkpoints; graceful drain via @ladjs/graceful)
 - [ ] NEW `packages/api/src/server/lib/ingest-state-machine.ts` (PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED transitions; checkpoint reads to enable per-stage resume)
@@ -98,15 +101,17 @@ Each checkbox below MUST be ticked AND Goal metric observed:
 
 **Consequences:** New `documents.sha256_hash` column + unique idx requires schema migration (add to `packages/rag/src/vectorstore/schema.ts`; coordinate with lib slice). SHA256 compute happens in handler BEFORE enqueue.
 
-### D5 — Token-bucket backpressure layered over pg-boss group tiers (blueprint D3 absorbed)
+### D5 — Token-bucket backpressure layered over pg-boss group tiers (blueprint D3 absorbed) + SINGLE-WORKER MVP CAP (EC-4 absorbed)
 
 **Decision:** NEW `packages/api/src/server/lib/token-bucket.ts` — in-process LRU-backed `Map<key, {tokens, lastRefill}>` where key = `(provider, model)`. Default ceiling = OpenAI tier-1 (500 RPM embeddings). On embedder call: decrement; on 0, sleep `(tokens_needed * 60_000 / tier_RPM) ms`. Per-collection isolation via pg-boss group tiers (`{collection_id: max_concurrency}` from `collection_quotas` table).
 
-**Rationale:** Per blueprint Coverage Corner 4 + ADR D3: pg-boss provides concurrency cap natively (`.../pg-boss/src/manager.ts:154-199` cited in blueprint) but NOT token-bucket. Layering an in-process token-bucket gives both primitives without adding Redis (BullMQ alternative).
+**EC-4 absorbed — SINGLE-WORKER MVP CAP:** Token-bucket is per-process. Multiple worker processes would each have an independent bucket → collectively exceed OpenAI ceiling → 429 storms. MVP DECLARES single-worker deployment via `replicas: 1` in docker compose (T5.3) + Accepted Risk #6. Multi-worker scale-out requires Postgres-backed bucket (`SELECT FOR UPDATE` on `rate_buckets` table) — backlogged as `r4-api-worker-horizontal-scale` slice.
 
-**Alternatives considered:** (a) Switch to BullMQ for native token-bucket — REJECTED per D1 (no Redis). (b) Inngest cloud-throttled — REJECTED (SaaS).
+**Rationale:** Per blueprint Coverage Corner 4 + ADR D3: pg-boss provides concurrency cap natively (`.../pg-boss/src/manager.ts:154-199` cited in blueprint) but NOT token-bucket. Layering an in-process token-bucket gives both primitives without adding Redis (BullMQ alternative). Single-worker MVP is the honest contract for the v1 ship; horizontal scale is a separate slice with its own complexity budget.
 
-**Consequences:** ~50 LoC of token-bucket helper. Per-collection quota table feeds bucket capacity.
+**Alternatives considered:** (a) Switch to BullMQ for native token-bucket — REJECTED per D1 (no Redis). (b) Inngest cloud-throttled — REJECTED (SaaS). (c) Ship multi-worker NOW with broken token-bucket math — REJECTED per Unbreakable Rule 3 (Honestidade Extrema); causes silent OpenAI rate-limit violations in production. (d) Postgres-backed bucket in this slice — REJECTED YAGNI (single-worker handles target throughput per blueprint Q3 analysis: 60 jobs/s sustained well within single-worker capacity for OpenAI-bound work).
+
+**Consequences:** ~50 LoC of token-bucket helper. Per-collection quota table feeds bucket capacity. Docker compose declares `replicas: 1` for worker service. Operator MUST NOT scale beyond 1 until r4-api-worker-horizontal-scale ships (enforced via deploy docs + Accepted Risk #6).
 
 ### D6 — Collection_id query scoping + namespace isolation for multi-tenancy (blueprint D4 absorbed)
 
@@ -161,46 +166,73 @@ Each checkbox below MUST be ticked AND Goal metric observed:
 ## Dependency Graph
 
 ```
-T0 (preflight) ──► T1 (deps install + schema migration)
-                       ├──► T2 (DocumentsRepository in-memory + interface)
-                       ├──► T3 (sha256-hash lib + token-bucket lib)
-                       ├──► T4 (queue lib + pg-boss factory)
-                       └──► T5 (CheckpointsRepository + ingest-state-machine)
-                                  ├──► T6 (PostgresDocumentsRepository — Drizzle queries with checkpoint writes)
-                                  └──► T7 (Worker handler — pipeline.ingest invocation + state transitions)
-                                            └──► T8 (Handler /v1/documents — POST raw + url, GET, PATCH, DELETE, /retry, idempotency, mode validation, quota check)
-                                                      └──► T9 (createApp({queue}) wiring + src/server.ts env→Queue)
-                                                                ├──► T10 (NEW src/worker.ts entrypoint + @ladjs/graceful drain)
-                                                                └──► T11 (vitest.integration + 12+ scenarios)
-                                                                          └──► T12 (Dogfood s002 scenario + expected.md)
-                                                                                    └──► T13 (runner.ts boot worker subprocess when SLICE_SLUG=r4-api-documents)
-                                                                                              └──► T14 (CHANGELOG + ROADMAP)
-                                                                                                        └──► T15 (Integration Validation phase)
+T0.1 (container + EXTENSION) ──► T1.1 (deps install)
+                                     └──► T1.2 (schema edit) ──► T0.2 (db:push)
+                                                                       ├──► T2.1 (sha256-hash lib)
+                                                                       ├──► T2.2 (token-bucket lib)
+                                                                       ├──► T2.3 (queue lib)
+                                                                       ├──► T2.4 (state-machine + deleting state per EC-3)
+                                                                       └──► T2.5 (url-safety lib per EC-1)
+                                                                                  ├──► T3.1 (Documents in-mem + interface)
+                                                                                  ├──► T3.2 (Postgres docs repo)
+                                                                                  └──► T3.3 (CheckpointsRepository)
+                                                                                              ├──► T4.1 (worker.ts with EC-3 status-check + EC-15 retry policy)
+                                                                                              └──► T4.2 (handlers with EC-1 SSRF + EC-2 race recovery + EC-3 cancel-first)
+                                                                                                          └──► T4.3 (createApp({queue}) + src/server.ts)
+                                                                                                                      ├──► T5.1 (integration tests; 12 scenarios + 7 EC tests = 19)
+                                                                                                                      ├──► T5.2 (dogfood s002 + runner.ts worker subprocess + PG_BOUND_SLUGS update)
+                                                                                                                      └──► T5.3 (docker compose worker service, replicas:1 per EC-4)
+                                                                                                                                  └──► T6.1+T6.2 (CHANGELOG + ROADMAP)
+                                                                                                                                              └──► Integration Validation
 ```
 
-T2/T3/T4/T5 can parallelize (independent files). T6/T7/T8 sequential. T11+T12+T13 wire E2E.
+T2.1/T2.2/T2.3/T2.4/T2.5 parallelize (independent files). T3.1/T3.2/T3.3 parallelize after T2. T4.1+T4.2 sequential through T4.3. T5.1+T5.2+T5.3 parallel after T4.3.
 
 ---
 
 ## Phase 0: Pre-flight infrastructure
 
-### T0.1 — Verify pgvector + schema migration applied (mirrors R4.1.2 T0.1)
+### T0.1 — Verify pgvector container + vector extension (pre-Phase-1 gate)
 
-**Objective:** pgvector container + schema (including R4.1.3 NEW columns/tables per D7) ready before any code.
+**Objective:** pgvector container up + `vector` extension created before T1.1/T1.2 add new deps + schema. EC-5 absorbed: this task is now containers-only; db:push moved to T0.2 AFTER T1.2 schema edits.
 
-**Evidence:** R4.1.2 T0.1 precedent. Plan ADR D7 (schema in lib slice).
+**Evidence:** R4.1.2 T0.1 precedent. EC-5 absorbed from edge-case review.
 
 **Files to edit:** NONE (smoke gate only).
 
 **Tasks:**
 1. `docker compose up -d pgvector` → healthy
 2. `psql $LOOPKNOWLEDGE_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector"`
-3. (depends on T1.2) `pnpm --filter looprag run db:push` after T1.2 schema additions
 
 **TDD:**
 ```
 RED:     N/A (infrastructure)
-GREEN:   psql $LOOPKNOWLEDGE_PG_URI -c "\d documents" returns table with sha256_hash + idempotency_key columns; "\d document_checkpoints" returns 4 columns
+GREEN:   docker compose ps pgvector shows Up + healthy
+VERIFY:  psql $LOOPKNOWLEDGE_PG_URI -c "SELECT extversion FROM pg_extension WHERE extname='vector'" returns 1 row
+```
+
+**Acceptance Criteria:**
+- [ ] `docker compose ps pgvector` healthy
+- [ ] `vector` extension installed
+
+**DoD:**
+- [ ] AC ticked
+
+### T0.2 — Apply schema migration (post-T1.2 schema edits)
+
+**Objective:** After T1.2 lib schema edits, run `db:push` to materialize new columns + tables. EC-5 absorbed: this is the explicit migration gate.
+
+**Evidence:** EC-5 absorbed (separates infra gate from schema gate). Plan ADR D7 (schema in lib).
+
+**Files to edit:** NONE (smoke gate; depends on T1.2).
+
+**Tasks:**
+1. `pnpm --filter looprag run db:push` (drizzle-kit applies T1.2 additions)
+
+**TDD:**
+```
+RED:     N/A
+GREEN:   psql $LOOPKNOWLEDGE_PG_URI -c "\d documents" returns table with sha256_hash + idempotency_key columns; "\d document_checkpoints" returns 4 columns; "\d collection_quotas" returns limits columns
 VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_sha256_hash_unique'" returns 1 row
 ```
 
@@ -211,8 +243,8 @@ VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_sha256_has
 - [ ] Unique idx `(collection_id, sha256_hash)` present
 
 **DoD:**
-- [ ] All AC ticked
-- [ ] Operator can re-run idempotently
+- [ ] AC ticked
+- [ ] Operator can re-run idempotently (CREATE TABLE IF NOT EXISTS via drizzle-kit)
 
 ---
 
@@ -348,12 +380,12 @@ GREEN:   impl
 
 ### T2.4 — NEW `packages/api/src/server/lib/ingest-state-machine.ts`
 
-**Objective:** State transitions per D3.
+**Objective:** State transitions per D3. EC-3 absorbed: includes `deleting` state for in-flight cancel coordination.
 
 **Files to edit:**
 ```
-packages/api/src/server/lib/ingest-state-machine.ts — (NEW) transitions table + canTransition(from, to) + nextStage(current) + isTerminal(state) helpers
-packages/api/src/server/lib/ingest-state-machine.test.ts — (NEW) 6+ tests
+packages/api/src/server/lib/ingest-state-machine.ts — (NEW) transitions table including 'deleting' state + canTransition(from, to) + nextStage(current) + isTerminal(state) + isCancellable(state) helpers
+packages/api/src/server/lib/ingest-state-machine.test.ts — (NEW) 8+ tests (added EC-3 transitions)
 ```
 
 **TDD:**
@@ -364,10 +396,48 @@ RED:     test_ready_is_terminal
 RED:     test_failed_is_terminal
 RED:     test_cannot_transition_from_terminal
 RED:     test_nextStage_progression_through_internal_steps
-GREEN:   impl pure state-machine
+RED:     test_pending_or_processing_can_transition_to_deleting (EC-3)
+RED:     test_deleting_is_terminal_and_isCancellable_returns_true_for_pending_processing (EC-3)
+GREEN:   impl pure state-machine including 'deleting' arm
 ```
 
-**Acceptance:** 6 tests GREEN; pure functions; ≤ 50 LoC.
+**Acceptance:** 8 tests GREEN; pure functions; ≤ 70 LoC (+20 LoC for deleting state per EC-3).
+
+### T2.5 — NEW `packages/api/src/server/lib/url-safety.ts` (EC-1 absorbed)
+
+**Objective:** SSRF guard for POST `/v1/documents/url` per EC-1. Pre-fetch hostname validation.
+
+**Evidence:** EC-1 from edge-case-plan review — SSRF risk on unvalidated `fetch(body.url)`. OWASP A10.
+
+**Files to edit:**
+```
+packages/api/src/server/lib/url-safety.ts — (NEW) export assertPublicUrl(rawUrl: string): Promise<URL>
+packages/api/src/server/lib/url-safety.test.ts — (NEW) 7+ unit tests
+```
+
+**Deep file dependency analysis:** Uses `node:dns/promises.resolve4()` + `node:dns/promises.resolve6()` to resolve hostname; checks each resolved IP against RFC 1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) + loopback (127.0.0.0/8, ::1) + link-local (169.254.0.0/16, fe80::/10) + multicast + reserved ranges. Throws `UrlSafetyError` with reason code if any IP fails. Scheme whitelist: `{https, http}` (https preferred).
+
+**TDD:**
+```
+RED:     test_assertPublicUrl_rejects_loopback_127_0_0_1
+RED:     test_assertPublicUrl_rejects_aws_metadata_169_254_169_254
+RED:     test_assertPublicUrl_rejects_rfc1918_192_168_x_x
+RED:     test_assertPublicUrl_rejects_rfc1918_10_x_x_x
+RED:     test_assertPublicUrl_rejects_rfc1918_172_16_x_x_through_172_31_x_x
+RED:     test_assertPublicUrl_rejects_non_http_scheme (file://, javascript:, data:)
+RED:     test_assertPublicUrl_accepts_public_https_url
+RED:     test_assertPublicUrl_rejects_hostname_resolving_to_mixed_public_and_private (any private = reject)
+GREEN:   impl with node:dns + ipaddr.js (or hand-rolled CIDR checks)
+REFACTOR: extract CIDR-check helper
+```
+
+**Acceptance:** 8 tests GREEN; pure async function (DNS is the only side effect); ≤ 100 LoC.
+
+**DoD:**
+- [ ] 8 tests GREEN
+- [ ] Pass: typecheck
+- [ ] Pass: lint
+- [ ] Helper consumed by T4.2 POST `/v1/documents/url` handler (caller proven via grep)
 
 ---
 
@@ -413,33 +483,147 @@ packages/api/src/server/store/checkpoints-store-pg.test.ts — (NEW) 4+ unit tes
 
 ### T4.1 — NEW `packages/api/src/worker.ts`
 
-**Objective:** Worker entrypoint per D2. Boots pg-boss + registers ingest handler + @ladjs/graceful drain.
+**Objective:** Worker entrypoint per D2. Boots pg-boss + registers ingest handler + @ladjs/graceful drain. **EC-3 absorbed**: handler checks `doc.status === 'deleting'` before each checkpoint write + aborts gracefully if seen. **EC-15 DOCUMENTED**: `retryLimit: 0` for ingest jobs to prevent OpenAI cost runaway via retries; only PARSING-stage failures (pre-embed) may retry with `retryLimit: 1`.
 
 **Files to edit:**
 ```
-packages/api/src/worker.ts — (NEW) similar shape to src/server.ts; resolvePool + resolveQueue (re-use from server.ts); registers job handler that consumes pipeline.ingest; SIGTERM drain via graceful.stopBree(...)-equivalent for pg-boss (boss.stop)
-packages/api/src/worker.test.ts — (NEW) 3+ tests on resolveQueue + handler registration (no real pg-boss)
+packages/api/src/worker.ts — (NEW) similar shape to src/server.ts; resolvePool + resolveQueue (re-use from server.ts); registers ingest job handler that consumes pipeline.ingest with PER-CHECKPOINT status check; SIGTERM drain via boss.stop() then pool.end() in order
+packages/api/src/worker.test.ts — (NEW) 5+ tests on resolveQueue + handler registration + status-check abort + retry-limit policy (no real pg-boss; fake Boss + fake repo)
 ```
+
+**EC-3 absorbed Deep Dive — handler aborts on status='deleting':**
+```ts
+// Pseudo for ingest job handler:
+async function handleIngestJob(job: { id: string; data: { doc_id: string } }) {
+  for (const stage of ['parsing', 'embedding', 'storing']) {
+    // EC-3: check current status BEFORE doing stage work
+    const doc = await docsRepo.get(job.data.doc_id);
+    if (doc?.status === 'deleting') {
+      // Cancellation requested; abort without further state mutation
+      return;  // pg-boss marks job as completed (no retry); DELETE handler continues cascade
+    }
+    if (!doc || isTerminal(doc.status)) {
+      return;  // already done/failed; idempotent skip
+    }
+    await executeStage(stage, doc);  // calls pipeline.ingest fragment + writes checkpoint
+  }
+  await docsRepo.transitionStatus(job.data.doc_id, 'ready');
+}
+```
+
+**EC-15 absorbed (DOCUMENT) — Retry policy:**
+- Ingest job registered with `retryLimit: 0` by default — failed jobs go to pg-boss DLQ (status=failed), surface via GET `/v1/documents/:id` (status='failed' + errors[]).
+- Operator-triggered retry via POST `/v1/documents/:id/retry` re-enqueues a NEW job that skips completed stages per checkpoint (D6) — avoids re-paying for already-completed embedding work.
+- ONLY parsing-stage failures (pre-embed; zero cost incurred) may use `retryLimit: 1` with exponential backoff for transient parser issues (e.g., unpdf hiccup). Embedding-stage and storing-stage failures NEVER auto-retry.
 
 **TDD:**
 ```
 RED:     test_worker_boots_and_registers_handler_when_queue_resolved
 RED:     test_worker_drain_calls_boss_stop_then_pool_end_in_order
-RED:     test_worker_handler_propagates_PipelineError_to_pg_boss_DLQ
-GREEN:   impl
+RED:     test_worker_handler_propagates_PipelineError_to_pg_boss_DLQ (no auto-retry; embedding cost protected)
+RED:     test_worker_handler_aborts_when_doc_status_is_deleting (EC-3)
+RED:     test_worker_handler_retries_parsing_stage_failures_once_only (EC-15)
+GREEN:   impl with fake Boss + fake repo
 ```
+
+**Acceptance Criteria:**
+- [ ] 5 unit tests GREEN
+- [ ] Handler checks status before each stage (grep `repo.get` call sites)
+- [ ] retryLimit:0 for ingest jobs (grep boss.work / boss.send config)
+- [ ] SIGTERM drain order: boss.stop → pool.end (test pins)
 
 ### T4.2 — NEW `packages/api/src/server/handlers/documents.ts`
 
-**Objective:** All 6+ HTTP endpoints per D8 + idempotency check per D4 + mode validation per D9 + quota check per D6.
+**Objective:** All 6+ HTTP endpoints per D8 + idempotency check per D4 + mode validation per D9 + quota check per D6. **EC-1 absorbed**: POST /url calls `assertPublicUrl` (T2.5) before fetch. **EC-2 absorbed**: idempotency check wraps INSERT in try/catch 23505 → re-query + return cached. **EC-3 absorbed**: DELETE cancels in-flight job before cascade.
 
 **Files to edit:**
 ```
 packages/api/src/server/handlers/documents.ts — (NEW) POST /v1/documents/raw + POST /v1/documents/url + GET /v1/documents + GET /v1/documents/:id + PATCH /v1/documents/:id/{raw,url,metadata} + DELETE /v1/documents/:id + POST /v1/documents/:id/retry
-packages/api/tests/contract/documents.contract.test.ts — (extended from T3.1) +6 contract tests covering each endpoint
+packages/api/tests/contract/documents.contract.test.ts — (extended from T3.1) +9 contract tests (the original 6 + EC-1 SSRF + EC-2 race + EC-3 DELETE cancel)
 ```
 
-**TDD:** Each route gets RED test before impl. Idempotency test: 2 POSTs with same content+collection → second returns 200 + same id + X-Idempotent header.
+**EC-1 absorbed Deep Dive — POST /url SSRF guard:**
+```ts
+// POST /v1/documents/url handler signature
+app.post('/v1/documents/url', async (c) => {
+  const body = await readJsonBody<CreateDocumentFromUrlParams>(c);
+  try {
+    await assertPublicUrl(body.url);  // T2.5 helper — throws UrlSafetyError on RFC 1918 / loopback / etc
+  } catch (err) {
+    if (err instanceof UrlSafetyError) {
+      return c.json({ error: 'url_unsafe', reason: err.reason, url: body.url }, 422);
+    }
+    throw err;
+  }
+  // ... rest of handler: fetch, compute hash, dedupe check, enqueue
+});
+```
+
+**EC-2 absorbed Deep Dive — Idempotency race handling:**
+```ts
+// Inside POST /v1/documents/raw (and similar for /url after fetch):
+const hash = sha256(content);
+const existing = await repo.findByContentHash(collection_id, hash);
+if (existing) {
+  c.header('X-Idempotent', 'cached');
+  return c.json(existing, 200);  // 200 OK; existing doc
+}
+try {
+  const newDoc = await repo.create({ ..., sha256_hash: hash });
+  await queue.enqueue('ingest_document', { doc_id: newDoc.id });
+  return c.json(newDoc, 202);
+} catch (err) {
+  // EC-2: catch 23505 unique violation = race lost; another request inserted between our SELECT and our INSERT
+  if (isUniqueViolation(err, 'documents_collection_sha256_unique')) {
+    const winningDoc = await repo.findByContentHash(collection_id, hash);  // re-query the winner
+    if (winningDoc) {
+      c.header('X-Idempotent', 'cached-via-race-recovery');
+      return c.json(winningDoc, 200);
+    }
+  }
+  throw err;  // unexpected error path
+}
+```
+
+**EC-3 absorbed Deep Dive — DELETE coordinates with in-flight job:**
+```ts
+// DELETE /v1/documents/:id handler:
+app.delete('/v1/documents/:id', async (c) => {
+  const id = c.req.param('id');
+  const doc = await repo.get(id);
+  if (!doc) return notFound(c, id);
+
+  // EC-3: if job is in-flight, cancel it first to avoid FK race
+  if (isCancellable(doc.status)) {  // T2.4 helper: pending | processing
+    await repo.transitionStatus(id, 'deleting');  // state-machine transition; blocks new worker checkpoint writes
+    if (doc.internal?.job_id) {
+      await queue.cancel(doc.internal.job_id);  // pg-boss native API — returns once job is moved to 'cancelled' state
+    }
+    // Worker MUST check status before each checkpoint write (T4.1 contract);
+    // on seeing 'deleting' it aborts gracefully without inserting more rows.
+  }
+
+  await repo.delete(id);  // ON DELETE CASCADE removes chunks + embeddings safely now
+  return c.body(null, 204);
+});
+```
+
+**TDD:** Each route gets RED test before impl. Specific RED tests for absorbed ECs:
+- `test_post_url_returns_422_for_loopback_target` (EC-1)
+- `test_post_url_returns_422_for_aws_metadata_target` (EC-1)
+- `test_idempotent_returns_200_cached_on_duplicate_same_collection` (EC-2 happy path)
+- `test_idempotent_returns_200_cached_via_race_recovery_on_23505` (EC-2 race; mock duplicate INSERT)
+- `test_delete_during_in_flight_ingest_cancels_job_first` (EC-3; stub queue.cancel + assert call order)
+- `test_delete_on_ready_doc_skips_cancel_path` (EC-3 negative; ready/failed not cancellable)
+- Plus the standard happy-path tests for each route.
+
+**Acceptance Criteria:**
+- [ ] 9 contract tests GREEN
+- [ ] POST /url calls assertPublicUrl from T2.5 (grep proves caller)
+- [ ] Idempotency 23505 catch path tested
+- [ ] DELETE calls queue.cancel before repo.delete when cancellable
+- [ ] Pass: typecheck + lint
+- [ ] Pass: size — handler ≤ 500 LoC
 
 ### T4.3 — `packages/api/src/server/app.ts` + `src/server.ts` wiring extensions
 
@@ -487,13 +671,19 @@ packages/api/dogfood/runner.ts — boot worker subprocess when SLICE_SLUG=r4-api
 packages/api/dogfood/_helpers/pg-bound-slugs.ts — PG_BOUND_SLUGS += 'r4-api-documents'
 ```
 
-### T5.3 — Docker compose worker service
+### T5.3 — Docker compose worker service (EC-4 absorbed: single-replica cap)
 
 **Files to edit:**
 ```
-docker-compose.yaml — add worker service (image same as api; command: pnpm --filter looprag-api worker; depends on pgvector)
+docker-compose.yaml — add worker service (image same as api; command: pnpm --filter looprag-api worker; depends on pgvector; deploy.replicas: 1 per EC-4 ADR D5)
 packages/api/Dockerfile — multi-target: api default + worker entrypoint override
+docker-compose.yaml — add explicit comment block citing EC-4 + ADR D5: "DO NOT scale beyond 1 worker until r4-api-worker-horizontal-scale ships (Postgres-backed token-bucket required for multi-worker OpenAI rate-limit correctness)"
 ```
+
+**Acceptance Criteria:**
+- [ ] `docker compose config` shows worker service with `replicas: 1`
+- [ ] Inline comment in docker-compose.yaml cites EC-4 + ADR D5
+- [ ] `pnpm --filter looprag-api worker` script exists in package.json (T1.1 already added; verify)
 
 ---
 
@@ -538,6 +728,8 @@ packages/api/Dockerfile — multi-target: api default + worker entrypoint overri
 **Risk 4 — Cross-restart resume not tested in s002** (D3+D6): s002 doesn't simulate worker crash mid-ingest. Tested in T5.1 integration but not dogfood. Acceptable: dogfood is happy-path E2E; crash-resume is integration-test territory.
 
 **Risk 5 — Token-bucket clock skew under fake timers** (D5): T2.2 uses `vi.useFakeTimers`; real-clock behavior at production scale could differ. Mitigation: T5.1 has 1 scenario that exercises real-clock pacing (POST 10 docs in flight → assert worker doesn't 429-burst OpenAI).
+
+**Risk 6 (EC-4 absorbed) — Single-worker MVP cap** (D5): in-process token-bucket math breaks with >1 worker (each gets independent bucket → collective burst exceeds OpenAI ceiling). MVP DECLARES `docker-compose.yaml` `replicas: 1` for worker service + Accepted Risk for v1 ship. Multi-worker horizontal scale-out backlogged as `r4-api-worker-horizontal-scale` slice (requires Postgres-backed `rate_buckets` table with SELECT FOR UPDATE — separate complexity budget). Operator MUST NOT scale beyond 1 until that slice ships; enforced via deploy docs + docker-compose inline comment.
 
 ## Global Definition of Done
 
@@ -596,3 +788,62 @@ cat .claude/knowledge-base/dogfood/evidence/*-r4-api-documents/run.json | jq '.o
 1. Identify root cause: worker process? pg-boss schema? ingest pipeline?
 2. Fix; re-run validation chain
 3. Pre-existing issues documented in PR description (NOT blocking)
+
+## Absorbed MUST-FIX items (from /edge-case-plan v1.0 review)
+
+5 MUST FIX items from `.claude/knowledge-base/reviews/r4-api-documents-edge-cases-2026-06-05.md` absorbed v1.0 → v1.1:
+
+### EC-1 (absorbed): POST `/v1/documents/url` SSRF — unvalidated fetch target
+
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T4.2 + NEW T2.5
+- **Family:** Permission / Input (OWASP A10)
+- **Scenario:** `fetch(body.url)` without validation reaches `127.0.0.1:5432` (Postgres metadata exposure), `169.254.169.254` (cloud IAM exfiltration), `localhost:8787/v1/collections` (intra-service privilege escalation).
+- **Impact:** Cloud creds leak, internal-service abuse, port scanning via timing.
+- **Fix applied:** NEW T2.5 (`packages/api/src/server/lib/url-safety.ts`) exports `assertPublicUrl(url): Promise<URL>` using `node:dns/promises` + RFC 1918 + loopback + link-local + multicast checks. POST /url handler (T4.2) calls it pre-fetch; on `UrlSafetyError` returns 422 `{error: 'url_unsafe', reason, url}`. 2 RED tests in T4.2 contract (loopback + AWS metadata rejection) + 8 RED tests in T2.5 unit suite.
+
+### EC-2 (absorbed): Concurrent POST same content → 23505 UNIQUE violation 500 instead of 200 X-Idempotent
+
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T4.2 (handler idempotency check)
+- **Family:** State / Concurrency
+- **Scenario:** Handler logic: SELECT by hash → INSERT new. Two simultaneous POSTs same content + collection both pass SELECT → both INSERT → second fires 23505 on `(collection_id, sha256_hash)` UNIQUE idx.
+- **Impact:** Second request returns 500 (uncaught DB error) instead of 200 X-Idempotent:cached. Idempotency contract broken under race.
+- **Fix applied:** T4.2 handler wraps INSERT in try/catch; on `isUniqueViolation(err, 'documents_collection_sha256_unique')` → re-query + return existing id with `X-Idempotent: cached-via-race-recovery` header. 2 RED tests in T4.2 contract (happy-path cached + race-recovery cached). T5.1 scenario 12 (concurrent POST × 5 via Promise.all) is the integration-level proof.
+
+### EC-3 (absorbed): DELETE while ingest in-flight → FK CASCADE conflict 23503 OR orphan rows
+
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T4.2 (DELETE handler) + T4.1 (worker handler) + T2.4 (state-machine)
+- **Family:** State / Concurrency
+- **Scenario:** DELETE triggers schema R0.2 `ON DELETE CASCADE` for chunks/embeddings while worker is mid-ingest. Two bad outcomes: (a) DELETE wins → worker INSERTs FK-violate → 23503; (b) DELETE races with INSERTs → orphan rows + status mismatch. Race window = job execution duration (seconds for TXT, minutes for PDF).
+- **Impact:** Data corruption; caller already got 204; worker logs error but doc gone.
+- **Fix applied:**
+  - T2.4: state-machine gains `deleting` terminal state + `isCancellable(state)` helper (returns true for pending/processing).
+  - T4.2 DELETE handler: if `isCancellable(doc.status)` → `repo.transitionStatus(id, 'deleting')` THEN `queue.cancel(doc.internal.job_id)` THEN `repo.delete(id)` (cascade safe; worker has seen 'deleting' status by now).
+  - T4.1 worker handler: BEFORE each stage execution, re-`repo.get(doc_id)` + abort if `status === 'deleting'` (no further checkpoint writes).
+  - 2 RED tests in T4.2 contract (DELETE-cancel-first call order + DELETE-on-ready skips cancel path) + 1 in T4.1 unit (handler aborts on deleting).
+
+### EC-4 (absorbed): Multi-worker token-bucket math breaks at horizontal scale
+
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T2.2 (token-bucket lib) + T5.3 (docker compose) + ADR D5 + Accepted Risks
+- **Family:** Concurrency / Resource
+- **Scenario:** Each worker has independent in-process bucket. N workers × tier-1 ceiling = N × 500 RPM → exceeds OpenAI ceiling → 429 storms. Plan declares multi-worker capability but math breaks beyond 1.
+- **Impact:** OpenAI 429 storms at >1 worker. Token-bucket primitive must be cross-worker OR plan must declare single-worker limit.
+- **Fix applied (Option b per EC-4 suggested fix):**
+  - ADR D5 expanded with SINGLE-WORKER MVP CAP block + Alternatives (c) rejected per Unbreakable Rule 3 (Honestidade Extrema) + (d) rejected YAGNI.
+  - T5.3 docker-compose.yaml declares `deploy.replicas: 1` for worker service + inline comment citing EC-4 + ADR D5.
+  - Accepted Risk #6 added (operator MUST NOT scale beyond 1; r4-api-worker-horizontal-scale slice backlogged for Postgres-backed bucket).
+
+### EC-5 (absorbed): T0.1 db:push step depends on T1.2 schema additions but sits in Phase 0
+
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T0.1 → T0.1 + T0.2 (split) + Dependency Graph
+- **Family:** Boundary / Ordering
+- **Scenario:** Plan T0.1 had 3 steps; step 3 was `db:push` AND noted "(depends on T1.2)". But T0.1 is Phase 0. Operator following phase order runs T0.1 → applies OLD schema (no new columns/tables) → T1.2 must re-run db:push. Confusing OR if T1.2 author forgets re-trigger, downstream fails.
+- **Impact:** Operator confusion + schema-not-applied risk.
+- **Fix applied:**
+  - T0.1 reduced to 2 steps: container up + CREATE EXTENSION (pre-Phase-1 gate only).
+  - NEW T0.2 created: explicit db:push gate that depends on T1.2 schema edits.
+  - Dependency Graph reflects: T0.1 → T1.1 → T1.2 → T0.2 → (T2.x parallel branches).
