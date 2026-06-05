@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **R4.1.1 collections-baseline close-out — full `/v1/collections` CRUD via real HTTP** (closes "em progresso" status in `packages/api/ROADMAP.md`): handler `packages/api/src/server/handlers/collections.ts` gains `GET /v1/collections` (list, `created_at` ASC), `GET /v1/collections/:id`, `PATCH /v1/collections/:id`, `DELETE /v1/collections/:id` (204 on success). 404 paths return `{ error: 'collection_not_found', id }`. `InMemoryCollectionsRepository` interface extended with `list()` / `update(id, input)` (partial — undefined preserves; explicit null clears name; metadata replaces) / `delete(id) -> boolean`. Contract tests grow from 4 → 14 (4 POST + 2 GET list + 2 GET by_id + 3 PATCH + 3 DELETE). Dogfood scenario `s001-collection-crud` expanded from 4 → 8 sub-cases covering the full CRUD via real HTTP — integration layer per `testing.md` pyramid + `cycle-dogfood-run.md`. End-to-end `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS` with 8/8 sub-cases passed and same-slice regression check clean. Per KISS + the precedent set by the POST baseline (shipped without formal `/auto-plan` in commits `8fcb0c5..f784ee8`), this slice shipped as direct commits (`4bcad22` housekeeping + `8ec7e68` feature) — DIP boundary swap for R4.1.2 (Postgres) will warrant `/auto-plan` formal cycle. R4.1.2 unblocked: handler reusable without modification; only `InMemoryCollectionsRepository` swap needed.
 
 ### Changed
 
