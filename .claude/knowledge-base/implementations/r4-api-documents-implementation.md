@@ -28,7 +28,7 @@
 | # | Plan ref | Status | Wiring (a) | Wiring (b) | Wiring (c) | Commit SHA |
 |---|---|---|---|---|---|---|
 | T0.1 | Phase 0 / T0.1 — verify pgvector container + EXTENSION | committed | n/a | n/a | n/a | (this commit) |
-| T1.1 | Phase 1 / T1.1 — add `pg-boss ^10.4.2` to api/package.json (v1.3 pin) | pending (retry) | — | — | — | — |
+| T1.1 | Phase 1 / T1.1 — add `pg-boss ^10.4.2` to api/package.json (v1.3 pin) | committed | n/a | n/a | n/a | eb11ebe |
 | T1.2 | Phase 1 / T1.2 — schema migration (lib changes per D7) | pending | — | — | — | — |
 | T0.2 | Phase 0 / T0.2 — apply schema migration (db:push post-T1.2) | pending | — | — | — | — |
 | T2.1 | Phase 2 / T2.1 — NEW lib/sha256-hash.ts | pending | — | — | — | — |
@@ -98,6 +98,7 @@ Iteration log (filled by ralph-loop):
 | 1 | T0.1 | verify | committed | Container `therag_pgvector` v0.5.1 healthy on host port 5433; `vector` extension installed; 6 tables present from prior slices. Compose-project ownership caveat documented in progress.json. No TDD shape (smoke gate per plan). No new symbols → wiring n/a. |
 | 2 | T1.1 | pre-RED + pnpm install | **BLOCKED→recovered** | Cycle-implement stop-condition #4 fired: `pnpm install` errored `ERR_PNPM_UNSUPPORTED_ENGINE` (pg-boss 12.x.x all stable releases require Node ≥22.12.0; project Node v20.19.2). Ralph-loop cancelled at iter 2. User chose option B → plan v1.2 → v1.3 (pg-boss pin bumped DOWN to ^10.4.2, latest Node-20-compatible release). ADR D1 updated with engine-constraint rationale + alternatives table + 10→11+ migration deferred to `r4-api-pg-boss-major-bump` backlog slice. T1.1 reset to pending for halt-loop retry under v1.3. |
 | 3 | (foreground) | plan revision v1.2 → v1.3 | committed | Plan-confidence re-scored: SHIPPABLE_WITH_CAVEATS 86.8 (unchanged from v1.2). Zero new hard caps; coverage 100%; ADRs 10/10 with alternatives; 84/84 citations resolved. Working tree clean post-revision (pg-boss install reverted). Ready to re-invoke ralph-loop for T1.1 retry. |
+| 4 (resumed iter 1) | T1.1 | pre-RED + GREEN + pre-COMMIT + COMMIT | committed (SHA eb11ebe) | T1.1 retry under v1.3 pin `^10.4.2`. SEPA pre-RED: PROCEED (no findings). GREEN: pnpm install 4.9s + 5 packages; typecheck PASS; jq verifies (pg-boss ^10.4.2 + @ladjs/graceful absent) both OK. SEPA pre-COMMIT VERBOSE flagged 1 MAJOR (CHANGELOG entry missing, per cycle-implement.md hard gate Rule 6) + 1 MINOR (deps-audit re-run line missing from body). Both addressed pre-commit: CHANGELOG `[Unreleased] § Added` entry added; deps-audit prediction verification noted in commit body. 3 files staged (api/package.json, pnpm-lock.yaml, CHANGELOG.md). Wiring n/a (deps task; pg-boss consumer lands at T2.3/T4.1). |
 
 ## Followups (scope-creep avoided during this implementation)
 
