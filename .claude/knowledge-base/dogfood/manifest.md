@@ -18,7 +18,7 @@ The `Status` field above transitions per `dogfood-golden-rule § 2`:
 
 | Status | Definition | Bar to reach this |
 |---|---|---|
-| `planned` (current) | Anchor identified; runner skill exists; no real-infrastructure run yet logged in evidence | T0.1–T5.2 of dogfood-run-skill plan committed |
+| `planned` (current) | Anchor identified; runner skill exists; no real-infrastructure run yet logged in evidence | T0.1–T5.2 of dogfood-run plan committed |
 | `wired` | Runner has executed end-to-end against real Postgres + real OpenAI at least once with evidence file persisted | First successful `pnpm --filter looprag-api dogfood-run` against the dev machine writes an evidence file with `outcome: pass` |
 | `running` | Anchor is **actively used by the team on real infrastructure** for ≥ 3 consecutive R4.1.x slices, each with persisted evidence | After R4.1.2 Collections+Postgres, R4.1.3 Documents, and R4.1.4 Retrievals each ship with green dogfood-run evidence |
 | `paused` | Was `running`; explicitly stopped (documented reason — e.g., OpenAI cost ceiling exceeded, integration env down) | Requires written rationale in this file |
