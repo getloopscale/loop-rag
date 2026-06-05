@@ -2,7 +2,7 @@
 
 Tests use mocked subprocess.run to avoid actually booting the runner. The
 runner itself is exercised end-to-end by Integration Validation (Final
-Phase of the dogfood-run-skill plan).
+Phase of the dogfood-run plan).
 
 Per dogfood-run-golden-rule § 4 WARN-only invariant:
   - df_invoke returns dict on PASS verdict (caller maps to status PASS)

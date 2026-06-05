@@ -95,7 +95,7 @@ The integration test at `.claude/skills/implement/tests/test_cq_gate.py` exercis
 
 ## Materialization note (transparency)
 
-This ADR was retro-documented on 2026-06-05 as part of the `dogfood-run-skill` slice (plan task T0.4, blueprint ADR D5). The decision itself shipped earlier — the implementation in `run_validation.py:234-296` predates this document. The ADR was referenced by `cycle-code-quality.md:20` and `cycle-implement.md:50` for some time without a materialized file at `.claude/knowledge-base/adrs/0002-*.md`; this materialization closes that documentation gap.
+This ADR was retro-documented on 2026-06-05 as part of the `dogfood-run` slice (plan task T0.4, blueprint ADR D5). The decision itself shipped earlier — the implementation in `run_validation.py:234-296` predates this document. The ADR was referenced by `cycle-code-quality.md:20` and `cycle-implement.md:50` for some time without a materialized file at `.claude/knowledge-base/adrs/0002-*.md`; this materialization closes that documentation gap.
 
 The slice plan that motivated this materialization (`/dogfood-run`) mirrors the same pattern at `check_dogfood_run()` (one slot earlier in the same validation pass), and a sibling ADR may follow if `dogfood-run`'s WARN-only invariant warrants its own document.
 

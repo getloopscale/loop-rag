@@ -9,7 +9,7 @@
  *   ALWAYS exits with code 0. The shell exit code is reserved for
  *   "the runner itself crashed", NOT for "scenarios failed/regressed".
  *
- * Plan: dogfood-run-skill v1.1 T3.1
+ * Plan: dogfood-run v1.1 T3.1
  * ADRs: D1 (real HTTP), D3 (port 0), D4 (evidence frontmatter),
  *       D6 (WARN-but-continue), D7 (globby)
  * ECs absorbed: EC-2 (globby cwd via import.meta.url),

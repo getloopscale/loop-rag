@@ -9,7 +9,7 @@
  * Does NOT call OpenAI (collections endpoint doesn't ingest). Future
  * sN-document-ingest scenarios will incur OpenAI cost.
  *
- * Plan: dogfood-run-skill v1.1 T3.2
+ * Plan: dogfood-run v1.1 T3.2
  * ADR: D1 (real HTTP via @hono/node-server, NOT in-process app.request)
  */
 
