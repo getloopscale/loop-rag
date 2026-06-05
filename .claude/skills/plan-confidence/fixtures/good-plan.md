@@ -7,15 +7,7 @@ status: draft
 
 # Plan: Good Fixture (passes all M2 checks)
 
-> Version 1.0 — Plano sintético usado como fixture. Cobertura completa, ADRs com alternativas, bug-fix com TDD, zero smells. Segue `architecture.md` e `testing.md`, respeitando SOLID + DRY + KISS. Todos os arquivos ≤ 500 LoC.
-
-## Dogfood Evolution
-
-- **metric_name**: structural_checks_passed
-- **target_value**: >= 4
-- **validation_command**: python3 -m pytest core/skills/plan-confidence/tests/ -q --tb=no 2>&1 | tee /tmp/fixture-pytest.txt; python3 -c "import re,json; m=re.search(r'(\d+) passed', open('/tmp/fixture-pytest.txt').read()); print(json.dumps({'structural_checks_passed': int(m.group(1)) if m else 0}))" > dogfood-evidence.json
-- **evidence_path**: dogfood-evidence.json
-- **severity**: advisory
+> Version 1.0 — Synthetic plan used as fixture. Full coverage, ADRs with alternatives, bug-fix with TDD, zero smells. Follows `architecture.md` and `testing.md`, honoring SOLID + DRY + KISS. All files ≤ 500 LoC.
 
 ## Context
 
@@ -29,15 +21,15 @@ Done = passa todos os 4 checks estruturais. Verdict SHIPPABLE.
 
 ### D1 — Use Python stdlib only
 
-- **Decisão:** Implementar com stdlib + PyYAML.
-- **Rationale:** Alternativas consideradas: usar `pydantic` (rejeitada por dependência extra); usar `regex` lib (rejeitada — `re` da stdlib basta). Stdlib é YAGNI puro.
-- **Consequências:** Zero deps adicionais.
+- **Decision:** Implementar com stdlib + PyYAML.
+- **Rationale:** Alternatives considered: use `pydantic` (rejected — extra dependency); use `regex` lib (rejected — `re` from stdlib is enough). Stdlib is pure YAGNI.
+- **Consequences:** Zero deps adicionais.
 
 ### D2 — Determinismo total
 
-- **Decisão:** Zero LLM calls em M2.
+- **Decision:** Zero LLM calls em M2.
 - **Rationale:** Alternativa rejeitada: usar LLM para summarization (fica para M3). Determinismo permite cache forte.
-- **Consequências:** Tests podem ser hashable input/output.
+- **Consequences:** Tests podem ser hashable input/output.
 
 ## Dependency Graph
 

@@ -1,56 +1,55 @@
 #!/bin/bash
-# PreCompact hook — preserves halt-loop + plan state before context compaction.
+# PreCompact hook — preserves plan + progress state before context compaction.
 #
-# Inspired by planning-with-files v2.43.0's PreCompact pattern. Adapted for
-# the project's cycle structure: snapshots ralph-loop state + active plan
-# excerpt + recent progress entries to a recoverable location so post-
-# compaction context can be rebuilt by session-catchup.py.
+# Snapshots active plan excerpt + recent progress entries to a recoverable
+# location so post-compaction context can be rebuilt (e.g., via session-catchup).
 #
-# Fires on Claude Code's PreCompact event. Outputs informational messages
-# to the agent for inclusion in the compacted summary.
+# Fires on Claude Code's PreCompact event. Outputs informational messages to the
+# agent for inclusion in the compacted summary.
 
 set -eu
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 cd "$PROJECT_DIR" || exit 0
 
-# Output goes to stdout (captured by Claude Code as system message)
-echo "[precompact-preserve] Context compaction about to occur. Preserving state."
-
-# 1) Snapshot ralph-loop state if active
-if [ -f .claude/ralph-loop.local.md ]; then
-  STATE_DIR=".claude/.compaction-snapshots"
-  mkdir -p "$STATE_DIR" 2>/dev/null
-  TS=$(date -u +"%Y%m%dT%H%M%SZ")
-  cp .claude/ralph-loop.local.md "$STATE_DIR/ralph-loop-$TS.md" 2>/dev/null && \
-    echo "[precompact-preserve] ralph-loop state snapshotted: $STATE_DIR/ralph-loop-$TS.md"
-
-  # Also surface current iteration to agent
-  ITER=$(grep '^iteration:' .claude/ralph-loop.local.md | sed 's/iteration: *//' | tr -d ' ')
-  PROMISE=$(grep '^completion_promise:' .claude/ralph-loop.local.md | sed 's/completion_promise: *//' | sed 's/^"\(.*\)"$/\1/')
-  echo "[precompact-preserve] Active ralph-loop: iter=$ITER promise=$PROMISE"
+# Detect ecosystem layout: standalone (./) or plugin install (./.claude/)
+if [ -d ".claude/skills" ] && [ -d ".claude/rules" ] && [ -d ".claude/hooks" ]; then
+  ECO=".claude"
+elif [ -d "skills" ] && [ -d "rules" ] && [ -d "hooks" ]; then
+  ECO="."
+else
+  exit 0
 fi
 
-# 2) Surface active plan file excerpt
+echo "[precompact-preserve] Context compaction about to occur. Preserving state."
+
+# 1) Resolve active plan
 ACTIVE_PLAN=""
-if [ -f .claude/.active_plan ]; then
-  AP=$(tr -d '\r\n[:space:]' < .claude/.active_plan 2>/dev/null)
-  if [ -n "$AP" ] && [ -f ".claude/knowledge-base/plans/$AP-plan.md" ]; then
-    ACTIVE_PLAN=".claude/knowledge-base/plans/$AP-plan.md"
+if [ -f "$ECO/.active_plan" ]; then
+  AP=$(tr -d '\r\n[:space:]' < "$ECO/.active_plan" 2>/dev/null)
+  if [ -n "$AP" ] && [ -f "$ECO/knowledge-base/plans/$AP-plan.md" ]; then
+    ACTIVE_PLAN="$ECO/knowledge-base/plans/$AP-plan.md"
   fi
 fi
 
 # Fallback: newest plan file
-if [ -z "$ACTIVE_PLAN" ] && [ -d .claude/knowledge-base/plans ]; then
+if [ -z "$ACTIVE_PLAN" ] && [ -d "$ECO/knowledge-base/plans" ]; then
   # shellcheck disable=SC2012
-  NEWEST=$(ls -t .claude/knowledge-base/plans/*-plan.md 2>/dev/null | head -1)
+  NEWEST=$(ls -t "$ECO"/knowledge-base/plans/*-plan.md 2>/dev/null | head -1)
   [ -n "$NEWEST" ] && ACTIVE_PLAN="$NEWEST"
 fi
 
+# 2) Surface plan excerpt + snapshot
 if [ -n "$ACTIVE_PLAN" ] && [ -f "$ACTIVE_PLAN" ]; then
+  STATE_DIR="$ECO/.compaction-snapshots"
+  mkdir -p "$STATE_DIR" 2>/dev/null
+  TS=$(date -u +"%Y%m%dT%H%M%SZ")
+  SNAP="$STATE_DIR/plan-$TS.md"
+  cp "$ACTIVE_PLAN" "$SNAP" 2>/dev/null && \
+    echo "[precompact-preserve] Plan snapshotted: $SNAP"
+
   echo "[precompact-preserve] Active plan: $ACTIVE_PLAN"
   echo "[precompact-preserve] Plan Goal (first blockquote line after ## Goal):"
-  # Find first '> ' line after the ## Goal heading; check blockquote BEFORE exit on prose.
   awk '
     /^## Goal/{ flag=1; next }
     flag && /^> /{ print; exit }
@@ -63,7 +62,7 @@ PLAN_SLUG=""
 if [ -n "$ACTIVE_PLAN" ]; then
   PLAN_SLUG=$(basename "$ACTIVE_PLAN" -plan.md)
 fi
-PROGRESS_FILE=".claude/knowledge-base/progress/${PLAN_SLUG}-progress.md"
+PROGRESS_FILE="$ECO/knowledge-base/progress/${PLAN_SLUG}-progress.md"
 if [ -n "$PLAN_SLUG" ] && [ -f "$PROGRESS_FILE" ]; then
   echo "[precompact-preserve] Last 10 progress entries:"
   tail -10 "$PROGRESS_FILE" 2>/dev/null | sed 's/^/  /'
@@ -71,7 +70,7 @@ fi
 
 # 4) Reminder to agent
 echo ""
-echo "[precompact-preserve] Post-compaction: plan + progress + ralph-loop state are on disk."
-echo "[precompact-preserve] Run \`python3 .claude/scripts/session-catchup.py\` to rebuild context."
+echo "[precompact-preserve] Post-compaction: plan + progress are on disk under $ECO/.compaction-snapshots/."
+echo "[precompact-preserve] Re-read $ECO/knowledge-base/plans/ and $ECO/knowledge-base/progress/ to rebuild context."
 
 exit 0

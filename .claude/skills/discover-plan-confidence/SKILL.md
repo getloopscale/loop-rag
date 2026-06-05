@@ -32,9 +32,9 @@ Four deterministic checkers, four dimensions:
 | **research_coverage** | `scripts/check_research_coverage.py` | ≤49 if any coverage corner is empty AND no `<!-- DEFER-CORNER: {corner} \| {reason} -->` marker present | 0.30 |
 | **reference_citations** | `scripts/check_reference_citations.py` | ≤49 if ANY cited path in `.claude/knowledge-base/references/` is fabricated (file does not exist) | 0.30 |
 | **plan_completeness** | `scripts/check_plan_completeness.py` | ≤70 if any of: mandatory section missing, ADR count < 2, question budget violated, method missing | 0.25 |
-| **risco_estrutural** (smells) | `scripts/check_spec_smells.py` | penalty only (no hard cap) | 0.15 |
+| **structural_risk** (smells) | `scripts/check_spec_smells.py` | penalty only (no hard cap) | 0.15 |
 
-The four weights sum to 1.0. Composite formula: `final = 0.30·research_coverage + 0.30·reference_citations + 0.25·plan_completeness + 0.15·risco_estrutural`.
+The four weights sum to 1.0. Composite formula: `final = 0.30·research_coverage + 0.30·reference_citations + 0.25·plan_completeness + 0.15·structural_risk`.
 
 When a hard cap fires, `final_score_after_caps = min(weighted_avg, smallest_active_cap)`.
 
@@ -64,10 +64,10 @@ When a hard cap fires, `final_score_after_caps = min(weighted_avg, smallest_acti
   "weighted_avg": 0-100,
   "hard_caps_triggered": ["empty_corner_tests", "fabricated_citation", ...],
   "dimensions": {
-    "research_coverage": {"score": 0-100, "motivos": [...]},
-    "reference_citations": {"score": 0-100, "motivos": [...]},
-    "plan_completeness": {"score": 0-100, "motivos": [...]},
-    "risco_estrutural":  {"score": 0-100, "motivos": [...]}
+    "research_coverage": {"score": 0-100, "reasons": [...]},
+    "reference_citations": {"score": 0-100, "reasons": [...]},
+    "plan_completeness": {"score": 0-100, "reasons": [...]},
+    "structural_risk":  {"score": 0-100, "reasons": [...]}
   }
 }
 ```
