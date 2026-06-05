@@ -34,7 +34,7 @@
  * The schema requires `name NOT NULL UNIQUE`. The slice-mínimo HTTP API
  * accepts `name: null` and unbounded duplicates (cuid2 IDs are unique).
  * To reconcile, on INSERT we synthesize `unnamed-${id.slice(-8)}` when
- * `input.name == null`. On SELECT, `mapRow` reverses the synthesis with
+ * `input.name == null`. On SELECT, `_mapRow` reverses the synthesis with
  * an EXACT match against `'unnamed-' + row.id.slice(-8)` — never a prefix
  * check. This keeps legitimate names like `unnamed-foo` intact and
  * preserves the bidirectional contract.
@@ -57,12 +57,19 @@ const ID_PREFIX = 'col_';
 
 type CollectionRow = typeof collections.$inferSelect;
 
-function synthesizeName(id: string): string {
+/**
+ * H2/H4 absorbed: helpers exported with `_` prefix to signal
+ * "internal API — exported for direct test access without mocking
+ * Drizzle". Consumers SHOULD use the factory `createPostgresCollectionsRepository`;
+ * direct access is reserved for unit tests of pure-function invariants
+ * (e.g., the EC-2 synthetic-name exact-match contract).
+ */
+export function _synthesizeName(id: string): string {
   return `unnamed-${id.slice(-8)}`;
 }
 
-function mapRow(row: CollectionRow): Collection {
-  const syntheticForId = synthesizeName(row.id);
+export function _mapRow(row: CollectionRow): Collection {
+  const syntheticForId = _synthesizeName(row.id);
   return {
     id: row.id,
     // EC-2: exact-match reversal only — `unnamed-foo` legitimate names preserved
@@ -78,7 +85,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
   return {
     async create(input: CreateCollectionInput): Promise<Collection> {
       const id = `${ID_PREFIX}${createId()}`;
-      const nameOrSynthetic = typeof input.name === 'string' ? input.name : synthesizeName(id);
+      const nameOrSynthetic = typeof input.name === 'string' ? input.name : _synthesizeName(id);
       const metadataValue = (input.metadata ?? null) as unknown;
 
       const [row] = await db
@@ -93,18 +100,18 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       if (row === undefined) {
         throw new Error('PostgresCollectionsRepository.create: INSERT returned no row');
       }
-      return mapRow(row);
+      return _mapRow(row);
     },
 
     async get(id: string): Promise<Collection | undefined> {
       const rows = await db.select().from(collections).where(eq(collections.id, id)).limit(1);
       const row = rows[0];
-      return row === undefined ? undefined : mapRow(row);
+      return row === undefined ? undefined : _mapRow(row);
     },
 
     async list(): Promise<Collection[]> {
       const rows = await db.select().from(collections).orderBy(asc(collections.created_at));
-      return rows.map(mapRow);
+      return rows.map(_mapRow);
     },
 
     async update(id: string, input: UpdateCollectionInput): Promise<Collection | undefined> {
@@ -127,7 +134,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
             ? existingRow.name
             : typeof input.name === 'string'
               ? input.name
-              : synthesizeName(id);
+              : _synthesizeName(id);
         const nextMetadata =
           input.metadata === undefined
             ? existingRow.metadata_schema
@@ -144,7 +151,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
           .returning();
 
         if (updated === undefined) return undefined;
-        return mapRow(updated);
+        return _mapRow(updated);
       });
     },
 
