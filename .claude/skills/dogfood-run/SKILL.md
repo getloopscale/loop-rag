@@ -1,9 +1,9 @@
 ---
 name: dogfood-run
-description: Execute REAL end-to-end scenarios against @usetheo/rag-api via real HTTP + real Postgres + real OpenAI. Invoked by /implement post-IMPLEMENTATION_COMPLETE as WARN-but-continue gate (NEVER blocks downstream — that's /code-quality's job). Writes evidence files compatible with the /dogfood judge. Scenarios live in packages/api/dogfood/scenarios/sN-{slug}/ — evolutive (one folder per slice). Usage `pnpm --filter @usetheo/rag-api dogfood-run [--no-write-evidence]`.
+description: Execute REAL end-to-end scenarios against @usetheo/rag-api via real HTTP + real Postgres + real OpenAI. Invoked by /implement post-IMPLEMENTATION_COMPLETE as WARN-but-continue gate (NEVER blocks downstream — that's /code-quality's job). Writes evidence files compatible with the /dogfood judge. Scenarios live in packages/api/dogfood/scenarios/sN-{slug}/ — evolutive (one folder per slice). Usage `pnpm --filter @usetheo/rag-api dogfood-run` (set `DOGFOOD_WRITE_EVIDENCE=0` env to suppress evidence file write — per EC-5, NOT a CLI flag).
 user-invocable: true
 allowed-tools: Read Glob Grep Bash Write Edit
-argument-hint: "[plan-slug]"
+argument-hint: "[plan-slug]  (env: DOGFOOD_WRITE_EVIDENCE=0 suppresses evidence file)"
 ---
 
 # Skill: dogfood-run
