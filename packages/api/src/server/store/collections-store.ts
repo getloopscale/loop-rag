@@ -29,19 +29,27 @@ export interface UpdateCollectionInput {
   readonly metadata?: Record<string, unknown>;
 }
 
+/**
+ * Repository contract — async to support Postgres (drizzle/pg are Promise-based).
+ * The in-memory impl wraps its synchronous Map operations in resolved Promises;
+ * the Postgres sibling (`collections-store-pg.ts`) genuinely awaits I/O.
+ *
+ * The interface became async in R4.1.2 to admit the Postgres implementation;
+ * the contract HTTP shape is unchanged because handler `await`s every call.
+ */
 export interface CollectionsRepository {
-  create(input: CreateCollectionInput): Collection;
-  get(id: string): Collection | undefined;
-  list(): Collection[];
-  update(id: string, input: UpdateCollectionInput): Collection | undefined;
-  delete(id: string): boolean;
+  create(input: CreateCollectionInput): Promise<Collection>;
+  get(id: string): Promise<Collection | undefined>;
+  list(): Promise<Collection[]>;
+  update(id: string, input: UpdateCollectionInput): Promise<Collection | undefined>;
+  delete(id: string): Promise<boolean>;
 }
 
 export function createInMemoryCollectionsRepository(): CollectionsRepository {
   const store = new Map<string, Collection>();
 
   return {
-    create(input) {
+    async create(input) {
       const collection: Collection = {
         id: `${ID_PREFIX}${createId()}`,
         name: typeof input.name === 'string' ? input.name : null,
@@ -51,16 +59,16 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       store.set(collection.id, collection);
       return collection;
     },
-    get(id) {
+    async get(id) {
       return store.get(id);
     },
-    list() {
+    async list() {
       // Stable order by created_at ASC for deterministic clients.
       return Array.from(store.values()).sort((a, b) =>
         a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
       );
     },
-    update(id, input) {
+    async update(id, input) {
       const existing = store.get(id);
       if (existing === undefined) return undefined;
       // Partial update: undefined fields preserve existing values; explicit
@@ -75,7 +83,7 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       store.set(id, updated);
       return updated;
     },
-    delete(id) {
+    async delete(id) {
       return store.delete(id);
     },
   };
