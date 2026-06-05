@@ -1,6 +1,8 @@
 # Plan: R4.1.3 — `r4-api-documents` — Async document ingest at thousands-of-users scale
 
-> **Version 1.2** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+> **Version 1.3** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+>
+> **v1.3 (2026-06-05)** — Bumped pg-boss pin DOWN from `^12.18.2` (v1.2) to `^10.4.2` after /implement halt-loop iteration 2 hit cycle-implement stop-condition #4: `pnpm install` errored `ERR_PNPM_UNSUPPORTED_ENGINE` because pg-boss 12.x.x (all 22 stable releases since 12.0.0) pin `engines.node >=22.12.0` while project Node is v20.19.2 + packages/api `engines.node >=20.6.0`. Same constraint blocks pg-boss 11.x (engine `>=22`). pg-boss 10.4.2 is the latest Node-20-compatible release (engine `>=20`, released 2026-01-27, ~4mo old, actively maintained). API delta vs 12.18.2 for our usage (Boss.start / boss.work / boss.send / boss.cancel / boss.stop / retryLimit): CORE API stable across 10.x→12.x (verified via pg-boss release notes); 11.x BREAKING focuses on archive/maintenance/partitioning internals we do not consume in MVP; 12.x BREAKING is ESM/TS migration + Node 22.12 floor. ADR D1 updated with alternatives table + engine-constraint rationale + 10→11+ migration deferred to `r4-api-pg-boss-major-bump` backlog slice (paired with Node 22 runtime bump). Backlog: extend `deps-audit-golden-rule.md` with engine-compatibility check (gap that escaped to /implement). User chose option B (plan revision) over A (Node bump project-wide) or C (different queue lib + re-discover).
 >
 > **v1.2 (2026-06-05)** — Replaced `@ladjs/graceful` dep with in-tree `packages/api/src/server/lib/graceful-drain.ts` (~35 LoC) per Unbreakable Rule 9 exception (c): "abstração tão fina que a dependência externa custa mais que a implementação". Worker drains pg-boss → pg.Pool em sequência explícita com timeout fallback. Pattern AnythingLLM preserved (sequenced graceful shutdown); apenas a impl muda. Removes `outdated_major_npm` caveat from `/deps-audit`. New task T2.6 (NEW graceful-drain.ts + 5 unit tests). ADR D2 updated. T1.1 deps list trimmed to `pg-boss` only.
 >
@@ -19,7 +21,7 @@
 
 Blueprint ADR map (this plan locks each as a concrete task):
 - **D1** (Async ingest architecture): r2r state-machine + Postgres checkpoints (PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED)
-- **D2** (Queue + worker pattern): pg-boss v12.18.2 + separate `worker.ts` process; SIGTERM drain via in-tree `graceful-drain.ts` (~35 LoC, Rule 9 exception (c) — see ADR D2)
+- **D2** (Queue + worker pattern): pg-boss v10.4.2 + separate `worker.ts` process; SIGTERM drain via in-tree `graceful-drain.ts` (~35 LoC, Rule 9 exception (c) — see ADR D2)
 - **D3** (Backpressure): in-process token-bucket layered over pg-boss group tiers; per-collection isolation
 - **D4** (Multi-tenancy): collection_id query scoping + namespace isolation per AnythingLLM pattern (workspace → collection adaptation)
 - **D5** (Idempotency): SHA256 content hash + collection_id composite key dedupe
@@ -42,7 +44,7 @@ Zero `*-patterns` skills available (`ls .claude/skills/ | grep -- '-patterns$'` 
 
 Each checkbox below MUST be ticked AND Goal metric observed:
 
-- [ ] `pg-boss` v12.18.2 added to `packages/api/package.json` deps + schema applied to therag Postgres
+- [ ] `pg-boss` v10.4.2 added to `packages/api/package.json` deps + schema applied to therag Postgres
 - [ ] NEW `packages/api/src/server/store/documents-store.ts` (in-memory + interface) + `documents-store-pg.ts` (Postgres impl with 5 methods + checkpoint writes) following collections-store pattern (slice-mínimo HTTP shape preserved)
 - [ ] NEW `packages/api/src/server/store/checkpoints-store-pg.ts` (per-stage checkpoint persistence per D6)
 - [ ] NEW `packages/api/src/server/lib/sha256-hash.ts` (content-hash dedupe helper per D5)
@@ -64,15 +66,28 @@ Each checkbox below MUST be ticked AND Goal metric observed:
 
 ## ADRs
 
-### D1 — pg-boss v12.18.2 as queue engine (blueprint D2 absorbed)
+### D1 — pg-boss v10.4.2 as queue engine (blueprint D2 absorbed; v1.3 engine-constraint pin)
 
-**Decision:** `pg-boss ^12.18.2` added as runtime dep in `packages/api/package.json`. Schema installed to therag Postgres on first worker boot via `pg-boss`'s native auto-migration (creates `pgboss` schema with tables `job`, `archive`, `version`, `subscription`).
+**Decision:** `pg-boss ^10.4.2` added as runtime dep in `packages/api/package.json`. Schema installed to therag Postgres on first worker boot via `pg-boss`'s native auto-migration (creates `pgboss` schema with tables `job`, `archive`, `version`, `subscription`). v1.3 reset from v1.2's `^12.18.2` pin after engine-incompatibility blocker.
 
-**Rationale:** Per blueprint Coverage Corner 2: pg-boss is CVE-clean (0 osv.dev + 0 GitHub Advisories results); actively maintained (last commit 2026-05-01); uses Postgres-already-present (zero new infrastructure). Avoid Hatchet (cross-tenant disclosure GHSA-55gc-6fmc-fpx9 + Go backend dep), APScheduler (CRITICAL CVE-2026-31072 RCE without fix), Inngest (SaaS lock-in). Per Unbreakable Rule 9 (não reinvente).
+**Rationale:** Per blueprint Coverage Corner 2: pg-boss is CVE-clean (0 osv.dev + 0 GitHub Advisories results across all majors); actively maintained (10.4.2 released 2026-01-27, ~4mo old at plan v1.3 time); uses Postgres-already-present (zero new infrastructure). Avoid Hatchet (cross-tenant disclosure GHSA-55gc-6fmc-fpx9 + Go backend dep), APScheduler (CRITICAL CVE-2026-31072 RCE without fix), Inngest (SaaS lock-in). Per Unbreakable Rule 9 (não reinvente).
 
-**Alternatives considered:** (a) BullMQ — viable but requires NEW Redis dep; not justified for the slice (Postgres-only baseline). (b) Hatchet — REJECTED per CVE. (c) APScheduler — REJECTED per CRITICAL CVE. (d) Inngest SaaS — REJECTED (lock-in).
+**Engine constraint (v1.3 pin rationale):** pg-boss `engines.node` history is the deciding factor:
 
-**Consequences:** `pg-boss` is a peer in the dep graph alongside `drizzle-orm`/`pg`. Worker is a 2nd long-running process. Schema migrations are pg-boss-native (auto on Boss.start()).
+| pg-boss major | Latest stable | `engines.node` | Released | Verdict for THIS slice |
+|---|---|---|---|---|
+| 12.x | 12.18.2 | `>=22.12.0` | 2026-05-02 | **REJECTED** — project Node v20.19.2 + `packages/api/engines.node >=20.6.0`; blocked at pnpm install with ERR_PNPM_UNSUPPORTED_ENGINE during /implement halt-loop iter 2 |
+| 11.x | 11.1.2 | `>=22` | 2025-11-04 | REJECTED — same Node constraint |
+| **10.x** | **10.4.2** | **`>=20`** | **2026-01-27** | **CHOSEN** — latest Node-20-compatible, actively maintained, CVE-clean |
+| 9.x | 9.0.3 | `>=16` | 2023-07-03 | REJECTED — 2.5yr stale |
+
+**API delta 10.4 vs 12.18 (for OUR usage surface):** core API stable across the bump. We consume: `new Boss({connectionString})` ✓ stable; `boss.start()` ✓ stable; `boss.work(jobName, handler)` ✓ stable; `boss.send(jobName, data, opts)` ✓ stable; `boss.cancel(jobId)` ✓ stable; `boss.stop()` ✓ stable; `retryLimit: 0/1` job options ✓ stable. v11 BREAKING (vs v10) focuses on internal partitioning + archive table removal + maintain/supervise rename + settings reshuffle (singletonMinutes → singletonSeconds) — none consumed in MVP. v12 BREAKING (vs v11) is ESM migration + named export (`import { PgBoss } from 'pg-boss'` vs default) + Node 22.12 floor — again not surface we depend on differently in 10.x (which uses default export, compatible with our TS ESM project via `import PgBoss from 'pg-boss'` interop). Verified via pg-boss GitHub release notes 11.0.0 + 12.0.0 (gh release view, fetched 2026-06-05). Verified via local `pnpm install` smoke (4.4s clean install + typecheck PASS pre-source-change).
+
+**Migration deferred to backlog slice `r4-api-pg-boss-major-bump`:** when project Node bumps to >=22.12 (independent infra decision), this slice's pg-boss is reset to 12.x. v10→v11 has NO automatic data migration per release notes — requires manual job re-insert. The decision to defer is per Unbreakable Rule 11 YAGNI: the second consumer that needs 11.x features (partitioning opt-in, supervise/maintain split, archive removal) hasn't appeared yet.
+
+**Alternatives considered:** (a) `pg-boss ^10.4.2` (plan v1.2 pin) — REJECTED in v1.3 per engine block. (b) BullMQ — viable but requires NEW Redis dep; not justified for Postgres-only baseline. (c) Hatchet — REJECTED per CVE GHSA-55gc-6fmc-fpx9. (d) APScheduler — REJECTED per CRITICAL CVE-2026-31072 RCE without fix. (e) Inngest SaaS — REJECTED (lock-in). (f) graphile-worker — viable Postgres-native alternative but Rule 9 evaluation not done; deferred to potential future re-discovery if pg-boss 10.x proves limiting. (g) Bump project Node to ≥22.12 (user-chosen option A) — REJECTED in favor of B (this v1.3 plan) per user decision; the Node bump is a separate infra concern.
+
+**Consequences:** `pg-boss ^10.4.2` is a peer in the dep graph alongside `drizzle-orm`/`pg`. Worker is a 2nd long-running process. Schema migrations are pg-boss-native (auto on Boss.start()). Archive table semantics use v10.x model (archive tables exist; completed jobs move via `boss.archive()`); this differs from v11+ retention semantics but is functionally adequate for MVP. Backlog item filed: extend `deps-audit-golden-rule.md` with engine-compatibility audit so this class of finding (engine pin contradicting consumer engine pin) is caught at /deps-audit instead of escaping to /implement.
 
 ### D2 — Separate worker process via `packages/api/src/worker.ts` + in-tree graceful drain (blueprint D2 absorbed; v1.2 swap)
 
@@ -264,7 +279,7 @@ VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_sha256_has
 
 **Files to edit:**
 ```
-packages/api/package.json — add pg-boss ^12.18.2 (dep) only
+packages/api/package.json — add pg-boss ^10.4.2 (dep) only
 pnpm-lock.yaml — auto-updated
 ```
 
@@ -279,7 +294,7 @@ VERIFY:  jq '.dependencies."@ladjs/graceful" // "absent"' packages/api/package.j
 ```
 
 **Acceptance Criteria:**
-- [ ] `pg-boss ^12.18.2` in dependencies
+- [ ] `pg-boss ^10.4.2` in dependencies
 - [ ] `@ladjs/graceful` **NOT** in dependencies (v1.2 invariant)
 - [ ] `pnpm install` completes
 - [ ] Typecheck PASS
