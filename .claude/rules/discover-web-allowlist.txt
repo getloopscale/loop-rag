@@ -29,3 +29,4 @@ docs.cohere.com
 docs.pinecone.io
 www.inngest.com
 docs.bullmq.io
+osv.dev
