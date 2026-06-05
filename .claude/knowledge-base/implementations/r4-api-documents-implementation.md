@@ -28,7 +28,7 @@
 | # | Plan ref | Status | Wiring (a) | Wiring (b) | Wiring (c) | Commit SHA |
 |---|---|---|---|---|---|---|
 | T0.1 | Phase 0 / T0.1 — verify pgvector container + EXTENSION | committed | n/a | n/a | n/a | (this commit) |
-| T1.1 | Phase 1 / T1.1 — add `pg-boss` to api/package.json (v1.2: graceful dropped) | pending | — | — | — | — |
+| T1.1 | Phase 1 / T1.1 — add `pg-boss` to api/package.json (v1.2: graceful dropped) | **BLOCKED** | — | — | — | — |
 | T1.2 | Phase 1 / T1.2 — schema migration (lib changes per D7) | pending | — | — | — | — |
 | T0.2 | Phase 0 / T0.2 — apply schema migration (db:push post-T1.2) | pending | — | — | — | — |
 | T2.1 | Phase 2 / T2.1 — NEW lib/sha256-hash.ts | pending | — | — | — | — |
@@ -96,6 +96,7 @@ Iteration log (filled by ralph-loop):
 | Iteration | Task | Phase | Outcome | Notes |
 |---|---|---|---|---|
 | 1 | T0.1 | verify | committed | Container `therag_pgvector` v0.5.1 healthy on host port 5433; `vector` extension installed; 6 tables present from prior slices. Compose-project ownership caveat documented in progress.json. No TDD shape (smoke gate per plan). No new symbols → wiring n/a. |
+| 2 | T1.1 | pre-RED + pnpm install | **BLOCKED** | Cycle-implement stop-condition #4 (plan contradicted by reality). pnpm install errored `ERR_PNPM_UNSUPPORTED_ENGINE`: plan declares `pg-boss ^12.18.2`, but pg-boss 12.x.x ALL stable releases (12.0.0 onward) require Node `>=22.12.0`. Project Node is v20.19.2 + `packages/api/package.json` engines pin is `>=20.6.0`. Latest pg-boss compatible with Node 20: **10.4.2** (engine `>=20`, released 2026-01-27, ~4 months old). Edit reverted; tree clean. T1.1 marked BLOCKED awaiting user decision on plan v1.3 revision OR Node bump OR pg-boss major downgrade. |
 
 ## Followups (scope-creep avoided during this implementation)
 
