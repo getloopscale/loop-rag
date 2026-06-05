@@ -46,17 +46,17 @@ export function registerCollectionsRoutes(
 ): void {
   app.post('/v1/collections', async (c) => {
     const body = await readJsonBody<CreateCollectionInput>(c);
-    const collection = repository.create(body);
+    const collection = await repository.create(body);
     return c.json(collection, 201);
   });
 
-  app.get('/v1/collections', (c) => {
-    return c.json({ items: repository.list() }, 200);
+  app.get('/v1/collections', async (c) => {
+    return c.json({ items: await repository.list() }, 200);
   });
 
-  app.get('/v1/collections/:id', (c) => {
+  app.get('/v1/collections/:id', async (c) => {
     const id = c.req.param('id');
-    const collection = repository.get(id);
+    const collection = await repository.get(id);
     if (collection === undefined) return notFound(c, id);
     return c.json(collection, 200);
   });
@@ -64,14 +64,14 @@ export function registerCollectionsRoutes(
   app.patch('/v1/collections/:id', async (c) => {
     const id = c.req.param('id');
     const body = await readJsonBody<UpdateCollectionInput>(c);
-    const updated = repository.update(id, body);
+    const updated = await repository.update(id, body);
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);
   });
 
-  app.delete('/v1/collections/:id', (c) => {
+  app.delete('/v1/collections/:id', async (c) => {
     const id = c.req.param('id');
-    const ok = repository.delete(id);
+    const ok = await repository.delete(id);
     if (!ok) return notFound(c, id);
     return c.body(null, 204);
   });
