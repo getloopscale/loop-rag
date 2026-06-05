@@ -102,6 +102,7 @@ Estas fatias não pertencem a um domínio; vivem horizontalmente. Slugs descriti
 | `r4-api-deploy` | Dockerfile prod + CI release pipeline + healthz 2-tier (warming-up + DB probe) | — | Paralelo a qualquer fatia de domínio |
 | `r4-api-ci-workspaces` | GitHub Actions: cache pnpm + matrix per package + integration job com pgvector service | — | Logo após R4.1.2 |
 | `r4-api-dogfood-run` | `cycle-dogfood-run` SoT + golden rule (WARN-only LOCKED § 4) + `/dogfood-run` skill + runner em `packages/api/dogfood/runner.ts` + scenario `s001-collection-crud` + `check_dogfood_run()` wired ANTES de `check_code_quality()` em `run_validation.py` + ADR 0002 (`cq-gate-in-validate`) materializado | — | **Done v0.0.0-rc.9 (2026-06-05)** — base de cycle para todas as fatias de domínio abaixo |
+| `r4-api-error-handling` | Handler-side typed-error mapping + global `app.onError` para classes Postgres (23505 unique → 409 Conflict; 23503 FK → 422; 40001/40P01 serialization → 503 Retry-After). Inclui H3 LSP divergence em-memory vs Postgres (in-memory aceita duplicates name; PG 23505 vira 500 atual sem mapping) — fix elimina divergence. | R4.1.2 (Postgres collections é first consumer) | Após R4.1.3 documents (segundo consumer; aplica Rule of 3) |
 
 ## Sequência sugerida (dependências)
 
