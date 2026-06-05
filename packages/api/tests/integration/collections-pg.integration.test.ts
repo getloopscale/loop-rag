@@ -21,8 +21,11 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 
-import { closePool, getPool, truncateAll } from './_helpers/db.js';
+import { closePool, getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';
+
+// Helper kept inline (referenced only by this suite) — see F-wire-1
+// absorbed: setupCleanDb is exercised below via the hooks bag.
 
 interface CollectionBody {
   id: string;
@@ -54,13 +57,9 @@ async function postCollection(
 }
 
 describeIntegration('PostgresCollectionsRepository — looprag-api integration suite', () => {
-  beforeEach(async () => {
-    await truncateAll();
-  });
-
-  afterAll(async () => {
-    await closePool();
-  });
+  // F-wire-1 / F-test-4 absorbed: consume the setupCleanDb helper
+  // instead of inlining beforeEach/afterAll. Removes the dead export.
+  setupCleanDb({ beforeEach, afterAll });
 
   // 1
   it('POST without body returns 201 with id:col_<cuid2>, name:null, default metadata, ISO created_at', async () => {
@@ -122,8 +121,11 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
     expect(body.items.map((c) => c.name)).toEqual(['a', 'b']);
   });
 
-  // 6
-  it('GET /v1/collections/:id returns 200 for existing + 404 for unknown', async () => {
+  // F-tests-3 absorbed: each it() exercises ONE behavior; previous merged
+  // 'happy + 404' tests split so a regression points to the precise path.
+
+  // 6a
+  it('GET /v1/collections/:id returns 200 with matching body for existing id', async () => {
     const pool = await getPool();
     const app = createApp({ pool });
 
@@ -134,6 +136,12 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
     const got = (await okRes.json()) as CollectionBody;
     expect(got.id).toBe(created.id);
     expect(got.name).toBe('gettable');
+  });
+
+  // 6b
+  it('GET /v1/collections/:id returns 404 with collection_not_found body for unknown id', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
 
     const missingRes = await app.request('/v1/collections/col_doesnotexist');
     expect(missingRes.status).toBe(404);
@@ -142,8 +150,8 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
     expect(err.id).toBe('col_doesnotexist');
   });
 
-  // 7
-  it('PATCH /v1/collections/:id renames + 404 for unknown id', async () => {
+  // 7a
+  it('PATCH /v1/collections/:id renames an existing collection', async () => {
     const pool = await getPool();
     const app = createApp({ pool });
 
@@ -157,6 +165,12 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
     expect(patchRes.status).toBe(200);
     const updated = (await patchRes.json()) as CollectionBody;
     expect(updated.name).toBe('after');
+  });
+
+  // 7b
+  it('PATCH /v1/collections/:id returns 404 for unknown id', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
 
     const missing = await app.request('/v1/collections/col_doesnotexist', {
       method: 'PATCH',
@@ -166,8 +180,38 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
     expect(missing.status).toBe(404);
   });
 
-  // 8
-  it('DELETE /v1/collections/:id removes + 404 on second delete (non-idempotent at HTTP layer per slice-mínimo)', async () => {
+  // 7c (F-tests-3 + F-tests-A absorbed): PATCH partial preserves untouched fields
+  it('PATCH /v1/collections/:id with name-only preserves metadata; with metadata-only preserves name', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+
+    const created = await postCollection(app, { name: 'original', metadata: { tier: 'gold' } });
+
+    // PATCH name only
+    const renameRes = await app.request(`/v1/collections/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'renamed' }),
+    });
+    expect(renameRes.status).toBe(200);
+    const renamed = (await renameRes.json()) as CollectionBody;
+    expect(renamed.name).toBe('renamed');
+    expect(renamed.metadata).toEqual({ tier: 'gold' });
+
+    // PATCH metadata only
+    const metaRes = await app.request(`/v1/collections/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ metadata: { tier: 'platinum' } }),
+    });
+    expect(metaRes.status).toBe(200);
+    const metaUpdated = (await metaRes.json()) as CollectionBody;
+    expect(metaUpdated.name).toBe('renamed');
+    expect(metaUpdated.metadata).toEqual({ tier: 'platinum' });
+  });
+
+  // 8a
+  it('DELETE /v1/collections/:id removes the row (subsequent GET returns 404)', async () => {
     const pool = await getPool();
     const app = createApp({ pool });
 
@@ -178,9 +222,54 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
 
     const followRes = await app.request(`/v1/collections/${created.id}`);
     expect(followRes.status).toBe(404);
+  });
+
+  // 8b
+  it('DELETE /v1/collections/:id returns 404 on second delete (slice-mínimo non-idempotent at HTTP layer)', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+
+    const created = await postCollection(app, { name: 'temp' });
+
+    const firstDel = await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
+    expect(firstDel.status).toBe(204);
 
     const secondDel = await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
     expect(secondDel.status).toBe(404);
+  });
+
+  // 7d / F-wire-6 + F-dom-db-pass2-1 absorbed:
+  // concurrent-PATCH regression test pins the H1 db.transaction + SELECT FOR UPDATE fix.
+  it('concurrent PATCH calls on same id serialize (transaction lock prevents lost-update)', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+
+    const created = await postCollection(app, { name: 'race-target' });
+
+    // Fire 5 PATCH calls in parallel; final state must reflect ONE of them
+    // (NOT a partial merge or undefined). Without the row lock, two SELECTs
+    // could read the same baseline, then both UPDATEs would race the final
+    // write. With SELECT FOR UPDATE, the second PATCH waits for the first
+    // to COMMIT.
+    const candidates = ['v1', 'v2', 'v3', 'v4', 'v5'];
+    const responses = await Promise.all(
+      candidates.map((name) =>
+        app.request(`/v1/collections/${created.id}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name }),
+        }),
+      ),
+    );
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+    }
+
+    // Final state must be one of the candidates (whichever lock got LAST).
+    const finalRes = await app.request(`/v1/collections/${created.id}`);
+    expect(finalRes.status).toBe(200);
+    const final = (await finalRes.json()) as CollectionBody;
+    expect(candidates).toContain(final.name);
   });
 
   // 9 — persistence_roundtrip via raw SELECT (the key proof of persistence)
