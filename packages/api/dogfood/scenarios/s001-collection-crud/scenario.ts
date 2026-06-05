@@ -208,6 +208,79 @@ async function _subCase8_deleteRemoves(ctx: ScenarioCtx): Promise<SubCaseResult>
   }
 }
 
+/**
+ * Sub-case 9 — persistence_roundtrip_pg (T4.1, R4.1.2 slice).
+ *
+ * Env-gated by SLICE_SLUG=r4-api-collections-pg: when the slice is NOT
+ * r4-api-collections-pg, this returns skipped-as-passed so other slices
+ * (and the rc.9 baseline) do not appear regressed. When the slice IS
+ * r4-api-collections-pg AND LOOPKNOWLEDGE_PG_URI is set, it opens its own
+ * pg.Client (independent of the runner's pool injection), POSTs a
+ * collection over HTTP, then runs a raw `SELECT id, name FROM collections
+ * WHERE id = $1` to prove persistence reached Postgres.
+ */
+async function _subCase9_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  if (process.env['SLICE_SLUG'] !== 'r4-api-collections-pg') {
+    return { name: 'persistence_roundtrip_pg', passed: true };
+  }
+  const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  if (pgUri === undefined || pgUri === '') {
+    return {
+      name: 'persistence_roundtrip_pg',
+      passed: false,
+      error: 'SLICE_SLUG=r4-api-collections-pg but LOOPKNOWLEDGE_PG_URI is not set',
+    };
+  }
+  try {
+    const created = (await (await _postCollection(ctx, { name: 'pg-roundtrip' })).json()) as {
+      id?: string;
+      name?: string | null;
+    };
+    if (typeof created.id !== 'string') {
+      return {
+        name: 'persistence_roundtrip_pg',
+        passed: false,
+        error: 'POST did not return an id',
+      };
+    }
+    // Raw DB read — bypasses the HTTP read path so we prove persistence,
+    // not Map round-tripping.
+    const { Client } = await import('pg');
+    const client = new Client({ connectionString: pgUri });
+    await client.connect();
+    try {
+      const result = await client.query<{ id: string; name: string }>(
+        'SELECT id, name FROM collections WHERE id = $1',
+        [created.id],
+      );
+      if (result.rowCount === 0) {
+        return {
+          name: 'persistence_roundtrip_pg',
+          passed: false,
+          error: `id ${created.id} not found in DB after POST`,
+        };
+      }
+      const row = result.rows[0];
+      if (row === undefined || row.name !== 'pg-roundtrip') {
+        return {
+          name: 'persistence_roundtrip_pg',
+          passed: false,
+          error: `expected DB name 'pg-roundtrip', got ${JSON.stringify(row?.name)}`,
+        };
+      }
+      return { name: 'persistence_roundtrip_pg', passed: true };
+    } finally {
+      await client.end();
+    }
+  } catch (err) {
+    return {
+      name: 'persistence_roundtrip_pg',
+      passed: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export default async function s001CollectionCrud(ctx: ScenarioCtx): Promise<ScenarioResult> {
   const startedAt = Date.now();
 
@@ -215,6 +288,7 @@ export default async function s001CollectionCrud(ctx: ScenarioCtx): Promise<Scen
   // state between them, so concurrent is safe).
   // GET/PATCH/DELETE sub-cases (also Promise.all — each is self-contained:
   // POSTs its own target, then operates on it. No cross-sub-case dependency.)
+  // Sub-case 9 (persistence_roundtrip_pg) is env-gated; harmless skip on other slices.
   const subCases = await Promise.all([
     _subCase1_status201WithIdPattern(ctx),
     _subCase2_echoesProvidedName(ctx),
@@ -224,6 +298,7 @@ export default async function s001CollectionCrud(ctx: ScenarioCtx): Promise<Scen
     _subCase6_getByIdRoundtrip(ctx),
     _subCase7_patchRename(ctx),
     _subCase8_deleteRemoves(ctx),
+    _subCase9_persistenceRoundtripPg(ctx),
   ]);
 
   const passed = subCases.filter((s) => s.passed).length;
