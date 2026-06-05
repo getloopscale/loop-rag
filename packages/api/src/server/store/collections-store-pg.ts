@@ -108,37 +108,44 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
     },
 
     async update(id: string, input: UpdateCollectionInput): Promise<Collection | undefined> {
-      const existing = await db
-        .select()
-        .from(collections)
-        .where(eq(collections.id, id))
-        .limit(1);
-      const existingRow = existing[0];
-      if (existingRow === undefined) return undefined;
+      // H1 absorbed (F-arch-4 / F-dom-db-4 / F-wire-2): wrap SELECT+UPDATE
+      // in a transaction with row-level lock so concurrent PATCH calls
+      // serialize on the same row instead of racing into a lost-update.
+      // SELECT FOR UPDATE acquires a row-level lock until COMMIT/ROLLBACK.
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select()
+          .from(collections)
+          .where(eq(collections.id, id))
+          .for('update')
+          .limit(1);
+        const existingRow = existing[0];
+        if (existingRow === undefined) return undefined;
 
-      const nextName =
-        input.name === undefined
-          ? existingRow.name
-          : typeof input.name === 'string'
-            ? input.name
-            : synthesizeName(id);
-      const nextMetadata =
-        input.metadata === undefined
-          ? existingRow.metadata_schema
-          : ((input.metadata ?? null) as CollectionRow['metadata_schema']);
+        const nextName =
+          input.name === undefined
+            ? existingRow.name
+            : typeof input.name === 'string'
+              ? input.name
+              : synthesizeName(id);
+        const nextMetadata =
+          input.metadata === undefined
+            ? existingRow.metadata_schema
+            : ((input.metadata ?? null) as CollectionRow['metadata_schema']);
 
-      const [updated] = await db
-        .update(collections)
-        .set({
-          name: nextName,
-          metadata_schema: nextMetadata,
-          updated_at: new Date(),
-        })
-        .where(eq(collections.id, id))
-        .returning();
+        const [updated] = await tx
+          .update(collections)
+          .set({
+            name: nextName,
+            metadata_schema: nextMetadata,
+            updated_at: new Date(),
+          })
+          .where(eq(collections.id, id))
+          .returning();
 
-      if (updated === undefined) return undefined;
-      return mapRow(updated);
+        if (updated === undefined) return undefined;
+        return mapRow(updated);
+      });
     },
 
     async delete(id: string): Promise<boolean> {
