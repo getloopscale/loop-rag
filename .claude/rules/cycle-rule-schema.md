@@ -52,6 +52,7 @@ Each cycle has its own verdict vocabulary because the **shape of the decision** 
 | `cycle-auto-plan` | (delegates to each chained cycle's verdict) | — | (pause + ask human at any gate failure) | — |
 | `cycle-judge-codex` (optional, external plugin) | `SHIPPABLE` / `READY_TO_MERGE` (`:final` only) | `SHIPPABLE_WITH_CAVEATS` | `NEEDS_REVISION` / `NEEDS_FIXES` / `NEEDS_DEEPER` (`:final` only) | `FAIL_HARD` / `INVALID` / `META_DEFECT_FOUND` (`:final` only) / `AGGREGATOR_BUG_SUSPECTED` (`:final` only) |
 | `dogfood` (utility) | `EVIDENCE_SUFFICIENT` | `EVIDENCE_WITH_CAVEATS` | — | `EVIDENCE_INSUFFICIENT` |
+| `cycle-dogfood-run` (utility, WARN-only) | `DOGFOOD_PASS` | `DOGFOOD_PASS_WITH_CAVEATS` | `DOGFOOD_REGRESSION` | `DOGFOOD_BLOCKED` |
 
 ### Why each vocabulary differs
 
@@ -61,6 +62,7 @@ Each cycle has its own verdict vocabulary because the **shape of the decision** 
 - **review** emits **merge-readiness**: `READY_TO_MERGE` is the only green; `NEEDS_FIXES` returns to `/implement`; `NEEDS_DEEPER` returns to `/to-plan` for re-scoping.
 - **dogfood** emits **evidence-readiness** because its decision is "is the v1.0 claim supported by recorded usage?"
 - **judge-codex** mirrors the **upstream cycle's vocabulary** intentionally — `:discover`/`:plan` reuse the SHIPPABLE band; `:implementation` mirrors `cycle-implement` exit states adapted to a verdict; `:final` mirrors `cycle-review`'s merge-readiness plus two **meta-verdicts** (`META_DEFECT_FOUND`, `AGGREGATOR_BUG_SUSPECTED`) that exist only at the review-of-review stage. The plugin is **delivered externally** (`usetheodev/judge-codex-plugin-cc`) and consumes `plan`'s golden-rule files by path convention.
+- **dogfood-run** mirrors the structural shape of cycle-code-quality (PASS / WITH_CAVEATS / FAIL) but introduces `DOGFOOD_REGRESSION` as the "recoverable" lane because regression IS the central concept the cycle exists to detect — a sibling cycle without baseline comparison (e.g., code-quality) has no equivalent. `DOGFOOD_BLOCKED` occupies the "structural" lane reserved elsewhere for `INVALID`: the cycle blocks not because of a contract violation but because a pre-condition is absent (no `OPENAI_API_KEY`, Postgres unreachable, OpenAI 429 sustained beyond retry budget). Per the WARN-only invariant in `.claude/rules/dogfood-run-golden-rule.md § 4`, no verdict — not even `DOGFOOD_REGRESSION` — blocks downstream `/code-quality` or `/review`.
 
 Do NOT introduce a new verdict token without adding it to this matrix and explaining why an existing token does not fit.
 
