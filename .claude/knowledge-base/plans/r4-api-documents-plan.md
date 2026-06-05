@@ -1,6 +1,8 @@
 # Plan: R4.1.3 — `r4-api-documents` — Async document ingest at thousands-of-users scale
 
-> **Version 1.1** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+> **Version 1.2** — Full `/v1/documents` surface (POST raw + POST url + GET status polling + PATCH + DELETE cascade) backed by pg-boss queue + separate worker process + Postgres state-machine + SHA256 content-hash idempotency + token-bucket backpressure + collection_id tenant scoping. Single-slice FAANG-grade per `/grill-me` Q1 decision (user chose option (a) over split R4.1.3a+b).
+>
+> **v1.2 (2026-06-05)** — Replaced `@ladjs/graceful` dep with in-tree `packages/api/src/server/lib/graceful-drain.ts` (~35 LoC) per Unbreakable Rule 9 exception (c): "abstração tão fina que a dependência externa custa mais que a implementação". Worker drains pg-boss → pg.Pool em sequência explícita com timeout fallback. Pattern AnythingLLM preserved (sequenced graceful shutdown); apenas a impl muda. Removes `outdated_major_npm` caveat from `/deps-audit`. New task T2.6 (NEW graceful-drain.ts + 5 unit tests). ADR D2 updated. T1.1 deps list trimmed to `pg-boss` only.
 >
 > **v1.1 (2026-06-05)** — Absorbed 5 MUST FIX from `.claude/knowledge-base/reviews/r4-api-documents-edge-cases-2026-06-05.md`: **EC-1** (T2.5 NEW lib/url-safety.ts blocking SSRF in POST /url); **EC-2** (T4.2 idempotency try/catch 23505 + cached-via-race-recovery); **EC-3** (D3 + T2.4 add `deleting` state; T4.2 DELETE calls boss.cancel before cascade; T4.1 worker checks status mid-stage); **EC-4** (ADR D5 + docker compose declare single-worker MVP via `replicas: 1`; backlog Postgres-backed bucket as r4-api-worker-horizontal-scale); **EC-5** (split T0.1 → T0.1 container+EXTENSION + T0.2 db:push post-T1.2). Plus 6 SHOULD TEST added to T5.1 (EC-7..EC-13) + 3 DOCUMENT items as inline ADR notes (EC-14..EC-16). All 5 listed in `## Absorbed MUST-FIX items` section at end with exact fix instructions.
 
@@ -17,7 +19,7 @@
 
 Blueprint ADR map (this plan locks each as a concrete task):
 - **D1** (Async ingest architecture): r2r state-machine + Postgres checkpoints (PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED)
-- **D2** (Queue + worker pattern): pg-boss v12.18.2 + separate `worker.ts` process; SIGTERM drain via `@ladjs/graceful` pattern
+- **D2** (Queue + worker pattern): pg-boss v12.18.2 + separate `worker.ts` process; SIGTERM drain via in-tree `graceful-drain.ts` (~35 LoC, Rule 9 exception (c) — see ADR D2)
 - **D3** (Backpressure): in-process token-bucket layered over pg-boss group tiers; per-collection isolation
 - **D4** (Multi-tenancy): collection_id query scoping + namespace isolation per AnythingLLM pattern (workspace → collection adaptation)
 - **D5** (Idempotency): SHA256 content hash + collection_id composite key dedupe
@@ -31,8 +33,8 @@ Project rules consulted (Step 0 mandatory):
 - `cycle-dogfood-run.md` — anchor scenario s002 (NEW); env-gated by `SLICE_SLUG=r4-api-documents`
 - `code-quality-golden-rule.md` — wiring triad (caller + integration test + runtime metric) per new symbol
 - `dogfood-run-golden-rule.md § 4` — WARN-only invariant respected
-- `deps-audit-golden-rule.md` — pg-boss + @ladjs/graceful CVE audit gate
-- Unbreakable Rule 9 (não reinvente) — pg-boss + @ladjs/graceful adopted, NOT reimplemented
+- `deps-audit-golden-rule.md` — pg-boss CVE audit gate (sole new dep in v1.2)
+- Unbreakable Rule 9 (não reinvente) — pg-boss adopted (mature, CVE-clean); graceful-drain.ts built in-tree per Rule 9 exception (c): the abstraction is thinner than the dep cost (~35 LoC vs +1 dep + outdated-major caveat from `/deps-audit`)
 
 Zero `*-patterns` skills available (`ls .claude/skills/ | grep -- '-patterns$'` empty). Blueprint serves as patterns-skill-equivalent.
 
@@ -48,10 +50,11 @@ Each checkbox below MUST be ticked AND Goal metric observed:
 - [ ] NEW `packages/api/src/server/lib/queue.ts` (pg-boss client factory + job-name constants; injected via createApp({queue}))
 - [ ] NEW `packages/api/src/server/lib/url-safety.ts` (assertPublicUrl SSRF guard per EC-1)
 - [ ] NEW `packages/api/src/server/handlers/documents.ts` (POST raw + POST url + GET by_id + GET list + PATCH + DELETE + POST :id/retry) — handler enqueues to queue + responds 202 with status:pending
-- [ ] NEW `packages/api/src/worker.ts` (pg-boss worker entrypoint; processes ingest job; updates status state-machine + checkpoints; graceful drain via @ladjs/graceful)
+- [ ] NEW `packages/api/src/server/lib/graceful-drain.ts` (~35 LoC; SIGTERM/SIGINT trap → sequenced await of drainables → timeout fallback) per ADR D2 + Rule 9 exception (c)
+- [ ] NEW `packages/api/src/worker.ts` (pg-boss worker entrypoint; processes ingest job; updates status state-machine + checkpoints; calls `setupGracefulDrain({drainables: [boss.stop, pool.end], timeoutMs: 30_000})`)
 - [ ] NEW `packages/api/src/server/lib/ingest-state-machine.ts` (PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED transitions; checkpoint reads to enable per-stage resume)
 - [ ] NEW `packages/api/tests/integration/documents-pg.integration.test.ts` (≥ 12 scenarios: 4 POST + 2 GET list + 2 GET by_id + 2 PATCH + 2 DELETE + 1 idempotency + 1 invalid collection_id + 1 retry endpoint)
-- [ ] NEW `packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts` + `expected.md` (3 sub-cases per Goal)
+- [ ] NEW `packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts` + NEW `packages/api/dogfood/scenarios/s002-document-ingest-async/expected.md` (3 sub-cases per Goal)
 - [ ] `packages/api/dogfood/runner.ts` extended to boot worker subprocess when `SLICE_SLUG=r4-api-documents` (alongside HTTP server)
 - [ ] `packages/api/src/server/app.ts` `CreateAppOptions.queue?: pg-boss Boss` slot added
 - [ ] `packages/api/dogfood/_helpers/pg-bound-slugs.ts` updated: PG_BOUND_SLUGS includes `r4-api-documents`
@@ -71,15 +74,17 @@ Each checkbox below MUST be ticked AND Goal metric observed:
 
 **Consequences:** `pg-boss` is a peer in the dep graph alongside `drizzle-orm`/`pg`. Worker is a 2nd long-running process. Schema migrations are pg-boss-native (auto on Boss.start()).
 
-### D2 — Separate worker process via `packages/api/src/worker.ts` (blueprint D2 absorbed)
+### D2 — Separate worker process via `packages/api/src/worker.ts` + in-tree graceful drain (blueprint D2 absorbed; v1.2 swap)
 
-**Decision:** NEW `packages/api/src/worker.ts` (mirrors `src/server.ts` shape). Boots pg-boss `Boss({connectionString: env.LOOPKNOWLEDGE_PG_URI})` + registers ingest handler + SIGTERM drain. Operator runs `pnpm --filter looprag-api worker` (separate process from `pnpm start`). Docker compose +1 service `worker`.
+**Decision:** NEW `packages/api/src/worker.ts` (mirrors `src/server.ts` shape). Boots pg-boss `Boss({connectionString: env.LOOPKNOWLEDGE_PG_URI})` + registers ingest handler + SIGTERM/SIGINT drain via NEW in-tree `packages/api/src/server/lib/graceful-drain.ts` (~35 LoC; **v1.2 replaces external `@ladjs/graceful` dep**). Operator runs `pnpm --filter looprag-api worker` (separate process from `pnpm start`). Docker compose +1 service `worker`.
 
-**Rationale:** Per blueprint Coverage Corner 4 + 6 ADR D2: HTTP latency profile ≠ ingest CPU profile (handler wants p99 low; ingest is CPU-heavy + OpenAI I/O). Cohabitar gera tail latency drift. Worker crash NÃO derruba HTTP (resiliência operacional). Scaling independent. Mirror `src/server.ts` DIP boundary: `resolvePool(env, warn, buildPool)` + `resolveQueue(env, warn, buildQueue)` exported as pure functions for `worker.test.ts` (testable without real Postgres).
+**Rationale (process split):** Per blueprint Coverage Corner 4 + 6 ADR D2: HTTP latency profile ≠ ingest CPU profile (handler wants p99 low; ingest is CPU-heavy + OpenAI I/O). Cohabitar gera tail latency drift. Worker crash NÃO derruba HTTP (resiliência operacional). Scaling independent. Mirror `src/server.ts` DIP boundary: `resolvePool(env, warn, buildPool)` + `resolveQueue(env, warn, buildQueue)` exported as pure functions for `worker.test.ts` (testable without real Postgres).
 
-**Alternatives considered:** (a) Same process (HTTP + worker cohabit) — REJECTED per blueprint Q2 (architecture.md SRP + scaling decoupling). (b) Worker pool spawned by HTTP server — REJECTED (process-supervisor responsibility belongs to PID 1 / docker, not Node).
+**Rationale (graceful drain in-tree, v1.2):** Per Unbreakable Rule 9 § "Quando É aceitável construir do zero" exceção (c) — "abstração tão fina que a dependência externa custa mais que a implementação". The actual requirement is: trap SIGTERM/SIGINT → run drainables in declared order (boss.stop BEFORE pool.end — caso contrário in-flight jobs perdem conexão) → timeout fallback after 30s → process.exit. That's ~35 LoC + 5 unit tests (T2.6). External `@ladjs/graceful ^5.x` would add 1 dep + 3 transitive (debug, http-errors, p-event) and bundles support for Mongoose/Redis/Bree/Express we do not need. **Pattern from AnythingLLM (Coverage Corner 3) is preserved** — sequenced graceful shutdown; apenas a impl muda. Removes the `outdated_major_npm` caveat from `/deps-audit` (AnythingLLM pins ^3.x; npm latest is ^5.x; either pin forces a justification we no longer need to write).
 
-**Consequences:** New deploy artifact (worker container). SIGTERM handler drains pg-boss before pool.end. Operator surface +1 process to monitor.
+**Alternatives considered:** (a) Same process (HTTP + worker cohabit) — REJECTED per blueprint Q2 (architecture.md SRP + scaling decoupling). (b) Worker pool spawned by HTTP server — REJECTED (process-supervisor responsibility belongs to PID 1 / docker, not Node). (c) **`@ladjs/graceful ^5.0.0`** (v1.1 choice) — REJECTED in v1.2 per Rule 9 exception (c): too thin to justify a dep. Package itself is actively maintained (latest 2025-09-04, 5 releases in 15mo — NOT abandoned, contra initial premise); the rejection is on dep-cost math, not on maintenance. (d) **lightship ^9.x** — REJECTED: focused on k8s readiness/liveness, conceptual overhead we do not consume in docker-compose MVP. (e) **stoppable / node-graceful / terminus / @godaddy/terminus** — REJECTED: either abandoned (1.7k-7.5k days since last release) or HTTP-server-shaped (we drain a queue + pool, not an HTTP server inside worker.ts).
+
+**Consequences:** New deploy artifact (worker container). SIGTERM handler drains pg-boss before pool.end. Operator surface +1 process to monitor. v1.2: 1 fewer external dep; graceful drain ordering is explicit in our source tree (easier to audit + reason about); T2.6 owns the unit-test surface for signal handling + timeout behavior.
 
 ### D3 — State-machine status with per-stage Postgres checkpoints (blueprint D1 + D6 absorbed)
 
@@ -172,7 +177,8 @@ T0.1 (container + EXTENSION) ──► T1.1 (deps install)
                                                                        ├──► T2.2 (token-bucket lib)
                                                                        ├──► T2.3 (queue lib)
                                                                        ├──► T2.4 (state-machine + deleting state per EC-3)
-                                                                       └──► T2.5 (url-safety lib per EC-1)
+                                                                       ├──► T2.5 (url-safety lib per EC-1)
+                                                                       └──► T2.6 (graceful-drain lib per v1.2 ADR D2 swap)
                                                                                   ├──► T3.1 (Documents in-mem + interface)
                                                                                   ├──► T3.2 (Postgres docs repo)
                                                                                   └──► T3.3 (CheckpointsRepository)
@@ -186,7 +192,7 @@ T0.1 (container + EXTENSION) ──► T1.1 (deps install)
                                                                                                                                               └──► Integration Validation
 ```
 
-T2.1/T2.2/T2.3/T2.4/T2.5 parallelize (independent files). T3.1/T3.2/T3.3 parallelize after T2. T4.1+T4.2 sequential through T4.3. T5.1+T5.2+T5.3 parallel after T4.3.
+T2.1/T2.2/T2.3/T2.4/T2.5/T2.6 parallelize (independent files). T3.1/T3.2/T3.3 parallelize after T2. T4.1+T4.2 sequential through T4.3 (T4.1 depends on T2.6 for setupGracefulDrain caller). T5.1+T5.2+T5.3 parallel after T4.3.
 
 ---
 
@@ -250,36 +256,37 @@ VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_sha256_has
 
 ## Phase 1: Schema + deps
 
-### T1.1 — Add `pg-boss` + `@ladjs/graceful` to `packages/api/package.json`
+### T1.1 — Add `pg-boss` to `packages/api/package.json` (v1.2: `@ladjs/graceful` dropped)
 
-**Objective:** Enable queue + graceful drain libs per ADRs D1 + D2.
+**Objective:** Enable queue lib per ADR D1. Graceful drain is built in-tree at T2.6 per ADR D2 v1.2 swap (Rule 9 exception (c)).
 
-**Evidence:** Blueprint ADR D2 (pg-boss CVE-clean) + Coverage Corner 3 (AnythingLLM uses @ladjs/graceful).
+**Evidence:** Blueprint ADR D2 (pg-boss CVE-clean per Coverage Corner 2) + `/deps-audit r4-api-documents 2026-06-05` (PASS_WITH_CAVEATS; pg-boss = 0 advisories on OSV.dev + GitHub Advisory DB; @ladjs/graceful dep deliberately rejected per ADR D2 v1.2 — replaced by T2.6 in-tree helper).
 
 **Files to edit:**
 ```
-packages/api/package.json — add pg-boss ^12.18.2 (dep) + @ladjs/graceful ^3.x (dep)
+packages/api/package.json — add pg-boss ^12.18.2 (dep) only
 pnpm-lock.yaml — auto-updated
 ```
 
-**Deep file dependency analysis:** pg-boss installs ~5 transitive deps (cron-parser, pg, serialize-error). @ladjs/graceful is ~3 transitive (debug, http-errors, p-event). Run `/deps-audit` against this slice to confirm CVE-clean post-install (per Unbreakable Rule 9).
+**Deep file dependency analysis:** pg-boss installs ~5 transitive deps (cron-parser, pg, serialize-error). No other new dep in this slice (graceful drain is in-tree per T2.6). Re-run `/deps-audit` against this slice post-install to confirm CVE-clean (per Unbreakable Rule 9). Expected: the `outdated_major_npm` caveat from v1.1 audit disappears with `@ladjs/graceful` dropped.
 
 **TDD:**
 ```
 RED:     N/A (deps mgmt)
 GREEN:   pnpm install; pnpm --filter looprag-api typecheck still PASS
 VERIFY:  jq '.dependencies."pg-boss"' packages/api/package.json
+VERIFY:  jq '.dependencies."@ladjs/graceful" // "absent"' packages/api/package.json  # MUST be absent
 ```
 
 **Acceptance Criteria:**
 - [ ] `pg-boss ^12.18.2` in dependencies
-- [ ] `@ladjs/graceful ^3.x` in dependencies
+- [ ] `@ladjs/graceful` **NOT** in dependencies (v1.2 invariant)
 - [ ] `pnpm install` completes
 - [ ] Typecheck PASS
 
 **DoD:**
 - [ ] AC all ticked
-- [ ] `/deps-audit r4-api-documents` returns PASS_WITH_CAVEATS or PASS
+- [ ] `/deps-audit r4-api-documents` returns PASS or PASS_WITH_CAVEATS (caveat must drop `outdated_major_npm` vs v1.1)
 
 ### T1.2 — Schema migration: add columns + tables per D7
 
@@ -439,6 +446,43 @@ REFACTOR: extract CIDR-check helper
 - [ ] Pass: lint
 - [ ] Helper consumed by T4.2 POST `/v1/documents/url` handler (caller proven via grep)
 
+### T2.6 — NEW `packages/api/src/server/lib/graceful-drain.ts` (v1.2 — replaces `@ladjs/graceful`)
+
+**Objective:** Sequenced SIGTERM/SIGINT drain helper per ADR D2 v1.2 (Rule 9 exception (c)). Generic `setupGracefulDrain({drainables, timeoutMs, logger})` consumed by T4.1 worker to drain `boss.stop()` BEFORE `pool.end()` with timeout fallback.
+
+**Evidence:** ADR D2 v1.2 — `@ladjs/graceful` dep rejected as too thin to justify (~35 LoC in-tree + 5 tests vs +1 dep + 3 transitive + bundled Mongoose/Redis/Bree support we do not consume). AnythingLLM pattern (Coverage Corner 3) preserved — sequenced graceful shutdown — only the impl moves in-tree. CVE-clean by construction (no external code surface). Removes the `outdated_major_npm` caveat from `/deps-audit`.
+
+**Files to edit:**
+```
+packages/api/src/server/lib/graceful-drain.ts — (NEW) export setupGracefulDrain(opts: {drainables: Array<() => Promise<void>>; timeoutMs: number; logger: Logger; processRef?: NodeJS.Process}): void
+packages/api/src/server/lib/graceful-drain.test.ts — (NEW) 5+ unit tests with vi.useFakeTimers + signal mock + process.exit spy
+```
+
+**Deep file dependency analysis:** Pure stdlib — `process.once('SIGTERM', ...)`, `process.once('SIGINT', ...)`, `setTimeout`, `clearTimeout`. Logger injected (Pino-shaped — `{info, error}`). `processRef` parameter injectable for tests (default: `process`). Drainables awaited in declared array order; timeout fires non-zero exit. Returns `void` (no handle to revoke — process exits at end of drain).
+
+**TDD:**
+```
+RED:     test_setupGracefulDrain_traps_SIGTERM_and_invokes_drainables_in_order
+RED:     test_setupGracefulDrain_traps_SIGINT_independently_from_SIGTERM
+RED:     test_setupGracefulDrain_timeout_forces_exit_1_when_drainable_hangs (vi.useFakeTimers; advance past timeoutMs)
+RED:     test_setupGracefulDrain_drainable_throw_propagates_to_exit_1_and_logs_error
+RED:     test_setupGracefulDrain_duplicate_signal_is_idempotent (second SIGTERM during drain is no-op)
+GREEN:   impl ~35 LoC
+REFACTOR: extract drain() inner closure; ensure no module-level mutable state
+```
+
+**Acceptance Criteria:**
+- [ ] 5 tests GREEN (signal trap, ordering, timeout, throw-handling, idempotency)
+- [ ] `setupGracefulDrain` exported as named function
+- [ ] No external runtime dep added (`jq '.dependencies' packages/api/package.json` unchanged from T1.1 — only pg-boss)
+- [ ] ≤ 60 LoC source file (target ~35 LoC; cap 60)
+
+**DoD:**
+- [ ] AC all ticked
+- [ ] Pass: typecheck, lint
+- [ ] Helper consumed by T4.1 worker (caller proven via grep `setupGracefulDrain` in `worker.ts`)
+- [ ] Unit test uses `vi.useFakeTimers` + injected `processRef` mock (no real signal traps in CI — flake-prone per `testing.md` § 6)
+
 ---
 
 ## Phase 3: Stores + repository
@@ -483,12 +527,12 @@ packages/api/src/server/store/checkpoints-store-pg.test.ts — (NEW) 4+ unit tes
 
 ### T4.1 — NEW `packages/api/src/worker.ts`
 
-**Objective:** Worker entrypoint per D2. Boots pg-boss + registers ingest handler + @ladjs/graceful drain. **EC-3 absorbed**: handler checks `doc.status === 'deleting'` before each checkpoint write + aborts gracefully if seen. **EC-15 DOCUMENTED**: `retryLimit: 0` for ingest jobs to prevent OpenAI cost runaway via retries; only PARSING-stage failures (pre-embed) may retry with `retryLimit: 1`.
+**Objective:** Worker entrypoint per D2. Boots pg-boss + registers ingest handler + calls `setupGracefulDrain` (T2.6 in-tree helper, v1.2 replaces `@ladjs/graceful`). **EC-3 absorbed**: handler checks `doc.status === 'deleting'` before each checkpoint write + aborts gracefully if seen. **EC-15 DOCUMENTED**: `retryLimit: 0` for ingest jobs to prevent OpenAI cost runaway via retries; only PARSING-stage failures (pre-embed) may retry with `retryLimit: 1`.
 
 **Files to edit:**
 ```
-packages/api/src/worker.ts — (NEW) similar shape to src/server.ts; resolvePool + resolveQueue (re-use from server.ts); registers ingest job handler that consumes pipeline.ingest with PER-CHECKPOINT status check; SIGTERM drain via boss.stop() then pool.end() in order
-packages/api/src/worker.test.ts — (NEW) 5+ tests on resolveQueue + handler registration + status-check abort + retry-limit policy (no real pg-boss; fake Boss + fake repo)
+packages/api/src/worker.ts — (NEW) similar shape to src/server.ts; resolvePool + resolveQueue (re-use from server.ts); registers ingest job handler that consumes pipeline.ingest with PER-CHECKPOINT status check; SIGTERM/SIGINT drain via setupGracefulDrain({drainables: [() => boss.stop(), () => pool.end()], timeoutMs: 30_000, logger}) — drain ORDER is non-negotiable (boss BEFORE pool; in-flight jobs would lose connection otherwise)
+packages/api/src/worker.test.ts — (NEW) 5+ tests on resolveQueue + handler registration + status-check abort + retry-limit policy (no real pg-boss; fake Boss + fake repo). NOTE: signal-trap testing lives in T2.6 graceful-drain.test.ts — here we only assert worker passes drainables in the correct ORDER to setupGracefulDrain (mock the helper)
 ```
 
 **EC-3 absorbed Deep Dive — handler aborts on status='deleting':**
@@ -700,7 +744,7 @@ docker-compose.yaml — add explicit comment block citing EC-4 + ADR D5: "DO NOT
 | # | Requirement / Gap | Task(s) | Resolution |
 |---|---|---|---|
 | 1 | pg-boss queue engine adopted (D1) | T1.1 | dep added + CVE-clean verified |
-| 2 | Worker process separate from HTTP (D2) | T4.1, T4.3 | NEW worker.ts + docker compose service |
+| 2 | Worker process separate from HTTP + graceful drain (D2) | T2.6, T4.1, T4.3 | NEW graceful-drain.ts (v1.2 — replaces @ladjs/graceful per Rule 9 exc. c) + NEW worker.ts + docker compose service |
 | 3 | State-machine + checkpoints (D3) | T2.4, T3.3, T7 | state-machine lib + checkpoints store + worker writes |
 | 4 | SHA256 idempotency (D4 + D5 from blueprint) | T2.1, T4.2 | sha256 helper + handler check + 200 X-Idempotent |
 | 5 | Token-bucket backpressure (D5) | T2.2, T4.1 | token-bucket lib + worker consume before embedder |
