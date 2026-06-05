@@ -20,6 +20,7 @@ import { serve } from '@hono/node-server';
 import { globby } from 'globby';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Pool } from 'pg';
 
 import { createApp } from '../src/server/app.js';
 
@@ -102,7 +103,17 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     return v;
   }
 
-  const app = createApp();
+  // R4.1.2 (T4.2): for slices that exercise Postgres persistence, inject
+  // a pg.Pool so createApp wires PostgresCollectionsRepository. Otherwise
+  // (e.g., rc.9 baseline OR non-pg slices), createApp falls back to
+  // in-memory and the persistence_roundtrip_pg sub-case skips-as-passed.
+  //
+  // Per ADR D4 the runner owns the pool lifecycle (end() in finally
+  // AFTER closeServer drains).
+  const pgUri = process.env['THEORAG_PG_URI'];
+  const usesPg = slice === 'r4-api-collections-pg' && pgUri !== undefined && pgUri !== '';
+  const pool = usesPg ? new Pool({ connectionString: pgUri }) : undefined;
+  const app = createApp(pool === undefined ? {} : { pool });
   const startedAt = Date.now();
 
   // Boot real HTTP server on port 0 (kernel-assigned per ADR D3)
@@ -121,9 +132,19 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     });
   };
 
+  // Pool teardown: AFTER closeServer drains (so no in-flight handler tries
+  // to query an ended pool). Wrapped to ensure we always attempt it, even
+  // when scenario.ts execution throws.
+  const closePool = async (): Promise<void> => {
+    if (pool !== undefined) {
+      await pool.end();
+    }
+  };
+
   const address = server.address();
   if (address === null || typeof address === 'string') {
     await closeServer();
+    await closePool();
     const v: VerdictJson = {
       verdict: 'DOGFOOD_BLOCKED',
       score_cap: 0,
@@ -161,6 +182,7 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     }
   } finally {
     await closeServer();
+    await closePool();
   }
 
   const regression = await detectRegressions(slice, results, { projectRoot: opts.projectRoot });
