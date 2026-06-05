@@ -1,0 +1,386 @@
+agent: review-r4-api-collections-pg-domain-infrastructure
+pass: 2
+review_target: main..HEAD for plan r4-api-collections-pg (post-fix re-pass)
+domain: infrastructure
+diff_base: main
+fix_commits_examined:
+  - 7d4bb0e fix(api): absorb /review HIGHs H1 + H6 + H8 (r4-api-collections-pg fix iteration)
+  - 7052ee2 fix(api/dogfood): absorb /review HIGHs H4 + H5 + ADR D11 for H7
+  - 01f2569 test(api): add unit tests for pure helpers + createApp wiring
+  - 342754c chore(audit): re-run code-quality + validation post fix-iteration
+domain_anchors_consulted:
+  - .claude/knowledge-base/plans/r4-api-collections-pg-plan.md (ADRs D3, D4, D5, D7, D8, D9, D10)
+  - .claude/rules/architecture.md § DIP, layered boundaries, composition root
+  - .claude/rules/cycle-dogfood-run.md § preconditions + WARN-only invariant
+  - .claude/rules/dogfood-run-golden-rule.md § 3 hard cap #3 (Postgres reachable)
+  - .claude/knowledge-base/reviews/r4-api-collections-pg-implement-validate-2026-06-05.md (post-fix re-run: 4 PASS / 0 WARN / 0 FAIL / 3 SKIP)
+  - .claude/knowledge-base/dogfood/evidence/2026-06-05-175121-r4-api-collections-pg/run.json (DOGFOOD_PASS 9/9)
+  - .claude/knowledge-base/dogfood/evidence/2026-06-05-174944-r4-api-collections-pg/run.json (DOGFOOD_PASS 9/9 — confirms baseline)
+  - .claude/knowledge-base/dogfood/evidence/2026-06-05-173141-unscoped/run.json (DOGFOOD_PASS — unscoped path intact)
+domain_specific_patterns_checked:
+  - Preflight env-validation gate (PG_BOUND_SLUGS) emits DOGFOOD_BLOCKED instead of silent in-memory fallback
+  - Pool injection decoupled from slice slug (mirrors src/server.ts pattern)
+  - In-memory fallback still wired correctly (createApp({}) path)
+  - SIGTERM/SIGINT cleanup chain (server.close → pool.end → process.exit) — server.ts NOT updated
+  - Pool config tuning at composition root — server.ts NOT updated
+  - docker-compose pgvector image pin — NOT updated
+  - dogfood-run script env-file resolution — NOT updated
+  - TRUNCATE scope in api db.ts helper — NOT updated
+pass1_findings_status:
+  F-dom-1:
+    pass1_severity: HIGH
+    pass2_status: ABSORBED
+    pass2_severity: N/A
+    fix_location: packages/api/dogfood/runner.ts:106-127
+    fix_commit: 7d4bb0e
+    verification: |
+      Runner now preflight-emits DOGFOOD_BLOCKED with stable identifier
+      'dogfood_run_postgres_uri_missing' when slice slug is in PG_BOUND_SLUGS
+      ({'r4-api-collections-pg'}) and LOOPKNOWLEDGE_PG_URI is unset. Confirmed by
+      two post-fix evidence files showing verdict=DOGFOOD_PASS with sub_cases=9,
+      passed=9, failed=0 (2026-06-05-174944 and 2026-06-05-175121). Validation
+      report transitioned from 1 WARN (pre-fix) to 0 WARN (post-fix). The
+      false-positive REGRESSION baseline pollution path is closed: when env
+      is missing, no scenarios run and no evidence file is written (BLOCKED
+      reason captured in stdout only, per the WARN-but-continue invariant).
+      Note: the fix lives in runner.ts (option 2 from pass-1 recommendation),
+      NOT in df_invoke.py (option 1). This is the better choice — the runner
+      is the boundary that knows it needs Postgres, so the assertion belongs
+      there. df_invoke.py remains a thin subprocess wrapper.
+  F-dom-2:
+    pass1_severity: MEDIUM
+    pass2_status: ABSORBED
+    pass2_severity: N/A
+    fix_location: packages/api/dogfood/runner.ts:137-138
+    fix_commit: 7d4bb0e
+    verification: |
+      Pool injection predicate changed from `slice === 'r4-api-collections-pg'
+      && pgUri !== undefined && pgUri !== ''` to `pgUri === undefined || pgUri
+      === '' ? undefined : new Pool({...})`. This mirrors the src/server.ts:22
+      pattern and removes the OCP violation. Future pg-bound slices (R4.1.3
+      documents-pg, R4.1.4 chunks-pg per ROADMAP) will no longer require
+      runner.ts edits to wire the pool. Confirmed by the unscoped evidence
+      file (2026-06-05-173141-unscoped) showing DOGFOOD_PASS — the in-memory
+      fallback still triggers when neither slug nor env signals pg-mode.
+      Caveat: PG_BOUND_SLUGS set remains hardcoded in runner.ts:115 — but
+      this is now scoped to the preflight BLOCKED gate (where explicit
+      enumeration is desirable for fail-fast on operator typos per commit
+      message rationale), NOT to pool injection. The slice-coupling concern
+      that motivated F-dom-2 is closed.
+  F-dom-3:
+    pass1_severity: MEDIUM
+    pass2_status: NOT_FIXED
+    pass2_severity: MEDIUM
+    fix_location: N/A
+    verification: |
+      packages/api/src/server.ts:38-54 still lacks try/finally around
+      pool.end() and lacks the shutdown deadline. The shutdown() function
+      is identical to the pass-1 snapshot (verified via `git diff main..HEAD
+      -- packages/api/src/server.ts` — only the EC-3 pool wiring landed,
+      nothing changed in shutdown). The two hygiene gaps remain:
+      (a) if pool.end() throws, process.exit(0) is unreachable → container
+          hangs until external kill (10-30s on every deploy).
+      (b) no setTimeout deadline → server.close or pool.end can hang
+          indefinitely on a wedged client connection.
+      Recommendation unchanged from pass 1. This is a production-deployment
+      hygiene concern, not a slice-feature concern; deferring it to the next
+      slice that touches server.ts is acceptable IF documented as a follow-up
+      in the slice close-out OR the ROADMAP. The runner.ts version (which
+      DOES wrap closePool() in finally per ADR D4) provides the correct
+      pattern to copy when this is addressed.
+  F-dom-4:
+    pass1_severity: MEDIUM
+    pass2_status: NOT_FIXED
+    pass2_severity: MEDIUM
+    fix_location: N/A
+    verification: |
+      No Pool tuning was added at either composition root. `grep` for
+      connectionTimeoutMillis | idleTimeoutMillis | application_name |
+      statement_timeout | max: across server.ts AND runner.ts returns
+      ZERO matches. Both still use bare `new Pool({connectionString: pgUri})`.
+      Production hazards persist:
+      (a) connectionTimeoutMillis defaults to 0 (infinite) — misconfigured
+          LOOPKNOWLEDGE_PG_URI causes the FIRST request to hang until OS-level
+          TCP retry timeout (~120s).
+      (b) No application_name set → operators cannot identify looprag-api
+          queries in Postgres pg_stat_activity when triaging.
+      Severity reasonable to hold at MEDIUM (not promoted): the slice
+      established the pool-injection pattern, but a separate hardening slice
+      should land tuning + connection-validation in the prod entrypoint.
+      Recommendation unchanged: add connectionTimeoutMillis (5_000) +
+      idleTimeoutMillis (30_000) + application_name in server.ts:22 with
+      a comment referencing ADR D4. The dogfood runner can keep defaults
+      since it boots ephemerally.
+  F-dom-5:
+    pass1_severity: LOW
+    pass2_status: NOT_FIXED
+    pass2_severity: LOW
+    fix_location: N/A
+    verification: |
+      packages/api/tests/integration/_helpers/db.ts:44 still does
+      `TRUNCATE TABLE collections RESTART IDENTITY CASCADE` (single table;
+      CASCADE handles documents/chunks/embeddings via FK). The webhook
+      tables (webhook_endpoints, webhook_deliveries) remain un-truncated.
+      Severity unchanged at LOW: the gap is dormant until R3.2 webhook
+      delivery lands and api integration tests insert webhook rows. The
+      pass-1 recommendation to add a TODO comment referencing the future
+      expansion was NOT done; consider doing it opportunistically the next
+      time db.ts is touched. No urgent action for r4-api-collections-pg
+      merge.
+  F-dom-6:
+    pass1_severity: LOW
+    pass2_status: NOT_FIXED
+    pass2_severity: LOW
+    fix_location: N/A
+    verification: |
+      docker-compose.yaml:16 still pins `ankane/pgvector:v0.5.1`. The
+      ankane image was deprecated late 2024; upstream now lives at
+      pgvector/pgvector. Severity unchanged at LOW: fine for slice today
+      (api uses no pgvector-specific features beyond extension presence),
+      but the deprecated image is on a slow death spiral for security
+      patches. Recommendation unchanged: open a backlog entry for
+      "migrate docker-compose to pgvector/pgvector:pg16-v0.8.0" — out of
+      scope for r4-api-collections-pg, but the longer this drifts the more
+      painful the eventual cutover.
+  F-dom-7:
+    pass1_severity: LOW
+    pass2_status: NOT_FIXED
+    pass2_severity: LOW
+    fix_location: N/A
+    verification: |
+      packages/api/package.json:19 still has hardcoded
+      `--env-file=../../.env`. Node 20+ errors when the env-file is
+      missing → df_invoke.py sees non-zero exit → returns None → reported
+      as SKIP instead of explicit BLOCKED with reason. The pass-1
+      recommendation to use --env-file-if-exists (Node 22+) or document
+      the .env-must-live-at-repo-root expectation in a README was NOT done.
+      Severity unchanged at LOW: developer-friction concern, not a
+      production hazard. Mitigated in practice by the new F-dom-1 fix
+      (runner-side preflight BLOCKED gate now provides the explicit reason
+      that df_invoke can't synthesize from a missing env-file failure).
+findings:
+  - id: F-dom-1
+    severity: NEW
+    file: packages/api/dogfood/runner.ts
+    line: 115
+    plan_ref: ROADMAP § packages/api — future slices R4.1.3 documents-pg, R4.1.4 chunks-pg, R4.1.5+ retrievals-pg
+    domain_anchor: cycle-dogfood-run.md § "Required environment — LOOPKNOWLEDGE_PG_URI exported" + Open/Closed Principle (Unbreakable Rule 13.2)
+    summary: |
+      The H6 fix introduces `const PG_BOUND_SLUGS = new Set(['r4-api-collections-pg']);` as a hardcoded
+      runner-level enumeration of slices that require Postgres. The fix commit message acknowledges this
+      ("when R4.1.3 lands, add its slug to the set in one place") — turning it into known maintenance
+      debt. This is acceptable for now (the set has 1 element and the preflight assertion is the right
+      gate to bind to slug for fail-fast on typos), but downgrades the OCP win from H8 partially: pool
+      INJECTION is now generic (great), but the BLOCKED preflight remains slug-coupled and will require
+      one-line edits every time a new pg-bound slice lands. A future hardening could shift this to a
+      scenario-declared metadata file (e.g., each scenarios/sN-{slug}/scenario.ts exports a `requires` array
+      with `['postgres', 'openai']` and the runner aggregates) — that scales to N pg-bound slices without
+      a central registry. Not blocking the merge; flagging as a debt-to-track because the fix commit
+      explicitly invites future re-entry into the file.
+    evidence: |
+      ```ts
+      // packages/api/dogfood/runner.ts:113-115
+      // The set of pg-bound slugs is intentionally explicit (vs heuristic) so
+      // operator typos surface quickly; expand when R4.1.3+ pg slices land.
+      const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+      const PG_BOUND_SLUGS = new Set(['r4-api-collections-pg']);
+      if (PG_BOUND_SLUGS.has(slice) && (pgUri === undefined || pgUri === '')) {
+      ```
+      Commit message 7d4bb0e acknowledges the debt: "when R4.1.3 lands, add its slug to the set in one place".
+    recommended_action: |
+      DEFER to a future slice when R4.1.3 documents-pg lands and the second entry is added. At that
+      point, evaluate whether to:
+      (a) keep the explicit set (still 2 entries — manageable);
+      (b) extract a `dogfood/_meta.ts` that exports the enumeration with a single import in runner.ts
+          AND df_invoke.py preflight (if df_invoke gains a preflight check later);
+      (c) move to scenario-declared metadata (`scenario.ts` exports `requires: ['postgres']`) — most
+          OCP-clean but requires a small loader refactor.
+      No action needed for r4-api-collections-pg merge; the current shape is intentional per the fix
+      commit's design choice.
+  - id: F-dom-2
+    severity: NEW
+    file: packages/api/dogfood/runner.ts
+    line: 106-127
+    plan_ref: cycle-dogfood-run.md § "Real HTTP + real Postgres + real OpenAI"; testing pyramid § wiring triad
+    domain_anchor: testing.md § "Every business rule MUST have a unit test... Every bug fix starts with a failing regression test"
+    summary: |
+      The new H6 preflight gate (lines 106-127 of runner.ts) is critical infrastructure code — it
+      governs whether DOGFOOD_BLOCKED fires instead of a polluted regression baseline. Yet there is
+      NO unit test exercising the gate. `grep -rn "PG_BOUND_SLUGS|dogfood_run_postgres_uri_missing"
+      packages/api/` returns ONLY the runner.ts source lines; no test file references either symbol.
+      Without a regression test, the next refactor of runner.ts could silently delete the gate (e.g.,
+      "let's simplify the preflight section") and reintroduce the original F-dom-1 false-positive
+      DOGFOOD_REGRESSION pollution that motivated H6. This is exactly the scenario Unbreakable Rule 7
+      § "Every bug fix starts with a failing regression test" is designed to prevent.
+      Note: the wiring-domain reviewer is better positioned to enforce the regression-test requirement
+      as part of the wiring triad (caller + integration test + runtime metric per cycle-implement.md);
+      flagging here because the gate is infrastructure-domain logic and the absence of test coverage
+      on infra hardening regresses the slice-feature regression-prevention promise.
+    evidence: |
+      ```sh
+      $ grep -rn "PG_BOUND_SLUGS\|dogfood_run_postgres_uri_missing" packages/api/
+      packages/api/dogfood/runner.ts:115:  const PG_BOUND_SLUGS = new Set(['r4-api-collections-pg']);
+      packages/api/dogfood/runner.ts:116:  if (PG_BOUND_SLUGS.has(slice) && (pgUri === undefined || pgUri === '')) {
+      packages/api/dogfood/runner.ts:120:      hard_caps_triggered: ['dogfood_run_postgres_uri_missing'],
+      packages/api/dogfood/runner.ts:132:  // The slug gate above (PG_BOUND_SLUGS) only governs the BLOCKED
+      ```
+      ZERO test references. Commit 01f2569 added unit tests for createApp + pure helpers (H2 + H4) but
+      did NOT add a test for the new runner preflight gate.
+    recommended_action: |
+      Add a unit test (or runner-level integration test in packages/api/dogfood/runner.test.ts — if it
+      exists; else create one) covering exactly:
+      (a) SLICE_SLUG=r4-api-collections-pg + LOOPKNOWLEDGE_PG_URI unset → returns
+          `{verdict: 'DOGFOOD_BLOCKED', hard_caps_triggered: ['dogfood_run_postgres_uri_missing']}`,
+          writes NO evidence file, scenarios_run=0.
+      (b) SLICE_SLUG=unscoped + LOOPKNOWLEDGE_PG_URI unset → does NOT short-circuit, falls through to
+          in-memory pool path.
+      (c) SLICE_SLUG=r4-api-collections-pg + LOOPKNOWLEDGE_PG_URI set → does NOT short-circuit, falls
+          through to Postgres pool path.
+      The test can use `runDogfood({slice, writeEvidence: false})` directly without needing a real
+      server boot. Estimated 30 LoC. Severity LOW because the fix DOES work (verified by 2 consecutive
+      DOGFOOD_PASS evidence files) — this is preventing-future-regression, not fixing-current-defect.
+  - id: F-dom-3
+    severity: PERSISTED_AS_MEDIUM
+    file: packages/api/src/server.ts
+    line: 38-54
+    plan_ref: ADR D4 — SIGTERM cleanup chain (server.close → pool.end → process.exit); EC-3 (silent in-memory fallback in prod)
+    domain_anchor: cycle-dogfood-run.md § "Real HTTP + real Postgres + real OpenAI — no mocks"; Unbreakable Rule 8 (fail-fast)
+    summary: |
+      Re-flagging F-dom-3 from pass 1 (verbatim — see pass1_findings_status above for full carry-over
+      verification). The prod shutdown sequence is correct in principle but lacks two production hygiene
+      safeguards that runner.ts DOES have: (a) no try/finally around pool.end() — if it throws,
+      process.exit(0) is unreachable and the container hangs until externally killed; (b) no shutdown
+      deadline — server.close or pool.end can hang indefinitely on a wedged client connection.
+      Holding at MEDIUM (not promoting to HIGH) because:
+      - The defect is not user-facing at the slice scope (dogfood runner shuts down ephemerally);
+      - It bites only at production deploy time AND only when shutdown encounters a degenerate state;
+      - The runner.ts version provides the correct pattern to copy (cleaner fix when the time comes).
+      Promote to HIGH if any of: (i) a production deploy of looprag-api is being prepared
+      (cycle-release imminent); (ii) the slice introduces long-lived connections that increase the
+      probability of wedged-shutdown (e.g., SSE streaming in R3.3); (iii) someone reports a hung
+      container post-deploy.
+    evidence: |
+      ```ts
+      // packages/api/src/server.ts:38-54 — UNCHANGED from pass 1
+      async function shutdown(signal: string): Promise<void> {
+        console.log(`[looprag-api] received ${signal}; shutting down...`);
+        await new Promise<void>((resolve, reject) => {
+          server.close((err) => { if (err) reject(err); else resolve(); });
+        });
+        if (pool !== undefined) {
+          await pool.end();  // <-- if this throws, process.exit(0) below is unreachable
+        }
+        process.exit(0);
+      }
+      ```
+    recommended_action: |
+      Unchanged from pass 1: wrap pool.end() in try/finally and add a shutdown deadline (setTimeout
+      with .unref()). See pass-1 finding F-dom-3 for the full recommended snippet. Defer to a hardening
+      slice OR fold into the next slice that touches server.ts.
+  - id: F-dom-4
+    severity: PERSISTED_AS_MEDIUM
+    file: packages/api/src/server.ts
+    line: 22
+    plan_ref: ADR D4 — caller owns pool lifecycle; ADR D10 — pg ^8.13 + drizzle-orm ^0.45
+    domain_anchor: architecture.md § "Composition root... wiring of concretes into interfaces happens there"
+    summary: |
+      Re-flagging F-dom-4 from pass 1 (verbatim — see pass1_findings_status above for full carry-over
+      verification). No Pool tuning was added at either composition root (server.ts:22 OR runner.ts:137).
+      The two production hazards persist: (a) connectionTimeoutMillis=0 default → misconfigured
+      LOOPKNOWLEDGE_PG_URI hangs the FIRST request for ~120s (OS TCP retry); (b) no application_name set →
+      operators cannot identify looprag-api queries in pg_stat_activity.
+      Holding at MEDIUM. Same promotion criteria as F-dom-3: (i) cycle-release imminent; (ii) any
+      slice that increases the connection-misconfig blast radius (e.g., a slice that adds a worker
+      sub-pool); (iii) an operator reports a hung first-request on a fresh deploy.
+    evidence: |
+      ```ts
+      // packages/api/src/server.ts:22 — UNCHANGED from pass 1
+      const pool = pgUri === undefined ? undefined : new Pool({ connectionString: pgUri });
+      ```
+      ```ts
+      // packages/api/dogfood/runner.ts:137 — UNCHANGED from pass 1
+      const pool = pgUri === undefined || pgUri === '' ? undefined : new Pool({ connectionString: pgUri });
+      ```
+    recommended_action: |
+      Unchanged from pass 1: add explicit production-friendly defaults at server.ts:22 — at minimum
+      connectionTimeoutMillis (5_000), idleTimeoutMillis (30_000), application_name
+      ('looprag-api'). See pass-1 finding F-dom-4 for the full snippet. The dogfood runner can
+      keep defaults since it boots ephemerally; only the prod entrypoint matters.
+  - id: F-dom-5
+    severity: PERSISTED_AS_LOW
+    file: packages/api/tests/integration/_helpers/db.ts
+    line: 44
+    plan_ref: ADR D8 — TRUNCATE between tests
+    domain_anchor: testing.md § "Tests are independent — no shared mutable state, no order dependency"
+    summary: Re-flagging F-dom-5 from pass 1 (verbatim — see pass1_findings_status above). TRUNCATE only covers collections; webhook tables un-truncated. Dormant until R3.2 webhook delivery lands. No action for this merge.
+    evidence: |
+      ```ts
+      // packages/api/tests/integration/_helpers/db.ts:44 — UNCHANGED
+      await pool.query('TRUNCATE TABLE collections RESTART IDENTITY CASCADE');
+      ```
+    recommended_action: Add a TODO comment referencing future expansion the next time db.ts is touched.
+  - id: F-dom-6
+    severity: PERSISTED_AS_LOW
+    file: docker-compose.yaml
+    line: 16
+    plan_ref: ADR D3 — REUSE existing infra (no new tooling for migrations)
+    domain_anchor: cycle-dogfood-run.md § "docker compose up -d pgvector healthy"
+    summary: Re-flagging F-dom-6 from pass 1 (verbatim). Image `ankane/pgvector:v0.5.1` still pinned to deprecated upstream. No action for this merge.
+    evidence: |
+      ```yaml
+      # docker-compose.yaml:16 — UNCHANGED
+      image: ankane/pgvector:v0.5.1
+      ```
+    recommended_action: Backlog entry for "migrate docker-compose to pgvector/pgvector:pg16-v0.8.0" — out of scope for r4-api-collections-pg.
+  - id: F-dom-7
+    severity: PERSISTED_AS_LOW
+    file: packages/api/package.json
+    line: 19
+    plan_ref: ADR D6 — sub-case 9 opens its own pg.Client via env; ADR D3 — REUSE existing infra
+    domain_anchor: cycle-dogfood-run.md § ".env loaded via node --env-file=.env or shell export"
+    summary: |
+      Re-flagging F-dom-7 from pass 1 (verbatim). `--env-file=../../.env` is hardcoded and Node errors
+      when missing (silent SKIP via df_invoke). Importantly, the new H6 preflight gate in runner.ts
+      (F-dom-1 from pass 1, ABSORBED) MITIGATES this in practice when the slice is pg-bound: even if
+      the env-file is missing, the runner now produces an explicit DOGFOOD_BLOCKED with a clear reason
+      string, instead of silently booting in-memory and failing sub-case 9. So while the underlying
+      env-file resolution issue remains, the operator-visible symptom is significantly improved.
+    evidence: |
+      ```json
+      // packages/api/package.json:19 — UNCHANGED
+      "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
+      ```
+    recommended_action: |
+      Use Node's optional env-file syntax (`--env-file-if-exists` in Node 22+) or document the
+      .env-at-repo-root expectation in packages/api/ROADMAP.md. The H6 mitigation reduces urgency
+      further. No action required for this merge.
+summary:
+  pass1_findings_total: 7
+  pass1_high_count: 1
+  pass1_medium_count: 3
+  pass1_low_count: 3
+  pass2_absorbed: 2          # F-dom-1 (HIGH→ABSORBED), F-dom-2 (MEDIUM→ABSORBED)
+  pass2_not_fixed: 5         # F-dom-3, F-dom-4 (MEDIUM); F-dom-5, F-dom-6, F-dom-7 (LOW)
+  pass2_new_findings: 2      # F-dom-1 new (slug-debt acknowledgement), F-dom-2 new (no test for preflight gate)
+  pass2_promoted_severity: 0
+  pass2_demoted_severity: 0
+  net_outcome: |
+    The fix iteration absorbed the single HIGH (F-dom-1 env propagation gap) cleanly: 2 consecutive
+    DOGFOOD_PASS evidence files (9/9 sub-cases) confirm the H6 preflight gate works, and validation
+    transitioned from 1 WARN → 0 WARN. The H8 decoupling fix (pool injection driven by env presence,
+    not slug) also closes F-dom-2 (MEDIUM, OCP violation). The 5 remaining infra findings (F-dom-3
+    through F-dom-7) carry over verbatim with unchanged severity — none of them are slice-blocking,
+    all are deferable to dedicated hardening slices or to the next slice that touches the relevant
+    file. Two NEW infrastructure-domain findings surface from the fix itself:
+    (1) The PG_BOUND_SLUGS hardcoded set in runner.ts is acknowledged debt by the fix commit message
+        — flagged for tracking, not blocking.
+    (2) The new H6 preflight gate has ZERO test coverage, violating Unbreakable Rule 7 § "Every bug
+        fix starts with a failing regression test". This is a wiring/testing concern more than an
+        infra one — flagged here because the gate IS infra logic; the wiring-domain reviewer should
+        enforce the regression-test requirement.
+  verdict_recommendation: |
+    From the infrastructure domain perspective: PROCEED with merge of r4-api-collections-pg. The HIGH
+    is closed with verified evidence; the remaining MEDIUMs are not slice-blocking and have clear
+    deferred-fix paths. Promote F-dom-3 and F-dom-4 (server.ts shutdown + pool tuning) to a near-term
+    hardening slice BEFORE the next cycle-release attempt — they are real production hazards that
+    just happen to not bite at the slice scope.

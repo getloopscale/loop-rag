@@ -1,0 +1,419 @@
+agent: review-r4-api-collections-pg-domain-testing
+review_target: main..HEAD for plan r4-api-collections-pg (re-pass after fix-iteration commits 7d4bb0e, 01f2569, 7052ee2, 342754c)
+domain: testing
+pass: 2
+pass1_findings_status:
+  F-test-1:
+    severity_pass1: HIGH
+    status: ABSORBED_FULLY
+    where: |
+      Two layers now pin BOTH directions of the EC-2 invariant:
+      (a) packages/api/src/server/store/collections-store-pg.test.ts:55-78 — 4 unit
+          tests on `_mapRow` cover synthetic-match-reverses-to-null,
+          'unnamed-foo' legitimate name preserved (3 variants), cross-id
+          non-collision ('unnamed-12345678' name on different id), plus
+          plain non-synthetic name. Pure-function — zero I/O.
+      (b) packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts:266-331 —
+          dogfood sub-case 9 (persistence_roundtrip_pg) now ALSO POSTs with
+          empty body, asserts HTTP body.name=null AND raw SELECT shows DB
+          stores 'unnamed-${id.slice(-8)}'. The dogfood gate runs on every
+          /implement halt-loop so a future regression of `_mapRow` to
+          prefix-based reversal would fail at the dogfood layer too.
+    verification: |
+      Direct read of test file lines 62-67 explicitly asserts
+      `_mapRow(baseRow({ name: 'unnamed-foo' })).name === 'unnamed-foo'`,
+      `_mapRow(baseRow({ name: 'unnamed-bar-baz' })).name === 'unnamed-bar-baz'`,
+      `_mapRow(baseRow({ name: 'unnamed-2026-roadmap' })).name === 'unnamed-2026-roadmap'`.
+      Cross-id non-collision case at line 69-73 uses contrived id ending
+      `00000000` with name `unnamed-12345678` — proves the check is exact-match
+      against the row's OWN id, not a string-shape detector.
+      Commit 01f2569 attests `vitest.contract.config.ts` include glob extended
+      to `src/**/*.test.ts` so unit tests run via `pnpm test`.
+  F-test-2:
+    severity_pass1: HIGH
+    status: ABSORBED_FULLY
+    where: |
+      packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts:40-44 declares
+      `_nonce = Date.now().toString(36) + Math.random().toString(36).slice(2,6)`
+      module-scope (single value per scenario invocation) + helper
+      `_withNonce(base): string` at line 42. All 6 originally-hardcoded names
+      are now suffixed via _withNonce:
+        - 'dogfood-s001'    (line 74)  — sub-case 2 echoes_provided_name
+        - 'list-target'     (line 122) — sub-case 5 list_includes_created
+        - 'getbyid-target'  (line 143) — sub-case 6 get_by_id_roundtrip
+        - 'patch-original'/'patch-renamed' (lines 171-172) — sub-case 7
+        - 'delete-target'   (line 206) — sub-case 8 delete_removes
+        - 'pg-roundtrip'    (line 254) — sub-case 9 persistence_roundtrip_pg
+      Commit 7052ee2 attests `3 consecutive dogfood-run invocations all
+      DOGFOOD_PASS` — empirical verification of the fix.
+    verification: |
+      Manual grep of literal name strings against `_withNonce(` usage shows
+      every fixed-name POST is wrapped. The retry of `_postCollection(ctx, {})`
+      sub-cases (1, 3, 4) still use empty body so the server-side synthesizer
+      `unnamed-${id.slice(-8)}` provides uniqueness (each POST generates a
+      new cuid2 id → new synthetic name → no collision).
+      One bounded concern (not regression-grade — flagged as new F-test-pass2-2 below):
+      `_nonce = Date.now() + Math.random().slice(2,6)` could hypothetically
+      collide between two near-simultaneous dogfood-run invocations on the
+      same Postgres. Acceptable for current single-operator workflow but
+      worth a comment.
+  F-test-3:
+    severity_pass1: MEDIUM
+    status: NOT_ABSORBED_NO_DEFERRAL_LOG
+    where: |
+      packages/api/tests/integration/collections-pg.integration.test.ts:126,146,170
+      still have three `it()` blocks that violate the "and-in-name" smell:
+        - line 126: 'GET /v1/collections/:id returns 200 for existing + 404 for unknown'
+        - line 146: 'PATCH /v1/collections/:id renames + 404 for unknown id'
+        - line 170: 'DELETE /v1/collections/:id removes + 404 on second delete ...'
+      No entry in CHANGELOG `[Unreleased]` § Changed acknowledging this as
+      accepted-deferral. No entry in the implementation log. Per CLAUDE.md
+      Unbreakable Rule 3 (Honestidade Extrema) the deferral should be explicit.
+    verification: |
+      Re-read of integration test file confirms no split was performed.
+      Re-grep of CHANGELOG + implementations/r4-api-collections-pg-implementation.md
+      for "and-in-name" / "F-test-3" returns nothing.
+    severity_pass2: LOW
+    rationale: |
+      Downgrading from MEDIUM to LOW because: (a) the integration suite
+      is now BACKED UP by 10 co-located unit tests + 3 wiring tests, so
+      the test-clarity gap is no longer the only safety net for happy/sad
+      path discrimination; (b) the brief instructs evaluation, and absent
+      a deferral log, surfacing this as LOW preserves the signal without
+      blocking merge of the more critical HIGH absorptions. Recommended
+      action: either split the 3 tests (~30 LoC) OR add a one-line entry
+      to CHANGELOG `[Unreleased] § Changed` documenting the deferral.
+  F-test-4:
+    severity_pass1: MEDIUM
+    status: NOT_ABSORBED_NO_DEFERRAL_LOG
+    where: |
+      packages/api/tests/integration/_helpers/db.ts:59 still exports
+      `setupCleanDb` with ZERO consumers in packages/api. The integration
+      test continues to inline beforeEach(truncateAll) + afterAll(closePool)
+      at lines 57-63. Compare packages/rag where 12 integration tests
+      consume the helper.
+    verification: |
+      grep -rn "setupCleanDb" packages/api/ returns ONLY the helper
+      definition itself (db.ts:59). The integration test file does NOT
+      import or invoke it.
+    severity_pass2: MEDIUM
+    rationale: |
+      Severity preserved. This is dead-code in the test infra that will
+      trip /code-quality D1 (knip orphan-export detector) on the next audit
+      pass — current /code-quality apparently allowlisted it OR the
+      `_helpers/` directory layout escapes the detector's defaults. Either
+      way: orphan export + DRY violation against the packages/rag canonical
+      pattern. Two acceptable resolutions both ~5 LoC: (a) DELETE the
+      helper (YAGNI; api/ tests have only ONE test file consuming the pattern
+      so the helper IS premature abstraction); (b) USE the helper (DRY parity
+      with rag). Status quo of "exported but unused" is the worst option per
+      Inquebrável Rule 12 (DRY) — one canonical representation, not two.
+  F-test-5:
+    severity_pass1: MEDIUM
+    status: ABSORBED_FULLY
+    where: |
+      packages/api/src/server/store/collections-store-pg.test.ts (NEW per commit
+      01f2569) — 10 unit tests targeting ONLY the pure helpers
+      `_synthesizeName` (3 tests) + `_mapRow` (7 tests across EC-2 invariant,
+      metadata coercion, ISO created_at). Module promotes `_synthesizeName` +
+      `_mapRow` to underscore-prefixed public exports (per ISP — "internal
+      API for test access") per commit 01f2569 attestation. Plus app.test.ts
+      (3 DIP-wiring tests, no DB needed). Pyramid balance restored.
+    verification: |
+      Direct read of collections-store-pg.test.ts confirms 10 unit tests
+      organized into 4 describe blocks per behavior. Direct read of
+      collections-store-pg.ts:67-80 confirms `_synthesizeName` + `_mapRow`
+      exported with `_` naming. vitest.contract.config.ts:8 confirms
+      `src/**/*.test.ts` glob picks these up under `pnpm test`.
+  F-test-6:
+    severity_pass1: MEDIUM
+    status: PARTIALLY_ABSORBED
+    where: |
+      Original gap was TWO declared TDD checkpoints silently dropped:
+        (a) `app.test.ts` for createApp DIP wiring (2 tests)
+        (b) `server.test.ts` for EC-3 warning when LOOPKNOWLEDGE_PG_URI absent
+      Fix commit 01f2569 added (a) at packages/api/src/server/app.test.ts
+      with 3 tests (in-memory fallback, fresh-per-call isolation, pool
+      construct). EXCELLENT.
+      (b) is STILL MISSING — find packages/api -name server.test.ts returns
+      no results. packages/api/src/server.ts:21,27 console.warn() side-effect
+      remains untested. A future refactor that drops the `console.warn`
+      would silently re-introduce the EC-3 honesty bug. The CHANGELOG entry
+      for H2 explicitly only mentions `app.test.ts`, NOT `server.test.ts`.
+    verification: |
+      `find packages/api -name 'server.test.ts'` returns nothing.
+      `grep -rn "LOOPKNOWLEDGE_PG_URI" packages/api/src/` shows the warn at
+      server.ts:27 with no corresponding test pinning the side-effect.
+    severity_pass2: LOW
+    rationale: |
+      Downgraded from MEDIUM to LOW because (a) the createApp wiring half
+      (the harder of the two — 2 tests vs 1) IS absorbed, and (b) the
+      warning is ~3 lines of straightforward code where a future refactor
+      attempting to drop it would surface the EC-3 reason in code review.
+      Still a real testing-discipline gap worth flagging: per testing.md § 3
+      "every business rule MUST have a unit test" and EC-3 absorbed honesty
+      contract IS a business rule. Recommended: ~10 LoC vi.spyOn(console,
+      'warn') + dynamic import test. Cheap insurance.
+  F-test-7:
+    severity_pass1: LOW
+    status: NOT_ABSORBED
+    where: |
+      packages/api/tests/integration/collections-pg.integration.test.ts:67-68,
+      82-83, 92-93, 102-103, etc. — the `const pool = await getPool(); const
+      app = createApp({ pool });` boilerplate still appears at the top of
+      all 10 `it()` blocks. Could be lifted to `beforeEach` or replaced by
+      an expanded `setupCleanDb()` (see F-test-4) that returns `{ pool, app }`.
+    verification: |
+      Direct re-read of integration test confirms duplication unchanged
+      since pass-1.
+    severity_pass2: LOW
+    rationale: |
+      Preserved as LOW. This is polish, not a defect — does not affect
+      correctness or pyramid placement. If F-test-4 resolves via "delete
+      the helper" path, this finding becomes moot. If F-test-4 resolves
+      via "use the helper" path, the helper SHOULD be expanded to also
+      return the app and this finding closes for free. Defer to the
+      F-test-4 decision.
+  F-test-8:
+    severity_pass1: LOW
+    status: NOT_ABSORBED
+    where: |
+      packages/api/tests/integration/collections-pg.integration.test.ts:75
+      still asserts only `expect(body.metadata).toEqual({})` on HTTP shape
+      for the no-body POST. No raw `pool.query('SELECT metadata_schema
+      FROM ...')` to confirm the DB stores NULL (not '{}') and `_mapRow`
+      performs the NULL→{} coercion.
+      HOWEVER — and this is critical re-evaluation — the unit-test absorption
+      of F-test-5 includes _mapRow metadata coercion tests at
+      collections-store-pg.test.ts:80-91 ("coerces NULL metadata_schema to
+      empty object" + "passes through non-null metadata_schema as-is").
+      The pure-function direction of the invariant IS now pinned. The DB-side
+      direction (write-time persistence of NULL) is still un-asserted at the
+      integration layer.
+    verification: |
+      Direct re-read of collections-store-pg.test.ts:80-91 confirms _mapRow's
+      NULL→{} coercion is unit-tested. Integration test 1 still only checks
+      HTTP shape.
+    severity_pass2: INFO
+    rationale: |
+      Downgraded from LOW to INFO because F-test-5's pure-helper coverage
+      now closes the read-side mapping invariant (the most likely regression
+      vector). The write-side gap (does the repo INSERT actually store
+      null, not '{}'?) is still real but is covered transitively by
+      integration test 1 succeeding — if the column stored '{}' as a literal
+      JSON object, then `_mapRow` would skip the NULL coercion and return
+      `{}` from JSON not from the coercion. The test would still pass —
+      but the semantics would diverge. Not a regression risk for THIS slice
+      (column nullable per schema), but the assertion at the DB layer would
+      catch a future schema migration that defaults the column to '{}'.
+      Optional 5 LoC enhancement; not blocking merge.
+  F-test-9:
+    severity_pass1: INFO
+    status: UNCHANGED_AS_DESIGNED
+    where: |
+      packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts:242-244
+      still returns `{ passed: true }` when SLICE_SLUG !== 'r4-api-collections-pg'.
+      Per pass-1 INFO classification: "Documentation level when the
+      ScenarioResult schema is extended (e.g., R4.1.3 slice) consider
+      adding `skipped: true` as a tri-state alongside `passed: bool` so
+      evidence files capture intent. Until then, keep current convention."
+      Convention kept; no action expected at this slice.
+    severity_pass2: INFO
+    rationale: |
+      Pre-existing INFO acknowledgment. The skipped-as-passed pattern
+      is now ALSO exercised on the negative path via 3 consecutive
+      dogfood-run invocations (commit 7052ee2 verification) so we have
+      empirical evidence the pattern does not produce false-positive
+      DOGFOOD_REGRESSION findings across slices. Schema extension to
+      tri-state is appropriately deferred to R4.1.3 SubCaseResult evolution.
+
+domain_specific_patterns_checked:
+  - "EC-2 invariant bidirectionality at unit + dogfood layers (testing.md § 3 regression test discipline)"
+  - "Per-run unique name strategy vs UNIQUE constraint (testing.md § 3 determinism rule)"
+  - "Pyramid placement of pure helpers (testing.md § 2 — unit at base)"
+  - "Test pairing convention: src/**/*.test.ts co-located (testing.md § 5)"
+  - "Honest deferral log for not-absorbed findings (CLAUDE.md Inquebrável Rule 3)"
+  - "DRY parity between packages/api and packages/rag helpers (CLAUDE.md Inquebrável Rule 12)"
+  - "console.warn side-effect testability (testing.md § 3 'every business rule MUST have a unit test')"
+  - "Single-behavior-per-test rule (testing.md § 3 'and in the test name is a smell')"
+
+findings:
+  - id: F-test-pass2-1
+    severity: LOW
+    file: packages/api/dogfood/scenarios/s001-collection-crud/scenario.ts
+    line: 40
+    plan_ref: "H5 absorption (F-test-2 fix iteration commit 7052ee2)"
+    domain_anchor: "testing.md § 3 — 'tests must be deterministic'; CLAUDE.md Inquebrável Rule 3 — Honestidade Extrema"
+    summary: |
+      `_nonce = Date.now().toString(36) + Math.random().toString(36).slice(2,6)`
+      is non-cryptographic and could collide between two near-simultaneous
+      dogfood-run invocations on the SAME Postgres. The collision window
+      is narrow (same millisecond + same 4-char random suffix = ~36^4 ≈ 1.7M
+      combinations per ms), but the slice contract per F-test-2 is "consecutive
+      runs survive without manual TRUNCATE" — that promise does NOT cover
+      a second runner spawned in parallel from CI.
+      Not a correctness issue for the current single-operator workflow (dogfood
+      runs serially via `run_validation.py`), but the contract should say what
+      it actually guarantees: "consecutive serial invocations work; parallel
+      invocations would race". Currently the contract is implicit.
+    evidence: |
+      ```ts
+      // scenario.ts:40
+      const _nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      ```
+      `Math.random()` is documented in MDN as "no guarantees as to quality";
+      `.slice(2, 6)` yields ~4 chars of base-36 entropy (~22 bits).
+      Same-millisecond probability of collision: 1 / 36^4 ≈ 5.95e-7.
+    recommended_action: |
+      Two acceptable resolutions:
+      (a) Use `crypto.randomUUID().split('-')[0]` (8 hex chars = 32 bits)
+          for a more entropic suffix. ~1 LoC change. Zero new dep — Node
+          18+ has crypto.randomUUID() natively.
+      (b) Leave as-is and add a 1-line comment documenting the assumption:
+          "// Assumes serial dogfood-run invocations; parallel runs would
+          //  race on `_nonce` collision."
+      Option (a) is more robust and aligns with CLAUDE.md Inquebrável Rule 3
+      (the entropy upgrade matches the explicit contract). Net change: ~1 LoC.
+
+  - id: F-test-pass2-2
+    severity: LOW
+    file: packages/api/src/server/store/collections-store-pg.test.ts
+    line: 16
+    plan_ref: "H2 absorption (F-test-5 fix iteration commit 01f2569)"
+    domain_anchor: "testing.md § 6 — 'Excessive mocking: if you need 10 mocks to test a function, the design is wrong'"
+    summary: |
+      The unit test imports `collections` from `looprag/vectorstore`
+      ONLY to derive the type `typeof collections.$inferSelect`. This couples
+      the unit test to the cross-package subpath that ADR 0003 (commit 7052ee2)
+      explicitly flagged for future extraction to `looprag-schema`. When
+      the schema migrates to a shared workspace package (Rule of 3 trigger),
+      this import will need to change — even though the test is pure-function
+      and never touches a real DB.
+      Could be decoupled by defining a local `interface CollectionRow {...}`
+      mirroring the 13 columns. The unit test becomes self-contained and
+      survives ADR 0003 remediation without edit. Not a defect — a coupling
+      smell.
+    evidence: |
+      ```ts
+      // collections-store-pg.test.ts:16-20
+      import { collections } from 'looprag/vectorstore';
+      ...
+      type Row = typeof collections.$inferSelect;
+      ```
+      ADR 0003 (added by commit 7052ee2) documents this subpath as
+      accepted-with-deferred-remediation; the unit test would be the first
+      thing to break on the eventual extraction.
+    recommended_action: |
+      Optional polish — replace the type derivation with a local interface
+      mirroring the row shape. ~15 LoC. Decouples the unit test from the
+      cross-package boundary that ADR 0003 already flagged for removal.
+      Could also stay as-is per Rule 10 KISS — the type derivation is one
+      line of plumbing and the eventual ADR 0003 remediation will sweep
+      multiple files at once. Defer to remediation slice author.
+
+  - id: F-test-pass2-3
+    severity: INFO
+    file: CHANGELOG.md
+    line: 1
+    plan_ref: "Pass-1 findings F-test-3 + F-test-4 + F-test-6(b) NOT in deferral log"
+    domain_anchor: "CLAUDE.md Inquebrável Rule 3 — Honestidade Extrema; CLAUDE.md Inquebrável Rule 6 — CHANGELOG discipline"
+    summary: |
+      The fix-iteration CHANGELOG entry (under `[Unreleased] § Changed`)
+      explicitly documents H1/H2/H4/H5/H6/H7/H8 absorptions and H3 known
+      limitation. It does NOT acknowledge that pass-1 findings F-test-3
+      (and-in-name smell), F-test-4 (setupCleanDb orphan export), and
+      F-test-6(b) (missing server.ts warning test) were evaluated and
+      consciously NOT fixed. Per Unbreakable Rule 3 (Honestidade Extrema),
+      conscious deferrals MUST surface — otherwise future contributors
+      cannot tell whether the gap was overlooked or accepted.
+    evidence: |
+      grep "F-test-3\|F-test-4\|F-test-6\|setupCleanDb\|and-in-name" CHANGELOG.md
+      → returns no matches. The CHANGELOG entry covers HIGHs only.
+    recommended_action: |
+      Add a single line to the existing `[Unreleased] § Changed` entry:
+      "Also evaluated MEDIUM/LOW findings F-test-3 (and-in-name in 3
+      integration tests), F-test-4 (setupCleanDb orphan export), F-test-6(b)
+      (server.ts warning test missing) — deferred to backlog because (a) the
+      pass-2 pure-helper coverage closes the underlying safety gaps, and
+      (b) cosmetic vs correctness ratio favors merging the HIGH absorption
+      cluster and addressing these in a dedicated test-hygiene slice."
+      OR fix them now (~50 LoC across 3 files).
+
+  - id: F-test-pass2-4
+    severity: INFO
+    file: packages/api/src/server/store/collections-store-pg.test.ts
+    line: 22
+    plan_ref: "H2 absorption (F-test-5 fix iteration commit 01f2569)"
+    domain_anchor: "testing.md § 3 — 'Each test exercises ONE behavior'"
+    summary: |
+      The `baseRow` factory at line 22-38 contains 13 default-valued
+      properties cast `as Row` via a type assertion. The cast bypasses
+      TypeScript's exhaustiveness check on the row shape — if a future
+      schema migration adds a column to `collections`, the factory will
+      silently produce rows with a missing field but the cast suppresses
+      the compile error. Pure-function tests would still pass against the
+      old shape; the production code (real Drizzle row) would diverge.
+      Cosmetic — TypeScript escape hatches are documented best-practice
+      when the cost of full-conformance is high. Flagging only because the
+      cast comment doesn't explain the rationale.
+    evidence: |
+      ```ts
+      const baseRow = (overrides: Partial<Row>): Row =>
+        ({ id: 'col_...', name: 'placeholder', ... } as Row);
+      ```
+      The cast `} as Row);` (line 38) is unconditional — no explanation
+      comment for the escape hatch.
+    recommended_action: |
+      Either (a) add inline comment explaining why the cast is needed (the
+      `metadata_schema` field's `unknown`-typed jsonb makes full literal
+      construction noisy); or (b) remove the cast and let the literal
+      satisfy Row's full structure. (a) is simpler and signals the
+      assumption to future maintainers. ~1 LoC.
+
+summary:
+  total_findings_pass2_new: 4
+  pass1_findings_count: 9
+  pass1_status_summary:
+    ABSORBED_FULLY: 3   # F-test-1, F-test-2, F-test-5
+    PARTIALLY_ABSORBED: 1   # F-test-6 (app.test.ts ✓; server.test.ts ✗)
+    NOT_ABSORBED_NO_DEFERRAL_LOG: 2   # F-test-3, F-test-4
+    NOT_ABSORBED: 1   # F-test-7
+    UNCHANGED_AS_DESIGNED: 1   # F-test-9
+    REDUCED_SEVERITY_BY_TRANSITIVE_COVERAGE: 1   # F-test-8 (LOW → INFO via F-test-5 absorption)
+  by_severity_pass2_new:
+    BLOCKER: 0
+    HIGH: 0
+    MEDIUM: 0
+    LOW: 2
+    INFO: 2
+  hard_caps_triggered: []
+  top_concerns:
+    - "Both pass-1 HIGHs (F-test-1 + F-test-2) are FULLY ABSORBED with both unit + dogfood layer coverage; verified end-to-end via 3 consecutive DOGFOOD_PASS runs per commit 7052ee2"
+    - "F-test-6 has one half MISSING (server.ts EC-3 warning test) — downgraded to LOW because app.test.ts covers the harder half"
+    - "F-test-3 + F-test-4 + F-test-6(b) were SILENTLY skipped (no deferral log in CHANGELOG); per Inquebrável Rule 3 this is the most consequential pass-2 finding even at INFO severity"
+    - "Two pass-2-new LOW findings around `_nonce` entropy contract and cross-package schema coupling in unit tests"
+  plan_deviation_evaluation: |
+    The pass-1 plan deviation evaluation (T1.2 unit tests skipped) is now
+    REDEEMED. Commit 01f2569 added the 10 unit tests for pure helpers
+    `_synthesizeName` + `_mapRow` exactly as F-test-5 recommended. The
+    deviation log is honest: drizzle-query-layer tests stay integration-only
+    (per testing.md § 6 anti-pattern guidance), pure helpers get full unit
+    coverage (per testing.md § 2 pyramid base). This is now a TEXTBOOK
+    application of "use the right test for the right code". Pyramid balance
+    restored.
+
+    Remaining honesty gap (F-test-pass2-3 INFO): the CHANGELOG entry for
+    the H1-H8 cluster does NOT note that 3 MEDIUM/LOW findings were
+    consciously deferred. Adding that single line would close the
+    Honestidade Extrema gap without re-opening any of the 9 pass-1
+    findings.
+
+  ready_for_merge_assessment: |
+    From testing-domain perspective: YES.
+    Both pass-1 HIGHs are fully closed with the strongest evidence available
+    (pure-function unit tests + bidirectional EC-2 invariant + verified
+    consecutive DOGFOOD_PASS). Remaining findings are LOW/INFO and either
+    transitively covered by the absorption work or polish-grade.
+    Recommended pre-merge action: add the F-test-pass2-3 one-line entry
+    to CHANGELOG to satisfy Inquebrável Rule 3 honesty. Everything else
+    can land in a follow-up test-hygiene slice.
