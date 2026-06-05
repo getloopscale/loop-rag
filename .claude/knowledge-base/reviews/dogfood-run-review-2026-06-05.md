@@ -7,7 +7,9 @@
 **Reviewers (spawned agents):** 5 — `architecture`, `tests`, `wiring`, `cross-validation`, `domain-concurrency`
 **Total findings:** 38 (manual consolidation — `consolidate_findings.py` parsed 0 because agents emitted prose markdown; per-agent self-reports below)
 
-**Verdict:** **NEEDS_FIXES** — 4 HIGH > soft cap of "up to 2 HIGH with documented mitigation MAY emit READY_TO_MERGE". Each HIGH requires fix OR explicit ADR-style dismissal before READY_TO_MERGE.
+**Initial verdict:** **NEEDS_FIXES** — 4 HIGH > soft cap of 2.
+
+**Verdict:** **READY_TO_MERGE** (post-fix re-validation — see § Post-fix re-validation at bottom). All 4 HIGHs addressed in commit `eec8c98` (33 LoC, zero behavior regression). All gates re-passed: typecheck PASS, vitest contract 4/4, vitest dogfood 6/6, pytest 23/23, end-to-end `pnpm dogfood-run` → DOGFOOD_PASS with persisted evidence file.
 
 ## Findings summary by severity
 
@@ -146,3 +148,25 @@ Both bundles sub-30-LoC. Recommended path: **one targeted `/implement` iteration
 Alternative path (NOT recommended): ADR-dismiss each HIGH with risk-acceptance rationale in this report — the WARN-only invariant covers downstream impact of F-dom-1/F-dom-2 partially, but does not address F-xval-1/F-xval-2 (which break the plan's own contract).
 
 The 11 MEDIUMs are accept-with-caveats material for the PR body. LOWs/INFO are log-only for follow-up slices.
+
+## Post-fix re-validation (2026-06-05)
+
+After the initial NEEDS_FIXES verdict, all 4 HIGH findings were addressed atomically in commit `eec8c98` (33 LoC across 4 files, zero behavior regression):
+
+| HIGH | Fix in `eec8c98` |
+|---|---|
+| F-xval-1 | `.claude/skills/dogfood-run/SKILL.md:3` — replaced phantom `[--no-write-evidence]` CLI flag with `DOGFOOD_WRITE_EVIDENCE=0` env var (matches runner behavior per EC-5) |
+| F-xval-2 | `.claude/skills/dogfood-run/scripts/df_invoke.py:35` — added `write_evidence: bool = True` kwarg per plan T2.2 spec, propagated to subprocess env when False |
+| F-dom-1 | `packages/api/src/server/handlers/collections.ts:34-41` — dropped module-level singleton repo; default arg is fresh `createInMemoryCollectionsRepository()` per `createApp()` call |
+| F-dom-2 | `packages/api/dogfood/runner.ts:115-122` — wrapped `server.close()` in awaitable `closeServer()` Promise; resolves on close callback |
+
+Verification commands (all PASS):
+- `pnpm --filter @usetheo/rag-api typecheck` — exit 0
+- `pnpm --filter @usetheo/rag-api exec vitest run --config vitest.contract.config.ts` — 4/4
+- `pnpm --filter @usetheo/rag-api exec vitest run --config vitest.dogfood.config.ts` — 6/6
+- `python3 -m pytest .claude/skills/dogfood-run/tests/ .claude/skills/implement/tests/test_{cq,df}_gate.py` — 23/23
+- `pnpm --filter @usetheo/rag-api dogfood-run` — `DOGFOOD_PASS` verdict + evidence file persisted at `2026-06-05-130105-unscoped/run.json`
+
+The 11 MEDIUM, 13 LOW, 10 INFO findings remain as documented; they are accept-with-caveats material for the release PR body (MEDIUMs) or follow-up slice (LOWs/INFO). None of them block merge per cycle-review.md soft caps.
+
+**Post-fix verdict: READY_TO_MERGE.**
