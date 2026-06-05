@@ -163,83 +163,45 @@ osv.dev                # EC-2 absorbed: cleaner CVE JSON API; supplements GitHub
 
 This discovery plan IS the discovery phase for R4.1.3. The trigger came from `/grill-me` escalation, not from a pre-plan instinct to skip. ADR D-skip-discovery does NOT apply here. Recording explicitly to forestall confusion.
 
-## Research questions
+## Research Questions
 
-Numbered list; each maps to exactly one coverage corner. Total: 7 questions across 4 corners.
+Total: 6 questions across 4 corners. Per-corner cap (max 3) respected post v1.2 consolidation: RQ1+RQ4 merged into Q1 (architecture + partial-failure are jointly load-bearing for worker contract design).
 
-### RQ1: [Techniques] How does **r2r** structure its document ingestion pipeline (sync HTTP layer ↔ async worker layer)?
-
-- **Coverage corner**: Techniques
-- **Method**: `Read .claude/knowledge-base/references/r2r/py/core/main/orchestration/` directory tree + `Read .claude/knowledge-base/references/r2r/py/core/providers/ingestion/r2r/` (R2R's own ingestion provider) + `Grep "async def ingest" .claude/knowledge-base/references/r2r/py/core/` for entry points + `Grep "workflow\|Workflow" .claude/knowledge-base/references/r2r/py/core/main/orchestration/` (workflow engine selection: Hatchet vs in-process).
-- **Expected answer shape**: A diagram + 2-3 paragraph description of: (a) HTTP request handler signature + return shape; (b) workflow/orchestration layer (Hatchet? Celery? in-process?); (c) where status transitions are persisted; (d) what triggers `status: 'ready'` vs `'failed'`.
-- **Reference precedent**: cited in our R1.5.x plan rejection (Rule 11 "service+workflow split YAGNI") — but never analyzed in detail. This RQ closes that gap.
-
-### RQ2: [Techniques] How does **AnythingLLM** enforce multi-tenancy quotas + idempotency for document upload?
-
-- **Coverage corner**: Techniques
-- **Method**: `Read .claude/knowledge-base/references/anythingllm/server/utils/files/` + `Grep "workspaceId\|tenant\|quota" .claude/knowledge-base/references/anythingllm/server/` + `Grep "duplicate\|idempotent\|external_id" .claude/knowledge-base/references/anythingllm/server/`.
-- **Expected answer shape**: Concrete pattern for: (a) tenant boundary enforcement on upload; (b) duplicate detection (content hash? external_id?); (c) per-tenant quota persistence + check.
-
-### RQ3: [Techniques] How do **pg-boss**, **BullMQ**, and **Inngest** implement backpressure / rate-limit for downstream API calls (OpenAI-like quotas)?
-
-- **Coverage corner**: Techniques
-- **Method**: `Read .claude/knowledge-base/references/pg-boss/src/manager.ts` + `src/boss.ts` (concurrency control) + `Grep "rateLimit\|RateLimit" .claude/knowledge-base/references/bullmq/src/classes/` (rate-limit is inline in worker.ts/queue.ts/scripts.ts; no dedicated rate-limiter.ts) + `Read .claude/knowledge-base/references/bullmq/docs/gitbook/guide/rate-limiting.md` + `Read .claude/knowledge-base/references/inngest-js/packages/inngest/src/components/InngestFunction.ts` (`onFailure` + `retries`). WebFetch `https://docs.bullmq.io/guide/rate-limiting` for canonical semantics.
-- **Expected answer shape**: Side-by-side table comparing: (a) primitive (worker concurrency vs token-bucket vs leaky-bucket); (b) backoff on 429 (immediate retry vs delay-retry); (c) per-tenant rate-limit isolation (does any of them expose this primitive natively?).
-
-### RQ4: [Techniques] How does **llama_index** `IngestionPipeline` handle partial failure (parse OK + embed fails midway)?
-
-- **Coverage corner**: Techniques
-- **Method**: `Read .claude/knowledge-base/references/llama-index/llama-index-core/llama_index/core/ingestion/pipeline.py` + `Read .claude/knowledge-base/references/llama-index/llama-index-core/llama_index/core/ingestion/cache.py` + `Grep "rollback\|partial\|recover" .claude/knowledge-base/references/llama-index/llama-index-core/llama_index/core/ingestion/`.
-- **Expected answer shape**: Pattern for: (a) checkpointing per-stage output; (b) resumability (replay from last good stage vs full restart); (c) state-machine of partial failure.
-
-### RQ5: [Integration tests] How do **r2r** and **AnythingLLM** test the async ingest end-to-end (real DB, real or stubbed embeddings)?
-
-- **Coverage corner**: Integration tests
-- **Method**: `find .claude/knowledge-base/references/r2r -name "test_ingestion*" -o -name "*integration*"` + `find .claude/knowledge-base/references/anythingllm/server -name "*.test.js" -path "*files*"`. Read top 3 matching files per project.
-- **Expected answer shape**: Pattern for: (a) integration test harness shape (docker-compose vs in-process vs testcontainer); (b) embedding mocking (real OpenAI vs stub provider); (c) async assertion (poll vs await-helper vs deterministic fixture); (d) flake-mitigation if any.
-
-### RQ6: [Dependencies] Which specific deps + versions do r2r/AnythingLLM/pg-boss/BullMQ pull in for queue+rate-limit, and what are their CVE histories?
-
-- **Coverage corner**: Dependencies
-- **Method**: `Read .claude/knowledge-base/references/r2r/py/pyproject.toml` + `Read .claude/knowledge-base/references/anythingllm/server/package.json` + `Read .claude/knowledge-base/references/pg-boss/package.json` + `Read .claude/knowledge-base/references/bullmq/package.json`. WebFetch `https://github.com/advisories?query=pg-boss` + same for bullmq.
-- **Expected answer shape**: Table of: (a) queue lib used by each; (b) version pin; (c) any known CVEs in past 18 months; (d) maintenance signal (last commit date, monthly download count).
-
-### RQ7: [Tools] What's the local-dev + CI shape for async ingest in AnythingLLM (closest to our Node stack)?
-
-- **Coverage corner**: Tools
-- **Method**: `Read .claude/knowledge-base/references/anythingllm/docker-compose.yml` + `Read .claude/knowledge-base/references/anythingllm/.github/workflows/` directory + `find .claude/knowledge-base/references/anythingllm -name "Dockerfile*"`.
-- **Expected answer shape**: Diagram of: (a) services running in docker-compose (DB + worker + API?); (b) CI test job that exercises async ingest; (c) graceful drain pattern for worker process.
+| # | Question | Corner | Source path(s) | Fase A (ast-grep map) | Fase B (deep — Read) | Expected answer shape |
+|---|---|---|---|---|---|---|
+| Q1 | How does **r2r** structure async ingest (HTTP ↔ workflow) AND how does **llama_index** `IngestionPipeline` handle partial failure (parse OK + embed fails midway)? Joint analysis: architecture shape + resilience pattern of two reference impls. | techniques | `.claude/knowledge-base/references/r2r/py/core/main/orchestration/`, `.claude/knowledge-base/references/r2r/py/core/providers/ingestion/r2r/`, `.claude/knowledge-base/references/llama-index/llama-index-core/llama_index/core/ingestion/pipeline.py`, `.claude/knowledge-base/references/llama-index/llama-index-core/llama_index/core/ingestion/cache.py` | `ast-grep run --pattern 'async def ingest($$$)' --lang python .claude/knowledge-base/references/r2r/py/core/` to enumerate r2r entry points + `ast-grep run --pattern 'class IngestionPipeline($$$)' --lang python .claude/knowledge-base/references/llama-index/` for llama_index class shape | Read r2r orchestration directory (after CKPT-1 file-selection criterion); read llama_index pipeline.py + cache.py end-to-end; grep `workflow\|Workflow` in r2r orchestration; grep `rollback\|partial\|recover` in llama_index ingestion | Diagram of r2r ingest flow (HTTP → workflow → status transitions) + state-machine table for llama_index partial failure (per-stage checkpoint → resumability). CAV-1 + CAV-3 normalization sub-section. |
+| Q2 | How does **AnythingLLM** enforce multi-tenancy quotas AND idempotency for document upload? Two sub-concerns mandatory per CKPT-2. | techniques | `.claude/knowledge-base/references/anythingllm/server/utils/files/`, `.claude/knowledge-base/references/anythingllm/server/utils/EmbeddingEngines/`, `.claude/knowledge-base/references/anythingllm/server/` (broader for tenant/duplicate grep) | `ast-grep run --pattern 'workspaceId' --lang javascript .claude/knowledge-base/references/anythingllm/server/` to map tenant boundary call sites | Read server/utils/files/ end-to-end; grep `tenant\|quota\|workspaceId` for tenant boundary enforcement; grep `duplicate\|idempotent\|external_id\|sha` for dedupe semantics | Blueprint section with TWO sub-headings (Multi-tenancy + Idempotency), each ≥1 file:line citation. CAV-2 transferability sub-section per finding (high/medium/low). |
+| Q3 | How do **pg-boss**, **BullMQ**, **Inngest** implement backpressure / rate-limit for downstream API calls (OpenAI-like quotas)? CKPT-3 relaxes convergence assumption. | techniques | `.claude/knowledge-base/references/pg-boss/src/manager.ts`, `.claude/knowledge-base/references/pg-boss/src/boss.ts`, `.claude/knowledge-base/references/bullmq/src/classes/queue.ts`, `.claude/knowledge-base/references/bullmq/src/classes/worker.ts`, `.claude/knowledge-base/references/bullmq/src/classes/scripts.ts`, `.claude/knowledge-base/references/bullmq/docs/gitbook/guide/rate-limiting.md`, `.claude/knowledge-base/references/inngest-js/packages/inngest/src/components/InngestFunction.ts` | `ast-grep run --pattern 'rateLimit' --lang typescript .claude/knowledge-base/references/bullmq/src/classes/` to find rate-limit call sites + same in inngest-js | Read pg-boss manager.ts + boss.ts (concurrency control); read BullMQ rate-limit doc; read InngestFunction.ts. CKPT-4: if SDK doesn't expose pattern, WebFetch `www.inngest.com/docs/functions/concurrency` + `/throttling` | Side-by-side table comparing primitive shape per lib (concurrency-cap / token-bucket / cloud-throttled / none-native). Cell `not native — must layer externally` acceptable. Backoff on 429 + per-tenant isolation columns. |
+| Q4 | How do **r2r** + **AnythingLLM** test the async ingest end-to-end (real DB, real or stubbed embeddings)? CKPT-5 mandates conftest/docker-compose.test.yml capture. | tests | `.claude/knowledge-base/references/r2r/` (find test_ingestion / integration patterns), `.claude/knowledge-base/references/anythingllm/server/` (find *.test.js path *files*) | `ast-grep run --pattern 'test_$_($$$)' --lang python .claude/knowledge-base/references/r2r/` + `find .claude/knowledge-base/references/r2r -name 'test_ingestion*' -o -name '*integration*'` + `find .claude/knowledge-base/references/anythingllm/server -name '*.test.js' -path '*files*'` | Read top-3 matching test files per project. Per CKPT-5: also read pytest `conftest.py` (r2r) + `docker-compose.test.yml` if exists. Capture services boot + embedding mocking + async assertion + wall-clock cost | Test-harness comparison: docker-compose vs in-process vs testcontainer; embedding mock pattern (real OpenAI vs stub provider); async assertion (poll vs await-helper vs deterministic fixture); flake-mitigation strategies |
+| Q5 | Which queue+rate-limit deps + versions do r2r/AnythingLLM/pg-boss/BullMQ pull in, and what are their CVE histories? CAV-4: osv.dev primary, GitHub Advisories confirmation. | deps | `.claude/knowledge-base/references/r2r/py/pyproject.toml`, `.claude/knowledge-base/references/anythingllm/server/package.json`, `.claude/knowledge-base/references/pg-boss/package.json`, `.claude/knowledge-base/references/bullmq/package.json` | SKIP (D3 — text-shape: manifest files small enough for direct Read) | Read 4 manifest files; cross-reference queue lib (BullMQ? Celery? pg-boss?) used by each consumer. WebFetch `osv.dev/list?q={lib}` for each of pg-boss + bullmq + inngest (JSON-friendly); WebFetch `github.com/advisories?query={lib}` as HTML confirmation | Table per lib: queue choice / version pin / known CVEs (osv.dev + GitHub Advisories cross-check) / maintenance signal (last commit date, monthly download count) |
+| Q6 | What's the local-dev + CI shape for async ingest in **AnythingLLM** (Node stack closest to ours)? | tools | `.claude/knowledge-base/references/anythingllm/docker/docker-compose.yml` (if exists), `.claude/knowledge-base/references/anythingllm/.github/workflows/`, `.claude/knowledge-base/references/anythingllm/` (find Dockerfile*) | `find .claude/knowledge-base/references/anythingllm -name 'docker-compose*.yml' -o -name 'Dockerfile*'` | Read docker-compose.yml + each Dockerfile + workflow YAML files. Capture services running (DB + worker + API?); CI test job exercising async ingest; graceful drain pattern for worker process | Diagram of services + 3-step dev bootstrap + CI test job summary + graceful-drain pattern with file:line per claim |
 
 ## Coverage Matrix
 
-100% mandatory; every RQ → ≥ 1 method.
+100% mandatory; every Q → ≥ 1 corner.
 
-| RQ | Coverage corner | Method declared | Time budget allocation |
-|---|---|---|---|
-| RQ1 r2r ingest pipeline architecture | Techniques | Read service.py + orchestration/ + Grep ingest entry | 3h (within r2r 4h) |
-| RQ2 AnythingLLM multi-tenancy + idempotency | Techniques | Read server/utils/files/ + Grep tenant/duplicate | 3h (within AnythingLLM 4h) |
-| RQ3 backpressure cross-lib comparison | Techniques | Read 3 lib sources + WebFetch BullMQ docs | 4h (pg-boss 2h + BullMQ 2h, inngest within its 2h) |
-| RQ4 llama_index partial-failure | Techniques | Read pipeline.py + cache.py + Grep rollback | 3h (within llama_index 4h) |
-| RQ5 integration test patterns | Integration tests | find + Read top 3 test files per project | 2h (split r2r + AnythingLLM) |
-| RQ6 deps + CVE audit | Dependencies | Read manifest files + WebFetch GitHub advisories | 2h |
-| RQ7 dev/CI shape | Tools | Read docker-compose + Dockerfile + .github/workflows | 2h |
-| **Total** | | | **19h** (within 23h D3 budget) |
+| Corner | Questions | Status |
+|---|---|---|
+| Techniques | Q1, Q2, Q3 | Covered (3/3 max) |
+| Integration tests | Q4 | Covered (1/3, satisfies min 1) |
+| Dependencies | Q5 | Covered (1/3, satisfies min 1) |
+| Tools | Q6 | Covered (1/3, satisfies min 1) |
 
-Coverage corners coverage:
-- Techniques: 4 questions (RQ1, RQ2, RQ3, RQ4) ✓ (≤ 3 per corner rule violated — see ADR D5)
-- Integration tests: 1 question (RQ5) ✓
-- Dependencies: 1 question (RQ6) ✓
-- Tools: 1 question (RQ7) ✓
+**Coverage: 4/4 corners covered (100%)**
 
-### D5 — Techniques corner exceeds 3-question cap per corner; rationale documented
+Question budget: 6 total questions (within 5-10 range). Per-corner respected: min 1, max 3. ✓
 
-**Decision:** Techniques corner has 4 questions (RQ1+RQ2+RQ3+RQ4) vs the 3-max guideline in `discover-plan` SKILL § Step 3. Accepted.
+Time budget mapping per question (within D3 23h total):
 
-**Rationale:** This discovery is fundamentally about PATTERN choice — the techniques corner is load-bearing. RQ1+RQ4 are deeply orthogonal (architecture shape vs partial-failure recovery); RQ2 covers a separate concern (multi-tenancy); RQ3 spans 3 libraries comparatively. Combining any pair would conflate distinct decisions. Spliting into a follow-up discovery would force premature commitment between architecture and multi-tenancy without joint evaluation.
-
-**Alternatives considered:** (a) Drop RQ4 (defer partial-failure to /edge-case-plan) — rejected: partial-failure pattern affects worker contract design; can't defer. (b) Merge RQ1+RQ2 — rejected: r2r is Python service-oriented; AnythingLLM is Node session-oriented; merging the question makes the answer mush.
-
-**Consequences:** `/discover-plan-confidence` may flag 70-cap soft cap; accepted per ADR-deferral path documented here.
+| # | Time allocation | Within project budget |
+|---|---|---|
+| Q1 | 6h (r2r 4h + llama_index 2h spent on cache+pipeline only) | r2r 4h ✓, llama_index 4h ✓ |
+| Q2 | 4h (AnythingLLM only) | AnythingLLM 4h ✓ |
+| Q3 | 4h (pg-boss 2h + BullMQ 2h + inngest within 2h) | pg-boss 2h ✓, BullMQ 2h ✓ |
+| Q4 | 2h (split r2r + AnythingLLM tests) | within above |
+| Q5 | 2h (4 manifests + 4 osv.dev queries + 4 GitHub advisories) | dedicated 2h |
+| Q6 | 2h (AnythingLLM docker-compose + workflows + Dockerfiles) | within AnythingLLM budget |
+| **Total** | **20h** (within 23h D3 budget) |
 
 ## Halt-loop checkpoints (for `/discover-execute`)
 
