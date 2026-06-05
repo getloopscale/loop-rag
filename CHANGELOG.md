@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **R4.1.3 T1.1 — `pg-boss ^10.4.2` runtime dep added to `looprag-api`**: enables Postgres-native async ingest queue per ADR D1 (CVE-clean; uses existing pgvector container; zero new infrastructure). Engine pin justified by Node-20 compatibility — pg-boss 11.x requires Node ≥22, 12.x requires Node ≥22.12; project Node is v20.19.2. Migration to 11+ deferred to backlog slice `r4-api-pg-boss-major-bump` (paired with project-wide Node 22 bump). No user-visible API change yet; queue factory and worker land at T2.3 / T4.1.
 
 ### Changed
 
