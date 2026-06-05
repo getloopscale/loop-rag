@@ -7,7 +7,7 @@
  *     `YYYY-MM-DD-HHMMSS-{slice}` makes lex = chronological)
  *   - First run for a slice → { baseline: null, regressions: [] }
  *
- * Plan: dogfood-run-skill v1.1 T3.1
+ * Plan: dogfood-run v1.1 T3.1
  * EC-3 absorbed: explicit criterion (not by mtime, not by lex on filename,
  *                not cross-slice — by slice_invoked_from frontmatter)
  */

@@ -33,7 +33,7 @@ async function readCreateBody(c: Context): Promise<CreateCollectionInput> {
 
 export function registerCollectionsRoutes(
   app: OpenAPIHono,
-  // Per F-dom-1 (dogfood-run-skill review): default to a FRESH per-call repo
+  // Per F-dom-1 (dogfood-run review): default to a FRESH per-call repo
   // instance instead of a module-level singleton. Previously two createApp()
   // calls in the same Node process shared state — dogfood-run's runner.test.ts
   // bootstraps several apps back-to-back, and future POST-then-GET scenarios

@@ -11,7 +11,7 @@
  *
  * Pure I/O. No business logic. The verdict computation lives in runner.ts.
  *
- * Plan: dogfood-run-skill v1.1 T3.1
+ * Plan: dogfood-run v1.1 T3.1
  * ADR: D4 (extends dogfood-golden-rule § 5 without breaking the judge)
  */
 import { mkdir, writeFile } from 'node:fs/promises';
