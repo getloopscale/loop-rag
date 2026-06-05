@@ -22,9 +22,15 @@ importers:
       'looprag':
         specifier: workspace:*
         version: link:../rag
+      drizzle-orm:
+        specifier: ^0.45.0
+        version: 0.45.2(@types/pg@8.20.0)(pg@8.21.0)
       hono:
         specifier: ^4.6.0
         version: 4.12.23
+      pg:
+        specifier: ^8.13.0
+        version: 8.21.0
       zod:
         specifier: ^3.25.0
         version: 3.25.76
@@ -32,6 +38,9 @@ importers:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
+      '@types/pg':
+        specifier: ^8.11.0
+        version: 8.20.0
       globby:
         specifier: ^14.0.0
         version: 14.1.0

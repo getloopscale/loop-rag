@@ -13,6 +13,7 @@
     "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern || true",
     "test": "vitest run --config vitest.contract.config.ts",
     "test:dogfood": "vitest run --config vitest.dogfood.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "tsx src/server.ts",
     "smoke": "bash scripts/smoke.sh",
     "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
@@ -22,11 +23,14 @@
     "@hono/zod-openapi": "^0.18.0",
     "@paralleldrive/cuid2": "^2.3.1",
     "looprag": "workspace:*",
+    "drizzle-orm": "^0.45.0",
     "hono": "^4.6.0",
+    "pg": "^8.13.0",
     "zod": "^3.25.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "@types/pg": "^8.11.0",
     "globby": "^14.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.4.0",
