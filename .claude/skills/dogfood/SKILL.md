@@ -2,7 +2,6 @@
 name: dogfood
 description: Honesty gate that blocks any 'production-ready' / 'production-grade' / v1.0 claim without recorded evidence of sustained internal use. Reads the project's dogfood manifest at knowledge-base/dogfood/manifest.md plus evidence files at knowledge-base/dogfood/evidence/, applies the project-specific dogfood golden rule (rules/dogfood-golden-rule.md — created per project), and emits EVIDENCE_SUFFICIENT / EVIDENCE_WITH_CAVEATS / EVIDENCE_INSUFFICIENT. Invoke before any production claim, milestone promotion targeting v1.0, README/CHANGELOG edit that touches status language, or release decision.
 user-invocable: true
-paths: ["knowledge-base/dogfood/**", "rules/dogfood-golden-rule.md", "README.md", "CHANGELOG.md"]
 allowed-tools: Read Glob Grep Bash Write Edit
 argument-hint: "[audit|log-evidence|status]"
 ---
