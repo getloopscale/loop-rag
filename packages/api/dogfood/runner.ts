@@ -20,10 +20,12 @@ import { serve } from '@hono/node-server';
 import { globby } from 'globby';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Pool } from 'pg';
 
 import { createApp } from '../src/server/app.js';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
+import { isPgBoundSlug } from './_helpers/pg-bound-slugs.js';
 import { detectRegressions } from './_helpers/regression.js';
 
 const VERDICT_BEGIN = '=== DOGFOOD-RUN VERDICT ===';
@@ -102,7 +104,39 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     return v;
   }
 
-  const app = createApp();
+  // H6 absorbed (F-dom-1): preflight DOGFOOD_BLOCKED when slice signals
+  // pg-mode but LOOPKNOWLEDGE_PG_URI was not propagated to the runner subprocess.
+  // Without this, the runner would silently boot in-memory and sub-case 9
+  // would fail-fast with a hard error, polluting the regression baseline
+  // with a false-positive DOGFOOD_REGRESSION.
+  //
+  // The set of pg-bound slugs is intentionally explicit (vs heuristic) so
+  // operator typos surface quickly; expand by editing _helpers/pg-bound-slugs.ts
+  // when R4.1.3+ pg slices land (F-arch-pass2-7 absorbed: shared SoT).
+  const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  if (isPgBoundSlug(slice) && (pgUri === undefined || pgUri === '')) {
+    const v: VerdictJson = {
+      verdict: 'DOGFOOD_BLOCKED',
+      score_cap: 0,
+      hard_caps_triggered: ['dogfood_run_postgres_uri_missing'],
+      scenarios_run: 0,
+      regression_count: 0,
+      reason: `SLICE_SLUG=${slice} requires LOOPKNOWLEDGE_PG_URI; env was not propagated to runner subprocess. Likely cause: df_invoke.py or run_validation.py did not forward the env var. Re-run with LOOPKNOWLEDGE_PG_URI exported or set via .env.`,
+    };
+    _emitVerdict(v);
+    return v;
+  }
+
+  // H8 absorbed (F-arch-2 / F-dom-2): pool injection is driven by
+  // LOOPKNOWLEDGE_PG_URI presence, NOT by slice slug. The slice-slug coupling
+  // forced every new pg-bound slice to edit runner.ts (OCP violation).
+  // The slug gate above (PG_BOUND_SLUGS) only governs the BLOCKED
+  // preflight assertion — pool injection itself is generic.
+  //
+  // Per ADR D4 the runner owns the pool lifecycle (end() in finally
+  // AFTER closeServer drains).
+  const pool = pgUri === undefined || pgUri === '' ? undefined : new Pool({ connectionString: pgUri });
+  const app = createApp(pool === undefined ? {} : { pool });
   const startedAt = Date.now();
 
   // Boot real HTTP server on port 0 (kernel-assigned per ADR D3)
@@ -121,9 +155,19 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     });
   };
 
+  // Pool teardown: AFTER closeServer drains (so no in-flight handler tries
+  // to query an ended pool). Wrapped to ensure we always attempt it, even
+  // when scenario.ts execution throws.
+  const closePool = async (): Promise<void> => {
+    if (pool !== undefined) {
+      await pool.end();
+    }
+  };
+
   const address = server.address();
   if (address === null || typeof address === 'string') {
     await closeServer();
+    await closePool();
     const v: VerdictJson = {
       verdict: 'DOGFOOD_BLOCKED',
       score_cap: 0,
@@ -161,6 +205,7 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     }
   } finally {
     await closeServer();
+    await closePool();
   }
 
   const regression = await detectRegressions(slice, results, { projectRoot: opts.projectRoot });

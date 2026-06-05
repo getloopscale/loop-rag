@@ -2,7 +2,7 @@
 
 > REST API server para `looprag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro em [`../../CLAUDE.md`](../../CLAUDE.md).
 
-**Status (2026-06-04):** Em construção. Workspace scaffold + `POST /v1/collections` (in-memory) committed em `develop`. Versão: `0.0.0-rc.0`.
+**Status (2026-06-05):** Em construção. Workspace scaffold + `POST/GET/PATCH/DELETE /v1/collections` (in-memory baseline R4.1.1) + **R4.1.2 Postgres-backed persistence done** (DIP swap via `createApp({pool})`; integration suite 10/10; dogfood 9/9 contra real pgvector) em `develop`. Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git): `v0.0.0-rc.9` — cortou após shipar `cycle-dogfood-run` (rule + golden rule + skill + runner + scenario `s001-collection-crud` + `check_dogfood_run()` em `run_validation.py`); próximo corte virá após `/review` de R4.1.2 em `develop`. Ver [release record](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md).
 
 ## Princípios
 
@@ -36,17 +36,17 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 
 - Endpoints: POST `/v1/collections` (done), GET (list + by_id), PATCH, DELETE.
 - Persistência: in-memory `Map<string, Collection>`.
-- Gate atingido (parcial): `pnpm --filter looprag-api smoke` → POST → 201 + `id: col_*`.
+- Gate atingido (parcial): `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS` + scenario `s001-collection-crud` (4 sub-cases real HTTP, exercita POST `/v1/collections` 4 formas). `pnpm --filter looprag-api smoke` (legacy single-shot) mantido como fallback. Evidência runtime persistida em `.claude/knowledge-base/dogfood/evidence/{YYYY-MM-DD-HHMMSS}-{slice}/run.{json,md}` (gitignored per `audit-trail-rotation.md`).
 - Restante: contract tests cobrindo GET/PATCH/DELETE + 404 paths.
 - Slug: `r4-api-collections-baseline`.
 
-### R4.1.2 — Collections + Postgres
+### R4.1.2 — Collections + Postgres — **Done (2026-06-05)**
 
-- Substitui in-memory `Map` por persistência via Drizzle contra `collections` table (R0.2 schema já existe).
-- Pool injetado em `createApp({pool})` via DIP (espelha pattern do `loopmem/server/app.ts`).
-- Gate proposto: integration test full CRUD via API → verifica row no Postgres (insert/select/update/delete).
-- Bloqueador: nenhum (lib + schema prontos).
-- Slug: `r4-api-collections-pg`.
+- Substituiu in-memory `Map` por `PostgresCollectionsRepository` via Drizzle contra `collections` table (schema R0.2 reusado).
+- Pool opcional injetado em `createApp({pool})` via DIP; fallback in-memory preservado (contract tests rc.9 baseline 14/14 GREEN sem DB).
+- `packages/api/src/server.ts` (prod entry) lê `LOOPKNOWLEDGE_PG_URI`, cria Pool, injeta + SIGTERM handler chama `pool.end()` — EC-3 absorvido (fechou risco data-loss-em-prod).
+- Gate atingido: (a) `pnpm --filter looprag-api test:integration` → 10/10 GREEN contra real pgvector (8 mirror contract + 1 persistence_roundtrip via raw SELECT + 1 EC-2 synthetic-name invariant); (b) `SLICE_SLUG=r4-api-collections-pg pnpm --filter looprag-api dogfood-run` → DOGFOOD_PASS com 9/9 sub-cases passed (evidence em `.claude/knowledge-base/dogfood/evidence/2026-06-05-162523-r4-api-collections-pg/`); (c) bare `pnpm dogfood-run` → DOGFOOD_PASS (rc.9 backward compat preserved — sub-case 9 skipped-as-passed quando env-gate off).
+- Slug: `r4-api-collections-pg`. Plan attested SHA `0daeca65...60604b`, verdict SHIPPABLE 98.0. Commits: 52c4107 (deps + subpath) · ba70df8 (PostgresRepo + async interface) · 6d771da (createApp pool + server.ts EC-3) · c6d1dab (vitest.integration config + helpers) · bf259c3 (10 integration scenarios) · 4f03a40 (dogfood sub-case 9) · 2a523c6 (runner pool injection).
 
 ### R4.1.3 — Documents
 
@@ -101,6 +101,8 @@ Estas fatias não pertencem a um domínio; vivem horizontalmente. Slugs descriti
 | `r4-api-rate-limiting` | Rate limit por API key + multi-tenant quotas | `r4-api-auth-baseline` | Após auth |
 | `r4-api-deploy` | Dockerfile prod + CI release pipeline + healthz 2-tier (warming-up + DB probe) | — | Paralelo a qualquer fatia de domínio |
 | `r4-api-ci-workspaces` | GitHub Actions: cache pnpm + matrix per package + integration job com pgvector service | — | Logo após R4.1.2 |
+| `r4-api-dogfood-run` | `cycle-dogfood-run` SoT + golden rule (WARN-only LOCKED § 4) + `/dogfood-run` skill + runner em `packages/api/dogfood/runner.ts` + scenario `s001-collection-crud` + `check_dogfood_run()` wired ANTES de `check_code_quality()` em `run_validation.py` + ADR 0002 (`cq-gate-in-validate`) materializado | — | **Done v0.0.0-rc.9 (2026-06-05)** — base de cycle para todas as fatias de domínio abaixo |
+| `r4-api-error-handling` | Handler-side typed-error mapping + global `app.onError` para classes Postgres (23505 unique → 409 Conflict; 23503 FK → 422; 40001/40P01 serialization → 503 Retry-After). Inclui H3 LSP divergence em-memory vs Postgres (in-memory aceita duplicates name; PG 23505 vira 500 atual sem mapping) — fix elimina divergence. | R4.1.2 (Postgres collections é first consumer) | Após R4.1.3 documents (segundo consumer; aplica Rule of 3) |
 
 ## Sequência sugerida (dependências)
 
@@ -147,17 +149,21 @@ Distintas das perguntas em aberto do CLAUDE.md (que são sobre a lib).
 
 ## Gates por fatia (resumo)
 
-Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-base/plans/{slug}-plan.md`. Padrão proposto:
+Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-base/plans/{slug}-plan.md`. Pós `r4-api-dogfood-run`, o gate canônico é `DOGFOOD_PASS` via scenario dedicado em `packages/api/dogfood/scenarios/sN-{slug}/scenario.ts`.
 
-| Slug | Métrica do gate |
-|---|---|
-| `r4-api-collections-baseline` | `smoke_status_201_with_id == true` AND `crud_in_memory_passes == true` |
-| `r4-api-collections-pg` | `crud_roundtrip_persisted_to_postgres == true` |
-| `r4-api-documents` | `document_status_ready_within_5s_txt == true` AND `cascade_delete_verified == true` |
-| `r4-api-retrievals` | `vector_top1_score > 0.7 on gold corpus` AND `latency_p95_ms < 500` |
-| `r4-api-answers` | `answer_text_non_empty == true` AND `citations_count >= 1` |
-| `r4-api-webhooks` | `delivered_within_5s_hmac_valid == true` AND `delivery_row_present == true` |
-| `r4-api-chunks-elements` | `paginated_chunks_returned == true` AND `element_locations_present == true` |
+| Slug | Métrica do gate | Dogfood executado? | Evidência |
+|---|---|---|---|
+| `r4-api-collections-baseline` | `DOGFOOD_PASS` via scenario `s001-collection-crud` (POST 4 sub-cases). GET/PATCH/DELETE pendentes (entrarão como sub-cases adicionais em s001 OU como s001b-collection-read-update-delete) | ✓ Sim (POST sub-cases via v0.0.0-rc.9 — 4/4 passed; GET/PATCH/DELETE pendentes) | [`v0.0.0-rc.9-release.md`](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md) · runtime: `.claude/knowledge-base/dogfood/evidence/2026-06-05-*-*/run.{json,md}` (gitignored) |
+| `r4-api-collections-pg` | `DOGFOOD_PASS` via `s001-collection-crud` (mesmo scenario, agora contra Postgres) AND `crud_roundtrip_persisted_to_postgres == true` | ✓ Sim (DOGFOOD_PASS 9/9; integration 10/10 contra real pgvector; persistence_roundtrip via raw SELECT) | `.claude/knowledge-base/dogfood/evidence/2026-06-05-162523-r4-api-collections-pg/run.{json,md}` (gitignored) |
+| `r4-api-documents` | `DOGFOOD_PASS` via `s002-document-ingest-ready` (NEW) AND `document_status_ready_within_5s_txt == true` AND `cascade_delete_verified == true` | ✗ Não (slice futuro — R4.1.3; primeiro scenario com OpenAI real → `openai_cost_usd > 0`) | — |
+| `r4-api-retrievals` | `DOGFOOD_PASS` via `s003-vector-retrieval-top1` (NEW) AND `vector_top1_score > 0.7 on gold corpus` AND `latency_p95_ms < 500` | ✗ Não (slice futuro — R4.1.4) | — |
+| `r4-api-answers` | `DOGFOOD_PASS` via `s004-answer-with-citations` (NEW) AND `answer_text_non_empty == true` AND `citations_count >= 1` | ✗ Não (slice futuro — R4.1.5) | — |
+| `r4-api-webhooks` | `DOGFOOD_PASS` via `s006-webhook-document-created` (NEW) AND `delivered_within_5s_hmac_valid == true` AND `delivery_row_present == true` | ✗ Não (slice futuro — R4.1.6) | — |
+| `r4-api-chunks-elements` | `DOGFOOD_PASS` via `s007-chunks-elements-read` (NEW) AND `paginated_chunks_returned == true` AND `element_locations_present == true` | ✗ Não (slice futuro — R4.1.7) | — |
+
+**Convention para futuros scenarios:** cada slice de domínio adiciona UMA pasta `packages/api/dogfood/scenarios/sN-{slug}/` (lexicographic ordering via `globby` per `runner.ts:90`). Após o slice mergear, `pnpm --filter looprag-api dogfood-run` exercita TODOS os scenarios acumulados em sequência (regressão automática per `regression.ts` — comparação same-`slice_invoked_from` only via EC-3).
+
+**Threshold para mover dogfood manifest Status de `planned` → `running`** (per `.claude/rules/dogfood-golden-rule.md § 2` + `.claude/knowledge-base/dogfood/manifest.md`): ≥ 3 R4.1.x slices consecutivos com green dogfood evidence. R4.1.1 (este slice em progresso) conta como 0.5 (POST done, restante pendente). Próximos: R4.1.2, R4.1.3, R4.1.4 → atinge threshold; só então `v1.0.0` é defensável.
 
 ## Cross-references
 
@@ -167,4 +173,10 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 - DB schema: [`packages/rag/src/vectorstore/schema.ts`](../rag/src/vectorstore/schema.ts) (R0.2).
 - Integration tests da lib (espelham os domínios desta API): [`packages/rag/tests/integration/`](../rag/tests/integration/).
 - Stack de referência: [`loopmem/src/server/app.ts`](../../loopmem/src/server/app.ts) (espelha createApp + DIP).
-- Plano atual baseline (R4.1.1): [`../../.claude/knowledge-base/plans/r4-1-monorepo-api-plan.md`](../../.claude/knowledge-base/plans/r4-1-monorepo-api-plan.md).
+- `/dogfood-run` skill (executor de cenários REST E2E reais): [`.claude/skills/dogfood-run/SKILL.md`](../../.claude/skills/dogfood-run/SKILL.md).
+- `cycle-dogfood-run` cycle SoT: [`.claude/rules/cycle-dogfood-run.md`](../../.claude/rules/cycle-dogfood-run.md).
+- `dogfood-run-golden-rule` (WARN-only invariant LOCKED): [`.claude/rules/dogfood-run-golden-rule.md`](../../.claude/rules/dogfood-run-golden-rule.md).
+- Dogfood manifest (anchor `rag-api-rest-e2e`, status `planned`): [`.claude/knowledge-base/dogfood/manifest.md`](../../.claude/knowledge-base/dogfood/manifest.md).
+- ADR 0002 — gate de `/code-quality` dentro de `run_validation.py`: [`.claude/knowledge-base/adrs/0002-cq-gate-in-validate.md`](../../.claude/knowledge-base/adrs/0002-cq-gate-in-validate.md).
+- Release record v0.0.0-rc.9 (cortou após ship do cycle-dogfood-run): [`.claude/knowledge-base/releases/v0.0.0-rc.9-release.md`](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md).
+- Plano formal mais recente: [`dogfood-run-plan.md`](../../.claude/knowledge-base/plans/dogfood-run-plan.md). R4.1.1 baseline (POST `/v1/collections`) shipped sem `/auto-plan` formal — registrado nos commits `8fcb0c5..f784ee8` (T1.1, T1.2, T2.1, T3.x).
