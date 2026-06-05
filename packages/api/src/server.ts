@@ -9,53 +9,102 @@
  * in-memory fallback is used and a warning is logged so operators
  * notice that data will NOT survive restart.
  *
- * SIGTERM/SIGINT handlers close the server and end the pool (if any)
- * so containers shut down cleanly.
+ * F-dom-3 + F-dom-4 absorbed: Pool tuning (connectionTimeoutMillis,
+ * idleTimeoutMillis, application_name) prevents the ~120s OS TCP
+ * retry hang on misconfigured URIs. SIGTERM/SIGINT shutdown wraps
+ * the server.close + pool.end in try/finally + a deadline so container
+ * shutdowns are bounded even when graceful drain fails.
  */
 import { serve } from '@hono/node-server';
-import { Pool } from 'pg';
+import { Pool, type PoolConfig } from 'pg';
 
 import { createApp } from './server/app.js';
 
-const port = Number(process.env['PORT'] ?? 8787);
-const pgUri = process.env['THEORAG_PG_URI'];
-const pool = pgUri === undefined ? undefined : new Pool({ connectionString: pgUri });
+const SHUTDOWN_DEADLINE_MS = 30_000;
 
-if (pool === undefined) {
-  // eslint-disable-next-line no-console
-  console.warn(
-    '[@usetheo/rag-api] THEORAG_PG_URI not set — using in-memory store (data will NOT persist across restarts).',
-  );
+/**
+ * F-tests-6 absorbed: extract Pool resolution so it is testable as a
+ * pure function. Returns `undefined` when `THEORAG_PG_URI` is unset
+ * AND logs a warning via the injected logger (default: console).
+ *
+ * NOTE: production callers MUST consume the resolved Pool; tests can
+ * inject a no-op logger or a recording spy to assert on the warn call.
+ */
+export interface ResolvePoolDeps {
+  readonly env: NodeJS.ProcessEnv;
+  readonly warn: (msg: string) => void;
+  readonly buildPool?: (config: PoolConfig) => Pool;
 }
 
-const app = createApp(pool === undefined ? {} : { pool });
-
-const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
-  // eslint-disable-next-line no-console
-  console.log(`@usetheo/rag-api listening on http://127.0.0.1:${actualPort}`);
-});
-
-async function shutdown(signal: string): Promise<void> {
-  // eslint-disable-next-line no-console
-  console.log(`[@usetheo/rag-api] received ${signal}; shutting down...`);
-  await new Promise<void>((resolve, reject) => {
-    server.close((err) => {
-      if (err) {
-        reject(err);
-      } else {
-        resolve();
-      }
-    });
-  });
-  if (pool !== undefined) {
-    await pool.end();
+export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
+  const pgUri = deps.env['THEORAG_PG_URI'];
+  if (pgUri === undefined || pgUri === '') {
+    deps.warn(
+      '[@usetheo/rag-api] THEORAG_PG_URI not set — using in-memory store (data will NOT persist across restarts).',
+    );
+    return undefined;
   }
-  process.exit(0);
+  const builder = deps.buildPool ?? ((config) => new Pool(config));
+  return builder({
+    connectionString: pgUri,
+    // F-dom-4 absorbed: fail fast on misconfigured URIs (default is
+    // unlimited which lets a wrong-port URI hang the first request
+    // for ~120s of OS TCP retry).
+    connectionTimeoutMillis: 5_000,
+    idleTimeoutMillis: 30_000,
+    application_name: '@usetheo/rag-api',
+  });
 }
 
-process.on('SIGTERM', () => {
-  void shutdown('SIGTERM');
-});
-process.on('SIGINT', () => {
-  void shutdown('SIGINT');
-});
+// Boot — only executed when this file is the entry point (not when
+// imported by tests).
+if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  /* eslint-disable no-console */
+  const port = Number(process.env['PORT'] ?? 8787);
+  const pool = resolvePool({ env: process.env, warn: (msg) => console.warn(msg) });
+
+  const app = createApp(pool === undefined ? {} : { pool });
+
+  const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
+    console.log(`@usetheo/rag-api listening on http://127.0.0.1:${actualPort}`);
+  });
+
+  // F-dom-3 absorbed: shutdown wraps server.close + pool.end in
+  // try/finally + a hard deadline so containers exit even when one
+  // of the graceful drains hangs (wedged client connection, broken
+  // pool, etc).
+  const shutdown = async (signal: string): Promise<void> => {
+    console.log(`[@usetheo/rag-api] received ${signal}; shutting down...`);
+    const deadline = setTimeout(() => {
+      console.error(`[@usetheo/rag-api] graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms; forcing exit`);
+      process.exit(1);
+    }, SHUTDOWN_DEADLINE_MS);
+    deadline.unref();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => {
+          if (err) reject(err);
+          else resolve();
+        });
+      });
+    } finally {
+      if (pool !== undefined) {
+        try {
+          await pool.end();
+        } catch (err) {
+          console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', err);
+        }
+      }
+      clearTimeout(deadline);
+      process.exit(0);
+    }
+  };
+
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
+  /* eslint-enable no-console */
+}
