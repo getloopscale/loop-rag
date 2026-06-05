@@ -6,7 +6,7 @@ End-to-end validation of the full `/v1/collections` CRUD surface as a real user 
 
 This is the **first** entry of `packages/api/dogfood/scenarios/sN-{slug}/`. Each future slice (R4.1.2 collections+postgres, R4.1.3 documents, R4.1.4 retrievals, ...) appends `s002-`, `s003-`, ... folders here; the runner runs the whole catalog lexicographically.
 
-## Sub-cases (8 — full R4.1.1 baseline coverage)
+## Sub-cases (9 — R4.1.1 baseline + R4.1.2 persistence_roundtrip_pg)
 
 ### POST `/v1/collections` (R4.1.1 initial — committed in v0.0.0-rc.9)
 
@@ -26,11 +26,17 @@ This is the **first** entry of `packages/api/dogfood/scenarios/sN-{slug}/`. Each
 | 7 | `patch_rename` | POST then `PATCH /v1/collections/{id}` body `{ name: "patch-renamed" }`; plus PATCH on unknown id | `200` with updated name + 404 on unknown id |
 | 8 | `delete_removes` | POST then `DELETE /v1/collections/{id}`; verify `GET` then 404; second DELETE | `204` no body + GET after DELETE 404 + second DELETE 404 (operator-visible idempotency) |
 
+### Persistence proof (R4.1.2 added — env-gated by `SLICE_SLUG=r4-api-collections-pg`)
+
+| # | Name | Request | Expected response |
+|---|---|---|---|
+| 9 | `persistence_roundtrip_pg` | When `SLICE_SLUG=r4-api-collections-pg`: POST a collection then open own `pg.Client` and run `SELECT id, name FROM collections WHERE id = $1`. Otherwise: skipped-as-passed (no action). | When env-gated ON: row found in DB with matching id + name (proves persistence reached Postgres, not just Map). When env-gated OFF: `passed: true` (no-op for non-pg slices). |
+
 ## What good looks like
 
-- All 8 sub-cases `passed: true`
+- All sub-cases `passed: true` (8/8 for non-pg slices and rc.9 baseline; 9/9 when `SLICE_SLUG=r4-api-collections-pg`)
 - `outcome: "pass"` in the ScenarioResult
-- `failed: 0`, `passed: 8`, `sub_cases: 8`
+- `failed: 0`, `passed: 9`, `sub_cases: 9` (sub-case 9 always present in array; skipped-as-passed when env-gated off — preserves regression detector signal)
 - Runner emits `verdict: DOGFOOD_PASS` (assuming no regressions vs same-slice baseline)
 - Evidence file under `.claude/knowledge-base/dogfood/evidence/{date}-{slice}/` with `outcome: pass`
 
@@ -42,9 +48,14 @@ This is the **first** entry of `packages/api/dogfood/scenarios/sN-{slug}/`. Each
 ## What this scenario does NOT exercise
 
 - OpenAI calls — collections endpoint does not ingest documents
-- Postgres persistence — current store is in-memory (R4.1.1 baseline); R4.1.2 will swap to Postgres and this scenario will keep passing
 - Authentication — R4.1 has no auth (R4.1.x-auth-baseline future slice)
 - Validation error paths (invalid body, malformed JSON) — covered by contract tests, NOT by dogfood
+
+## Postgres persistence coverage (R4.1.2)
+
+- Sub-cases 1-8 run identically against the Postgres-backed repo when `SLICE_SLUG=r4-api-collections-pg` (regression detector confirms HTTP behavior preserved across the DIP swap).
+- Sub-case 9 (`persistence_roundtrip_pg`) explicitly proves persistence by SELECT-ing the row back from the DB independent of the HTTP read path.
+- When `SLICE_SLUG` is unset (rc.9 baseline OR other slices that don't exercise Postgres), sub-case 9 returns skipped-as-passed; backward compat preserved (8 effective sub-cases run, 9th is a no-op).
 
 ## Dependencies
 
