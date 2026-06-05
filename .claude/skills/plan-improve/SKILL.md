@@ -78,7 +78,7 @@ After the loop terminates (promise detected OR max iterations), print:
 | Fix | Phase | Mechanism | Risk |
 |---|---|---|---|
 | Weak imperatives (should/could/may/might/deveria/poderia) | A — deterministic | regex (skips code blocks + task headers) | Low |
-| Loopholes (if possible, when applicable, se possível, …) | A — deterministic | regex (skips code blocks) | Low |
+| Loopholes (if possible, when applicable, …) | A — deterministic | regex (skips code blocks) | Low |
 | TDD template in bug-fix tasks | A — deterministic | template injection before #### Acceptance Criteria | Low |
 | ADR alternatives | B — LLM | Claude reads ADR context, proposes plausible alternative, adds to Rationale; if not credible, leaves a TODO | Medium |
 

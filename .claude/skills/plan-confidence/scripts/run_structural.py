@@ -29,8 +29,7 @@ from _rubric_loader import load_rubric
 from check_adr_completeness import ADRReport, check_adr_completeness
 from check_architecture_compliance import check_architecture_compliance
 from check_coverage_matrix import CoverageReport, check_coverage_matrix
-from check_dogfood_evolution import DogfoodEvolutionReport, check_dogfood_evolution
-from check_integration_tests import IntegrationTestsReport, check_integration_tests
+from check_evidence_citations import EvidenceReport, check_evidence_citations
 from check_spec_smells import SmellReport, check_spec_smells
 from check_tdd_in_bugfix import TDDReport, check_tdd_in_bugfix
 
@@ -95,12 +94,12 @@ HOLDOUT_TARGET = 30  # M1 milestone: N>=30 for Cohen's kappa to make sense
 
 # SOTA composite weights (ADR D8 — renormalize for active dimensions in each milestone)
 SOTA_WEIGHTS = {
-    "completude": 0.30,
-    "evidencia": 0.30,
-    "calibracao": 0.20,
-    "risco_estrutural": 0.20,
+    "completeness": 0.30,
+    "evidence": 0.30,
+    "calibration": 0.20,
+    "structural_risk": 0.20,
 }
-M2_ACTIVE_DIMENSIONS = ["completude", "risco_estrutural"]
+M2_ACTIVE_DIMENSIONS = ["completeness", "structural_risk"]
 
 
 @dataclass
@@ -124,7 +123,7 @@ class StructuralScoreReport:
     hard_caps_triggered: list[str]
     final_score_after_caps: float
     verdict: str
-    motivos: dict[str, list[Motivo]]
+    reasons: dict[str, list[Motivo]]
     sub_reports: dict[str, Any] = field(default_factory=dict)
 
 
@@ -187,31 +186,34 @@ def _compute_completude(cov: CoverageReport, adr: ADRReport, tdd: TDDReport) -> 
     coverage_score = 60.0 * coverage_int  # weight 0.6 * 100
     adr_score = 20.0 * adr.completeness_ratio
     tdd_score = 20.0 * tdd.coverage_ratio
-    completude = coverage_score + adr_score + tdd_score
+    completeness = coverage_score + adr_score + tdd_score
 
-    motivos: list[Motivo] = []
+    reasons: list[Motivo] = []
     sign_cov = "positive" if cov.is_complete else "negative"
-    motivos.append(Motivo(sign=sign_cov, label=f"Coverage Matrix {'100%' if cov.is_complete else f'{cov.coverage_ratio:.0%}'}", weight=coverage_score))
+    reasons.append(Motivo(sign=sign_cov, label=f"Coverage Matrix {'100%' if cov.is_complete else f'{cov.coverage_ratio:.0%}'}", weight=coverage_score))
     sign_adr = "positive" if adr.completeness_ratio >= 1.0 else "negative"
-    motivos.append(Motivo(sign=sign_adr, label=f"ADR alternatives ({adr.with_alternatives}/{adr.total_adrs})", weight=adr_score))
+    reasons.append(Motivo(sign=sign_adr, label=f"ADR alternatives ({adr.with_alternatives}/{adr.total_adrs})", weight=adr_score))
     sign_tdd = "positive" if tdd.coverage_ratio >= 1.0 else "negative"
-    motivos.append(Motivo(sign=sign_tdd, label=f"TDD in bug-fix ({tdd.with_tdd}/{tdd.total_bugfix_tasks})", weight=tdd_score))
+    reasons.append(Motivo(sign=sign_tdd, label=f"TDD in bug-fix ({tdd.with_tdd}/{tdd.total_bugfix_tasks})", weight=tdd_score))
 
-    return completude, motivos
+    return completeness, reasons
 
 
 def _compute_risco(smells: SmellReport) -> tuple[float, list[Motivo]]:
     risco = max(0.0, 100.0 + smells.total_penalty)
     # Top 3 categories by hit count
     sorted_cats = sorted(smells.by_category.items(), key=lambda x: x[1], reverse=True)
-    motivos: list[Motivo] = []
+    reasons: list[Motivo] = []
     for cat, count in sorted_cats[:3]:
-        motivos.append(Motivo(sign="negative" if count > 0 else "neutral", label=f"{count} {cat} hits", weight=-float(count)))
-    return risco, motivos
+        reasons.append(Motivo(sign="negative" if count > 0 else "neutral", label=f"{count} {cat} hits", weight=-float(count)))
+    return risco, reasons
 
 
 def _detect_hard_caps(
-    cov: CoverageReport, adr: ADRReport, tdd: TDDReport
+    cov: CoverageReport,
+    adr: ADRReport,
+    tdd: TDDReport,
+    evidence: EvidenceReport | None = None,
 ) -> list[tuple[str, int]]:
     """Return list of (cap_id, cap_value) for triggered caps.
 
@@ -225,6 +227,8 @@ def _detect_hard_caps(
         triggered.append(("adr_without_alternatives", 70))
     if tdd.total_bugfix_tasks > 0 and tdd.coverage_ratio < 1.0:
         triggered.append(("bugfix_without_tdd", 70))
+    if evidence is not None and evidence.unresolved_citations:
+        triggered.append(("fabricated_citation", 49))
     return triggered
 
 
@@ -279,11 +283,10 @@ def run_structural(
     tdd = check_tdd_in_bugfix(plan_path)
     smells = check_spec_smells(plan_path, rubric_path)
     compliance = check_architecture_compliance(plan_path)
-    dogfood = check_dogfood_evolution(plan_path)
-    integration = check_integration_tests(plan_path)
+    evidence = check_evidence_citations(plan_path, _find_repo_root_from_plan(plan_path))
 
     # Compute per-dimension scores
-    completude, completude_motivos = _compute_completude(cov, adr, tdd)
+    completeness, completude_motivos = _compute_completude(cov, adr, tdd)
     risco, risco_motivos = _compute_risco(smells)
 
     # ADR D8 — renormalize for active dimensions
@@ -292,12 +295,12 @@ def run_structural(
     norm_factor = sum(SOTA_WEIGHTS[d] for d in active)  # e.g., M2: 0.30+0.20=0.50
 
     weighted_avg = (
-        normalized_weights["completude"] * completude
-        + normalized_weights["risco_estrutural"] * risco
+        normalized_weights["completeness"] * completeness
+        + normalized_weights["structural_risk"] * risco
     )
 
     # Hard caps (strict, fail-closed)
-    triggered = _detect_hard_caps(cov, adr, tdd)
+    triggered = _detect_hard_caps(cov, adr, tdd, evidence)
     hard_cap_ids = [t[0] for t in triggered]
     if triggered:
         smallest_cap = min(t[1] for t in triggered)
@@ -320,44 +323,32 @@ def run_structural(
         final_score = 89.0
         hard_cap_ids.append("soft_floor_low_architecture_compliance")
 
-    # Phase 2.8 — dogfood evolution soft cap (cap 89).
-    # Plans missing `## Dogfood Evolution` (or with rejected anti-patterns —
-    # placeholder validation_command, qualitative target_value, missing fields)
-    # are SHIPPABLE_WITH_CAVEATS at best. Explicit opt_out bypasses the cap.
-    if dogfood.soft_cap_should_trigger and final_score > 89.0:
-        final_score = 89.0
-        hard_cap_ids.append("soft_floor_missing_dogfood_evolution")
-
-    # Contracts + Integration Tests golden rule (2026-06-02 — INQUEBRÁVEL).
-    # Grandfather marker short-circuits all checks.
-    if not integration.is_grandfathered:
-        # Hard caps (49) — section missing OR unreachable test path OR undeclared
-        # touch of existing integration tests.
-        for hc in integration.hard_caps:
-            hard_cap_ids.append(hc)
-            final_score = min(final_score, 49.0)
-        # Soft cap (89) — section present but every sub-table is empty.
-        for sc in integration.soft_caps:
-            hard_cap_ids.append(sc)
-            if final_score > 89.0:
-                final_score = 89.0
-
     verdict = _lookup_verdict(final_score, bands)
-    # Hard cap "coverage_lt_100" forces INVALID regardless of bands.
-    if "coverage_lt_100" in hard_cap_ids:
+    # Hard caps "coverage_lt_100" and "fabricated_citation" force INVALID regardless of bands.
+    if "coverage_lt_100" in hard_cap_ids or "fabricated_citation" in hard_cap_ids:
         verdict = "INVALID"
-    # Contracts + Integration Tests hard caps also force INVALID band.
-    if any(c.startswith("plan_integration_tests_section_missing") or
-           c.startswith("plan_contract_extension_undeclared") or
-           c.startswith("plan_integration_test_path_unreachable")
-           for c in hard_cap_ids):
-        verdict = "INVALID"
+
+    evidence_motivos: list[Motivo] = []
+    if evidence.total_citations > 0:
+        resolved_count = evidence.total_citations - len(evidence.unresolved_citations)
+        if resolved_count > 0:
+            evidence_motivos.append(
+                Motivo(sign="positive", label=f"{resolved_count} citations resolved", weight=float(resolved_count))
+            )
+        if evidence.unresolved_citations:
+            evidence_motivos.append(
+                Motivo(
+                    sign="negative",
+                    label=f"{len(evidence.unresolved_citations)} fabricated citation(s)",
+                    weight=-float(len(evidence.unresolved_citations)),
+                )
+            )
 
     motivos_map: dict[str, list[Motivo]] = {
-        "completude": completude_motivos,
-        "evidencia": [],  # M3 future
-        "calibracao": [],  # M5 future
-        "risco_estrutural": risco_motivos,
+        "completeness": completude_motivos,
+        "evidence": evidence_motivos,
+        "calibration": [],  # M5 future
+        "structural_risk": risco_motivos,
     }
 
     return StructuralScoreReport(
@@ -365,7 +356,7 @@ def run_structural(
         plan_path=str(plan_path),
         plan_version=plan_version,
         scored_at=datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
-        completude_score=round(completude, 2),
+        completude_score=round(completeness, 2),
         risco_estrutural_score=round(risco, 2),
         active_dimensions=active,
         weight_normalization_factor=round(1.0 / norm_factor, 4),
@@ -373,7 +364,7 @@ def run_structural(
         hard_caps_triggered=hard_cap_ids,
         final_score_after_caps=round(final_score, 2),
         verdict=verdict,
-        motivos=motivos_map,
+        reasons=motivos_map,
         sub_reports={
             "coverage_matrix": {
                 "total_gaps": cov.total_gaps,
@@ -408,32 +399,19 @@ def run_structural(
                 "principles_cited": list(compliance.principles_cited),
                 "has_dod_quality_signal": compliance.has_dod_quality_signal,
                 "has_size_budget_signal": compliance.has_size_budget_signal,
-                "motivos": list(compliance.motivos),
+                "reasons": list(compliance.reasons),
             },
-            "dogfood_evolution": {
-                "section_present": dogfood.section_present,
-                "has_opt_out": dogfood.has_opt_out,
-                "fields_present": list(dogfood.fields_present),
-                "fields_missing": list(dogfood.fields_missing),
-                "issues": list(dogfood.issues),
-                "soft_cap_should_trigger": dogfood.soft_cap_should_trigger,
-                "summary": dogfood.summary,
-            },
-            "integration_tests": {
-                "section_present": integration.section_present,
-                "is_grandfathered": integration.is_grandfathered,
-                "grandfather_reason": integration.grandfather_reason,
-                "subsections_present": list(integration.subsections_present),
-                "subsections_missing": list(integration.subsections_missing),
-                "subsection_row_counts": dict(integration.subsection_row_counts),
-                "all_subtables_empty": integration.all_subtables_empty,
-                "declared_test_paths": list(integration.declared_test_paths),
-                "declared_contract_subpaths": list(integration.declared_contract_subpaths),
-                "touched_undeclared_tests": list(integration.touched_undeclared_tests),
-                "new_paths_outside_glob": list(integration.new_paths_outside_glob),
-                "hard_caps": list(integration.hard_caps),
-                "soft_caps": list(integration.soft_caps),
-                "summary": integration.summary,
+            "evidence": {
+                "total_citations": evidence.total_citations,
+                "unresolved_citations": [
+                    {
+                        "kind": c.kind,
+                        "raw_text": c.raw_text,
+                        "location_line": c.location_line,
+                        "reason": c.reason,
+                    }
+                    for c in evidence.unresolved_citations
+                ],
             },
         },
     )
@@ -482,14 +460,24 @@ def _emit_calibration_warning() -> None:
 
 
 def _find_repo_root_from_plan(plan_path: Path) -> Path:
-    """Walk up from the plan path looking for `.git` or `.claude` marker."""
+    """Walk up from the plan path looking for a project-root marker.
+
+    Recognizes (in order of preference):
+      - `.git/`
+      - `.claude/` (when the plan is NOT inside a `.claude/` subtree)
+      - `plugin.json` (Claude Code plugin manifest — the canonical `plan` repo signature)
+      - `rules/` directory paired with `skills/` (the planning ecosystem layout)
+    """
     cur = plan_path.resolve().parent
     for _ in range(20):
-        if (cur / ".git").exists() or (cur / ".claude").exists():
-            # Only accept if .claude is at this level AND we're not already inside it
-            if (cur / ".claude").exists() and ".claude" not in cur.parts:
+        if ".claude" not in cur.parts:
+            if (cur / ".git").exists():
                 return cur
-            if (cur / ".git").exists() and ".claude" not in cur.parts:
+            if (cur / ".claude").exists():
+                return cur
+            if (cur / "plugin.json").exists():
+                return cur
+            if (cur / "rules").is_dir() and (cur / "skills").is_dir():
                 return cur
         if cur == cur.parent:
             break
@@ -497,82 +485,45 @@ def _find_repo_root_from_plan(plan_path: Path) -> Path:
     return plan_path.resolve().parent
 
 
+# T2.1 (R4.x / harden-fab-and-cq-gate) — code-quality subprocess + merge logic
+# extracted to `skills/code-quality/scripts/cq_invoke.py` as the shared helper
+# consumed by both this orchestrator and `skills/implement/scripts/run_validation.py`.
+# Keeps wiring triad pillar (a) honest: cq_invoke.merge_verdict_into_plan_confidence
+# has a real production caller below (previously this file kept private copies that
+# starved the public helper of a caller — captured by judge-codex implementation stage
+# on 2026-06-04 as wiring_triad_missing_caller_cq_merge_helper).
+_CQ_INVOKE_DIRS = [
+    Path(__file__).resolve().parent.parent.parent / "code-quality" / "scripts",
+    Path(__file__).resolve().parent.parent.parent.parent / "skills" / "code-quality" / "scripts",
+]
+for _cq_dir in _CQ_INVOKE_DIRS:
+    if _cq_dir.exists():
+        sys.path.insert(0, str(_cq_dir))
+        break
+
+try:
+    import cq_invoke  # type: ignore[import-not-found]
+except ImportError:
+    cq_invoke = None  # type: ignore[assignment]
+
+
 def _merge_code_quality_verdict(out: dict, cq_summary: dict) -> None:
-    """Merge code-quality verdict into plan-confidence output (smallest cap wins).
-
-    Severity tier mapping (consults cq_summary["score_cap"] AND ["verdict"], NOT just
-    presence of stable identifiers in hard_caps_triggered — see 2026-05-23 bug fix):
-
-      cq_verdict       → cq_score_cap → plan-confidence cap action
-      PASS             → 100          → no change
-      PASS_WITH_CAVEATS → 89          → cap at 89; if plan was SHIPPABLE, downgrade to SHIPPABLE_WITH_CAVEATS
-      FAIL_SOFT        → 70           → cap at 70; if plan was SHIPPABLE*, downgrade to NON_SHIPPABLE
-      FAIL_HARD / INVALID → 49        → force INVALID; cap at 49
-
-    Stable identifiers from cq_summary["hard_caps_triggered"] are ALWAYS appended to the plan's
-    hard_caps_triggered list for audit-trail visibility, regardless of severity tier.
-    The cap APPLIED to the score depends on tier, not on list presence — respecting allowlist
-    downgrades documented in code-quality-golden-rule.md § Allowlist mechanism.
+    """Thin wrapper around `cq_invoke.merge_verdict_into_plan_confidence` for
+    backward compatibility with existing call sites + the test suite that
+    imports this symbol via `from run_structural import _merge_code_quality_verdict`.
     """
-    cq_caps = list(cq_summary.get("hard_caps_triggered", []))
-    if cq_caps:
-        existing = list(out.get("hard_caps_triggered", []))
-        for cap in cq_caps:
-            if cap not in existing:
-                existing.append(cap)
-        out["hard_caps_triggered"] = existing
-
-    cq_score_cap = cq_summary.get("score_cap", 100)
-    cq_verdict = cq_summary.get("verdict", "UNKNOWN")
-    if cq_score_cap >= 100:
+    if cq_invoke is None:
         return
-
-    out["final_score_after_caps"] = min(out.get("final_score_after_caps", 100), cq_score_cap)
-    current = out.get("verdict", "SHIPPABLE")
-    if cq_verdict in ("FAIL_HARD", "INVALID"):
-        out["verdict"] = "INVALID"
-    elif cq_verdict == "FAIL_SOFT":
-        if current in ("SHIPPABLE", "SHIPPABLE_WITH_CAVEATS"):
-            out["verdict"] = "NON_SHIPPABLE"
-    elif cq_verdict == "PASS_WITH_CAVEATS":
-        if current == "SHIPPABLE":
-            out["verdict"] = "SHIPPABLE_WITH_CAVEATS"
+    cq_invoke.merge_verdict_into_plan_confidence(out, cq_summary)
 
 
 def _invoke_code_quality(plan_slug: str, repo_root: Path, timeout_s: int = 600) -> dict | None:
-    """T6.5 / EC-29 Opção A — invoke /code-quality as subprocess and parse JSON verdict.
-
-    Returns the parsed JSON dict on success, or None on failure (gracefully
-    degraded). When integration fails, plan-confidence does NOT crash; it
-    just doesn't merge code-quality caps. The orchestrator's own --no-network
-    flag is forwarded when this skill's env has CODE_QUALITY_NO_NETWORK set.
+    """Thin wrapper around `cq_invoke.invoke`. Kept for backward compatibility
+    with the test suite (`test_run_structural.py` imports the symbol).
     """
-    import os
-    import subprocess
-
-    script = repo_root / ".claude" / "skills" / "code-quality" / "scripts" / "run_code_quality.py"
-    if not script.exists():
+    if cq_invoke is None:
         return None
-    cmd = ["python3", str(script), plan_slug, "--no-audit-write", "--json-out", "-"]
-    if os.environ.get("CODE_QUALITY_NO_NETWORK"):
-        cmd.append("--no-network")
-    try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            cwd=str(repo_root),
-            check=False,
-        )
-    except (FileNotFoundError, subprocess.SubprocessError, OSError):
-        return None
-    if result.returncode not in (0, 1):
-        return None
-    try:
-        return json.loads(result.stdout)
-    except (json.JSONDecodeError, ValueError):
-        return None
+    return cq_invoke.invoke(plan_slug, repo_root, timeout_s=timeout_s)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -604,8 +555,8 @@ def main(argv: list[str] | None = None) -> int:
         _emit_calibration_warning()
 
     out = asdict(report)
-    out["motivos"] = {
-        k: [asdict(m) for m in v] for k, v in report.motivos.items()
+    out["reasons"] = {
+        k: [asdict(m) for m in v] for k, v in report.reasons.items()
     }
     # Embed calibration status in the JSON output for auditability.
     cal_status, cal_count, cal_target = _calibration_status()

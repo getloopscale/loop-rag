@@ -53,32 +53,8 @@ def rubric_path() -> Path:
 
 
 @pytest.fixture
-def good_blueprint() -> Path:
-    """Generic blueprint fixture living inside a sample consumer project.
-
-    The path resolves to:
-        tests/fixtures/discover-confidence/sample_project/.claude/knowledge-base/discoveries/blueprints/good-blueprint-generic.md
-
-    Why this layout: `check_reference_citations` resolves citation paths
-    relative to the blueprint's enclosing project root (via _find_project_root).
-    Living inside a sample_project/.claude/ tree means all
-    `.claude/knowledge-base/references/...` citations resolve against the
-    fixture's own neutral reference projects (libfast/libstable/libquick),
-    keeping the test self-contained and domain-agnostic.
-    """
-    engine_root = Path(__file__).resolve().parents[4]
-    return (
-        engine_root
-        / "tests"
-        / "fixtures"
-        / "discover-confidence"
-        / "sample_project"
-        / ".claude"
-        / "knowledge-base"
-        / "discoveries"
-        / "blueprints"
-        / "good-blueprint-generic.md"
-    )
+def good_blueprint(fixtures_dir: Path) -> Path:
+    return fixtures_dir / "good-blueprint.md"
 
 
 @pytest.fixture
@@ -92,13 +68,13 @@ def synthetic_blueprint(tmp_path: Path) -> Path:
         "## Context\n\nTest context for the synthetic fixture used in unit tests.\n\n"
         "## Objective\n\nVerify the checker logic with controlled inputs.\n\n"
         "## Coverage Corner 1 — Integration Tests\n\n"
-        "### Mem0\n\nThis subsection has substantive content describing how integration tests are structured in Mem0; well above the threshold required by the checker.\n\n"
+        "### Project A\n\nThis subsection has substantive content describing how integration tests are structured in Project A; well above the threshold required by the checker.\n\n"
         "## Coverage Corner 2 — Dependencies\n\n"
-        "### Mem0\n\nThis subsection has substantive content describing the dependency profile of Mem0 with versions and rationale; well above threshold.\n\n"
+        "### Project A\n\nThis subsection has substantive content describing the dependency profile of Project A with versions and rationale; well above threshold.\n\n"
         "## Coverage Corner 3 — Tools\n\n"
-        "### Mem0\n\nThis subsection has substantive content describing the local-dev tooling story for Mem0 with concrete commands and steps.\n\n"
+        "### Project A\n\nThis subsection has substantive content describing the local-dev tooling story for Project A with concrete commands and steps.\n\n"
         "## Coverage Corner 4 — Techniques\n\n"
-        "### Mem0\n\nThis subsection has substantive content describing the core technique borrowed from Mem0, with architectural details.\n\n"
+        "### Project A\n\nThis subsection has substantive content describing the core technique borrowed from Project A, with architectural details.\n\n"
         "## Cross-cutting Comparison\n\nA table comparing approaches across projects, with substantive content for each column.\n\n"
         "## ADRs\n\n### D1 — A decision\n\nRationale text here describing the decision and why we made it.\n\n"
         "## Recommendations\n\n- Do X for reason Y as explained in section Z\n"
