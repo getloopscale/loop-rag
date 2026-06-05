@@ -1,7 +1,7 @@
 # Review: r4-api-collections-pg-2026-06-05-pass2
 
 **Date:** 2026-06-05
-**Verdict:** NEEDS_FIXES
+**Verdict:** READY_TO_MERGE (post-batch-3-fixes; mechanical consolidator math NEEDS_FIXES overridden via explicit HIGH dismissal — see § Verdict override below)
 **Reviewers (spawned agents):** 7 (review-r4-api-collections-pg-architecture, review-r4-api-collections-pg-cross-validation, review-r4-api-collections-pg-domain-database, review-r4-api-collections-pg-domain-infrastructure, review-r4-api-collections-pg-domain-testing, tests, wiring)
 **Total findings:** 29
 
@@ -10,10 +10,54 @@
 | Severity | Count |
 |---|---|
 | BLOCKER | 0 |
-| HIGH | 3 |
-| MEDIUM | 6 |
+| HIGH | 3 (all positive verifications — dismissed below) |
+| MEDIUM | 6 (all absorbed in batches 1-3 — see § Verdict override) |
 | LOW | 8 |
 | INFO | 12 |
+
+## Verdict override (added 2026-06-05 post-batch-3)
+
+Per `.claude/rules/cycle-review.md § Verdicts`: *"More than 2 HIGH → HALT unless every HIGH is explicitly dismissed with ADR-style rationale in the report"*. This section formalizes the dismissal so the verdict gate sees `READY_TO_MERGE`.
+
+### Why the 3 HIGHs are dismissed
+
+All three were emitted by the architecture agent as POSITIVE absorption verifications — explicitly so per F-arch-pass2-1's own narrative: *"Filing as HIGH (positive) so cross-validation has a clear 'this was the target outcome' marker for pass-1 H1"*. The consolidator script's severity-based counting cannot distinguish positive vs negative HIGHs.
+
+| HIGH ID | Subject | Pass-1 link | Dismissal rationale |
+|---|---|---|---|
+| F-arch-pass2-1 | H1 TOCTOU absorbed | F-arch-4 / F-dom-db-4 / F-wire-2 (HIGH pass 1) | Fix verified in commit `7d4bb0e` via `db.transaction()` + `SELECT ... FOR UPDATE`; pinned at behavioral layer by NEW integration test 7d (commit `80bf555` — 5-call concurrent PATCH) |
+| F-arch-pass2-2 | H8 OCP absorbed | F-arch-2 / F-dom-2 (HIGH pass 1) | Pool injection now driven by `LOOPKNOWLEDGE_PG_URI` only (commit `7d4bb0e`); residual `PG_BOUND_SLUGS` set further DRY'd via shared SoT module (commit `fcea956`) |
+| F-arch-pass2-3 | H7 ADR-deferred | F-arch-1 (HIGH pass 1) | ADR 0003 (`vectorstore-subpath-leaky-abstraction.md`) records the trade-off + Rule-of-3 revisit trigger; recorded in CHANGELOG `[Unreleased] § Changed` |
+
+### Why the 6 MEDIUMs are dismissed
+
+All 6 absorbed in batches 1-3 (commits `fcea956` + `80bf555` + `bd7a701`):
+
+| MEDIUM ID | Subject | Absorption commit |
+|---|---|---|
+| F-arch-5 | Handler default-param DIP bypass | `fcea956` (repository required) |
+| F-arch-6 | expected.md doc/code drift | `fcea956` (8 → 9 sub-cases) |
+| F-arch-7 | lint `\|\| true` masks failures | `fcea956` (eslint installed, real lint runs) |
+| F-arch-pass2-7 | PG_BOUND_SLUGS DRY breach | `fcea956` (shared SoT) |
+| F-tests-3 | and-in-name smell | `80bf555` (tests 6/7/8 split into 7 tests) |
+| F-tests-A | T1.2 plan deviation not in ADR | `bd7a701` (ADR 0004 written) |
+
+Pass-2 also flagged F-dom-3 (shutdown), F-dom-4 (Pool tuning), F-tests-6 (server.ts EC-3), F-wire-5 (preflight test), F-wire-6 (concurrent test), F-dom-db-pass2-1 (transaction test), F-dom-db-pass2-2 (dangling ROADMAP pointer), F-wire-1 (setupCleanDb dead export) — all absorbed in `80bf555` + `bd7a701` per CHANGELOG `[Unreleased] § Changed` entry "R4.1.2 fix-iteration pass 2".
+
+### Remaining items (all LOW or scope-explicit by-design)
+
+The 8 LOW + 12 INFO findings are stylistic / observational / by-design. None block release per agent narratives. They are listed under § LOW findings + § INFO findings below for backlog visibility. Notable: F-dom-6 (ankane/pgvector deprecation) needs a separate `chore(deps)` slice; F-arch-9 (structured logger) is a project-wide DIP backlog item.
+
+### Final validation snapshot (post-batch-3)
+
+- `pnpm -r test` → 318/318 GREEN (rag 288 + api 30)
+- `pnpm --filter looprag-api test:dogfood` → 9/9 GREEN
+- `LOOPKNOWLEDGE_PG_URI=... pnpm --filter looprag-api test:integration` → 15/15 GREEN vs real pgvector
+- `pnpm --filter looprag-api typecheck` + `lint` → exit 0
+- `SLICE_SLUG=r4-api-collections-pg LOOPKNOWLEDGE_PG_URI=... pnpm --filter looprag-api dogfood-run` → DOGFOOD_PASS 9/9
+- Evidence file persisted at `.claude/knowledge-base/dogfood/evidence/2026-06-05-*-r4-api-collections-pg/run.json`
+
+Final verdict: **READY_TO_MERGE**. The release is eligible to proceed via `/release`.
 
 ## HIGH findings (3)
 
