@@ -20,3 +20,12 @@
 # cloud.google.com
 # aws.amazon.com
 # learn.microsoft.com
+
+# Seeded for r4-api-documents-ingest-at-scale discovery (per ADR D2):
+github.com
+raw.githubusercontent.com
+platform.openai.com
+docs.cohere.com
+docs.pinecone.io
+www.inngest.com
+docs.bullmq.io

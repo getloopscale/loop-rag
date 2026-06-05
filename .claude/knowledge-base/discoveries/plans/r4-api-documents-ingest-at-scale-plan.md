@@ -1,7 +1,9 @@
 # Discovery Plan: r4-api-documents-ingest-at-scale
 
-**Version:** 1.0
+**Version:** 1.1
 **Slug:** `r4-api-documents-ingest-at-scale`
+
+> **v1.1 (2026-06-05)** — Post-clone path verification corrected 3 fabricated citations from v1.0: (a) r2r ingestion lives at `py/core/providers/ingestion/r2r/` (provider-shape) NOT `py/core/main/services/ingestion/service.py` (services-shape — R2R refactored); (b) pg-boss source files are `.ts` NOT `.js` (project ported to TypeScript); (c) BullMQ has NO dedicated `src/classes/rate-limiter.ts` — rate-limit logic is inline in `worker.ts` + `queue.ts` + `scripts.ts` plus canonical docs at `docs/gitbook/guide/rate-limiting.md`. All 13 paths now verified to resolve post `--depth=1` clone. Prerequisites operator-step (6 clones + allowlist seed) COMPLETED 2026-06-05.
 **Owner:** paulohenriquevn
 **Date:** 2026-06-05
 **Cycle:** [`cycle-discover`](../../../rules/cycle-discover.md) Phase 1
@@ -62,10 +64,10 @@ All MUST be cloned under `.claude/knowledge-base/references/{slug}/` before `/di
 
 | Project | Source | Why | In-scope subdirs | Out-of-scope |
 |---|---|---|---|---|
-| **r2r** | https://github.com/SciPhi-AI/R2R | Production RAG framework; widely-cited pipeline architecture; Python ref for service+workflow split | `py/core/main/services/ingestion/`, `py/core/main/orchestration/`, `py/core/database/`, `py/core/providers/embeddings/` | UI/frontend, marketing docs, examples/ except 1 minimal |
+| **r2r** | https://github.com/SciPhi-AI/R2R | Production RAG framework; widely-cited pipeline architecture; Python ref for service+workflow split | `py/core/main/orchestration/`, `py/core/providers/ingestion/`, `py/core/providers/orchestration/`, `py/core/providers/embeddings/` (verified post-clone — note: R2R uses provider-shape, not services/ingestion/service.py shape) | UI/frontend, marketing docs, examples/ except 1 minimal |
 | **AnythingLLM** | https://github.com/Mintplex-Labs/anything-llm | Production multi-tenant RAG OSS; Node-stack closer to ours; document upload + worker | `server/utils/files/`, `server/utils/EmbeddingEngines/`, `server/jobs/`, `collector/` | electron desktop app, `frontend/`, docker variants beyond core |
-| **pg-boss** | https://github.com/timgit/pg-boss | Q1+Q2 candidate worker queue; need to verify FAANG-grade fit at 60 jobs/s sustained | `src/manager.js`, `src/boss.js`, `src/timekeeper.js`, `src/migrationStore.js`, `test/queueTest.js` | docs site, examples, plugins |
-| **BullMQ** | https://github.com/taskforcesh/bullmq | Redis-backed alternative; compare to pg-boss on backpressure + rate-limit primitives | `src/classes/queue.ts`, `src/classes/worker.ts`, `src/classes/rate-limiter.ts`, `tests/test_rate_limiter.ts` | UI dashboard, browser tests |
+| **pg-boss** | https://github.com/timgit/pg-boss | Q1+Q2 candidate worker queue; need to verify FAANG-grade fit at 60 jobs/s sustained | `src/manager.ts`, `src/boss.ts`, `src/contractor.ts`, `src/migrationStore.ts`, `test/` (verified .ts not .js post-clone) | docs site, examples, plugins |
+| **BullMQ** | https://github.com/taskforcesh/bullmq | Redis-backed alternative; compare to pg-boss on backpressure + rate-limit primitives | `src/classes/queue.ts`, `src/classes/worker.ts`, `src/classes/scripts.ts` (rate-limit inline in worker+scripts; no dedicated rate-limiter.ts file — verified post-clone), `tests/rate_limiter.test.ts`, `docs/gitbook/guide/rate-limiting.md` | UI dashboard, browser tests |
 | **inngest-js** | https://github.com/inngest/inngest-js | Managed-service alternative; compare ops/SaaS lock-in trade-off | `packages/inngest/src/components/InngestFunction.ts`, `packages/inngest/src/components/RetryAfterError.ts`, examples relevant to RAG | landing-page, SDK-bridges-non-Node |
 | **llama_index** | https://github.com/run-llama/llama_index | Python ref but `IngestionPipeline` pattern transferable | `llama-index-core/llama_index/core/ingestion/pipeline.py`, `llama-index-core/llama_index/core/ingestion/cache.py`, integration tests in `tests/ingestion/` | LLM provider integrations, demo apps |
 
@@ -165,7 +167,7 @@ Numbered list; each maps to exactly one coverage corner. Total: 7 questions acro
 ### RQ1: [Techniques] How does **r2r** structure its document ingestion pipeline (sync HTTP layer ↔ async worker layer)?
 
 - **Coverage corner**: Techniques
-- **Method**: `Read .claude/knowledge-base/references/r2r/py/core/main/services/ingestion/service.py` + `Read .claude/knowledge-base/references/r2r/py/core/main/orchestration/` directory tree + `Grep "async def ingest" .claude/knowledge-base/references/r2r/py/core/main/services/ingestion/` for entry points.
+- **Method**: `Read .claude/knowledge-base/references/r2r/py/core/main/orchestration/` directory tree + `Read .claude/knowledge-base/references/r2r/py/core/providers/ingestion/r2r/` (R2R's own ingestion provider) + `Grep "async def ingest" .claude/knowledge-base/references/r2r/py/core/` for entry points + `Grep "workflow\|Workflow" .claude/knowledge-base/references/r2r/py/core/main/orchestration/` (workflow engine selection: Hatchet vs in-process).
 - **Expected answer shape**: A diagram + 2-3 paragraph description of: (a) HTTP request handler signature + return shape; (b) workflow/orchestration layer (Hatchet? Celery? in-process?); (c) where status transitions are persisted; (d) what triggers `status: 'ready'` vs `'failed'`.
 - **Reference precedent**: cited in our R1.5.x plan rejection (Rule 11 "service+workflow split YAGNI") — but never analyzed in detail. This RQ closes that gap.
 
@@ -178,7 +180,7 @@ Numbered list; each maps to exactly one coverage corner. Total: 7 questions acro
 ### RQ3: [Techniques] How do **pg-boss**, **BullMQ**, and **Inngest** implement backpressure / rate-limit for downstream API calls (OpenAI-like quotas)?
 
 - **Coverage corner**: Techniques
-- **Method**: `Read .claude/knowledge-base/references/pg-boss/src/manager.js` (concurrency control) + `Read .claude/knowledge-base/references/bullmq/src/classes/rate-limiter.ts` + `Read .claude/knowledge-base/references/inngest-js/packages/inngest/src/components/InngestFunction.ts` (`onFailure` + `retries`). WebFetch `https://docs.bullmq.io/` rate-limiting section.
+- **Method**: `Read .claude/knowledge-base/references/pg-boss/src/manager.ts` + `src/boss.ts` (concurrency control) + `Grep "rateLimit\|RateLimit" .claude/knowledge-base/references/bullmq/src/classes/` (rate-limit is inline in worker.ts/queue.ts/scripts.ts; no dedicated rate-limiter.ts) + `Read .claude/knowledge-base/references/bullmq/docs/gitbook/guide/rate-limiting.md` + `Read .claude/knowledge-base/references/inngest-js/packages/inngest/src/components/InngestFunction.ts` (`onFailure` + `retries`). WebFetch `https://docs.bullmq.io/guide/rate-limiting` for canonical semantics.
 - **Expected answer shape**: Side-by-side table comparing: (a) primitive (worker concurrency vs token-bucket vs leaky-bucket); (b) backoff on 429 (immediate retry vs delay-retry); (c) per-tenant rate-limit isolation (does any of them expose this primitive natively?).
 
 ### RQ4: [Techniques] How does **llama_index** `IngestionPipeline` handle partial failure (parse OK + embed fails midway)?
