@@ -11,7 +11,7 @@ Run a planning-aware recurring tick on top of Claude Code's `/loop` primitive.
 1. Parse args:
    - First arg matching `^\d+[smhd]$` is the interval (default `10m`)
    - Remaining args are an optional task prompt (overrides the default tick prompt)
-2. Resolve the active plan via the same path as `/plan-goal` (`${PLAN_SLUG}` env > `.claude/.active_plan` > newest plan file).
+2. Resolve the active plan via the same path as `/plan-goal` (`${PLAN_SLUG}` env > `.active_plan` > newest plan file).
 3. Compose the loop tick prompt:
    - If the user passed a task prompt: use it verbatim.
    - Else: use the default planning tick prompt below.
@@ -21,8 +21,8 @@ Run a planning-aware recurring tick on top of Claude Code's `/loop` primitive.
 ## Default planning tick prompt
 
 ```
-Read `.claude/knowledge-base/plans/{slug}-plan.md` and the tail of
-`.claude/knowledge-base/progress/{slug}-progress.md` (last 20 lines).
+Read `knowledge-base/plans/{slug}-plan.md` and the tail of
+`knowledge-base/progress/{slug}-progress.md` (last 20 lines).
 
 If no new entry has been added to progress.md since the previous tick,
 write one summarizing the current state and what blocked progress.
@@ -52,8 +52,4 @@ Together they replace ralph-loop's `--max-iterations` + `--completion-promise` m
 - `/plan-loop` composes with `/loop`; it does NOT replace it. `/loop 5m "anything"` still works.
 - For "babysit until plan is done" semantics, combine `/plan-loop 10m` (cadence) with `/plan-goal` (termination). The loop runs every 10 minutes; the goal stops it when the plan is complete.
 - The default tick prompt is intentionally short to stay within compaction-safe length.
-- If `.claude/knowledge-base/plans/{slug}-plan.md` does not exist, this command refuses with "no plan found; run /to-plan first".
-
-## Inspired by
-
-`planning-with-files` v2.43.0's `commands/plan-loop.md` pattern (MIT, OthmanAdi). Adapted to TheMemory's plan file convention.
+- If `knowledge-base/plans/{slug}-plan.md` does not exist, this command refuses with "no plan found; run /to-plan first".

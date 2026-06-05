@@ -12,7 +12,7 @@ This file is the **source of truth** for the M2 structural rubric for discovery 
 |---|---|
 | `blueprint_completeness` — all mandatory blueprint sections populated | `plan_completeness` — all 10 mandatory plan sections present + ADR count ≥ 2 + question budget respected + method per question |
 
-Other nodes (research_coverage, reference_citations, risco_estrutural) are identical in shape to the sibling rubric.
+Other nodes (research_coverage, reference_citations, structural_risk) are identical in shape to the sibling rubric.
 
 ## How to Evolve
 
@@ -49,7 +49,7 @@ nodes:
     hard_cap_value: 70
     weight: 0.25
   - id: 4
-    dimension: risco_estrutural
+    dimension: structural_risk
     description: "Spec smells below threshold (subjective adjs, weak imperatives, vague pronouns, loopholes, non-verifiable terms)"
     detector: spec_smells
     failure_action: penalty
@@ -72,22 +72,12 @@ smells:
       - optimal
       - smart
       - friendly
-      - rapido
-      - rápido
-      - eficiente
-      - escalavel
-      - escalável
-      - otimo
-      - ótimo
-      - inteligente
-      - amigavel
-      - amigável
   weak_imperatives:
     pattern_type: regex
-    pattern: '\b(should|could|may|might|deveria|poderia|talvez|possivelmente|deveriam|poderiam)\b'
+    pattern: '\b(should|could|may|might)\b'
   vague_pronouns:
     pattern_type: regex
-    pattern: '(^|\. )(This|That|These|Those|Isso|Isto|Aquilo|Esses|Aqueles|Essas|Aquelas)\b'
+    pattern: '(^|\. )(This|That|These|Those)\b'
   loopholes:
     pattern_type: dictionary
     phrases:
@@ -95,15 +85,6 @@ smells:
       - "as appropriate"
       - "when applicable"
       - "where feasible"
-      - "se possivel"
-      - "se possível"
-      - "quando aplicavel"
-      - "quando aplicável"
-      - "se cabivel"
-      - "se cabível"
-      - "conforme apropriado"
-      - "onde viavel"
-      - "onde viável"
   non_verifiable:
     pattern_type: dictionary
     words:
@@ -111,12 +92,6 @@ smells:
       - maintainable
       - scalable
       - robust
-      - manutenivel
-      - manutenível
-      - escalavel
-      - escalável
-      - facil-de-usar
-      - fácil-de-usar
 ```
 
 ## Soft caps (conservative bias)
@@ -133,4 +108,4 @@ Soft caps appear in `hard_caps_triggered` with prefix `soft_floor_` but do NOT t
 - **M3 future** — citation faithfulness (does the cited path actually contain the claimed behavior?) requires SAFE-adapted semantic check. M2 only verifies path existence.
 - **5th corner `prior_art` (cycle-discover v1.1)** — `check_research_coverage.py` still recognizes the 4-corner v1.0 shape. Plans authored against the v1.1 template (with `prior_art` corner) pass this scorer; the extra corner is NOT hard-capped here. Human reviewers catch missing `prior_art` content until M2.1 ships.
 - **EC analog** — smells inside `## Anti-patterns`, `## ADRs § Anti-pattern`, or `## Halt-loop Checkpoints` sections are counted (false positives in metalanguage). Acceptable trade-off for M2.
-- **Regex `\b` boundaries** — ASCII-oriented; pt-BR words with accents may fall outside `\b`. Implementation uses `re.UNICODE`.
+- **Regex `\b` boundaries** — ASCII-oriented. Implementation uses `re.UNICODE` for safety.

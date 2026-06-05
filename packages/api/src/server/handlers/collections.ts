@@ -19,8 +19,6 @@ import {
   createInMemoryCollectionsRepository,
 } from '../store/collections-store.js';
 
-const moduleDefaultRepository = createInMemoryCollectionsRepository();
-
 async function readCreateBody(c: Context): Promise<CreateCollectionInput> {
   try {
     const parsed = (await c.req.json()) as unknown;
@@ -35,7 +33,12 @@ async function readCreateBody(c: Context): Promise<CreateCollectionInput> {
 
 export function registerCollectionsRoutes(
   app: OpenAPIHono,
-  repository: CollectionsRepository = moduleDefaultRepository,
+  // Per F-dom-1 (dogfood-run review): default to a FRESH per-call repo
+  // instance instead of a module-level singleton. Previously two createApp()
+  // calls in the same Node process shared state — dogfood-run's runner.test.ts
+  // bootstraps several apps back-to-back, and future POST-then-GET scenarios
+  // would have observed cross-test contamination.
+  repository: CollectionsRepository = createInMemoryCollectionsRepository(),
 ): void {
   app.post('/v1/collections', async (c) => {
     const body = await readCreateBody(c);

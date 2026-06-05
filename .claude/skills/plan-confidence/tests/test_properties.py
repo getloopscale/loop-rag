@@ -182,7 +182,7 @@ def test_end_to_end_score_invariants(
     assert report.verdict in VALID_VERDICTS
     # JSON serialization works
     d = asdict(report)
-    d["motivos"] = {k: [asdict(m) for m in v] for k, v in report.motivos.items()}
+    d["reasons"] = {k: [asdict(m) for m in v] for k, v in report.reasons.items()}
     json.dumps(d)  # raises if not serializable
     # If verdict is INVALID, must have hard cap OR composite < 50
     if report.verdict == "INVALID" and not report.hard_caps_triggered:

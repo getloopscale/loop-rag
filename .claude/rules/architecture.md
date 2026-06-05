@@ -1,37 +1,58 @@
----
-paths:
-  - "src/**/*.ts"
----
+# Architecture
 
-# Architecture Rules — theo-rag-engine
+Source of Truth for boundaries, dependency direction, and module layout. Stack-agnostic.
 
-> Project-specific architecture overlay. The 4+1 cycle rules + universal principles live in `cycles-engine/core/rules/`. This file declares what is unique to theo-rag-engine.
+## § 1 — Layered boundaries
 
-## DIP layers
+Default layering, from outermost (depends inward) to innermost (depends on nothing):
 
-| Layer | Path | May import |
-|---|---|---|
-| **domain** | `src/domain/**` | (nothing) |
-| **application** | `src/application/**` | domain |
-| **adapters** | `src/adapters/**` | domain, application |
-| **infra** | `src/infra/**` | domain, application, adapters |
+```
+interface (CLI, HTTP, RPC, event consumer)
+      ↓
+application (use cases / orchestration)
+      ↓
+domain (entities, value objects, business rules, interfaces)
+      ↑
+infrastructure (adapters: DB, external APIs, queues, filesystem)
+```
 
-Mirror this in `.claude/project.yaml.architecture.layers` (cycles-engine reads from there).
+- **Inner layers MUST NOT import outer layers.** Domain knows nothing about HTTP, ORMs, or message brokers.
+- **Adapters implement domain interfaces.** The domain defines the contract; the adapter satisfies it.
+- **Composition root is at the top** (e.g., `cmd/`, `main.*`, application entrypoint). All wiring of concretes into interfaces happens there — never deep inside business code.
 
-## Composition root
+## § 2 — Dependency Inversion (DIP)
 
-TODO — name the entry point that wires everything together (e.g., `cmd/theo-rag-engine/main..ts`, `src/main..ts`, `src/server.ts`).
+When the domain needs an external capability (persistence, messaging, file I/O, time, randomness), it declares an **interface** in the domain layer. The adapter implements it.
 
-## Naming conventions
+Anti-patterns:
+- Domain code importing a concrete database driver, HTTP client, or cloud SDK directly.
+- Adapters importing each other across feature boundaries (cross-adapter wiring belongs at the composition root).
+- Service locator / global singletons resolving dependencies at runtime instead of constructor injection.
 
-TODO — per-project naming (file casing, type/function/constant patterns).
+## § 3 — Module cohesion
 
-## Module hygiene
+A module/package should answer one question: "what is this responsible for?" If the answer needs an "and", it's two modules.
 
-TODO — package boundary rules, public vs internal exports.
+Heuristics:
+- Files in the same package should change for the same reason (SRP at package level).
+- Cross-cutting concerns (logging, tracing, metrics) live in dedicated modules, not sprinkled into business code.
+- Public API (exported names) of a package is the contract — minimize it. Everything else is internal.
 
-## Public surface
+## § 4 — Boundary enforcement
 
-If your project exposes a public API or CLI surface, declare its directory here and the rules engine will enforce that internal modules cannot leak into the public types.
+Code review enforces architectural boundaries. Some checks can be automated (import linters, dependency-direction tests); none are project-agnostic enough to ship here. When a project adopts this template, add a project-specific section below describing **its** layer names, prohibited import directions, and the tool used to enforce them.
 
-TODO — fill in or remove.
+## § 5 — Folder vs. package layout
+
+Two valid styles:
+- **Package by layer** — top-level dirs for `domain`, `application`, `infrastructure`, `interface`. Works when the project is small or strongly layered.
+- **Package by feature** — top-level dirs for `users`, `billing`, `inventory`, each with its own internal layering. Scales better.
+
+Pick one per project. Mixing both creates inconsistency.
+
+## § 6 — Anti-patterns
+
+- **God modules** named `utils`, `helpers`, `common`, `misc`, `shared` — these accumulate unrelated code. Be specific.
+- **Premature abstraction** — interfaces with a single implementer and no foreseeable second one. Wait for the second case.
+- **Anaemic domain** — entities reduced to data bags with all logic in services. Logic that operates on an entity's invariants belongs on the entity.
+- **Leaky abstractions** — adapters returning ORM-specific or driver-specific types from interfaces meant to be portable.

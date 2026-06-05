@@ -24,14 +24,7 @@ def _find_project_root(start: Path) -> Path:
 
 
 PROJECT_ROOT = _find_project_root(SKILL_ROOT)
-
-# Rules can live in two places:
-#   - consumer layout: <project>/.claude/rules/
-#   - engine layout:   <cycles-engine>/core/rules/
-# The skill is portable; pick whichever exists.
-_consumer_rules = PROJECT_ROOT / ".claude" / "rules"
-_engine_rules = PROJECT_ROOT / "core" / "rules"
-RULES_DIR = _consumer_rules if _consumer_rules.is_dir() else _engine_rules
+RULES_DIR = PROJECT_ROOT / ".claude" / "rules"
 CONCEPTS_DIR = PROJECT_ROOT / ".claude" / "knowledge-base" / "concepts" / "plan-confidence"
 
 

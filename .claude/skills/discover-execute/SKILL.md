@@ -1,14 +1,14 @@
 ---
 name: discover-execute
-description: Executa um discovery plan via halt-loop (ralph-loop-style autonomous iteration) sobre as fontes declaradas no plano — referências locais em .claude/knowledge-base/references/ e/ou URLs allowlisted via .claude/rules/discover-web-allowlist.txt. Produz blueprint técnico em .claude/knowledge-base/discoveries/blueprints/{slug}-blueprint.md. Use após /discover-edge-cases ter aprovado o plano.
+description: Executes a discovery plan via halt-loop (ralph-loop-style autonomous iteration) over the sources declared in the plan — local references under knowledge-base/references/ e/ou URLs allowlisted via rules/discover-web-allowlist.txt. Produces a technical blueprint at knowledge-base/discoveries/blueprints/{slug}-blueprint.md. Use after /discover-edge-cases has approved the plan.
 user-invocable: true
-allowed-tools: Read Glob Grep Bash Write Edit
+allowed-tools: Read Glob Grep Bash Write Edit Skill
 argument-hint: "{plan-slug} [--max-iterations 30]"
 ---
 
 # Discover-Execute — Halt-Loop Deep-Research Driver
 
-Reads an approved discovery plan, then drives a halt-loop investigation across `.claude/knowledge-base/references/` (Mem0, Letta, LangMem), producing a structured technical blueprint.
+Reads an approved discovery plan, then drives a halt-loop investigation across `.claude/knowledge-base/references/` (Project A, Project B, Project C), producing a structured technical blueprint.
 
 **Architecture:** wraps the `ralph-loop` plugin's autonomous-iteration mechanism (Stop hook + state file) with a discovery-specific prompt template. Each iteration answers one or more research questions from the plan, appends to the blueprint, and re-evaluates "are all questions answered + all citations real + all coverage corners covered?"
 

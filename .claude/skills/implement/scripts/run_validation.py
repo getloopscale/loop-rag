@@ -7,6 +7,11 @@ Runs (and gates on):
   - npm run lint
   - npm run test:coverage (≥ 90% on changed files; 100% on critical paths)
   - Wiring summary — aggregates check_wiring.py per changed symbol
+  - Code-quality (per ADR 0002): invokes /code-quality and gates on verdict.
+    FAIL_HARD/INVALID → validation FAIL (exit 1).
+    FAIL_SOFT/PASS_WITH_CAVEATS → WARN, not blocking.
+    PASS → no impact.
+    Override with --no-code-quality (escape for pre-code / CI without the skill).
 
 Outputs JSON validation report. Saves a markdown summary at:
   .claude/knowledge-base/reviews/{slug}-implement-validate-{date}.md
@@ -20,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -227,24 +231,174 @@ def wiring_summary(project_root: Path, slug: str) -> dict[str, Any]:
     }
 
 
+def check_code_quality(project_root: Path, plan_slug: str, *, skip: bool = False) -> dict[str, Any]:
+    """Invoke /code-quality and translate its verdict into a validation check.
+
+    Per ADR 0002 (cq-gate-in-validate):
+      - PASS              → check.status = PASS
+      - PASS_WITH_CAVEATS → check.status = WARN (not blocking)
+      - FAIL_SOFT         → check.status = WARN (not blocking)
+      - FAIL_HARD         → check.status = FAIL (blocks IMPLEMENTATION_COMPLETE)
+      - INVALID           → check.status = FAIL
+      - script missing / parse error → SKIP (graceful — do NOT block when CQ is
+        not installed)
+    """
+    if skip:
+        return {
+            "name": "code_quality",
+            "status": "SKIP",
+            "reason": "--no-code-quality flag set",
+        }
+
+    # cq_invoke is a sibling skill helper — import it from this skill's neighbor in
+    # the `plan` repo, NOT from the consumer project_root (which may have neither).
+    # Sibling layout: skills/implement/scripts/run_validation.py
+    #              ↳ skills/code-quality/scripts/cq_invoke.py
+    cq_invoke_dir = Path(__file__).resolve().parent.parent.parent / "code-quality" / "scripts"
+    try:
+        sys.path.insert(0, str(cq_invoke_dir))
+        import cq_invoke  # type: ignore[import-not-found]
+    except ImportError:
+        return {
+            "name": "code_quality",
+            "status": "SKIP",
+            "reason": "cq_invoke helper not importable",
+        }
+
+    summary = cq_invoke.invoke(plan_slug, project_root)
+    if summary is None:
+        return {
+            "name": "code_quality",
+            "status": "SKIP",
+            "reason": "/code-quality script unavailable or invocation failed",
+        }
+
+    verdict = summary.get("verdict", "UNKNOWN")
+    score_cap = summary.get("score_cap", 100)
+    hard_caps = summary.get("hard_caps_triggered", [])
+
+    if verdict in ("FAIL_HARD", "INVALID"):
+        status = "FAIL"
+    elif verdict in ("FAIL_SOFT", "PASS_WITH_CAVEATS"):
+        status = "WARN"
+    elif verdict == "PASS":
+        status = "PASS"
+    else:
+        status = "PARTIAL"
+
+    return {
+        "name": "code_quality",
+        "status": status,
+        "verdict": verdict,
+        "score_cap": score_cap,
+        "hard_caps_triggered": list(hard_caps),
+        "languages_audited": summary.get("languages_audited", []),
+    }
+
+
+def check_dogfood_run(project_root: Path, plan_slug: str, *, skip: bool = False) -> dict[str, Any]:
+    """Invoke /dogfood-run and translate its verdict into a validation check.
+
+    Per dogfood-run-golden-rule § 4 — WARN-only invariant (LOCKED):
+      - DOGFOOD_PASS              → check.status = PASS
+      - DOGFOOD_PASS_WITH_CAVEATS → check.status = WARN (not blocking)
+      - DOGFOOD_REGRESSION        → check.status = WARN (NEVER FAIL — the
+                                    HARD gate is /code-quality; doubling-up
+                                    gates on LLM flakiness is FORBIDDEN)
+      - DOGFOOD_BLOCKED           → check.status = WARN (pre-condition
+                                    absent is operator-fixable infrastructure,
+                                    NOT a code defect)
+      - df_invoke returned None / script missing → SKIP (graceful — never
+        blocks when /dogfood-run is not installed)
+
+    This function is the canonical enforcer of dogfood-run-golden-rule § 4.
+    Any code path here that returns status "FAIL" violates the invariant
+    and requires an ADR + project-owner sign-off to change.
+    """
+    if skip:
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": "--no-dogfood-run flag set",
+        }
+
+    # df_invoke is a sibling skill helper — import it from this skill's
+    # neighbor in the `plan` repo, NOT from the consumer project_root.
+    # Sibling layout: skills/implement/scripts/run_validation.py
+    #              ↳ skills/dogfood-run/scripts/df_invoke.py
+    df_invoke_dir = Path(__file__).resolve().parent.parent.parent / "dogfood-run" / "scripts"
+    try:
+        sys.path.insert(0, str(df_invoke_dir))
+        import df_invoke  # type: ignore[import-not-found]
+    except ImportError:
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": "df_invoke helper not importable",
+        }
+
+    summary = df_invoke.invoke(plan_slug, project_root)
+    if summary is None:
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": "/dogfood-run script unavailable or invocation failed",
+        }
+
+    verdict = summary.get("verdict", "UNKNOWN")
+    # LOCKED per dogfood-run-golden-rule § 4 — WARN-only.
+    # The ONLY mapping that returns PASS is the literal DOGFOOD_PASS verdict.
+    # Every other verdict maps to WARN. NEVER FAIL.
+    status = "PASS" if verdict == "DOGFOOD_PASS" else "WARN"
+
+    return {
+        "name": "dogfood_run",
+        "status": status,
+        "verdict": verdict,
+        "score_cap": summary.get("score_cap", 0),
+        "hard_caps_triggered": list(summary.get("hard_caps_triggered", [])),
+        "scenarios_run": summary.get("scenarios_run", 0),
+        "regression_count": summary.get("regression_count", 0),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Final validation gate for /implement.")
     parser.add_argument("slug", help="Plan slug (matches .claude/knowledge-base/implementations/{slug}-implementation.md)")
     parser.add_argument("--project-root", type=Path, default=None)
     parser.add_argument("--no-write-report", action="store_true", help="don't save a markdown report")
+    parser.add_argument(
+        "--no-code-quality",
+        action="store_true",
+        help="skip the /code-quality gate (per ADR 0002; escape hatch for pre-code phase)",
+    )
+    parser.add_argument(
+        "--no-dogfood-run",
+        action="store_true",
+        help="skip the /dogfood-run gate (per dogfood-run-golden-rule § 4 — WARN-only sibling; "
+        "escape hatch for pre-code phase or CI without OPENAI_API_KEY)",
+    )
     args = parser.parse_args()
 
     project_root = args.project_root if args.project_root else _find_project_root(Path.cwd())
 
+    # check_dogfood_run is inserted BEFORE check_code_quality per plan T4.1:
+    # if /code-quality fails HARD, the validation aggregator exits non-zero;
+    # ordering dogfood-run FIRST guarantees evidence file gets written even
+    # when CQ subsequently fails. WARN-only invariant prevents dogfood-run
+    # itself from ever inducing a FAIL.
     checks = [
         check_npm_test(project_root),
         check_npm_typecheck(project_root),
         check_npm_lint(project_root),
         check_coverage(project_root),
         wiring_summary(project_root, args.slug),
+        check_dogfood_run(project_root, args.slug, skip=args.no_dogfood_run),
+        check_code_quality(project_root, args.slug, skip=args.no_code_quality),
     ]
 
     fails = [c for c in checks if c.get("status") == "FAIL"]
+    warns = [c for c in checks if c.get("status") == "WARN"]
     skips = [c for c in checks if c.get("status") == "SKIP"]
     overall = "FAIL" if fails else ("PARTIAL" if skips else "PASS")
 
@@ -257,6 +411,7 @@ def main() -> int:
         "summary": {
             "total": len(checks),
             "pass": sum(1 for c in checks if c.get("status") == "PASS"),
+            "warn": len(warns),  # EC-1 absorbed: WARN now visible in summary count
             "fail": len(fails),
             "skip": len(skips),
             "n_a": sum(1 for c in checks if c.get("status") == "N/A"),
@@ -274,7 +429,7 @@ def main() -> int:
 
 **Date:** {today}
 **Overall:** {overall}
-**Total checks:** {len(checks)} (PASS: {report['summary']['pass']}, FAIL: {len(fails)}, SKIP: {len(skips)})
+**Total checks:** {len(checks)} (PASS: {report['summary']['pass']}, WARN: {len(warns)}, FAIL: {len(fails)}, SKIP: {len(skips)})
 
 ## Checks
 
