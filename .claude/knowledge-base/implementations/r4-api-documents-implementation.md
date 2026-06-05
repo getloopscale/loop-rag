@@ -32,7 +32,7 @@
 | T1.2 | Phase 1 / T1.2 — schema migration (lib changes per D7) | committed | defer→T3.2/T4.2 | defer→T5.1 | n/a | 7cb0fb8 |
 | T0.2 | Phase 0 / T0.2 — apply schema migration (db:push post-T1.2) | committed | n/a | n/a | n/a | (this commit) |
 | T2.1 | Phase 2 / T2.1 — NEW lib/sha256-hash.ts | committed | defer→T4.2 | defer→T5.1 | n/a | a2987f5 |
-| T2.2 | Phase 2 / T2.2 — NEW lib/token-bucket.ts | pending | — | — | — | — |
+| T2.2 | Phase 2 / T2.2 — NEW lib/token-bucket.ts | committed | defer→T4.1 | defer→T5.1 | n/a | 21703a4 |
 | T2.3 | Phase 2 / T2.3 — NEW lib/queue.ts pg-boss factory | pending | — | — | — | — |
 | T2.4 | Phase 2 / T2.4 — NEW lib/ingest-state-machine.ts (+ deleting state per EC-3) | pending | — | — | — | — |
 | T2.5 | Phase 2 / T2.5 — NEW lib/url-safety.ts (EC-1 SSRF guard) | pending | — | — | — | — |
