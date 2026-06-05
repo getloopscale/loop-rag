@@ -2,8 +2,8 @@
 name: discover-improve
 description: Iteratively improve a blueprint's discover-confidence score by applying deterministic fixes + LLM-driven semantic fixes via a halt-loop (ralph-loop-style autonomous iteration). Mirrors /plan-improve but for blueprints.
 user-invocable: true
-allowed-tools: Read Glob Grep Bash Write Edit
-argument-hint: "{blueprint-slug} [--target SHIPPABLE_WITH_CAVEATS] [--max-iterations N — optional user cap; no engine cap]"
+allowed-tools: Read Glob Grep Bash Write Edit Skill
+argument-hint: "{blueprint-slug} [--target SHIPPABLE_WITH_CAVEATS] [--max-iterations 20]"
 ---
 
 # Discover-Improve — Iterative Blueprint Score Lifter
@@ -39,7 +39,7 @@ Where `{slug}` is the basename of a blueprint file in `.claude/knowledge-base/di
 Defaults:
 
 - `--target`: `SHIPPABLE_WITH_CAVEATS` (the realistic ceiling for auto-improvement)
-- `--max-iterations`: unset — the engine does NOT cap. Loop runs until target reached OR no progress in 2 consecutive iterations OR user explicitly passes a cap (e.g., for scoping).
+- `--max-iterations`: `20`
 
 ### Step 2 — Resolve blueprint path
 
@@ -100,13 +100,13 @@ After the loop terminates:
 - The skill SHALL NOT modify the upstream discovery plan (use `/discover-plan` to revise the plan).
 - The skill SHALL NOT commit or push to git.
 - The skill SHALL NOT emit `<promise>BLUEPRINT_IMPROVED</promise>` falsely.
-- The loop SHALL respect `--max-iterations` when the user explicitly passes one. Without the flag, the loop has no engine-imposed cap.
+- The loop SHALL NOT iterate beyond `--max-iterations`.
 
-## Convergence (not "hard limits" — engine does not cap)
+## Hard limits
 
 - `apply_fixes.py` is DETERMINISTIC — same input always produces same output. Idempotent. Cost: $0.
 - Phase B LLM iterations use the main model.
-- Convergence heuristic: if the loop sees no improvement in 2 consecutive iterations, the blueprint is probably structurally broken. The skill SHOULD emit `<promise>BLUEPRINT_IMPROVED</promise>` honestly with the partial score AND a recommendation to re-execute via `/discover-execute`. The user, NOT the engine, decides whether to continue.
+- Maximum reasonable `--max-iterations`: ~30. Beyond that, the blueprint is probably structurally broken and needs human re-execute via `/discover-execute`.
 
 ## Output
 
@@ -126,7 +126,7 @@ Changes applied:
   empty_corners_resolved_via_adr: 1
 
 Remaining issues (need human):
-  - Q5 — Letta citation `letta/services/memory.py:142` does not exist; mark as BLOCKED but no replacement found.
+  - Q5 — Project B citation `project-b/services/memory.py:142` does not exist; mark as BLOCKED but no replacement found.
   - Coverage Matrix row 8 — unmapped gap, marked TODO (loop could not justify deferral).
 
 Diff: <git diff against working tree>
@@ -145,4 +145,4 @@ Diff: <git diff against working tree>
 - **Phase A fixes can over-correct.** Replacing "should" with "must" in a blueprint where "should" is a hedge ("the codebase should be < 50KB") may sound stronger than the evidence warrants. Acceptable trade-off because the rubric penalizes weak imperatives.
 - **Phase B (empty-corner deferral) depends on LLM judgment.** The loop instructs Claude to leave TODO comments rather than fabricate, but the line between "credible ADR for deferral" and "fabricated rationale" is judgment-call.
 - **Fabricated citations cannot be auto-fixed.** The fix is to MARK them as blocked, not to invent a correct path. Human must re-execute that section of the discovery.
-- **Loop terminates** when EITHER target reached OR no improvement seen in 2 consecutive iterations OR user-supplied `--max-iterations` reached. The engine does NOT impose its own iteration cap.
+- **Loop terminates** when EITHER target reached OR max-iterations OR no improvement seen in 2 consecutive iterations.
