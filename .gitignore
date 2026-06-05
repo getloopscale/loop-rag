@@ -61,8 +61,11 @@ htmlcov/
 .claude/knowledge-base/implementations/.progress-*.json
 .claude/knowledge-base/discoveries/.progress-*.json
 
-# Dogfood evidence files — generated per run, .gitkeep anchors the dir
+# Dogfood evidence files — generated per run, .gitkeep anchors the dir.
+# Both flat (legacy) and nested (dogfood-run-skill v1.1+ runs) artifacts excluded.
+# Each run writes a directory YYYY-MM-DD-HHMMSS-{slice}/{run.json,run.md}.
 .claude/knowledge-base/dogfood/evidence/*.json
+.claude/knowledge-base/dogfood/evidence/*-*/
 
 # Compaction snapshots
 .claude/.compaction-snapshots/
