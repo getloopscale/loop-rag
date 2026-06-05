@@ -28,6 +28,21 @@ interface SubCaseResult {
   readonly error?: string;
 }
 
+/**
+ * H5 absorbed (F-test-2 — UNIQUE collision on second run): collections.name
+ * is UNIQUE NOT NULL at the schema level. Without a per-run nonce, the
+ * second invocation of `SLICE_SLUG=r4-api-collections-pg pnpm dogfood-run`
+ * would collide on fixed names like 'dogfood-s001' / 'list-target' / etc,
+ * surface as 500, and trip DOGFOOD_REGRESSION. `_nonce` is computed once
+ * per scenario invocation so all sub-cases within a single run share it
+ * (preserving log-readability) but distinct runs get distinct values.
+ */
+const _nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function _withNonce(base: string): string {
+  return `${base}-${_nonce}`;
+}
+
 async function _postCollection(ctx: ScenarioCtx, body: unknown, contentType: string | null = 'application/json'): Promise<Response> {
   const headers: Record<string, string> = {};
   if (contentType !== null) headers['content-type'] = contentType;
@@ -56,12 +71,13 @@ async function _subCase1_status201WithIdPattern(ctx: ScenarioCtx): Promise<SubCa
 }
 
 async function _subCase2_echoesProvidedName(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  const expected = _withNonce('dogfood-s001');
   try {
-    const res = await _postCollection(ctx, { name: 'dogfood-s001' });
+    const res = await _postCollection(ctx, { name: expected });
     if (res.status !== 201) return { name: 'echoes_provided_name', passed: false, error: `expected 201, got ${res.status}` };
     const body = await res.json() as { name?: string | null };
-    if (body.name !== 'dogfood-s001') {
-      return { name: 'echoes_provided_name', passed: false, error: `expected name 'dogfood-s001', got ${JSON.stringify(body.name)}` };
+    if (body.name !== expected) {
+      return { name: 'echoes_provided_name', passed: false, error: `expected name '${expected}', got ${JSON.stringify(body.name)}` };
     }
     return { name: 'echoes_provided_name', passed: true };
   } catch (err) {
@@ -103,7 +119,7 @@ async function _subCase4_noBody201(ctx: ScenarioCtx): Promise<SubCaseResult> {
 
 async function _subCase5_listIncludesCreated(ctx: ScenarioCtx): Promise<SubCaseResult> {
   try {
-    const created = await (await _postCollection(ctx, { name: 'list-target' })).json() as { id?: string };
+    const created = await (await _postCollection(ctx, { name: _withNonce('list-target') })).json() as { id?: string };
     if (typeof created.id !== 'string') {
       return { name: 'list_includes_created', passed: false, error: 'POST did not return an id' };
     }
@@ -124,8 +140,9 @@ async function _subCase5_listIncludesCreated(ctx: ScenarioCtx): Promise<SubCaseR
 }
 
 async function _subCase6_getByIdRoundtrip(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  const expected = _withNonce('getbyid-target');
   try {
-    const created = await (await _postCollection(ctx, { name: 'getbyid-target' })).json() as { id?: string };
+    const created = await (await _postCollection(ctx, { name: expected })).json() as { id?: string };
     if (typeof created.id !== 'string') {
       return { name: 'get_by_id_roundtrip', passed: false, error: 'POST did not return an id' };
     }
@@ -135,8 +152,8 @@ async function _subCase6_getByIdRoundtrip(ctx: ScenarioCtx): Promise<SubCaseResu
     if (body.id !== created.id) {
       return { name: 'get_by_id_roundtrip', passed: false, error: `id mismatch: created ${created.id}, got ${body.id}` };
     }
-    if (body.name !== 'getbyid-target') {
-      return { name: 'get_by_id_roundtrip', passed: false, error: `name mismatch: expected 'getbyid-target', got ${JSON.stringify(body.name)}` };
+    if (body.name !== expected) {
+      return { name: 'get_by_id_roundtrip', passed: false, error: `name mismatch: expected '${expected}', got ${JSON.stringify(body.name)}` };
     }
 
     // 404 path for unknown id
@@ -151,20 +168,22 @@ async function _subCase6_getByIdRoundtrip(ctx: ScenarioCtx): Promise<SubCaseResu
 }
 
 async function _subCase7_patchRename(ctx: ScenarioCtx): Promise<SubCaseResult> {
+  const original = _withNonce('patch-original');
+  const renamed = _withNonce('patch-renamed');
   try {
-    const created = await (await _postCollection(ctx, { name: 'patch-original' })).json() as { id?: string };
+    const created = await (await _postCollection(ctx, { name: original })).json() as { id?: string };
     if (typeof created.id !== 'string') {
       return { name: 'patch_rename', passed: false, error: 'POST did not return an id' };
     }
     const patchRes = await ctx.fetch(`${ctx.baseUrl}/v1/collections/${created.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'patch-renamed' }),
+      body: JSON.stringify({ name: renamed }),
     });
     if (patchRes.status !== 200) return { name: 'patch_rename', passed: false, error: `expected 200, got ${patchRes.status}` };
     const body = await patchRes.json() as { name?: string | null };
-    if (body.name !== 'patch-renamed') {
-      return { name: 'patch_rename', passed: false, error: `expected name 'patch-renamed', got ${JSON.stringify(body.name)}` };
+    if (body.name !== renamed) {
+      return { name: 'patch_rename', passed: false, error: `expected name '${renamed}', got ${JSON.stringify(body.name)}` };
     }
 
     // 404 path
@@ -184,7 +203,7 @@ async function _subCase7_patchRename(ctx: ScenarioCtx): Promise<SubCaseResult> {
 
 async function _subCase8_deleteRemoves(ctx: ScenarioCtx): Promise<SubCaseResult> {
   try {
-    const created = await (await _postCollection(ctx, { name: 'delete-target' })).json() as { id?: string };
+    const created = await (await _postCollection(ctx, { name: _withNonce('delete-target') })).json() as { id?: string };
     if (typeof created.id !== 'string') {
       return { name: 'delete_removes', passed: false, error: 'POST did not return an id' };
     }
@@ -232,7 +251,8 @@ async function _subCase9_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
     };
   }
   try {
-    const created = (await (await _postCollection(ctx, { name: 'pg-roundtrip' })).json()) as {
+    const expected = _withNonce('pg-roundtrip');
+    const created = (await (await _postCollection(ctx, { name: expected })).json()) as {
       id?: string;
       name?: string | null;
     };
@@ -241,6 +261,26 @@ async function _subCase9_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
         name: 'persistence_roundtrip_pg',
         passed: false,
         error: 'POST did not return an id',
+      };
+    }
+    // H4 absorbed (F-test-1 / F-tests-2): also exercise the null-name →
+    // synthetic INSERT → reverse-mapping → null path at the dogfood layer.
+    // The dogfood gate runs on every /implement halt-loop while the
+    // integration suite does not — without this assertion, a regression of
+    // _mapRow to prefix-based reversal would slip past the slice-evolutive
+    // regression detector.
+    const createdNullName = (await (await _postCollection(ctx, {})).json()) as {
+      id?: string;
+      name?: string | null;
+    };
+    if (typeof createdNullName.id !== 'string') {
+      return { name: 'persistence_roundtrip_pg', passed: false, error: 'POST {} did not return an id' };
+    }
+    if (createdNullName.name !== null) {
+      return {
+        name: 'persistence_roundtrip_pg',
+        passed: false,
+        error: `expected HTTP body.name=null for null POST, got ${JSON.stringify(createdNullName.name)}`,
       };
     }
     // Raw DB read — bypasses the HTTP read path so we prove persistence,
@@ -261,11 +301,32 @@ async function _subCase9_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
         };
       }
       const row = result.rows[0];
-      if (row === undefined || row.name !== 'pg-roundtrip') {
+      if (row === undefined || row.name !== expected) {
         return {
           name: 'persistence_roundtrip_pg',
           passed: false,
-          error: `expected DB name 'pg-roundtrip', got ${JSON.stringify(row?.name)}`,
+          error: `expected DB name '${expected}', got ${JSON.stringify(row?.name)}`,
+        };
+      }
+      // H4: assert the null-name row stored synthetic 'unnamed-{id.slice(-8)}'
+      const syntheticExpected = `unnamed-${createdNullName.id.slice(-8)}`;
+      const nullResult = await client.query<{ name: string }>(
+        'SELECT name FROM collections WHERE id = $1',
+        [createdNullName.id],
+      );
+      if (nullResult.rowCount === 0) {
+        return {
+          name: 'persistence_roundtrip_pg',
+          passed: false,
+          error: `null-name id ${createdNullName.id} not found in DB`,
+        };
+      }
+      const nullRow = nullResult.rows[0];
+      if (nullRow === undefined || nullRow.name !== syntheticExpected) {
+        return {
+          name: 'persistence_roundtrip_pg',
+          passed: false,
+          error: `null-name DB row should store synthetic '${syntheticExpected}', got ${JSON.stringify(nullRow?.name)} — EC-2 invariant regression`,
         };
       }
       return { name: 'persistence_roundtrip_pg', passed: true };
