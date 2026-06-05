@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern || true",
+    "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern",
     "test": "vitest run --config vitest.contract.config.ts",
     "test:dogfood": "vitest run --config vitest.dogfood.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
@@ -31,9 +31,12 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/pg": "^8.11.0",
+    "eslint": "^9.0.0",
+    "eslint-plugin-import": "^2.30.0",
     "globby": "^14.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.4.0",
+    "typescript-eslint": "^8.0.0",
     "vitest": "^4.0.0"
   },
   "repository": {

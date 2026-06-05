@@ -65,4 +65,4 @@ This is the **first** entry of `packages/api/dogfood/scenarios/sN-{slug}/`. Each
 
 ## Concurrency safety
 
-All 8 sub-cases are executed via `Promise.all` because each one creates its OWN collection (no cross-sub-case dependency). Per F-dom-1 absorbed in `eec8c98`, the API now defaults to a fresh `InMemoryCollectionsRepository` per `createApp()` call, so the singleton-leak that would have made Promise.all unsafe is closed.
+All 9 sub-cases are executed via `Promise.all` because each one creates its OWN collection (no cross-sub-case dependency). Per F-dom-1 absorbed in `eec8c98`, every `createApp()` call now constructs a fresh `CollectionsRepository` (in-memory OR Postgres-injected) — no module-level singleton leak. Sub-case 9 (`persistence_roundtrip_pg`) opens its own `pg.Client` independent of the runner's pool, so concurrent Promise.all execution does not contend with the app's pool.

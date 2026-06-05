@@ -19,9 +19,9 @@ import type { Pool } from 'pg';
 
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
+import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
-import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 
 export interface CreateAppOptions {
   /** Reserved for future auth injection (per loopmem `AuthVerifier` shape). */

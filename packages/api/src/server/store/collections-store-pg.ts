@@ -40,11 +40,10 @@
  * preserves the bidirectional contract.
  */
 import { createId } from '@paralleldrive/cuid2';
+import { collections } from 'looprag/vectorstore';
 import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
-
-import { collections } from 'looprag/vectorstore';
 
 import type {
   Collection,
@@ -86,14 +85,13 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
     async create(input: CreateCollectionInput): Promise<Collection> {
       const id = `${ID_PREFIX}${createId()}`;
       const nameOrSynthetic = typeof input.name === 'string' ? input.name : _synthesizeName(id);
-      const metadataValue = (input.metadata ?? null) as unknown;
 
       const [row] = await db
         .insert(collections)
         .values({
           id,
           name: nameOrSynthetic,
-          metadata_schema: metadataValue as CollectionRow['metadata_schema'],
+          metadata_schema: input.metadata ?? null,
         })
         .returning();
 
@@ -136,9 +134,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
               ? input.name
               : _synthesizeName(id);
         const nextMetadata =
-          input.metadata === undefined
-            ? existingRow.metadata_schema
-            : ((input.metadata ?? null) as CollectionRow['metadata_schema']);
+          input.metadata === undefined ? existingRow.metadata_schema : input.metadata ?? null;
 
         const [updated] = await tx
           .update(collections)
