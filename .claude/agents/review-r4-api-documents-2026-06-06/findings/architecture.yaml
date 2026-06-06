@@ -1,0 +1,565 @@
+agent: review-r4-api-documents-architecture
+review_target: main..HEAD for plan r4-api-documents (v1.3)
+plan: .claude/knowledge-base/plans/r4-api-documents-plan.md
+findings:
+  - id: F-arch-1
+    severity: HIGH
+    file: packages/api/src/worker.ts
+    line: 185-192
+    plan_ref: T4.1 + ADR D7 § Consequences / Goal § s002 sub-cases
+    summary: Worker boot wires a placeholder executeStage that silently transitions every doc to status='ready' without producing chunks/embeddings — production scaffold ships a "fake-ready" pipeline
+    evidence: |
+      // packages/api/src/worker.ts:185-192
+      // Placeholder executeStage: writes a marker output_ref and returns.
+      // Real pipeline.ingest wiring lands at slice `r4-api-worker-pipeline-wiring`
+      const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
+        logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
+        return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
+      };
+      // ... combined with createIngestJobHandler:103
+      await deps.docsRepo.update(docId, { status: 'ready' });
+
+      Plan Goal explicitly requires "POST raw TXT → poll until status=ready ≤ 30s →
+      raw SELECT documents+chunks+embeddings counts > 0". With the placeholder,
+      counts are 0 — silently. The worker reports success but produces no work.
+    recommended_action: |
+      EITHER (a) refuse to boot the worker entrypoint when placeholder is in use
+      (e.g., env flag `LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER=1` required to start, fail-fast
+      otherwise per Unbreakable Rule 3 Honestidade Extrema), OR (b) gate worker.ts top-level
+      boot behind a feature flag and remove the auto-boot guard until `r4-api-worker-pipeline-wiring`
+      lands. Current state ships a deployment-ready entrypoint that silently lies about
+      ingest completion — exactly the failure mode dogfood + integration tests
+      cannot detect (s002 doesn't run the worker; integration tests use fake queue).
+
+  - id: F-arch-2
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 23-27, 239-254
+    plan_ref: T4.2 EC-3 absorbed + plan v1.1 Absorbed MUST-FIX § EC-3 + ADR D5
+    summary: DELETE handler does NOT call queue.cancel(jobId) — EC-3 cancel-before-cascade is "DEFERRED" in code despite plan v1.1 explicitly absorbing it as MUST-FIX
+    evidence: |
+      // packages/api/src/server/handlers/documents.ts:23-27 (doc comment)
+      //  - EC-3 DELETE: status transition to 'deleting' BEFORE cascade.
+      //    boss.cancel(jobId) OPTIMIZATION DEFERRED — the worker (T4.1)
+      //    self-aborts on next per-stage status check; correctness preserved
+      //    via state machine. Backlog:
+      //    `r4-api-documents-delete-cancel-optimization`.
+
+      // packages/api/src/server/handlers/documents.ts:239-254
+      app.delete('/v1/documents/:id', async (c) => {
+        const id = c.req.param('id');
+        const doc = await deps.repository.get(id);
+        if (doc === undefined) return notFound(c, id);
+        if (isCancellable(doc.status)) {
+          await deps.repository.update(id, { status: 'deleting' });
+        }
+        await deps.repository.delete(id);   // NO queue.cancel call anywhere
+        return c.body(null, 204);
+      });
+
+      Plan v1.1 § EC-3 absorbed (line 882-884):
+      "T4.2 DELETE handler: if isCancellable(doc.status) → repo.transitionStatus(id, 'deleting')
+       THEN queue.cancel(doc.internal.job_id) THEN repo.delete(id)"
+
+      The handler also has `queue?: PgBoss` in DocumentsRoutesDeps but the DELETE
+      branch never references queue at all. Worker self-abort is correct but the
+      job stays in pg-boss queue table burning resources until pg-boss garbage
+      collects it. More importantly, this DOWNGRADES an absorbed MUST-FIX to a
+      backlog item without ADR.
+    recommended_action: |
+      Add queue.cancel(jobId) wiring in DELETE: persist the pg-boss job id on
+      documents.internal_job_id (new column OR jsonb metadata field), then call
+      `await deps.queue?.cancel(doc.internal_job_id)` before repo.delete. If
+      truly deferred, add an ADR in the plan documenting why the absorbed MUST-FIX
+      is being demoted (Unbreakable Rule 4: changes to plan-locked decisions require
+      explicit revision, not handler-comment deferrals).
+
+  - id: F-arch-3
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 13-14, plus absence everywhere
+    plan_ref: Goal + Objective checklist line 54 + Coverage Matrix row 15
+    summary: POST /v1/documents/:id/retry endpoint missing entirely — Coverage Matrix claims 15/15 (100%) but retry endpoint required by Goal is unimplemented
+    evidence: |
+      // packages/api/src/server/handlers/documents.ts:13-14
+      // DEFERRED:
+      //  - POST /v1/documents/:id/retry — requires full T3.3 checkpoint
+      //    integration; backlog slice `r4-api-documents-retry-endpoint`
+
+      Plan line 54 (Objective checklist):
+      "NEW handlers/documents.ts (POST raw + POST url + GET by_id + GET list + PATCH
+       + DELETE + POST :id/retry)"
+      Plan line 720 (T5.1 integration scenarios):
+      "11. POST /v1/documents/:id/retry on failed doc → re-runs from last checkpoint"
+      Plan Coverage Matrix row 11 (line 770) and ADR D6 + Risk #4 all reference
+      retry as part of the slice.
+
+      Per `grep -rn "/retry\|POST.*retry" packages/api/src/`:
+        - 0 implementations
+        - 5 doc-only mentions all saying "deferred"
+    recommended_action: |
+      EITHER implement the minimal retry endpoint (read checkpoints, skip
+      completed stages, re-enqueue), OR formally update plan v1.3 → v1.4 with
+      retry deferral as a new ADR + adjust Coverage Matrix accordingly so
+      the gate doesn't claim 100% coverage. The current state silently breaks
+      Goal acceptance.
+
+  - id: F-arch-4
+    severity: HIGH
+    file: packages/api/src/worker.ts
+    line: 94-101
+    plan_ref: ADR D6 + plan line 575 + Risk #4
+    summary: Worker iterates ALL stages every job — checkpointsRepo is write-only, never read for resume; retry would re-pay full embedding cost
+    evidence: |
+      // packages/api/src/worker.ts:94-101
+      for (const stage of STAGES) {
+        const doc = await deps.docsRepo.get(docId);
+        if (doc === undefined) return;
+        if (doc.status === 'deleting') return;
+        if (isTerminal(doc.status)) return;
+        const outputRef = await deps.executeStage(stage, doc);
+        await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
+      }
+
+      `checkpointsRepo.readCheckpoints` and `listCompletedStages` (defined in
+      checkpoints-store-pg.ts:34-37) are NEVER consumed by the worker. The
+      handler iterates over the hard-coded STAGES array unconditionally.
+
+      ADR D6 (plan line 108):
+      "POST /v1/documents/{id}/retry reads checkpoints + skips completed stages
+       → avoids re-embedding cost (real $ saving on OpenAI bills)."
+
+      Cost-saving claim is unimplemented. The checkpoint reader API is dead code
+      until the deferred retry endpoint lands.
+    recommended_action: |
+      Even with retry endpoint deferred, the worker SHOULD already read
+      `checkpointsRepo.listCompletedStages(docId)` at handler entry and skip
+      stages whose name is present — this absorbs the resume semantic at the
+      worker layer so retry endpoint becomes a thin re-enqueue. Today the
+      asymmetric write-only checkpoint pattern is a YAGNI smell PRESENT BUT
+      UNUSED — pick a side per Unbreakable Rule 11.
+
+  - id: F-arch-5
+    severity: HIGH
+    file: packages/api/src/server/lib/token-bucket.ts
+    line: full file + worker.ts (no consumer)
+    plan_ref: T2.2 + ADR D5 + Coverage Matrix row 5 + Risk #5 + #6
+    summary: token-bucket.ts exported but NEVER consumed by worker or handler — backpressure primitive ships unused, ADR D5 single-worker cap rationale collapses
+    evidence: |
+      $ grep -rn "createTokenBucket\|TokenBucket\|token-bucket" packages/api/src/ \
+          --include="*.ts" | grep -v ".test.ts"
+      packages/api/src/server/lib/token-bucket.ts:2: * In-process token-bucket ...
+      packages/api/src/server/lib/token-bucket.ts:28:export interface TokenBucket {
+      packages/api/src/server/lib/token-bucket.ts:37:export function createTokenBucket(opts: {
+
+      Only its own file references it. Plan ADR D5 (line 124-135) declares this
+      lib as THE primitive that justifies the single-worker `replicas: 1` cap,
+      AND Coverage Matrix row 5 lists "T2.2 + T4.1 — token-bucket lib + worker
+      consume before embedder". The worker never consumes it.
+
+      Worker.ts has placeholder executeStage that DOESN'T call OpenAI, so the
+      lack of token-bucket wiring is masked by F-arch-1. When the real pipeline
+      lands, somebody will need to retrofit token-bucket — or the single-worker
+      cap rationale (Risk #6) doesn't apply because there's no rate limiter to
+      coordinate across workers anyway.
+    recommended_action: |
+      EITHER wire createTokenBucket() into the worker boot block (e.g., inject
+      into executeStage's closure for embedding stage), OR remove the lib +
+      ADR D5 + Risk #6 from the plan and re-scope as part of
+      `r4-api-worker-pipeline-wiring` backlog. Current state is dead-code-by-
+      promise — a YAGNI/Coverage Matrix integrity violation.
+
+  - id: F-arch-6
+    severity: HIGH
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    line: 35-40, 91-93
+    plan_ref: ADR D7 + plan line 21-28 + lib document-status.ts
+    summary: API-layer DocumentStatus adds 'deleting' state not present in lib's Zod schema — type assertion in _mapRow bypasses validation; lib contract drift acknowledged-but-deferred
+    evidence: |
+      // packages/api/src/server/lib/ingest-state-machine.ts:35-40
+      export type DocumentStatus =
+        | 'pending' | 'processing' | 'ready' | 'failed' | 'deleting';
+
+      // packages/rag/src/core/document/document-status.ts:8 (lib SoT)
+      export const DocumentStatusSchema = z.enum(['pending', 'processing', 'ready', 'failed']);
+
+      // packages/api/src/server/store/documents-store-pg.ts:54
+      status: row.status as DocumentStatus,  // type assertion bypasses Zod
+
+      State-machine doc comment (lines 23-28) acknowledges:
+      "Lib-side packages/rag/src/core/document/document-status.ts still enumerates
+       4 states (no `deleting`) — that is INTENTIONAL divergence ... Reconciliation
+       (extend lib schema OR add ADR for permanent api-only `deleting`) is
+       tracked in implementation Followups."
+
+      Plan ADR D7 (line 146-154) declares "schema is SoT in lib"; api now silently
+      ships a superset enum without an ADR resolution. Webhook payload contract
+      (`packages/rag/src/core/webhook/payload.ts:17-22`) uses lib's 4-state enum —
+      when worker emits a `document.status_changed` event for transition to
+      'deleting' it will fail Zod validation.
+    recommended_action: |
+      Either (a) extend lib's DocumentStatusSchema to 5 states via the lib-slice
+      ahead path that ADR D7 explicitly rejected (YAGNI), OR (b) keep 'deleting'
+      as a STORAGE-only state that never crosses the api↔lib boundary — gate
+      ALL write paths in api code by mapping back to lib's 4-state for any
+      cross-boundary read (webhook payloads, lib-owned ingest helpers). Document
+      the choice in a new ADR. Don't ship a `as` cast as the SoT.
+
+  - id: F-arch-7
+    severity: MEDIUM
+    file: packages/api/dogfood/runner.ts
+    line: 147-151
+    plan_ref: rules/architecture.md § OCP + Open/Closed + prior absorbed
+      F-arch-pass2-7 comment in runner.ts:115
+    summary: runner.ts hard-codes `slice === 'r4-api-documents'` for fake-queue injection — same OCP violation that the PG_BOUND_SLUGS pattern was created to prevent
+    evidence: |
+      // packages/api/dogfood/runner.ts:147-151
+      const fakeQueueForDocs = slice === 'r4-api-documents' && pool !== undefined ? {
+        send: () => Promise.resolve('fake-job-id'),
+        stop: () => Promise.resolve(),
+        cancel: () => Promise.resolve(),
+      } as unknown as import('pg-boss').default : undefined;
+
+      Compare with the corrected pattern earlier in the same file (line 130-138):
+      // H8 absorbed (F-arch-2 / F-dom-2): pool injection is driven by
+      // LOOPKNOWLEDGE_PG_URI presence, NOT by slice slug. The slice-slug coupling
+      // forced every new pg-bound slice to edit runner.ts (OCP violation).
+
+      The fake-queue injection now repeats the EXACT OCP violation that was just
+      fixed for the pool. Next slice that needs queue injection will edit
+      runner.ts again, or worse: add a chained `||` to this conditional.
+    recommended_action: |
+      Extract a `QUEUE_BOUND_SLUGS` sibling to `PG_BOUND_SLUGS` in
+      _helpers/pg-bound-slugs.ts (rename file to slug-modes.ts if it grows),
+      OR factor the gate as `isQueueBoundSlug(slice)` helper. Per architecture.md
+      § 6 god modules concern, name the file by intent (e.g., slug-bindings.ts).
+
+  - id: F-arch-8
+    severity: MEDIUM
+    file: packages/api/src/server.ts vs packages/api/src/worker.ts
+    line: server.ts:99-138 vs worker.ts:131-139
+    plan_ref: rules/architecture.md § Module hygiene + DRY + T2.6 Rule 9 exc (c)
+    summary: Two entrypoints, two divergent graceful-drain implementations — server.ts inlines its own try/finally+deadline; worker.ts uses setupGracefulDrain helper. DRY violation that re-creates the issue the T2.6 in-tree helper was supposed to solve
+    evidence: |
+      // packages/api/src/worker.ts:131-139 — uses the in-tree helper
+      const drain = deps.setupDrain ?? setupGracefulDrain;
+      drain({
+        drainables: [
+          () => deps.queue.stop().then(() => undefined),
+          () => deps.pool.end().then(() => undefined),
+        ],
+        timeoutMs: deps.drainTimeoutMs ?? 30_000,
+        logger: deps.logger,
+      });
+
+      // packages/api/src/server.ts:99-138 — bespoke try/finally + deadline
+      const shutdown = async (signal: string): Promise<void> => {
+        const deadline = setTimeout(() => { ... process.exit(1); }, SHUTDOWN_DEADLINE_MS);
+        try {
+          await new Promise<void>((resolve, reject) => {
+            server.close((err) => { if (err) reject(err); else resolve(); });
+          });
+        } finally {
+          if (queue !== undefined) { try { await queue.stop(); } ... }
+          if (pool !== undefined) { try { await pool.end(); } ... }
+          clearTimeout(deadline);
+          process.exit(0);
+        }
+      };
+
+      Two contracts now exist: server's drain swallows per-drainable errors
+      (try/catch around each), worker's setupGracefulDrain aborts on first
+      throw (line 53-56). When the next slice needs to add a third entrypoint
+      (e.g., backlog `r4-api-dogfood-worker-subprocess` per runner.ts:143),
+      author has to choose between two patterns that both claim to be the
+      drain helper.
+    recommended_action: |
+      Extend setupGracefulDrain to accept an optional `preDrainables` array
+      OR an http-server first-step parameter, then have server.ts adopt it.
+      The Rule 9 exception (c) justification for the in-tree helper was
+      "abstração tão fina que a dependência externa custa mais que a
+      implementação" — that justification breaks down when the abstraction
+      doesn't cover both consumers.
+
+  - id: F-arch-9
+    severity: MEDIUM
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    line: 91-93 + packages/api/src/worker.ts:57, 94
+    plan_ref: T2.4 + DRY (rules/architecture.md § 3 cohesion)
+    summary: nextStage() helper exported but never used — worker.ts hard-codes ['parsing', 'embedding', 'storing'] in STAGES const; STAGE progression knowledge is duplicated
+    evidence: |
+      $ grep -rn "nextStage" packages/api/src/ --include="*.ts" | grep -v test
+      packages/api/src/server/lib/ingest-state-machine.ts:91:export function nextStage(...)
+      (no other production references)
+
+      // packages/api/src/worker.ts:57
+      const STAGES: readonly IngestStage[] = ['parsing', 'embedding', 'storing'];
+
+      // packages/api/src/server/lib/ingest-state-machine.ts:71-77
+      const STAGE_NEXT: Readonly<Record<IngestStage, IngestStage | undefined>> = ...
+
+      Two declarations of "what comes next" — STAGE_NEXT in the state machine
+      (linked via `pending → parsing → embedding → storing → undefined`) and
+      STAGES in the worker. Add a stage and both must update.
+    recommended_action: |
+      Replace worker.ts STAGES with stage iteration via `let stage = nextStage('pending');
+      while (stage !== undefined) { ... ; stage = nextStage(stage); }`, OR remove the
+      unused nextStage helper from the state machine and accept the worker's
+      STAGES const as the SoT. Either way, ONE declaration of the linear
+      progression.
+
+  - id: F-arch-10
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/documents.ts
+    line: 71-79 + packages/api/src/server/app.ts:68-83
+    plan_ref: rules/architecture.md § DIP + ISP + T4.3 wiring
+    summary: DocumentsRoutesDeps surfaces `fetcher` and `dnsResolver` test seams but createApp can't pass them through — seams are unreachable from the composition root
+    evidence: |
+      // packages/api/src/server/handlers/documents.ts:71-79
+      export interface DocumentsRoutesDeps {
+        readonly repository: DocumentsRepository;
+        readonly queue?: PgBoss;
+        readonly fetcher?: (url: string) => Promise<string>;
+        readonly dnsResolver?: DnsResolver;
+      }
+
+      // packages/api/src/server/app.ts:75-80
+      registerDocumentsRoutes(
+        app,
+        options.queue === undefined
+          ? { repository: documentsRepo }
+          : { repository: documentsRepo, queue: options.queue },
+      );
+
+      `fetcher` and `dnsResolver` are NEVER threaded through createApp. To
+      inject a DNS mock in integration tests, callers must bypass createApp
+      and call registerDocumentsRoutes directly — which means createApp's DIP
+      contract is incomplete for the SSRF/fetch surface, and EC-1 absorbed
+      DNS-rebind tests can only fire in unit tests, never in integration.
+    recommended_action: |
+      Add `fetcher?: ...; dnsResolver?: ...;` to CreateAppOptions and forward
+      to registerDocumentsRoutes. Per ISP+DIP, the test seam should be visible
+      at the boundary the test crosses — not buried inside a sub-call.
+
+  - id: F-arch-11
+    severity: LOW
+    file: packages/rag/src/vectorstore/schema.ts
+    line: 164-173
+    plan_ref: ADR D6 + T1.2 + Coverage Matrix row 6
+    summary: collection_quotas table defined in lib schema but never consumed — D6 quota enforcement claimed for this slice ("Enforced at create-time handler-side") is unimplemented; schema cruft accumulates
+    evidence: |
+      // packages/rag/src/vectorstore/schema.ts:164-173
+      export const collection_quotas = pgTable('collection_quotas', {
+        collection_id: text('collection_id').primaryKey()...
+        monthly_doc_count_limit: integer('monthly_doc_count_limit'),
+        ...
+      });
+
+      $ grep -rn "collection_quotas\|monthly_doc_count_limit" packages/api/src/ \
+          --include="*.ts"
+      (no results)
+
+      Plan ADR D6 (line 138-140):
+      "Per-collection quotas table NEW: collection_quotas(...). Enforced at
+       create-time (handler-side) NOT after."
+
+      Handler in T4.2 does NOT call any quota check. The table will be created
+      empty on `db:push` and stay empty until the deferred backlog slice
+      lands. Lib schema additions for a feature not implemented in the same
+      slice should land in the lib slice that needs them (Unbreakable Rule 11
+      YAGNI applied to schema).
+    recommended_action: |
+      Move `collection_quotas` table out of the lib schema into the future
+      slice that implements quota enforcement (e.g., `r4-api-quota-enforcement`),
+      OR add a TODO + ADR justifying its presence today. Avoid schema-ahead-of-
+      consumer accumulation in looprag.
+
+  - id: F-arch-12
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 152, 173-180
+    plan_ref: rules/architecture.md § Module hygiene + worker.test.ts coverage
+    summary: Boot block at worker.ts:152 lacks unit-test coverage and uses the same fragile `import.meta.url === \`file://${process.argv[1]}\`` idiom as server.ts — vulnerable to symlinks / pnpm exec / tsx loader path normalization
+    evidence: |
+      // packages/api/src/worker.ts:152
+      if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+
+      Same idiom in server.ts:73. Both fail when process.argv[1] is a symlink
+      (e.g., pnpm shim) or when tsx normalizes paths differently than file://
+      protocol. Worker boot block (lines 152-208) is excluded from unit tests
+      per worker.test.ts:5 ("Signal-trap testing lives in T2.6 ..."), so the
+      module entrypoint is unverified.
+
+      Composition-root code that auto-detects entry-point invocation should
+      either (a) use a documented pattern (e.g., `import.meta.main` once it
+      lands in Node), or (b) live in a separate file like worker-bin.ts
+      that has no `if` guard.
+    recommended_action: |
+      Refactor: introduce packages/api/src/worker-bin.ts (or rename
+      composition root path) that just calls a `bootWorker()` function
+      defined in worker.ts. Tests can then unit-test `bootWorker` directly
+      without import-side-effect issues.
+
+  - id: F-arch-13
+    severity: LOW
+    file: packages/api/src/server/lib/pg-errors.ts
+    line: 28-51
+    plan_ref: T4.2 EC-2 absorbed + Drizzle internals
+    summary: Drizzle error unwrap chain hardcodes max depth 5 — sensible default but no test pins the depth or covers post-Drizzle-upgrade wrapping changes
+    evidence: |
+      // packages/api/src/server/lib/pg-errors.ts:39-50
+      function unwrapPgError(err: unknown): PgError | undefined {
+        let cursor: unknown = err;
+        let depth = 0;
+        while (cursor !== null && cursor !== undefined && depth < 5) {
+          if (typeof cursor === 'object' && hasCode(cursor)) {
+            return cursor;
+          }
+          if (typeof cursor === 'object' && hasCause(cursor)) {
+            cursor = cursor.cause;
+          } else {
+            return undefined;
+          }
+          depth += 1;
+        }
+        return undefined;
+      }
+
+      Drizzle 0.31 currently wraps with `DrizzleQueryError.cause = pgError`
+      (depth 2 in production path). Depth 5 is conservative but arbitrary.
+      No assertion in pg-errors.test.ts covers the cap (search for "depth" or
+      "max depth" turns up nothing). When Drizzle 0.32+ deepens the chain
+      (precedent: 0.29→0.30 added DrizzleError between), EC-2 race-recovery
+      silently degrades to 500 errors instead of 200 X-Idempotent.
+    recommended_action: |
+      Either (a) raise depth to a more generous cap (e.g., 10) and add a
+      regression test that asserts the cap, OR (b) drop the cap and rely on
+      cycle detection (Set of seen objects). Document the depth choice in
+      pg-errors.ts source comments with the Drizzle version that motivated it.
+
+  - id: F-arch-14
+    severity: LOW
+    file: packages/rag/src/vectorstore/schema.ts ↔ packages/api/src/server/store/
+    line: documents-store-pg.ts:26 imports {documents, type DocumentRow} from 'looprag/vectorstore'
+    plan_ref: rules/architecture.md § DIP + ADR D7
+    summary: API package directly imports Drizzle tables from lib via './vectorstore' export — lib's persistence schema is now a public contract; coupling api implementations to lib internals
+    evidence: |
+      // packages/rag/package.json (new export from this slice)
+      "./vectorstore": {
+        "types": "./src/vectorstore/index.ts",
+        "default": "./src/vectorstore/index.ts"
+      }
+
+      // packages/api/src/server/store/documents-store-pg.ts:26
+      import { documents, type DocumentRow } from 'looprag/vectorstore';
+
+      // packages/api/src/server/store/checkpoints-store-pg.ts:20
+      import { document_checkpoints, type DocumentCheckpointRow } from 'looprag/vectorstore';
+
+      Per architecture.md § 2 DIP: "domain defines the interface; adapter
+      implements". Here lib exposes its Drizzle table definitions as a
+      public boundary, and api adapts to them. ADR D7 made this an explicit
+      decision so flagging as LOW, but worth noting:
+      - Lib bumping a column type now breaks api typecheck across the workspace.
+      - Lib is no longer "stateless" in the sense of "infrastructure-free" —
+        it now exports Drizzle schema metadata that downstream consumers depend
+        on at compile time.
+    recommended_action: |
+      Document the coupling in a follow-up ADR specifying which schema columns
+      are "public contract" (covered by semver, breaking changes require lib
+      major bump) vs "internal" (lib can mutate freely). Without this, api
+      slices will silently break on lib refactors.
+
+  - id: F-arch-15
+    severity: INFO
+    file: packages/api/src/server/lib/queue.ts + all other src files
+    line: queue.ts:18 (only runtime pg-boss import) + 6 other type-only imports
+    plan_ref: T2.3 DIP wrapper + Unbreakable Rule 11
+    summary: DIP boundary correctly enforced — queue.ts is the SINGLE module with a runtime pg-boss import; other consumers correctly use `import type` for typing only
+    evidence: |
+      $ grep -rn "from 'pg-boss'" packages/api/src/ --include="*.ts" | \
+          grep -v "import type" | grep -v "queue.test"
+      packages/api/src/server/lib/queue.ts:18:import PgBoss from 'pg-boss';
+
+      $ grep -rn "import type PgBoss" packages/api/src/ --include="*.ts"
+      packages/api/src/server/app.ts:19:import type PgBoss from 'pg-boss';
+      packages/api/src/server.ts:30:import type PgBoss from 'pg-boss';
+      packages/api/src/server/handlers/documents.ts:35:import type PgBoss from 'pg-boss';
+      (etc.)
+
+      `import type` is erased at runtime (TypeScript's typeOnly imports). The
+      DIP invariant "API only imports pg-boss via lib/queue.ts" is honored at
+      the runtime boundary, which is what matters for the substitution
+      property. The type leak is acceptable per Rule 11 YAGNI — a fully
+      type-abstracted wrapper would require defining an interface mirror of
+      every PgBoss method, which is YAGNI until a second queue implementation
+      lands.
+    recommended_action: |
+      No action. INFO finding to document the DIP invariant is correctly
+      enforced per the plan's intent. If the second queue implementation
+      lands (e.g., BullMQ for Redis-backed deploys), revisit by introducing
+      a Queue interface and demoting `PgBoss` type imports to lib/queue.ts only.
+
+  - id: F-arch-16
+    severity: INFO
+    file: packages/rag/src/ (entire workspace)
+    line: only schema.ts changes
+    plan_ref: rules/architecture.md "lib stateless" invariant + CLAUDE.md
+    summary: Lib stays stateless — no Pool/Queue ownership leaked; schema additions are infrastructure-as-contract (intentional ADR D7), not runtime state
+    evidence: |
+      $ git diff main..HEAD --name-only -- packages/rag/
+      packages/rag/package.json
+      packages/rag/src/vectorstore/schema.ts
+
+      $ grep -rn "pg-boss\|new Pool\|new PgBoss" packages/rag/src/
+      (no matches — lib never instantiates pool or queue)
+
+      package.json delta: adds ./vectorstore subpath export + 2 @types
+      devDeps (no runtime deps). retrievers/vector-retriever.ts still
+      accepts injected Pool per the existing R1.4 DIP contract.
+    recommended_action: |
+      No action. INFO finding to record the lib-stateless invariant is
+      preserved. Pool + queue lifecycle remain owned at composition roots
+      (src/server.ts + src/worker.ts) per architecture.md § 1 + plan ADR D7.
+
+summary_counts:
+  blocker: 0
+  high: 6
+  medium: 4
+  low: 4
+  info: 2
+  total: 16
+
+review_notes: |
+  Reviewed all production files under packages/api/src/, packages/api/dogfood/,
+  packages/api/tests/, and packages/rag/src/vectorstore/schema.ts + the
+  docker-compose.yaml additions per role contract scope.
+
+  HIGH-severity findings cluster around an asymmetry: the slice ships a complete
+  DIP scaffold (queue lib + state machine + checkpoints store + worker pattern)
+  but the actual ingest semantics are deferred via placeholders. The Coverage
+  Matrix in the plan claims 15/15 (100%) but:
+    - F-arch-1: worker silently fakes success (cost-saving and ready-states wrong)
+    - F-arch-2: EC-3 queue.cancel absorbed-but-deferred without ADR
+    - F-arch-3: /retry endpoint required by Goal is missing
+    - F-arch-4: checkpoints write-only, no resume reads
+    - F-arch-5: token-bucket lib never consumed
+    - F-arch-6: lib/api status enum drift acknowledged-but-shipped
+
+  These are NOT individual cosmetics — together they mean the slice's
+  "production-ready" v1.0 claim (per Honestidade Extrema, Unbreakable Rule 3)
+  would be unsupportable without either landing the deferred work or
+  formally amending the plan + Coverage Matrix to reflect what shipped.
+
+  MEDIUM findings (F-arch-7..10) are real architectural smells — OCP repeat
+  violation in runner.ts, DRY violation between server/worker drain, stage
+  iteration duplication, and unwired test seams — but each has a clear local
+  fix that does not require the deeper deferred work above.
+
+  LOW findings (F-arch-11..14) document accumulated debt and design choices
+  worth flagging but acceptable for this slice.
+
+  Both INFO findings affirm the slice DID honor the DIP at runtime boundaries
+  (queue isolation) and lib-stateless invariant — credit where due. The plan's
+  most load-bearing architectural decisions are correctly implemented; what's
+  missing is the ingest pipeline itself.

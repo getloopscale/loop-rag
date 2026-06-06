@@ -1,0 +1,490 @@
+agent: review-r4-api-documents-domain-security
+review_target: main..HEAD for plan r4-api-documents
+domain: security
+domain_specific_patterns_checked:
+  - EC-1 SSRF guard (T2.5 lib/url-safety.ts) — CIDR coverage, DNS-rebind TOCTOU, URL parser quirks, scheme whitelist
+  - EC-2 idempotency race (T4.2 handler + T3.2 repo) — constraint-name narrowing, idempotency_key dedupe scope, pg-error unwrap depth
+  - EC-3 DELETE coordination (T4.2) — concurrent DELETE race, worker-cost-after-cancel
+  - Authn/Authz (slice-mínimo posture) — handler IDOR exposure
+  - Secrets / env handling — OPENAI_API_KEY, LOOPKNOWLEDGE_PG_URI
+  - Input validation — body/url size caps, response-body size caps
+  - Output / response leakage — error shape across 422 vs 404
+verification_method: |
+  Empirical: ran `assertPublicUrl` against candidate bypass inputs from
+  packages/api with an empty-resolution DnsResolver — IPv4-mapped IPv6 and
+  CGN bypass results in this report are EXECUTED outputs, not hypothesis.
+  See § evidence of F-dom-1 for the test transcript.
+findings:
+  - id: F-dom-1
+    severity: BLOCKER
+    file: packages/api/src/server/lib/url-safety.ts
+    line: 55-63
+    plan_ref: EC-1 absorbed (T2.5 SSRF guard) — plan line 432 "OWASP A10"
+    domain_anchor: OWASP A10:2021 SSRF; RFC 4291 § 2.5.5.2 (IPv4-mapped IPv6)
+    summary: |
+      isPrivateIpv6 does NOT recognize the `::ffff:0:0/96` IPv4-mapped IPv6
+      range. Any private IPv4 address (loopback, RFC 1918, AWS metadata)
+      can be wrapped in IPv4-mapped IPv6 form and bypass the SSRF guard.
+      This is directly exploitable when the attacker controls `body.url`
+      on POST /v1/documents/url.
+    evidence: |
+      Empirical run of `assertPublicUrl(url, emptyResolver)`:
+        http://[::ffff:7f00:1]/         → NOT REJECTED (wraps 127.0.0.1 loopback)
+        http://[::ffff:127.0.0.1]/      → NOT REJECTED (same, dotted syntax)
+        http://[::ffff:a9fe:a9fe]/      → NOT REJECTED (wraps 169.254.169.254 — AWS IMDS!)
+      isIP() returns 6 for all three; `isPrivateIpv6` only matches
+      `::1`, `fc*`, `fd*`, `ff*`, `fe[89ab]*` — `::ffff:` is uncovered.
+      In cloud deployments (EKS/ECS/EC2) this enables direct exfiltration
+      of IAM credentials via:
+        POST /v1/documents/url {url:"http://[::ffff:a9fe:a9fe]/latest/meta-data/iam/security-credentials/<role>"}
+    recommended_action: |
+      Add an early branch in `isPrivateIpv6` (BEFORE the prefix checks):
+        if (lower.startsWith('::ffff:')) {
+          const mapped = lower.slice('::ffff:'.length);
+          // mapped may be hex pairs (7f00:1) or dotted (127.0.0.1)
+          // Reject the entire ::ffff:/96 prefix — IPv4-mapped IPv6
+          // SHOULD NEVER appear on the public internet as a fetch target.
+          return true;
+        }
+      Add test cases verbatim:
+        - http://[::ffff:7f00:1]/             → expect reject
+        - http://[::ffff:127.0.0.1]/          → expect reject
+        - http://[::ffff:a9fe:a9fe]/          → expect reject (AWS IMDS)
+        - http://[::ffff:c0a8:101]/           → expect reject (192.168.1.1)
+      Optional: also reject `::ffff:0:0:*` / `64:ff9b::/96` (NAT64) and
+      `2002::/16` (6to4 — historically used in bypasses).
+  - id: F-dom-2
+    severity: HIGH
+    file: packages/api/src/server/lib/url-safety.ts
+    line: 41-53
+    plan_ref: EC-1 absorbed (T2.5 SSRF guard)
+    domain_anchor: RFC 6598 (Shared Address Space / CGN); IANA IPv4 special registry
+    summary: |
+      isPrivateIpv4 misses 100.64.0.0/10 (Carrier-Grade NAT / RFC 6598).
+      Verified empirically: `http://100.64.0.1/` is NOT rejected. Many
+      cloud / lab environments use this range for internal services
+      (it is reserved precisely so it does NOT clash with RFC 1918). It
+      is also commonly used by Tailscale-style overlays.
+    evidence: |
+      Empirical: assertPublicUrl('http://100.64.0.1/', emptyResolver) →
+      NOT REJECTED. Inspection of isPrivateIpv4 confirms 100.64-127.x.x is
+      uncovered (the function checks 10/8, 127/8, 169.254/16, 172.16-31/12,
+      192.168/16, ≥224 multicast/reserved; no 100.64/10 branch).
+    recommended_action: |
+      Add in `isPrivateIpv4` between the 169.254 and 172.16-31 branches:
+        if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGN (RFC 6598)
+      Add a test in url-safety.test.ts:
+        it('rejects 100.64.0.0/10 CGN range (IP literal)', async () => {
+          for (const second of [64, 80, 100, 127]) {
+            await expect(assertPublicUrl(`http://100.${second}.0.1/`))
+              .rejects.toBeInstanceOf(UrlSafetyError);
+          }
+        });
+      Cross-check at the same time: 198.18.0.0/15 (RFC 2544 benchmarking)
+      and 192.0.0.0/24 (IETF protocol assignments) — both also missing
+      and should be added for defense-in-depth.
+  - id: F-dom-3
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 187-202
+    plan_ref: EC-1 absorbed deep-dive (plan line 604-619)
+    domain_anchor: OWASP "DNS rebinding" — TOCTOU between resolve() and fetch()
+    summary: |
+      `assertPublicUrl` resolves DNS, validates, then returns the original
+      `URL` object. The handler immediately calls `fetcher(safeUrl.toString())`
+      which performs a SECOND independent DNS resolution inside `fetch`.
+      An attacker-controlled DNS server can return a public IP for the
+      validation lookup and a private IP for the fetch lookup (DNS
+      rebinding), bypassing the entire guard. TTL=0 on the DNS response
+      makes this trivial.
+    evidence: |
+      url-safety.ts:94-97  resolves via injected resolver
+      url-safety.ts:109     returns the SAME url object the caller passed
+      handlers/documents.ts:198  global fetch() re-resolves the hostname
+      No `lookup` option passed to fetch() to pin the validated IP.
+    recommended_action: |
+      Option A (correct, minimum-deps): Switch `fetch` to use a custom
+        `undici.Agent` whose `connect` callback pins the IP to one of the
+        IPs that PASSED validation. Example pattern:
+          import { Agent, request } from 'undici';
+          const agent = new Agent({ connect: { lookup: (host, opts, cb) => {
+            // resolve once; cache; reuse validated IP; revalidate on miss
+          }}});
+        Then in handler: `await fetcher(safeUrl.toString(), { dispatcher: agent })`
+      Option B (deps-free, pragmatic): After `assertPublicUrl`, rewrite the
+        URL to use the validated IP literal and set `Host: <original-hostname>`
+        in a custom header. Note: this breaks SNI for HTTPS targets — fine
+        for the slice's MUST scenarios (PDF/MD over HTTPS to known hosts).
+      Option C (defer with a HIGH backlog ticket): Document DNS-rebind as
+        a known gap and open `r4-api-documents-dns-rebind-pin`. Acceptable
+        ONLY if the operator deploys behind an egress firewall that blocks
+        private-range egress at L3 (e.g., AWS VPC endpoint policy). The
+        deployment doc MUST state this requirement.
+      Recommended: A. Defer-with-firewall (C) is acceptable for v0.x but
+      MUST be reverted before any production-grade language is used in
+      README per public-copy rule § 3.
+  - id: F-dom-4
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 155-161, 174-202
+    plan_ref: T4.2 handler body validation
+    domain_anchor: OWASP "Unrestricted file upload size" / DoS via memory exhaustion
+    summary: |
+      Neither POST /raw nor POST /url enforces a size cap. POST /raw reads
+      the full JSON body via `c.req.json()` — an attacker can post a
+      multi-gigabyte `content` string and exhaust worker memory before
+      reaching sha256(). POST /url calls `res.text()` on the fetch
+      response with no Content-Length check and no streaming cap, so the
+      attacker just hosts a large blob.
+    evidence: |
+      handlers/documents.ts:155  `await c.req.json()` — no size limit.
+      handlers/documents.ts:200  `return res.text();` — full body materialized.
+      Grep across packages/api/src for `bodyLimit|maxBodySize|MAX_BODY`
+      returns ZERO matches. No middleware wraps the app with a body limit.
+    recommended_action: |
+      1. Wire Hono's `bodyLimit` middleware in app.ts for the documents
+         routes — e.g., 25 MB hard cap for POST /raw (matches typical
+         document size; PDF/MD/HTML inputs rarely exceed this). On excess:
+           return c.json({error:'payload_too_large', limit_bytes: 26214400}, 413);
+      2. For POST /url: check `res.headers.get('content-length')` BEFORE
+         buffering; if absent OR > cap, abort. Better: stream via
+         res.body.getReader() with a running byte-count and abort the
+         stream on overflow.
+      3. Add a per-collection quota linkage too — `collection_quotas`
+         already has `monthly_storage_gb_limit` (schema.ts:170). Wire
+         it at create-time as plan T1.2 indicates ("Enforced at create-time
+         in T4.2 handler") — currently NOT wired in the handler.
+      Test cases:
+        - POST /raw with 30 MB content → expect 413 (NOT 202).
+        - POST /url where Content-Length=999999999 → expect 413 before
+          any byte is read.
+  - id: F-dom-5
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 152-214
+    plan_ref: § 4 Authn/Authz (slice mínimo posture)
+    domain_anchor: OWASP A01:2021 Broken Access Control; IDOR (Insecure Direct Object Reference)
+    summary: |
+      No authentication on any /v1/documents endpoint. `collection_id` is
+      accepted from the request body without any caller-owns-collection
+      check. The FK enforces "collection exists" but NOT "caller may write
+      to this collection". Today the system has no tenants, but the
+      threat model emerges the moment any auth is added — and the same
+      handler will then be IDOR-vulnerable by default unless the check is
+      designed in at the slice level. Same gap exists on PATCH/DELETE/GET
+      for arbitrary doc IDs.
+    evidence: |
+      Grep across packages/api/src/server/handlers/documents.ts for
+      `Authorization|authVerifier|x-api-key|c.req.header` returns ZERO
+      matches. createApp() options reserve `authVerifier?: never`
+      (app.ts:33) but no implementation is wired.
+    recommended_action: |
+      1. Document the no-auth posture in the OpenAPI spec generated at
+         this slice (header `X-Slice-Mode: multitenant-unsafe`) so callers
+         cannot accidentally expose the API to the internet.
+      2. Add a deployment-time `LOOPKNOWLEDGE_REQUIRE_AUTH=1` env that, when
+         set, refuses to boot unless an `authVerifier` is wired in
+         createApp(). Fail-closed by default at the deploy boundary
+         even if the handler-level check is deferred.
+      3. Open a HIGH backlog slice `r4-api-documents-tenancy-and-authz`
+         that adds (a) a verifier interface in createApp(), (b) a
+         per-handler IDOR check (`assertCallerOwns(collection_id, principal)`),
+         (c) tenancy scoping on list/get/patch/delete.
+      4. README MUST NOT call this slice "production-ready" — per
+         public-copy.md § 3 — until at least (1) and (2) ship.
+  - id: F-dom-6
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/documents.ts
+    line: 124-149
+    plan_ref: EC-2 absorbed (race recovery on 23505)
+    domain_anchor: SQL UNIQUE constraint semantics + Drizzle error propagation
+    summary: |
+      `isUniqueViolation(err, SHA256_IDX_NAME)` is correctly narrow — it
+      ignores 23505 fired by `documents_collection_external_id_unique` or
+      `documents_collection_idempotency_unique` (schema.ts:127). When a
+      DIFFERENT idx triggers 23505, the catch block falls through to
+      `throw err` → Hono propagates to 500. This is the correct
+      behavior, but: (a) external_id is taken from input.external_id
+      which T4.2 does NOT pass today, so this is currently unreachable;
+      (b) `idempotency_key` IS passed from `body.idempotency_key` and
+      CAN trigger a 23505 on the idempotency_key idx — which the handler
+      then returns as 500 to the caller. Acceptable degradation, but
+      the dedupe semantics are inconsistent: caller-supplied
+      idempotency_key collisions return 500; content-hash collisions
+      return 200 cached. Two idempotency axes, two outcomes.
+    evidence: |
+      handlers/documents.ts:134 narrows to SHA256_IDX_NAME only.
+      schema.ts:127 declares idempotencyKeyUnique
+        ('documents_collection_idempotency_unique') on
+        (collection_id, idempotency_key) WHERE idempotency_key IS NOT NULL.
+      handlers/documents.ts:168 forwards body.idempotency_key into input.
+    recommended_action: |
+      Either:
+      (a) Add a second `isUniqueViolation` branch in `createOrReturnCached`
+          for `IDEMPOTENCY_IDX_NAME`. Recovery path is the same shape: look
+          up the row by (collection_id, idempotency_key) and return 200
+          with `X-Idempotent: cached-via-idempotency-key`. Make the dedupe
+          contract uniform.
+      (b) Add a fast-path `checkIdempotencyKey` in the repo (mirror of
+          `checkContentHash`) and call it BEFORE attempting insert when
+          `idempotency_key !== null`. Eliminates the 23505 path entirely
+          for that axis.
+      (c) Document explicitly in the OpenAPI / handler comment that
+          idempotency_key collisions return 409 (not 500) and adjust the
+          error mapping. Less ergonomic but acceptable.
+      Recommended: (b) — fail-fast is simpler and avoids the inconsistent
+      verdict shapes.
+  - id: F-dom-7
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/documents.ts
+    line: 239-254
+    plan_ref: EC-3 absorbed (delete cancel-before-cascade)
+    domain_anchor: TOCTOU on cascading DELETE — concurrent-DELETE race
+    summary: |
+      DELETE handler reads doc via repository.get(id) (plain SELECT, no
+      lock), then calls update({status:'deleting'}) (uses SELECT FOR
+      UPDATE in T3.2), then delete() (plain DELETE). Two concurrent
+      DELETE requests both pass the get(id) check, both invoke update,
+      both invoke delete. The state machine forbids re-transition to
+      deleting (only pending/processing can go to deleting per
+      ingest-state-machine.ts:52-61) — so the SECOND update throws an
+      Error('invalid transition deleting -> deleting'), and the handler
+      has no catch — Hono returns 500. The first DELETE succeeds; the
+      second client sees 500 instead of 204 or 404.
+    evidence: |
+      handlers/documents.ts:241  await deps.repository.get(id) — no lock
+      handlers/documents.ts:249-251 update(id, {status:'deleting'}) —
+        T3.2 update throws on invalid transition (documents-store-pg.ts:143)
+      documents-store-pg.ts:128-161 transaction acquires SELECT FOR UPDATE,
+        but the throw happens INSIDE the transaction — bubbles up to handler.
+      No try/catch in DELETE handler around the update call.
+    recommended_action: |
+      1. Make the DELETE handler idempotent for the "already deleting"
+         case: catch the invalid-transition error and proceed with
+         delete() (which will be a no-op or return false on the racing
+         second call). Map race-loser to 204 (idempotent DELETE).
+      2. Better: use a single transaction for the get + status update +
+         delete sequence so concurrent DELETEs serialize on the SELECT
+         FOR UPDATE. Add `deleteInTransaction` to the repo and call it
+         from the handler.
+      3. Add a regression test:
+           test_concurrent_deletes_return_204_not_500
+         that issues 5 simultaneous DELETEs against one doc and asserts
+         all responses are 204 (or one 204 + four 404; both are valid
+         idempotent outcomes — 500 is NOT).
+  - id: F-dom-8
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 94-105 (real executeStage is deferred)
+    plan_ref: EC-3 absorbed + EC-15 retry policy
+    domain_anchor: Cost-control on cancelled work (real-world OpenAI spend)
+    summary: |
+      The placeholder `executeStage` has no side effects and no cost.
+      Once the real `pipeline.ingest` fragment wires in
+      (r4-api-worker-pipeline-wiring backlog slice), the embedding stage
+      will issue OpenAI API calls that incur cost. EC-3 mid-stage abort
+      check is BETWEEN stages, NOT between OpenAI batched calls within
+      a single stage. A DELETE that lands while the embedding stage is
+      mid-batch will burn cost on the rest of the batch before the next
+      stage-boundary check sees status='deleting'. Today: cost = $0;
+      after wiring: variable cost not bounded by user-visible action.
+    evidence: |
+      worker.ts:94-101 — loop iterates STAGES = [parsing, embedding,
+        storing]; cancel check is at the TOP of each stage iteration.
+      worker.ts:99 — await deps.executeStage(stage, doc) is opaque;
+        no cancellation token passed in.
+    recommended_action: |
+      When the real `executeStage` wires in (separate slice), the
+      Embedder interface MUST accept an AbortSignal that the worker
+      can flip when status transitions to 'deleting'. Pattern:
+        const controller = new AbortController();
+        // poll status every N items; controller.abort() on deleting
+        await deps.executeStage(stage, doc, controller.signal);
+      Track this requirement in the backlog slice
+      `r4-api-worker-pipeline-wiring` BEFORE that slice ships — once
+      it lands, retrofitting cancellation through a stable interface
+      is costly. Add to plan now as a hard requirement on that slice.
+      Also: the placeholder executeStage returning a marker output_ref
+      and writing checkpoints means a delete during placeholder
+      execution still writes to the doc row. FK cascade saves
+      checkpoints (FK on doc_id) — verified OK.
+  - id: F-dom-9
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/documents.ts
+    line: 124-128
+    plan_ref: T4.2 handler outbox pattern (implicit)
+    domain_anchor: Outbox pattern / dual-write inconsistency
+    summary: |
+      `createOrReturnCached` calls `repository.create(input)` (Postgres
+      INSERT, autocommit), THEN `enqueueIngestJob(queue, created.id)`
+      (pg-boss send). If the second call fails (network blip, pg-boss
+      transient error), the row exists but no job exists → document
+      stuck in status='pending' forever. Not a security vuln per se,
+      but a reliability gap that interacts with the cost-of-DoS surface
+      (attacker spams /raw, half succeed-and-orphan, monitoring fires
+      on stuck pending count).
+    evidence: |
+      handlers/documents.ts:125-128 — repository.create, then
+        enqueueIngestJob, with no transaction or compensating action.
+      Both pg.Pool and pg-boss share the same DB (per plan ADRs), so a
+      single TRANSACTION wrapping both writes is technically feasible
+      via pg-boss `sendAfter` / explicit `client.query` path.
+    recommended_action: |
+      Two acceptable patterns:
+      (a) Outbox: write the doc row + an `outbox_send_ingest` row in the
+          SAME transaction. A separate dispatcher polls the outbox and
+          forwards to pg-boss. Eventually consistent, robust to crashes.
+      (b) Transactional enqueue: pg-boss exposes `client` injection for
+          sending within an external transaction
+          (https://github.com/timgit/pg-boss/blob/master/docs/usage.md).
+          Wrap `repository.create` + `boss.send` in a single Drizzle
+          transaction using the same `pg.Client`. Atomicity guaranteed.
+      For the slice-mínimo, (b) is the lowest-cost robust answer. Track
+      as MEDIUM backlog `r4-api-documents-transactional-enqueue` if not
+      done now.
+  - id: F-dom-10
+    severity: MEDIUM
+    file: packages/api/src/server/lib/url-safety.ts
+    line: 77-80
+    plan_ref: EC-1 absorbed
+    domain_anchor: URL parser quirks across implementations (WHATWG vs RFC 3986)
+    summary: |
+      `new URL(rawUrl)` is WHATWG-compliant and lowercases the protocol
+      (verified: `new URL('HTTPS://...').protocol === 'https:'`). Good.
+      However, Node's WHATWG URL parser is more permissive than the
+      fetch implementations downstream (`undici` is WHATWG-aligned in
+      Node 20, so no immediate parser-divergence bug). Two residual
+      concerns:
+      (1) URL `username`/`password` fields are accepted silently:
+          `new URL('http://attacker.com@127.0.0.1/')` parses with
+          host=127.0.0.1; the IP check catches it. But
+          `new URL('http://127.0.0.1@evil.com/')` parses with
+          host=evil.com (the 127.0.0.1 is userinfo) — DNS resolves
+          evil.com, which can return a private IP and be caught — OK.
+          What is NOT caught: a URL with embedded credentials that leak
+          to logs when stored in `documents.source_uri`. Today's row
+          stores `safeUrl.toString()` (line 208) which preserves
+          userinfo.
+      (2) URL normalization can produce a different hostname than the
+          one ultimately fetched if a custom fetcher is injected
+          (deps.fetcher takes a string back). Current production fetcher
+          does `fetch(url)` on the stringified URL — same parser, safe.
+          But the seam at line 195-201 makes this a future regression
+          risk.
+    evidence: |
+      url-safety.ts:78 — `url = new URL(rawUrl)` — no userinfo stripping.
+      handlers/documents.ts:208 — `source_uri: safeUrl.toString()` —
+        userinfo preserved in the stored row.
+    recommended_action: |
+      1. Strip userinfo before storing source_uri:
+           safeUrl.username = ''; safeUrl.password = '';
+         BEFORE the `source_uri: safeUrl.toString()` line. Add a test:
+           test_post_url_strips_userinfo_from_stored_source_uri
+      2. Reject URLs with embedded credentials outright (treat as
+         operator error / log injection). Add to `assertPublicUrl`:
+           if (url.username !== '' || url.password !== '')
+             throw new UrlSafetyError('credentials_in_url');
+         Stronger guard — fail-fast (Inquebrável Rule 8).
+      Recommended: (2) — fail-closed is safer than scrubbing.
+  - id: F-dom-11
+    severity: LOW
+    file: packages/api/src/server/lib/pg-errors.ts
+    line: 36-51
+    plan_ref: EC-2 absorbed (race recovery)
+    domain_anchor: Defensive depth limits on adversary-controlled error nesting
+    summary: |
+      `unwrapPgError` caps cause-chain traversal at depth 5. Drizzle
+      wraps `pg` errors typically at depth 1-2; depth 5 is generous
+      and unlikely to be reached by accident. The defensive cap is
+      appropriate. No exploit vector — an attacker has no way to deeply
+      nest Drizzle's `cause` chain via user input (Drizzle constructs
+      it internally). Listed for completeness because the spawn
+      contract asks; no action required.
+    evidence: |
+      pg-errors.ts:39 — while loop with depth < 5.
+    recommended_action: No change. Defensive limit is well-chosen.
+  - id: F-dom-12
+    severity: LOW
+    file: packages/api/src/server/handlers/documents.ts
+    line: 144, 157, 181, 190
+    plan_ref: § 7 output leakage
+    domain_anchor: Information disclosure via error-shape differentiation
+    summary: |
+      Error response shape differs between 422 (invalid_collection_id /
+      invalid_content / invalid_url / url_unsafe) and 404
+      (collection_not_found / document_not_found). An unauthenticated
+      caller can probe: well-formed body + nonexistent collection_id
+      returns 404 collection_not_found echoing the id; malformed body
+      returns 422. This is acceptable disclosure (the FK validates
+      existence either way) but means an attacker can enumerate valid
+      collection_ids ONCE the slug pattern is known. Mitigation today
+      is that collection IDs use cuid2 (high entropy), so brute-force
+      enumeration is infeasible.
+    evidence: |
+      handlers/documents.ts:144 — 404 with id: input.collection_id.
+      handlers/documents.ts:157 — 422 on invalid shape.
+      Different status codes; ID echoed in 404 branch.
+    recommended_action: |
+      Accept the disclosure for the slice (cuid2 makes enumeration
+      infeasible). Document this as a known posture in the slice
+      review notes. If auth ships (per F-dom-5), revisit: an
+      authenticated caller probing other tenants' collection IDs is
+      a real IDOR signal and should return 404 uniformly (do not
+      differentiate "exists but not yours" from "does not exist").
+  - id: F-dom-13
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 169-178
+    plan_ref: § 5 secrets / env
+    domain_anchor: Credential exposure via console logging
+    summary: |
+      `resolvePool` / `resolveQueue` warn to stderr only when
+      LOOPKNOWLEDGE_PG_URI is ABSENT (good — does not log when present).
+      However, the in-tree DrainLogger at worker.ts:164-167 logs
+      arbitrary `obj` content to console.log. If a future caller
+      passes a pg-boss job object containing connection info, the URI
+      WITH PASSWORD is logged. Today no such code path exists, but
+      the seam is there.
+    evidence: |
+      worker.ts:165 — info: (obj, msg) => console.log(...obj)
+      no redaction layer in place.
+    recommended_action: |
+      Add a redaction wrapper around the logger:
+        function redact(obj) {
+          // walk obj, mask any field matching /pass|token|secret|key$/i
+          return masked;
+        }
+        info: (obj, msg) => console.log('[worker]', msg, redact(obj));
+      Low priority — defensive hardening for the moment the logger is
+      passed real job objects. Track as backlog
+      `r4-api-worker-log-redaction` for when structured logging
+      replaces console.* (per observability slice).
+risk_summary:
+  total_findings: 13
+  by_severity:
+    BLOCKER: 1
+    HIGH: 4
+    MEDIUM: 5
+    LOW: 3
+  blocking_findings:
+    - F-dom-1 (IPv4-mapped IPv6 SSRF bypass — AWS IMDS reachable)
+  highlights: |
+    F-dom-1 is the most serious. It is directly exploitable on any cloud
+    deployment that does NOT have an L3 egress firewall blocking RFC 1918
+    + link-local + IPv4-mapped IPv6 ranges. The fix is a 4-line addition
+    in `isPrivateIpv6` plus four test cases. SHOULD block the slice from
+    being labeled "ready for review" until fixed.
+
+    F-dom-3 (DNS rebind TOCTOU) is also exploitable but is mitigable via
+    deployment posture (egress firewall). Acceptable to defer to a
+    documented backlog ticket IF the deployment doc states the firewall
+    requirement and README/CHANGELOG honors public-copy.md § 3.
+
+    F-dom-4 (no body/url size cap) is a DoS vector that is trivial to
+    fix (Hono bodyLimit middleware). Should be addressed in-slice.
+
+    F-dom-5 (no auth + no IDOR check) is the single biggest gap once any
+    user-facing endpoint exposes the API. The slice mínimo posture is
+    defensible only if the deployment is firewalled and there is no
+    "production-ready" claim. This MUST be reflected in the README per
+    public-copy.md.
