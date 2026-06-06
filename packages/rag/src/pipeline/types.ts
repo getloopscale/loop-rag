@@ -46,10 +46,18 @@ export interface PipelineDeps {
  * baseline used `'col_default'` sentinel which (a) does not conform to
  * R0.1 IdSchema('col') shape (cuid2 body required) and (b) would FK-fail
  * in production without a pre-seeded row. Fail-fast at the type system
- * per Inquebrável Rule 8. */
+ * per Inquebrável Rule 8.
+ *
+ * **r4-api-worker-pipeline-wiring v1.1 Q7 + ADR D4 (CONTROLLED BREAKING)**:
+ * `doc_id` is REQUIRED. Lib stages no longer `INSERT documents` —
+ * document row creation is 100% owned by the api handler (which
+ * pre-INSERTs at POST /raw time per R4.1.3). Non-api consumers must
+ * pre-INSERT the documents row before calling `ingest()`. EC-4 absorbed:
+ * runtime guard rejects whitespace-only strings via `trim().length === 0`. */
 export interface IngestInput {
   source: string | Buffer | AsyncIterable<Buffer>;
   sourceUri?: string;
+  doc_id: string;
   collection_id: string;
   metadata?: Record<string, unknown>;
 }

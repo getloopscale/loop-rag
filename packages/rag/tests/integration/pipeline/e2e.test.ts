@@ -26,10 +26,12 @@ import { createTiktokenTokenizer, createRecursiveCharacterChunker } from '@useth
 import { createStubLlmProvider } from '@usetheo/rag/llm-providers';
 import { createAnswerPipeline, type PipelineDeps } from '@usetheo/rag/pipeline';
 import { createVectorRetriever } from '@usetheo/rag/retrievers';
+import { makeId } from '../../../src/core/_shared/id.js';
 import { describeIntegration } from '../_helpers/env.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { makeCollectionRow } from '../_helpers/factories.js';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
+import type { Pool } from 'pg';
 import type { AsyncIterableIterator } from 'node:stream';
 import type { LoadedChunk } from '../../../src/loaders/types.js';
 import type { ChunkedFragment } from '../../../src/chunkers/types.js';
@@ -72,6 +74,21 @@ function createTestEmbedder(): Embedder {
       return texts.map((t) => stubEmbed(t));
     },
   };
+}
+
+/**
+ * r4-api-worker-pipeline-wiring Q7/ADR D4: lib stages no longer INSERT
+ * documents — callers MUST pre-INSERT. This helper seeds a row and
+ * returns the doc_id for the test to pass into `pipeline.ingest`.
+ */
+async function seedDocumentRow(pool: Pool, collection_id: string): Promise<string> {
+  const doc_id = makeId('doc');
+  await pool.query(
+    `INSERT INTO documents (id, collection_id, status, current_step, name, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors)
+     VALUES ($1, $2, 'processing', 'ingest', 'inline://test', 'raw', 'inline://test', 0, NULL, 0, '{}', ARRAY[]::text[])`,
+    [doc_id, collection_id],
+  );
+  return doc_id;
 }
 
 describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
@@ -128,19 +145,25 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
 
   it('Goal SMART (a) ingest returns doc_id + chunk_count > 0', async () => {
     const { pipeline } = await makePipeline();
+    const pool = await getPool();
+    const doc_id = await seedDocumentRow(pool, collectionId);
     const result = await pipeline.ingest({
       source: `${SEEDED_FACT}---Atlantis is a fictional civilization.`,
+      doc_id,
       collection_id: collectionId,
     });
-    expect(result.doc_id).toMatch(/^doc_/);
+    expect(result.doc_id).toBe(doc_id);
     expect(result.chunk_count).toBeGreaterThan(0);
     expect(result.embedding_dim).toBe(STUB_DIM);
   });
 
   it('Goal SMART (b) query top-1 contains seeded fact', async () => {
     const { pipeline } = await makePipeline();
+    const pool = await getPool();
+    const doc_id = await seedDocumentRow(pool, collectionId);
     await pipeline.ingest({
       source: `${SEEDED_FACT}---Atlantis sank thousands of years ago.`,
+      doc_id,
       collection_id: collectionId,
     });
     const chunks = await pipeline.query(SEEDED_FACT, { collection: collectionId });
@@ -150,8 +173,11 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
 
   it('Goal SMART (c) answer.citations[0].chunk_id === retrieved top-1.id', async () => {
     const { pipeline } = await makePipeline();
+    const pool = await getPool();
+    const doc_id = await seedDocumentRow(pool, collectionId);
     await pipeline.ingest({
       source: `${SEEDED_FACT}---Atlantis sank.`,
+      doc_id,
       collection_id: collectionId,
     });
     const chunks = await pipeline.query(SEEDED_FACT, { collection: collectionId });
@@ -168,11 +194,13 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
   // R1.5 baseline hardcoded 'stub'/'pipeline' literals).
   it('embeddings DB row reflects injected embedder identity (F-arch-1 fix)', async () => {
     const { pipeline, deps } = await makePipeline();
+    const pool = await getPool();
+    const doc_id = await seedDocumentRow(pool, collectionId);
     const result = await pipeline.ingest({
       source: SEEDED_FACT,
+      doc_id,
       collection_id: collectionId,
     });
-    const pool = await getPool();
     const dbRow = await pool.query<{ provider: string; model: string }>(
       `SELECT e.provider, e.model FROM embeddings e
        JOIN chunks c ON c.id = e.chunk_id
@@ -189,8 +217,11 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
 
   it('stub LLM determinism: 3 consecutive answer() runs identical', async () => {
     const { pipeline } = await makePipeline();
+    const pool = await getPool();
+    const doc_id = await seedDocumentRow(pool, collectionId);
     await pipeline.ingest({
       source: SEEDED_FACT,
+      doc_id,
       collection_id: collectionId,
     });
     const r1 = await pipeline.answer(SEEDED_FACT, { collection: collectionId });
@@ -211,16 +242,23 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
     expect(result.retrieved_chunks).toEqual([]);
   });
 
-  it('ingest + duplicate doc produces distinct doc_ids (consumer dedups)', async () => {
+  it('Q7 — consumer-supplied doc_id is preserved through ingest', async () => {
     const { pipeline } = await makePipeline();
+    const pool = await getPool();
+    const doc_id_1 = await seedDocumentRow(pool, collectionId);
+    const doc_id_2 = await seedDocumentRow(pool, collectionId);
     const r1 = await pipeline.ingest({
       source: SEEDED_FACT,
+      doc_id: doc_id_1,
       collection_id: collectionId,
     });
     const r2 = await pipeline.ingest({
       source: SEEDED_FACT,
+      doc_id: doc_id_2,
       collection_id: collectionId,
     });
+    expect(r1.doc_id).toBe(doc_id_1);
+    expect(r2.doc_id).toBe(doc_id_2);
     expect(r1.doc_id).not.toBe(r2.doc_id);
     expect(r1.chunk_count).toBe(r2.chunk_count);
   });
