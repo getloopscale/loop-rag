@@ -1,0 +1,900 @@
+agent: review-r4-api-documents-domain-data-pipeline
+review_target: main..HEAD for plan r4-api-documents
+domain: data-pipeline
+domain_specific_patterns_checked:
+  - pg-boss v10 SendOption vs WorkOption distinction
+  - pg-boss v10 batch-handler shape (Job<T>[])
+  - JOB_NAMES registry sufficiency for slice (ingest + parsing-retry-1)
+  - boss.start() boot timing race vs first POST enqueue
+  - per-stage worker status TOCTOU re-fetch + checkpoint integrity
+  - DELETE-time status='deleting' coordination + cancel-first ordering
+  - token-bucket per-key Map memory profile + LRU evictions
+  - token-bucket sleep formula bounds (no max-wait timeout)
+  - single-worker MVP cap enforcement in plain compose vs Swarm
+  - graceful drain ordering [queue.stop, pool.end] non-negotiable
+  - graceful drain idempotency guard reset on failure path
+  - EC-15 parsing-retry-1 deferral justification
+
+findings:
+  # ===========================================================================
+  # 1. PG-BOSS V10 SPECIFICS
+  # ===========================================================================
+
+  - id: F-pipe-1
+    severity: LOW
+    file: packages/api/src/server/lib/queue.ts
+    line: 45-47
+    plan_ref: ADR D1 — pg-boss v10.4.2 / EC-15 retry policy
+    domain_anchor: pg-boss v10 API — SendOption.retryLimit (producer side) vs WorkOption (consumer side)
+    summary: |
+      INGEST_SEND_OPTIONS = { retryLimit: 0 } is CORRECTLY placed for pg-boss v10
+      semantics — `retryLimit` is a SendOption (set at boss.send) per the v10 API
+      and the export name (`INGEST_SEND_OPTIONS`) honours that distinction. Usage
+      at packages/api/src/server/handlers/documents.ts:108 invokes
+      `queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: docId }, INGEST_SEND_OPTIONS)`
+      — the third positional arg is `SendOptions` in v10, so the wire is correct.
+      Counterpart at worker.ts:123-130 calls `queue.work(name, handler)` with NO
+      WorkOptions object — also correct (no retryLimit at consumer side).
+    evidence: |
+      packages/api/src/server/lib/queue.ts:45-47
+      ```ts
+      export const INGEST_SEND_OPTIONS: Readonly<{ retryLimit: number }> = Object.freeze({
+        retryLimit: 0,
+      });
+      ```
+      packages/api/src/server/handlers/documents.ts:107-109
+      ```ts
+      async function enqueueIngestJob(queue: PgBoss, docId: string): Promise<void> {
+        await queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: docId }, INGEST_SEND_OPTIONS);
+      }
+      ```
+    recommended_action: |
+      MINOR docs nit: The TS structural type `Readonly<{ retryLimit: number }>`
+      doesn't narrow against PgBoss.SendOptions — `retryLimit` is one of ~15 fields.
+      Optional improvement: type it as `Readonly<Pick<PgBoss.SendOptions, 'retryLimit'>>`
+      so the TS compiler errors if pg-boss renames `retryLimit` on a major bump.
+      Not a defect; defensive idiom.
+
+  - id: F-pipe-2
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 123-130
+    plan_ref: ADR D1 + ADR D2 / pg-boss v10 batch-handler contract
+    domain_anchor: pg-boss v10 work() handler shape — handler receives Job<T>[]
+    summary: |
+      `setupWorker` correctly wraps the single-job handler in a batch adapter
+      `async (jobs) => { for (const job of jobs) await deps.handler(...) }` — this
+      matches pg-boss v10 work() semantics (handler receives Job<T>[]).
+      HOWEVER, the for-of loop runs jobs SEQUENTIALLY within a batch; if the
+      pg-boss default `batchSize` is increased later (e.g., via WorkOptions in a
+      future slice), throughput per worker stays serial. This is consistent with
+      single-worker MVP cap (EC-4) so NOT a defect today. Risk surfaces when the
+      r4-api-worker-horizontal-scale slice ships: if that slice also bumps
+      batchSize without revisiting this wrapper, the token-bucket inside
+      executeStage (when wired) will serialize anyway, leaving the boss-level
+      batching as pure overhead.
+    evidence: |
+      packages/api/src/worker.ts:121-130
+      ```ts
+      export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
+        await deps.queue.start();
+        await deps.queue.work<{ doc_id: string }>(
+          JOB_NAMES.INGEST_DOCUMENT,
+          async (jobs) => {
+            for (const job of jobs) {
+              await deps.handler({ id: job.id, data: job.data });
+            }
+          },
+        );
+      ```
+      Worker test at worker.test.ts:84-91 pins sequential-in-order semantics.
+    recommended_action: |
+      Add an inline comment near the for-of loop noting that "intra-batch
+      execution is intentionally sequential — token-bucket backpressure (T2.2)
+      and per-stage status re-fetch (EC-3) assume one doc at a time per worker".
+      When r4-api-worker-horizontal-scale ships, audit this loop for whether
+      batched concurrency is desirable.
+
+  - id: F-pipe-3
+    severity: LOW
+    file: packages/api/src/server/lib/queue.ts
+    line: 26-28
+    plan_ref: EC-15 absorbed — parsing-stage retry-1 deferred to backlog
+    domain_anchor: JOB_NAMES registry sufficiency
+    summary: |
+      JOB_NAMES has a single entry `INGEST_DOCUMENT: 'ingest_document'`. The
+      EC-15 absorbed plan documents that pg-boss retryLimit is whole-job not
+      per-stage in v10, so parsing-stage retry-1 cannot be implemented via a
+      WorkOption tweak — it requires either: (a) a second job name like
+      `ingest_document_parsing_retry` re-emitted by the worker on parsing
+      failure (with its own retryLimit:1), OR (b) in-worker manual retry loop.
+      Either path adds a second JOB_NAMES entry. Today there's only one. NOT
+      a defect — backlog slice `r4-api-parsing-retry-once-only` is the right
+      home — but the comment block at queue.ts:30-44 should note that adding
+      a new job name is a one-line change for the future slice (it does, the
+      comment is excellent).
+    evidence: |
+      packages/api/src/server/lib/queue.ts:26-28
+      ```ts
+      export const JOB_NAMES = Object.freeze({
+        INGEST_DOCUMENT: 'ingest_document',
+      } as const);
+      ```
+      Plan v1.3 EC-15 deferral cited at worker.ts:14-21 + queue.ts:34-44.
+    recommended_action: |
+      No code change. The single-entry JOB_NAMES is sufficient for the current
+      slice. The deferral is explicitly documented in source comments AND in
+      plan ADR D1/EC-15. Operator-experience cost of NO retry is moderate —
+      every parsing hiccup (e.g., unpdf transient) forces operator-triggered
+      POST /retry. See F-pipe-12 for the broader EC-15 deferral analysis.
+
+  - id: F-pipe-4
+    severity: HIGH
+    file: packages/api/src/server.ts
+    line: 84-88
+    plan_ref: ADR D1 + T4.3 wiring
+    domain_anchor: boss.start() race against first POST /v1/documents/*
+    summary: |
+      `server.ts` boot fires-and-forgets `queue.start()` with `.catch(...)` —
+      meaning the HTTP server begins accepting requests BEFORE pg-boss has
+      finished its schema migration + connection bootstrap. A POST
+      /v1/documents/raw arriving in the millisecond gap between
+      `serve({fetch, port})` and `queue.start()` resolving will reach
+      `enqueueIngestJob` (handlers/documents.ts:108) calling `queue.send()`
+      on an uninitialised Boss. pg-boss v10 `boss.send` BEFORE `boss.start`
+      throws — surfacing as 500 to the caller. With dogfood s002 (which
+      POSTs almost immediately on boot), this is a flaky-by-design race.
+      The handler does not guard against `queue.send` throwing the
+      pre-start error.
+    evidence: |
+      packages/api/src/server.ts:84-88
+      ```ts
+      if (queue !== undefined) {
+        queue.start().catch((err) => {
+          console.error('[looprag-api] queue.start() failed at boot:', err);
+        });
+      }
+
+      const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
+        console.log(`looprag-api listening on http://127.0.0.1:${actualPort}`);
+      });
+      ```
+      Handler at packages/api/src/server/handlers/documents.ts:107-109 does
+      not guard against `queue.send` throwing a pre-start error.
+      Worker boot at packages/api/src/worker.ts:121-122 correctly awaits
+      `queue.start()` — the divergence is HTTP-only.
+    recommended_action: |
+      Option A (preferred): make boot async — `await queue.start()` BEFORE
+      `serve(...)`. The cost is +N ms boot latency where N is the pg-boss
+      schema-create + ensure-tables time (typically 100-500ms on a healthy
+      Postgres). This is the canonical pattern from r2r/inngest blueprint
+      sources cited at .claude/knowledge-base/discoveries/blueprints/r4-api-documents-ingest-at-scale-blueprint.md.
+
+      Option B: keep fire-and-forget BUT track a `boss.startedAt` boolean +
+      have the handler return 503 `{error: 'queue_warming_up'}` while it's
+      false. Cleaner audit trail at the cost of one extra atomic.
+
+      Either fix requires a regression test in server.test.ts that POSTs
+      within 1ms of serve()-returning to pin the contract.
+
+  # ===========================================================================
+  # 2. STATE MACHINE + CHECKPOINT INTEGRITY
+  # ===========================================================================
+
+  - id: F-pipe-5
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 84-104
+    plan_ref: EC-3 absorbed — DELETE coordinates with in-flight job
+    domain_anchor: TOCTOU window between docsRepo.get and docsRepo.update / executeStage
+    summary: |
+      The handler's per-stage status re-fetch (worker.ts:95-98) is the
+      correct mitigation for EC-3, but it's NOT a true serializable
+      coordination — there's a TOCTOU window between `docsRepo.get(docId)`
+      (line 95) and `executeStage(stage, doc)` (line 99) + the subsequent
+      `checkpointsRepo.writeCheckpoint(...)` (line 100). A DELETE arriving
+      between those calls runs the cascade FIRST (because the documents-
+      store-pg `update(..., {status: 'deleting'})` only locks documents.id
+      for the update tx, not for the duration of executeStage), and the
+      worker then writes a checkpoint for a row that no longer exists.
+      Today the checkpoint INSERT will fail with 23503 (foreign key) — but
+      the failure becomes a job DLQ entry without any user-visible signal.
+      Operator sees "ingest_document failed" in pg-boss DLQ days later
+      with no document to correlate.
+
+      A stronger pattern: have executeStage hold a SELECT FOR UPDATE on
+      the documents row for the duration of the stage. This is what the
+      blueprint's r2r citation actually does (.claude/knowledge-base/references
+      r2r path noted in plan v1.3 ADR D1). The worker does NOT do this today.
+    evidence: |
+      packages/api/src/worker.ts:94-101
+      ```ts
+      for (const stage of STAGES) {
+        const doc = await deps.docsRepo.get(docId);
+        if (doc === undefined) return;
+        if (doc.status === 'deleting') return; // EC-3 mid-stage abort
+        if (isTerminal(doc.status)) return;
+        const outputRef = await deps.executeStage(stage, doc);
+        await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
+      }
+      ```
+      Repo `get` at packages/api/src/server/store/documents-store-pg.ts:106-110 is a
+      plain SELECT (no FOR UPDATE). Repo `update` at line 124-162 uses FOR UPDATE
+      but only for the UPDATE tx itself — the lock is released before
+      executeStage starts.
+    recommended_action: |
+      Two options at acceptable complexity:
+
+      Option A (correct + costly): wrap each stage in a SELECT FOR UPDATE tx
+      that spans the executeStage call. Real `pipeline.ingest` will hold a
+      Postgres connection for the full stage duration (seconds for embedding,
+      potentially minutes for storing). Connection pool tuning required.
+
+      Option B (pragmatic): keep current architecture; add a try/catch around
+      `checkpointsRepo.writeCheckpoint` that detects the 23503 foreign-key
+      violation (use `isForeignKeyViolation` already exported from pg-errors.ts)
+      and emits a structured warn log "checkpoint write after delete — race
+      benign". Then update the per-stage abort to ALSO check before
+      `writeCheckpoint` runs (a second `docsRepo.get` between executeStage
+      return and checkpoint write — adds one round-trip per stage).
+
+      Today's behavior is NOT data corruption — the CASCADE cleans up the
+      checkpoints row when documents row goes — but it IS a silent DLQ
+      noise generator. Document as Accepted Risk if option B is rejected.
+
+  - id: F-pipe-6
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 99-100
+    plan_ref: ADR D3 — checkpoint after stage completes
+    domain_anchor: Partial-failure handling for real pipeline.ingest
+    summary: |
+      The placeholder `executeStage` at worker.ts:189-192 always succeeds.
+      When real `pipeline.ingest` lands in the `r4-api-worker-pipeline-wiring`
+      backlog slice, partial failure within a stage is silently lost: the
+      handler writes the checkpoint ONLY if executeStage returns; if it
+      throws mid-stage, the checkpoint is not written AND the job re-enters
+      pg-boss DLQ (retryLimit:0). POST /v1/documents/:id/retry would then
+      re-run the failed stage from scratch — wasting any partial work that
+      DID complete (e.g., 80% of an embedding batch already paid for at
+      OpenAI).
+
+      This is fine for parsing (cheap, atomic) but expensive for embedding
+      (per-call OpenAI cost). The plan ADR D6 acknowledges this — POST
+      /retry exists for this reason — but the retry endpoint is DEFERRED
+      per handlers/documents.ts:12-14: "POST /v1/documents/:id/retry —
+      requires full T3.3 checkpoint integration; backlog slice
+      `r4-api-documents-retry-endpoint`". So today there's no caller of
+      the checkpoint-skip logic at all. Checkpoints get written but never
+      read.
+    evidence: |
+      packages/api/src/worker.ts:99-101
+      ```ts
+      const outputRef = await deps.executeStage(stage, doc);
+      await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
+      ```
+      packages/api/src/server/handlers/documents.ts:12-14
+      ```ts
+       * DEFERRED:
+       *  - POST /v1/documents/:id/retry — requires full T3.3 checkpoint
+       *    integration; backlog slice `r4-api-documents-retry-endpoint`
+      ```
+      Checkpoints repo `readCheckpoints` / `listCompletedStages` at
+      checkpoints-store-pg.ts:98-110 exist but have zero callers
+      (grep confirms only the test file imports them).
+    recommended_action: |
+      No fix in this slice. Document explicitly in the plan's "Accepted
+      Risks" section: "Risk N — Checkpoints write-only in MVP". When
+      the `r4-api-documents-retry-endpoint` slice lands, ensure the
+      retry handler uses `listCompletedStages(docId)` to skip embed and
+      storing stages already complete. Add an integration test that
+      proves the skip-completed path saves the OpenAI cost (assertion
+      on call-count of a spy embedder).
+
+  - id: F-pipe-7
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 239-254
+    plan_ref: EC-3 absorbed — DELETE handler coordinates with in-flight job (boss.cancel + status='deleting')
+    domain_anchor: DELETE / worker race window — boss.cancel deferred
+    summary: |
+      The DELETE handler currently does:
+        1. repo.get(id) — confirm doc exists
+        2. if isCancellable → repo.update(id, {status: 'deleting'})
+        3. repo.delete(id) — fires CASCADE
+      It does NOT call `boss.cancel(doc.internal.job_id)`. The plan
+      explicitly absorbed EC-3 as: "T4.2 DELETE handler: if
+      isCancellable(doc.status) → repo.transitionStatus(id, 'deleting')
+      THEN queue.cancel(doc.internal.job_id) THEN repo.delete(id)"
+      (plan-r4-api-documents-plan.md:880-885). The implementation
+      DEFERS the boss.cancel call to backlog
+      `r4-api-documents-delete-cancel-optimization` (handlers/documents.ts:24-27).
+
+      The IMPACT of the deferral is bounded: the worker's per-stage
+      status re-fetch (worker.ts:95-98) catches `status === 'deleting'`
+      and self-aborts at the NEXT stage boundary, so correctness IS
+      preserved (no data loss). BUT the worker may still be executing
+      the current stage when the cascade fires — opening the EXACT race
+      that F-pipe-5 describes (worker writes checkpoint to deleted row
+      → 23503). With the placeholder executeStage (which returns
+      synchronously), the window is nanoseconds; with real
+      pipeline.ingest, the embedding stage holds the worker for seconds.
+
+      The plan said "absorbed". The code says "deferred". This is a
+      drift between plan v1.1 EC-3 contract and the implementation that
+      requires an ADR or a plan revision.
+    evidence: |
+      packages/api/src/server/handlers/documents.ts:239-254
+      ```ts
+      app.delete('/v1/documents/:id', async (c) => {
+        const id = c.req.param('id');
+        const doc = await deps.repository.get(id);
+        if (doc === undefined) return notFound(c, id);
+
+        // EC-3: when ingest is in-flight, transition to 'deleting' so worker
+        // self-aborts at next per-stage status check (T4.1 contract). Cascade
+        // FKs from T1.2 schema clean up checkpoints + downstream rows.
+        // boss.cancel(jobId) optimization deferred — correctness preserved
+        // via state machine.
+        if (isCancellable(doc.status)) {
+          await deps.repository.update(id, { status: 'deleting' });
+        }
+        await deps.repository.delete(id);
+        return c.body(null, 204);
+      });
+      ```
+      Plan absorbed EC-3 directive at .claude/knowledge-base/plans/r4-api-documents-plan.md:880-885 (queue.cancel call required) vs comment at line 24-27 deferring.
+    recommended_action: |
+      Either:
+      (a) Implement boss.cancel before repo.delete (closes the race within
+          this slice). The Document type doesn't currently carry
+          `internal.job_id` — the handler at POST time would need to record
+          the pg-boss job id on the document row (new column or in metadata).
+          ~20 LoC + 1 test.
+      (b) Surface the deferral as an ADR in the plan (or note in
+          "Accepted Risks") explaining why boss.cancel is NOT in this slice
+          — the contract said it would be. This is the honest path if (a)
+          can't fit.
+
+      Today the deferral is buried in a source-comment that contradicts
+      the absorbed-MUST-FIX section of the plan. /review will flag this.
+
+  # ===========================================================================
+  # 3. TOKEN-BUCKET BACKPRESSURE
+  # ===========================================================================
+
+  - id: F-pipe-8
+    severity: MEDIUM
+    file: packages/api/src/server/lib/token-bucket.ts
+    line: 42-45
+    plan_ref: ADR D5 — token-bucket backpressure / EC-4 single-worker cap
+    domain_anchor: Per-key Map memory growth without LRU eviction
+    summary: |
+      The factory builds `const buckets = new Map<string, BucketState>()`
+      with a TODO(EC-LRU) comment but no actual bound. The plan said
+      "in-process LRU-backed Map" (plan ADR D5) — the implementation is
+      regular Map. The TODO's premise is "YAGNI for current key
+      cardinality (<= 10 distinct (provider, model) tuples per worker
+      process)". This is correct for the MVP single-worker scenario:
+      OpenAI's embedding models are few; even with all OpenAI + Anthropic
+      + future providers, key cardinality stays bounded.
+
+      Risk surfaces if the key scheme is widened to include user/tenant
+      identifiers (a future evolution that's not unreasonable for
+      per-tenant rate limiting — see backlog
+      r4-api-worker-horizontal-scale). At that point cardinality is
+      unbounded and the Map is a leak.
+
+      Today's MVP behavior is fine. The contract is mis-stated: plan
+      said LRU; impl says "TODO LRU". The mismatch is a documentation
+      problem more than a code problem.
+    evidence: |
+      packages/api/src/server/lib/token-bucket.ts:42-45
+      ```ts
+        // TODO(EC-LRU): bound Map size. YAGNI for current key cardinality (<= 10 distinct
+        // (provider, model) tuples per worker process). Promote to LRU when key
+        // cardinality grows.
+        const buckets = new Map<string, BucketState>();
+      ```
+      Plan ADR D5 at .claude/knowledge-base/plans/r4-api-documents-plan.md:126:
+      "NEW packages/api/src/server/lib/token-bucket.ts — in-process LRU-backed
+      Map<key, {tokens, lastRefill}>".
+    recommended_action: |
+      Two options:
+      (a) Reconcile by editing the plan ADR D5 to say "in-process Map
+          (LRU promotion deferred per Rule 11 YAGNI — current key
+          cardinality bounded by (provider, model) tuples)". This makes
+          the plan honest about the MVP state. Lowest-cost fix.
+      (b) Implement a tiny LRU (~10 lines using a `Map` insertion-order
+          property — when size > N, delete the first key). The
+          `lru-cache` library is OVERKILL for this use case (Rule 9
+          exception (c)). Pin a small max via factory option:
+          `createTokenBucket({ratePerMinute, burst, maxKeys=64})`.
+          Adds 4 LoC.
+
+      Recommend (a) for this slice + log (b) in backlog. Production
+      memory-leak risk is genuine but bounded by current key scheme.
+
+  - id: F-pipe-9
+    severity: HIGH
+    file: packages/api/src/server/lib/token-bucket.ts
+    line: 61-75
+    plan_ref: ADR D5 — token-bucket sleep formula
+    domain_anchor: Unbounded sleep when deficit >> burst
+    summary: |
+      The consume() while-loop has NO max-wait timeout. Pathological
+      input — e.g., `ratePerMinute: 1, burst: 1, n: 100` — sleeps
+      `ceil(100 * 60_000 / 1) = 6,000,000 ms = 100 minutes`. This
+      blocks the worker on a single ingest job for an hour and a half.
+      pg-boss's job-execution timeout (default 30 min in v10) will
+      eventually kill the job, leaving it in pg-boss DLQ with no
+      clear signal that the cause was token-bucket starvation.
+
+      Worse: with vi.useFakeTimers in the test suite (token-bucket.test.ts),
+      this behavior is never exercised against real wallclock — the
+      tests use ratePerMinute:60 burst:2, where deficit:1 sleeps 1
+      second. Real production with ratePerMinute=500 (OpenAI tier-1)
+      burst=10 and a 200-element batch (deficit 190) sleeps
+      `ceil(190 * 60_000 / 500) = 22,800ms = ~23s` — manageable but
+      still bigger than the dogfood s002 30s budget.
+
+      A max-wait timeout is standard in token-bucket libraries
+      (RateLimit-X / nestjs-throttler / bottleneck all expose it).
+      Today there is none. Operator gets no signal that worker is
+      stalled vs slow.
+    evidence: |
+      packages/api/src/server/lib/token-bucket.ts:61-75
+      ```ts
+      async function consume(key: string, n: number): Promise<void> {
+        let remaining = n;
+        while (remaining > 0) {
+          const b = getBucket(key);
+          const taken = Math.min(b.tokens, remaining);
+          b.tokens -= taken;
+          remaining -= taken;
+          if (remaining > 0) {
+            const sleepMs = Math.ceil((remaining * 60_000) / ratePerMinute);
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, sleepMs);
+            });
+          }
+        }
+      }
+      ```
+      No callers of `consume` exist yet (placeholder executeStage at
+      worker.ts:189-192 doesn't invoke the bucket). The lib is
+      provisioned but UN-WIRED in this slice — risk materializes when
+      `r4-api-worker-pipeline-wiring` lands.
+    recommended_action: |
+      Add a `maxWaitMs` factory option (default Infinity to preserve
+      current behavior + opt-in safety): if the cumulative sleep for a
+      single consume() call would exceed it, throw `TokenBucketTimeoutError`
+      with `{key, requested:n, available:tokens, neededMs}`. The worker
+      then catches this and transitions the doc to status:'failed' with
+      a structured error message — caller sees "openai rate limit
+      sustained" instead of mysterious 30-min timeout in pg-boss DLQ.
+
+      ~5 LoC + 1 test. Worth the investment BEFORE
+      r4-api-worker-pipeline-wiring lands so the contract is in place
+      when the bucket is actually consumed.
+
+  - id: F-pipe-10
+    severity: MEDIUM
+    file: docker-compose.yaml
+    line: 95-97
+    plan_ref: EC-4 absorbed — single-worker MVP cap / Accepted Risk #6
+    domain_anchor: replicas:1 enforcement — Swarm-only, advisory in plain compose
+    summary: |
+      `docker-compose.yaml:95-97` declares `deploy: replicas: 1` for the
+      worker service with a strong comment explaining EC-4 + ADR D5.
+      However, `deploy.*` keys are ONLY honored by Docker Swarm (docker
+      stack deploy); for plain `docker compose up`, they are silently
+      ignored. The comment correctly acknowledges this: "deploy.replicas:
+      1 is honored by Docker Swarm. For plain `docker compose up`,
+      replicas is advisory — operator MUST NOT invoke `docker compose
+      up --scale worker=N>1`".
+
+      Operator-experience reality check: in dev / staging / quick-and-
+      dirty production setups, plain compose is the dominant deployment.
+      The enforcement therefore relies on (a) operator reading the
+      comment, AND (b) operator not invoking `--scale`. There's no
+      RUNTIME guard inside worker.ts. A team member spinning up a 2nd
+      worker for "more throughput" gets silent OpenAI 429 storms.
+    evidence: |
+      docker-compose.yaml:78-99
+      ```yaml
+        # EC-4 absorbed (ADR D5 — SINGLE-WORKER MVP CAP):
+        #   The in-process token-bucket backpressure helper (T2.2) is per-process.
+        #   Running multiple worker replicas would give each its OWN independent
+        #   bucket → collectively exceed the OpenAI ceiling → 429 storms.
+        ...
+        worker:
+          ...
+          deploy:
+            replicas: 1
+            # EC-4 + ADR D5 — see comment block above. Operator MUST NOT scale.
+      ```
+      Worker source has no runtime singleton enforcement.
+    recommended_action: |
+      Optional runtime guard: at worker boot, acquire a Postgres advisory
+      lock via `pg_try_advisory_lock(NAMED_LOCK_ID)`. If the lock is
+      already held by another worker process, log "another worker is
+      already running; refusing to start" and exit 1. ~10 LoC + uses
+      existing pg.Pool (no new dep). The lock is auto-released on
+      process exit/connection close.
+
+      Alternative (simpler): env-gated assertion. require the env var
+      `LOOPKNOWLEDGE_WORKER_SINGLETON_ACK=true` to boot. Operators copying
+      env between hosts will fail-fast.
+
+      Either fix elevates the MUST-NOT to an enforceable contract.
+
+  # ===========================================================================
+  # 4. GRACEFUL DRAIN
+  # ===========================================================================
+
+  - id: F-pipe-11
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 131-139
+    plan_ref: ADR D2 v1.2 — graceful drain in-tree / drain order non-negotiable
+    domain_anchor: queue.stop().then(() => undefined) swallows drain result
+    summary: |
+      The worker boot constructs drainables as:
+        `[() => deps.queue.stop().then(() => undefined), ...]`
+      The `.then(() => undefined)` normalizes the return type (pg-boss v10
+      `boss.stop()` returns `Promise<void>` per its types — actually
+      `Promise<unknown>` in some overloads, hence the explicit normalize).
+      No value is swallowed because pg-boss v10 `stop()` does not return
+      a "drain status" object — it either resolves (drain complete) or
+      rejects (drain timeout / connection error).
+
+      The current code is therefore SEMANTICALLY equivalent to plain
+      `() => deps.queue.stop()`. The `.then(() => undefined)` is purely
+      a TS type-narrowing trick. If pg-boss bumps to v11/v12 (deferred
+      to r4-api-pg-boss-major-bump), the return type might change —
+      revisit at that time.
+
+      Not a defect. Note for the pg-boss bump slice.
+    evidence: |
+      packages/api/src/worker.ts:131-139
+      ```ts
+      const drain = deps.setupDrain ?? setupGracefulDrain;
+      drain({
+        drainables: [
+          () => deps.queue.stop().then(() => undefined),
+          () => deps.pool.end().then(() => undefined),
+        ],
+        timeoutMs: deps.drainTimeoutMs ?? 30_000,
+        logger: deps.logger,
+      });
+      ```
+    recommended_action: |
+      Add a code comment near the .then(() => undefined) noting it's
+      TS-narrowing only — readers shouldn't assume signal-handling
+      semantics. Or replace with `async () => { await deps.queue.stop(); }`
+      which is clearer at the same cost.
+
+  - id: F-pipe-12
+    severity: HIGH
+    file: packages/api/src/server/lib/graceful-drain.ts
+    line: 33-57
+    plan_ref: T2.6 — graceful drain idempotency
+    domain_anchor: Idempotency guard does NOT reset on drain failure → second SIGTERM stuck
+    summary: |
+      The idempotency guard is:
+      ```ts
+      let draining = false;
+      const drain = async (signal) => {
+        if (draining) return;
+        draining = true;
+        ...
+        try {
+          for (const fn of opts.drainables) await fn();
+          ...
+          proc.exit(0);
+        } catch (err) {
+          ...
+          proc.exit(1);
+        }
+      };
+      ```
+      The 1st SIGTERM sets `draining = true`. If a drainable throws,
+      catch runs `proc.exit(1)` — in PRODUCTION the process actually
+      exits and `draining` doesn't matter (no second signal can be
+      processed). In TESTS (drain test at graceful-drain.test.ts:142-172
+      uses a FAKE process whose `.exit()` is a spy, NOT a real exit) —
+      OR in production when `process.exit` is somehow suppressed (e.g.,
+      a `node --no-process-exit` mode, or a future refactor) — the
+      second SIGTERM finds `draining === true` and silently no-ops
+      forever.
+
+      The idempotency test at graceful-drain.test.ts:142-172 actually
+      pins this brittleness as desired behavior: it asserts "second
+      SIGTERM no-op" — but that's tested against the happy path
+      (drainable still running), not the failure path. Test coverage
+      gap: no test for "drainable fails → 2nd SIGTERM during drain →
+      ?".
+
+      In production, `process.exit(1)` does terminate immediately, so
+      the bug is latent. It surfaces if someone replaces `process.exit`
+      with a softer abort, or runs the drain helper in a context
+      without a real process (Workers, Bun, edge runtimes).
+
+      The user's review prompt explicitly flagged: "if 1st drain fails
+      after setting draining=true, 2nd signal also no-op → never exits.
+      Should reset guard on error?" — yes, this should reset.
+    evidence: |
+      packages/api/src/server/lib/graceful-drain.ts:31-65
+      ```ts
+      export function setupGracefulDrain(opts: SetupGracefulDrainOptions): void {
+        const proc = opts.processRef ?? process;
+        let draining = false;
+
+        const drain = async (signal: string): Promise<void> => {
+          if (draining) return;
+          draining = true;
+          ...
+          try {
+            for (const fn of opts.drainables) {
+              await fn();
+            }
+            clearTimeout(timer);
+            opts.logger.info({}, 'graceful drain complete');
+            proc.exit(0);
+          } catch (err) {
+            clearTimeout(timer);
+            opts.logger.error({ err }, 'graceful drain failed');
+            proc.exit(1);
+          }
+        };
+      ```
+      Test gap at graceful-drain.test.ts:142-172 — idempotency only tested
+      on happy path, not on failed-drain path.
+    recommended_action: |
+      Either:
+      (a) Reset `draining = false` in the catch block BEFORE proc.exit(1).
+          Adds 1 LoC. Adds a regression test "drainable throws on first
+          SIGTERM → second SIGTERM re-triggers drain".
+      (b) Add an explicit invariant in the doc-comment: "this helper
+          assumes proc.exit() terminates the process — if you pass a
+          mock processRef whose exit() is a spy, idempotency may not
+          hold on the failure path". This makes the contract honest
+          but doesn't fix the latent bug.
+
+      Recommend (a) — defensive programming costs nothing AND closes
+      a real (if latent) hole.
+
+  # ===========================================================================
+  # 5. EC-15 PARSING-RETRY-1 DEFERRAL
+  # ===========================================================================
+
+  - id: F-pipe-13
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 14-21
+    plan_ref: EC-15 absorbed (DOCUMENT) — retry policy
+    domain_anchor: Backlog deferral justification — operator-experience cost vs implementation complexity
+    summary: |
+      Plan v1.3 EC-15 says: "ONLY parsing-stage failures (pre-embed; zero
+      cost incurred) may use retryLimit: 1 with exponential backoff for
+      transient parser issues (e.g., unpdf hiccup)". The implementation
+      DEFERS this to the `r4-api-parsing-retry-once-only` backlog slice
+      with the rationale: "pg-boss retryLimit is whole-job not per-stage
+      in v10".
+
+      The technical premise is correct. pg-boss v10 retryLimit applies
+      to the entire job execution; you cannot retry the parsing stage
+      alone without (a) issuing a second job-name like `parse_document`
+      that, on success, enqueues the original `ingest_document`, OR
+      (b) implementing retry-on-throw inside the worker handler for the
+      parsing branch only. Both add cognitive complexity.
+
+      Operator-experience cost of NO retry: every transient parsing
+      hiccup (unpdf timeout, malformed PDF edge case, intermittent file
+      I/O on /url source) forces a manual POST /retry. With dogfood s002
+      (single-file TXT happy path) this never fires. But once users
+      ingest real-world PDFs at scale, the failure rate is non-zero —
+      industry baseline 0.5-2% for unpdf-like libs.
+
+      Implementation complexity of EC-15 (option b — in-worker retry):
+      ~15 LoC + 2 unit tests in worker.ts. NOT high. The deferral is
+      defensible per Rule 11 YAGNI when paired with the placeholder
+      executeStage (which can't actually fail in interesting ways) —
+      but becomes shippability-questionable the moment
+      `r4-api-worker-pipeline-wiring` lands and real PDFs hit the
+      parsing stage.
+
+      Conclusion: deferral is JUSTIFIED for THIS slice (no real
+      pipeline yet → no real parsing failures to retry) but should be
+      a HARD BLOCKER for the pipeline-wiring slice. The plan should
+      surface this dependency explicitly.
+    evidence: |
+      packages/api/src/worker.ts:14-21
+      ```ts
+       * EC-15 absorbed (BASE policy): ingest jobs are SENT with `retryLimit: 0`
+       * via the producer at T4.2 (see `INGEST_SEND_OPTIONS` in queue.ts). In
+       * pg-boss v10 `retryLimit` is a SendOption (producer side), NOT a
+       * WorkOption (consumer side here). Failures land in pg-boss DLQ; the
+       * operator triggers a NEW job via POST /v1/documents/:id/retry (which
+       * honors per-stage checkpoints from T3.3 to skip already-completed
+       * work). The "parsing-stage-only retry-1" nuance from EC-15's permissive
+       * clause is DEFERRED to the `r4-api-parsing-retry-once-only` backlog
+       * slice — pg-boss retryLimit applies to the whole job, not per-stage.
+      ```
+      But POST /v1/documents/:id/retry is itself deferred (handlers/documents.ts:12-14).
+      Both deferrals chain — operator currently has NO retry path at all.
+    recommended_action: |
+      Update the plan's "Accepted Risks" + backlog section to make explicit:
+      "Risk N — Retry path entirely absent in MVP". When the pipeline-wiring
+      slice lands AND the retry-endpoint slice lands, ensure EC-15
+      retry-1-for-parsing is a HARD PRE-REQUISITE before status='production-ready'
+      claim (dogfood golden rule § 3 territory). For THIS slice, the
+      deferral is acceptable because the placeholder executeStage can't
+      fail in interesting ways. Add an inline comment near the placeholder
+      `executeStage` (worker.ts:189-192) noting "RETRY POLICY GAP — see
+      F-pipe-13 in review; resolve before pipeline-wiring lands".
+
+  # ===========================================================================
+  # 6. CROSS-CUTTING / STATE-MACHINE-FREE-OBSERVATIONS
+  # ===========================================================================
+
+  - id: F-pipe-14
+    severity: LOW
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    line: 23-29
+    plan_ref: T2.4 — state machine 'deleting' state
+    domain_anchor: api-side superset diverges from lib-side enum
+    summary: |
+      The state-machine comment notes: "Lib-side
+      packages/rag/src/core/document/document-status.ts still enumerates 4
+      states (no `deleting`) — that is INTENTIONAL divergence: the api-side
+      `deleting` is a transient handler-coordination concept that does NOT
+      need to be observable to lib consumers."
+
+      This is a defensible choice (api-only deleting transient state) BUT
+      it has a concrete consequence: `_mapRow` at documents-store-pg.ts:50-64
+      casts `row.status as DocumentStatus` (the 5-state api enum) without
+      validation. If somehow a row's `status` column gets `'deleting'` and
+      a lib consumer (e.g., looprag's pipeline.query) reads the same
+      table, the lib's narrow type assertion will be wrong. The api owns
+      the documents table today — so this is a hypothetical concern — but
+      if a future slice extracts a lib-side query path that re-uses the
+      table, the divergence becomes a real bug.
+
+      Plan v1.1 absorbed EC-3 acknowledged this followup: "Reconciliation
+      (extend lib schema OR add ADR for permanent api-only `deleting`)
+      is tracked in implementation Followups." Verify the followup is
+      actually tracked in implementation summary (knowledge-base/
+      implementations/r4-api-documents-implementation.md).
+    evidence: |
+      packages/api/src/server/lib/ingest-state-machine.ts:23-29
+      ```ts
+       * Lib-side `packages/rag/src/core/document/document-status.ts` still
+       * enumerates 4 states (no `deleting`) — that is INTENTIONAL divergence:
+       * the api-side `deleting` is a transient handler-coordination concept
+       * that does NOT need to be observable to lib consumers. Reconciliation
+       * (extend lib schema OR add ADR for permanent api-only `deleting`) is
+       * tracked in implementation Followups.
+      ```
+      packages/api/src/server/store/documents-store-pg.ts:50-54
+      ```ts
+      export function _mapRow(row: DocumentRow): Document {
+        return {
+          id: row.id,
+          collection_id: row.collection_id,
+          status: row.status as DocumentStatus,  // <-- type assertion, no validation
+      ```
+    recommended_action: |
+      No code change required for this slice. Confirm the followup is
+      logged in implementation summary. When the lib slice adds query
+      paths over `documents`, raise an ADR for the divergence (or
+      converge the two enums).
+
+  - id: F-pipe-15
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 90-92
+    plan_ref: T4.1 worker — pending → processing transition
+    domain_anchor: pending→processing transition vulnerable to double-execution if pg-boss redelivers
+    summary: |
+      The handler does `if (initial.status === 'pending') update(..., {status: 'processing'})`.
+      pg-boss v10 with retryLimit:0 SHOULD NOT redeliver, but if a worker
+      crashes after pulling the job but before completion, pg-boss will mark
+      the job as 'created' again at the next supervise cycle (default 30s).
+      The redelivered job arrives; another worker (if multi-worker) — or
+      the SAME worker after reboot — runs the handler. By then `status`
+      may already be `processing` (from the prior attempt) — the if branch
+      skips the transition (correct) BUT the for-stages loop re-runs all
+      stages from scratch (placeholder = no-op; real pipeline.ingest =
+      re-pay for embeddings already done).
+
+      Mitigation: the checkpoints would tell the worker which stages are
+      already done — but the worker doesn't consult them in the
+      placeholder executeStage (F-pipe-6). Once
+      r4-api-worker-pipeline-wiring lands, this becomes a real
+      cost-blowup vector. The single-worker MVP cap (EC-4) prevents the
+      multi-worker variant but NOT the same-worker-after-reboot variant.
+    evidence: |
+      packages/api/src/worker.ts:81-104 (full handler)
+      ```ts
+      return async (job) => {
+        const docId = job.data.doc_id;
+        const initial = await deps.docsRepo.get(docId);
+        if (initial === undefined) return; // deleted; idempotent skip
+        if (initial.status === 'deleting') return; // EC-3 cancel before work started
+        if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
+        if (initial.status === 'pending') {
+          await deps.docsRepo.update(docId, { status: 'processing' });
+        }
+        for (const stage of STAGES) {
+          ...
+          const outputRef = await deps.executeStage(stage, doc);
+          await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
+        }
+      ```
+      No consult of `checkpointsRepo.listCompletedStages(docId)` to
+      skip already-completed stages.
+    recommended_action: |
+      Add to the implementation followup (or backlog
+      `r4-api-worker-pipeline-wiring`): "Before each stage, consult
+      listCompletedStages(docId) and skip if present". This closes the
+      worker-reboot duplicate-execution vector. The checkpoints table
+      EXISTS for this exact reason (plan ADR D6); it's just not
+      consumed.
+
+# ===========================================================================
+# SUMMARY
+# ===========================================================================
+summary:
+  total_findings: 15
+  severity_breakdown:
+    HIGH: 3   # F-pipe-4 (boss.start race), F-pipe-7 (boss.cancel deferred vs plan), F-pipe-9 (token-bucket unbounded sleep), F-pipe-12 (drain guard not reset)
+    MEDIUM: 5 # F-pipe-2 (sequential batch), F-pipe-5 (TOCTOU), F-pipe-8 (Map not LRU), F-pipe-10 (replicas advisory), F-pipe-13 (EC-15 deferral)
+    LOW: 7    # F-pipe-1, F-pipe-3, F-pipe-6, F-pipe-11, F-pipe-14, F-pipe-15
+  blocker_count: 0
+  most_critical: F-pipe-4 (boss.start race against first POST — flaky-by-design boot)
+
+  conclusions: |
+    The data-pipeline implementation is solid in its conceptual shape:
+    - DIP at queue/pool/drain boundaries is clean (T2.6 graceful-drain
+      via Rule 9 exception (c) is a textbook application).
+    - State-machine + checkpoint architecture is correct.
+    - pg-boss v10 SendOption vs WorkOption distinction is honoured.
+    - Single-worker MVP cap is communicated honestly (per Unbreakable Rule 3).
+
+    The 3 HIGH-severity findings cluster around 3 themes that warrant
+    /implement-loop attention BEFORE merge:
+
+    1. **F-pipe-4 (boss.start race)** — the HTTP server accepts POSTs
+       before pg-boss completes its bootstrap. Dogfood s002 will hit
+       this flake the first time it runs against a cold container.
+       Fix: await queue.start() before serve(). ~2 LoC.
+
+    2. **F-pipe-7 (boss.cancel deferral contradicts plan)** — the plan
+       absorbed EC-3 with boss.cancel as part of the contract; the impl
+       defers it to a backlog slice with a source comment. This is a
+       plan-vs-impl drift that /review will flag. Either implement
+       boss.cancel OR amend the plan with an explicit ADR. Plan v1.1
+       absorbed-MUST-FIX text is currently a lie at line 880-885.
+
+    3. **F-pipe-12 (drain guard not reset on failure)** — latent
+       1-LoC bug. Fix is trivial and adds defense-in-depth.
+
+    The 5 MEDIUM findings are largely "this works for the placeholder
+    executeStage but will not work for real pipeline.ingest" — i.e.,
+    they become BLOCKERS for the `r4-api-worker-pipeline-wiring` slice
+    but are acceptable for THIS slice's ship as a documented backlog.
+
+    Recommend the following BEFORE this slice merges:
+      - F-pipe-4: fix (HIGH; flaky-by-design will fail dogfood).
+      - F-pipe-7: fix OR amend plan ADR (HIGH; plan-impl drift).
+      - F-pipe-12: fix (HIGH; 1 LoC + 1 test).
+      - F-pipe-9: add maxWaitMs guard (MEDIUM, but pre-pipeline-wiring
+        is the right time — once the bucket is consumed, contract
+        changes are harder).
+      - F-pipe-10: optional Postgres advisory-lock guard at worker boot
+        to enforce singleton in plain compose (MEDIUM, defensive).
+
+    All other findings are acceptable as backlog items or documented
+    followups.
