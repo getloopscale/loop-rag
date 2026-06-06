@@ -169,6 +169,34 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       return deleted.length > 0;
     },
 
+    async deleteAtomic(id: string, transitionToDeleting: boolean): Promise<boolean> {
+      // F-db-2 fix: SELECT FOR UPDATE + (optional UPDATE status='deleting')
+      // + DELETE in ONE transaction. Concurrent DELETEs on the same row
+      // serialise on the row lock; the worker's per-stage status check
+      // observes status='deleting' before the row vanishes (cascade FK
+      // cleans up checkpoints atomically).
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ id: documents.id, status: documents.status })
+          .from(documents)
+          .where(eq(documents.id, id))
+          .for('update')
+          .limit(1);
+        if (existing[0] === undefined) return false;
+        if (transitionToDeleting) {
+          await tx
+            .update(documents)
+            .set({ status: 'deleting', updated_at: new Date() })
+            .where(eq(documents.id, id));
+        }
+        const deleted = await tx
+          .delete(documents)
+          .where(eq(documents.id, id))
+          .returning({ id: documents.id });
+        return deleted.length > 0;
+      });
+    },
+
     async checkContentHash(
       collection_id: string,
       sha256_hash: string,

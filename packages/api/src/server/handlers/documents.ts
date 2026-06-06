@@ -52,10 +52,34 @@ import type {
 const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
 const COLLECTION_FK_NAME = 'documents_collection_id_collections_id_fk';
 
+/**
+ * Supported ingest modes per ADR D9. MVP accepts only 'fast'; 'hi_res' and
+ * 'agentic_ocr' are schema-aware but rejected at the handler with 422 until
+ * the lib's pipeline.ingest gains those code paths (backlog
+ * `r4-api-documents-mode-validation` originally, now absorbed here per
+ * F-xval-2 / F-tests-4).
+ */
+export type IngestMode = 'fast' | 'hi_res' | 'agentic_ocr';
+const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast']);
+
+/**
+ * F-dom-4 fix: per-handler body size cap. Raw content beyond this bound
+ * is rejected with 413 to prevent memory exhaustion. 10 MB is generous
+ * for text/markdown; PDF uploads use POST /url which fetches the
+ * remote resource. Operators can override via env var.
+ */
+const MAX_RAW_CONTENT_BYTES = Number(
+  process.env['DOCUMENTS_MAX_RAW_CONTENT_BYTES'] ?? 10_485_760,
+);
+const MAX_FETCH_BYTES = Number(
+  process.env['DOCUMENTS_MAX_FETCH_BYTES'] ?? 26_214_400,
+); // 25 MB default for fetched URLs
+
 export interface PostRawBody {
   readonly collection_id: string;
   readonly name: string;
   readonly content: string;
+  readonly mode?: IngestMode;
   readonly idempotency_key?: string | null;
   readonly metadata?: Record<string, unknown>;
 }
@@ -64,6 +88,7 @@ export interface PostUrlBody {
   readonly collection_id: string;
   readonly name: string;
   readonly url: string;
+  readonly mode?: IngestMode;
   readonly idempotency_key?: string | null;
   readonly metadata?: Record<string, unknown>;
 }
@@ -159,6 +184,24 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
+    // F-dom-4 fix: enforce body size cap before SHA256 compute
+    if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
+      return c.json(
+        {
+          error: 'content_too_large',
+          detail: `content exceeds ${MAX_RAW_CONTENT_BYTES} bytes (configure via DOCUMENTS_MAX_RAW_CONTENT_BYTES env)`,
+        },
+        413,
+      );
+    }
+    // F-xval-2 / F-tests-4 fix: mode validation per ADR D9
+    const mode: IngestMode = body.mode ?? 'fast';
+    if (!ALLOWED_MODES.has(mode)) {
+      return c.json(
+        { error: 'mode_not_supported', mode, supported: Array.from(ALLOWED_MODES) },
+        422,
+      );
+    }
     const hash = sha256(body.content);
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
@@ -180,6 +223,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.url !== 'string') {
       return c.json({ error: 'invalid_url', detail: 'url must be a string' }, 422);
     }
+    // F-xval-2 / F-tests-4 fix: mode validation per ADR D9
+    const mode: IngestMode = body.mode ?? 'fast';
+    if (!ALLOWED_MODES.has(mode)) {
+      return c.json(
+        { error: 'mode_not_supported', mode, supported: Array.from(ALLOWED_MODES) },
+        422,
+      );
+    }
 
     // EC-1: SSRF guard BEFORE fetch
     let safeUrl: URL;
@@ -191,13 +242,25 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       }
       throw err;
     }
+    // F-dom-10 fix: strip URL userinfo before persisting source_uri
+    safeUrl.username = '';
+    safeUrl.password = '';
 
     const fetcher =
       deps.fetcher ??
       (async (url: string): Promise<string> => {
         const res = await fetch(url);
         if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-        return res.text();
+        // F-dom-4 fix: enforce fetch body size cap
+        const contentLength = res.headers.get('content-length');
+        if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
+          throw new Error(`fetch body exceeds ${MAX_FETCH_BYTES} bytes`);
+        }
+        const text = await res.text();
+        if (Buffer.byteLength(text, 'utf8') > MAX_FETCH_BYTES) {
+          throw new Error(`fetched content exceeds ${MAX_FETCH_BYTES} bytes`);
+        }
+        return text;
       });
     const content = await fetcher(safeUrl.toString());
     const hash = sha256(content);
@@ -241,15 +304,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const doc = await deps.repository.get(id);
     if (doc === undefined) return notFound(c, id);
 
-    // EC-3: when ingest is in-flight, transition to 'deleting' so worker
-    // self-aborts at next per-stage status check (T4.1 contract). Cascade
-    // FKs from T1.2 schema clean up checkpoints + downstream rows.
-    // boss.cancel(jobId) optimization deferred — correctness preserved
+    // EC-3 + F-db-2 fix: atomic transition + delete via deleteAtomic.
+    // SELECT FOR UPDATE in the repo serialises concurrent DELETEs and
+    // closes the 2-round-trip race between update(status='deleting')
+    // and delete(). Cascade FKs from T1.2 schema clean up checkpoints.
+    // boss.cancel(jobId) optimization still deferred — worker self-aborts
     // via state machine.
-    if (isCancellable(doc.status)) {
-      await deps.repository.update(id, { status: 'deleting' });
-    }
-    await deps.repository.delete(id);
+    const ok = await deps.repository.deleteAtomic(id, isCancellable(doc.status));
+    if (!ok) return notFound(c, id);
     return c.body(null, 204);
   });
 }
