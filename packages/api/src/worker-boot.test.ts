@@ -73,32 +73,46 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     );
   });
 
-  it('exits 1 when THEORAG_ALLOW_PLACEHOLDER_WORKER is not set (F-arch-1 fail-closed)', async () => {
+  it('T4.1 — THEORAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED; boot succeeds without it', async () => {
     const logFns = makeLogFns();
     const exit = makeExitSpy();
     const pool = makeFakePool();
     const queue = makeFakeQueue();
+    const createDocsRepo = vi.fn(() => ({
+      get: vi.fn(),
+      create: vi.fn(),
+      list: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      checkContentHash: vi.fn(),
+      checkIdempotencyKey: vi.fn(),
+      deleteAtomic: vi.fn(),
+    }));
+    const createCheckpointsRepo = vi.fn(() => ({
+      writeCheckpoint: vi.fn(),
+      readCheckpoints: vi.fn(),
+      listCompletedStages: vi.fn(),
+    }));
     const loadModules = vi.fn(async () => ({
       resolveQueue: () => queue,
       resolvePool: () => pool,
-      createPostgresDocumentsRepository: vi.fn(),
-      createPostgresCheckpointsRepository: vi.fn(),
+      createPostgresDocumentsRepository: createDocsRepo,
+      createPostgresCheckpointsRepository: createCheckpointsRepo,
     }));
 
     await bootWorker({
-      env: { THEORAG_PG_URI: 'postgres://stub' },
+      env: { THEORAG_PG_URI: 'postgres://stub' }, // NO placeholder env
       logFns,
       exit,
       loadModules,
     });
 
-    expect(exit).toHaveBeenCalledWith(1);
-    expect(logFns.error).toHaveBeenCalledWith(
-      expect.stringMatching(/REFUSING TO BOOT.*placeholder/),
-    );
+    // T4.1 — env gate gone; boot must succeed.
+    expect(exit).not.toHaveBeenCalled();
+    expect(queue.start).toHaveBeenCalledOnce();
   });
 
-  it('boots the worker when both pre-conditions pass (env + placeholder opt-in)', async () => {
+  it('boots the worker happy path (pre + post T4.1: pool + queue resolve)', async () => {
     const logFns = makeLogFns();
     const exit = makeExitSpy();
     const pool = makeFakePool();
@@ -128,7 +142,6 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     await bootWorker({
       env: {
         THEORAG_PG_URI: 'postgres://stub',
-        THEORAG_ALLOW_PLACEHOLDER_WORKER: '1',
       },
       logFns,
       exit,
@@ -175,7 +188,6 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     await bootWorker({
       env: {
         THEORAG_PG_URI: 'postgres://stub',
-        THEORAG_ALLOW_PLACEHOLDER_WORKER: '1',
       },
       logFns,
       exit,

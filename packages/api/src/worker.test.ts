@@ -129,7 +129,7 @@ describe('createIngestJobHandler', () => {
   it('aborts when initial doc status is "deleting" (EC-3) — no executeStage, no checkpoint write', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     (docsRepo.get as ReturnType<typeof vi.fn>).mockResolvedValue(makeDoc({ status: 'deleting' }));
-    const executeStage = vi.fn(async () => null);
+    const executeStage = vi.fn(async () => ({ outputRef: null, ctx: {} }));
     const handler = createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
@@ -184,7 +184,10 @@ describe('createIngestJobHandler', () => {
       if (input.status !== undefined) status = input.status;
       return Promise.resolve(makeDoc({ status }));
     });
-    const executeStage = vi.fn(async (stage: string) => `s3://parsed/doc_abc/${stage}.json`);
+    const executeStage = vi.fn(async (stage: string) => ({
+      outputRef: `s3://parsed/doc_abc/${stage}.json`,
+      ctx: {},
+    }));
     const handler = createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
