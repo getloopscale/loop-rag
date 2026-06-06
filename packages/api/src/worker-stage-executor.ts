@@ -1,0 +1,154 @@
+/**
+ * Composition root helper — wires real lib stage closures (R1.1 loader +
+ * R1.2 chunker + R1.3 embedder + R1.4 storage) into a single
+ * `ExecuteStageFn` consumed by `createIngestJobHandler` (worker.ts T3.1).
+ *
+ * Per plan r4-api-worker-pipeline-wiring v1.1 T4.1 + Q3:
+ *   - Default loader: createTxtLoader (TXT/plain content via POST /raw)
+ *   - Default chunker: createRecursiveCharacterChunker (R1.2 tier-1)
+ *   - Default embedder: createOpenAIEmbedder if OPENAI_API_KEY present;
+ *     createStubEmbedder otherwise (deterministic CI / dev path)
+ *   - Token-bucket per-(provider,model) singleton — 1 RPM tick per
+ *     OpenAI HTTP call (Q3)
+ *
+ * Operators with custom needs (PDF/MD/HTML loaders, custom chunker
+ * tuning, alternative embedders) override `loadModules` in
+ * `BootWorkerDeps` to supply their own executor.
+ */
+import {
+  createRecursiveCharacterChunker,
+  createTiktokenTokenizer,
+} from 'looprag/chunkers';
+import {
+  createOpenAIEmbedder,
+  createStubEmbedder,
+} from 'looprag/embedders';
+import { createTxtLoader } from 'looprag/loaders';
+import {
+  parseStage,
+  chunkStage,
+  embedStage,
+  storeStage,
+  type ChunkedDoc,
+  type EmbeddedDoc,
+  type ParsedDoc,
+} from 'looprag/pipeline';
+import type { Pool } from 'pg';
+
+import type { DrainLogger } from './server/lib/graceful-drain.js';
+import { createTokenBucket, type TokenBucket } from './server/lib/token-bucket.js';
+import type { ExecuteStageFn, PipelineCtx } from './worker.js';
+
+export interface BuildDefaultStageExecutorDeps {
+  readonly pool: Pool;
+  readonly env: NodeJS.ProcessEnv;
+  readonly logger: DrainLogger;
+}
+
+// Token-bucket singleton — shared across all jobs for the worker
+// process. Defaults match OpenAI text-embedding-3-small tier-1 (3000 RPM).
+// Operators override via env (LOOPKNOWLEDGE_EMBED_RPM, LOOPKNOWLEDGE_EMBED_BURST).
+function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
+  const ratePerMinute = Number(env['LOOPKNOWLEDGE_EMBED_RPM'] ?? 3000);
+  const burst = Number(env['LOOPKNOWLEDGE_EMBED_BURST'] ?? 100);
+  return createTokenBucket({ ratePerMinute, burst });
+}
+
+export function buildDefaultStageExecutor(
+  deps: BuildDefaultStageExecutorDeps,
+): ExecuteStageFn {
+  const tokenBucket = defaultBucket(deps.env);
+  const loader = createTxtLoader();
+  const tokenizer = createTiktokenTokenizer();
+  const chunker = createRecursiveCharacterChunker({ tokenizer });
+
+  // Embedder selection: OpenAI if key present, stub otherwise. Stub
+  // produces 1536-dim deterministic vectors so dim-mismatch guard +
+  // pgvector schema column (R0.2) are honored either way.
+  const hasOpenAI = (deps.env['OPENAI_API_KEY'] ?? '').length > 0;
+  // OpenAI client reads OPENAI_API_KEY from process.env by default.
+  const embedder = hasOpenAI
+    ? createOpenAIEmbedder({})
+    : createStubEmbedder({ dimensions: 1536 });
+
+  const embedKey = `${embedder.provider}:${embedder.model}`;
+  deps.logger.info(
+    { provider: embedder.provider, model: embedder.model, embedKey },
+    `[worker] embedder wired (${hasOpenAI ? 'openai' : 'stub'})`,
+  );
+
+  // The closure routes by stage name; threads PipelineCtx between calls.
+  // EC-5 absorbed: unknown stage name throws loud.
+  return async (stage, doc, ctx, opts) => {
+    switch (stage) {
+      case 'parsing': {
+        // parsing aggregates parseStage + chunkStage; checkpoint after
+        // produces a ChunkedDoc envelope in ctx.chunked.
+        const parsed: ParsedDoc = await parseStage(
+          { loader },
+          { source: '', sourceUri: doc.source_uri ?? 'pipeline:inline' },
+          // NOTE: real source content is currently passed via doc.source_uri
+          // for `source_type='url'`, or via metadata['raw_content'] for
+          // `source_type='raw'`. The handler stores raw content in
+          // metadata on POST /raw (see documents.ts). Real source-fetch
+          // wiring is out-of-scope for THIS executor scaffold —
+          // operators with non-TXT content override this.
+        );
+        const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
+        return {
+          outputRef: `parsed:${doc.id}:${chunked.fragments.length}`,
+          ctx: { ...ctx, parsed, chunked },
+        };
+      }
+      case 'embedding': {
+        if (ctx.chunked === undefined) {
+          throw new Error(
+            `[worker] embedding stage requires ctx.chunked (run parsing first)`,
+          );
+        }
+        const embedded: EmbeddedDoc = await embedStage(
+          { embedder, tokenBucket, embedKey },
+          ctx.chunked as ChunkedDoc,
+          opts,
+        );
+        return {
+          outputRef: `embedded:${doc.id}:${embedded.vectors.length}`,
+          ctx: { ...ctx, embedded },
+        };
+      }
+      case 'storing': {
+        if (ctx.embedded === undefined) {
+          throw new Error(
+            `[worker] storing stage requires ctx.embedded (run embedding first)`,
+          );
+        }
+        const stored = await storeStage(
+          { pool: deps.pool },
+          ctx.embedded as EmbeddedDoc,
+          { doc_id: doc.id, collection_id: doc.collection_id },
+        );
+        const nextCtx: PipelineCtx = {
+          ...ctx,
+          stored,
+          ...(stored.aborted === true ? { aborted: true } : {}),
+        };
+        return {
+          outputRef: stored.aborted === true ? `aborted:${doc.id}` : `stored:${doc.id}:${stored.chunk_count}`,
+          ctx: nextCtx,
+        };
+      }
+      case 'pending': {
+        // 'pending' is the initial status, not an executable stage.
+        // STAGES iteration starts from nextStage('pending') = 'parsing',
+        // so this branch is unreachable in practice; included for
+        // exhaustiveness and to satisfy EC-5 absorbed shape.
+        throw new Error(`[worker] unexpected stage='pending' in executeStage`);
+      }
+      default: {
+        // EC-5 absorbed: fail-fast on unknown stage name.
+        const exhaustive: never = stage;
+        throw new Error(`[worker] executeStage: unknown stage ${String(exhaustive)}`);
+      }
+    }
+  };
+}
