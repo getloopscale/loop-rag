@@ -78,6 +78,27 @@ export const documents = pgTable(
     chunk_count: integer('chunk_count'),
     metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
     errors: text('errors').array().notNull().default(sql`ARRAY[]::text[]`),
+    /**
+     * R4.1.3 T1.2: SHA256 content-hash for idempotency dedupe per ADR D4.
+     * Partial unique on (collection_id, sha256_hash) enables EC-2 race recovery
+     * in T4.2 handler (try/catch on 23505 -> re-query -> X-Idempotent: cached).
+     *
+     * SENTINEL DEFAULT `''` exists for backward compatibility with R1.5 ingest
+     * path (`packages/rag/src/pipeline/ingest.ts:107`) which INSERTs documents
+     * without supplying sha256_hash. Partial unique idx filter `WHERE
+     * sha256_hash != ''` excludes the sentinel from dedupe so multiple R1.5
+     * pre-T2.1 inserts in the same collection do NOT collide. T4.2 handler
+     * always supplies a real hex digest, so EC-2 race recovery works for the
+     * async ingest path. Real-hash backfill of legacy rows deferred to
+     * `r4-api-sha256-backfill` backlog slice (paired with R1.5 ingest update).
+     */
+    sha256_hash: text('sha256_hash').notNull().default(''),
+    /**
+     * R4.1.3 T1.2: Caller-provided Idempotency-Key header per ADR D4.
+     * Partial unique idx mirrors external_id pattern (line 91) — allows
+     * NULL when caller does not provide the header.
+     */
+    idempotency_key: text('idempotency_key'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -91,8 +112,65 @@ export const documents = pgTable(
     externalIdUnique: uniqueIndex('documents_collection_external_id_unique')
       .on(table.collection_id, table.external_id)
       .where(sql`external_id IS NOT NULL`),
+    /**
+     * R4.1.3 T1.2: SHA256 content-hash idempotency idx per ADR D4.
+     * Name is LOAD-BEARING — referenced verbatim in T4.2 EC-2 race-recovery
+     * handler (plan line 636: isUniqueViolation(err, 'documents_collection_sha256_unique')).
+     * Partial filter `WHERE sha256_hash != ''` excludes the sentinel default
+     * so R1.5 legacy ingest path does not collide; T4.2 always supplies real
+     * hex digest so EC-2 race recovery semantics are preserved.
+     */
+    sha256Unique: uniqueIndex('documents_collection_sha256_unique')
+      .on(table.collection_id, table.sha256_hash)
+      .where(sql`sha256_hash != ''`),
+    /** R4.1.3 T1.2: Idempotency-Key partial unique idx per ADR D4 (mirror external_id pattern). */
+    idempotencyKeyUnique: uniqueIndex('documents_collection_idempotency_unique')
+      .on(table.collection_id, table.idempotency_key)
+      .where(sql`idempotency_key IS NOT NULL`),
   }),
 );
+
+/**
+ * R4.1.3 T1.2: Per-stage Postgres checkpoint persistence per ADR D6 partial-
+ * failure recovery. Worker writes one row per (doc_id, stage_name) AFTER the
+ * stage completes; POST /retry reads checkpoints + skips completed stages
+ * (avoids re-paying embedding cost). Unique (doc_id, stage_name) prevents
+ * duplicate checkpoint writes on re-enqueued retry jobs.
+ */
+export const document_checkpoints = pgTable(
+  'document_checkpoints',
+  {
+    doc_id: text('doc_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    stage_name: text('stage_name').notNull(),
+    output_ref: text('output_ref'),
+    completed_at: timestamp('completed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    docStageUnique: uniqueIndex('document_checkpoints_doc_stage').on(
+      table.doc_id,
+      table.stage_name,
+    ),
+  }),
+);
+
+/**
+ * R4.1.3 T1.2: Per-collection async-ingest quota table per ADR D6.
+ * SEPARATE axis from `collections.pages_*_limit_*` (page-budget) — this is
+ * doc-count + storage + embed-spend budget for the async ingest pipeline.
+ * Enforced at create-time in T4.2 handler (cheap fail-fast BEFORE SHA256 compute).
+ */
+export const collection_quotas = pgTable('collection_quotas', {
+  collection_id: text('collection_id')
+    .primaryKey()
+    .references(() => collections.id, { onDelete: 'cascade' }),
+  monthly_doc_count_limit: integer('monthly_doc_count_limit'),
+  monthly_storage_gb_limit: integer('monthly_storage_gb_limit'),
+  monthly_embed_usd_limit: numeric('monthly_embed_usd_limit'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const chunks = pgTable(
   'chunks',
@@ -168,3 +246,5 @@ export type ChunkRow = typeof chunks.$inferSelect;
 export type EmbeddingRow = typeof embeddings.$inferSelect;
 export type WebhookEndpointRow = typeof webhook_endpoints.$inferSelect;
 export type WebhookDeliveryRow = typeof webhook_deliveries.$inferSelect;
+export type DocumentCheckpointRow = typeof document_checkpoints.$inferSelect;
+export type CollectionQuotaRow = typeof collection_quotas.$inferSelect;

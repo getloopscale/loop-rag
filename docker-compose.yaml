@@ -1,15 +1,22 @@
-# Local dev pgvector container for LoopScaleRag.
+# Local dev containers for LoopScaleRag.
 #
-# Single service (no app — LoopScaleRag is a library, not a server).
-# POSTGRES_PORT env override lets devs avoid 5432 conflicts.
+# Services:
+#   - pgvector: Postgres + pgvector extension (always required)
+#   - api:      looprag-api HTTP server (R4.1)
+#   - worker:   looprag-api async document ingest worker (R4.1.3)
+#
+# api + worker are opt-in for dev: `docker compose up` brings up
+# pgvector ONLY by default for library work; `docker compose up api worker`
+# brings up the full async ingest stack.
 #
 # Usage:
-#   npm run compose:up      # docker compose up -d pgvector
-#   npm run compose:down    # docker compose down
+#   docker compose up -d pgvector              # library-only dev
+#   docker compose up -d                       # full stack (api + worker)
+#   docker compose down                        # tear down
 #
-# Then:
+# After pgvector boots:
 #   psql $LOOPRAG_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector"
-#   npm run db:push
+#   pnpm --filter looprag run db:push
 
 services:
   pgvector:
@@ -30,6 +37,62 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # ---------------------------------------------------------------------
+  # R4.1 — looprag-api HTTP server
+  # ---------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: packages/api/Dockerfile
+    container_name: looprag_api
+    restart: unless-stopped
+    depends_on:
+      pgvector:
+        condition: service_healthy
+    environment:
+      LOOPRAG_PG_URI: ${LOOPRAG_PG_URI:-postgresql://looprag:looprag@pgvector:5432/looprag}
+      PORT: ${API_PORT:-8787}
+      # OPENAI_API_KEY consumed by the worker, not the HTTP server, but
+      # injected here too so an operator can run integration tests inside
+      # the api container if needed.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "${API_PORT_HOST:-8787}:${API_PORT:-8787}"
+
+  # ---------------------------------------------------------------------
+  # R4.1.3 — looprag-api async document ingest WORKER
+  #
+  # EC-4 absorbed (ADR D5 — SINGLE-WORKER MVP CAP):
+  #   The in-process token-bucket backpressure helper (T2.2) is per-process.
+  #   Running multiple worker replicas would give each its OWN independent
+  #   bucket → collectively exceed the OpenAI ceiling → 429 storms.
+  #
+  #   DO NOT scale beyond 1 worker until the `r4-api-worker-horizontal-scale`
+  #   slice ships (Postgres-backed `rate_buckets` table with SELECT FOR
+  #   UPDATE — required for multi-worker OpenAI rate-limit correctness).
+  #
+  # `deploy.replicas: 1` is honored by Docker Swarm. For plain
+  # `docker compose up`, replicas is advisory — operator MUST NOT
+  # invoke `docker compose up --scale worker=N>1`. Enforcement
+  # via deploy docs + this comment block (Accepted Risk #6).
+  # ---------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: packages/api/Dockerfile
+    container_name: looprag_worker
+    restart: unless-stopped
+    depends_on:
+      pgvector:
+        condition: service_healthy
+    environment:
+      LOOPRAG_PG_URI: ${LOOPRAG_PG_URI:-postgresql://looprag:looprag@pgvector:5432/looprag}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    command: ["pnpm", "--filter", "looprag-api", "worker"]
+    deploy:
+      replicas: 1
+      # EC-4 + ADR D5 — see comment block above. Operator MUST NOT scale.
 
 volumes:
   pgdata:

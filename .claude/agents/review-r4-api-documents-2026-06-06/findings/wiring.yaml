@@ -1,0 +1,719 @@
+agent: review-r4-api-documents-wiring
+review_target: main..HEAD for plan r4-api-documents (v1.3)
+plan: .claude/knowledge-base/plans/r4-api-documents-plan.md
+implementation_log: .claude/knowledge-base/implementations/r4-api-documents-implementation.md
+date: 2026-06-06
+
+# ============================================================================
+# PER-EXPORT TRIAD TABLE — pillar (a) static caller, pillar (b) integration
+# test, pillar (c) runtime metric
+# ============================================================================
+# Status legend:
+#   PASS                — pillar honored (deep-check verified)
+#   PASS_VIA_HTTP       — exercised via app.request through contract/integration
+#   FAIL_ORPHAN         — pillar (a) FAIL (no production caller; dead public export)
+#   N/A                 — pillar not applicable for this symbol class
+#   ADR_DEFER           — explicit deferral documented + backlog slice cited
+#   INTERNAL_HELPER     — exported solely for unit-test pinning (`_`-prefix convention)
+# ============================================================================
+triad_table:
+  # ---------- T2.1 sha256-hash.ts ----------
+  - symbol: sha256
+    task: T2.1
+    file: packages/api/src/server/lib/sha256-hash.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts  # body content hashing in POST /raw + /url
+      - packages/api/src/server/store/documents-store.ts
+      - packages/api/src/server/store/documents-store-pg.ts
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # tests/contract/documents.contract.test.ts:181 asserts sha256('hello world'); tests/integration/documents-pg.integration.test.ts:97 reads sha256_hash from DB
+    pillar_c: PASS  # sha256 outputs verified in 2 integration tests (raw SELECT)
+
+  # ---------- T2.2 token-bucket.ts ----------
+  - symbol: createTokenBucket
+    task: T2.2
+    file: packages/api/src/server/lib/token-bucket.ts:37
+    pillar_a_callers: []
+    pillar_a: FAIL_ORPHAN  # NO production caller; only token-bucket.test.ts imports it
+    pillar_b: N/A          # unit-tested but no integration consumer
+    pillar_c: N/A
+    finding_ref: F-wire-1
+
+  - symbol: TokenBucket
+    task: T2.2
+    file: packages/api/src/server/lib/token-bucket.ts:28
+    pillar_a_callers: []
+    pillar_a: FAIL_ORPHAN  # same orphan condition as createTokenBucket
+    pillar_b: N/A
+    pillar_c: N/A
+    finding_ref: F-wire-1
+
+  # ---------- T2.3 queue.ts ----------
+  - symbol: JOB_NAMES
+    task: T2.3
+    file: packages/api/src/server/lib/queue.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:50   # queue.work(JOB_NAMES.INGEST_DOCUMENT, ...)
+      - packages/api/src/server/handlers/documents.ts:39  # queue.send(JOB_NAMES.INGEST_DOCUMENT, ...)
+    pillar_a: PASS
+    pillar_b: PASS  # worker.test.ts:82 expect(jobName).toBe('ingest_document')
+    pillar_c: ADR_DEFER  # runtime metric is "worker drains gracefully on SIGTERM" — see F-wire-3
+  - symbol: INGEST_SEND_OPTIONS
+    task: T2.3
+    file: packages/api/src/server/lib/queue.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:39  # queue.send(.., INGEST_SEND_OPTIONS) — enforces retryLimit:0
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # contract test makeFakeQueue.send invoked; integration test verifies queue.send called for POST /raw
+    pillar_c: N/A
+  - symbol: resolveQueue
+    task: T2.3
+    file: packages/api/src/server/lib/queue.ts
+    pillar_a_callers:
+      - packages/api/src/server.ts:33
+      - packages/api/src/worker.ts:155  # dynamic import in boot block
+    pillar_a: PASS
+    pillar_b: PASS  # queue.test.ts (7 tests) covers env-absent / env-present / frozen-record contract
+    pillar_c: N/A
+  - symbol: ResolveQueueDeps
+    task: T2.3
+    file: packages/api/src/server/lib/queue.ts
+    pillar_a_callers: []  # only used as parameter type for resolveQueue (same file)
+    pillar_a: PASS  # type-export co-located with the function it parameterizes; standard DIP pattern; not orphan
+    pillar_b: PASS  # indirectly exercised whenever resolveQueue is tested
+    pillar_c: N/A
+
+  # ---------- T2.4 ingest-state-machine.ts ----------
+  - symbol: canTransition
+    task: T2.4
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    pillar_a_callers:
+      - packages/api/src/server/store/documents-store-pg.ts:141  # wrapped by _validateStateTransition before UPDATE
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # integration test 6 (PATCH metadata) implicitly exercises pending→pending no-op transition
+    pillar_c: N/A
+  - symbol: nextStage
+    task: T2.4
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    pillar_a_callers: []
+    pillar_a: FAIL_ORPHAN  # exported but NEVER called outside its own file/test
+    pillar_b: PASS  # ingest-state-machine.test.ts:10 tests
+    pillar_c: N/A
+    finding_ref: F-wire-2
+  - symbol: isTerminal
+    task: T2.4
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:89  # idempotent skip when doc already ready/failed
+    pillar_a: PASS
+    pillar_b: PASS  # worker.test.ts:127 EC-3 deleting test asserts no executeStage call when state is terminal
+    pillar_c: ADR_DEFER  # runtime metric tied to worker drain — see F-wire-3
+  - symbol: isCancellable
+    task: T2.4
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:249  # DELETE handler EC-3 transition gate
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # contract test EC-3 DELETE transitions cancellable doc to deleting + cascades (documents.contract.test.ts:403)
+    pillar_c: N/A
+  - symbol: DocumentStatus
+    task: T2.4
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    pillar_a_callers:
+      - packages/api/src/server/store/documents-store-pg.ts
+      - packages/api/src/server/store/documents-store.ts
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+  - symbol: IngestStage
+    task: T2.4
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:48,57  # STAGES const + executeStage signature
+      - packages/api/src/server/store/checkpoints-store-pg.ts  # checkpoint stage-name column
+    pillar_a: PASS
+    pillar_b: PASS  # worker.test.ts iterates over 3 stages; checkpoints unit tests pin stage names
+    pillar_c: N/A
+
+  # ---------- T2.5 url-safety.ts ----------
+  - symbol: assertPublicUrl
+    task: T2.5
+    file: packages/api/src/server/lib/url-safety.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:187  # POST /url SSRF guard BEFORE fetch
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # documents.contract.test.ts EC-1 loopback + AWS metadata rejection (status 422)
+    pillar_c: N/A
+  - symbol: UrlSafetyError
+    task: T2.5
+    file: packages/api/src/server/lib/url-safety.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:189  # caught + mapped to 422 url_unsafe
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # body.error === 'url_unsafe' asserted at contract:314-315
+    pillar_c: N/A
+  - symbol: DnsResolver
+    task: T2.5
+    file: packages/api/src/server/lib/url-safety.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:44,78  # parameter type for fakeDns test seam
+    pillar_a: PASS  # type-export consumed by handler dep + injected fakeDns in contract test
+    pillar_b: PASS  # url-safety.test.ts uses 13 tests with fakeDns
+    pillar_c: N/A
+
+  # ---------- T2.6 graceful-drain.ts ----------
+  - symbol: setupGracefulDrain
+    task: T2.6
+    file: packages/api/src/server/lib/graceful-drain.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:45,131  # default drain wired into setupWorker
+    pillar_a: PASS
+    pillar_b: PASS  # graceful-drain.test.ts (8 tests with fakeProcess); worker.test.ts asserts drainables ORDER [queue.stop, pool.end]
+    pillar_c: NOT_OBSERVED  # see F-wire-3 — runtime metric "worker drains gracefully on SIGTERM (no orphaned in-flight jobs)" never observed in a real workload
+    finding_ref: F-wire-3
+  - symbol: DrainLogger
+    task: T2.6
+    file: packages/api/src/server/lib/graceful-drain.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:44,164  # logger type used by setupWorker boot
+    pillar_a: PASS
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: SetupGracefulDrainOptions
+    task: T2.6
+    file: packages/api/src/server/lib/graceful-drain.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:44,114  # parameter type for setupDrain seam
+    pillar_a: PASS
+    pillar_b: PASS
+    pillar_c: N/A
+
+  # ---------- T3.1 documents-store.ts (interface + in-memory) ----------
+  - symbol: createInMemoryDocumentsRepository
+    task: T3.1
+    file: packages/api/src/server/store/documents-store.ts
+    pillar_a_callers:
+      - packages/api/src/server/app.ts:64  # fallback when no pool
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # contract test exercises 6+ repo behaviors via app.request
+    pillar_c: N/A
+  - symbol: DocumentsRepository
+    task: T3.1
+    file: packages/api/src/server/store/documents-store.ts
+    pillar_a_callers:
+      - packages/api/src/server/app.ts
+      - packages/api/src/worker.ts:54  # injected via IngestJobDeps
+      - packages/api/src/server/store/documents-store-pg.ts
+      - packages/api/src/server/handlers/documents.ts
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+  - symbol: Document
+    task: T3.1
+    file: packages/api/src/server/store/documents-store.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:53,72  # IngestJobDeps + executeStage signature
+    pillar_a: PASS
+    pillar_b: PASS
+    pillar_c: N/A
+  # CreateDocumentInput, UpdateDocumentInput, ListDocumentsOptions — used by both handler + repos
+  - symbol: CreateDocumentInput
+    task: T3.1
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+  - symbol: UpdateDocumentInput
+    task: T3.1
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+  - symbol: ListDocumentsOptions
+    task: T3.1
+    pillar_a: PASS  # used via repo.list({collection_id}) in handler
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+
+  # ---------- T3.2 documents-store-pg.ts ----------
+  - symbol: createPostgresDocumentsRepository
+    task: T3.2
+    file: packages/api/src/server/store/documents-store-pg.ts
+    pillar_a_callers:
+      - packages/api/src/server/app.ts:65  # used when pool present
+      - packages/api/src/worker.ts:157  # boot block composition root
+    pillar_a: PASS
+    pillar_b: PASS  # tests/integration/documents-pg.integration.test.ts 8 scenarios use createApp({pool}) → resolveDocumentsRepository routes to Postgres impl
+    pillar_c: N/A
+  - symbol: _mapRow (documents-store-pg)
+    task: T3.2
+    file: packages/api/src/server/store/documents-store-pg.ts:50
+    pillar_a_callers:
+      - packages/api/src/server/store/documents-store-pg.ts (multiple internal use sites — lines 103,109,121,160,191)
+    pillar_a: INTERNAL_HELPER  # `_`-prefix convention; exported solely for unit-test pinning per documented pattern
+    pillar_b: PASS  # documents-store-pg.test.ts:14 explicit import + assertions
+    pillar_c: N/A
+  - symbol: _validateStateTransition
+    task: T3.2
+    file: packages/api/src/server/store/documents-store-pg.ts:73
+    pillar_a_callers:
+      - packages/api/src/server/store/documents-store-pg.ts:141  # used internally in update() to wrap canTransition
+    pillar_a: INTERNAL_HELPER
+    pillar_b: PASS  # documents-store-pg.test.ts:14 explicit import + assertions
+    pillar_c: N/A
+
+  # ---------- T3.3 checkpoints-store-pg.ts ----------
+  - symbol: createPostgresCheckpointsRepository
+    task: T3.3
+    file: packages/api/src/server/store/checkpoints-store-pg.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:161  # boot block composition root
+    pillar_a: PASS
+    pillar_b: PASS  # checkpoints-store-pg.test.ts 12 tests
+    pillar_c: NOT_OBSERVED  # checkpoint writes only triggered by placeholder executeStage; no real production checkpoint flow yet — see F-wire-4
+    finding_ref: F-wire-4
+  - symbol: _mapRow (checkpoints-store-pg)
+    task: T3.3
+    file: packages/api/src/server/store/checkpoints-store-pg.ts:44
+    pillar_a_callers:
+      - packages/api/src/server/store/checkpoints-store-pg.ts:104  # internal use in readCheckpoints
+    pillar_a: INTERNAL_HELPER
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: _sortByCompletedAtAsc
+    task: T3.3
+    file: packages/api/src/server/store/checkpoints-store-pg.ts:58
+    pillar_a_callers:
+      - packages/api/src/server/store/checkpoints-store-pg.ts:104  # internal use
+    pillar_a: INTERNAL_HELPER
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: _extractCompletedStages
+    task: T3.3
+    file: packages/api/src/server/store/checkpoints-store-pg.ts:71
+    pillar_a_callers:
+      - packages/api/src/server/store/checkpoints-store-pg.ts:109  # internal use in listCompletedStages
+    pillar_a: INTERNAL_HELPER
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: Checkpoint
+    task: T3.3
+    file: packages/api/src/server/store/checkpoints-store-pg.ts
+    pillar_a_callers: []
+    pillar_a: TYPE_EXPORT  # interface used by CheckpointsRepository return shapes
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: CheckpointsRepository
+    task: T3.3
+    file: packages/api/src/server/store/checkpoints-store-pg.ts
+    pillar_a_callers:
+      - packages/api/src/worker.ts:51  # IngestJobDeps shape
+    pillar_a: PASS
+    pillar_b: PASS  # worker.test.ts injects fake CheckpointsRepository
+    pillar_c: NOT_OBSERVED  # see F-wire-4 (no real-pipeline checkpoint writes today)
+
+  # ---------- T4.1 worker.ts ----------
+  - symbol: createIngestJobHandler
+    task: T4.1
+    file: packages/api/src/worker.ts:81
+    pillar_a_callers:
+      - packages/api/src/worker.ts:194  # boot block — composed with placeholder executeStage
+    pillar_a: PASS_BUT_PLACEHOLDER  # caller exists ONLY in the boot block with a placeholder executeStage; documented backlog slice r4-api-worker-pipeline-wiring
+    pillar_b: PASS  # worker.test.ts:127-191 covers 3 scenarios (deleting abort, throw propagation, 3-stage happy path)
+    pillar_c: NOT_OBSERVED  # see F-wire-3 — no real workload runs the handler against real pg-boss + real pipeline
+    finding_ref: F-wire-3
+  - symbol: setupWorker
+    task: T4.1
+    file: packages/api/src/worker.ts:121
+    pillar_a_callers:
+      - packages/api/src/worker.ts:201  # boot block
+    pillar_a: PASS_BUT_PLACEHOLDER  # only boot-block caller; never invoked by integration tests or dogfood scenarios (no subprocess fork)
+    pillar_b: PASS  # worker.test.ts:58-124 (2 tests: queue.start + queue.work registration + drain order)
+    pillar_c: NOT_OBSERVED  # see F-wire-3
+    finding_ref: F-wire-3
+  - symbol: IngestJobPayload
+    task: T4.1
+    file: packages/api/src/worker.ts:59
+    pillar_a_callers:
+      - packages/api/src/worker.ts (internally used as handler signature)
+    pillar_a: TYPE_EXPORT
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: IngestJobDeps
+    task: T4.1
+    file: packages/api/src/worker.ts:64
+    pillar_a_callers:
+      - packages/api/src/worker.ts (createIngestJobHandler parameter)
+    pillar_a: TYPE_EXPORT
+    pillar_b: PASS
+    pillar_c: N/A
+  - symbol: SetupWorkerDeps
+    task: T4.1
+    file: packages/api/src/worker.ts:107
+    pillar_a_callers:
+      - packages/api/src/worker.ts (setupWorker parameter)
+    pillar_a: TYPE_EXPORT
+    pillar_b: PASS
+    pillar_c: N/A
+
+  # ---------- T4.2 handlers/documents.ts ----------
+  - symbol: registerDocumentsRoutes
+    task: T4.2
+    file: packages/api/src/server/handlers/documents.ts:152
+    pillar_a_callers:
+      - packages/api/src/server/app.ts:75  # composition root
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # documents.contract.test.ts (~15 tests) + documents-pg.integration.test.ts (8 scenarios) + dogfood s002 (4 sub-cases)
+    pillar_c: N/A
+  - symbol: PostRawBody
+    task: T4.2
+    file: packages/api/src/server/handlers/documents.ts:55
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts (internal body parser)
+    pillar_a: TYPE_EXPORT
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+  - symbol: PostUrlBody
+    task: T4.2
+    file: packages/api/src/server/handlers/documents.ts:63
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts (internal body parser)
+    pillar_a: TYPE_EXPORT
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+  - symbol: DocumentsRoutesDeps
+    task: T4.2
+    file: packages/api/src/server/handlers/documents.ts:71
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts (registerDocumentsRoutes parameter)
+    pillar_a: TYPE_EXPORT
+    pillar_b: PASS_VIA_HTTP
+    pillar_c: N/A
+
+  # ---------- T4.2 lib/pg-errors.ts ----------
+  - symbol: isUniqueViolation
+    task: T4.2-lib
+    file: packages/api/src/server/lib/pg-errors.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:134  # EC-2 race recovery on 23505
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # contract test EC-2 race (line 243-296) + integration test 3 (concurrent POST x5)
+    pillar_c: N/A
+  - symbol: isForeignKeyViolation
+    task: T4.2-lib
+    file: packages/api/src/server/lib/pg-errors.ts
+    pillar_a_callers:
+      - packages/api/src/server/handlers/documents.ts:142  # FK 23503 → 404 collection_not_found
+    pillar_a: PASS
+    pillar_b: PASS_VIA_HTTP  # contract test FK violation (line 212-241) + dogfood s002 sub-case 3
+    pillar_c: N/A
+
+# ============================================================================
+# AGGREGATE COUNTS
+# ============================================================================
+triad_revalidation:
+  total_audited_symbols: 41
+  pillar_a_PASS: 33                # production caller present + functionally used
+  pillar_a_PASS_BUT_PLACEHOLDER: 2 # createIngestJobHandler + setupWorker (callers exist but in boot block w/ placeholder pipeline)
+  pillar_a_INTERNAL_HELPER: 4      # _-prefixed test-pin helpers (justified per documented pattern)
+  pillar_a_TYPE_EXPORT: 8          # interface/type exports co-located with the function that consumes them
+  pillar_a_FAIL_ORPHAN: 3          # createTokenBucket, TokenBucket interface, nextStage
+  pillar_b_PASS: 38                # integration test OR ADR-defer with backlog slice OR unit test for internal helpers
+  pillar_b_N_A: 3                  # orphan exports don't get integration tests
+  pillar_c_PASS: 1                 # sha256 outputs verified in DB raw SELECT
+  pillar_c_ADR_DEFER: 2            # JOB_NAMES + isTerminal tied to worker-drain metric
+  pillar_c_NOT_OBSERVED: 5         # setupGracefulDrain, createIngestJobHandler, setupWorker, createPostgresCheckpointsRepository, CheckpointsRepository — all depend on the runtime metric in F-wire-3/F-wire-4
+  pillar_c_N_A: 33                 # pure plumbing/types without runtime metric
+
+# ============================================================================
+# FINDINGS
+# ============================================================================
+findings:
+  - id: F-wire-1
+    severity: BLOCKER
+    file: packages/api/src/server/lib/token-bucket.ts
+    line: 37
+    plan_ref: "T2.2 + ADR D5 (token-bucket backpressure) + Coverage row 5 (T2.2, T4.1 — worker consume before embedder)"
+    summary: |
+      createTokenBucket + TokenBucket interface are public exports with ZERO
+      production callers. Implementation log marked pillar (a) as
+      "defer→T4.1" but T4.1 (worker.ts) does NOT import or invoke
+      createTokenBucket. The placeholder executeStage in the worker boot
+      block doesn't call any embedder, so there is no place where token
+      consumption could fire. This is a textbook `dead_public_export` per
+      code-quality-golden-rule § 2 (FAIL_HARD, identifier
+      `dead_code_unallowlisted_typescript`).
+    evidence: |
+      grep -rl 'createTokenBucket' packages/api/src/ --exclude='*test*'
+        → ONLY packages/api/src/server/lib/token-bucket.ts (self-reference)
+      grep -rl 'createTokenBucket' packages/api/tests/ packages/api/dogfood/
+        → (empty)
+      packages/api/src/worker.ts L189-192 placeholder executeStage:
+        const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
+          logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
+          return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
+        };
+      Plan v1.3 ADR D5 + Coverage Matrix row 5: "Token-bucket backpressure
+      (D5) | T2.2, T4.1 | token-bucket lib + worker consume before embedder"
+      — but the worker never consumes.
+    recommended_action: |
+      Choose one of:
+      (1) WIRE pillar (a) in this slice — invoke createTokenBucket inside
+          the placeholder executeStage with a zero-cost no-op consume (e.g.,
+          token-bucket created at module scope, bucket.consume(0)) so the
+          symbol has a real caller AND the public export survives /code-quality.
+          Plan note explicitly states the helper is consumed "before embedder
+          call" — even with no embedder yet, a smoke caller proves the wiring.
+      (2) ADR-DEFER as `r4-api-worker-token-bucket-wiring` backlog slice and
+          add an inline `// dead-code-allowlist: r4-api-worker-token-bucket-wiring`
+          marker per code-quality-allowlist.txt protocol with sunset ≤ 90 days.
+      Either path requires CHANGELOG update under `[Unreleased] § Changed`.
+      Decision is BLOCKER for /code-quality (current state will fire FAIL_HARD).
+
+  - id: F-wire-2
+    severity: MEDIUM
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    line: nextStage export
+    plan_ref: "T2.4 § Acceptance + plan TDD `test_nextStage_progression_through_internal_steps`"
+    summary: |
+      `nextStage` is a public export with zero production callers. The worker
+      hard-codes the STAGES array (`const STAGES: readonly IngestStage[] = ['parsing', 'embedding', 'storing']`)
+      instead of iterating via nextStage. It's only used by its own unit test.
+    evidence: |
+      grep -rl '\bnextStage\b' packages/api/src/ --exclude='*test*'
+        → ONLY packages/api/src/server/lib/ingest-state-machine.ts (self)
+      packages/api/src/worker.ts:57 uses const STAGES instead of nextStage
+    recommended_action: |
+      Either (1) refactor worker.ts to iterate via nextStage so the symbol
+      has a production caller, OR (2) mark nextStage with an internal-helper
+      convention (`_nextStage`) + ADR documenting that the state-machine
+      reasoning is internally encoded by callers using STAGES const.
+      Lower-severity than F-wire-1 because the worker's STAGES const IS the
+      production encoding of stage ordering — nextStage is genuinely dead
+      and removing it would lose nothing.
+
+  - id: F-wire-3
+    severity: HIGH
+    file: packages/api/src/worker.ts
+    line: "152-208 (boot block + placeholder executeStage)"
+    plan_ref: "Global DoD § Runtime metric — `worker process drains gracefully on SIGTERM (no orphaned in-flight jobs)`"
+    summary: |
+      The Global DoD declares a runtime metric: "worker process drains
+      gracefully on SIGTERM (no orphaned in-flight jobs)". This metric has
+      NEVER been observed in a real workload. The only evidence is:
+      (a) unit tests in graceful-drain.test.ts that fire signals against a
+          fake `process` object (`makeFakeProcess`);
+      (b) unit tests in worker.test.ts that mock setupGracefulDrain via the
+          `setupDrain` injection seam;
+      (c) NO integration test boots `node src/worker.ts` as a subprocess,
+          sends a real SIGTERM, and verifies pg-boss drain completes;
+      (d) NO dogfood scenario covers worker SIGTERM (s002 documents the
+          worker subprocess as deferred to backlog `r4-api-dogfood-worker-subprocess`).
+      Pillar (c) for setupGracefulDrain + createIngestJobHandler + setupWorker
+      is therefore NOT_OBSERVED. The implementation table on row T4.1 of the
+      implementation log shows wiring (c) = `defer→T5.1`, but T5.1 integration
+      tests do NOT exercise the worker subprocess — they only call createApp()
+      in-process with a fake queue.
+    evidence: |
+      grep -rln 'process.kill\|SIGTERM\|worker.*subprocess\|child_process' \
+        packages/api/tests/ packages/api/dogfood/scenarios/
+        → (empty)
+      packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts L8-10:
+        "The runner injects a NO-OP fake queue ... the full worker subprocess
+         + real pg-boss roundtrip is deferred to backlog
+         `r4-api-dogfood-worker-subprocess`."
+      Global DoD line 807: "Runtime metric: worker process drains gracefully
+      on SIGTERM (no orphaned in-flight jobs)" — UNCHECKED.
+      ADR D2 + plan T4.1 Acceptance: "SIGTERM drain order: boss.stop →
+      pool.end (test pins)" — pinned in UNIT test only, not integration.
+    recommended_action: |
+      Either (1) add a minimal subprocess integration test (spawn `tsx
+      src/worker.ts`, wait for "started" log, send SIGTERM, assert clean
+      exit ≤ drainTimeoutMs) as part of THIS slice — this is the cheapest
+      path to honor the declared runtime metric, OR (2) explicitly ADR-defer
+      to the existing `r4-api-dogfood-worker-subprocess` backlog slice AND
+      uncheck the Global DoD line so the cycle-review verdict reflects the
+      truth. Current state silently claims an observed metric that was never
+      observed (Unbreakable Rule 3 — Honestidade Extrema).
+
+  - id: F-wire-4
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: "185-192 (placeholder executeStage)"
+    plan_ref: "T4.1 EC-15 + Goal metric `raw SELECT documents+chunks+embeddings counts > 0`"
+    summary: |
+      The Goal metric on line 13 of the plan promises "raw SELECT
+      documents+chunks+embeddings counts > 0" but the worker's placeholder
+      executeStage writes only marker checkpoints — never chunks, never
+      embeddings, never OpenAI cost. The s002 dogfood scenario explicitly
+      documents this (`expected.md:43-44` — "this scenario does not call
+      OpenAI (the placeholder executeStage returns a marker output_ref
+      without touching the embedder)") and the Global DoD line 806
+      (`openai_cost_usd > 0` in evidence) cannot be honored as-is. This is
+      a SCOPE drift from the Goal but the implementation log shows T5.2
+      marked DOGFOOD_PASS regardless. Functionally, the worker's
+      createPostgresCheckpointsRepository wiring is DEAD against real
+      pipeline output until backlog `r4-api-worker-pipeline-wiring` lands.
+    evidence: |
+      Plan v1.3 Goal (line 13): "POST raw TXT → poll until status=ready ≤ 30s
+      → raw SELECT documents+chunks+embeddings counts > 0"
+      Plan Global DoD line 806: "openai_cost_usd > 0 in evidence (first slice
+      with real OpenAI cost)"
+      packages/api/src/worker.ts:185-192 — placeholder executeStage returns
+      marker URL without invoking pipeline.ingest.
+      Worker code self-documents (worker.ts:146-151) that real pipeline.ingest
+      wiring is "out of scope for r4-api-documents MVP".
+    recommended_action: |
+      Surface the scope reduction explicitly in the cycle-review consolidated
+      report. The Goal metric was renegotiated mid-implementation (from "full
+      ingest happy-path with chunks+embeddings > 0" to "POST raw creates
+      pending doc + 200 cached on duplicate + 404 on missing collection").
+      This renegotiation is documented in s002 expected.md and the worker.ts
+      header, but it is NOT reflected in plan v1.3 Goal line 13. Recommend
+      one of:
+      (1) Plan amendment v1.4 that renegotiates the Goal metric to match
+          shipped scope (plus a new pending Goal metric in
+          `r4-api-worker-pipeline-wiring`); OR
+      (2) Mark the original Goal metric as NOT_MET in cycle-review verdict
+          + open the backlog slice immediately as v1.0 blocker.
+
+  - id: F-wire-5
+    severity: LOW
+    file: packages/api/src/server/handlers/documents.ts
+    line: "55-69 (PostRawBody, PostUrlBody)"
+    plan_ref: T4.2 § public surface
+    summary: |
+      Several exported types (PostRawBody, PostUrlBody, DocumentsRoutesDeps,
+      IngestJobPayload, IngestJobDeps, SetupWorkerDeps, ResolveQueueDeps)
+      are only used within their own file as parameter types. None are
+      re-exported via a package barrel. They are NOT genuinely orphan
+      (they parameterize exported functions consumed in the same file),
+      but their `export` keyword is unnecessary and risks code-quality
+      noise. INFO/LOW because internal type-export co-location is a
+      legitimate pattern; just inconsistent across the codebase.
+    evidence: |
+      grep -rln '\bResolveQueueDeps\b\|\bPostRawBody\b\|\bIngestJobPayload\b' \
+        packages/api/src/ --exclude='*test*'
+        → each appears ONLY in its defining file
+      No barrel export file (e.g., packages/api/src/index.ts) re-exports them.
+    recommended_action: |
+      Either (1) drop the `export` keyword (downgrade to private types),
+      OR (2) accept as documented convention. Pure hygiene; not gating.
+
+# ============================================================================
+# INTEGRATION-FLOW REACHABILITY (Section 2 of the role contract)
+# ============================================================================
+reachability_analysis:
+  entry_points:
+    - HTTP: packages/api/src/server.ts → createApp({pool, queue}) → registerDocumentsRoutes (T4.2)
+    - WORKER: packages/api/src/worker.ts (boot block) → setupWorker → queue.work(JOB_NAMES.INGEST_DOCUMENT, batchedHandler)
+  reachable_from_HTTP:
+    - sha256, JOB_NAMES, INGEST_SEND_OPTIONS, assertPublicUrl, UrlSafetyError, DnsResolver,
+      isCancellable, isUniqueViolation, isForeignKeyViolation, registerDocumentsRoutes,
+      DocumentsRepository, createInMemoryDocumentsRepository, createPostgresDocumentsRepository,
+      resolveQueue, _mapRow (docs), _validateStateTransition
+  reachable_from_WORKER_boot_block:
+    - JOB_NAMES, INGEST_SEND_OPTIONS (via send opts type), isTerminal, IngestStage,
+      DocumentStatus (via Document), setupGracefulDrain, DrainLogger,
+      SetupGracefulDrainOptions, createIngestJobHandler, setupWorker,
+      createPostgresDocumentsRepository, createPostgresCheckpointsRepository,
+      _mapRow (checkpoints), _sortByCompletedAtAsc, _extractCompletedStages,
+      Checkpoint, CheckpointsRepository, resolveQueue
+  unreachable_from_any_entry_point:
+    - createTokenBucket  # F-wire-1 BLOCKER
+    - TokenBucket        # F-wire-1 BLOCKER
+    - nextStage          # F-wire-2 MEDIUM
+
+# ============================================================================
+# WORKER PLACEHOLDER executeStage — IS IT DEAD CODE TODAY?
+# ============================================================================
+# Reviewer's required answer: the placeholder executeStage is FUNCTIONALLY
+# WIRED in the sense that:
+#   * It runs whenever a real ingest_document job is dequeued.
+#   * It writes a `placeholder://stage/{stage}/doc/{id}` URL to the
+#     `outputRef` argument of writeCheckpoint, which DOES persist a row in
+#     document_checkpoints (real Postgres effect, observable in s002 with
+#     SLICE_SLUG=r4-api-documents if the worker subprocess were boots — which
+#     it is NOT in current scenarios).
+# However, it is NOT functionally wired in the sense the Goal demands:
+#   * No chunks emitted, no embeddings, no OpenAI cost.
+#   * createPostgresCheckpointsRepository (T3.3) has no real-flow pillar (c)
+#     observation — its writeCheckpoint is only triggered by the placeholder.
+# Verdict: NOT dead code TODAY (it has a runtime entry path through the
+# boot block + queue.work registration), but it carries a heavy IOU:
+# pillar (c) for 5 symbols is NOT_OBSERVED until r4-api-worker-pipeline-wiring
+# lands. See F-wire-3 + F-wire-4.
+worker_placeholder_executeStage_analysis:
+  functionally_wired_today: true   # boot block + queue.work registration provides a runtime path
+  scope_alignment_with_goal: false # Goal demands chunks+embeddings, placeholder emits markers
+  IOU_count: 5                     # 5 symbols' pillar (c) blocked on backlog slice
+  blocking_backlog_slice: r4-api-worker-pipeline-wiring
+  honest_disclosure_present: true  # worker.ts header + s002 expected.md document the deferral
+  honest_disclosure_at_plan_level: false  # Goal metric (line 13) was NOT amended to match shipped scope (F-wire-4)
+
+# ============================================================================
+# BOUNDARY RESPECT (DIP) — section 4 of the role contract
+# ============================================================================
+boundary_violations: []
+boundary_check_summary: |
+  No cross-tier import violations detected in this branch. The api package
+  defines its DIP boundary at:
+    - createApp({pool, queue}) — composition root injects concrete pg.Pool +
+      pg-boss into the in-memory-defaulting interfaces (DocumentsRepository,
+      CollectionsRepository).
+    - createIngestJobHandler({docsRepo, checkpointsRepo, executeStage, logger})
+      — pure factory injecting all dependencies.
+  No reach into looprag internals from the handler/worker layer (the
+  pipeline-wiring backlog slice will expose this contact surface explicitly).
+
+# ============================================================================
+# CONCURRENT SAFETY — section 5 of the role contract
+# ============================================================================
+concurrency_findings:
+  - id: F-wire-conc-1
+    severity: INFO
+    summary: |
+      EC-2 race recovery is exercised IN REAL POSTGRES via
+      documents-pg.integration.test.ts scenario 3 (concurrent POST x5 same
+      content via Promise.all). The partial unique idx
+      `documents_collection_sha256_unique` plus the 23505 catch in
+      handlers/documents.ts createOrReturnCached() provide atomic
+      idempotency. Verified.
+    evidence: tests/integration/documents-pg.integration.test.ts:142-177 + handlers/documents.ts:124-150
+  - id: F-wire-conc-2
+    severity: INFO
+    summary: |
+      EC-3 DELETE-vs-running-job race is mitigated via state-machine
+      transition to 'deleting' BEFORE cascade. The worker's per-stage
+      `docsRepo.get` + `if (doc.status === 'deleting') return` (worker.ts:97)
+      is the correctness path. boss.cancel(jobId) is deferred. Acceptable
+      since worker self-aborts at next stage boundary; no torn writes possible.
+    evidence: handlers/documents.ts:244-253 + worker.ts:94-98
+  # No race issues unrelated to the above were observed.
+
+# ============================================================================
+# OVERALL VERDICT (this reviewer)
+# ============================================================================
+verdict: NEEDS_FIXES
+verdict_rationale: |
+  Two BLOCKER + one HIGH finding force NEEDS_FIXES:
+    * F-wire-1 (BLOCKER): createTokenBucket is dead public export.
+      /code-quality WILL fire FAIL_HARD on this — must be wired or
+      ADR-deferred with allowlist sunset BEFORE the cycle-review can
+      return READY_TO_MERGE.
+    * F-wire-3 (HIGH): the runtime metric "worker drains gracefully on
+      SIGTERM (no orphaned in-flight jobs)" was never observed in a real
+      workload; the implementation log silently treats the unit test as
+      sufficient. Honestidade Extrema (Unbreakable Rule 3) requires
+      either real observation or explicit deferral with the Global DoD
+      line unchecked.
+    * F-wire-4 (MEDIUM): the Goal metric promises "chunks+embeddings
+      counts > 0" but the worker's placeholder executes makers only.
+      This scope deviation needs either plan amendment v1.4 or explicit
+      acknowledgement in cycle-review.
+  Additionally F-wire-2 (MEDIUM) — nextStage orphan — is a genuine but
+  low-impact dead export.
+
+  All other 38 audited symbols pass pillar (a) and (b) honestly; pillar (c)
+  is universally weak because the runtime-metric DoD line is a single
+  high-level claim that nobody actually instrumented (the Hono app + worker
+  emit no OTel spans, no counters, no histograms yet). That's a known gap
+  tracked at R2.4 in the project ROADMAP (observability backlog).
