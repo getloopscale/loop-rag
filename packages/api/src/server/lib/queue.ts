@@ -28,6 +28,25 @@ export const JOB_NAMES = Object.freeze({
 } as const);
 
 /**
+ * Job-level send options per EC-15 base policy: `retryLimit: 0` — failures
+ * land in pg-boss DLQ; operators trigger a NEW job via POST /v1/documents/
+ * :id/retry (which honors per-stage checkpoints from T3.3 to skip already-
+ * completed work). The parsing-stage-only retry-1 nuance from EC-15's
+ * permissive clause is DEFERRED to backlog `r4-api-parsing-retry-once-only`
+ * (pg-boss retryLimit is whole-job not per-stage in v10).
+ *
+ * NOTE: in pg-boss v10, `retryLimit` lives on `SendOptions` (the producer
+ * side at T4.2 handler) — NOT on `WorkOptions` (the consumer side at
+ * T4.1 worker). This const exports the canonical send-time policy for
+ * T4.2 to import.
+ *
+ * @see EC-15 absorbed (DOCUMENT) — retry policy
+ */
+export const INGEST_SEND_OPTIONS: Readonly<{ retryLimit: number }> = Object.freeze({
+  retryLimit: 0,
+});
+
+/**
  * Resolver deps — mirrors `ResolvePoolDeps` shape. `buildQueue` is the test
  * seam (unit tests inject a fake `PgBoss` stub so the `resolveQueue` contract
  * is verifiable without opening a real Postgres connection).
