@@ -305,4 +305,64 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
     expect(body.error).toBe('queue_unavailable');
   });
 
+  // F-tests-5 fix: T5.1 scenario 2 (POST url with valid URL → fetched +
+  // ingested + persisted to Postgres) was silently dropped from the
+  // declared deferral set. The pre-existing tests covered raw ingest +
+  // EC-2 race + listing + retrieval + PATCH + DELETE, but the url-path
+  // 202 flow against real Postgres + injected fetcher was uncovered at
+  // integration level. The createApp `documentsFetcher` option (F-arch-10
+  // in batch 4) is the seam this test exercises.
+  it('9. POST url with valid URL + injected fetcher inserts row with source_type=url', async () => {
+    await seedCollection('col_url');
+    const queue = makeFakeQueue();
+    const pool = await getPool();
+    const fetchedContent = '# Hello from injected fetcher\nThis is markdown.';
+    const fetcher = vi.fn<(url: string) => Promise<string>>(
+      async () => fetchedContent,
+    );
+    // Permissive DNS resolver — example.com resolves to a public IP in
+    // production; the F-dom-1/F-dom-2 SSRF check runs against the IP
+    // literal. Inject a resolver that always returns a known-public IP
+    // so the test is deterministic + isolated from real DNS.
+    const dnsResolver = {
+      resolve4: async () => ['93.184.216.34'], // example.com canonical IP
+      resolve6: async () => [],
+    };
+    const app = createApp({
+      pool,
+      queue,
+      documentsFetcher: fetcher,
+      documentsDnsResolver: dnsResolver,
+    });
+
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_url',
+        name: 'fetched.md',
+        url: 'https://example.com/hello.md',
+      }),
+    });
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as DocumentBody;
+    expect(body.id).toMatch(/^doc_/);
+    expect(body.source_type).toBe('url');
+    expect(body.source_uri).toBe('https://example.com/hello.md');
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith('https://example.com/hello.md');
+
+    const rows = await pool.query(
+      'SELECT id, source_type, source_uri, sha256_hash FROM documents WHERE id = $1',
+      [body.id],
+    );
+    expect(rows.rowCount).toBe(1);
+    expect(rows.rows[0]).toMatchObject({
+      id: body.id,
+      source_type: 'url',
+      source_uri: 'https://example.com/hello.md',
+    });
+    expect(queue.send).toHaveBeenCalledOnce();
+  });
+
 });
