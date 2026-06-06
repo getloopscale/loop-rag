@@ -50,6 +50,7 @@ import type {
 } from '../store/documents-store.js';
 
 const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
+const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
 const COLLECTION_FK_NAME = 'documents_collection_id_collections_id_fk';
 
 /**
@@ -165,6 +166,20 @@ async function createOrReturnCached(
     c.header('X-Idempotent', 'cached');
     return c.json(existing, 200);
   }
+  // F-dom-6 fix: parallel fast-path for idempotency_key axis. Without
+  // this, an idempotency_key collision would bubble out of repository
+  // .create as 23505 IDEMPOTENCY_IDX_NAME → 500. Uniform 200 cached is
+  // the expected contract for BOTH dedupe axes.
+  if (input.idempotency_key !== null && input.idempotency_key !== undefined) {
+    const existingByKey = await repository.checkIdempotencyKey(
+      input.collection_id,
+      input.idempotency_key,
+    );
+    if (existingByKey !== undefined) {
+      c.header('X-Idempotent', 'cached-via-idempotency-key');
+      return c.json(existingByKey, 200);
+    }
+  }
 
   try {
     const created = await repository.create(input);
@@ -180,6 +195,24 @@ async function createOrReturnCached(
       const winner = await repository.checkContentHash(input.collection_id, input.sha256_hash);
       if (winner !== undefined) {
         c.header('X-Idempotent', 'cached-via-race-recovery');
+        return c.json(winner, 200);
+      }
+    }
+    // F-dom-6 fix: race-recovery branch for the second dedupe axis. The
+    // pre-INSERT fast-path closes the common case; this catches the
+    // narrow window where two requests with the same idempotency_key
+    // race past the SELECT and both attempt INSERT.
+    if (
+      isUniqueViolation(err, IDEMPOTENCY_IDX_NAME) &&
+      input.idempotency_key !== null &&
+      input.idempotency_key !== undefined
+    ) {
+      const winner = await repository.checkIdempotencyKey(
+        input.collection_id,
+        input.idempotency_key,
+      );
+      if (winner !== undefined) {
+        c.header('X-Idempotent', 'cached-via-idempotency-key-race-recovery');
         return c.json(winner, 200);
       }
     }
