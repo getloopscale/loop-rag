@@ -1,0 +1,75 @@
+/**
+ * Unit tests for ingest state machine (T2.4). Two layers:
+ *   - STATUS: {pending, processing, ready, failed, deleting} (documents.status)
+ *   - STAGE: {pending, parsing, embedding, storing} (documents.current_step)
+ *
+ * Helpers operate on DIFFERENT layers:
+ *   canTransition / isTerminal / isCancellable → STATUS
+ *   nextStage → STAGE
+ *
+ * @see ADR D1 (state machine PENDING -> PARSING -> EMBEDDING -> STORING -> SUCCESS/FAILED)
+ * @see ADR D3 (per-stage Postgres checkpoints)
+ * @see EC-3 (deleting state for in-flight cancel coordination)
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  canTransition,
+  isCancellable,
+  isTerminal,
+  nextStage,
+} from './ingest-state-machine.js';
+
+describe('canTransition (STATUS layer)', () => {
+  it('pending can transition to processing', () => {
+    expect(canTransition('pending', 'processing')).toBe(true);
+  });
+
+  it('processing can transition to ready or failed', () => {
+    expect(canTransition('processing', 'ready')).toBe(true);
+    expect(canTransition('processing', 'failed')).toBe(true);
+  });
+
+  it('cannot transition from a terminal state', () => {
+    for (const from of ['ready', 'failed', 'deleting'] as const) {
+      for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
+        expect(canTransition(from, to)).toBe(false);
+      }
+    }
+  });
+
+  it('pending or processing can transition to deleting (EC-3)', () => {
+    expect(canTransition('pending', 'deleting')).toBe(true);
+    expect(canTransition('processing', 'deleting')).toBe(true);
+  });
+});
+
+describe('nextStage (STAGE layer)', () => {
+  it('progresses through internal steps pending -> parsing -> embedding -> storing -> undefined', () => {
+    expect(nextStage('pending')).toBe('parsing');
+    expect(nextStage('parsing')).toBe('embedding');
+    expect(nextStage('embedding')).toBe('storing');
+    expect(nextStage('storing')).toBeUndefined();
+  });
+});
+
+describe('isTerminal (STATUS layer)', () => {
+  it('ready is terminal', () => {
+    expect(isTerminal('ready')).toBe(true);
+  });
+
+  it('failed is terminal', () => {
+    expect(isTerminal('failed')).toBe(true);
+  });
+});
+
+describe('isTerminal + isCancellable (EC-3)', () => {
+  it('deleting is terminal AND isCancellable returns true for pending+processing', () => {
+    expect(isTerminal('deleting')).toBe(true);
+    expect(isCancellable('pending')).toBe(true);
+    expect(isCancellable('processing')).toBe(true);
+    expect(isCancellable('ready')).toBe(false);
+    expect(isCancellable('failed')).toBe(false);
+    expect(isCancellable('deleting')).toBe(false);
+  });
+});
