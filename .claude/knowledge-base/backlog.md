@@ -84,6 +84,7 @@ acceptance criterion, and the review-finding ID that birthed it.
 ### `r4-api-dogfood-worker-subprocess`
 
 - **Trigger:** F-wire-3 + s002 deferred — dogfood scenarios don't yet boot the worker subprocess + send real SIGTERM to verify pg-boss drain end-to-end. Batch 5 added an in-process integration test (`worker-drain.integration.test.ts`) that proves the wiring without subprocess flakiness; this slice would close the subprocess+OS-signal gap.
+- **Closure mechanism for `r4-api-worker-pipeline-wiring` Goal (v1.2 renegotiation, 2026-06-06):** the parent slice's Goal at DOGFOOD level (`worker_pipeline_full_loop_observed === true` + `openai_cost_usd > 0` in evidence) is structurally unreachable while `packages/api/dogfood/_helpers/pg-bound-slugs.ts:31` injects a fake queue for the parent slug. This slice MUST: (a) spawn `node packages/api/dist/worker.js` (or equivalent) as a child process from `runner.ts` for slices in a new `WORKER_SUBPROCESS_SLUGS` set; (b) wait on PORT readiness via `pg_isready`-style probe on a queue health endpoint; (c) deliver SIGTERM at scenario teardown; (d) assert real OpenAI cost > 0 in the emitted evidence file. Expected: ~120 LoC of runner scaffolding + 1 new scenario sub-case. Closure of this slice → parent Goal at v1.0 production-ready level.
 
 ### `r4-api-documents-mode-hi-res`
 
