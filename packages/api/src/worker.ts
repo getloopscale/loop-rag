@@ -49,7 +49,6 @@ import {
   type IngestStage,
 } from './server/lib/ingest-state-machine.js';
 import { JOB_NAMES } from './server/lib/queue.js';
-import type { TokenBucket } from './server/lib/token-bucket.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
 import type {
   Document,
@@ -91,6 +90,40 @@ export interface WebhookDeliveryWriter {
   }): Promise<void>;
 }
 
+/**
+ * r4-api-worker-pipeline-wiring T3.1 — inter-stage envelope threaded by
+ * the worker through STAGES iteration. Each call to `executeStage`
+ * receives the previous stage's `ctx` and returns the updated `ctx`.
+ *
+ * EC-3 propagation: `aborted=true` is the storeStage sentinel the
+ * orchestrator reads to skip the final `status='ready'` transition.
+ */
+export interface PipelineCtx {
+  parsed?: unknown;
+  chunked?: unknown;
+  embedded?: unknown;
+  stored?: unknown;
+  aborted?: boolean;
+}
+
+/**
+ * r4-api-worker-pipeline-wiring T3.1 + T3.3 — executeStage signature
+ * extended with `ctx` (inter-stage envelope, threaded by worker) and
+ * `opts.signal` (AbortSignal from per-job AbortController per T3.2).
+ *
+ * Returns `{outputRef, ctx}` so the worker writes checkpoints AND
+ * threads the updated ctx into the next stage.
+ *
+ * EC-5 absorbed: implementations MUST throw on unknown stage names
+ * (fail-fast loud vs silent corruption).
+ */
+export type ExecuteStageFn = (
+  stage: IngestStage,
+  doc: Document,
+  ctx: PipelineCtx,
+  opts?: { signal?: AbortSignal },
+) => Promise<{ outputRef: string | null; ctx: PipelineCtx }>;
+
 // F-wire-5 absorbed: parameter type for createIngestJobHandler — consumed
 // only in this file. The exported factory IS the public contract; this
 // shape descriptor doesn't need a separate import surface.
@@ -98,25 +131,13 @@ interface IngestJobDeps {
   readonly docsRepo: DocumentsRepository;
   readonly checkpointsRepo: CheckpointsRepository;
   /**
-   * Stage executor injected by the composition root (T4.3 wiring). At
+   * Stage executor injected by the composition root (bootWorker). At
    * unit-test time, a spy is injected; in production, the closure routes
-   * to `looprag`'s `pipeline.ingest` fragment for the corresponding
-   * stage. Returns `outputRef|null` recorded by the checkpoint writer.
+   * to `looprag` lib stage closures. Returns `{outputRef, ctx}` —
+   * checkpoint writer reads outputRef; worker threads ctx between stages.
    */
-  readonly executeStage: (stage: IngestStage, doc: Document) => Promise<string | null>;
+  readonly executeStage: ExecuteStageFn;
   readonly logger: DrainLogger;
-  /**
-   * F-wire-1 BLOCKER + F-arch-5 fix: token-bucket backpressure consumed
-   * BEFORE embedding stages (the expensive OpenAI-cost path). Optional
-   * for back-compat in test contexts; production composition root
-   * always injects it.
-   */
-  readonly tokenBucket?: TokenBucket;
-  /**
-   * Provider/model key used for token-bucket consumption. Required when
-   * tokenBucket is set.
-   */
-  readonly embedKey?: string;
   /**
    * F-xval-1 fix: writes webhook_deliveries rows on each status
    * transition (pending→processing, processing→ready, processing→failed,
@@ -125,9 +146,30 @@ interface IngestJobDeps {
   readonly webhookWriter?: WebhookDeliveryWriter;
 }
 
+// Q3/T3.3 — tokenBucket consume moved INTO embedStage (lib closure
+// reads bucket via embedStageDeps). Worker no longer references
+// tokenBucket in IngestJobDeps; the composition root wires bucket
+// directly into the embedStage closure passed via executeStage.
+
 /**
- * Pure factory — returns the SINGLE-job handler. Re-fetches `doc.status`
- * BEFORE each stage to honor EC-3 mid-flight cancel coordination.
+ * Pure factory — returns the SINGLE-job handler.
+ *
+ * Per plan r4-api-worker-pipeline-wiring v1.1:
+ *
+ *  - T3.1: executeStage routes to lib stage closures (parsing → embedding
+ *    → storing); ctx is threaded between iterations carrying ChunkedDoc
+ *    → EmbeddedDoc → StoreResult.
+ *  - T3.2: per-job AbortController + setInterval(500) status poll. Aborts
+ *    the controller on `status === 'deleting'` OR `get() === undefined`
+ *    (EC-2). Poll callback wrapped in try/catch (EC-1 — transient pg
+ *    error MUST NOT silently disable polling). clearInterval in finally
+ *    (EC-7 — runs on all exit paths).
+ *  - T3.3: tokenBucket.consume is INSIDE embedStage (lib closure) —
+ *    worker no longer references the bucket here.
+ *  - T3.4: listCompletedStages skip-on-retry REMOVED (Q6 — was cosmetic
+ *    with Q2 honest in-memory retry; writeCheckpoint kept for audit).
+ *  - EC-3 propagation: storeStage may return `aborted: true` via ctx;
+ *    worker skips final `status='ready'` transition (row is gone).
  */
 export function createIngestJobHandler(
   deps: IngestJobDeps,
@@ -150,43 +192,72 @@ export function createIngestJobHandler(
       }
     }
 
-    // F-arch-4 fix: read existing checkpoints to skip already-completed
-    // stages on retry. Without this, POST /retry would re-pay the full
-    // embedding cost.
-    const completedStages = new Set(await deps.checkpointsRepo.listCompletedStages(docId));
+    // T3.2 — per-job AbortController + background status poll. Aborts on
+    // status='deleting' OR row absence (EC-2). 500ms tick is empirical
+    // trade-off (fast enough to react before next OpenAI batch; slow
+    // enough to avoid hammering Postgres).
+    const controller = new AbortController();
+    const pollTimer = setInterval(() => {
+      void (async () => {
+        try {
+          const fresh = await deps.docsRepo.get(docId);
+          if (fresh === undefined || fresh.status === 'deleting') {
+            controller.abort();
+          }
+        } catch (err) {
+          // EC-1 absorbed: log + continue. Transient pg error MUST NOT
+          // silently disable mid-stage cancellation. Next tick retries.
+          deps.logger.error({ err, docId }, 'status poll error; continuing');
+        }
+      })();
+    }, 500);
 
-    for (const stage of STAGES) {
-      if (completedStages.has(stage)) {
-        deps.logger.info({ docId, stage }, 'skipping completed stage');
-        continue;
-      }
-      const doc = await deps.docsRepo.get(docId);
-      if (doc === undefined) return;
-      if (doc.status === 'deleting') return; // EC-3 mid-stage abort
-      if (isTerminal(doc.status)) return;
-      // F-wire-1 BLOCKER + F-arch-5 fix: token-bucket backpressure
-      // BEFORE the embedding stage (the OpenAI-cost path).
-      if (stage === 'embedding' && deps.tokenBucket !== undefined && deps.embedKey !== undefined) {
-        await deps.tokenBucket.consume(deps.embedKey, 1);
-      }
-      const outputRef = await deps.executeStage(stage, doc);
-      await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
-    }
+    try {
+      let ctx: PipelineCtx = {};
 
-    // F-db-3 fix: guard terminal transition — if a concurrent PATCH set
-    // doc to a terminal/deleting state, the canTransition strict rule
-    // would throw. Re-fetch + verify before issuing 'ready' transition.
-    const finalDoc = await deps.docsRepo.get(docId);
-    if (finalDoc === undefined) return;
-    if (isTerminal(finalDoc.status)) return; // already ready/failed/deleting
-    await deps.docsRepo.update(docId, { status: 'ready' });
-    if (deps.webhookWriter !== undefined) {
-      await deps.webhookWriter.recordStatusTransition({
-        doc_id: docId,
-        from: 'processing',
-        to: 'ready',
-        at: new Date(),
-      });
+      for (const stage of STAGES) {
+        const doc = await deps.docsRepo.get(docId);
+        if (doc === undefined) return;
+        if (doc.status === 'deleting') return; // EC-3 mid-stage abort
+        if (isTerminal(doc.status)) return;
+
+        // T3.1 — executeStage closure routes by stage name; receives ctx
+        // from previous iteration; returns updated ctx. Signal threaded
+        // through for AbortSignal-aware stages (embedding).
+        const result = await deps.executeStage(stage, doc, ctx, {
+          signal: controller.signal,
+        });
+        ctx = result.ctx;
+
+        // EC-3 propagation: storeStage detected concurrent DELETE; skip
+        // the final ready transition (row is gone). Other stages don't
+        // emit this sentinel.
+        if (ctx.aborted === true) {
+          return;
+        }
+
+        // T3.4: listCompletedStages skip-on-retry REMOVED. writeCheckpoint
+        // kept for audit (readCheckpoints still exists as public API).
+        await deps.checkpointsRepo.writeCheckpoint(docId, stage, result.outputRef);
+      }
+
+      // F-db-3 fix: guard terminal transition.
+      const finalDoc = await deps.docsRepo.get(docId);
+      if (finalDoc === undefined) return;
+      if (isTerminal(finalDoc.status)) return;
+      await deps.docsRepo.update(docId, { status: 'ready' });
+      if (deps.webhookWriter !== undefined) {
+        await deps.webhookWriter.recordStatusTransition({
+          doc_id: docId,
+          from: 'processing',
+          to: 'ready',
+          at: new Date(),
+        });
+      }
+    } finally {
+      // EC-7 absorbed: clearInterval runs on ALL exit paths (normal
+      // return / mid-stage return / thrown).
+      clearInterval(pollTimer);
     }
   };
 }
@@ -350,36 +421,27 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     return; // unreachable in prod; preserves the contract for fake `exit` in tests
   }
 
-  // F-arch-1 fix: placeholder executeStage writes a marker output_ref
-  // and returns without producing chunks/embeddings. Plan Goal requires
-  // "raw SELECT documents+chunks+embeddings counts > 0" — placeholder
-  // CANNOT satisfy that. To prevent silent fake-ready deploys, the
-  // worker entrypoint REFUSES to boot unless the operator opts in via
-  // `LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1`. Fail-closed per Unbreakable
-  // Rule 3 Honestidade Extrema.
-  //
-  // Real pipeline.ingest wiring lands at slice
-  // `r4-api-worker-pipeline-wiring` (out of scope for r4-api-documents
-  // MVP per T4.1 EC-15 absorbed scope).
-  if (deps.env['LOOPRAG_ALLOW_PLACEHOLDER_WORKER'] !== '1') {
-    log.error(
-      '[worker] REFUSING TO BOOT — executeStage is a placeholder that does not produce chunks/embeddings. ' +
-        'Production deploys with this entrypoint would silently transition every doc to status=ready ' +
-        'with zero work performed. To opt in for dev/CI scaffolding, export ' +
-        'LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1. Real pipeline wiring lands at ' +
-        'r4-api-worker-pipeline-wiring backlog slice.',
-    );
-    exit(1);
-    return; // unreachable in prod
-  }
+  // T4.1: LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real
+  // executeStage wired below (T3.1 + lib stage closures from T1.1-T1.4),
+  // the gate's safety function is fulfilled by the implementation.
+  // Continuing to require the env would violate Inquebrável Rule 3.
 
   const docsRepo = modules.createPostgresDocumentsRepository(pool);
   const checkpointsRepo = modules.createPostgresCheckpointsRepository(pool);
 
-  const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
-    logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
-    return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
-  };
+  // T3.1 + T4.1 — composition root wires real lib stage closures into
+  // executeStage. Defaults: TXT loader (R1.1) + recursive character
+  // chunker (R1.2) + stub embedder when OPENAI_API_KEY absent OR OpenAI
+  // embedder when present (R1.3). Token-bucket per-(provider,model)
+  // shared across jobs (Q3). Operators with custom needs (PDF / MD /
+  // HTML loaders, custom chunker tuning) override loadModules to inject
+  // their own buildStageExecutor.
+  const { buildDefaultStageExecutor } = await import('./worker-stage-executor.js');
+  const executeStage = buildDefaultStageExecutor({
+    pool,
+    env: deps.env,
+    logger,
+  });
 
   const handler = createIngestJobHandler({
     docsRepo,

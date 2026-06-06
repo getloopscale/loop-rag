@@ -66,3 +66,24 @@ export type {
   AnswerOptions,
 } from './types.js';
 export { PipelineError } from './types.js';
+
+// r4-api-worker-pipeline-wiring v1.1 — public exports for the 4
+// per-stage closures (T1.1-T1.4). Consumed by:
+//   - this file's own `createAnswerPipeline().ingest` (R1.5 backward-compat
+//     surface; routes through ingestImpl which itself composes the 4)
+//   - `packages/api/src/worker-stage-executor.ts` composition root
+export { parseStage } from './stages/parse-stage.js';
+export type { ParseStageDeps, ParseStageInput } from './stages/parse-stage.js';
+export { chunkStage } from './stages/chunk-stage.js';
+export type { ChunkStageDeps } from './stages/chunk-stage.js';
+export { embedStage } from './stages/embed-stage.js';
+export type { EmbedStageDeps, EmbedStageOptions } from './stages/embed-stage.js';
+export { storeStage } from './stages/store-stage.js';
+export type { StoreStageDeps, StoreStageTarget } from './stages/store-stage.js';
+export type {
+  ParsedDoc,
+  ChunkedDoc,
+  EmbeddedDoc,
+  StoreResult,
+  TokenBucket,
+} from './stages/types.js';
