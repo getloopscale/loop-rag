@@ -45,6 +45,7 @@ import type { DrainLogger, SetupGracefulDrainOptions } from './server/lib/gracef
 import { setupGracefulDrain } from './server/lib/graceful-drain.js';
 import {
   isTerminal,
+  nextStage,
   type IngestStage,
 } from './server/lib/ingest-state-machine.js';
 import { JOB_NAMES } from './server/lib/queue.js';
@@ -54,7 +55,21 @@ import type {
   DocumentsRepository,
 } from './server/store/documents-store.js';
 
-const STAGES: readonly IngestStage[] = ['parsing', 'embedding', 'storing'];
+/**
+ * F-arch-9 fix: derive STAGES via nextStage() from T2.4 state machine
+ * instead of hard-coding the literal array. Single source of truth for
+ * pipeline progression — if the state machine adds/removes a stage, the
+ * worker iteration follows automatically.
+ */
+const STAGES: readonly IngestStage[] = (() => {
+  const ordered: IngestStage[] = [];
+  let current: IngestStage | undefined = nextStage('pending');
+  while (current !== undefined) {
+    ordered.push(current);
+    current = nextStage(current);
+  }
+  return ordered;
+})();
 
 export interface IngestJobPayload {
   readonly id: string;
