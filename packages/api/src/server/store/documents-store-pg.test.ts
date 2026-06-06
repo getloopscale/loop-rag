@@ -115,11 +115,15 @@ describe('_validateStateTransition (wraps canTransition from T2.4)', () => {
     expect(_validateStateTransition('processing', 'deleting')).toBe(true);
   });
 
-  it('rejects ALL transitions from terminal states (ready, failed, deleting)', () => {
-    for (const from of ['ready', 'failed', 'deleting'] as const) {
+  it('rejects ALL transitions from ready/deleting terminal states; failed→processing allowed for retry (ADR D6 / F-arch-3)', () => {
+    for (const from of ['ready', 'deleting'] as const) {
       for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
         expect(_validateStateTransition(from, to)).toBe(false);
       }
+    }
+    expect(_validateStateTransition('failed', 'processing')).toBe(true);
+    for (const to of ['pending', 'ready', 'failed', 'deleting'] as const) {
+      expect(_validateStateTransition('failed', to)).toBe(false);
     }
   });
 

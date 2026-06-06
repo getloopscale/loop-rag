@@ -29,7 +29,7 @@ import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 
-import { closePool, getPool, setupCleanDb } from './_helpers/db.js';
+import { getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';
 
 interface DocumentBody {
@@ -305,8 +305,4 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
     expect(body.error).toBe('queue_unavailable');
   });
 
-  it('cleanup: closes shared pool', async () => {
-    // sentinel; setupCleanDb handles closePool in afterAll
-    expect(typeof closePool).toBe('function');
-  });
 });

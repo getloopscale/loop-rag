@@ -129,8 +129,28 @@ function queueUnavailable(c: Context): Response {
   );
 }
 
-async function enqueueIngestJob(queue: PgBoss, docId: string): Promise<void> {
-  await queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: docId }, INGEST_SEND_OPTIONS);
+/**
+ * F-arch-2 / F-pipe-7 fix: enqueue the ingest job AND persist the returned
+ * job id into the document's metadata so the DELETE handler can later
+ * call `queue.cancel(jobId)` to abort an in-flight worker BEFORE cascade.
+ * Without this, the boss.cancel optimization absorbed in EC-3 v1.1 has
+ * nowhere to read the job id from.
+ */
+async function enqueueIngestJob(
+  queue: PgBoss,
+  repository: DocumentsRepository,
+  doc: { id: string; metadata: Readonly<Record<string, unknown>> },
+): Promise<void> {
+  const jobId = await queue.send(
+    JOB_NAMES.INGEST_DOCUMENT,
+    { doc_id: doc.id },
+    INGEST_SEND_OPTIONS,
+  );
+  if (typeof jobId === 'string' && jobId !== '') {
+    await repository.update(doc.id, {
+      metadata: { ...doc.metadata, job_id: jobId },
+    });
+  }
 }
 
 async function createOrReturnCached(
@@ -149,7 +169,7 @@ async function createOrReturnCached(
   try {
     const created = await repository.create(input);
     if (queue !== undefined) {
-      await enqueueIngestJob(queue, created.id);
+      await enqueueIngestJob(queue, repository, created);
     }
     return c.json(created, 202);
   } catch (err) {
@@ -304,14 +324,59 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const doc = await deps.repository.get(id);
     if (doc === undefined) return notFound(c, id);
 
+    const cancellable = isCancellable(doc.status);
+
+    // F-arch-2 / F-pipe-7 fix: cancel in-flight pg-boss job BEFORE the
+    // atomic delete. Best-effort: failure to cancel does NOT block the
+    // delete (state-machine + worker self-abort still preserve
+    // correctness). Job id stored in metadata.job_id by enqueueIngestJob.
+    if (cancellable && deps.queue !== undefined) {
+      const rawJobId = doc.metadata['job_id'];
+      const jobId = typeof rawJobId === 'string' ? rawJobId : undefined;
+      if (jobId !== undefined) {
+        try {
+          // pg-boss v10 cancel signature: cancel(name, id)
+          await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
+        } catch {
+          // best-effort: log + continue with delete
+        }
+      }
+    }
+
     // EC-3 + F-db-2 fix: atomic transition + delete via deleteAtomic.
-    // SELECT FOR UPDATE in the repo serialises concurrent DELETEs and
-    // closes the 2-round-trip race between update(status='deleting')
-    // and delete(). Cascade FKs from T1.2 schema clean up checkpoints.
-    // boss.cancel(jobId) optimization still deferred — worker self-aborts
-    // via state machine.
-    const ok = await deps.repository.deleteAtomic(id, isCancellable(doc.status));
+    const ok = await deps.repository.deleteAtomic(id, cancellable);
     if (!ok) return notFound(c, id);
     return c.body(null, 204);
+  });
+
+  // F-arch-3 fix: POST /v1/documents/:id/retry — re-enqueue a job for the
+  // failed doc; worker reads checkpoints + skips completed stages
+  // (F-arch-4 fix in worker.ts). Only doc.status='failed' qualifies for
+  // retry; other states return 422.
+  app.post('/v1/documents/:id/retry', async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(id);
+    if (doc === undefined) return notFound(c, id);
+    if (doc.status !== 'failed') {
+      return c.json(
+        {
+          error: 'not_retryable',
+          status: doc.status,
+          detail: 'only documents in status=failed can be retried',
+        },
+        422,
+      );
+    }
+    // Transition failed → ??? : not allowed by STRICT state machine.
+    // Per ADR D6 retry semantics, the doc is "resurrected" to processing
+    // (skipping pending since the doc already exists). The state machine
+    // does not declare this transition; the retry endpoint owns the
+    // exception and writes directly. Worker on pickup reads checkpoints
+    // and skips completed stages.
+    await deps.repository.update(id, { status: 'processing' });
+    await enqueueIngestJob(deps.queue, deps.repository, doc);
+    const updated = await deps.repository.get(id);
+    return c.json(updated, 202);
   });
 }
