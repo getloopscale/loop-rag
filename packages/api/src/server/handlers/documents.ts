@@ -35,7 +35,7 @@ import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
 import { isCancellable } from '../lib/ingest-state-machine.js';
-import { isUniqueViolation } from '../lib/pg-errors.js';
+import { isForeignKeyViolation, isUniqueViolation } from '../lib/pg-errors.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
 import { sha256 } from '../lib/sha256-hash.js';
 import {
@@ -50,6 +50,7 @@ import type {
 } from '../store/documents-store.js';
 
 const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
+const COLLECTION_FK_NAME = 'documents_collection_id_collections_id_fk';
 
 export interface PostRawBody {
   readonly collection_id: string;
@@ -136,6 +137,13 @@ async function createOrReturnCached(
         c.header('X-Idempotent', 'cached-via-race-recovery');
         return c.json(winner, 200);
       }
+    }
+    // FK violation: collection_id has no parent row → 404 collection_not_found
+    if (isForeignKeyViolation(err, COLLECTION_FK_NAME)) {
+      return c.json(
+        { error: 'collection_not_found', id: input.collection_id },
+        404,
+      );
     }
     throw err;
   }

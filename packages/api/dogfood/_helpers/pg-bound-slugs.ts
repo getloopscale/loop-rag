@@ -12,7 +12,10 @@
  * Two sources of truth would have drifted apart when R4.1.3+ pg-bound
  * slices arrive. Adding a slug now is a single-file edit here.
  */
-export const PG_BOUND_SLUGS = new Set<string>(['r4-api-collections-pg']);
+export const PG_BOUND_SLUGS = new Set<string>([
+  'r4-api-collections-pg',
+  'r4-api-documents',
+]);
 
 export function isPgBoundSlug(slug: string | undefined): boolean {
   return slug !== undefined && PG_BOUND_SLUGS.has(slug);

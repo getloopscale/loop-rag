@@ -17,11 +17,52 @@ interface PgError {
   readonly constraint?: string;
 }
 
-function isPgError(err: unknown): err is PgError {
-  return typeof err === 'object' && err !== null && 'code' in err;
+/**
+ * Unwrap a pg error from either:
+ *  - the raw pg driver error (test path; pg.Client.query throws directly)
+ *  - Drizzle's `DrizzleQueryError.cause` (production path; Drizzle wraps
+ *    the underlying error and exposes it on `cause`)
+ *
+ * Returns the first object in the chain that has a `code` property.
+ */
+function hasCode(obj: object): obj is PgError {
+  return 'code' in obj;
+}
+
+function hasCause(obj: object): obj is { cause: unknown } {
+  return 'cause' in obj;
+}
+
+function unwrapPgError(err: unknown): PgError | undefined {
+  let cursor: unknown = err;
+  let depth = 0;
+  while (cursor !== null && cursor !== undefined && depth < 5) {
+    if (typeof cursor === 'object' && hasCode(cursor)) {
+      return cursor;
+    }
+    if (typeof cursor === 'object' && hasCause(cursor)) {
+      cursor = cursor.cause;
+    } else {
+      return undefined;
+    }
+    depth += 1;
+  }
+  return undefined;
 }
 
 export function isUniqueViolation(err: unknown, constraintName: string): boolean {
-  if (!isPgError(err)) return false;
-  return err.code === '23505' && err.constraint === constraintName;
+  const pg = unwrapPgError(err);
+  if (pg === undefined) return false;
+  return pg.code === '23505' && pg.constraint === constraintName;
+}
+
+/**
+ * Foreign-key violation (23503). Used by T4.2 POST handlers to map a
+ * dangling `collection_id` (no parent row) to 404 collection_not_found
+ * instead of bubbling as 500.
+ */
+export function isForeignKeyViolation(err: unknown, constraintName: string): boolean {
+  const pg = unwrapPgError(err);
+  if (pg === undefined) return false;
+  return pg.code === '23503' && pg.constraint === constraintName;
 }
