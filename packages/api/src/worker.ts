@@ -266,10 +266,27 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
     const docsRepo = createPostgresDocumentsRepository(pool);
     const checkpointsRepo = createPostgresCheckpointsRepository(pool);
 
-    // Placeholder executeStage: writes a marker output_ref and returns.
+    // F-arch-1 fix: placeholder executeStage writes a marker output_ref
+    // and returns without producing chunks/embeddings. Plan Goal requires
+    // "raw SELECT documents+chunks+embeddings counts > 0" — placeholder
+    // CANNOT satisfy that. To prevent silent fake-ready deploys, the
+    // worker entrypoint REFUSES to boot unless the operator opts in via
+    // `LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER=1`. Fail-closed per Unbreakable
+    // Rule 3 Honestidade Extrema.
+    //
     // Real pipeline.ingest wiring lands at slice
     // `r4-api-worker-pipeline-wiring` (out of scope for r4-api-documents
     // MVP per T4.1 EC-15 absorbed scope).
+    if (process.env['LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER'] !== '1') {
+      console.error(
+        '[worker] REFUSING TO BOOT — executeStage is a placeholder that does not produce chunks/embeddings. ' +
+          'Production deploys with this entrypoint would silently transition every doc to status=ready ' +
+          'with zero work performed. To opt in for dev/CI scaffolding, export ' +
+          'LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER=1. Real pipeline wiring lands at ' +
+          'r4-api-worker-pipeline-wiring backlog slice.',
+      );
+      process.exit(1);
+    }
     const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
       logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
       return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
