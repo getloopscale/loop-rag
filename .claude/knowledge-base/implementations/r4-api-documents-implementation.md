@@ -35,7 +35,7 @@
 | T2.2 | Phase 2 / T2.2 — NEW lib/token-bucket.ts | committed | defer→T4.1 | defer→T5.1 | n/a | 21703a4 |
 | T2.3 | Phase 2 / T2.3 — NEW lib/queue.ts pg-boss factory | committed | defer→T4.1/T4.2 | defer→T5.1 | n/a | 983963d |
 | T2.4 | Phase 2 / T2.4 — NEW lib/ingest-state-machine.ts (+ deleting state per EC-3) | committed | defer→T4.1/T4.2 | defer→T5.1 | n/a | ce3e8a1 |
-| T2.5 | Phase 2 / T2.5 — NEW lib/url-safety.ts (EC-1 SSRF guard) | pending | — | — | — | — |
+| T2.5 | Phase 2 / T2.5 — NEW lib/url-safety.ts (EC-1 SSRF guard) | committed | defer→T4.2 | defer→T5.1 | n/a | 4f0709e |
 | T2.6 | Phase 2 / T2.6 — NEW lib/graceful-drain.ts (v1.2 in-tree replacement) | pending | — | — | — | — |
 | T3.1 | Phase 3 / T3.1 — NEW store/documents-store.ts (interface + in-memory) | pending | — | — | — | — |
 | T3.2 | Phase 3 / T3.2 — NEW store/documents-store-pg.ts + tests | pending | — | — | — | — |
