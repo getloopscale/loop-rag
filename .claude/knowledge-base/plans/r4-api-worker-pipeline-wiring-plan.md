@@ -202,6 +202,59 @@ The full grill log lives at `.claude/knowledge-base/grills/r4-api-worker-pipelin
 - 4 NEW files in lib; 4 NEW unit test files; 4 NEW public exports
 - Subpath `looprag/pipeline` continues to be a single subpath (no `looprag/pipeline/stages` — internal organization, not public surface)
 
+## Dependencies
+
+This slice introduces **ZERO new runtime dependencies** — the work is a pure refactor + wiring change against existing libraries (pg-boss, drizzle-orm, pg, openai, Web AbortController, etc.). Per `deps-audit-golden-rule.md` format:
+
+### Existing — use as-is
+
+| Package | Version | Ecosystem | Why |
+|---|---|---|---|
+| `pg-boss` | `^10.4.2` (api) | npm | Async queue runtime. Worker registers ingest_document handler against this. Pinned ≥10 <11 per R4.1.3 plan v1.3 ADR D1 (engine compat with Node 20.x). |
+| `drizzle-orm` | `^0.45.0` (api + rag) | npm | Postgres query builder. Used by lib stages (`storeStage` INSERT ON CONFLICT) + api repos. ADR 0005 documents the lib→api schema coupling contract. |
+| `pg` | `^8.13.0` (api + rag) | npm | Postgres driver. Pool injection seam. |
+| `pgvector` | `^0.2.1` (rag) | npm | Vector type marshaller. Used by storeStage embeddings INSERT. |
+| `openai` | `^6.41.0` (rag optionalDeps) | npm | `createOpenAIEmbedder` runtime. Consumed by lib `embedStage`. Honors `EmbedOptions.signal` (F-dom-8 absorbed in this slice). |
+| `tiktoken` | `^1.0.22` (rag) | npm | WASM tokenizer for chunkers. Consumed by lib `chunkStage` transitively (via existing chunker impls — no direct call from this slice). |
+| `unpdf` | `~1.6.2` (rag) | npm | PDF loader runtime. Consumed by lib `parseStage` transitively (via existing loader impls). |
+| `remark-parse` | `^11.0.0` (rag) | npm | Markdown loader (via parseStage's loader). |
+| `rehype-parse` | `^9.0.0` (rag) | npm | HTML loader (via parseStage's loader). |
+| `unified` | `^11.0.0` (rag) | npm | Unified.js runtime for remark/rehype. |
+| `@paralleldrive/cuid2` | `^2.3.1` (api + rag) | npm | ID generation. Used by api handler for `doc_id` (lib no longer generates per ADR D4). |
+| `zod` | `^3.25.0` (api + rag) | npm | Schema validation. Used by `IngestInputSchema` (T2.2 doc_id required field). |
+
+### Existing — devDeps (test/build only; no runtime impact)
+
+| Package | Version | Why |
+|---|---|---|
+| `vitest` | `^4.0.0` | Test runner. All RED tests in this plan target it. |
+| `tsx` | `^4.19.0` (api) | TS runtime for `worker.ts` boot + integration tests. |
+| `eslint` + `typescript-eslint` + `eslint-plugin-import` | latest in mono | Lint chain. |
+| `typescript` | `^5.4.0` | Typecheck. |
+
+### New — to be introduced
+
+**(none — Unbreakable Rule 9 honored)**
+
+The slice replaces placeholder code with real composition. No new external library is added. The `AbortController` + `setInterval` Web/Node primitives used in T3.2 are stdlib (no install). The lib-side `_internal/pg-errors.ts` helper in T1.4 (EC-3 absorption) is duplicated from `packages/api/src/server/lib/pg-errors.ts` — ~10 LoC, no import from api (DIP).
+
+### Removed
+
+**(none)**
+
+R4.1.3 rc.11 baseline is preserved. Specifically:
+- `pg-boss ^10.4.2` STAYS (R4.1.3 plan v1.3 ADR D1; bump to 11/12 deferred to `r4-api-pg-boss-major-bump` backlog paired with Node 22 runtime bump)
+- `openai ^6.41.0` STAYS (optionalDeps)
+- No outdated MAJOR triggered by this slice
+
+### Rule 9 evaluation for the "no new deps" decision
+
+Three candidates surfaced during the grill that COULD have introduced deps; all rejected:
+
+1. **BlobStore lib (e.g., `@aws-sdk/client-s3`, `minio`)** — REJECTED. Q2 chose honest in-memory retry (ADR D2); CLAUDE.md #9 stays deferred until 2nd consumer asks (Rule 11 YAGNI).
+2. **`p-retry` for in-worker parsing-stage retry (EC-15 of R4.1.3)** — REJECTED. Deferred to backlog `r4-api-parsing-retry-once-only`.
+3. **`abort-controller` polyfill** — REJECTED. Node 20+ ships native `AbortController` (Web standard since Node 15); no polyfill needed.
+
 ## Dependency Graph
 
 ```
