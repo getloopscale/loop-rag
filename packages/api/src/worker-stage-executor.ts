@@ -84,15 +84,29 @@ export function buildDefaultStageExecutor(
       case 'parsing': {
         // parsing aggregates parseStage + chunkStage; checkpoint after
         // produces a ChunkedDoc envelope in ctx.chunked.
+        //
+        // Content resolution: source_type='raw' -> doc.metadata['raw_content']
+        // (handler persists body.content here). source_type='url' is OUT
+        // OF SCOPE for this slice (would require fetcher injection per
+        // F-arch-10 + F-dom-3 DNS-rebind backlog). For non-raw types we
+        // throw loud to surface the unsupported case.
+        if (doc.source_type !== 'raw') {
+          throw new Error(
+            `[worker] parsing: source_type='${doc.source_type}' is not yet wired for the default executor. ` +
+              `Override loadModules to inject a custom executeStage. ` +
+              `Backlog: r4-api-documents-source-type-url-loader.`,
+          );
+        }
+        const rawContent = doc.metadata['raw_content'];
+        if (typeof rawContent !== 'string') {
+          throw new Error(
+            `[worker] parsing: doc.metadata.raw_content is missing or non-string for doc=${doc.id}`,
+          );
+        }
+        const sourceUri = doc.source_uri ?? `inline://${doc.id}`;
         const parsed: ParsedDoc = await parseStage(
           { loader },
-          { source: '', sourceUri: doc.source_uri ?? 'pipeline:inline' },
-          // NOTE: real source content is currently passed via doc.source_uri
-          // for `source_type='url'`, or via metadata['raw_content'] for
-          // `source_type='raw'`. The handler stores raw content in
-          // metadata on POST /raw (see documents.ts). Real source-fetch
-          // wiring is out-of-scope for THIS executor scaffold —
-          // operators with non-TXT content override this.
+          { source: rawContent, sourceUri },
         );
         const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
         return {
