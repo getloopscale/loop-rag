@@ -79,4 +79,51 @@ describe('assertPublicUrl', () => {
       assertPublicUrl('https://mixed.example.com/', resolver),
     ).rejects.toBeInstanceOf(UrlSafetyError);
   });
+
+  // F-dom-1 BLOCKER: IPv4-mapped IPv6 (::ffff:/96) bypass
+  it('F-dom-1 BLOCKER: rejects IPv4-mapped IPv6 wrapping loopback (::ffff:127.0.0.1)', async () => {
+    await expect(assertPublicUrl('http://[::ffff:127.0.0.1]/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
+
+  it('F-dom-1 BLOCKER: rejects IPv4-mapped IPv6 wrapping loopback (::ffff:7f00:1 hex form)', async () => {
+    await expect(assertPublicUrl('http://[::ffff:7f00:1]/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
+
+  it('F-dom-1 BLOCKER: rejects IPv4-mapped IPv6 wrapping AWS IMDS (::ffff:a9fe:a9fe)', async () => {
+    await expect(assertPublicUrl('http://[::ffff:a9fe:a9fe]/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
+
+  it('F-dom-1 BLOCKER: rejects IPv4-mapped IPv6 wrapping RFC 1918 (::ffff:c0a8:101)', async () => {
+    await expect(assertPublicUrl('http://[::ffff:c0a8:101]/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
+
+  // F-dom-2 HIGH: CGN range (100.64.0.0/10)
+  it('F-dom-2: rejects CGN RFC 6598 (100.64-127.x.x)', async () => {
+    await expect(assertPublicUrl('http://100.64.0.1/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+    await expect(assertPublicUrl('http://100.127.255.255/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
+
+  it('F-dom-2: rejects 198.18/15 RFC 2544 benchmark', async () => {
+    await expect(assertPublicUrl('http://198.18.0.1/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
+
+  it('F-dom-2: rejects 192.0.0/24 IETF protocol assignments', async () => {
+    await expect(assertPublicUrl('http://192.0.0.1/')).rejects.toBeInstanceOf(
+      UrlSafetyError,
+    );
+  });
 });

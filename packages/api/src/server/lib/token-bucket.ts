@@ -29,6 +29,20 @@ export interface TokenBucket {
   consume(key: string, n: number): Promise<void>;
 }
 
+export class TokenBucketTimeoutError extends Error {
+  constructor(
+    public readonly key: string,
+    public readonly requested: number,
+    public readonly waitedMs: number,
+  ) {
+    super(
+      `TokenBucketTimeoutError: key="${key}" requested=${requested} waited ${waitedMs}ms (exceeds maxWaitMs cap)`,
+    );
+    Object.setPrototypeOf(this, TokenBucketTimeoutError.prototype);
+    this.name = 'TokenBucketTimeoutError';
+  }
+}
+
 interface BucketState {
   tokens: number;
   lastRefill: number;
@@ -37,8 +51,17 @@ interface BucketState {
 export function createTokenBucket(opts: {
   ratePerMinute: number;
   burst: number;
+  /**
+   * F-pipe-9 fix: hard cap on the cumulative wait inside `consume()`.
+   * Without this, a `consume(key, n >> burst)` with small `ratePerMinute`
+   * could sleep ~100 minutes — pg-boss default 30min job timeout would
+   * then kill the job opaquely. Default: 5 minutes (300_000 ms).
+   * Set to Infinity to opt out.
+   */
+  maxWaitMs?: number;
 }): TokenBucket {
   const { ratePerMinute, burst } = opts;
+  const maxWaitMs = opts.maxWaitMs ?? 300_000;
   // TODO(EC-LRU): bound Map size. YAGNI for current key cardinality (<= 10 distinct
   // (provider, model) tuples per worker process). Promote to LRU when key
   // cardinality grows.
@@ -60,6 +83,7 @@ export function createTokenBucket(opts: {
 
   async function consume(key: string, n: number): Promise<void> {
     let remaining = n;
+    let waitedMs = 0;
     while (remaining > 0) {
       const b = getBucket(key);
       const taken = Math.min(b.tokens, remaining);
@@ -67,6 +91,11 @@ export function createTokenBucket(opts: {
       remaining -= taken;
       if (remaining > 0) {
         const sleepMs = Math.ceil((remaining * 60_000) / ratePerMinute);
+        // F-pipe-9 fix: bound cumulative wait by maxWaitMs
+        if (waitedMs + sleepMs > maxWaitMs) {
+          throw new TokenBucketTimeoutError(key, n, waitedMs);
+        }
+        waitedMs += sleepMs;
         await new Promise<void>((resolve) => {
           setTimeout(resolve, sleepMs);
         });
