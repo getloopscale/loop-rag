@@ -81,10 +81,12 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
 
+  // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
+  // arriving during pg-boss schema bootstrap calls queue.send on an
+  // uninitialised Boss and throws 500. Sequencing the start ensures the
+  // HTTP server only accepts traffic when the queue is fully bootstrapped.
   if (queue !== undefined) {
-    queue.start().catch((err) => {
-      console.error('[looprag-api] queue.start() failed at boot:', err);
-    });
+    await queue.start();
   }
 
   const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {

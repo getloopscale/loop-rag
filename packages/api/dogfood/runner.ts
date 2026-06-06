@@ -25,7 +25,7 @@ import { Pool } from 'pg';
 import { createApp } from '../src/server/app.js';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
-import { isPgBoundSlug } from './_helpers/pg-bound-slugs.js';
+import { isPgBoundSlug, requiresFakeQueue } from './_helpers/pg-bound-slugs.js';
 import { detectRegressions } from './_helpers/regression.js';
 
 const VERDICT_BEGIN = '=== DOGFOOD-RUN VERDICT ===';
@@ -137,14 +137,14 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // AFTER closeServer drains).
   const pool = pgUri === undefined || pgUri === '' ? undefined : new Pool({ connectionString: pgUri });
 
-  // R4.1.3 T5.2: when SLICE_SLUG=r4-api-documents AND pool present, inject
-  // a NO-OP fake queue so POST /v1/documents/raw + /url endpoints return
-  // 202 instead of 503. Full worker subprocess + real pg-boss roundtrip
-  // is deferred to backlog `r4-api-dogfood-worker-subprocess`. This slice's
-  // dogfood validates the HTTP→Postgres path (handler + repo + EC-2 race
-  // recovery via real partial unique idx); the async worker pipeline is
-  // covered by integration tests at T5.1 + future backlog slices.
-  const fakeQueueForDocs = slice === 'r4-api-documents' && pool !== undefined ? {
+  // R4.1.3 T5.2: when slice is in PG_BOUND_SLUGS AND requires the queue
+  // (currently r4-api-documents — extended via the predicate function),
+  // inject a NO-OP fake queue. Drives /v1/documents POSTs to 202 instead
+  // of 503. Full worker subprocess + real pg-boss roundtrip is deferred
+  // to backlog `r4-api-dogfood-worker-subprocess`.
+  // F-arch-7 fix: replaces hard-coded `slice === 'r4-api-documents'`
+  // (OCP violation that PG_BOUND_SLUGS extraction was meant to prevent).
+  const fakeQueueForDocs = isPgBoundSlug(slice) && requiresFakeQueue(slice) && pool !== undefined ? {
     send: () => Promise.resolve('fake-job-id'),
     stop: () => Promise.resolve(),
     cancel: () => Promise.resolve(),

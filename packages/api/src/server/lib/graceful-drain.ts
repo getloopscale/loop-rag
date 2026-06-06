@@ -52,6 +52,11 @@ export function setupGracefulDrain(opts: SetupGracefulDrainOptions): void {
     } catch (err) {
       clearTimeout(timer);
       opts.logger.error({ err }, 'graceful drain failed');
+      // F-pipe-12 fix: reset draining flag so a follow-up signal can
+      // attempt a fresh drain rather than silently no-op. In production
+      // proc.exit(1) terminates the process, but in test/fake-process
+      // contexts the guard would otherwise be sticky forever.
+      draining = false;
       proc.exit(1);
     }
   };

@@ -44,10 +44,13 @@ function isPrivateIpv4(ip: string): boolean {
   const [a, b] = parts as [number, number, number, number];
   if (a === 0) return true; // 0.0.0.0/8 reserved
   if (a === 10) return true; // 10.0.0.0/8 RFC 1918
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGN RFC 6598 (F-dom-2)
   if (a === 127) return true; // 127.0.0.0/8 loopback
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local (incl. AWS metadata)
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12 RFC 1918
   if (a === 192 && b === 168) return true; // 192.168.0.0/16 RFC 1918
+  if (a === 192 && b === 0) return true; // 192.0.0.0/24 IETF Protocol Assignments (defense-in-depth)
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 RFC 2544 benchmark
   if (a >= 224) return true; // 224-239 multicast + 240-255 reserved
   return false;
 }
@@ -55,6 +58,16 @@ function isPrivateIpv4(ip: string): boolean {
 function isPrivateIpv6(ip: string): boolean {
   const lower = ip.toLowerCase();
   if (lower === '::1') return true; // loopback
+  // F-dom-1 BLOCKER: ::ffff:0:0/96 IPv4-mapped IPv6 — would otherwise allow
+  // attackers to wrap ANY private IPv4 (loopback, RFC 1918, link-local AWS IMDS
+  // 169.254.169.254) inside an IPv6 literal and bypass isPrivateIpv4. Reject
+  // the entire prefix — IPv4-mapped IPv6 should NEVER appear as a public fetch
+  // target. See: RFC 4291 § 2.5.5.2.
+  if (lower.startsWith('::ffff:')) return true;
+  // 64:ff9b::/96 NAT64 — historically used in SSRF bypasses (defense-in-depth)
+  if (lower.startsWith('64:ff9b:')) return true;
+  // 2002::/16 6to4 — historically used in SSRF bypasses
+  if (/^2002:/.test(lower)) return true;
   if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // fc00::/7 unique-local
   if (lower.startsWith('ff')) return true; // ff00::/8 multicast
   // fe80::/10 link-local — high byte 0xfe, next nibble 8/9/a/b
