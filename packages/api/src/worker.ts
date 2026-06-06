@@ -77,6 +77,20 @@ export interface IngestJobPayload {
   readonly data: { readonly doc_id: string };
 }
 
+export interface WebhookDeliveryWriter {
+  /**
+   * F-xval-1 fix: persist a webhook_deliveries row per document status
+   * transition. Real HTTP delivery is deferred to R4.1.6; this slice
+   * seeds the table so the downstream slice has data to consume.
+   */
+  recordStatusTransition(args: {
+    doc_id: string;
+    from: string;
+    to: string;
+    at: Date;
+  }): Promise<void>;
+}
+
 export interface IngestJobDeps {
   readonly docsRepo: DocumentsRepository;
   readonly checkpointsRepo: CheckpointsRepository;
@@ -100,6 +114,12 @@ export interface IngestJobDeps {
    * tokenBucket is set.
    */
   readonly embedKey?: string;
+  /**
+   * F-xval-1 fix: writes webhook_deliveries rows on each status
+   * transition (pending→processing, processing→ready, processing→failed,
+   * etc.). Optional — when undefined, the worker just doesn't emit.
+   */
+  readonly webhookWriter?: WebhookDeliveryWriter;
 }
 
 /**
@@ -117,6 +137,14 @@ export function createIngestJobHandler(
     if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
     if (initial.status === 'pending') {
       await deps.docsRepo.update(docId, { status: 'processing' });
+      if (deps.webhookWriter !== undefined) {
+        await deps.webhookWriter.recordStatusTransition({
+          doc_id: docId,
+          from: 'pending',
+          to: 'processing',
+          at: new Date(),
+        });
+      }
     }
 
     // F-arch-4 fix: read existing checkpoints to skip already-completed
@@ -149,6 +177,14 @@ export function createIngestJobHandler(
     if (finalDoc === undefined) return;
     if (isTerminal(finalDoc.status)) return; // already ready/failed/deleting
     await deps.docsRepo.update(docId, { status: 'ready' });
+    if (deps.webhookWriter !== undefined) {
+      await deps.webhookWriter.recordStatusTransition({
+        doc_id: docId,
+        from: 'processing',
+        to: 'ready',
+        at: new Date(),
+      });
+    }
   };
 }
 
