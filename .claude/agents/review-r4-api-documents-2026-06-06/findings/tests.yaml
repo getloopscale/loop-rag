@@ -1,0 +1,502 @@
+agent: review-r4-api-documents-tests
+review_target: main..HEAD for plan r4-api-documents (v1.3)
+plan: .claude/knowledge-base/plans/r4-api-documents-plan.md
+generated_at: 2026-06-06
+branch: develop
+commits_reviewed: 35
+
+# ---------------------------------------------------------------------
+# Test pyramid (counts derived from `git diff --name-only main..HEAD`
+# and `grep -c "^  it\\("` per file)
+# ---------------------------------------------------------------------
+test_pyramid:
+  unit_added: 56       # 3+5+3+8+8+5+5+12+8+13 across lib/ + store/ + worker.test
+  contract_added: 15   # documents.contract.test.ts (6 repo + 9 HTTP)
+  integration_added: 9 # documents-pg.integration.test.ts (8 real + 1 sentinel)
+  dogfood_added: 4     # s002 sub-cases (3 unconditional + 1 env-gated)
+  runner_orchestration_added: 9
+  e2e_added: 0
+  total_new_test_blocks: 93
+  pyramid_health: HEALTHY  # unit >> contract >> integration >> e2e
+  notes: |
+    Unit / contract / integration / dogfood are balanced and roughly
+    follow the pyramid. No E2E added — acceptable given dogfood s002 is
+    the "real HTTP" lane.
+
+# ---------------------------------------------------------------------
+# TDD discipline per T2.x task
+# ---------------------------------------------------------------------
+tdd_compliance:
+  policy: "test and implementation committed atomically in same commit (project convention; mirrors r4-api-collections-pg pattern)"
+  per_task:
+    T2.1_sha256:
+      shipped_red_tests: 3
+      plan_declared_red_tests: 3
+      match: TRUE
+      commit: a2987f5
+    T2.2_token_bucket:
+      shipped_red_tests: 5
+      plan_declared_red_tests: 5
+      match: TRUE
+      commit: 21703a4
+    T2.3_queue:
+      shipped_red_tests: 3
+      plan_declared_red_tests: 3
+      match: TRUE
+      commit: 983963d
+    T2.4_state_machine:
+      shipped_red_tests: 8
+      plan_declared_red_tests: 8
+      match: TRUE
+      commit: ce3e8a1
+      notes: All EC-3 transitions (pending->deleting, processing->deleting, deleting is terminal+cancellable) verified.
+    T2.5_url_safety:
+      shipped_red_tests: 8
+      plan_declared_red_tests: 8
+      match: TRUE
+      commit: 4f0709e
+    T2.6_graceful_drain:
+      shipped_red_tests: 5
+      plan_declared_red_tests: 5
+      match: TRUE
+      commit: 74048b3
+    T4.1_worker:
+      shipped_red_tests: 5
+      plan_declared_red_tests: 5
+      match: TRUE
+      commit: dd8d183
+      caveat: |
+        Plan declared 5 specific tests — boots, drain order, PipelineError DLQ, EC-3
+        deleting abort, EC-15 parsing-retry-once. Shipped 5 tests but EC-15 retry
+        test was REPLACED by `executeStage throw propagates` because retry-1 was
+        DEFERRED to backlog `r4-api-parsing-retry-once-only` (per worker.ts JSDoc
+        lines 19-22). Substitution is documented in code; consistency preserved.
+    T4.2_handlers:
+      shipped_contract_tests: 9
+      plan_declared_red_tests: 9
+      match: TRUE
+      commit: 213f350
+      notes: |
+        9 HTTP-contract tests + 6 repo-contract tests in
+        documents.contract.test.ts. Covers EC-1 (2 SSRF tests), EC-2 (cached +
+        cached-via-race-recovery), EC-3 (DELETE-cancels-when-cancellable; the
+        DELETE-on-ready-skips-cancel-path test from plan declaration is NOT
+        explicitly shipped — see F-tests-3).
+
+# ---------------------------------------------------------------------
+# Plan T5.1 integration scenario coverage
+# ---------------------------------------------------------------------
+plan_t5_1_scenario_coverage:
+  plan_declared: 12
+  shipped: 8       # +1 "cleanup" sentinel that asserts nothing
+  deferred: 4
+  silently_dropped: 1
+  per_scenario:
+    "1_post_raw_poll_until_ready":
+      status: PARTIAL_SHIPPED
+      shipped_as: "scenario 1 — POST raw inserts row"
+      deferred_part: "polling until status=ready"
+      deferral_justified: TRUE
+      justification: "placeholder executeStage doesn't transition to ready (see worker.ts L185-192). Worker pipeline wiring deferred to backlog r4-api-worker-pipeline-wiring."
+    "2_post_url_valid":
+      status: SILENTLY_DROPPED
+      not_in_test_header_defer_list: TRUE
+      note: "POST /v1/documents/url integration test against REAL Postgres is missing. Contract covers SSRF rejection only (EC-1). The valid-URL path is uncovered at integration level."
+    "3_post_raw_idempotency":
+      status: SHIPPED
+      shipped_as: "scenario 2 — POST raw same content X-Idempotent:cached"
+    "4_post_invalid_collection_id_fk":
+      status: SILENTLY_DROPPED
+      not_in_test_header_defer_list: TRUE
+      note: |
+        Coverage via dogfood s002 sub-case 3 (real PG, real FK) + contract test
+        212 (mocked 23503). NOT in T5.1 integration. Plan declared it as
+        scenario #4. One-line gap — easy to add.
+    "5_mode_hi_res_422":
+      status: DEFERRED_HONESTLY
+      defer_listed: TRUE
+      note: "Handler doesn't carry `mode` field yet — Coverage Matrix #9 (D9 mode validation via T4.2) NOT IMPLEMENTED in code at all. See F-tests-4."
+    "6_get_list_created_at_asc":
+      status: PARTIAL_SHIPPED
+      shipped_as: "scenario 4 — GET filters by ?collection_id"
+      deferred_part: "created_at ASC ordering assertion"
+      note: "Filter behavior verified; ordering invariant declared in plan scenario #6 is unverified."
+    "7_get_by_id_200_404":
+      status: SHIPPED
+      shipped_as: "scenario 5"
+    "8_patch_metadata_preserves_content":
+      status: PARTIAL_SHIPPED
+      shipped_as: "scenario 6 — PATCH metadata persists"
+      deferred_part: "re-runs idempotent (no SHA256 re-hash on metadata-only)"
+    "9_patch_content_reingests":
+      status: DEFERRED_HONESTLY
+      defer_listed: TRUE
+      justification: "depends on full worker pipeline that hasn't shipped yet"
+    "10_delete_cascades":
+      status: PARTIAL_SHIPPED
+      shipped_as: "scenario 7 — DELETE + 404 after"
+      deferred_part: "SELECT counts on chunks + embeddings"
+      defer_listed: TRUE
+      justification_honest: TRUE
+      reason: "placeholder executeStage doesn't produce chunks; assertion would be vacuous. Honest deferral."
+    "11_post_retry":
+      status: DEFERRED_HONESTLY
+      defer_listed: TRUE
+      backlog: "r4-api-documents-retry-endpoint"
+    "12_concurrent_promise_all_5":
+      status: SHIPPED
+      shipped_as: "scenario 3 — EC-2 race"
+      see_finding: F-tests-1
+
+# ---------------------------------------------------------------------
+# Findings (severity: BLOCKER > HIGH > MEDIUM > LOW > INFO)
+# ---------------------------------------------------------------------
+findings:
+  - id: F-tests-1
+    severity: LOW
+    file: packages/api/tests/integration/documents-pg.integration.test.ts
+    line: 153
+    plan_ref: "T5.1 scenario 12 + EC-2 absorbed § Concurrency"
+    summary: "Promise.all(5) for EC-2 race is on the floor of useful concurrency"
+    evidence: |
+      const requests = Array.from({ length: 5 }, () => app.request(...))
+      const responses = await Promise.all(requests);
+      ...
+      // 5 requests against in-process Hono app.request — runs serially-ish in
+      // microtasks. Postgres-level race is still real (5 SELECT then 5 INSERT
+      // attempts) and unique index is the protection.
+    analysis: |
+      5 is the bare minimum to trigger the 23505 path in Postgres given the
+      SELECT-then-INSERT idempotency pattern. The Hono in-process request loop
+      gives less true concurrency than a TCP client would. However:
+       - Postgres-level race semantics ARE exercised (all 5 SELECT before any
+         INSERT due to JS microtask interleaving).
+       - The test asserts ids.size === 1 AND count==1 in Postgres — both pass
+         when 23505 catch-path works.
+       - Increasing to 10/20/50 would catch slightly higher-order interleavings
+         but the same code paths fire.
+      Verdict: 5 is acceptable for a unit-driven assertion of the unique-index
+      contract; not enough for production stress profiling, but the integration
+      test was never meant to be one.
+    recommended_action: |
+      Increase to 10 (cheap, doubles confidence) OR keep as-is and add comment
+      stating why 5 is sufficient. Promote to MEDIUM if real-world bugs surface.
+
+  - id: F-tests-2
+    severity: MEDIUM
+    file: packages/api/tests/integration/documents-pg.integration.test.ts
+    line: 308
+    plan_ref: "n/a (test theatre)"
+    summary: "Test theatre — `cleanup: closes shared pool` asserts a type, not behavior"
+    evidence: |
+      it('cleanup: closes shared pool', async () => {
+        // sentinel; setupCleanDb handles closePool in afterAll
+        expect(typeof closePool).toBe('function');
+      });
+    analysis: |
+      This test is a no-op tautology — it asserts that an imported symbol is a
+      function. It contributes 1 to the integration test count (allowing the
+      file header to claim "8 scenarios" + closing sentinel rather than "7+"),
+      but it doesn't test anything. Per testing.md § 6: "Commented-out or
+      permanently @skip'd tests — invisible technical debt" and per Unbreakable
+      Rule 7 testing principles. Tautology tests are the same flavour of debt.
+    recommended_action: "Delete it. afterAll already runs closePool via setupCleanDb."
+
+  - id: F-tests-3
+    severity: MEDIUM
+    file: packages/api/tests/contract/documents.contract.test.ts
+    line: 403
+    plan_ref: "T4.2 TDD section line 676 — test_delete_on_ready_doc_skips_cancel_path"
+    summary: "Plan declared TWO EC-3 DELETE tests; only ONE shipped (negative-path not asserted)"
+    evidence: |
+      Plan T4.2 declared:
+        - test_delete_during_in_flight_ingest_cancels_job_first (EC-3 positive)
+        - test_delete_on_ready_doc_skips_cancel_path (EC-3 negative)
+      Shipped (line 403):
+        it('EC-3 DELETE transitions cancellable doc to deleting + cascades')
+      The negative branch — DELETE on a ready/failed doc should skip the
+      transition-to-deleting step — is NOT explicitly tested. The handler code
+      at packages/api/src/server/handlers/documents.ts:249 has
+        if (isCancellable(doc.status)) { ... }
+      meaning the branch exists but has no asserting test. Also worth noting:
+      the positive test does NOT verify queue.cancel was called — the handler's
+      EC-3 implementation deliberately defers boss.cancel() (see comment lines
+      244-248) and instead relies on worker self-abort via state machine. Plan
+      T4.2 EC-3 Deep Dive (plan line 658) explicitly required queue.cancel call
+      ordering verification.
+    recommended_action: |
+      Add the negative test:
+        it('EC-3 DELETE on ready doc skips transition-to-deleting', ...)
+      Verify the handler does NOT call repo.update({status:'deleting'}) on a
+      ready/failed doc. The current single test never proves the negative branch
+      is reachable without false positives.
+
+  - id: F-tests-4
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: "N/A — feature not implemented"
+    plan_ref: "Coverage Matrix #9 + Plan T5.1 scenario 5 + Plan ADR D9"
+    summary: "Coverage Matrix item #9 (mode validation D9 → 422 hi_res) silently uncovered AND unimplemented"
+    evidence: |
+      Coverage Matrix line 769:
+        "| 9 | Mode validation (D9) | T4.2 | 422 on hi_res |"
+      Integration test header (line 23):
+        "mode=hi_res 422 validation (handler doesn't carry mode yet — defer)"
+      `grep -n "hi_res\|mode" packages/api/src/server/handlers/documents.ts`
+        → no matches.
+      `grep -n "hi_res\|mode_not_supported" packages/api/tests packages/api/src -r --include="*.test.ts"`
+        → no test for the 422 path.
+    analysis: |
+      The plan's Coverage Matrix declared item #9 covered by T4.2. T4.2 was
+      committed (213f350) but the handler does NOT validate mode at all. The
+      integration-test header papers over this by listing the test as
+      "deferred" — but the FEATURE itself was silently dropped, not just the
+      test. This is a Coverage Matrix integrity issue — the plan's "15/15
+      requirements covered (100%)" claim is technically false.
+    recommended_action: |
+      EITHER (a) implement the mode field in the request schema + handler 422
+      path + 1 contract test (5 min of work), OR (b) explicitly document in
+      Coverage Matrix that item #9 is deferred to a future slice with a backlog
+      slug, and update the plan to 14/15. Honesty over claims.
+
+  - id: F-tests-5
+    severity: MEDIUM
+    file: packages/api/tests/integration/documents-pg.integration.test.ts
+    line: "N/A — missing integration coverage"
+    plan_ref: "T5.1 scenario 4 (POST with invalid collection_id) + scenario 2 (POST valid URL)"
+    summary: "Two T5.1 scenarios silently dropped — NOT listed in the file-header defer set"
+    evidence: |
+      Header lines 16-25 lists 5 deferred scenarios (worker pipeline polling,
+      PATCH content re-ingest, DELETE cascades chunks/embeddings, POST /retry,
+      mode=hi_res 422). It does NOT mention:
+        - Scenario 2: "POST url with valid URL → fetched + ingested"
+        - Scenario 4: "POST with invalid collection_id (FK violation) → 404 collection_not_found"
+      Scenario 4 is covered transitively (contract test 212 with mocked 23503;
+      dogfood s002 sub-case 3 with real PG). Scenario 2 is uncovered at integration
+      level — only EC-1 SSRF rejection in contract.
+    analysis: |
+      Drops from 12 declared → "9 deferrals + 8 shipped" leaves a 1-scenario
+      accounting gap. Honesty test: header should list what was dropped vs why.
+      Scenario 4 is a single-line test (POST with col_does_not_exist → 404).
+      Scenario 2 requires actually making an outbound fetch — defer with real
+      reason (no httpbin/wiremock available in test env).
+    recommended_action: |
+      EITHER add the missing scenarios (especially #4 — trivial) OR update the
+      file header to enumerate all 4 dropped scenarios with one-line defer reason
+      each.
+
+  - id: F-tests-6
+    severity: LOW
+    file: packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts
+    line: 73
+    plan_ref: "T5.2 dogfood sub-cases must be independent (testing.md § 3)"
+    summary: "Module-level mutable `_seededIds` map across Promise.all sub-cases — fragile but currently safe"
+    evidence: |
+      const _seededIds: Record<string, string> = {};
+      ...
+      Object.assign(_seededIds, { [id]: body.id });
+      // sub-case reads:
+      const collectionId = _seededIds['sc1'];
+      // ...
+      const subCases = await Promise.all([
+        _subCase1_postRawCreatesPendingDoc(ctx),  // uses key 'sc1'
+        _subCase2_duplicateReturnsCached(ctx),    // uses key 'sc2'
+        _subCase3_invalidCollectionReturns404(ctx),
+        _subCase4_persistenceRoundtripPg(ctx),    // uses key 'sc4'
+      ]);
+    analysis: |
+      Sub-cases use DISTINCT keys (sc1/sc2/sc4) so no current race. But:
+       - module-level state shared across runs in same Node process
+       - if a future sub-case copies a key by accident, write-after-read race
+         appears silently
+       - the nonce strategy (Date.now() + Math.random()) is per-MODULE-LOAD, not
+         per-CALL. Two consecutive runner invocations within the same process
+         (e.g., halt-loop iterations) would reuse the same nonce and 23505 the
+         second time. Currently rc.9 fork+exec the runner so this doesn't bite
+         — but if rc.10's df_invoke.py changes to in-process invocation, this
+         WILL flake.
+    recommended_action: |
+      Lift `_seededIds` and `_nonce` to function-local state inside the default
+      export. Pass them through `ctx` or use a Map keyed by sub-case name. Or
+      regenerate the nonce per run by capturing a fresh value when the default
+      export is invoked.
+
+  - id: F-tests-7
+    severity: LOW
+    file: packages/api/src/server/lib/token-bucket.test.ts
+    line: 41
+    plan_ref: "testing.md § 6 — deterministic tests; vi.useFakeTimers usage"
+    summary: "Race pattern between `void pending.then(() => resolved=true)` and `vi.advanceTimersByTimeAsync` is fragile in vitest 4"
+    evidence: |
+      let resolved = false;
+      void pending.then(() => { resolved = true; });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(resolved).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(resolved).toBe(true);
+    analysis: |
+      vi.advanceTimersByTimeAsync flushes microtasks per timer advancement step,
+      but the `.then(() => resolved = true)` callback may or may not have fired
+      by the time the expect() runs depending on vitest internals. In vitest
+      4.x this is usually safe because advanceTimersByTimeAsync awaits all
+      queued microtasks, but the pattern relies on UNDOCUMENTED ordering. If
+      a future vitest upgrade changes timer flush semantics, these tests will
+      flake intermittently.
+    recommended_action: |
+      Prefer Promise.race() to assert ordering deterministically:
+        const winner = await Promise.race([pending, Promise.resolve('not-yet')])
+        expect(winner).toBe('not-yet')
+      OR add a `await Promise.resolve()` after advanceTimersByTimeAsync to
+      explicitly drain microtasks before assertion.
+
+  - id: F-tests-8
+    severity: INFO
+    file: packages/api/src/worker.test.ts
+    line: 59
+    plan_ref: "T4.1 fake-queue contract / question 5 from review prompt"
+    summary: "Fake queue is semantically equivalent to pg-boss v10 for the test contract — by design"
+    evidence: |
+      Test directly mocks PgBoss as: { start, work, stop }. The test exercises:
+        - work(jobName, batchHandler) is called with 'ingest_document'
+        - batchHandler wraps single-handler with for-loop over jobs[]
+        - drainables to setupGracefulDrain are ordered [queue.stop, pool.end]
+      Real pg-boss v10 contract:
+        - boss.work<T>(name, handler) where handler is batch
+        - boss.stop() shuts down workers
+        - boss.send() (producer-side) carries retryLimit via INGEST_SEND_OPTIONS
+    analysis: |
+      The fake queue stub mirrors the v10 work() batch signature precisely
+      (vs v9 single-job). The test asserts batch adapter semantics (line 86-91)
+      by invoking the registered handler with a 2-job array. This is faithful
+      to v10. Risks:
+       1. retryLimit on send() — the producer-side INGEST_SEND_OPTIONS config
+          is NOT exercised by worker.test.ts; it lives in queue.test.ts /
+          documents.contract.test.ts (queue.send asserted as called).
+       2. Real pg-boss schema creation (Boss.start migrations) is unverified;
+          the integration suite proxies through the createApp's repo + handler
+          path only, never booting a real worker.
+      Overall: handler-interaction bugs (e.g., wrong jobName, drain order) ARE
+      caught. Real pg-boss-specific bugs (schema migration, batch sizing,
+      retryLimit honoring) require a REAL pg-boss in a future slice
+      (r4-api-worker-pipeline-wiring or s002 worker subprocess).
+    recommended_action: |
+      Accept as-is for this slice (HONEST gap per plan Risk #2 + Risk #4 +
+      backlog). Surface in cross-validation that pg-boss schema lifecycle is
+      untested at integration level.
+
+  - id: F-tests-9
+    severity: LOW
+    file: packages/api/src/worker.test.ts
+    line: 145
+    plan_ref: "T4.1 plan TDD line 584 — test_worker_handler_retries_parsing_stage_failures_once_only"
+    summary: "Plan-declared EC-15 parsing-stage retry-1 test substituted with generic throw-propagation test"
+    evidence: |
+      Plan TDD line 584:
+        "test_worker_handler_retries_parsing_stage_failures_once_only (EC-15)"
+      Shipped (line 145):
+        it('propagates executeStage throw → handler throws (so pg-boss DLQs at retryLimit:0)')
+      worker.ts JSDoc L19-22 documents:
+        "The 'parsing-stage-only retry-1' nuance from EC-15's permissive clause
+         is DEFERRED to the `r4-api-parsing-retry-once-only` backlog slice"
+    analysis: |
+      Substitution is documented in code, traceable via the JSDoc. Not silent
+      deferral — but plan TDD wording should have been amended in v1.3. Minor
+      plan-vs-code drift.
+    recommended_action: |
+      Update plan v1.3 → v1.4 (or note in implementation summary) to amend T4.1
+      TDD section reflecting that EC-15 retry-1 is deferred. Or add a stub
+      it.todo('EC-15 parsing-stage retry-1 deferred to r4-api-parsing-retry-once-only')
+      to make the deferral visible at test-discovery time.
+
+  - id: F-tests-10
+    severity: INFO
+    file: packages/api/src/server/lib/graceful-drain.test.ts
+    line: 142
+    plan_ref: "T2.6 TDD line 484 — duplicate signal idempotency"
+    summary: "Duplicate-signal test uses microtask-yield (await Promise.resolve()) which is correct but undocumented"
+    evidence: |
+      // first SIGTERM starts the drain
+      void proc.fire('SIGTERM');
+      await Promise.resolve();
+      expect(invocations).toBe(1);
+      // second SIGTERM during in-flight drain: should be a no-op (idempotent)
+      await proc.fire('SIGTERM');
+      expect(invocations).toBe(1); // NOT 2
+    analysis: |
+      The `await Promise.resolve()` yields to flush the void-promise chain so
+      that the first drainable's promise has been invoked (incrementing
+      invocations) before the second SIGTERM fires. This is the correct way
+      to drive microtask ordering in vitest with vi.useFakeTimers. No
+      flakiness risk in current vitest 4; pattern is solid.
+    recommended_action: "None — note the convention in a top-of-file comment for future maintainers."
+
+# ---------------------------------------------------------------------
+# Edge cases from plan vs test coverage
+# ---------------------------------------------------------------------
+edge_cases_from_plan:
+  EC-1_SSRF:
+    covered: TRUE
+    tests:
+      - "packages/api/src/server/lib/url-safety.test.ts (8 tests; 6 IP families + scheme + mixed-public-private)"
+      - "packages/api/tests/contract/documents.contract.test.ts:300 + 318 (loopback + AWS metadata 422)"
+    integration_level: FALSE
+    note: "POST /v1/documents/url with valid URL not tested at integration level (see F-tests-5)."
+  EC-2_idempotency_race:
+    covered: TRUE
+    tests:
+      - "packages/api/tests/contract/documents.contract.test.ts:243 (mocked 23505)"
+      - "packages/api/tests/integration/documents-pg.integration.test.ts:142 (real PG, Promise.all(5))"
+    note: "Strongest coverage in the suite. See F-tests-1 for Promise.all concurrency comment."
+  EC-3_DELETE_in_flight:
+    covered: PARTIAL
+    tests:
+      - "packages/api/src/server/lib/ingest-state-machine.test.ts (deleting transitions + isCancellable)"
+      - "packages/api/src/worker.test.ts:127 (handler aborts on deleting)"
+      - "packages/api/tests/contract/documents.contract.test.ts:403 (DELETE cancellable doc cascades)"
+    gap: "DELETE-on-ready-skips-cancel-path negative branch NOT explicitly asserted. See F-tests-3."
+  EC-4_multi_worker_token_bucket:
+    covered: NA
+    note: "MVP cap (replicas:1) declared in docker-compose; no test exercises >1 worker (by design)."
+  EC-5_T0_1_DB_step_dep:
+    covered: NA
+    note: "Sequencing fix; no runtime artifact to test."
+  EC-15_retry_policy:
+    covered: PARTIAL
+    tests:
+      - "packages/api/src/worker.test.ts:145 (executeStage throw → handler throws)"
+    gap: "Plan-declared parsing-stage retry-1 test substituted with generic throw test. See F-tests-9."
+    backlog: "r4-api-parsing-retry-once-only"
+
+# ---------------------------------------------------------------------
+# Format / hygiene checks
+# ---------------------------------------------------------------------
+hygiene:
+  aaa_format_compliance: GOOD
+  test_names_describe_behavior: GOOD
+  skipped_or_only_tests: NONE_FOUND
+  commented_test_blocks: NONE_FOUND
+  flaky_signals:
+    - "vi.useFakeTimers + vi.advanceTimersByTimeAsync usage in token-bucket (F-tests-7) and graceful-drain — pattern is correct but undocumented; flake risk if vitest changes timer flush semantics."
+  fixture_determinism:
+    - "dogfood s002 _nonce is module-level (F-tests-6); fragile under in-process runner invocation."
+  integration_db_reset: GOOD  # truncateAll() before each test via setupCleanDb
+
+# ---------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------
+summary:
+  blocker_count: 0
+  high_count: 1   # F-tests-4 (Coverage Matrix integrity)
+  medium_count: 3 # F-tests-2, F-tests-3, F-tests-5
+  low_count: 4    # F-tests-1, F-tests-6, F-tests-7, F-tests-9
+  info_count: 2   # F-tests-8, F-tests-10
+  verdict: TESTS_MOSTLY_HONEST_WITH_NOTABLE_GAPS
+  one_line: |
+    TDD discipline strong (every T2.x task shipped the plan-declared RED test
+    count); T5.1 deferrals are *mostly* honest with one HIGH (mode=hi_res
+    feature silently dropped from Coverage Matrix #9) and one MEDIUM
+    (scenarios 2 + 4 silently dropped from the file header's defer list);
+    dogfood s002 sub-cases use distinct keys so no current race but module-level
+    nonce + seeded map is fragile (F-tests-6); the test theatre `cleanup`
+    sentinel should die (F-tests-2).
