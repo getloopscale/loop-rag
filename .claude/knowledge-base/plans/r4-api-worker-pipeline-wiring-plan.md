@@ -67,7 +67,7 @@ The full grill log lives at `.claude/knowledge-base/grills/r4-api-worker-pipelin
 - [ ] `listCompletedStages` skip-on-retry usage REMOVED from worker iteration loop (Q6); `readCheckpoints` retained for audit
 - [ ] NEW dogfood sub-case `worker_pipeline_full_loop_observed` in `s002` asserts Goal metric AND `openai_cost_usd > 0`
 - [ ] R4.1.3 plan Risk 7 (F-pipe-6/15) + Risk 10 (Goal renegotiation) marked resolved in plan amendment
-- [ ] CHANGELOG `[Unreleased] § Fixed` + `§ Changed` entries; backlog.md updates marking this slice as DONE
+- [ ] CHANGELOG `[Unreleased] § Fixed` + `§ Changed` entries; `.claude/knowledge-base/backlog.md` updates marking this slice as DONE
 - [ ] `/code-quality` PASS or PASS_WITH_CAVEATS; `/review` READY_TO_MERGE
 
 ## ADRs
@@ -98,7 +98,7 @@ The full grill log lives at `.claude/knowledge-base/grills/r4-api-worker-pipelin
 **Decision**: POST `/retry` re-runs every stage. `storeStage` is idempotent natively via existing `ON CONFLICT` on `chunks.(document_id, index)` and `embeddings.(chunk_id, provider, model)`. `output_ref` checkpoint payload is a marker only (`'completed:<docId>:<stage>'`). The worker's `listCompletedStages` skip-on-retry usage is REMOVED (was cosmetic). Backlog `r4-api-documents-retry-economy` declared for future BlobStore-backed economy.
 
 **Rationale**:
-- Backlog AC for this slice (declared in `r4-api-documents-review-2026-06-06.md` absorption) does NOT mention retry economy
+- Backlog AC for this slice (declared in `.claude/knowledge-base/reviews/r4-api-documents-review-2026-06-06.md` absorption) does NOT mention retry economy
 - BlobStore is CLAUDE.md open question #9 — Inquebrável Rule 11 says wait for 2nd consumer
 - Schema already provides idempotency via existing UNIQUE indexes (zero new migration)
 - Inquebrável Rule 3 (Honestidade): keeping `listCompletedStages` while not honoring its semantics would be a lie
@@ -1131,7 +1131,7 @@ packages/api/dogfood/runner.ts                                          (no chan
 
 #### Tasks
 1. Add sub-case 5 implementation
-2. Update expected.md
+2. Update `packages/api/dogfood/scenarios/s002-document-ingest-async/expected.md`
 3. Run locally with real key → DOGFOOD_PASS
 4. Verify regression: sub-case 5 is skipped-as-passed when OPENAI_API_KEY absent (no false fail)
 
@@ -1209,7 +1209,7 @@ Edit `.claude/knowledge-base/plans/r4-api-documents-plan.md` (in place) to mark 
 
 ---
 
-### T6.3 — backlog.md update
+### T6.3 — Backlog update (`.claude/knowledge-base/backlog.md`)
 
 #### Objective
 Mark `r4-api-worker-pipeline-wiring` slice as DONE in `.claude/knowledge-base/backlog.md`; preserve the historical entry with a date stamp.
@@ -1251,14 +1251,14 @@ Every original requirement/gap maps to at least one task. 100% coverage is requi
 | 12 | F-xval-4 (token-bucket orphan flag during R4.1.3 review) | T3.3, T1.3 | Real consumer wired |
 | 13 | R1.5 backward compat (Q5) | T2.1, T2.3 | Orchestrator surface preserved; consumers updated atomically |
 | 14 | Unbreakable Rule 11 (YAGNI) — no BlobStore, no chunk-content SHA | n/a | Out-of-scope; backlog `r4-api-documents-retry-economy` |
-| 15 | Wiring triad per new public export | All Phase 1 + 5 | Each stage has caller (ingestImpl), integration test, runtime metric (s002 sub-case 5) |
+| 15 | Wiring triad per new public export (parseStage / chunkStage / embedStage / storeStage) | T1.1, T1.2, T1.3, T1.4, T2.1, T5.1, T5.3 | T1.1-T1.4 add caller (`ingestImpl` orchestrator at T2.1) + integration test (T5.1) + runtime metric (s002 sub-case 5 at T5.3) per `code-quality-golden-rule.md` |
 | 16 | EC-1 — poll callback transient pg error must not silently disable abort | T3.2 | try/catch wrapper in poll callback; log + continue |
 | 17 | EC-2 — poll observes `get()===undefined` (row DELETE'd) must trigger abort | T3.2 | `fresh === undefined \|\| fresh.status === 'deleting'` condition |
-| 18 | EC-3 — storeStage 23503 FK violation handled gracefully (no DLQ noise) | T1.4 | Lib `_internal/pg-errors.ts` + sentinel `{aborted: true}` return + orchestrator skip-status |
+| 18 | EC-3 — storeStage 23503 FK violation handled gracefully (no DLQ noise) | T1.4, T2.1 | Lib `_internal/pg-errors.ts` + sentinel `{aborted: true}` return + orchestrator skip-status |
 | 19 | EC-4 — doc_id runtime guard rejects whitespace-only string | T2.2 | `trim().length === 0` check |
 | 20 | EC-5 — worker switch needs default throw on unknown stage | T3.1 | `default: throw new Error(...)` arm |
-| 21 | EC-6/7/8/9/10/11 — SHOULD TEST coverage | T1.3/T1.4/T2.1/T3.2/T5.3 | Tests added to existing tasks' TDD sections |
-| 22 | EC-12/13/14/15/16/17 — DOCUMENT items | Accepted Risks 6-11 | Risks documented; no code change |
+| 21 | EC-6/7/8/9/10/11 — SHOULD TEST coverage | T1.3, T1.4, T2.1, T3.2, T5.3 | Tests added to existing tasks' TDD sections |
+| 22 | EC-12/13/14/15/16/17 — DOCUMENT items absorbed as Accepted Risks | T6.1, T6.2 | T6.1 CHANGELOG + T6.2 amendment cross-reference; Risks 6-11 added to `## Accepted Risks` (no separate task — risk documentation is plan-level) |
 
 **Coverage: 22/22 gaps (100%)**
 
@@ -1279,7 +1279,7 @@ Every original requirement/gap maps to at least one task. 100% coverage is requi
   - [ ] `SLICE_SLUG=r4-api-worker-pipeline-wiring LOOPKNOWLEDGE_PG_URI=... OPENAI_API_KEY=... pnpm --filter looprag-api dogfood-run` → **DOGFOOD_PASS** with sub-case 5 (Goal metric)
   - [ ] Evidence file at `.claude/knowledge-base/dogfood/evidence/{date}-r4-api-worker-pipeline-wiring/run.json` with `outcome: pass` AND `openai_cost_usd > 0`
   - [ ] R4.1.3 plan Risk 7 + Risk 10 marked RESOLVED (T6.2)
-  - [ ] backlog.md marks this slice DONE (T6.3)
+  - [ ] `.claude/knowledge-base/backlog.md` marks this slice DONE (T6.3)
 - [ ] **Runtime-metric proof**: `openai_cost_usd > 0` observed in evidence (first slice to validate full OpenAI cycle); also `chunks_count > 0 AND embeddings_count > 0` in s002 evidence
 - [ ] **Plan archived**: after `/review` returns `READY_TO_MERGE` AND the PR has been merged, move this plan to `.claude/knowledge-base/plans/completed/r4-api-worker-pipeline-wiring-plan.md`
 
