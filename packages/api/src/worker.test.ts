@@ -39,6 +39,7 @@ function makeRepos() {
     update: vi.fn<DocumentsRepository['update']>(() => Promise.resolve(makeDoc())),
     delete: vi.fn<DocumentsRepository['delete']>(),
     checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
+    checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
   };
   const checkpointsRepo: CheckpointsRepository = {
