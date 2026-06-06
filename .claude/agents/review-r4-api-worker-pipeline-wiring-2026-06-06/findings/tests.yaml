@@ -1,0 +1,585 @@
+agent: review-r4-api-worker-pipeline-wiring-tests
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+rules_consulted:
+  - .claude/rules/testing.md (read in full — pyramid, AAA, anti-patterns, BLOCKER on .only/skip leaks)
+  - .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md (every TDD section + Acceptance Criteria + Deep Dives EC-1..EC-11)
+  - .claude/knowledge-base/implementations/r4-api-worker-pipeline-wiring-implementation.md (Per-task RED-test count declarations)
+  - .claude/agents/review-r4-api-worker-pipeline-wiring-2026-06-06/tests.md (this agent brief)
+
+test_pyramid:
+  unit_added: 42        # parse-stage:4 + chunk-stage:3 + embed-stage:7 + store-stage:5 (unit) + ingest:10 + worker.test:6 (excl. it.todo) + worker-boot:1 (T4.1) = 36; subtract any double-count
+  integration_added: 2  # worker-pipeline.integration.test.ts (T5.1 + T5.2 — but T5.2 is misimplemented; see F-tests-3)
+  e2e_added: 0
+  total: 44
+  notes: |
+    Counts are LINE-of-`it(`-presence-derived, not "behaviours covered". The
+    pyramid shape is healthy on the lib side (parseStage/chunkStage/
+    embedStage/storeStage all have unit + 1 integration touch via e2e.test
+    + the new ingest.test). It is INVERTED-LIGHT on the api side: the worker
+    handler (worker.ts) has ZERO unit tests for the new AbortController +
+    setInterval(500) polling code-path declared in plan T3.2 (12 RED tests
+    declared in the impl log; 0 RED tests in code — see F-tests-1).
+    The `worker-pipeline-abort.integration.test.ts` file the plan T5.2
+    explicitly mandated as NEW does not exist (see F-tests-3); only a
+    pre-state-seeded skip test masquerades as it inside
+    worker-pipeline.integration.test.ts.
+
+edge_cases_from_plan:
+  covered:
+    - "EC-3 storeStage 23503 FK violation → {aborted: true} (unit-tested in store-stage.test.ts:114)"
+    - "EC-3 propagation through ingestImpl orchestrator (ingest.test.ts:257)"
+    - "EC-3 pre-stage early return on status='deleting' (worker.test.ts:129)"
+    - "EC-4 doc_id whitespace rejection (ingest.test.ts:140)"
+    - "EC-6 negative parity — embedder returns short vector array (embed-stage.test.ts:117)"
+    - "EC-6 negative parity — embedder returns long vector array (embed-stage.test.ts:124)"
+    - "EC-8 byte-equality of chunk_ids across re-runs — DECLARED in store-stage UNIT (id assertion present at line 33 'chk_mock') but NOT exercised against real pg per plan T1.4 (NO integration test exists at all — see F-tests-2)"
+    - "EC-10 PipelineError (not TypeError) on empty vectors[] (ingest.test.ts:224)"
+    - "EC-11 polling-timeout error message includes last-status (dogfood scenario:316,374)"
+  missing:
+    - "EC-1 — poll callback catches transient pg error (mocked rejection) and continues polling (12 RED tests declared in plan T3.2 + impl log; 0 RED tests in worker.test.ts)"
+    - "EC-1 — poll callback transient error logged via deps.logger.error"
+    - "EC-2 — handler aborts controller when poll observes get(docId) === undefined"
+    - "EC-5 — executeStage('unknown_stage', doc, ctx) throws Error matching /unknown stage/ (plan T3.1 TDD line 784 + impl log line 23; never tested anywhere; the `default: never` branch in worker-stage-executor.ts:161-165 is unreachable via TS but the runtime defence has zero coverage)"
+    - "EC-7 — clearInterval runs when handler returns normally (plan T3.2 line 864; the integration test labelled 'EC-7' at worker-pipeline.integration.test.ts:121 actually exercises the pre-stage status='deleting' early-return path; it never observes clearInterval; the test name is misleading vs the assertions it makes — see F-tests-4)"
+    - "EC-7 — clearInterval runs when handler throws mid-stage"
+    - "EC-7 — clearInterval runs when controller is aborted"
+    - "EC-9 — poll skips abort when status='ready' (terminal, not deleting) (plan T3.2 line 867; no test)"
+    - "EC-9 — poll skips abort when status='failed' (plan T3.2 line 868; no test)"
+    - "T3.2 — embedStage call site receives controller.signal as opts.signal (plan T3.2 line 860; verified only via static read of worker.ts:227, never asserted)"
+    - "T5.2 mid-flight DELETE abort scenario (the integration test that exists at line 121 only tests the pre-stage `'deleting'` early-return: it seeds the doc as `status='deleting'` BEFORE calling the handler — it never observes the AbortController firing during an in-flight embedStage; this is precisely what plan T5.2 forbid — Deep Dive line 845 mandated a 'long-running stub embedder that delays via setTimeout' + 'POST DELETE → assert no chunks/embeddings written for the cancelled doc')"
+    - "T1.4 integration — re-running storeStage with same input produces NO duplicate chunks (plan T1.4 line 556; no integration test file exists)"
+    - "T1.4 integration — re-running storeStage with same input produces NO duplicate embeddings (plan T1.4 line 557; no integration test file exists)"
+    - "T1.4 integration — DELETE document row mid-storeStage → {aborted:true} on real pg (plan T1.4 line 559; no integration test exists; the unit test in store-stage.test.ts:114 uses a fake client with a mocked error code, not a real cascade)"
+    - "T5.3 sub-case 5 — `openai_cost_usd > 0` assertion (plan T5.3 line 1142 + Goal SMART line 9; sub-case asserts chunk_count + embed_count but NEVER asserts openai_cost_usd in scenario.ts:407 — the Goal-metric for the slice is therefore not observable from the scenario verdict; see F-tests-5)"
+
+findings:
+  - id: F-tests-1
+    severity: BLOCKER
+    file: packages/api/src/worker.test.ts
+    line: 0
+    plan_ref: T3.2 (lines 856-872) + implementation log line 25
+    summary: |
+      Plan T3.2 declared 12 RED unit tests for the AbortController + setInterval(500)
+      status-poll lifecycle (EC-1 + EC-2 + EC-7 + EC-9). The implementation log
+      ('12 RED tests incl. EC-1/2/7/9') explicitly committed to them. ZERO of
+      those tests exist in worker.test.ts. The handler code at
+      packages/api/src/worker.ts:199-261 (try/setInterval/clearInterval lifecycle)
+      ships with NO unit coverage — the most behaviourally subtle code in the slice
+      (background polling + abort propagation + finalizer cleanup) is shipped only
+      with an integration smoke test that doesn't even exercise the mid-stage
+      abort path it claims to test (see F-tests-3).
+
+      Behaviour MUST be testable in isolation per `testing.md § Pyramid` (unit
+      tests = fast/deterministic, mock external calls). vi.useFakeTimers gives
+      perfect deterministic control — no excuse for skipping the unit lane.
+    evidence: |
+      Plan T3.2 TDD block lines 856-872 declared, verbatim:
+        - "RED (unit): handler creates AbortController per job"
+        - "RED (unit): handler starts setInterval(500) polling status"
+        - "RED (unit): handler aborts controller when poll observes status='deleting'"
+        - "RED (unit): handler clearInterval in finally even on throw"
+        - "RED (unit): embedStage call site receives controller.signal as opts.signal"
+        - "RED (unit, EC-1): poll callback catches transient pg error (mocked rejection) and continues polling — interval NOT cleared on transient error"
+        - "RED (unit, EC-1): poll callback transient error is logged via deps.logger.error"
+        - "RED (unit, EC-2): handler aborts controller when poll observes get(docId) === undefined (row DELETE'd)"
+        - "RED (unit, EC-7): clearInterval runs when handler returns normally"
+        - "RED (unit, EC-7): clearInterval runs when handler throws mid-stage"
+        - "RED (unit, EC-7): clearInterval runs when controller is aborted"
+        - "RED (unit, EC-9): poll skips abort when status='ready' (terminal — not deleting)"
+        - "RED (unit, EC-9): poll skips abort when status='failed' (terminal — not deleting)"
+
+      Verification of absence:
+        $ grep -n "setInterval\|AbortController\|pollTimer\|useFakeTimers\|EC-1\|EC-2\|EC-7\|EC-9" packages/api/src/worker.test.ts
+        # → 0 matches for setInterval/AbortController/useFakeTimers (only EC-15 todo line)
+
+      Code under test (untested) lives at packages/api/src/worker.ts:199-261:
+        const controller = new AbortController();
+        const pollTimer = setInterval(() => { void (async () => { try { ... } catch (err) { ... } })(); }, 500);
+        try { ... } finally { clearInterval(pollTimer); }
+    recommended_action: |
+      Write the 12 RED unit tests with vi.useFakeTimers + vi.advanceTimersByTime
+      against `createIngestJobHandler`. Inject a docsRepo whose `get` returns the
+      sequence of states being tested. Assert:
+        - controller.signal.aborted state across each poll tick scenario
+        - logger.error called for EC-1 transient pg-error path
+        - clearInterval spy fired on normal return, mid-stage throw, abort
+        - controller.signal threaded into executeStage opts (assert call args)
+      Cite worker.ts:199-261 in test comments so future readers see the contract.
+
+  - id: F-tests-2
+    severity: HIGH
+    file: packages/rag/tests/integration/pipeline/store-stage.integration.test.ts
+    line: 0
+    plan_ref: T1.4 (lines 540-563)
+    summary: |
+      Plan T1.4 explicitly enumerated 4 RED integration tests at lines 556-559
+      ('re-running storeStage with same input produces NO duplicate chunks/
+      embeddings', EC-8 byte-equal id arrays, EC-3 real-DELETE-during-store).
+      The integration-test file mandated at line 523
+      (`packages/rag/tests/integration/pipeline/store-stage.integration.test.ts`)
+      DOES NOT EXIST. ON CONFLICT idempotency (ADR D5 — the central correctness
+      proof of the slice) has ZERO real-pgvector coverage. The unit tests in
+      store-stage.test.ts:70-127 only validate that the SQL TEMPLATE contains
+      the right `ON CONFLICT` substrings — they never verify Postgres actually
+      enforces idempotency. Per `testing.md § Pyramid`, this is exactly the
+      "DIP pays off in integration" boundary that lives at the pg-vector layer.
+    evidence: |
+      $ find packages/rag/tests -name 'store-stage*' -o -name '*store-stage*'
+      # → empty
+
+      Plan T1.4 TDD block lines 555-559 declared, verbatim:
+        - "RED (integration): re-running storeStage with same input produces NO duplicate chunks (count stays same)"
+        - "RED (integration): re-running storeStage with same input produces NO duplicate embeddings (count stays same)"
+        - "RED (integration, EC-8): first run + second run RETURNING id arrays are byte-equal after sort (idempotent IDs)"
+        - "RED (integration, EC-3): DELETE document row mid-storeStage → storeStage returns {aborted: true} (does NOT throw); no chunks left in DB"
+
+      Plan T1.4 DoD line 571 declared:
+        - "pnpm --filter looprag test:integration GREEN (new file +3)"
+
+      The only integration test in packages/rag/tests/integration/pipeline/
+      is e2e.test.ts (the R1.5 e2e suite, exercising pipeline.ingest end-to-
+      end). That suite touches storeStage transitively but never asserts
+      idempotency on a re-run scenario.
+    recommended_action: |
+      Create packages/rag/tests/integration/pipeline/store-stage.integration.test.ts
+      with the 4 declared scenarios. Reuse `getPool()` + `setupCleanDb` from
+      `_helpers/db.ts`. Pre-INSERT a collection + document row. Run storeStage
+      twice with the same EmbeddedDoc envelope; assert chunk_count + embedding_
+      count unchanged; assert id arrays byte-equal after sort.
+
+  - id: F-tests-3
+    severity: HIGH
+    file: packages/api/tests/integration/worker-pipeline.integration.test.ts
+    line: 121
+    plan_ref: T5.2 (lines 1071-1104) + Deep Dive line 845
+    summary: |
+      Plan T5.2 mandated a NEW integration test file
+      `worker-pipeline-abort.integration.test.ts` exercising mid-flight abort:
+        "POST raw → wait for worker to start embed stage (use a long-running
+         stub embedder that delays via setTimeout) → POST DELETE → assert no
+         chunks/embeddings written for the cancelled doc"
+
+      What ships INSTEAD:
+        - The mandated file `worker-pipeline-abort.integration.test.ts` does
+          not exist.
+        - A test inside `worker-pipeline.integration.test.ts:121-155` named
+          `T5.2 + EC-7 — clearInterval is called when handler returns
+          (no dangling timer)` seeds the doc with status='deleting' BEFORE
+          calling the handler — exercising the pre-stage early-return at
+          worker.ts:181-182, NOT the mid-flight AbortController path at
+          worker.ts:199-261.
+        - The test never starts a stage. It never observes
+          `controller.signal.aborted`. It never enforces "no dangling timer"
+          — clearInterval is not spied upon. The assertion is
+          `expect(chunkCount).toBe(0)`, which would pass even if AbortController
+          + setInterval were entirely removed from the source.
+
+      Per `testing.md § What to test`: "Test names describe BEHAVIOR, not method"
+      — this test name claims a behaviour the assertions don't exercise.
+    evidence: |
+      packages/api/tests/integration/worker-pipeline.integration.test.ts:121-156
+
+        it('T5.2 + EC-7 — clearInterval is called when handler returns (no dangling timer)', async () => {
+          ...
+          await pool.query(
+            `INSERT INTO documents (..., status, ...)
+             VALUES ('doc_wp2', $1, 'deleting', ...)`,    # ← seeded as 'deleting' BEFORE handler
+            ...
+          );
+          ...
+          await handler({ id: 'job_wp2', data: { doc_id: 'doc_wp2' } });
+
+          // doc was in 'deleting' so worker aborted before executing stages —
+          // no chunks should have been created.
+          const chunkCount = ...;
+          expect(Number(chunkCount.rows[0]?.count ?? 0)).toBe(0);
+        });
+
+      Code path actually triggered (worker.ts:179-182):
+        const initial = await deps.docsRepo.get(docId);
+        if (initial === undefined) return;
+        if (initial.status === 'deleting') return;   # ← returns HERE
+        ...
+        # AbortController + setInterval at lines 199-261 are NEVER REACHED.
+    recommended_action: |
+      Split T5.2 into TWO scenarios in a new file:
+        (a) Mid-flight abort — inject a slow stub embedder (setTimeout 5000ms),
+            spawn handler in the background, after 1500ms call docsRepo.deleteAtomic
+            (atomic transition to 'deleting'), await handler completion, assert
+            zero chunks + zero embeddings for doc_id.
+        (b) clearInterval observability — spy `globalThis.setInterval/clearInterval`
+            (or inject a setInterval seam via deps), assert clearInterval is called
+            exactly once per handler invocation regardless of outcome.
+
+  - id: F-tests-4
+    severity: MEDIUM
+    file: packages/api/tests/integration/worker-pipeline.integration.test.ts
+    line: 121
+    plan_ref: testing.md § 3 — "Test names describe behaviour, not method"
+    summary: |
+      The test name `T5.2 + EC-7 — clearInterval is called when handler returns
+      (no dangling timer)` is misleading: it claims to exercise EC-7 (clearInterval
+      lifecycle) but the assertions never observe clearInterval. The
+      `chunkCount === 0` assertion is satisfied by the pre-stage early-return at
+      worker.ts:181-182 — clearInterval is irrelevant on that code path because
+      pollTimer is never started. Conjoining two unrelated behaviours under an "and"
+      ("clearInterval is called when handler returns") is the exact anti-pattern
+      called out by `testing.md § 6` ('"and" in the test name is a smell').
+    evidence: |
+      worker.ts:177-262 — pollTimer is set up at line 200, INSIDE the try-block
+      that begins at line 215, AFTER the pre-stage early-return guards at
+      lines 179-193. When initial status is already 'deleting', the function
+      returns at line 181 BEFORE the try-block — clearInterval has no work
+      to do because there is no pollTimer.
+
+      The assertion `expect(chunkCount).toBe(0)` measures only that the handler
+      did not call executeStage — which would be true even if clearInterval were
+      removed from the source.
+    recommended_action: |
+      Rename the test to reflect what it actually exercises (suggestion:
+      "handler short-circuits when initial status is 'deleting' (EC-3 pre-stage)").
+      Move the clearInterval assertion into a separate test that ACTUALLY observes
+      clearInterval being invoked — likely via a spy on `setInterval`/`clearInterval`
+      injected at module boundary or globalThis.
+
+  - id: F-tests-5
+    severity: HIGH
+    file: packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts
+    line: 407
+    plan_ref: T5.3 line 1142 + Goal SMART (slice headline) line 9
+    summary: |
+      The slice Goal (plan line 9) is observable only when the dogfood evidence
+      file records `openai_cost_usd > 0`. Plan T5.3 RED block line 1142 declared:
+        "RED (scenario): sub-case 5 asserts openai_cost_usd > 0 (when
+         OPENAI_API_KEY set)"
+
+      The implemented sub-case 5 returns `{ name: '...', passed: true }` at line
+      407 WITHOUT recording or asserting the openai_cost_usd field. The
+      runtime-metric proof for the slice — the single observable signal that
+      distinguishes "wired" from "actually running through OpenAI" — is silent.
+      Risk 10 (R4.1.3 Goal renegotiation) was supposed to be RESOLVED by this
+      sub-case (Coverage Matrix #10); without the cost-USD assertion it is
+      NOT resolved.
+
+      Acceptance Criterion at plan line 1151 ('Evidence file ... includes
+      `openai_cost_usd > 0`') is therefore unverified by the scenario itself.
+    evidence: |
+      packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts:400-407
+
+        if (embedCount === 0) {
+          return {
+            name: 'worker_pipeline_full_loop_observed',
+            passed: false,
+            error: `expected embeddings > 0 for doc_id=${docId}, got 0`,
+          };
+        }
+        return { name: 'worker_pipeline_full_loop_observed', passed: true };
+
+      The SubCaseResult schema does NOT carry an openai_cost_usd field; the
+      runner aggregator at line 435-461 doesn't surface cost either. Searches
+      across the file confirm:
+        $ grep -n "openai_cost_usd\|usage\|total_tokens\|cost" packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts
+        # → 0 hits (apart from the comment at line 314)
+    recommended_action: |
+      Either (preferred): extend SubCaseResult to carry per-case cost metadata
+      AND the scenario runner to write `openai_cost_usd` to the evidence file;
+      sub-case 5 reads `usage.total_tokens` from the OpenAI client response
+      back through worker observability (e.g., via a status field or a new
+      `/v1/documents/:id` field) and computes cost in USD per Deep Dive 1129.
+      Or (acceptable): downgrade Goal SMART to "chunks_count > 0 AND
+      embeddings_count > 0" by amending the plan + R4.1.3 Risk 10 RESOLUTION
+      note, then mark this finding as Honesty-Rule absorption.
+
+  - id: F-tests-6
+    severity: HIGH
+    file: packages/api/src/worker-stage-executor.ts
+    line: 0
+    plan_ref: T3.1 line 784 + code-quality-golden-rule.md (wiring triad — caller + integration test + runtime metric)
+    summary: |
+      `packages/api/src/worker-stage-executor.ts` (168 LoC, NEW in this slice)
+      has NO unit test file. It is exercised only through the 2 cases in
+      worker-pipeline.integration.test.ts — both happy-path-ish, both gated
+      by LOOPKNOWLEDGE_PG_URI. The file contains five distinct conditional paths
+      that get ZERO direct coverage:
+
+      1. `parsing` stage: `doc.source_type !== 'raw'` → throws (line 93-99)
+      2. `parsing` stage: `typeof rawContent !== 'string'` → throws (line 101-105)
+      3. `embedding` stage: `ctx.chunked === undefined` → throws (line 118-122)
+      4. `storing` stage: `ctx.embedded === undefined` → throws (line 134-138)
+      5. `default`: EC-5 absorbed — `executeStage('unknown_stage', ...)` →
+         throws (line 161-165). Plan T3.1 line 784 declared a RED test for this.
+
+      Path (5) is the EC-5 default-throw arm the plan absorbed from the
+      edge-case review as a MUST-FIX. Coverage Matrix row 20 maps EC-5 to
+      T3.1; T3.1 TDD declared `executeStage('unknown_stage', doc, ctx) throws
+      Error with message containing 'unknown stage'`. No such test exists.
+      The TS `never` exhaustiveness only protects the compile path — a
+      genuine string-typed runtime call from a future caller (mis-typed
+      stage param, deserialised job payload) would NOT be caught.
+    evidence: |
+      $ find packages/api -name '*stage-executor*test*' -o -name '*stage-executor*spec*'
+      # → empty
+
+      packages/api/src/worker-stage-executor.ts:161-165
+        default: {
+          const exhaustive: never = stage;
+          throw new Error(`[worker] executeStage: unknown stage ${String(exhaustive)}`);
+        }
+
+      Plan T3.1 TDD line 784:
+        RED (EC-5): executeStage('unknown_stage', doc, ctx, ctx) throws Error
+          with message containing 'unknown stage'
+    recommended_action: |
+      Add packages/api/src/worker-stage-executor.test.ts with 5 unit tests:
+      (1) parsing+non-raw throws; (2) parsing+missing raw_content throws;
+      (3) embedding+no ctx.chunked throws; (4) storing+no ctx.embedded
+      throws; (5) EC-5 unknown stage throws matching /unknown stage/.
+      Use stub Pool/loader/chunker/embedder (no I/O); fast deterministic
+      checks complete the EC-5 wiring triad on the caller side.
+
+  - id: F-tests-7
+    severity: MEDIUM
+    file: packages/api/src/worker.test.ts
+    line: 175
+    plan_ref: testing.md § 6 anti-patterns ("Commented-out or permanently @skip'd tests")
+    summary: |
+      `it.todo('EC-15: parsing-stage retry-1 — deferred to backlog
+      r4-api-parsing-retry-once-only')` is intentional documentation of a
+      deferred behaviour. Per `testing.md § Anti-patterns` ('Commented-out
+      or permanently `@skip`'d tests — invisible technical debt'),
+      `it.todo` is the explicit-rather-than-implicit form of the same
+      smell. The tests.md brief calls `it.only` / `.skip` BLOCKER — `it.todo`
+      is one notch milder because vitest --reporter=verbose surfaces it,
+      and the deferral has a written justification with backlog SHA-grade
+      pointer. Downgrade rationale: full visibility + documented deferral
+      + linked backlog slug. Still flagged so a future sweep doesn't lose
+      the contract.
+    evidence: |
+      packages/api/src/worker.test.ts:166-177
+        // F-tests-9 absorbed: plan T4.1 TDD line 584 declared
+        // `test_worker_handler_retries_parsing_stage_failures_once_only (EC-15)`.
+        // EC-15's permissive clause "ONLY parsing-stage failures may use
+        // retryLimit:1" cannot be expressed via pg-boss v10 SendOption
+        // (whole-job semantics). The implementation defers retry-1 to backlog
+        // `r4-api-parsing-retry-once-only`. Until then the generic
+        // throw-propagation test above is the substitute. Surfaced here as
+        // `it.todo` so vitest --reporter=verbose lists the deferral at test
+        // discovery time.
+        it.todo(
+          'EC-15: parsing-stage retry-1 — deferred to backlog r4-api-parsing-retry-once-only',
+        );
+    recommended_action: |
+      Acceptable as-is given the documentation rigour. If the backlog slice
+      `r4-api-parsing-retry-once-only` does not start within 90 days, convert
+      to a passing-by-construction test that asserts current behaviour
+      (single attempt, no retry) so the contract is enforced rather than
+      annotated.
+
+  - id: F-tests-8
+    severity: LOW
+    file: packages/api/tests/integration/worker-pipeline.integration.test.ts
+    line: 47
+    plan_ref: testing.md § 6 ('Commented-out or permanently `@skip`'d tests = invisible technical debt')
+    summary: |
+      `seedDocument` (lines 47-62) is declared and immediately marked
+      unused via `void seedDocument` (line 160) "kept for future scenarios".
+      Dead code in test fixtures is the same smell as commented-out tests:
+      it asserts a contract no test honours. The function also has a
+      'gotcha' that future callers will hit (the comment at line 60 says
+      `create() generates its own ID — for the test we need a specific id.
+      Workaround: do a direct INSERT instead.` — confirming the helper is
+      structurally wrong for its intended use). Remove or actually use.
+    evidence: |
+      packages/api/tests/integration/worker-pipeline.integration.test.ts:47-62
+        async function seedDocument(
+          id: string,
+          collection_id: string,
+          docsRepo: DocumentsRepository,
+        ): Promise<void> {
+          await docsRepo.create({
+            collection_id,
+            name: 'integration.txt',
+            source_type: 'raw',
+            sha256_hash: `sha-${id}`,
+            idempotency_key: null,
+            metadata: {},
+          });
+          // create() generates its own ID — for the test we need a specific id.
+          // Workaround: do a direct INSERT instead.
+        }
+        ...
+        // Silence the unused-import linter for the seedDocument helper (kept for
+        // future scenarios that exercise the create-via-repo path).
+        void seedDocument;
+    recommended_action: |
+      Delete the helper. When a future scenario actually needs a
+      repo-based seed, write a correct one then (likely returning the
+      generated id from create() instead of constraining the id from
+      outside).
+
+  - id: F-tests-9
+    severity: LOW
+    file: packages/rag/src/pipeline/__tests__/ingest.test.ts
+    line: 197
+    plan_ref: testing.md § 3 ('Each test exercises ONE behaviour')
+    summary: |
+      The test `orchestrates parse → chunk → embed → store in order`
+      (line 173) asserts THREE distinct properties under one description:
+        (1) `order` array equals ['load', 'embedBatch'] (parseStage fires
+            before embedStage)
+        (2) BEGIN was captured (storeStage opens a tx)
+        (3) COMMIT was captured (storeStage closes the tx)
+      Per AAA discipline these should be three behaviours. The single-`it`
+      packaging masks regressions: removing storeStage's COMMIT call still
+      leaves (1)+(2) passing, which would falsely "exercise the order".
+      Splitting into 3 tests (one per assertion) tightens the regression
+      net. Low because the current assertions are sound and split is
+      mechanical.
+    evidence: |
+      packages/rag/src/pipeline/__tests__/ingest.test.ts:173-200
+        it('orchestrates parse → chunk → embed → store in order', async () => {
+          ...
+          await ingestImpl(deps, input());
+          expect(order).toEqual(['load', 'embedBatch']);                 // (1)
+          expect(captured.find((c) => c.text === 'BEGIN')).toBeDefined();  // (2)
+          expect(captured.find((c) => c.text === 'COMMIT')).toBeDefined(); // (3)
+        });
+    recommended_action: |
+      Split into three named scenarios:
+        - "parseStage fires before embedStage"
+        - "storeStage opens a transaction (BEGIN)"
+        - "storeStage commits the transaction (COMMIT)"
+
+  - id: F-tests-10
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/__tests__/store-stage.test.ts
+    line: 41
+    plan_ref: testing.md § 3 ('Tests are independent.')
+    summary: |
+      The `makeFakeClient` helper at line 20-42 declares `let releaseCalls = 0;`
+      then assigns to it inside `release: vi.fn(() => { releaseCalls += 1; })`,
+      but the returned shape uses `releaseCalls: 0` (literal) instead of
+      `releaseCalls`. The variable mutation in the closure is dead code: nothing
+      in the suite ever asserts on `release()` having been called. The contract
+      "client is always released" is therefore unverified. Mild: not a
+      correctness defect, just an unenforced invariant. Add `expect(client.release).toHaveBeenCalledOnce()`
+      to one happy-path test + one error-path test to lock the connection-pool
+      hygiene the storeStage code-path depends on.
+    evidence: |
+      packages/rag/src/pipeline/stages/__tests__/store-stage.test.ts:20-42
+        function makeFakeClient(opts: {
+          insertResult?: unknown;
+          throwOnInsert?: Error;
+        }): { client: PoolClient; calls: QueryCall[]; releaseCalls: number } {
+          const calls: QueryCall[] = [];
+          let releaseCalls = 0;             // ← declared
+          const client = {
+            ...
+            release: vi.fn(() => {
+              releaseCalls += 1;            // ← mutated, never read
+            }),
+          };
+          return { client, calls, releaseCalls: 0 };  // ← literal 0, not the var
+        }
+    recommended_action: |
+      Either drop the `releaseCalls` variable + return shape, OR fix the
+      return to surface the closure's count and add explicit
+      `expect(releaseCalls).toBe(1)` assertions in (a) the happy-path and
+      (b) the ROLLBACK error-path tests so `finally { client.release() }`
+      is enforced. The pool exhaustion bug class this guards against
+      (PoolClient leak when COMMIT/ROLLBACK fails) is non-trivial in
+      production but not in unit-test scope today.
+
+  - id: F-tests-11
+    severity: INFO
+    file: packages/rag/tests/integration/pipeline/e2e.test.ts
+    line: 245
+    plan_ref: testing.md § 3 ('Tests are independent.')
+    summary: |
+      The test `Q7 — consumer-supplied doc_id is preserved through ingest`
+      (line 245) ingests the SAME `SEEDED_FACT` content under two different
+      doc_ids and asserts both ingests produce equal `chunk_count`. This is
+      a desirable invariant of the chunker (deterministic chunk count for
+      identical input), but the assertion `expect(r1.chunk_count).toBe(r2.chunk_count)`
+      is incidental to the test's stated purpose ('Q7 — doc_id preserved').
+      Splitting the chunk_count invariant into its own test makes both
+      regressions observable independently.
+    evidence: |
+      packages/rag/tests/integration/pipeline/e2e.test.ts:245-264
+        it('Q7 — consumer-supplied doc_id is preserved through ingest', async () => {
+          ...
+          expect(r1.doc_id).toBe(doc_id_1);
+          expect(r2.doc_id).toBe(doc_id_2);
+          expect(r1.doc_id).not.toBe(r2.doc_id);
+          expect(r1.chunk_count).toBe(r2.chunk_count);     # incidental
+        });
+    recommended_action: |
+      Either drop the chunk_count assertion (the surrounding 3 doc_id
+      assertions satisfy Q7), or split into a separate test exposing
+      "chunker produces deterministic chunk_count for identical content"
+      so a regression in chunking determinism doesn't masquerade as a
+      doc_id-preservation failure.
+
+  - id: F-tests-12
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/__tests__/embed-stage.test.ts
+    line: 36
+    plan_ref: testing.md § 6 ('Excessive mocking — if you need 10 mocks to test a function, the design is wrong.')
+    summary: |
+      `makeStubEmbedder` at lines 25-38 returns an `Embedder` whose `embed` is
+      a bare `vi.fn()` with no implementation — only `embedBatch` is fleshed
+      out. Per the lib Embedder contract (`packages/rag/src/embedders/types.ts`),
+      `embed(text)` is a sibling method. If embedStage were ever refactored to
+      call `embed` instead of `embedBatch`, the tests would still pass
+      (returning the unhandled `vi.fn()` default = undefined → downstream throw
+      far from the cause). Mild: current embedStage path is unambiguously
+      embedBatch-only and reading the lib code makes that clear. INFO-only.
+    evidence: |
+      packages/rag/src/pipeline/stages/__tests__/embed-stage.test.ts:30-37
+        return {
+          provider: opts.provider ?? 'stub',
+          model: opts.model ?? 'stub',
+          embed: vi.fn(),                               # ← no impl
+          embedBatch: vi.fn(async (texts: string[]) => ...),
+        };
+    recommended_action: |
+      Either set `embed: vi.fn(() => { throw new Error('embedStage must use embedBatch'); })`
+      so a refactor mistake fails loudly, or drop the `embed` field if TS
+      allows a partial Embedder (it does not in the strict reading — the
+      placeholder is necessary).
+
+summary_by_severity:
+  BLOCKER: 1
+  HIGH: 4
+  MEDIUM: 2
+  LOW: 2
+  INFO: 3
+
+closing_notes: |
+  - **Wiring-triad observability**: pillar (b) of the code-quality wiring triad
+    (integration test exercising new symbols) has THREE concrete holes:
+      1. AbortController/setInterval (worker.ts:199-261) — no unit, no real-mid-
+         flight integration; the integration test that claims to cover it
+         actually short-circuits before the code-under-test runs (F-tests-3).
+      2. storeStage ON CONFLICT idempotency — no integration test exists for
+         the central correctness proof of ADR D5 (F-tests-2).
+      3. worker-stage-executor.ts default + guard paths — no unit tests
+         (F-tests-6).
+  - **Honesty Rule absorption**: F-tests-5 is a Goal-SMART measurability gap.
+    The slice CHANGELOG + plan promise `openai_cost_usd > 0` as the
+    runtime-metric proof; the scenario never records or asserts it.
+  - **Pyramid health**: 42 new unit tests + 2 integration scenarios + 0 E2E.
+    The lib side is healthy. The api side under-tests the most behaviourally
+    subtle code in the slice (mid-stage abort + status poll + default executor
+    dispatch) — exactly the area where defects bleed money (paid OpenAI
+    requests on cancelled jobs).
+  - **TDD compliance**: Each task is a single commit (`98dcc13` parseStage,
+    `4209bec` chunkStage, `71e8ca3` embedStage, `d71dae1` storeStage,
+    `7d735da` orchestrator, `866d61b` worker T3.1-T3.4 + T4.1). Test files
+    and impl files land together; commit-order TDD inspection is therefore
+    inconclusive. The MUCH STRONGER signal — the per-task RED-test count
+    declared in plan + implementation log — shows ~12 declared T3.2 tests
+    actualised as 0 (F-tests-1) and 4 declared T1.4 integration tests
+    actualised as 0 (F-tests-2). That is the TDD-order failure that matters
+    in practice.
