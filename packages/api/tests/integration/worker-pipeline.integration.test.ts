@@ -1,7 +1,8 @@
 /**
- * T5.1 + T5.2 integration tests for the wired worker pipeline.
+ * T5.1 happy-path integration test for the wired worker pipeline +
+ * EC-3 pre-handler skip lane.
  *
- * Plan: r4-api-worker-pipeline-wiring v1.1
+ * Plan: r4-api-worker-pipeline-wiring v1.2
  *
  * Asserts the full lib-stage composition works end-to-end against real
  * pgvector + stub embedder:
@@ -9,8 +10,14 @@
  *   - chunks rows materialized under doc_id
  *   - embeddings rows materialized under chunk_id
  *
- * T5.2 (abort) — DELETE during in-flight embed cancels the controller;
- * no chunks left for the cancelled doc.
+ * EC-3 pre-handler skip — when the doc arrives already with
+ * status='deleting', the handler short-circuits before executing stages.
+ *
+ * Note: the T5.2 mid-stage abort + setInterval(500) poll + signal-
+ * propagation chain (slow embedder + mid-flight DELETE) lives in
+ * worker-pipeline-abort.integration.test.ts — F-tests-3 absorption
+ * (review HIGH) renamed the test below to honestly reflect the early
+ * return lane it actually exercises.
  *
  * Gated by LOOPKNOWLEDGE_PG_URI (skipped otherwise via describeIntegration).
  */
@@ -61,7 +68,7 @@ async function seedDocument(
   // Workaround: do a direct INSERT instead.
 }
 
-describeIntegration('worker pipeline integration (T5.1 + T5.2)', () => {
+describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-handler skip)', () => {
   setupCleanDb({ beforeEach, afterAll });
 
   it('T5.1 — full worker pipeline produces chunks + embeddings under the supplied doc_id', async () => {
@@ -118,7 +125,14 @@ describeIntegration('worker pipeline integration (T5.1 + T5.2)', () => {
     expect(Number(embedCount.rows[0]?.count ?? 0)).toBeGreaterThan(0);
   });
 
-  it('T5.2 + EC-7 — clearInterval is called when handler returns (no dangling timer)', async () => {
+  it('EC-3 pre-handler skip — when doc is already status="deleting" at entry, handler returns without executing stages', async () => {
+    // F-tests-3 absorbed (review HIGH): renamed to honestly reflect what
+    // this test exercises. The T5.2 mid-stage abort + setInterval(500)
+    // poll lifecycle lives in
+    // packages/api/tests/integration/worker-pipeline-abort.integration.test.ts
+    // (created in the BLOCKER absorption batch). This test pins the
+    // OTHER lane — pre-handler status check short-circuits when the doc
+    // arrived already cancelled before the worker even started stages.
     const pool = await getPool();
     await seedCollection('col_wp2');
     await pool.query(

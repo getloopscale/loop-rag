@@ -48,9 +48,32 @@ export interface BuildDefaultStageExecutorDeps {
 // Token-bucket singleton — shared across all jobs for the worker
 // process. Defaults match OpenAI text-embedding-3-small tier-1 (3000 RPM).
 // Operators override via env (LOOPKNOWLEDGE_EMBED_RPM, LOOPKNOWLEDGE_EMBED_BURST).
+//
+// F-inf-4 absorbed (review HIGH): a typo like LOOPKNOWLEDGE_EMBED_RPM=abc
+// previously produced NaN silently → token-bucket math breaks (no
+// rate limiting, OpenAI 429 storm). We now fail-fast at boot with a
+// precise error so operators fix the env before the worker accepts
+// jobs, per Unbreakable Rule 8 § Falhe Alto, Falhe Cedo, Falhe Claro.
+function parsePositiveEnv(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  defaultValue: number,
+): number {
+  const raw = env[key];
+  if (raw === undefined || raw === '') return defaultValue;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(
+      `[worker] invalid ${key}='${raw}': must be a finite positive number ` +
+        `(parsed: ${parsed}). Default is ${defaultValue}.`,
+    );
+  }
+  return parsed;
+}
+
 function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
-  const ratePerMinute = Number(env['LOOPKNOWLEDGE_EMBED_RPM'] ?? 3000);
-  const burst = Number(env['LOOPKNOWLEDGE_EMBED_BURST'] ?? 100);
+  const ratePerMinute = parsePositiveEnv(env, 'LOOPKNOWLEDGE_EMBED_RPM', 3000);
+  const burst = parsePositiveEnv(env, 'LOOPKNOWLEDGE_EMBED_BURST', 100);
   return createTokenBucket({ ratePerMinute, burst });
 }
 
@@ -104,9 +127,14 @@ export function buildDefaultStageExecutor(
           );
         }
         const sourceUri = doc.source_uri ?? `inline://${doc.id}`;
+        // F-dom-pipe-4 absorbed (review HIGH): createTxtLoader() returns
+        // Loader<Buffer> per R1.1; passing a string worked via JS
+        // coincidence (Buffer.toString existing on String prototype as
+        // String.toString) but violated the type contract. Buffer.from
+        // makes the call site honest at the type level.
         const parsed: ParsedDoc = await parseStage(
           { loader },
-          { source: rawContent, sourceUri },
+          { source: Buffer.from(rawContent, 'utf8'), sourceUri },
         );
         const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
         return {
