@@ -264,7 +264,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // r4-api-documents-blob-storage (CLAUDE.md #9 deferred).
     const callerMetadata =
       body.metadata !== undefined && typeof body.metadata === 'object'
-        ? (body.metadata as Record<string, unknown>)
+        ? body.metadata
         : {};
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
