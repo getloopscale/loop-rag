@@ -71,6 +71,17 @@ export interface DocumentsRepository {
     sha256_hash: string,
   ): Promise<Document | undefined>;
   /**
+   * F-dom-6 fix: caller-supplied idempotency_key dedupe lookup. Mirrors
+   * `checkContentHash` shape so the handler can offer uniform 200-cached
+   * semantics for BOTH dedupe axes (content-hash + idempotency_key).
+   * Without this, an idempotency_key collision used to bubble out as
+   * 500 instead of 200 cached.
+   */
+  checkIdempotencyKey(
+    collection_id: string,
+    idempotency_key: string,
+  ): Promise<Document | undefined>;
+  /**
    * F-db-2 fix: atomic DELETE-with-state-transition for EC-3 cancel race.
    * When `transitionToDeleting` is true, the implementation MUST perform
    * the status update + DELETE in a single transaction so concurrent
@@ -140,6 +151,18 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       if (sha256_hash === '') return Promise.resolve(undefined);
       for (const doc of store.values()) {
         if (doc.collection_id === collection_id && doc.sha256_hash === sha256_hash) {
+          return Promise.resolve(doc);
+        }
+      }
+      return Promise.resolve(undefined);
+    },
+    checkIdempotencyKey(collection_id, idempotency_key) {
+      if (idempotency_key === '') return Promise.resolve(undefined);
+      for (const doc of store.values()) {
+        if (
+          doc.collection_id === collection_id &&
+          doc.idempotency_key === idempotency_key
+        ) {
           return Promise.resolve(doc);
         }
       }

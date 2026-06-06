@@ -74,6 +74,7 @@ describeIntegration('worker-drain integration', () => {
         deleteAtomic: async () => true,
         list: async () => [],
         checkContentHash: async () => undefined,
+        checkIdempotencyKey: async () => undefined,
       },
       checkpointsRepo: {
         writeCheckpoint: async () => undefined,

@@ -218,5 +218,29 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       const row = rows[0];
       return row === undefined ? undefined : _mapRow(row);
     },
+
+    async checkIdempotencyKey(
+      collection_id: string,
+      idempotency_key: string,
+    ): Promise<Document | undefined> {
+      // F-dom-6 fix: mirror checkContentHash shape for the second dedupe
+      // axis. Partial unique idx documents_collection_idempotency_unique
+      // is `WHERE idempotency_key IS NOT NULL`, so empty string is NOT
+      // a sentinel here — caller passes empty string only when key is
+      // structurally invalid (cheap fail-fast).
+      if (idempotency_key === '') return undefined;
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(
+          and(
+            eq(documents.collection_id, collection_id),
+            eq(documents.idempotency_key, idempotency_key),
+          ),
+        )
+        .limit(1);
+      const row = rows[0];
+      return row === undefined ? undefined : _mapRow(row);
+    },
   };
 }

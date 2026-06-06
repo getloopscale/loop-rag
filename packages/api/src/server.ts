@@ -30,6 +30,7 @@ import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { setupGracefulDrain } from './server/lib/graceful-drain.js';
 import { resolveQueue } from './server/lib/queue.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
@@ -108,50 +109,49 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
     console.log(`@usetheo/rag-api listening on http://127.0.0.1:${actualPort}`);
   });
 
-  // F-dom-3 absorbed + R4.1.3 T4.3: shutdown wraps server.close +
-  // queue.stop + pool.end in try/finally + a hard deadline so containers
-  // exit even when one of the graceful drains hangs. Drain ORDER:
-  // server.close (stop accepting new requests) → queue.stop (let pg-boss
-  // drain in-flight enqueues) → pool.end (release Postgres connections).
-  const shutdown = async (signal: string): Promise<void> => {
-    console.log(`[@usetheo/rag-api] received ${signal}; shutting down...`);
-    const deadline = setTimeout(() => {
-      console.error(`[@usetheo/rag-api] graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms; forcing exit`);
-      process.exit(1);
-    }, SHUTDOWN_DEADLINE_MS);
-    deadline.unref();
-    try {
-      await new Promise<void>((resolve, reject) => {
+  // F-arch-8 fix: unify graceful drain via setupGracefulDrain from T2.6.
+  // Previously this file had a bespoke try/finally + deadline loop that
+  // diverged from worker.ts's pattern (DRY violation that re-created the
+  // problem the T2.6 in-tree helper was supposed to solve). Both
+  // entrypoints now share ONE drain contract. Errors from individual
+  // drainables are wrapped to log + continue (the previous bespoke
+  // implementation swallowed errors via per-drainable try/catch; the
+  // helper aborts on first throw, so we adapt each drainable to be
+  // best-effort to preserve the previous semantics).
+  const drainables: (() => Promise<void>)[] = [
+    () =>
+      new Promise<void>((resolve) => {
         server.close((err) => {
-          if (err) reject(err);
-          else resolve();
+          if (err) console.error('[@usetheo/rag-api] server.close() failed during shutdown:', err);
+          resolve();
         });
-      });
-    } finally {
-      if (queue !== undefined) {
-        try {
-          await queue.stop();
-        } catch (err) {
-          console.error('[@usetheo/rag-api] queue.stop() failed during shutdown:', err);
-        }
+      }),
+  ];
+  if (queue !== undefined) {
+    drainables.push(async () => {
+      try {
+        await queue.stop();
+      } catch (err) {
+        console.error('[@usetheo/rag-api] queue.stop() failed during shutdown:', err);
       }
-      if (pool !== undefined) {
-        try {
-          await pool.end();
-        } catch (err) {
-          console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', err);
-        }
+    });
+  }
+  if (pool !== undefined) {
+    drainables.push(async () => {
+      try {
+        await pool.end();
+      } catch (err) {
+        console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', err);
       }
-      clearTimeout(deadline);
-      process.exit(0);
-    }
-  };
-
-  process.on('SIGTERM', () => {
-    void shutdown('SIGTERM');
-  });
-  process.on('SIGINT', () => {
-    void shutdown('SIGINT');
+    });
+  }
+  setupGracefulDrain({
+    drainables,
+    timeoutMs: SHUTDOWN_DEADLINE_MS,
+    logger: {
+      info: (obj, msg) => console.log(`[@usetheo/rag-api] ${msg}`, obj),
+      error: (obj, msg) => console.error(`[@usetheo/rag-api] ${msg}`, obj),
+    },
   });
   /* eslint-enable no-console */
 }
