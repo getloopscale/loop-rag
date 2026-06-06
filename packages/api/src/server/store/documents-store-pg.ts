@@ -82,6 +82,21 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
 
   return {
     async create(input: CreateDocumentInput): Promise<Document> {
+      // F-db-7 absorbed: 9 fields explicitly supplied; 6 fields fall to
+      // DB defaults intentionally (slice-mínimo Document shape does not
+      // surface them):
+      //   - current_step: NULL (nullable; T3.3 checkpoints carry per-stage
+      //     progress, current_step is a denormalised cache to be wired by
+      //     the r4-api-worker-pipeline-wiring backlog slice).
+      //   - external_id: NULL (nullable; caller-supplied idempotency-axis
+      //     parallel to idempotency_key; partial unique idx allows null).
+      //   - size_bytes / page_count / chunk_count: NULL (nullable; written
+      //     by the real pipeline.ingest stages, not the placeholder).
+      //   - errors: ARRAY[]::text[] (DB default; worker writes parsing /
+      //     embedding errors as a text[] when r4-api-worker-pipeline-wiring
+      //     ships; today no caller writes to it).
+      // When the wiring slice lands and any of these become hot-path,
+      // surface them via CreateDocumentInput at that point.
       const id = `${ID_PREFIX}${createId()}`;
       const [row] = await db
         .insert(documents)
@@ -211,6 +226,13 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           and(
             eq(documents.collection_id, collection_id),
             eq(documents.sha256_hash, sha256_hash),
+            // F-db-6 absorbed: belt-and-suspenders alongside the early
+            // return above. The `ne(...)` documents the contract with the
+            // partial unique idx `WHERE sha256_hash != ''` at the SQL
+            // layer; Postgres planner collapses `eq(x,$1) AND ne(x,'')`
+            // to `eq` when $1 != '' so the runtime cost is zero. Keeps
+            // the safety even if a future caller bypasses the early
+            // return by composing `eq+and` directly.
             ne(documents.sha256_hash, ''),
           ),
         )

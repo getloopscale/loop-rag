@@ -163,6 +163,19 @@ describe('createIngestJobHandler', () => {
     ).rejects.toBe(boom);
   });
 
+  // F-tests-9 absorbed: plan T4.1 TDD line 584 declared
+  // `test_worker_handler_retries_parsing_stage_failures_once_only (EC-15)`.
+  // EC-15's permissive clause "ONLY parsing-stage failures may use
+  // retryLimit:1" cannot be expressed via pg-boss v10 SendOption
+  // (whole-job semantics). The implementation defers retry-1 to backlog
+  // `r4-api-parsing-retry-once-only`. Until then the generic
+  // throw-propagation test above is the substitute. Surfaced here as
+  // `it.todo` so vitest --reporter=verbose lists the deferral at test
+  // discovery time.
+  it.todo(
+    'EC-15: parsing-stage retry-1 — deferred to backlog r4-api-parsing-retry-once-only',
+  );
+
   it('progresses through 3 stages writing 3 checkpoints + final status:ready transition (happy path)', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'pending';

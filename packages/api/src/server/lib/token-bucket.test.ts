@@ -37,18 +37,20 @@ describe('createTokenBucket', () => {
     await bucket.consume(key, 2); // drains burst
     const pending = bucket.consume(key, 2); // requires deficit=2 → sleep 2000ms
 
-    // Race: pending MUST NOT resolve before 2000ms elapse
-    let resolved = false;
-    void pending.then(() => {
-      resolved = true;
-    });
-
+    // F-tests-7 absorbed: Promise.race + microtask flush is deterministic
+    // under vitest 4. Previously a `void pending.then(() => resolved=true)`
+    // pattern relied on the resolved flag flipping between
+    // advanceTimersByTimeAsync ticks, which is microtask-timing dependent.
     await vi.advanceTimersByTimeAsync(1999);
-    expect(resolved).toBe(false);
+    await Promise.resolve(); // drain any queued microtasks
+    const winnerBefore = await Promise.race([
+      pending,
+      Promise.resolve('not-yet'),
+    ]);
+    expect(winnerBefore).toBe('not-yet');
 
     await vi.advanceTimersByTimeAsync(1);
-    await pending;
-    expect(resolved).toBe(true);
+    await pending; // must resolve now without hanging
   });
 
   it('refill at ratePerMinute rate is correct (continuous accumulation)', async () => {
@@ -75,16 +77,17 @@ describe('createTokenBucket', () => {
     await vi.advanceTimersByTimeAsync(60_000); // 60s idle would generate 60 tok unbounded
 
     const pending = bucket.consume(key, 4); // bucket capped at 3; needs deficit=1 → sleep 1000ms
-    let resolved = false;
-    void pending.then(() => {
-      resolved = true;
-    });
 
+    // F-tests-7 absorbed: Promise.race deterministic pattern.
     await vi.advanceTimersByTimeAsync(999);
-    expect(resolved).toBe(false);
+    await Promise.resolve();
+    const winnerBefore = await Promise.race([
+      pending,
+      Promise.resolve('not-yet'),
+    ]);
+    expect(winnerBefore).toBe('not-yet');
     await vi.advanceTimersByTimeAsync(1);
     await pending;
-    expect(resolved).toBe(true);
   });
 
   it('multiple keys have independent buckets (draining one does not affect another)', async () => {

@@ -254,7 +254,7 @@ VERIFY:  psql $LOOPKNOWLEDGE_PG_URI -c "SELECT extversion FROM pg_extension WHER
 ```
 RED:     N/A
 GREEN:   psql $LOOPKNOWLEDGE_PG_URI -c "\d documents" returns table with sha256_hash + idempotency_key columns; "\d document_checkpoints" returns 4 columns; "\d collection_quotas" returns limits columns
-VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_sha256_hash_unique'" returns 1 row
+VERIFY:  psql -c "SELECT 1 FROM pg_indexes WHERE indexname='documents_collection_sha256_unique'" returns 1 row  -- F-xval-9 fix: load-bearing idx name aligns with T4.2 EC-2 recovery (L636) + T1.2 schema (L871).
 ```
 
 **Acceptance Criteria:**
