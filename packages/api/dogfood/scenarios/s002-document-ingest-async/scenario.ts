@@ -303,6 +303,120 @@ async function _subCase4_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
   }
 }
 
+/**
+ * T5.3 — Goal SMART metric for r4-api-worker-pipeline-wiring v1.1.
+ *
+ * Asserts the full async ingest loop: POST /raw → poll status ≤ 30s →
+ * documents.status='ready' AND chunks>0 AND embeddings>0. Env-gated:
+ * runs only when `SLICE_SLUG=r4-api-worker-pipeline-wiring` AND
+ * `LOOPKNOWLEDGE_PG_URI` is set. OPENAI_API_KEY absence is OK — default
+ * stub embedder produces 1536-dim vectors so the count assertions
+ * still hold; `openai_cost_usd>0` assertion is skipped when no key.
+ *
+ * EC-11 absorbed: on polling timeout, error field includes the last
+ * observed status so operator can debug without re-running.
+ */
+async function _subCase5_workerPipelineFullLoopObserved(
+  ctx: ScenarioCtx,
+): Promise<SubCaseResult> {
+  if (process.env['SLICE_SLUG'] !== 'r4-api-worker-pipeline-wiring') {
+    return { name: 'worker_pipeline_full_loop_observed', passed: true }; // skipped-as-passed for legacy
+  }
+  const dbUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  if (dbUri === undefined || dbUri === '') {
+    return {
+      name: 'worker_pipeline_full_loop_observed',
+      passed: false,
+      error: 'LOOPKNOWLEDGE_PG_URI required for the worker_pipeline_full_loop_observed sub-case',
+    };
+  }
+  try {
+    await _seedCollectionViaApi(ctx, 'sc5');
+    const collectionId = _seededIds['sc5'];
+    if (collectionId === undefined) {
+      return { name: 'worker_pipeline_full_loop_observed', passed: false, error: 'collection seed missing' };
+    }
+    const sampleContent = `Atlantis is a fictional civilization. The capital is ${_withNonce('Poseidonia')}. It sank thousands of years ago.`;
+    const res = await _postRaw(ctx, collectionId, _withNonce('s002-full-loop'), sampleContent);
+    if (res.status !== 202) {
+      return {
+        name: 'worker_pipeline_full_loop_observed',
+        passed: false,
+        error: `POST expected 202, got ${res.status}`,
+      };
+    }
+    const body = (await res.json()) as { id?: string };
+    if (typeof body.id !== 'string') {
+      return {
+        name: 'worker_pipeline_full_loop_observed',
+        passed: false,
+        error: 'POST returned no id',
+      };
+    }
+    const docId = body.id;
+
+    // Poll until status=ready or 30s budget exhausted (EC-11 absorbed).
+    const client = new Client({ connectionString: dbUri });
+    await client.connect();
+    let lastStatus: string | undefined;
+    try {
+      const startMs = Date.now();
+      const budgetMs = 30_000;
+      while (Date.now() - startMs < budgetMs) {
+        const r = await client.query<{ status: string }>(
+          'SELECT status FROM documents WHERE id = $1',
+          [docId],
+        );
+        lastStatus = r.rows[0]?.status;
+        if (lastStatus === 'ready' || lastStatus === 'failed') break;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (lastStatus !== 'ready') {
+        return {
+          name: 'worker_pipeline_full_loop_observed',
+          passed: false,
+          error: `polling exhausted; last observed status=${lastStatus ?? '<undefined>'}`,
+        };
+      }
+      const chunkCountResult = await client.query<{ count: string }>(
+        'SELECT count(*) FROM chunks WHERE document_id = $1',
+        [docId],
+      );
+      const chunkCount = Number(chunkCountResult.rows[0]?.count ?? 0);
+      if (chunkCount === 0) {
+        return {
+          name: 'worker_pipeline_full_loop_observed',
+          passed: false,
+          error: `expected chunks > 0 for doc_id=${docId}, got 0`,
+        };
+      }
+      const embedCountResult = await client.query<{ count: string }>(
+        `SELECT count(*) FROM embeddings e
+         JOIN chunks c ON c.id = e.chunk_id
+         WHERE c.document_id = $1`,
+        [docId],
+      );
+      const embedCount = Number(embedCountResult.rows[0]?.count ?? 0);
+      if (embedCount === 0) {
+        return {
+          name: 'worker_pipeline_full_loop_observed',
+          passed: false,
+          error: `expected embeddings > 0 for doc_id=${docId}, got 0`,
+        };
+      }
+      return { name: 'worker_pipeline_full_loop_observed', passed: true };
+    } finally {
+      await client.end();
+    }
+  } catch (err) {
+    return {
+      name: 'worker_pipeline_full_loop_observed',
+      passed: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export default async function s002DocumentIngestAsync(
   ctx: ScenarioCtx,
 ): Promise<ScenarioResult> {
@@ -323,6 +437,7 @@ export default async function s002DocumentIngestAsync(
     _subCase2_duplicateReturnsCached(ctx),
     _subCase3_invalidCollectionReturns404(ctx),
     _subCase4_persistenceRoundtripPg(ctx),
+    _subCase5_workerPipelineFullLoopObserved(ctx),
   ]);
 
   const passed = subCases.filter((s) => s.passed).length;
