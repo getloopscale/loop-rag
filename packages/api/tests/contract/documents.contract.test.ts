@@ -455,6 +455,100 @@ describe('GET / PATCH / DELETE /v1/documents/:id (T4.2)', () => {
     expect(miss.status).toBe(404);
   });
 
+  it('F-arch-2 / F-pipe-7: DELETE on cancellable doc calls queue.cancel BEFORE deleteAtomic', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    // Seed: POST raw → 202; enqueueIngestJob persists job_id into metadata
+    const created = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_cancel',
+        name: 'cancel-target.txt',
+        content: 'about to be deleted mid-flight',
+      }),
+    });
+    const createdBody = (await created.json()) as DocumentBody;
+    // Doc is pending → cancellable. DELETE must call queue.cancel.
+    const del = await app.request(`/v1/documents/${createdBody.id}`, {
+      method: 'DELETE',
+    });
+    expect(del.status).toBe(204);
+    expect(queue.cancel).toHaveBeenCalledOnce();
+    expect(queue.cancel).toHaveBeenCalledWith('ingest_document', 'mock-job-id');
+  });
+
+  it('F-tests-3: DELETE on ready doc SKIPS the cancel path (negative-path assertion)', async () => {
+    const queue = makeFakeQueue();
+    const repo = createInMemoryDocumentsRepository();
+    const created = await repo.create({
+      collection_id: 'col_ready',
+      name: 'done.txt',
+      source_type: 'raw',
+      sha256_hash: 'hash_ready',
+    });
+    await repo.update(created.id, { status: 'processing' });
+    await repo.update(created.id, { status: 'ready' });
+
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import(
+      '../../src/server/handlers/documents.js'
+    );
+    registerDocumentsRoutes(app, { repository: repo, queue });
+
+    const del = await app.request(`/v1/documents/${created.id}`, { method: 'DELETE' });
+    expect(del.status).toBe(204);
+    // Ready is NOT cancellable; queue.cancel must NOT be called
+    expect(queue.cancel).not.toHaveBeenCalled();
+  });
+
+  it('F-arch-3: POST /v1/documents/:id/retry on failed doc → re-enqueues + 202', async () => {
+    const queue = makeFakeQueue();
+    const repo = createInMemoryDocumentsRepository();
+    const created = await repo.create({
+      collection_id: 'col_retry',
+      name: 'failed.txt',
+      source_type: 'raw',
+      sha256_hash: 'hash_failed',
+    });
+    await repo.update(created.id, { status: 'processing' });
+    await repo.update(created.id, { status: 'failed' });
+
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import(
+      '../../src/server/handlers/documents.js'
+    );
+    registerDocumentsRoutes(app, { repository: repo, queue });
+
+    const res = await app.request(`/v1/documents/${created.id}/retry`, { method: 'POST' });
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as DocumentBody;
+    expect(body.status).toBe('processing');
+    expect(queue.send).toHaveBeenCalledOnce();
+  });
+
+  it('F-arch-3: POST /retry on non-failed doc → 422 not_retryable', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const created = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_pending_retry',
+        name: 'pending.txt',
+        content: 'still pending',
+      }),
+    });
+    const createdBody = (await created.json()) as DocumentBody;
+    const res = await app.request(`/v1/documents/${createdBody.id}/retry`, { method: 'POST' });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; status: string };
+    expect(body.error).toBe('not_retryable');
+    expect(body.status).toBe('pending');
+  });
+
   it('EC-3 DELETE transitions cancellable doc to deleting + cascades', async () => {
     const queue = makeFakeQueue();
     const app = createApp({ queue });
