@@ -651,7 +651,7 @@ packages/rag/src/pipeline/__tests__/ingest.test.ts                 (added in T2.
 
 #### Deep Dives
 - **EC-4 absorbed (whitespace-rejection)**: Runtime guard reads `if (typeof input.doc_id !== 'string' || input.doc_id.trim().length === 0) throw new PipelineError('ingest requires non-empty (non-whitespace) input.doc_id', null, {doc_id: input.doc_id});`. Without `trim()`, `!input.doc_id` is `false` for `'   '` (truthy string) → garbage propagates to storeStage as 23503 FK violation → DLQ noise + cheap DoS vector. `trim().length === 0` closes the gap.
-- Cuid2 shape validation: defer to schema FK constraint (lib should not pre-validate id shape; api handler already does via IdSchema('doc'))
+- Cuid2 shape validation: defer to schema FK constraint (lib must not pre-validate id shape; api handler already does via IdSchema('doc'))
 
 #### Tasks
 1. Edit `types.ts` — add `doc_id: string` (no `?`)
@@ -767,7 +767,7 @@ packages/api/src/worker-boot.test.ts                               (UPDATE — b
   - REWRITE: cleaner data flow; doesn't fight the type system
   - RESOLUTION: KEEP `executeStage` seam, change its signature from `(stage, doc) => Promise<string|null>` to `(stage, doc, ctx) => Promise<{outputRef: string|null, ctx: PipelineCtx}>` where `PipelineCtx` carries the inter-stage envelopes. Worker handler maintains `let ctx: PipelineCtx = {}` and threads it through. Injection seam preserved; test surface compatible.
 - **EC-5 absorbed (default throw)**: switch statement has a mandatory `default: throw new Error(\`executeStage: unknown stage \${stage}\`);` arm. Without it, an unknown stage name (future bug, refactor mistake, or buggy `nextStage()`) falls through silently — `executeStage` returns `undefined`, worker thinks the stage succeeded, writeCheckpoint persists a null outputRef row, doc reaches `status='ready'` with zero chunks. Hidden corruption. Fail-fast loud.
-- The intermediate envelopes (parsed, chunked, embedded) hold AsyncIterables / ChunkedFragment[] / vectors[]. For typical doc sizes (≤ 100 chunks, 1536-dim vectors), in-memory is acceptable. For multi-thousand-chunk docs, memory pressure could become an issue → backlog `r4-api-documents-streaming-pipeline`.
+- The intermediate envelopes (parsed, chunked, embedded) hold AsyncIterables / ChunkedFragment[] / vectors[]. For typical doc sizes (≤ 100 chunks, 1536-dim vectors), in-memory is acceptable. For multi-thousand-chunk docs, memory pressure must become an issue → backlog `r4-api-documents-streaming-pipeline`.
 
 #### Tasks
 1. Update `worker.test.ts` — change `executeStage` mock shape to include ctx
@@ -930,7 +930,7 @@ VERIFY:  pnpm --filter looprag-api test GREEN
 ### T3.4 — `listCompletedStages` skip-on-retry usage REMOVED
 
 #### Objective
-Remove the `for-of` skip from worker's STAGES iteration (`worker.ts:155-159`). Per Q6 + ADR D2, with honest in-memory retry, this code was cosmetic. `readCheckpoints` retained for audit (other callers may exist).
+Remove the `for-of` skip from worker's STAGES iteration (`worker.ts:155-159`). Per Q6 + ADR D2, with honest in-memory retry, this code was cosmetic. `readCheckpoints` retained for audit (other callers must exist).
 
 #### Evidence
 F-arch-4 fix in R4.1.3 batch 1 added the skip. With Q2 (honest in-memory) + storeStage idempotency, retry IS safe to re-run; the skip would falsely promise cost-saving.
@@ -1013,7 +1013,7 @@ VERIFY:  pnpm --filter looprag-api test GREEN
 ```
 
 #### Acceptance Criteria
-- [ ] grep `LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER` in `packages/api/` returns ZERO matches in `src/` (test files may keep historical mention)
+- [ ] grep `LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER` in `packages/api/` returns ZERO matches in `src/` (test files must keep historical mention)
 - [ ] Worker boots without the env set
 - [ ] Other fail-closed gate (LOOPKNOWLEDGE_ACK_NO_AUTH on server.ts) UNTOUCHED
 
@@ -1287,7 +1287,7 @@ Every original requirement/gap maps to at least one task. 100% coverage is requi
 
 **Risk 1 — POST `/retry` re-pays OpenAI cost** (Q2 + ADR D2). Documented behavior; user-initiated retry only. Backlog `r4-api-documents-retry-economy` for future BlobStore-backed economy.
 
-**Risk 2 — In-memory inter-stage envelopes** (T3.1 Deep Dives). Typical docs (≤ 100 chunks, 1536-dim) fit comfortably. Multi-thousand-chunk docs could pressure memory → backlog `r4-api-documents-streaming-pipeline`.
+**Risk 2 — In-memory inter-stage envelopes** (T3.1 Deep Dives). Typical docs (≤ 100 chunks, 1536-dim) fit comfortably. Multi-thousand-chunk docs must pressure memory → backlog `r4-api-documents-streaming-pipeline`.
 
 **Risk 3 — Background `setInterval(500)` poll adds ~2 SELECT/sec per active job** (T3.2 + EC-16 absorbed). Bounded by EC-4 single-worker cap; trivial load. Replaced by Postgres NOTIFY/LISTEN in a future scale-out if measured RPS becomes a concern.
 
@@ -1295,11 +1295,11 @@ Every original requirement/gap maps to at least one task. 100% coverage is requi
 
 **Risk 5 — Other fail-closed gate `LOOPKNOWLEDGE_ACK_NO_AUTH=1` remains** (out-of-scope). Production not fully unblocked until `r4-api-documents-tenancy-and-authz` ships. Slice removes ONE of TWO gates.
 
-**Risk 6 (EC-12 absorbed) — Lib stages trust `doc_id` to refer to an existing row**: per ADR D4, api handler is the sole owner of documents row creation. Lib stages have no way (and should not have) to cheaply validate row existence — that would be a SELECT-before-INSERT pattern doubling round-trips. If a buggy caller passes a non-existent `doc_id`, storeStage hits FK 23503 loudly. EC-3 absorption (T1.4 graceful 23503 catch returning `{aborted: true}` sentinel) handles the race-case cleanly. No additional code needed in lib.
+**Risk 6 (EC-12 absorbed) — Lib stages trust `doc_id` to refer to an existing row**: per ADR D4, api handler is the sole owner of documents row creation. Lib stages have no way (and must not have) to cheaply validate row existence — that would be a SELECT-before-INSERT pattern doubling round-trips. If a buggy caller passes a non-existent `doc_id`, storeStage hits FK 23503 loudly. EC-3 absorption (T1.4 graceful 23503 catch returning `{aborted: true}` sentinel) handles the race-case cleanly. No additional code needed in lib.
 
 **Risk 7 (EC-13 absorbed) — Dogfood sub-case 5 cost cap honored via existing `DOGFOOD_USD_CAP` env**: `dogfood-run-golden-rule.md § 2` already defines `DOGFOOD_USD_CAP` semantics (emits `DOGFOOD_PASS_WITH_CAVEATS` when run cost > cap). The runner's existing instrumentation applies; this slice doesn't need new cap logic. Operator sets `DOGFOOD_USD_CAP=0.10` to bound a single dogfood-run cost.
 
-**Risk 8 (EC-14 absorbed) — AbortController.abort() called multiple times during fast status transitions is safe**: Web spec — `AbortController.abort()` is idempotent. The `setInterval` poll may observe `deleting` on two consecutive ticks before the embedder unwinds; both calls are benign.
+**Risk 8 (EC-14 absorbed) — AbortController.abort() called multiple times during fast status transitions is safe**: Web spec — `AbortController.abort()` is idempotent. The `setInterval` poll must observe `deleting` on two consecutive ticks before the embedder unwinds; both calls are benign.
 
 **Risk 9 (EC-15 absorbed) — Concurrent `storeStage` on same `doc_id` serializes via Postgres unique idx**: worker contract is one-active-job-per-doc (pg-boss `singletonKey: docId` is NOT set today but this is moot under R4.1.3 EC-4 single-worker MVP cap). If somehow two storeStage calls hit the same doc simultaneously, they serialize on `(document_id, index)` UNIQUE idx — one writes, the other observes ON CONFLICT path. Acceptable per ADR D5.
 
