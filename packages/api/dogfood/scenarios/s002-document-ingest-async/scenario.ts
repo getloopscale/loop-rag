@@ -308,6 +308,15 @@ export default async function s002DocumentIngestAsync(
 ): Promise<ScenarioResult> {
   const startedAt = Date.now();
 
+  // F-tests-6 absorbed: reset module-level `_seededIds` at each scenario
+  // invocation so consecutive dogfood-run calls (e.g., within a long-
+  // running CI session) start from a clean map. Each sub-case writes a
+  // distinct key (sc1/sc2/sc4) so Promise.all parallelism is still safe;
+  // the reset is for run-to-run determinism, not intra-run isolation.
+  for (const k of Object.keys(_seededIds)) {
+    delete _seededIds[k];
+  }
+
   // Each sub-case seeds its own collection — independent; safe to parallelize
   const subCases = await Promise.all([
     _subCase1_postRawCreatesPendingDoc(ctx),

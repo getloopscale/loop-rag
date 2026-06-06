@@ -76,7 +76,9 @@ const MAX_FETCH_BYTES = Number(
   process.env['DOCUMENTS_MAX_FETCH_BYTES'] ?? 26_214_400,
 ); // 25 MB default for fetched URLs
 
-export interface PostRawBody {
+// F-wire-5 absorbed: internal-only types (consumed only in this file
+// to type request bodies and the handler-deps surface) — drop `export`.
+interface PostRawBody {
   readonly collection_id: string;
   readonly name: string;
   readonly content: string;
@@ -85,7 +87,7 @@ export interface PostRawBody {
   readonly metadata?: Record<string, unknown>;
 }
 
-export interface PostUrlBody {
+interface PostUrlBody {
   readonly collection_id: string;
   readonly name: string;
   readonly url: string;
@@ -94,7 +96,7 @@ export interface PostUrlBody {
   readonly metadata?: Record<string, unknown>;
 }
 
-export interface DocumentsRoutesDeps {
+interface DocumentsRoutesDeps {
   readonly repository: DocumentsRepository;
   /** Optional pg-boss queue. When absent, POST endpoints return 503. */
   readonly queue?: PgBoss;
