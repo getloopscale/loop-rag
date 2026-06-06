@@ -46,7 +46,7 @@
 | T5.1 | Phase 5 / T5.1 — vitest.integration documents-pg.integration.test.ts (9 scenarios; 4 deferred) | committed | pass | pass | n/a | eaf675b |
 | T5.2 | Phase 5 / T5.2 — dogfood s002 + FK 404 + runner fake-queue | committed | pass | pass | pass (DOGFOOD_PASS) | 36e89e0 |
 | T5.3 | Phase 5 / T5.3 — docker compose api + worker (replicas:1 per EC-4) | committed | pass | defer | n/a | 70db341 |
-| T6.1 | Phase 6 / T6.1 — CHANGELOG [Unreleased] § Added entry | pending | — | — | — | — |
+| T6.1 | Phase 6 / T6.1 — CHANGELOG [Unreleased] § Added (consolidated R4.1.3 entry) | committed | pass | n/a | n/a | 704ab6a |
 | T6.2 | Phase 6 / T6.2 — packages/api/ROADMAP.md R4.1.3 status → Done | pending | — | — | — | — |
 
 Status legend: `pending` / `red` / `green` / `refactor` / `wired` / `committed` / `blocked` / `done`
