@@ -9,16 +9,28 @@
  * in-memory fallback is used and a warning is logged so operators
  * notice that data will NOT survive restart.
  *
+ * R4.1.3 T4.3: also resolves a `pg-boss` queue via `resolveQueue` (same
+ * `LOOPRAG_PG_URI` per ADR D1 — pg-boss co-locates in the LOOPRAG
+ * Postgres schema). The queue is injected into `createApp({pool, queue})`
+ * so POST `/v1/documents/raw` + `/url` can enqueue ingest jobs. Without
+ * the queue, those endpoints return 503. Worker boot (the consumer of
+ * those jobs) is a SEPARATE process — see `packages/api/src/worker.ts`
+ * + the `worker` npm script + T5.3 docker-compose worker service.
+ *
  * F-dom-3 + F-dom-4 absorbed: Pool tuning (connectionTimeoutMillis,
  * idleTimeoutMillis, application_name) prevents the ~120s OS TCP
  * retry hang on misconfigured URIs. SIGTERM/SIGINT shutdown wraps
- * the server.close + pool.end in try/finally + a deadline so container
- * shutdowns are bounded even when graceful drain fails.
+ * the server.close + queue.stop + pool.end in try/finally + a deadline
+ * so container shutdowns are bounded even when graceful drain fails.
+ * Drain ORDER on shutdown: server.close → queue.stop → pool.end (HTTP
+ * acceptors first, queue producers second, pool resources last).
  */
 import { serve } from '@hono/node-server';
 import { Pool, type PoolConfig } from 'pg';
+import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { resolveQueue } from './server/lib/queue.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
 
@@ -62,17 +74,28 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   /* eslint-disable no-console */
   const port = Number(process.env['PORT'] ?? 8787);
   const pool = resolvePool({ env: process.env, warn: (msg) => console.warn(msg) });
+  const queue = resolveQueue({ env: process.env, warn: (msg) => console.warn(msg) });
 
-  const app = createApp(pool === undefined ? {} : { pool });
+  const opts: { pool?: Pool; queue?: PgBoss } = {};
+  if (pool !== undefined) opts.pool = pool;
+  if (queue !== undefined) opts.queue = queue;
+  const app = createApp(opts);
+
+  if (queue !== undefined) {
+    queue.start().catch((err) => {
+      console.error('[looprag-api] queue.start() failed at boot:', err);
+    });
+  }
 
   const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
     console.log(`looprag-api listening on http://127.0.0.1:${actualPort}`);
   });
 
-  // F-dom-3 absorbed: shutdown wraps server.close + pool.end in
-  // try/finally + a hard deadline so containers exit even when one
-  // of the graceful drains hangs (wedged client connection, broken
-  // pool, etc).
+  // F-dom-3 absorbed + R4.1.3 T4.3: shutdown wraps server.close +
+  // queue.stop + pool.end in try/finally + a hard deadline so containers
+  // exit even when one of the graceful drains hangs. Drain ORDER:
+  // server.close (stop accepting new requests) → queue.stop (let pg-boss
+  // drain in-flight enqueues) → pool.end (release Postgres connections).
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[looprag-api] received ${signal}; shutting down...`);
     const deadline = setTimeout(() => {
@@ -88,6 +111,13 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
         });
       });
     } finally {
+      if (queue !== undefined) {
+        try {
+          await queue.stop();
+        } catch (err) {
+          console.error('[looprag-api] queue.stop() failed during shutdown:', err);
+        }
+      }
       if (pool !== undefined) {
         try {
           await pool.end();

@@ -138,3 +138,71 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
     logger: deps.logger,
   });
 }
+
+// Boot — only executed when this file is the entry point (`pnpm worker`,
+// `tsx src/worker.ts`, or `node --import tsx src/worker.ts`).
+// NOT executed when this file is imported by tests.
+//
+// T4.3 composition root: resolves pool + queue, wires Postgres repos,
+// builds the ingest handler with a placeholder `executeStage` (the
+// pipeline-ingest fragment wiring against `looprag` lands in a
+// future slice — `r4-api-worker-pipeline-wiring`). The current scaffold
+// boots the queue + registers the handler; failed jobs land in DLQ as
+// expected (EC-15 retryLimit:0 base policy honored).
+if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  /* eslint-disable no-console */
+  void (async (): Promise<void> => {
+    const { resolveQueue } = await import('./server/lib/queue.js');
+    const { resolvePool } = await import('./server.js');
+    const { createPostgresDocumentsRepository } = await import(
+      './server/store/documents-store-pg.js'
+    );
+    const { createPostgresCheckpointsRepository } = await import(
+      './server/store/checkpoints-store-pg.js'
+    );
+
+    const logger: DrainLogger = {
+      info: (obj, msg) => console.log(`[worker] ${msg}`, obj),
+      error: (obj, msg) => console.error(`[worker] ${msg}`, obj),
+    };
+    const warn = (msg: string): void => {
+      console.warn(msg);
+    };
+
+    const pool = resolvePool({ env: process.env, warn });
+    const queue = resolveQueue({ env: process.env, warn });
+
+    if (pool === undefined || queue === undefined) {
+      console.error(
+        '[worker] LOOPRAG_PG_URI required for worker boot — both pool and queue must resolve. Exiting 1.',
+      );
+      process.exit(1);
+    }
+
+    const docsRepo = createPostgresDocumentsRepository(pool);
+    const checkpointsRepo = createPostgresCheckpointsRepository(pool);
+
+    // Placeholder executeStage: writes a marker output_ref and returns.
+    // Real pipeline.ingest wiring lands at slice
+    // `r4-api-worker-pipeline-wiring` (out of scope for r4-api-documents
+    // MVP per T4.1 EC-15 absorbed scope).
+    const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
+      logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
+      return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
+    };
+
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage,
+      logger,
+    });
+
+    await setupWorker({ pool, queue, handler, logger });
+    console.log('[worker] looprag-api worker started; awaiting ingest_document jobs');
+  })().catch((err) => {
+    console.error('[worker] fatal boot error:', err);
+    process.exit(1);
+  });
+  /* eslint-enable no-console */
+}
