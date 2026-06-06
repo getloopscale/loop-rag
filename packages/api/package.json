@@ -15,6 +15,7 @@
     "test:dogfood": "vitest run --config vitest.dogfood.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "tsx src/server.ts",
+    "worker": "tsx src/worker.ts",
     "smoke": "bash scripts/smoke.sh",
     "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
   },
@@ -26,6 +27,7 @@
     "drizzle-orm": "^0.45.0",
     "hono": "^4.6.0",
     "pg": "^8.13.0",
+    "pg-boss": "^10.4.2",
     "zod": "^3.25.0"
   },
   "devDependencies": {

@@ -2,7 +2,6 @@
 name: code-quality
 description: Audit project code for dead symbols, fabricated APIs, cross-package orphans, and weak test quality across Go, Python, TypeScript, and Rust (per rules/code-quality-languages.txt enablement). Auto-detects manifests; runs knip + vulture + cargo-udeps + deadcode + tree-sitter symbol fabrication checks + ast-grep cross-package wiring + stryker/mutmut mutation testing. Read-only by design (never edits code). Use after /implement completes its halt-loop, before /review begins — or standalone for periodic audits.
 user-invocable: true
-paths: ["**/*.go", "**/*.py", "**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.rs", "**/*.java", "**/*.kt", "go.mod", "package.json", "pyproject.toml", "Cargo.toml"]
 allowed-tools: Read Glob Grep Bash Write Edit
 argument-hint: "[plan-slug] (optional — bind audit to a plan's Critical paths section)"
 ---

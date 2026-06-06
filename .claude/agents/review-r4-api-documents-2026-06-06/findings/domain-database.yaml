@@ -1,0 +1,483 @@
+agent: review-r4-api-documents-domain-database
+review_target: main..HEAD for plan r4-api-documents
+domain: database
+domain_specific_patterns_checked:
+  - "schema migration discipline (drizzle journal sync vs ad-hoc psql)"
+  - "sentinel-empty pattern + partial unique idx (sha256_hash != '')"
+  - "23505/23503 error introspection through Drizzle wrapping (DrizzleQueryError.cause)"
+  - "SELECT FOR UPDATE for lost-update prevention in PATCH path"
+  - "FK cascade discipline (document_checkpoints, collection_quotas, chunks/embeddings)"
+  - "race condition coverage between handler PATCH/DELETE and worker per-stage update"
+  - "load-bearing constraint name coupling (handler ↔ schema)"
+  - "HNSW index preservation under drizzle-kit push (operator migration story)"
+  - "state machine vs lib divergence (api-side 'deleting' not in lib)"
+  - "typed columns vs jsonb (ADR D6 — collection_quotas)"
+
+findings:
+  - id: F-db-1
+    severity: HIGH
+    file: packages/rag/src/vectorstore/migrations/meta/_journal.json
+    line: 1
+    plan_ref: T0.2 + ADR D7 — schema migration coordinated with packages/rag
+    domain_anchor: drizzle-kit migration discipline; implementation log iter 6 (SHA = T0.2)
+    summary: |
+      Drizzle migration journal is OUT-OF-SYNC with schema.ts after T1.2. Only
+      0000_striped_bloodstorm.sql exists; the four T1.2 additions
+      (documents.sha256_hash, documents.idempotency_key, document_checkpoints,
+      collection_quotas, plus three new partial unique idxs) live only in
+      schema.ts and were applied via direct psql BEGIN/COMMIT with IF NOT
+      EXISTS guards (per implementation log iter 3 / SHA from log line 103).
+      No 0001_*.sql migration file generated; meta/_journal.json still
+      stops at idx=0.
+    evidence: |
+      $ ls packages/rag/src/vectorstore/migrations/
+        0000_striped_bloodstorm.sql
+        meta/
+      $ cat meta/_journal.json
+        {"version":"7","dialect":"postgresql","entries":[
+          {"idx":0,"version":"7","when":1780427325908,
+           "tag":"0000_striped_bloodstorm","breakpoints":true}]}
+
+      Implementation log iter 6 confirms:
+        "drizzle-kit push proposed DROP INDEX embeddings_vector_hnsw
+         (HNSW created out-of-band via ensureHnswIndex helper from R1.4)
+         ... MAJOR risk — would break R1.4 vector retrieval. Applied
+         additive migration via direct psql BEGIN/COMMIT (IF NOT EXISTS
+         guards = idempotent re-run safe)"
+    consequences: |
+      1. A fresh checkout that runs `pnpm --filter looprag run db:push`
+         (per plan T0.2 ACs, line 251) will NOT install T1.2 columns —
+         drizzle-kit only knows about migration 0000. The operator MUST
+         know to also paste the ad-hoc DDL. This is an undocumented gap.
+      2. Future `drizzle-kit generate` will produce a 0001 migration that
+         (a) ADDS the four T1.2 objects AND (b) DROPs `embeddings_vector_hnsw`
+         again (the exact problem T0.2 dodged), because schema.ts is now
+         the diff target and HNSW is still not modelled there.
+      3. CI bootstrap from scratch cannot reproduce the production schema
+         without manual operator intervention.
+    recommended_action: |
+      Option A (preferred): Generate `0001_<tag>.sql` via `drizzle-kit
+      generate` AND hand-edit out the `DROP INDEX embeddings_vector_hnsw`
+      hunk (keep ONLY the additive T1.2 statements). Commit alongside the
+      regenerated _journal.json idx=1 entry. Document in
+      packages/rag/ROADMAP.md or a comment block why the file was
+      hand-edited (the HNSW preservation rationale).
+      Option B: Promote `ensureHnswIndex` from the test helper to a
+      production migration utility so HNSW is part of the canonical schema
+      state; THEN drizzle-kit generate cleanly. Bigger change but ends
+      the special-casing forever.
+      Either way, do this NOW — every additional schema change compounds
+      the divergence.
+
+  - id: F-db-2
+    severity: HIGH
+    file: packages/api/src/server/handlers/documents.ts
+    line: 239
+    plan_ref: EC-3 absorbed (T4.2 DELETE coordinates with in-flight job)
+    domain_anchor: state-machine + ACID transactional boundaries
+    summary: |
+      The DELETE handler performs two SEPARATE database round-trips that
+      are NOT wrapped in a transaction: (1) `repository.update(id,
+      {status:'deleting'})`, (2) `repository.delete(id)`. Between them,
+      the worker may STILL be mid-stage (the worker's per-stage status
+      check at worker.ts:95 closes its own race but ONLY at stage
+      boundaries). Concretely: if the worker reads `doc.status` between
+      step (1) and step (2), it correctly aborts. But if it reads BEFORE
+      step (1), it executes the stage, and then `writeCheckpoint` at
+      worker.ts:100 INSERTs into document_checkpoints. The DELETE at
+      step (2) then ON DELETE CASCADEs the just-inserted checkpoint —
+      data integrity is preserved by the cascade FK, but the worker
+      ALSO calls `docsRepo.update(docId, {status:'ready'})` after the
+      loop (worker.ts:103), which fires `_validateStateTransition` in
+      `documents-store-pg.ts:141` and throws "invalid transition
+      deleting -> ready" — IF the row still exists. After the DELETE it
+      simply returns undefined (no row found). Neither path corrupts
+      data, but the worker logs an exception in the first case.
+    evidence: |
+      handlers/documents.ts:239-254:
+        if (isCancellable(doc.status)) {
+          await deps.repository.update(id, { status: 'deleting' });
+        }
+        await deps.repository.delete(id);
+
+      worker.ts:94-103:
+        for (const stage of STAGES) {
+          const doc = await deps.docsRepo.get(docId);
+          if (doc === undefined) return;
+          if (doc.status === 'deleting') return;
+          ...
+          await deps.executeStage(stage, doc);
+          await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
+        }
+        await deps.docsRepo.update(docId, { status: 'ready' });
+
+      documents-store-pg.ts:138-146:
+        if (!_validateStateTransition(...) ) {
+          throw new Error(`...invalid transition ${...} -> ${...}`);
+        }
+    consequences: |
+      1. The plan T4.2 EC-3 Deep Dive (plan line 648-668) explicitly
+         called for `queue.cancel(doc.internal.job_id)` BEFORE
+         `repo.delete(id)`. The implementation DEFERRED that
+         optimization (per handlers/documents.ts:23-27 docstring) but
+         did NOT replace it with a transactional wrapper around update
+         + delete. The worker self-abort closes correctness but only at
+         stage boundaries — there's no guarantee `deleting` is observed
+         BEFORE a stage's `executeStage(...)` finishes.
+      2. The worker's terminal `docsRepo.update(docId, {status:'ready'})`
+         can throw because `_validateStateTransition` rejects ANY
+         outgoing transition from `deleting` (lines 60 of
+         ingest-state-machine.ts: `deleting` set is empty).
+    recommended_action: |
+      Wrap the DELETE handler's `update + delete` in a Drizzle
+      transaction so the cascade and status mutation are atomic — this
+      will hold the row lock for the cascade duration, blocking the
+      worker's SELECT FOR UPDATE in its terminal `docsRepo.update`.
+      Defensively, the worker terminal `docsRepo.update(docId,
+      {status:'ready'})` should `getDoc -> if doc === undefined return`
+      (or wrap in try-catch matching the existing pattern) so the
+      planned-not-found case is silent rather than exception-throwing.
+      Alternatively, make the worker terminal update conditional on
+      doc.status !== 'deleting'.
+
+  - id: F-db-3
+    severity: MEDIUM
+    file: packages/api/src/server/store/documents-store-pg.ts
+    line: 124
+    plan_ref: SELECT FOR UPDATE pattern from R4.1.2 T1.2
+    domain_anchor: lost-update prevention vs status-aware path coverage
+    summary: |
+      The PATCH path uses `SELECT FOR UPDATE` + `_validateStateTransition`
+      check. This is correct for the PATCH-vs-PATCH race but does NOT
+      coordinate with the WORKER's update path. The worker (worker.ts:91,
+      worker.ts:103) calls `docsRepo.update` without holding any
+      application-level lock — it relies on the SELECT FOR UPDATE inside
+      the repository's `update` method (which is per-transaction, so
+      yes, locking IS happening — good). However, the worker's read at
+      worker.ts:95 (`docsRepo.get(docId)`) is a non-locking read, then
+      `executeStage` runs (potentially seconds — embedding round-trips),
+      then `writeCheckpoint` INSERTs. During that window, a PATCH could
+      land changing status. The worker doesn't re-check status before
+      the checkpoint INSERT or the terminal `update` to `ready`. This
+      means a PATCH that lands during the embedding stage could be
+      silently overwritten when the worker rolls the row to `ready`.
+    evidence: |
+      worker.ts:94-103:
+        for (const stage of STAGES) {
+          const doc = await deps.docsRepo.get(docId);  // non-locking
+          ...
+          await deps.executeStage(stage, doc);          // seconds
+          await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
+        }
+        await deps.docsRepo.update(docId, { status: 'ready' });
+
+      documents-store-pg.ts:124-161 (PATCH path):
+        return db.transaction(async (tx) => {
+          const existing = await tx.select()...for('update').limit(1);
+          ...
+          const [updated] = await tx.update(documents).set({...})...;
+        });
+    consequences: |
+      Race window: worker.get() at T0 → PATCH at T1 (sets name='renamed')
+      → worker executeStage finishes at T2 → worker.update({status:'ready'})
+      at T2 → terminal update OVERWRITES name with what `doc` had at T0
+      (because the worker's terminal update doesn't read fresh). Wait —
+      actually the worker.update only passes {status:'ready'} (line 103),
+      and the in-`update` path uses `input.name ?? existingRow.name`
+      (documents-store-pg.ts:151) so unchanged fields fall back to
+      existingRow. So `name='renamed'` IS preserved. False alarm on the
+      name race. But: status transition validation rejects
+      `processing → ready` is allowed only if the existing status is
+      still `processing`. If PATCH sets status to `failed` between T0
+      and T2, the worker's `update({status:'ready'})` will THROW
+      "invalid transition failed -> ready" (lines 60 of state-machine).
+      That's a leaked exception. Mild — worker logs it and the job is
+      marked failed by pg-boss anyway — but it's noisy.
+    recommended_action: |
+      The worker's terminal status update should be SAFE — either:
+      (a) Check current status before the update and skip if terminal
+          (mirrors the per-stage check pattern already in worker.ts:96-98),
+          OR
+      (b) Treat the validation error as expected (try/catch + info-log
+          rather than letting it propagate).
+      Option (a) is structurally cleaner — the pattern is already
+      established at worker.ts:96-98 (`if (isTerminal(doc.status))
+      return`). Apply the same gate at the terminal `update` to ready.
+
+  - id: F-db-4
+    severity: MEDIUM
+    file: packages/api/src/server/lib/pg-errors.ts
+    line: 14
+    plan_ref: EC-2 absorbed (race recovery via 23505 partial unique idx)
+    domain_anchor: error introspection contract through Drizzle wrapping
+    summary: |
+      `pg-errors.ts` has NO test file — there is no `pg-errors.test.ts` in
+      packages/api/src/server/lib/. The DrizzleQueryError.cause unwrap
+      chain (depth 5, while loop) is exercised only INDIRECTLY via the
+      integration test "EC-2 race: concurrent POST x5 same content"
+      (documents-pg.integration.test.ts:142). The contract test at
+      documents.contract.test.ts:243 stubs the error as
+      `Object.assign(new Error(...), {code:'23505'})` — that's a RAW pg
+      error shape (no Drizzle wrapper). Therefore the unit-test pyramid
+      has a GAP at the unwrap-through-DrizzleQueryError layer.
+    evidence: |
+      $ ls packages/api/src/server/lib/ | grep pg-errors
+      pg-errors.ts          # no .test.ts sibling
+
+      pg-errors.ts:32-51 (unwrap loop, depth 5):
+        function unwrapPgError(err: unknown): PgError | undefined {
+          let cursor: unknown = err;
+          let depth = 0;
+          while (cursor !== null && cursor !== undefined && depth < 5) {
+            if (typeof cursor === 'object' && hasCode(cursor)) return cursor;
+            if (typeof cursor === 'object' && hasCause(cursor)) {
+              cursor = cursor.cause;
+            } else return undefined;
+            depth += 1;
+          }
+          return undefined;
+        }
+
+      Drizzle wraps SINGLE-LEVEL per node_modules/drizzle-orm/errors.d.ts:9-14:
+        export declare class DrizzleQueryError extends Error {
+          query: string; params: any[]; cause?: Error | undefined;
+        }
+
+      documents.contract.test.ts:265-271 (raw pg error, NOT wrapped):
+        const pgError = Object.assign(new Error('duplicate key'), {
+          code: '23505',
+          constraint: 'documents_collection_sha256_unique',
+        });
+    consequences: |
+      1. Depth-5 unwrap is conservative — Drizzle wraps once today, so
+         the loop is intentionally generous. Robust against version
+         bumps as long as Drizzle keeps the `cause` property name. If
+         Drizzle 1.0 ever renames to `originalError` or `inner`, the
+         helper silently returns undefined and the EC-2 race recovery
+         CAN'T identify the unique violation → every concurrent POST
+         starts returning 500.
+      2. No unit test pins the contract. The integration test proves
+         the happy path against the current Drizzle version but won't
+         catch a Drizzle wrapper-shape regression at typecheck or
+         contract-test time — only at integration time (slowest layer).
+    recommended_action: |
+      Add packages/api/src/server/lib/pg-errors.test.ts with:
+       - test_unwrapPgError_returns_raw_pg_error_when_top_level
+       - test_unwrapPgError_unwraps_single_DrizzleQueryError_wrapper
+         (instantiate the real DrizzleQueryError from drizzle-orm/errors)
+       - test_unwrapPgError_handles_arbitrary_3_level_cause_chain
+       - test_unwrapPgError_returns_undefined_at_depth_5_cap
+       - test_isUniqueViolation_filters_by_constraint_name
+      ~6 unit tests, 5min to write. The conservative depth-5 cap is
+      fine as long as it's PINNED by test so anyone changing it has to
+      justify in PR.
+
+  - id: F-db-5
+    severity: MEDIUM
+    file: packages/rag/src/vectorstore/schema.ts
+    line: 95
+    plan_ref: ADR D7 + iter 5 implementation log (sentinel default rationale)
+    domain_anchor: backward-compat sentinel pattern + dedupe semantics
+    summary: |
+      The `sha256_hash text NOT NULL DEFAULT ''` sentinel pattern works
+      for the cited reason (R1.5 ingest path doesn't supply the column;
+      sentinel sidesteps the NOT NULL constraint). But the comment at
+      schema.ts:88-93 admits the consequence: legacy R1.5 rows
+      "can never be deduplicated" (paraphrasing). This is correct AND
+      it means there's a permanent production-data class that bypasses
+      EC-2 race recovery semantics. The backlog slice
+      `r4-api-sha256-backfill` is named but no detail is captured.
+      Concretely: if R1.5 ingests doc_A with sha256_hash='' and a
+      separate caller posts the SAME content via T4.2 with the real
+      hex digest, T4.2 will create doc_B (sentinel-excluded from the
+      partial idx), and the user has two documents with the same
+      content but different ids — silently violating the idempotency
+      contract for users who mix old and new paths.
+    evidence: |
+      schema.ts:95:
+        sha256_hash: text('sha256_hash').notNull().default(''),
+
+      schema.ts:88-93 (docstring acknowledges the gap):
+        "SENTINEL DEFAULT '' exists for backward compatibility ...
+         Partial unique idx filter `WHERE sha256_hash != ''` excludes
+         the sentinel from dedupe so multiple R1.5 pre-T2.1 inserts
+         in the same collection do NOT collide.
+         Real-hash backfill of legacy rows deferred to
+         `r4-api-sha256-backfill` backlog slice"
+
+      No backlog file exists at:
+        $ find .claude/knowledge-base -name 'r4-api-sha256-backfill*'
+        (empty)
+    consequences: |
+      1. The "deferred to backlog" is named but unfiled — Unbreakable
+         Rule 3 (Honestidade Extrema) is on the wrong side here unless
+         the slice is at minimum logged in `.claude/knowledge-base/backlog.md`
+         or equivalent.
+      2. A user who used R1.5 ingest, then later POSTs the same
+         content via T4.2, will NOT get the dedupe behavior the public
+         API advertises. The handler does NOT know which path created
+         the row — it just sees sha256_hash='' and creates a fresh row.
+      3. Once data accumulates, the backfill MUST compute SHA256 over
+         the original raw input — but R1.5 ingest path does NOT store
+         the raw input (only chunks). So the backfill is structurally
+         impossible: at most you can hash a reconstructed concatenation
+         of chunks. That's not the same hash as fresh T4.2 input.
+    recommended_action: |
+      1. Write up `r4-api-sha256-backfill` (or `r4-api-sha256-legacy-rows`)
+         as a one-paragraph entry in backlog.md or a stub plan with the
+         constraint "raw input was not retained by R1.5; SHA256 of
+         concatenated chunks ≠ SHA256 of raw input".
+      2. Add a documented WARNING to CHANGELOG `[Unreleased] § Changed`:
+         "Documents created via R1.5 ingest path (pre-r4-api-documents)
+          do not participate in SHA256 content-hash dedupe — POST
+          /v1/documents/raw with the same content will create a new row."
+      3. Surface the limitation in the public OpenAPI doc OR in the
+         README's documents section. Otherwise users will report it
+         as a bug.
+
+  - id: F-db-6
+    severity: LOW
+    file: packages/api/src/server/store/documents-store-pg.ts
+    line: 178
+    plan_ref: ADR D5 idempotency check
+    domain_anchor: defensive SQL composition
+    summary: |
+      `checkContentHash` short-circuits with `if (sha256_hash === '')
+      return undefined` (line 178) AND adds `ne(documents.sha256_hash,
+      '')` to the WHERE clause (line 186). The early return makes the
+      `ne` clause unreachable for the sentinel — defensive but
+      structurally redundant. The `ne` is justified ONLY as a
+      protection against a future caller that mistakenly skips the
+      early-return path (e.g., calling `eq + and` directly without the
+      helper). Worth noting because the structure may confuse a reader
+      ("why both?").
+    evidence: |
+      documents-store-pg.ts:172-192:
+        async checkContentHash(...): Promise<Document | undefined> {
+          if (sha256_hash === '') return undefined;           // (1) early
+          const rows = await db.select()...where(
+            and(
+              eq(documents.collection_id, collection_id),
+              eq(documents.sha256_hash, sha256_hash),
+              ne(documents.sha256_hash, ''),                  // (2) belt
+            ),
+          ).limit(1);
+          ...
+        }
+    consequences: |
+      No correctness issue. The `ne` is dead code given (1). It's
+      DEFENSIVE — mirrors the partial unique idx filter (`WHERE
+      sha256_hash != ''`) so the query plan exactly matches what the
+      idx supports.
+    recommended_action: |
+      Leave the `ne` in place — it documents the contract with the
+      partial unique idx and the cost is zero (Postgres planner
+      collapses `eq(x, $1) AND ne(x, '')` to `eq` when $1 != '').
+      OPTIONAL: add a one-line comment on the `ne(...)` line citing
+      the partial unique idx filter so a future reader understands
+      the intent. Already 80% there via the comment block at
+      lines 176-177.
+
+  - id: F-db-7
+    severity: LOW
+    file: packages/api/src/server/store/documents-store-pg.ts
+    line: 84
+    plan_ref: T3.1 slice-mínimo Document shape
+    domain_anchor: DB defaults vs application defaults
+    summary: |
+      The INSERT path at documents-store-pg.ts:86-99 omits 6 columns
+      (`current_step`, `external_id`, `size_bytes`, `page_count`,
+      `chunk_count`, `errors`). DB defaults handle them — `current_step`
+      and `external_id` are nullable, `size_bytes/page_count/chunk_count`
+      are nullable, `errors` defaults to `ARRAY[]::text[]`,
+      `sha256_hash` is required (passed). This works TODAY because the
+      slice-mínimo Document shape doesn't surface those fields. But
+      `errors` is intentional state (worker writes error messages
+      there per ADR D3) and `current_step` is the per-stage tracker
+      ADR D3 calls for. A future slice that needs to READ those values
+      will find R4.1.3-created rows have empty defaults vs hand-curated
+      values. Not wrong, but worth a comment block matching the one
+      at lines 81-103 for sha256_hash sentinel.
+    evidence: |
+      documents-store-pg.ts:86-99 (INSERT):
+        const [row] = await db
+          .insert(documents)
+          .values({
+            id, collection_id, status: 'pending',
+            name, source_type, source_uri, sha256_hash, idempotency_key,
+            metadata,                  // 9 explicit fields
+          })
+          // 6 columns NOT supplied → DB defaults:
+          //   current_step: null (no default; nullable column)
+          //   external_id: null (nullable)
+          //   size_bytes/page_count/chunk_count: null (nullable)
+          //   errors: ARRAY[]::text[] (DB default per migration line 44)
+          .returning();
+    consequences: |
+      Documented by the docstring at lines 15-18, so this is not a
+      surprise. LOW severity — the slice-mínimo decision is captured.
+    recommended_action: |
+      No action required. The docstring already calls it out.
+
+# DOMAIN-ANCHORED OBSERVATIONS (no severity — context for downstream reviewers)
+
+positive_observations:
+  - "Load-bearing constraint name `documents_collection_sha256_unique`
+     is verified at multiple sites (schema.ts:123, handlers/documents.ts:52
+     SHA256_IDX_NAME const, integration test line 8, plan line 636).
+     SEPA pre-RED caught the name mismatch risk pre-COMMIT per impl log
+     iter 5. Good discipline."
+
+  - "SELECT FOR UPDATE in PATCH path (documents-store-pg.ts:128-134)
+     mirrors collections-store-pg pattern — uniform serialization for
+     status-sensitive updates. Transaction boundary correct."
+
+  - "FK cascade chain is consistent: documents.collection_id → collections
+     (cascade), document_checkpoints.doc_id → documents (cascade),
+     collection_quotas.collection_id → collections (cascade), chunks/
+     embeddings inherited from R0.2. DELETE on collection correctly
+     prunes the full sub-tree."
+
+  - "T0.2 decision to apply via direct psql (NOT drizzle-kit push) was
+     CORRECT — drizzle-kit push proposed `DROP INDEX embeddings_vector_hnsw`
+     which would have broken R1.4 vector retrieval. Implementation log
+     iter 6 captures the rationale honestly. (The follow-up gap is that
+     the journal file was not updated — captured in F-db-1.)"
+
+  - "Typed columns (integer, numeric) for `collection_quotas` per ADR D6
+     are the correct call vs generic jsonb — enables FK joins and
+     COUNT/SUM queries on quotas without jsonb extraction syntax. Plan
+     ADR locked this; schema honors it (schema.ts:164-173)."
+
+  - "Integration test scenario 3 (documents-pg.integration.test.ts:142-177)
+     exercises the FULL race-recovery path against REAL Postgres with
+     Promise.all × 5 — this is the only place the
+     DrizzleQueryError-wrapped 23505 is actually parsed end-to-end. Solid
+     coverage of the production code path even though pg-errors.ts has
+     no unit test."
+
+deferred_to_backlog:
+  - "boss.cancel(jobId) optimization (handlers/documents.ts:24) — DELETE
+     hands off to the state-machine path. Correctness is OK if F-db-2
+     is addressed; otherwise the race window stays open at stage
+     granularity."
+  - "Real pipeline.ingest wiring (worker.ts:185-192 placeholder
+     executeStage) — current scaffold writes a marker output_ref; real
+     embedding work is deferred to `r4-api-worker-pipeline-wiring`.
+     This means the dogfood s002 cannot exercise OpenAI cost in this
+     slice — the GREEN path is execute → write marker → write checkpoint
+     → 'ready'."
+  - "SHA256 backfill of legacy R1.5 rows (F-db-5) — name exists, file
+     does not."
+
+summary: |
+  7 findings: 2 HIGH (migration journal divergence, DELETE+worker race
+  window at update step), 3 MEDIUM (worker terminal update vs PATCH race,
+  pg-errors.ts has no unit test, sentinel sha256_hash backfill unfiled),
+  2 LOW (defensive ne in checkContentHash, INSERT default omissions).
+  No CRITICAL — the schema additions themselves are sound and the
+  integration test against REAL Postgres validates the production path
+  end-to-end. The biggest risk is operational: the drizzle migration
+  journal is out of sync with schema.ts, which will compound every
+  future schema change until reconciled. F-db-1 should land before
+  any further schema work in `develop`.
