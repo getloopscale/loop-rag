@@ -49,6 +49,7 @@ import {
   type IngestStage,
 } from './server/lib/ingest-state-machine.js';
 import { JOB_NAMES } from './server/lib/queue.js';
+import type { TokenBucket } from './server/lib/token-bucket.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
 import type {
   Document,
@@ -87,6 +88,18 @@ export interface IngestJobDeps {
    */
   readonly executeStage: (stage: IngestStage, doc: Document) => Promise<string | null>;
   readonly logger: DrainLogger;
+  /**
+   * F-wire-1 BLOCKER + F-arch-5 fix: token-bucket backpressure consumed
+   * BEFORE embedding stages (the expensive OpenAI-cost path). Optional
+   * for back-compat in test contexts; production composition root
+   * always injects it.
+   */
+  readonly tokenBucket?: TokenBucket;
+  /**
+   * Provider/model key used for token-bucket consumption. Required when
+   * tokenBucket is set.
+   */
+  readonly embedKey?: string;
 }
 
 /**
@@ -106,15 +119,35 @@ export function createIngestJobHandler(
       await deps.docsRepo.update(docId, { status: 'processing' });
     }
 
+    // F-arch-4 fix: read existing checkpoints to skip already-completed
+    // stages on retry. Without this, POST /retry would re-pay the full
+    // embedding cost.
+    const completedStages = new Set(await deps.checkpointsRepo.listCompletedStages(docId));
+
     for (const stage of STAGES) {
+      if (completedStages.has(stage)) {
+        deps.logger.info({ docId, stage }, 'skipping completed stage');
+        continue;
+      }
       const doc = await deps.docsRepo.get(docId);
       if (doc === undefined) return;
       if (doc.status === 'deleting') return; // EC-3 mid-stage abort
       if (isTerminal(doc.status)) return;
+      // F-wire-1 BLOCKER + F-arch-5 fix: token-bucket backpressure
+      // BEFORE the embedding stage (the OpenAI-cost path).
+      if (stage === 'embedding' && deps.tokenBucket !== undefined && deps.embedKey !== undefined) {
+        await deps.tokenBucket.consume(deps.embedKey, 1);
+      }
       const outputRef = await deps.executeStage(stage, doc);
       await deps.checkpointsRepo.writeCheckpoint(docId, stage, outputRef);
     }
 
+    // F-db-3 fix: guard terminal transition — if a concurrent PATCH set
+    // doc to a terminal/deleting state, the canTransition strict rule
+    // would throw. Re-fetch + verify before issuing 'ready' transition.
+    const finalDoc = await deps.docsRepo.get(docId);
+    if (finalDoc === undefined) return;
+    if (isTerminal(finalDoc.status)) return; // already ready/failed/deleting
     await deps.docsRepo.update(docId, { status: 'ready' });
   };
 }
