@@ -210,6 +210,15 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   await deps.queue.work<{ doc_id: string }>(
     JOB_NAMES.INGEST_DOCUMENT,
     async (jobs) => {
+      // F-pipe-2 absorbed: intra-batch execution is intentionally
+      // sequential — token-bucket backpressure (T2.2) and per-stage
+      // status re-fetch (EC-3) assume ONE doc at a time per worker.
+      // pg-boss default batchSize=1 means jobs.length === 1 in practice;
+      // the for-of loop is a defensive shape against future WorkOption
+      // bumps. When r4-api-worker-horizontal-scale ships and batchSize
+      // > 1 becomes viable, audit this loop for whether batched
+      // concurrency (Promise.all) is desirable given the token-bucket
+      // serialization that real executeStage will enforce.
       for (const job of jobs) {
         await deps.handler({ id: job.id, data: job.data });
       }
