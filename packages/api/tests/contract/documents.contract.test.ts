@@ -209,6 +209,37 @@ describe('POST /v1/documents/raw (T4.2)', () => {
     expect(secondBody.id).toBe(firstBody.id);
   });
 
+  it('FK violation: 23503 thrown by repo → 404 collection_not_found', async () => {
+    const queue = makeFakeQueue();
+    const pgError = Object.assign(new Error('FK violation'), {
+      code: '23503',
+      constraint: 'documents_collection_id_collections_id_fk',
+    });
+    const repo = createInMemoryDocumentsRepository();
+    repo.create = vi.fn().mockRejectedValue(pgError);
+
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import(
+      '../../src/server/handlers/documents.js'
+    );
+    registerDocumentsRoutes(app, { repository: repo, queue });
+
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_orphan',
+        name: 'x.txt',
+        content: 'orphan content',
+      }),
+    });
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: string; id: string };
+    expect(body.error).toBe('collection_not_found');
+    expect(body.id).toBe('col_orphan');
+  });
+
   it('EC-2 race: 23505 thrown by repo → re-query + 200 + X-Idempotent:cached-via-race-recovery', async () => {
     const queue = makeFakeQueue();
     // Build a fake repo whose first checkContentHash returns undefined (no race
