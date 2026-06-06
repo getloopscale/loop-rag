@@ -33,10 +33,28 @@ function hasCause(obj: object): obj is { cause: unknown } {
   return 'cause' in obj;
 }
 
+/**
+ * F-arch-13 + F-dom-11 absorbed: depth cap raised from 5 to 10. Drizzle
+ * 0.31 currently wraps `pg` errors at depth 1-2 (DrizzleQueryError.cause →
+ * pg error); 5 was conservative but arbitrary, and historical precedent
+ * shows minor Drizzle versions DO deepen the chain (0.29→0.30 added an
+ * intermediate `DrizzleError` between). A future Drizzle bump that adds
+ * 1-2 more wrapper layers should NOT silently degrade EC-2 race-recovery
+ * to 500 errors. 10 is still small enough to bound a cycle-free walk in
+ * a few microseconds yet generous enough that ordinary Drizzle evolutions
+ * fit. The exact cap is pinned by pg-errors.test.ts (returns undefined at
+ * depth 11, returns the wrapped error at depth 10).
+ *
+ * Cycle detection via `Set<unknown>` is intentionally NOT used here:
+ * Drizzle constructs `cause` chains internally, never from adversary-
+ * controlled input, so the depth cap is sufficient defense.
+ */
+const MAX_CAUSE_CHAIN_DEPTH = 10;
+
 function unwrapPgError(err: unknown): PgError | undefined {
   let cursor: unknown = err;
   let depth = 0;
-  while (cursor !== null && cursor !== undefined && depth < 5) {
+  while (cursor !== null && cursor !== undefined && depth < MAX_CAUSE_CHAIN_DEPTH) {
     if (typeof cursor === 'object' && hasCode(cursor)) {
       return cursor;
     }

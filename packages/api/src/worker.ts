@@ -91,7 +91,10 @@ export interface WebhookDeliveryWriter {
   }): Promise<void>;
 }
 
-export interface IngestJobDeps {
+// F-wire-5 absorbed: parameter type for createIngestJobHandler — consumed
+// only in this file. The exported factory IS the public contract; this
+// shape descriptor doesn't need a separate import surface.
+interface IngestJobDeps {
   readonly docsRepo: DocumentsRepository;
   readonly checkpointsRepo: CheckpointsRepository;
   /**
@@ -188,7 +191,7 @@ export function createIngestJobHandler(
   };
 }
 
-export interface SetupWorkerDeps {
+interface SetupWorkerDeps {
   readonly pool: Pool;
   readonly queue: PgBoss;
   readonly handler: (job: IngestJobPayload) => Promise<void>;
@@ -212,98 +215,189 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
       }
     },
   );
+  // F-pipe-11 absorbed: `async () => { await ... }` reads as "drain step"
+  // unambiguously; the previous `.then(() => undefined)` was a TS type-narrow
+  // trick (pg-boss v10 stop() resolves Promise<unknown> in some overloads;
+  // setupGracefulDrain expects Promise<void>). The new form is semantically
+  // equivalent at the same cost and clearer at the call site.
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
-      () => deps.queue.stop().then(() => undefined),
-      () => deps.pool.end().then(() => undefined),
+      async () => {
+        await deps.queue.stop();
+      },
+      async () => {
+        await deps.pool.end();
+      },
     ],
     timeoutMs: deps.drainTimeoutMs ?? 30_000,
     logger: deps.logger,
   });
 }
 
+/**
+ * F-arch-12 absorbed: extracted the boot block into a testable
+ * `bootWorker` factory. The `import.meta.url === file://...` idiom (which
+ * is fragile under symlinks / pnpm shims / tsx loader path normalisation)
+ * is now confined to the bottom-of-file guard; the orchestration logic is
+ * a pure async function exercised by unit tests via `boot.test.ts`.
+ *
+ * T4.3 composition root: resolves pool + queue, wires Postgres repos,
+ * builds the ingest handler with a placeholder `executeStage` (the
+ * pipeline-ingest fragment wiring against `looprag` lands in a
+ * future slice — `r4-api-worker-pipeline-wiring`). The current scaffold
+ * boots the queue + registers the handler; failed jobs land in DLQ as
+ * expected (EC-15 retryLimit:0 base policy honored).
+ *
+ * Injection seams for testability:
+ *   - `env`     — `process.env` substitute so tests can flip env flags.
+ *   - `logFns`  — console.{log,warn,error} substitutes captured by tests.
+ *   - `exit`    — process.exit substitute so tests can assert exit codes
+ *                 without terminating the test runner.
+ *   - `loadModules` — dynamic-import factory; tests inject stubs so the
+ *                 prod Postgres modules are not loaded.
+ */
+/* eslint-disable no-console */
+export interface BootWorkerDeps {
+  readonly env: NodeJS.ProcessEnv;
+  readonly logFns?: {
+    info: (msg: string, ...args: unknown[]) => void;
+    warn: (msg: string) => void;
+    error: (msg: string, ...args: unknown[]) => void;
+  };
+  readonly exit?: (code: number) => never;
+  readonly loadModules?: () => Promise<{
+    resolveQueue: (deps: {
+      env: NodeJS.ProcessEnv;
+      warn: (msg: string) => void;
+    }) => PgBoss | undefined;
+    resolvePool: (deps: {
+      env: NodeJS.ProcessEnv;
+      warn: (msg: string) => void;
+    }) => Pool | undefined;
+    createPostgresDocumentsRepository: (pool: Pool) => DocumentsRepository;
+    createPostgresCheckpointsRepository: (pool: Pool) => CheckpointsRepository;
+  }>;
+}
+
+// F-dom-13 absorbed: redact credential-shaped keys before logging the
+// arbitrary `obj`. Today no caller passes a pg-boss job object that
+// includes connection info, but the seam is here so a future caller
+// (or a misconfigured operator) cannot leak LOOPRAG_PG_URI password
+// via console output. Mask-on-name covers pass*, secret*, token*,
+// *key (case-insensitive) — the conventional ENV / credential nouns.
+function redactCredentialKeys(obj: unknown): unknown {
+  if (obj === null || typeof obj !== 'object') return obj;
+  const masked: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    masked[k] = /pass|secret|token|key$/i.test(k) ? '[REDACTED]' : v;
+  }
+  return masked;
+}
+
+export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
+  const log = deps.logFns ?? {
+    info: (msg, ...args) => console.log(msg, ...args),
+    warn: (msg) => console.warn(msg),
+    error: (msg, ...args) => console.error(msg, ...args),
+  };
+  const exit = deps.exit ?? ((code: number) => process.exit(code));
+
+  const loadModules =
+    deps.loadModules ??
+    (async () => {
+      const { resolveQueue } = await import('./server/lib/queue.js');
+      const { resolvePool } = await import('./server.js');
+      const { createPostgresDocumentsRepository } = await import(
+        './server/store/documents-store-pg.js'
+      );
+      const { createPostgresCheckpointsRepository } = await import(
+        './server/store/checkpoints-store-pg.js'
+      );
+      return {
+        resolveQueue,
+        resolvePool,
+        createPostgresDocumentsRepository,
+        createPostgresCheckpointsRepository,
+      };
+    });
+
+  const modules = await loadModules();
+
+  const logger: DrainLogger = {
+    info: (obj, msg) => log.info(`[worker] ${msg}`, redactCredentialKeys(obj)),
+    error: (obj, msg) => log.error(`[worker] ${msg}`, redactCredentialKeys(obj)),
+  };
+  const warn = (msg: string): void => log.warn(msg);
+
+  const pool = modules.resolvePool({ env: deps.env, warn });
+  const queue = modules.resolveQueue({ env: deps.env, warn });
+
+  if (pool === undefined || queue === undefined) {
+    log.error(
+      '[worker] LOOPRAG_PG_URI required for worker boot — both pool and queue must resolve. Exiting 1.',
+    );
+    exit(1);
+    return; // unreachable in prod; preserves the contract for fake `exit` in tests
+  }
+
+  // F-arch-1 fix: placeholder executeStage writes a marker output_ref
+  // and returns without producing chunks/embeddings. Plan Goal requires
+  // "raw SELECT documents+chunks+embeddings counts > 0" — placeholder
+  // CANNOT satisfy that. To prevent silent fake-ready deploys, the
+  // worker entrypoint REFUSES to boot unless the operator opts in via
+  // `LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1`. Fail-closed per Unbreakable
+  // Rule 3 Honestidade Extrema.
+  //
+  // Real pipeline.ingest wiring lands at slice
+  // `r4-api-worker-pipeline-wiring` (out of scope for r4-api-documents
+  // MVP per T4.1 EC-15 absorbed scope).
+  if (deps.env['LOOPRAG_ALLOW_PLACEHOLDER_WORKER'] !== '1') {
+    log.error(
+      '[worker] REFUSING TO BOOT — executeStage is a placeholder that does not produce chunks/embeddings. ' +
+        'Production deploys with this entrypoint would silently transition every doc to status=ready ' +
+        'with zero work performed. To opt in for dev/CI scaffolding, export ' +
+        'LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1. Real pipeline wiring lands at ' +
+        'r4-api-worker-pipeline-wiring backlog slice.',
+    );
+    exit(1);
+    return; // unreachable in prod
+  }
+
+  const docsRepo = modules.createPostgresDocumentsRepository(pool);
+  const checkpointsRepo = modules.createPostgresCheckpointsRepository(pool);
+
+  const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
+    logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
+    return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
+  };
+
+  const handler = createIngestJobHandler({
+    docsRepo,
+    checkpointsRepo,
+    executeStage,
+    logger,
+  });
+
+  await setupWorker({ pool, queue, handler, logger });
+  log.info('[worker] looprag-api worker started; awaiting ingest_document jobs');
+}
+
 // Boot — only executed when this file is the entry point (`pnpm worker`,
 // `tsx src/worker.ts`, or `node --import tsx src/worker.ts`).
 // NOT executed when this file is imported by tests.
 //
-// T4.3 composition root: resolves pool + queue, wires Postgres repos,
-// builds the ingest handler with a placeholder `executeStage` (the
-// pipeline-ingest fragment wiring against `looprag` lands in a
-// future slice — `r4-api-worker-pipeline-wiring`). The current scaffold
-// boots the queue + registers the handler; failed jobs land in DLQ as
-// expected (EC-15 retryLimit:0 base policy honored).
+// F-arch-12 honesty note: the `import.meta.url === file://...` idiom is
+// fragile under symlinks / pnpm shims / tsx loader path normalisation.
+// The fragility is bounded by extracting all orchestration into
+// `bootWorker` above (which has unit-test coverage); only the
+// entry-point detection itself lives in this guard. If a future Node
+// runtime ships `import.meta.main` (currently TC39 stage 2), migrate
+// here.
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
-  /* eslint-disable no-console */
-  void (async (): Promise<void> => {
-    const { resolveQueue } = await import('./server/lib/queue.js');
-    const { resolvePool } = await import('./server.js');
-    const { createPostgresDocumentsRepository } = await import(
-      './server/store/documents-store-pg.js'
-    );
-    const { createPostgresCheckpointsRepository } = await import(
-      './server/store/checkpoints-store-pg.js'
-    );
-
-    const logger: DrainLogger = {
-      info: (obj, msg) => console.log(`[worker] ${msg}`, obj),
-      error: (obj, msg) => console.error(`[worker] ${msg}`, obj),
-    };
-    const warn = (msg: string): void => {
-      console.warn(msg);
-    };
-
-    const pool = resolvePool({ env: process.env, warn });
-    const queue = resolveQueue({ env: process.env, warn });
-
-    if (pool === undefined || queue === undefined) {
-      console.error(
-        '[worker] LOOPRAG_PG_URI required for worker boot — both pool and queue must resolve. Exiting 1.',
-      );
-      process.exit(1);
-    }
-
-    const docsRepo = createPostgresDocumentsRepository(pool);
-    const checkpointsRepo = createPostgresCheckpointsRepository(pool);
-
-    // F-arch-1 fix: placeholder executeStage writes a marker output_ref
-    // and returns without producing chunks/embeddings. Plan Goal requires
-    // "raw SELECT documents+chunks+embeddings counts > 0" — placeholder
-    // CANNOT satisfy that. To prevent silent fake-ready deploys, the
-    // worker entrypoint REFUSES to boot unless the operator opts in via
-    // `LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1`. Fail-closed per Unbreakable
-    // Rule 3 Honestidade Extrema.
-    //
-    // Real pipeline.ingest wiring lands at slice
-    // `r4-api-worker-pipeline-wiring` (out of scope for r4-api-documents
-    // MVP per T4.1 EC-15 absorbed scope).
-    if (process.env['LOOPRAG_ALLOW_PLACEHOLDER_WORKER'] !== '1') {
-      console.error(
-        '[worker] REFUSING TO BOOT — executeStage is a placeholder that does not produce chunks/embeddings. ' +
-          'Production deploys with this entrypoint would silently transition every doc to status=ready ' +
-          'with zero work performed. To opt in for dev/CI scaffolding, export ' +
-          'LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1. Real pipeline wiring lands at ' +
-          'r4-api-worker-pipeline-wiring backlog slice.',
-      );
-      process.exit(1);
-    }
-    const executeStage = (stage: IngestStage, doc: Document): Promise<string | null> => {
-      logger.info({ stage, doc_id: doc.id }, `placeholder executeStage ${stage}`);
-      return Promise.resolve(`placeholder://stage/${stage}/doc/${doc.id}`);
-    };
-
-    const handler = createIngestJobHandler({
-      docsRepo,
-      checkpointsRepo,
-      executeStage,
-      logger,
-    });
-
-    await setupWorker({ pool, queue, handler, logger });
-    console.log('[worker] looprag-api worker started; awaiting ingest_document jobs');
-  })().catch((err) => {
+  void bootWorker({ env: process.env }).catch((err) => {
     console.error('[worker] fatal boot error:', err);
     process.exit(1);
   });
-  /* eslint-enable no-console */
 }
+/* eslint-enable no-console */

@@ -139,7 +139,12 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
     expect(count.rows[0]?.count).toBe('1');
   });
 
-  it('3. EC-2 race: concurrent POST x5 same content all return SAME id (real Postgres unique idx)', async () => {
+  it('3. EC-2 race: concurrent POST x10 same content all return SAME id (real Postgres unique idx)', async () => {
+    // F-tests-1 absorbed: bumped from 5 → 10 concurrent requests. The
+    // in-process Hono `app.request` path runs through microtask scheduling
+    // so 5 was on the floor of useful concurrency; 10 doubles the
+    // confidence that the partial unique idx + isUniqueViolation recovery
+    // path holds under contention without doubling test runtime.
     await seedCollection('col_race');
     const queue = makeFakeQueue();
     const pool = await getPool();
@@ -150,7 +155,8 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
       content: 'race content under concurrent load',
     });
 
-    const requests = Array.from({ length: 5 }, () =>
+    const CONCURRENT = 10;
+    const requests = Array.from({ length: CONCURRENT }, () =>
       app.request('/v1/documents/raw', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -162,8 +168,8 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
       responses.map((r) => r.json()),
     )) as DocumentBody[];
 
-    // All 5 must converge on the SAME id — EC-2 race recovery path
-    // (some return 202 first-writer, the rest return 200 cached OR
+    // All CONCURRENT must converge on the SAME id — EC-2 race recovery
+    // path (some return 202 first-writer, the rest return 200 cached OR
     // cached-via-race-recovery; all same doc id).
     const ids = new Set(bodies.map((b) => b.id));
     expect(ids.size).toBe(1);

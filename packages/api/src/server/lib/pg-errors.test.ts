@@ -39,10 +39,21 @@ describe('isUniqueViolation', () => {
     expect(isUniqueViolation(w4, 'idx_x')).toBe(true);
   });
 
-  it('STOPS at depth cap 5 (does not match at depth 6)', () => {
+  it('F-arch-13: matches at the cap boundary (9 wrappers, depth-cap=10 allows last descent)', () => {
     const inner = { code: '23505', constraint: 'idx_x' };
     let cursor: unknown = inner;
-    for (let i = 0; i < 6; i++) cursor = { cause: cursor };
+    // 9 wrappers → walker descends 9 times to reach the inner; the
+    // 10th iteration finds `code` and returns. depth-cap=10 covers this.
+    for (let i = 0; i < 9; i++) cursor = { cause: cursor };
+    expect(isUniqueViolation(cursor, 'idx_x')).toBe(true);
+  });
+
+  it('F-arch-13: STOPS at depth cap (10 wrappers exceeds depth-cap=10)', () => {
+    const inner = { code: '23505', constraint: 'idx_x' };
+    let cursor: unknown = inner;
+    // 10 wrappers → walker increments depth=10 BEFORE checking code,
+    // so the while-loop predicate fails and returns undefined.
+    for (let i = 0; i < 10; i++) cursor = { cause: cursor };
     expect(isUniqueViolation(cursor, 'idx_x')).toBe(false);
   });
 

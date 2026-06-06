@@ -42,7 +42,11 @@ export const JOB_NAMES = Object.freeze({
  *
  * @see EC-15 absorbed (DOCUMENT) — retry policy
  */
-export const INGEST_SEND_OPTIONS: Readonly<{ retryLimit: number }> = Object.freeze({
+// F-pipe-1 absorbed: type-narrow against `PgBoss.SendOptions` so the TS
+// compiler errors if pg-boss renames `retryLimit` on a major bump (deferred
+// to backlog `r4-api-pg-boss-major-bump`). Previously typed as a structural
+// `Readonly<{retryLimit:number}>` which would silently accept a rename.
+export const INGEST_SEND_OPTIONS: Readonly<Pick<PgBoss.SendOptions, 'retryLimit'>> = Object.freeze({
   retryLimit: 0,
 });
 
@@ -51,7 +55,7 @@ export const INGEST_SEND_OPTIONS: Readonly<{ retryLimit: number }> = Object.free
  * seam (unit tests inject a fake `PgBoss` stub so the `resolveQueue` contract
  * is verifiable without opening a real Postgres connection).
  */
-export interface ResolveQueueDeps {
+interface ResolveQueueDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly warn: (msg: string) => void;
   readonly buildQueue?: (config: PgBoss.ConstructorOptions) => PgBoss;
