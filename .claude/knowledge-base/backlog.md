@@ -28,12 +28,16 @@ These slices were surfaced during `/review r4-api-documents-review-2026-06-06.md
 absorption. They are honest deferrals — each documented with its trigger,
 acceptance criterion, and the review-finding ID that birthed it.
 
-### `r4-api-worker-pipeline-wiring`
+### `r4-api-worker-pipeline-wiring` — **DONE 2026-06-06**
 
-- **Trigger:** F-arch-1 + F-xval-4 + F-dom-8 — replace the `executeStage` placeholder in `worker.ts` with the real `@usetheo/rag` `pipeline.ingest` fragment.
-- **Acceptance criteria:** (a) raw SELECT documents+chunks+embeddings counts > 0 after async ingest; (b) Embedder interface accepts an `AbortSignal` so worker can flip it on `status=deleting` mid-batch (F-dom-8); (c) token-bucket consume happens BEFORE the embedding stage (F-xval-4 — the bucket is already plumbed via F-wire-1 BLOCKER fix in batch 1, but consumer is the placeholder until this slice).
-- **Prerequisite for:** removing `THEORAG_ALLOW_PLACEHOLDER_WORKER` env-gate (F-arch-1).
-- **Honesty note:** until this ships, the worker entrypoint refuses to boot without the explicit env opt-in per Unbreakable Rule 3.
+- **Status:** DONE (rc.12 commit c18f381).
+- **Trigger:** F-arch-1 + F-xval-4 + F-dom-8 — replaced the `executeStage` placeholder in `worker.ts` with real `@usetheo/rag` per-stage closures (parseStage / chunkStage / embedStage / storeStage).
+- **Acceptance criteria delivered:**
+  - (a) raw SELECT documents+chunks+embeddings counts > 0 after async ingest — MET at integration-test level (T5.1 worker-pipeline.integration.test.ts, 4 files / 27 tests GREEN against real pgvector); DOGFOOD-level closure deferred to `r4-api-dogfood-worker-subprocess` (the dogfood runner does not yet spawn a worker subprocess).
+  - (b) Embedder AbortSignal — wired (the lib `Embedder.EmbedOptions.signal` already existed since R1.3; T3.2 threads worker's per-job AbortController.signal through embedStage to embedder.embedBatch).
+  - (c) token-bucket consume BEFORE embedding — relocated INTO embedStage (Q3 / T3.3) so the consume happens at the actual OpenAI call site rather than at stage-iteration boundary.
+- **Resolved boot gate:** `THEORAG_ALLOW_PLACEHOLDER_WORKER=1` REMOVED (T4.1). Operators no longer opt in to the placeholder fail-closed.
+- **Resolved R4.1.3 plan Risks:** Risk 7 (placeholder fake-ready) RESOLVED; Risk 10 (Goal renegotiation) PARTIALLY RESOLVED (integration-level YES, dogfood-level deferred per above).
 
 ### `r4-api-documents-dns-rebind-pin`
 
