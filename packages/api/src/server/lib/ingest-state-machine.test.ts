@@ -30,11 +30,18 @@ describe('canTransition (STATUS layer)', () => {
     expect(canTransition('processing', 'failed')).toBe(true);
   });
 
-  it('cannot transition from a terminal state', () => {
-    for (const from of ['ready', 'failed', 'deleting'] as const) {
+  it('cannot transition from a terminal state (except failed → processing for retry per ADR D6)', () => {
+    // ready + deleting are STRICT terminal (no transitions allowed)
+    for (const from of ['ready', 'deleting'] as const) {
       for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
         expect(canTransition(from, to)).toBe(false);
       }
+    }
+    // F-arch-3 fix: failed → processing IS the operator-triggered retry path
+    expect(canTransition('failed', 'processing')).toBe(true);
+    // All other failed → X transitions still forbidden
+    for (const to of ['pending', 'ready', 'failed', 'deleting'] as const) {
+      expect(canTransition('failed', to)).toBe(false);
     }
   });
 

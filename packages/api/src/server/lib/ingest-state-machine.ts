@@ -56,7 +56,11 @@ const TRANSITIONS: Readonly<Record<DocumentStatus, ReadonlySet<DocumentStatus>>>
       new Set<DocumentStatus>(['ready', 'failed', 'deleting']),
     ),
     ready: Object.freeze(new Set<DocumentStatus>()),
-    failed: Object.freeze(new Set<DocumentStatus>()),
+    // F-arch-3 + ADR D6 retry semantics: failed → processing is the
+    // explicit operator-triggered retry path (POST /v1/documents/:id/retry).
+    // Worker on pickup consults checkpoints (T3.3 + F-arch-4 fix) and
+    // skips completed stages — avoids re-paying embedding cost.
+    failed: Object.freeze(new Set<DocumentStatus>(['processing'])),
     deleting: Object.freeze(new Set<DocumentStatus>()),
   });
 
