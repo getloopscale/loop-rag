@@ -258,13 +258,21 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       );
     }
     const hash = sha256(body.content);
+    // r4-api-worker-pipeline-wiring: persist raw_content in metadata so
+    // the worker's parseStage can read it. Bounded by MAX_RAW_CONTENT_BYTES
+    // (10 MiB) — large content -> memory pressure tracked in backlog
+    // r4-api-documents-blob-storage (CLAUDE.md #9 deferred).
+    const callerMetadata =
+      body.metadata !== undefined && typeof body.metadata === 'object'
+        ? (body.metadata as Record<string, unknown>)
+        : {};
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
       source_type: 'raw',
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
-      ...(body.metadata === undefined ? {} : { metadata: body.metadata }),
+      metadata: { ...callerMetadata, raw_content: body.content },
     };
     return createOrReturnCached(c, deps.repository, input, deps.queue);
   });
