@@ -11,10 +11,27 @@
  * "ipaddr.js OR hand-rolled CIDR checks"; hand-rolled fits under the
  * <=100 LoC AC without a Rule 9 evaluation for a new dep).
  *
+ * F-dom-3 KNOWN GAP (DNS rebinding TOCTOU): `assertPublicUrl` resolves
+ * via the injected resolver, validates, then returns the original URL
+ * unchanged. The downstream `fetch(safeUrl.toString())` re-resolves
+ * the hostname inside undici's connection establishment, which an
+ * attacker-controlled DNS server with TTL=0 can repoint to a private
+ * IP between validation and fetch. Mitigations:
+ *   - Operator MUST deploy behind an egress firewall that blocks
+ *     private-range egress at L3 (e.g., AWS VPC endpoint policy);
+ *   - Backlog slice `r4-api-documents-dns-rebind-pin` will introduce
+ *     an `undici.Agent` with a `connect.lookup` callback that pins
+ *     the validated IP. The DnsResolver injection seam + the
+ *     `documentsDnsResolver` thread-through in CreateAppOptions
+ *     (F-arch-10) are the wiring scaffold for that slice.
+ * Until the backlog slice ships, README MUST NOT claim production-ready
+ * fetch posture (public-copy.md § 3).
+ *
  * @see EC-1 (SSRF risk on unvalidated fetch(body.url))
  * @see OWASP A10 (Server-Side Request Forgery)
  * @see T4.2 handler POST /v1/documents/url (the consumer that calls
  *   `await assertPublicUrl(body.url)` BEFORE fetching)
+ * @see F-dom-3 backlog: r4-api-documents-dns-rebind-pin
  */
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { isIP } from 'node:net';
