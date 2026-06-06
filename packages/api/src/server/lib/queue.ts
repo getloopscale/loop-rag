@@ -1,0 +1,85 @@
+/**
+ * pg-boss DIP wrapper. The ONLY module in `packages/api/` allowed to import
+ * `pg-boss` directly — all other consumers (worker.ts, handlers, tests) MUST
+ * route through `resolveQueue` + `JOB_NAMES` to honor Unbreakable Rule 11
+ * (Dependency Inversion: domain depends on the boundary, not the concrete
+ * pg-boss types).
+ *
+ * Shape mirrors `resolvePool` in `packages/api/src/server.ts:39-57` — twin
+ * functions for twin Postgres-backed resources (Pool + pg-boss share the
+ * SAME `THEORAG_PG_URI` because pg-boss auto-creates its `pgboss` schema in
+ * the THEORAG database on first `Boss.start()`).
+ *
+ * @see ADR D1 (pg-boss ^10.4.2 as queue engine — engine pin justified by
+ *   Node-20 compatibility; v11+ deferred to backlog `r4-api-pg-boss-major-bump`)
+ * @see ADR D2 (Separate worker process via `packages/api/src/worker.ts`)
+ * @see Unbreakable Rule 11 (DIP wrapper around concrete dep)
+ */
+import PgBoss from 'pg-boss';
+
+/**
+ * Job-name registry. Frozen at runtime (Object.freeze) AND at compile-time
+ * (`as const` narrows entries to string literals). Single entry — webhook
+ * delivery + future job types add ONE line each per Rule 11 YAGNI (current
+ * MVP has one consumer: the ingest worker in `worker.ts`).
+ */
+export const JOB_NAMES = Object.freeze({
+  INGEST_DOCUMENT: 'ingest_document',
+} as const);
+
+/**
+ * Job-level send options per EC-15 base policy: `retryLimit: 0` — failures
+ * land in pg-boss DLQ; operators trigger a NEW job via POST /v1/documents/
+ * :id/retry (which honors per-stage checkpoints from T3.3 to skip already-
+ * completed work). The parsing-stage-only retry-1 nuance from EC-15's
+ * permissive clause is DEFERRED to backlog `r4-api-parsing-retry-once-only`
+ * (pg-boss retryLimit is whole-job not per-stage in v10).
+ *
+ * NOTE: in pg-boss v10, `retryLimit` lives on `SendOptions` (the producer
+ * side at T4.2 handler) — NOT on `WorkOptions` (the consumer side at
+ * T4.1 worker). This const exports the canonical send-time policy for
+ * T4.2 to import.
+ *
+ * @see EC-15 absorbed (DOCUMENT) — retry policy
+ */
+// F-pipe-1 absorbed: type-narrow against `PgBoss.SendOptions` so the TS
+// compiler errors if pg-boss renames `retryLimit` on a major bump (deferred
+// to backlog `r4-api-pg-boss-major-bump`). Previously typed as a structural
+// `Readonly<{retryLimit:number}>` which would silently accept a rename.
+export const INGEST_SEND_OPTIONS: Readonly<Pick<PgBoss.SendOptions, 'retryLimit'>> = Object.freeze({
+  retryLimit: 0,
+});
+
+/**
+ * Resolver deps — mirrors `ResolvePoolDeps` shape. `buildQueue` is the test
+ * seam (unit tests inject a fake `PgBoss` stub so the `resolveQueue` contract
+ * is verifiable without opening a real Postgres connection).
+ */
+interface ResolveQueueDeps {
+  readonly env: NodeJS.ProcessEnv;
+  readonly warn: (msg: string) => void;
+  readonly buildQueue?: (config: PgBoss.ConstructorOptions) => PgBoss;
+}
+
+/**
+ * Build a pg-boss queue client from `THEORAG_PG_URI` env, or `undefined`
+ * (with a logged warning) when the env is unset/empty. Mirrors
+ * `resolvePool` honesty: NEVER throws on missing env — the caller decides
+ * whether absence is fatal (e.g., the worker.ts entrypoint refuses to boot
+ * without a queue; the HTTP `createApp` boots with an absent queue and
+ * fails-fast on handler enqueue attempts instead).
+ */
+export function resolveQueue(deps: ResolveQueueDeps): PgBoss | undefined {
+  const pgUri = deps.env['THEORAG_PG_URI'];
+  if (pgUri === undefined || pgUri === '') {
+    deps.warn(
+      '[@usetheo/rag-api] THEORAG_PG_URI not set — queue is undefined (async ingest endpoints will fail-fast on enqueue).',
+    );
+    return undefined;
+  }
+  const builder = deps.buildQueue ?? ((config) => new PgBoss(config));
+  return builder({
+    connectionString: pgUri,
+    application_name: '@usetheo/rag-api',
+  });
+}

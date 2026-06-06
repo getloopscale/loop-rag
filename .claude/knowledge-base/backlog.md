@@ -22,6 +22,77 @@ Anything listed here MUST also have a hedge in its source reference (e.g., "(whe
 
 (none currently)
 
+## R4.1.3 (`r4-api-documents`) follow-ups
+
+These slices were surfaced during `/review r4-api-documents-review-2026-06-06.md`
+absorption. They are honest deferrals — each documented with its trigger,
+acceptance criterion, and the review-finding ID that birthed it.
+
+### `r4-api-worker-pipeline-wiring`
+
+- **Trigger:** F-arch-1 + F-xval-4 + F-dom-8 — replace the `executeStage` placeholder in `worker.ts` with the real `@usetheo/rag` `pipeline.ingest` fragment.
+- **Acceptance criteria:** (a) raw SELECT documents+chunks+embeddings counts > 0 after async ingest; (b) Embedder interface accepts an `AbortSignal` so worker can flip it on `status=deleting` mid-batch (F-dom-8); (c) token-bucket consume happens BEFORE the embedding stage (F-xval-4 — the bucket is already plumbed via F-wire-1 BLOCKER fix in batch 1, but consumer is the placeholder until this slice).
+- **Prerequisite for:** removing `THEORAG_ALLOW_PLACEHOLDER_WORKER` env-gate (F-arch-1).
+- **Honesty note:** until this ships, the worker entrypoint refuses to boot without the explicit env opt-in per Unbreakable Rule 3.
+
+### `r4-api-documents-dns-rebind-pin`
+
+- **Trigger:** F-dom-3 — DNS rebinding TOCTOU between `assertPublicUrl` and downstream `fetch`.
+- **Acceptance criteria:** introduce `undici.Agent` with `connect.lookup` callback that pins the validated IP. Wiring scaffold (`DnsResolver` injection + `documentsDnsResolver` thread-through in `CreateAppOptions`) already in place from batch 4 F-arch-10.
+- **Until then:** operator MUST deploy behind an egress firewall that blocks private-range egress at L3 (e.g., AWS VPC endpoint policy).
+
+### `r4-api-documents-tenancy-and-authz`
+
+- **Trigger:** F-dom-5 — no authentication on `/v1/documents` endpoints; multitenant-unsafe by design.
+- **Acceptance criteria:** (a) `AuthVerifier` interface in `createApp()` (slot already reserved as `authVerifier?: never`); (b) per-handler IDOR check (`assertCallerOwns(collection_id, principal)`); (c) tenancy scoping on `list/get/patch/delete`.
+- **Honesty note:** until this ships, `THEORAG_ACK_NO_AUTH=1` is required to boot the API server (fail-closed at deploy boundary per OWASP A01:2021).
+
+### `r4-api-parsing-retry-once-only`
+
+- **Trigger:** F-pipe-13 — EC-15 permissive clause "parsing-stage failures may use retryLimit:1" cannot be expressed via pg-boss v10 SendOption (whole-job semantics).
+- **Acceptance criteria:** in-worker retry-on-throw for the parsing branch only (~15 LoC + 2 unit tests). HARD PRE-REQUISITE for the pipeline-wiring slice — once real PDFs hit the parsing stage, transient unpdf hiccups (industry baseline 0.5-2%) force manual POST /retry without this.
+
+### `r4-api-collection-quotas-enforcement`
+
+- **Trigger:** F-xval-3 + F-arch-11 — `collection_quotas` table shipped in T1.2 schema but NO handler reads it; ADR D6 mandates "Quota check before SHA256 compute (cheap fail-fast)".
+- **Acceptance criteria:** `monthly_doc_count_limit` / `monthly_storage_gb_limit` / `monthly_embed_usd_limit` enforced in `createOrReturnCached` BEFORE SHA256 compute. Returns `429 quota_exceeded` with the axis name. Test surface: 3 contract tests (one per axis) + 1 integration test against real quotas row.
+
+### `r4-api-documents-transactional-enqueue`
+
+- **Trigger:** F-dom-9 — `repository.create` + `enqueueIngestJob` are two separate writes. If the job send fails, the doc row exists with `status=pending` forever (orphan).
+- **Acceptance criteria:** wrap both writes in a single Drizzle transaction using pg-boss's `client` injection path (per [pg-boss docs](https://github.com/timgit/pg-boss/blob/master/docs/usage.md) — "send within an external transaction"). Atomicity guaranteed.
+
+### `r4-api-worker-horizontal-scale`
+
+- **Trigger:** EC-4 absorbed (MVP single-worker cap) + F-pipe-2 + F-pipe-8 + F-pipe-10 — the in-process token-bucket is per-process and `docker-compose.yaml`'s `replicas: 1` is advisory in plain compose.
+- **Acceptance criteria:** Postgres-backed `rate_buckets` table with `SELECT FOR UPDATE` consume path; optional advisory-lock or env-gated singleton enforcement (F-pipe-10); audit `setupWorker`'s sequential batch loop (F-pipe-2) for whether batched concurrency is desirable once the real `executeStage` ships.
+
+### `r4-api-sha256-backfill`
+
+- **Trigger:** F-db-5 — legacy R1.5 ingest rows have `sha256_hash = ''` sentinel and are excluded from the partial unique idx. Users who mix old and new paths can end up with two rows for the same content.
+- **Acceptance criteria:** backfill script that reads chunks for legacy docs, computes `sha256(concat(chunks))`, and updates `sha256_hash`. Documented honestly in `[Unreleased] § Changed` of CHANGELOG.
+
+### `r4-api-error-handling`
+
+- **Trigger:** F-dom-12 + H3 LSP divergence — 422 error shapes differ across `invalid_collection_id` / `invalid_content` / `invalid_url`; mapping of 23505/23503/40001 to typed handler errors.
+- **Acceptance criteria:** uniform `{error, code, axis, detail?}` error envelope across all 4xx responses; tests pin the contract.
+
+### `r4-api-dogfood-worker-subprocess`
+
+- **Trigger:** F-wire-3 + s002 deferred — dogfood scenarios don't yet boot the worker subprocess + send real SIGTERM to verify pg-boss drain end-to-end. Batch 5 added an in-process integration test (`worker-drain.integration.test.ts`) that proves the wiring without subprocess flakiness; this slice would close the subprocess+OS-signal gap.
+
+### `r4-api-documents-mode-hi-res`
+
+- **Trigger:** F-tests-4 + ADR D9 — Coverage Matrix #9 "mode validation" 422 path was implemented in batch 2 (handler returns `422 mode_not_supported`); this slice would actually IMPLEMENT a non-`fast` mode (e.g., `hi_res` via unpdf OCR fallback).
+
+### `r4-api-documents-pg-errors-deeper-cause-chain`
+
+- **Trigger:** F-arch-13 + F-dom-11 — `unwrapPgError` caps at depth 5; sensible default but no test pins post-Drizzle-upgrade wrapping changes. Batch 1 added `pg-errors.test.ts` with 11 tests including depth-5 cap; this backlog tracks the policy revisit if Drizzle ever ships >5-level wrapping.
+
+### `r4-api-documents-userinfo-strip-already-done-but-track`
+
+- **Trigger:** F-dom-10 — Batch 2 already strips `safeUrl.username` + `safeUrl.password` BEFORE storing into `documents.source_uri`. This backlog tracks ongoing monitoring — if future code re-introduces userinfo persistence by accident (e.g., via custom fetcher seam wiring), regression here is a CVE-class leak.
+
 ## Promotion process
 
 1. Open a `/grill-me {item-slug}` to surface constraints.

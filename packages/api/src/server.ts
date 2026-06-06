@@ -9,16 +9,29 @@
  * in-memory fallback is used and a warning is logged so operators
  * notice that data will NOT survive restart.
  *
+ * R4.1.3 T4.3: also resolves a `pg-boss` queue via `resolveQueue` (same
+ * `THEORAG_PG_URI` per ADR D1 — pg-boss co-locates in the THEORAG
+ * Postgres schema). The queue is injected into `createApp({pool, queue})`
+ * so POST `/v1/documents/raw` + `/url` can enqueue ingest jobs. Without
+ * the queue, those endpoints return 503. Worker boot (the consumer of
+ * those jobs) is a SEPARATE process — see `packages/api/src/worker.ts`
+ * + the `worker` npm script + T5.3 docker-compose worker service.
+ *
  * F-dom-3 + F-dom-4 absorbed: Pool tuning (connectionTimeoutMillis,
  * idleTimeoutMillis, application_name) prevents the ~120s OS TCP
  * retry hang on misconfigured URIs. SIGTERM/SIGINT shutdown wraps
- * the server.close + pool.end in try/finally + a deadline so container
- * shutdowns are bounded even when graceful drain fails.
+ * the server.close + queue.stop + pool.end in try/finally + a deadline
+ * so container shutdowns are bounded even when graceful drain fails.
+ * Drain ORDER on shutdown: server.close → queue.stop → pool.end (HTTP
+ * acceptors first, queue producers second, pool resources last).
  */
 import { serve } from '@hono/node-server';
 import { Pool, type PoolConfig } from 'pg';
+import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { setupGracefulDrain } from './server/lib/graceful-drain.js';
+import { resolveQueue } from './server/lib/queue.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
 
@@ -60,51 +73,85 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
 // imported by tests).
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   /* eslint-disable no-console */
+  // F-dom-5 fix: fail-closed authn posture at deploy boundary. The slice
+  // ships WITHOUT per-request auth (no AuthVerifier wired); operators
+  // who deploy this to anything beyond a private dev env MUST opt in via
+  // `THEORAG_ACK_NO_AUTH=1`. README must NOT use production-ready language
+  // until per-handler IDOR (assertCallerOwns) lands in backlog slice
+  // `r4-api-documents-tenancy-and-authz`. OWASP A01:2021 — fail-closed.
+  if (process.env['THEORAG_ACK_NO_AUTH'] !== '1') {
+    console.error(
+      '[@usetheo/rag-api] REFUSING TO BOOT — no authn wired on /v1/documents endpoints. ' +
+        'This slice is multitenant-unsafe by design (see review F-dom-5 + backlog ' +
+        'r4-api-documents-tenancy-and-authz). To opt in for trusted dev/private ' +
+        'networks, export THEORAG_ACK_NO_AUTH=1.',
+    );
+    process.exit(1);
+  }
   const port = Number(process.env['PORT'] ?? 8787);
   const pool = resolvePool({ env: process.env, warn: (msg) => console.warn(msg) });
+  const queue = resolveQueue({ env: process.env, warn: (msg) => console.warn(msg) });
 
-  const app = createApp(pool === undefined ? {} : { pool });
+  const opts: { pool?: Pool; queue?: PgBoss } = {};
+  if (pool !== undefined) opts.pool = pool;
+  if (queue !== undefined) opts.queue = queue;
+  const app = createApp(opts);
+
+  // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
+  // arriving during pg-boss schema bootstrap calls queue.send on an
+  // uninitialised Boss and throws 500. Sequencing the start ensures the
+  // HTTP server only accepts traffic when the queue is fully bootstrapped.
+  if (queue !== undefined) {
+    await queue.start();
+  }
 
   const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
     console.log(`@usetheo/rag-api listening on http://127.0.0.1:${actualPort}`);
   });
 
-  // F-dom-3 absorbed: shutdown wraps server.close + pool.end in
-  // try/finally + a hard deadline so containers exit even when one
-  // of the graceful drains hangs (wedged client connection, broken
-  // pool, etc).
-  const shutdown = async (signal: string): Promise<void> => {
-    console.log(`[@usetheo/rag-api] received ${signal}; shutting down...`);
-    const deadline = setTimeout(() => {
-      console.error(`[@usetheo/rag-api] graceful shutdown exceeded ${SHUTDOWN_DEADLINE_MS}ms; forcing exit`);
-      process.exit(1);
-    }, SHUTDOWN_DEADLINE_MS);
-    deadline.unref();
-    try {
-      await new Promise<void>((resolve, reject) => {
+  // F-arch-8 fix: unify graceful drain via setupGracefulDrain from T2.6.
+  // Previously this file had a bespoke try/finally + deadline loop that
+  // diverged from worker.ts's pattern (DRY violation that re-created the
+  // problem the T2.6 in-tree helper was supposed to solve). Both
+  // entrypoints now share ONE drain contract. Errors from individual
+  // drainables are wrapped to log + continue (the previous bespoke
+  // implementation swallowed errors via per-drainable try/catch; the
+  // helper aborts on first throw, so we adapt each drainable to be
+  // best-effort to preserve the previous semantics).
+  const drainables: (() => Promise<void>)[] = [
+    () =>
+      new Promise<void>((resolve) => {
         server.close((err) => {
-          if (err) reject(err);
-          else resolve();
+          if (err) console.error('[@usetheo/rag-api] server.close() failed during shutdown:', err);
+          resolve();
         });
-      });
-    } finally {
-      if (pool !== undefined) {
-        try {
-          await pool.end();
-        } catch (err) {
-          console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', err);
-        }
+      }),
+  ];
+  if (queue !== undefined) {
+    drainables.push(async () => {
+      try {
+        await queue.stop();
+      } catch (err) {
+        console.error('[@usetheo/rag-api] queue.stop() failed during shutdown:', err);
       }
-      clearTimeout(deadline);
-      process.exit(0);
-    }
-  };
-
-  process.on('SIGTERM', () => {
-    void shutdown('SIGTERM');
-  });
-  process.on('SIGINT', () => {
-    void shutdown('SIGINT');
+    });
+  }
+  if (pool !== undefined) {
+    drainables.push(async () => {
+      try {
+        await pool.end();
+      } catch (err) {
+        console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', err);
+      }
+    });
+  }
+  setupGracefulDrain({
+    drainables,
+    timeoutMs: SHUTDOWN_DEADLINE_MS,
+    logger: {
+      info: (obj, msg) => console.log(`[@usetheo/rag-api] ${msg}`, obj),
+      error: (obj, msg) => console.error(`[@usetheo/rag-api] ${msg}`, obj),
+    },
   });
   /* eslint-enable no-console */
 }
