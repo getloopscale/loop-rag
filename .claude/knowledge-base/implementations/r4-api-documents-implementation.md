@@ -38,7 +38,7 @@
 | T2.5 | Phase 2 / T2.5 — NEW lib/url-safety.ts (EC-1 SSRF guard) | committed | defer→T4.2 | defer→T5.1 | n/a | 4f0709e |
 | T2.6 | Phase 2 / T2.6 — NEW lib/graceful-drain.ts (v1.2 in-tree replacement) | committed | defer→T4.1 | defer→T5.1 | n/a | 74048b3 |
 | T3.1 | Phase 3 / T3.1 — NEW store/documents-store.ts (interface + in-memory) | committed | defer→T4.2/T3.2 | defer→T5.1 | n/a | e87e55e |
-| T3.2 | Phase 3 / T3.2 — NEW store/documents-store-pg.ts + tests | pending | — | — | — | — |
+| T3.2 | Phase 3 / T3.2 — NEW store/documents-store-pg.ts + tests | committed | defer→T4.3 | defer→T5.1 | n/a | 0492982 |
 | T3.3 | Phase 3 / T3.3 — NEW store/checkpoints-store-pg.ts | pending | — | — | — | — |
 | T4.1 | Phase 4 / T4.1 — NEW src/worker.ts (consumes setupGracefulDrain from T2.6) | pending | — | — | — | — |
 | T4.2 | Phase 4 / T4.2 — NEW handlers/documents.ts (EC-1 SSRF + EC-2 race + EC-3 cancel) | pending | — | — | — | — |
