@@ -136,7 +136,24 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // Per ADR D4 the runner owns the pool lifecycle (end() in finally
   // AFTER closeServer drains).
   const pool = pgUri === undefined || pgUri === '' ? undefined : new Pool({ connectionString: pgUri });
-  const app = createApp(pool === undefined ? {} : { pool });
+
+  // R4.1.3 T5.2: when SLICE_SLUG=r4-api-documents AND pool present, inject
+  // a NO-OP fake queue so POST /v1/documents/raw + /url endpoints return
+  // 202 instead of 503. Full worker subprocess + real pg-boss roundtrip
+  // is deferred to backlog `r4-api-dogfood-worker-subprocess`. This slice's
+  // dogfood validates the HTTP→Postgres path (handler + repo + EC-2 race
+  // recovery via real partial unique idx); the async worker pipeline is
+  // covered by integration tests at T5.1 + future backlog slices.
+  const fakeQueueForDocs = slice === 'r4-api-documents' && pool !== undefined ? {
+    send: () => Promise.resolve('fake-job-id'),
+    stop: () => Promise.resolve(),
+    cancel: () => Promise.resolve(),
+  } as unknown as import('pg-boss').default : undefined;
+
+  const appOpts: Parameters<typeof createApp>[0] = {};
+  if (pool !== undefined) appOpts.pool = pool;
+  if (fakeQueueForDocs !== undefined) appOpts.queue = fakeQueueForDocs;
+  const app = createApp(appOpts);
   const startedAt = Date.now();
 
   // Boot real HTTP server on port 0 (kernel-assigned per ADR D3)
