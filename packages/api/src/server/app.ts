@@ -16,12 +16,17 @@
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Pool } from 'pg';
+import type PgBoss from 'pg-boss';
 
 import { registerCollectionsRoutes } from './handlers/collections.js';
+import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
+import { createPostgresDocumentsRepository } from './store/documents-store-pg.js';
+import type { DocumentsRepository } from './store/documents-store.js';
+import { createInMemoryDocumentsRepository } from './store/documents-store.js';
 
 export interface CreateAppOptions {
   /** Reserved for future auth injection (per loopmem `AuthVerifier` shape). */
@@ -31,29 +36,48 @@ export interface CreateAppOptions {
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
   /**
-   * Postgres pool (`pg.Pool`) for collections persistence. When provided,
-   * collections persist to the `collections` table via
-   * `PostgresCollectionsRepository`. When absent, the in-memory fallback
-   * is used (rc.9 behavior preserved — contract tests run without a DB).
+   * Postgres pool (`pg.Pool`) for collections + documents persistence.
+   * When provided, both repositories persist to Postgres; when absent,
+   * in-memory fallback is used.
    *
    * Per ADR D4 the pool lifecycle is owned by the caller; createApp does
    * NOT call `pool.end()`.
    */
   readonly pool?: Pool;
+  /**
+   * Optional pg-boss queue for async document ingest (R4.1.3). When
+   * provided, POST `/v1/documents/raw` + `/url` enqueue ingest jobs.
+   * When absent, those endpoints return 503 `queue_unavailable`.
+   * Lifecycle owned by the caller (per ADR D2).
+   */
+  readonly queue?: PgBoss;
 }
 
-function resolveRepository(options: CreateAppOptions): CollectionsRepository {
+function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
   return options.pool === undefined
     ? createInMemoryCollectionsRepository()
     : createPostgresCollectionsRepository(options.pool);
 }
 
+function resolveDocumentsRepository(options: CreateAppOptions): DocumentsRepository {
+  return options.pool === undefined
+    ? createInMemoryDocumentsRepository()
+    : createPostgresDocumentsRepository(options.pool);
+}
+
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const app = new OpenAPIHono();
-  const repository = resolveRepository(options);
+  const collectionsRepo = resolveCollectionsRepository(options);
+  const documentsRepo = resolveDocumentsRepository(options);
 
   registerHealthzRoute(app);
-  registerCollectionsRoutes(app, repository);
+  registerCollectionsRoutes(app, collectionsRepo);
+  registerDocumentsRoutes(
+    app,
+    options.queue === undefined
+      ? { repository: documentsRepo }
+      : { repository: documentsRepo, queue: options.queue },
+  );
 
   return app;
 }
