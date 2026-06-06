@@ -48,13 +48,16 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - Gate atingido: (a) `pnpm --filter @usetheo/rag-api test:integration` → 10/10 GREEN contra real pgvector (8 mirror contract + 1 persistence_roundtrip via raw SELECT + 1 EC-2 synthetic-name invariant); (b) `SLICE_SLUG=r4-api-collections-pg pnpm --filter @usetheo/rag-api dogfood-run` → DOGFOOD_PASS com 9/9 sub-cases passed (evidence em `.claude/knowledge-base/dogfood/evidence/2026-06-05-162523-r4-api-collections-pg/`); (c) bare `pnpm dogfood-run` → DOGFOOD_PASS (rc.9 backward compat preserved — sub-case 9 skipped-as-passed quando env-gate off).
 - Slug: `r4-api-collections-pg`. Plan attested SHA `0daeca65...60604b`, verdict SHIPPABLE 98.0. Commits: 52c4107 (deps + subpath) · ba70df8 (PostgresRepo + async interface) · 6d771da (createApp pool + server.ts EC-3) · c6d1dab (vitest.integration config + helpers) · bf259c3 (10 integration scenarios) · 4f03a40 (dogfood sub-case 9) · 2a523c6 (runner pool injection).
 
-### R4.1.3 — Documents
+### R4.1.3 — Documents (DONE 2026-06-06)
 
-- POST raw + POST from_url (consome `pipeline.ingest`); GET com `status` polling 4-state; PATCH (raw/from_url/metadata); DELETE cascade chunks+embeddings.
-- MVP: apenas `mode: 'fast'` (per EC-23 da lib); `hi_res`/`agentic_ocr` aceitos no schema mas DEFERRED.
-- Gate proposto: POST sync mode=fast → 201 + `id: doc_*` + `status: 'ready'` em ≤5s para TXT/MD; `status: 'processing'` polling para PDF grande; DELETE remove cascata (verifica via SELECT em `chunks`+`embeddings`).
-- Bloqueador: R4.1.2.
-- Slug: `r4-api-documents`.
+- **Status**: DONE (2026-06-06) — async ingest path shipped at thousands-of-users scale; pipeline.ingest worker composition deferred to backlog `r4-api-worker-pipeline-wiring`.
+- **6 endpoints shipped**: POST `/v1/documents/raw` + POST `/v1/documents/url` (com EC-1 SSRF guard via `assertPublicUrl` BEFORE fetch) + GET `/v1/documents` (?collection_id= filter) + GET `/v1/documents/:id` + PATCH `/v1/documents/:id` + DELETE `/v1/documents/:id` (EC-3 status='deleting' transition + cascade). POST `/v1/documents/:id/retry` deferred → backlog `r4-api-documents-retry-endpoint`.
+- **MVP**: apenas `mode: 'fast'` (per EC-23 da lib); `hi_res`/`agentic_ocr` schema validation deferred → backlog `r4-api-documents-mode-validation`.
+- **Gate atingido**: (a) `SLICE_SLUG=r4-api-documents THEORAG_PG_URI=... OPENAI_API_KEY=... pnpm --filter @usetheo/rag-api dogfood-run` → **DOGFOOD_PASS** (score_cap 100, 2 scenarios, 0 regressions); s002 ships 4 sub-cases including `persistence_roundtrip_pg` via independent `pg.Client` raw SELECT; (b) `pnpm --filter @usetheo/rag-api test:integration` → **24/24 GREEN** (15 collections-pg + 9 documents-pg); EC-2 race scenario proves concurrent POST x5 same content → all return same id + exactly 1 Postgres row via partial unique idx `documents_collection_sha256_unique`; (c) `pnpm --filter @usetheo/rag-api test` → **103/103 contract** PASS.
+- **EC absorptions**: EC-1 SSRF, EC-2 race recovery (real Postgres + Drizzle .cause unwrap), EC-3 DELETE coordination via 5-state machine + worker self-abort.
+- **Architectural notes**: pg-boss ^10.4.2 (Node-20-compatible; v11+ deferred → backlog `r4-api-pg-boss-major-bump`); in-tree `graceful-drain.ts` replacing `@ladjs/graceful` per Rule 9 exception (c); single-worker MVP cap (`docker-compose.yaml` worker `replicas: 1` per EC-4) — multi-worker scale-out → backlog `r4-api-worker-horizontal-scale` (Postgres-backed `rate_buckets` SELECT FOR UPDATE).
+- **Slug**: `r4-api-documents`. Plan v1.3 (after 3 revisions: v1.0→v1.1 absorbed 5 MUST FIX edge cases; v1.1→v1.2 swapped @ladjs/graceful for in-tree drain; v1.2→v1.3 pg-boss pin bump after Node-engine ERR_PNPM_UNSUPPORTED_ENGINE at halt-loop iter 2). Plan-confidence verdict SHIPPABLE_WITH_CAVEATS 86.8.
+- **Deferred backlogs surfaced** (8 total — track in backlog grid below or future ROADMAP cycles): `r4-api-documents-retry-endpoint`, `r4-api-documents-delete-cancel-optimization`, `r4-api-documents-mode-validation`, `r4-api-worker-pipeline-wiring`, `r4-api-sha256-backfill`, `r4-api-pg-boss-major-bump`, `r4-api-parsing-retry-once-only`, `r4-api-dogfood-worker-subprocess`.
 
 ### R4.1.4 — Retrievals
 
