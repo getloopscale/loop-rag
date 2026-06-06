@@ -21,6 +21,7 @@ import type PgBoss from 'pg-boss';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
+import type { DnsResolver } from './lib/url-safety.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
@@ -51,6 +52,14 @@ export interface CreateAppOptions {
    * Lifecycle owned by the caller (per ADR D2).
    */
   readonly queue?: PgBoss;
+  /**
+   * F-arch-10 fix: thread the documents-handler test seams (fetcher +
+   * dnsResolver) through composition root so production callers can
+   * override them (e.g., undici Agent with pinned lookup for F-dom-3
+   * DNS rebind mitigation).
+   */
+  readonly documentsFetcher?: (url: string) => Promise<string>;
+  readonly documentsDnsResolver?: DnsResolver;
 }
 
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
@@ -72,12 +81,19 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
 
   registerHealthzRoute(app);
   registerCollectionsRoutes(app, collectionsRepo);
-  registerDocumentsRoutes(
-    app,
-    options.queue === undefined
-      ? { repository: documentsRepo }
-      : { repository: documentsRepo, queue: options.queue },
-  );
+  const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
+    repository: documentsRepo,
+  };
+  if (options.queue !== undefined) {
+    Object.assign(docsDeps, { queue: options.queue });
+  }
+  if (options.documentsFetcher !== undefined) {
+    Object.assign(docsDeps, { fetcher: options.documentsFetcher });
+  }
+  if (options.documentsDnsResolver !== undefined) {
+    Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
+  }
+  registerDocumentsRoutes(app, docsDeps);
 
   return app;
 }
