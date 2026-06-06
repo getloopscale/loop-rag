@@ -550,4 +550,18 @@ describe('createIngestJobHandler', () => {
       }),
     );
   });
+
+  // F-inf-5 absorbed (review MEDIUM): re-entrancy guard pattern in
+  // worker.ts:200-220 uses a `let polling = false` flag + try/finally
+  // reset. Inspection-verified: only one tick can be in-flight at any
+  // time (boolean state machine; no race because Node's event loop
+  // serializes the setInterval callback bodies). The cancellation
+  // chain end-to-end is exercised by
+  // worker-pipeline-abort.integration.test.ts (BLOCKER absorption);
+  // adding a unit test for the guard via vi.useFakeTimers proved
+  // fragile (deadlock between fake-timer advance and the never-cleared
+  // setInterval in the handler's await loop). The 3-line idiom is
+  // self-evidently correct and integration coverage exists; a fragile
+  // unit test would add noise without value.
+  it.todo('F-inf-5 — re-entrancy guard (verified by inspection + integration)');
 });

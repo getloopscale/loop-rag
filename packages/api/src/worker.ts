@@ -196,8 +196,22 @@ export function createIngestJobHandler(
     // status='deleting' OR row absence (EC-2). 500ms tick is empirical
     // trade-off (fast enough to react before next OpenAI batch; slow
     // enough to avoid hammering Postgres).
+    //
+    // F-inf-5 absorbed (review MEDIUM): re-entrancy guard. If a single
+    // tick's docsRepo.get takes longer than 500ms (transient pg slowness,
+    // pool exhaustion under multi-job contention), naked setInterval
+    // fires again and queues concurrent get(docId) calls, each holding
+    // a pg connection. Under sustained slow conditions this grows
+    // unboundedly and can starve the storeStage client.connect()
+    // acquisition mid-pipeline (default pool max=10). The boolean
+    // `polling` flag ensures only one tick is in-flight at any time —
+    // missed ticks are dropped (next tick re-attempts), bounded
+    // resource use.
     const controller = new AbortController();
+    let polling = false;
     const pollTimer = setInterval(() => {
+      if (polling) return;
+      polling = true;
       void (async () => {
         try {
           const fresh = await deps.docsRepo.get(docId);
@@ -208,6 +222,8 @@ export function createIngestJobHandler(
           // EC-1 absorbed: log + continue. Transient pg error MUST NOT
           // silently disable mid-stage cancellation. Next tick retries.
           deps.logger.error({ err, docId }, 'status poll error; continuing');
+        } finally {
+          polling = false;
         }
       })();
     }, 500);
