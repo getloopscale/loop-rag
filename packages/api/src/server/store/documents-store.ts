@@ -70,6 +70,17 @@ export interface DocumentsRepository {
     collection_id: string,
     sha256_hash: string,
   ): Promise<Document | undefined>;
+  /**
+   * F-db-2 fix: atomic DELETE-with-state-transition for EC-3 cancel race.
+   * When `transitionToDeleting` is true, the implementation MUST perform
+   * the status update + DELETE in a single transaction so concurrent
+   * DELETEs cannot race past each other or interleave with worker
+   * checkpoint writes. Returns false when the row doesn't exist.
+   *
+   * The handler decides whether to transition based on `isCancellable`;
+   * the repo just executes atomically.
+   */
+  deleteAtomic(id: string, transitionToDeleting: boolean): Promise<boolean>;
 }
 
 export function createInMemoryDocumentsRepository(): DocumentsRepository {
@@ -133,6 +144,17 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         }
       }
       return Promise.resolve(undefined);
+    },
+    deleteAtomic(id, transitionToDeleting) {
+      // In-memory: sync ops are inherently atomic vs other in-memory
+      // callers (single-threaded JS). Transition + delete just for
+      // contract parity with Postgres impl.
+      const existing = store.get(id);
+      if (existing === undefined) return Promise.resolve(false);
+      if (transitionToDeleting) {
+        store.set(id, { ...existing, status: 'deleting', updated_at: new Date().toISOString() });
+      }
+      return Promise.resolve(store.delete(id));
     },
   };
 }

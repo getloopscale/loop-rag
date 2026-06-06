@@ -296,6 +296,61 @@ describe('POST /v1/documents/raw (T4.2)', () => {
   });
 });
 
+describe('POST mode validation + body cap (F-xval-2 / F-tests-4 / F-dom-4)', () => {
+  it('F-xval-2: mode=hi_res → 422 mode_not_supported (ADR D9)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_x',
+        name: 'x.txt',
+        content: 'hello',
+        mode: 'hi_res',
+      }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; mode: string };
+    expect(body.error).toBe('mode_not_supported');
+    expect(body.mode).toBe('hi_res');
+  });
+
+  it('F-xval-2: mode=fast → 202 (default mode accepted)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_y',
+        name: 'y.txt',
+        content: 'world',
+        mode: 'fast',
+      }),
+    });
+    expect(res.status).toBe(202);
+  });
+
+  it('F-dom-4: content exceeding 10MB → 413 content_too_large', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const huge = 'a'.repeat(10_485_761); // 10MB + 1 byte
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_huge',
+        name: 'big.txt',
+        content: huge,
+      }),
+    });
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('content_too_large');
+  });
+});
+
 describe('POST /v1/documents/url (T4.2 EC-1 SSRF)', () => {
   it('EC-1: rejects loopback target → 422 url_unsafe', async () => {
     const queue = makeFakeQueue();
