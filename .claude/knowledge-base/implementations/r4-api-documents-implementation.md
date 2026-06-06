@@ -41,7 +41,7 @@
 | T3.2 | Phase 3 / T3.2 — NEW store/documents-store-pg.ts + tests | committed | defer→T4.3 | defer→T5.1 | n/a | 0492982 |
 | T3.3 | Phase 3 / T3.3 — NEW store/checkpoints-store-pg.ts | committed | defer→T4.1/T4.2 | defer→T5.1 | n/a | bb0b735 |
 | T4.1 | Phase 4 / T4.1 — NEW src/worker.ts (consumes setupGracefulDrain from T2.6) | committed | defer→T4.3 | defer→T5.1 | n/a | dd8d183 |
-| T4.2 | Phase 4 / T4.2 — NEW handlers/documents.ts (EC-1 SSRF + EC-2 race + EC-3 cancel) | pending | — | — | — | — |
+| T4.2 | Phase 4 / T4.2 — NEW handlers/documents.ts (EC-1 SSRF + EC-2 race + EC-3 cancel) | committed | pass | defer→T5.1 | n/a | 213f350 |
 | T4.3 | Phase 4 / T4.3 — createApp({queue}) + src/server.ts wiring | pending | — | — | — | — |
 | T5.1 | Phase 5 / T5.1 — vitest.integration documents-pg.integration.test.ts (≥ 19 scenarios) | pending | — | — | — | — |
 | T5.2 | Phase 5 / T5.2 — dogfood s002 scenario + runner extension (worker subprocess) | pending | — | — | — | — |
