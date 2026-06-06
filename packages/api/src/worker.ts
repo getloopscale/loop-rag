@@ -254,6 +254,31 @@ export function createIngestJobHandler(
           at: new Date(),
         });
       }
+    } catch (err) {
+      // F-inf-2 absorbed (review BLOCKER): on stage error, transition
+      // doc to 'failed' so the processing→failed state-machine lane is
+      // reachable AND POST /retry has a non-dead path to consume. The
+      // throw is re-raised so pg-boss handles DLQ at retryLimit:0 base
+      // policy (EC-15). Best-effort: update + webhook are wrapped in
+      // try/catch so a transient pg failure during the status write does
+      // not mask the original stage error.
+      try {
+        await deps.docsRepo.update(docId, { status: 'failed' });
+        if (deps.webhookWriter !== undefined) {
+          await deps.webhookWriter.recordStatusTransition({
+            doc_id: docId,
+            from: 'processing',
+            to: 'failed',
+            at: new Date(),
+          });
+        }
+      } catch (transitionErr) {
+        deps.logger.error(
+          { err: transitionErr, docId },
+          'failed-state transition error; original stage error preserved below',
+        );
+      }
+      throw err;
     } finally {
       // EC-7 absorbed: clearInterval runs on ALL exit paths (normal
       // return / mid-stage return / thrown).
