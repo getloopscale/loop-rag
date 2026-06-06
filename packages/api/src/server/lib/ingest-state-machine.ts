@@ -1,0 +1,93 @@
+/**
+ * Pure state machine for the document ingest pipeline. Two layers:
+ *   - STATUS (documents.status column): {pending, processing, ready, failed,
+ *     deleting} — the high-level lifecycle state observable to callers.
+ *   - STAGE (documents.current_step column): {pending, parsing, embedding,
+ *     storing} — the internal pipeline step the worker is currently
+ *     executing.
+ *
+ * STATUS-layer helpers (`canTransition`, `isTerminal`, `isCancellable`)
+ * operate on the 5-state set. STAGE-layer helper (`nextStage`) operates on
+ * the 4-step linear progression. The two layers are intentionally NOT a
+ * union — STATUS reflects what the caller sees; STAGE reflects internal
+ * worker progress. T4.1 worker reads BOTH (status for cancel checks,
+ * stage for checkpoint progression).
+ *
+ * EC-3 absorbed: `deleting` is a NEW STATUS state added in v1.1 so the
+ * handler can transition `documents.status = 'deleting'` BEFORE
+ * `boss.cancel(jobId)` BEFORE cascade delete (avoids race where worker
+ * writes checkpoints to soon-deleted rows). `isCancellable` returns true
+ * for `pending` and `processing` only (the EC-3 cancel-before-cascade
+ * path in T4.2 handler uses this to decide whether to issue boss.cancel).
+ *
+ * Lib-side `packages/rag/src/core/document/document-status.ts` still
+ * enumerates 4 states (no `deleting`) — that is INTENTIONAL divergence:
+ * the api-side `deleting` is a transient handler-coordination concept
+ * that does NOT need to be observable to lib consumers. Reconciliation
+ * (extend lib schema OR add ADR for permanent api-only `deleting`) is
+ * tracked in implementation Followups.
+ *
+ * @see ADR D1 (state machine PENDING → PARSING → EMBEDDING → STORING → SUCCESS/FAILED)
+ * @see ADR D3 (per-stage Postgres checkpoints + state machine)
+ * @see EC-3 (deleting state for in-flight cancel coordination — absorbed v1.1)
+ */
+
+export type DocumentStatus =
+  | 'pending'
+  | 'processing'
+  | 'ready'
+  | 'failed'
+  | 'deleting';
+
+export type IngestStage = 'pending' | 'parsing' | 'embedding' | 'storing';
+
+/**
+ * STATUS transition table. STRICT — only declared transitions return true
+ * from `canTransition`; all other (from, to) pairs return false (incl.
+ * self-loops, direct pending→ready, and any transition out of a terminal
+ * state). Permissive direct transitions (e.g., pending→failed) can be
+ * added when a concrete consumer demands them (Rule 11 YAGNI — start
+ * STRICT).
+ */
+const TRANSITIONS: Readonly<Record<DocumentStatus, ReadonlySet<DocumentStatus>>> =
+  Object.freeze({
+    pending: Object.freeze(new Set<DocumentStatus>(['processing', 'deleting'])),
+    processing: Object.freeze(
+      new Set<DocumentStatus>(['ready', 'failed', 'deleting']),
+    ),
+    ready: Object.freeze(new Set<DocumentStatus>()),
+    failed: Object.freeze(new Set<DocumentStatus>()),
+    deleting: Object.freeze(new Set<DocumentStatus>()),
+  });
+
+const TERMINAL: ReadonlySet<DocumentStatus> = Object.freeze(
+  new Set<DocumentStatus>(['ready', 'failed', 'deleting']),
+);
+
+const CANCELLABLE: ReadonlySet<DocumentStatus> = Object.freeze(
+  new Set<DocumentStatus>(['pending', 'processing']),
+);
+
+const STAGE_NEXT: Readonly<Record<IngestStage, IngestStage | undefined>> =
+  Object.freeze({
+    pending: 'parsing' as const,
+    parsing: 'embedding' as const,
+    embedding: 'storing' as const,
+    storing: undefined,
+  });
+
+export function canTransition(from: DocumentStatus, to: DocumentStatus): boolean {
+  return TRANSITIONS[from].has(to);
+}
+
+export function isTerminal(state: DocumentStatus): boolean {
+  return TERMINAL.has(state);
+}
+
+export function isCancellable(state: DocumentStatus): boolean {
+  return CANCELLABLE.has(state);
+}
+
+export function nextStage(current: IngestStage): IngestStage | undefined {
+  return STAGE_NEXT[current];
+}
