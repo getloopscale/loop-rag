@@ -235,7 +235,7 @@ Tests verify _structure_ only:
 
 ## ADRs (decisions taken during synthesis)
 
-### Blueprint D1 — Adopt R2R's "multiple Body params" idiom OR Zod single-object?
+### D1 — Adopt R2R's "multiple Body params" idiom OR Zod single-object?
 
 **Decision:** Use a **single Zod object** (mirror rc.13 retrievals `RetrievalRequestSchema`). Differs from R2R's `Body(...)` per-param approach.
 
@@ -243,7 +243,7 @@ Tests verify _structure_ only:
 
 **Alternatives rejected:** R2R-style multi-param body — breaks rc.13 retrievals consistency; harder to evolve schema atomically.
 
-### Blueprint D2 — Honor R1.5 marker format (no re-investigation)
+### D2 — Honor R1.5 marker format (no re-investigation)
 
 **Decision:** Use the lib's existing marker format `[shortId]` 7-8 char cuid2 suffix (per R1.5 ADR D3 + `packages/rag/src/pipeline/answer.ts:extractCitations`). DO NOT re-investigate.
 
@@ -251,7 +251,7 @@ Tests verify _structure_ only:
 
 **Alternatives rejected:** LlamaIndex `[N]` integer markers — they require sequential renumbering at marker-injection time, which adds state; cuid2 short-IDs are stateless.
 
-### Blueprint D3 — Adopt rc.13 retrievals contract `{error, detail}` envelope universally
+### D3 — Adopt rc.13 retrievals contract `{error, detail}` envelope universally
 
 **Decision:** R4.1.5 error envelopes use `{error: 'snake_case_code', detail?: string}` + optional `Retry-After` header on 503 — matches rc.13 retrievals exactly.
 
@@ -259,7 +259,7 @@ Tests verify _structure_ only:
 
 **Alternatives rejected:** R2R `R2RException`-style typed exceptions — Hono doesn't have FastAPI's exception-handler pattern; envelope-based mapping is cleaner.
 
-### Blueprint D4 — Lib schema reuse: `AnswerSchema` + `CitationSchema` (NOT parallel)
+### D4 — Lib schema reuse: `AnswerSchema` + `CitationSchema` (NOT parallel)
 
 **Decision:** Handler imports `AnswerSchema` + `CitationSchema` from `looprag/contract/answer` (or equivalent subpath) for response shape. Request schema is a slice-specific wrapper reusing `MetadataFilterSchema` (filter param if we support filtering at answer time — TBD per to-plan).
 
@@ -267,7 +267,7 @@ Tests verify _structure_ only:
 
 **Alternatives rejected:** Inventing parallel `AnswerResponseSchema` in api — F-api-2 regression.
 
-### Blueprint D5 — Integration test pattern: stub LLM + real pgvector + deterministic citation assertion
+### D5 — Integration test pattern: stub LLM + real pgvector + deterministic citation assertion
 
 **Decision:** New `packages/api/tests/integration/answers-pg.integration.test.ts` — stub LlmProvider returns deterministic text WITH marker `[shortId]` referencing a seeded chunk; assertion: `answer.text` non-empty AND `answer.citations.length >= 1` AND `answer.citations[0].chunk_id` matches a seeded chunk id. Mirrors rc.13 `retrievals-pg.integration.test.ts` pattern (5 chunks seeded via pipeline.ingest).
 
@@ -275,7 +275,7 @@ Tests verify _structure_ only:
 
 **Alternatives rejected:** Real OpenAI in CI (cost + flakiness); pure unit tests (insufficient — F-tests-1 regression from rc.13 pass-1 review showed EC-3 untested at integration level matters).
 
-### Blueprint D6 — LlmProvider DI seam mirrors selectEmbedder
+### D6 — LlmProvider DI seam mirrors selectEmbedder
 
 **Decision:** Create `packages/api/src/server/_internal/llm-provider-selection.ts` (≤30 LoC) implementing `selectLlmProvider({explicit?, env?}): LlmProvider`. Selection rule: explicit > OpenAI when `OPENAI_API_KEY` set > stub. `createApp({llmProvider?})` adds 1 new option slot.
 
@@ -283,7 +283,7 @@ Tests verify _structure_ only:
 
 **Alternatives rejected:** Inline selection in `createApp` — repeats the F-xval-2 mistake rc.13 fixed.
 
-### Blueprint D7 — Worker does NOT need LlmProvider
+### D7 — Worker does NOT need LlmProvider
 
 **Decision:** `buildDefaultStageExecutor` (worker pipeline) does NOT consume `selectLlmProvider`. Worker is ingest-only (parse → chunk → embed → store); answer-generation is request-time only.
 
