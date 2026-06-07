@@ -16,12 +16,14 @@
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Embedder } from 'looprag/embedders';
+import type { Pipeline } from 'looprag/pipeline';
 import { createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { selectEmbedder } from './_internal/embedder-selection.js';
+import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
@@ -83,6 +85,15 @@ export interface CreateAppOptions {
    * in-memory variant to test 404/422 paths without a real pool.
    */
   readonly collectionsRepository?: CollectionsRepository;
+  /**
+   * R4.1.5 T2.1 test seam (TEMPORARY) — direct Pipeline injection.
+   * The proper DI seam ships in T4.1 as `llmProvider?: LlmProvider` plus
+   * inline `createAnswerPipeline` construction. For T2.1 the contract
+   * tests need to register `/v1/answers` to exercise the handler stub
+   * (which returns 501 unconditionally), so any Pipeline instance —
+   * even a no-op stub — is enough to trigger registration.
+   */
+  readonly pipeline?: Pipeline;
 }
 
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
@@ -133,6 +144,17 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     registerRetrievalsRoutes(app, {
       collectionsRepo,
       retriever,
+    });
+  }
+
+  // R4.1.5 T2.1 — answers route stub registration. T4.1 refactors this
+  // to construct `createAnswerPipeline({pool, loader, chunker, embedder,
+  // retriever, llmProvider})` once at app boot (per EC-4 answered in
+  // T0.1 inventory — all 6 deps required).
+  if (options.pipeline !== undefined) {
+    registerAnswersRoutes(app, {
+      collectionsRepo,
+      pipeline: options.pipeline,
     });
   }
 
