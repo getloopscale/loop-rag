@@ -1,0 +1,101 @@
+/**
+ * Helper that pre-seeds a deterministic corpus via lib's
+ * `pipeline.ingest` — NOT raw INSERT (per plan T5.1 EC-9 accepted-risk
+ * clarification: this is the LIB function, synchronous; NOT the worker
+ * subprocess).
+ *
+ * EC-6 absorbed: each chunk text is IDENTICAL to the corresponding
+ * query → stub embedder produces same vector → cosine similarity = 1.0
+ * → score gate `> 0.7` passes guaranteed regardless of HNSW quirks.
+ *
+ * EC-8 absorbed: after seeding, asserts `chunks.length === N` against
+ * raw SELECT; surfaces a different count BEFORE the retrievals test
+ * asserts on it.
+ */
+import { createId } from '@paralleldrive/cuid2';
+import type { Pool } from 'pg';
+
+import { createTxtLoader } from '@usetheo/rag/loaders';
+import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '@usetheo/rag/chunkers';
+import { createStubEmbedder } from '@usetheo/rag/embedders';
+import { createStubLlmProvider } from '@usetheo/rag/llm-providers';
+import { createAnswerPipeline } from '@usetheo/rag/pipeline';
+import { createVectorRetriever } from '@usetheo/rag/retrievers';
+
+export interface SeededCorpus {
+  readonly collection_id: string;
+  readonly doc_ids: ReadonlyArray<string>;
+  readonly texts: ReadonlyArray<string>;
+}
+
+const SEED_TEXTS: ReadonlyArray<string> = [
+  'carbon emission ratio Q1 2025 report',
+  'water usage benchmark for Q2 2025',
+  'solar capacity expansion in Q3 2025',
+  'wind turbine maintenance log Q4 2025',
+  'biodiversity baseline survey 2025',
+];
+
+/**
+ * Seed a fresh `collection` + 5 documents via `pipeline.ingest`.
+ * Returns ids + the seeded texts so the test can query by exact match.
+ */
+export async function seedRetrievalCorpus(pool: Pool): Promise<SeededCorpus> {
+  const collection_id = `col_${createId()}`;
+  await pool.query(
+    "INSERT INTO collections (id, name) VALUES ($1, 'seed-corpus')",
+    [collection_id],
+  );
+
+  const embedder = createStubEmbedder({ dimensions: 1536 });
+  const loader = createTxtLoader();
+  const tokenizer = createTiktokenTokenizer();
+  const chunker = createRecursiveCharacterChunker({ tokenizer });
+  const retriever = createVectorRetriever({ pool, embedder });
+  const llmProvider = createStubLlmProvider();
+
+  const pipeline = createAnswerPipeline({
+    pool,
+    loader,
+    chunker,
+    embedder,
+    retriever,
+    llmProvider,
+  });
+
+  const doc_ids: string[] = [];
+  for (const text of SEED_TEXTS) {
+    const doc_id = `doc_${createId()}`;
+    // Pre-INSERT documents row per Q7 BREAKING (rc.12): lib stages no
+    // longer INSERT documents — caller owns row creation.
+    await pool.query(
+      `INSERT INTO documents
+        (id, collection_id, status, current_step, name, source_type, source_uri,
+         size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
+       VALUES ($1, $2, 'pending', 'ingest', $3, 'raw', $4, 0, NULL, 0, '{}', ARRAY[]::text[], $5, NULL)`,
+      [doc_id, collection_id, `seed-${doc_id}.txt`, `inline://${doc_id}`, `sha-${doc_id}`],
+    );
+    await pipeline.ingest({
+      source: Buffer.from(text, 'utf8'),
+      doc_id,
+      collection_id,
+      sourceUri: `inline://${doc_id}`,
+    });
+    doc_ids.push(doc_id);
+  }
+
+  // EC-8 absorbed: pin chunks.length === 5 after seeding
+  const chunkCount = await pool.query<{ count: string }>(
+    'SELECT count(*) FROM chunks WHERE collection_id = $1',
+    [collection_id],
+  );
+  const n = Number(chunkCount.rows[0]?.count ?? -1);
+  if (n !== SEED_TEXTS.length) {
+    throw new Error(
+      `seed-corpus EC-8: expected ${SEED_TEXTS.length} chunks after seeding; got ${n}. ` +
+        `Chunker may have split a seed text or pipeline failed silently. Aborting test setup.`,
+    );
+  }
+
+  return { collection_id, doc_ids, texts: SEED_TEXTS };
+}
