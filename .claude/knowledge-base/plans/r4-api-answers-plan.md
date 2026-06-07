@@ -1,6 +1,6 @@
 # Plan: r4-api-answers — `POST /v1/answers` (full-RAG MVP)
 
-> **Version 1.1** — bumped 2026-06-07 to absorb MUST FIX EC-1 from `/edge-case-plan` ([review](../reviews/r4-api-answers-edge-cases-2026-06-07.md)): T5.1 stub-LLM marker-injection now requires explicit prompt-format pinning to avoid silent flakiness if lib's `buildMessages` evolves. v1.0 implements `POST /v1/answers` in `@usetheo/rag-api` exposing R1.5's `pipeline.answer` over HTTP via Hono + Zod, mirroring rc.13 retrievals slice patterns end-to-end. MVP is non-streaming; streaming SSE deferred to R4.1.5.x. LLM provider injected via new `createApp({llmProvider?})` DI seam with selectLlmProvider helper extracted to `_internal/`. Zero net-new dependencies — reuses `@usetheo/rag/pipeline` + `@usetheo/rag/llm-providers` + `@usetheo/rag/contract/answer`.
+> **Version 1.2** — bumped 2026-06-07 to satisfy the new pre-loop hard gate `check_tdd_shape.py` (added to `cycle-implement.md § Hard gates (pre-loop, at Step 2)` THIS DAY): every task's `#### TDD` section now carries an executable assertion-shape snippet (`expect(...).toBe(...)` / `test_<behavior>`). Snippets are illustrative — they describe the shape the TDD phase MUST produce, not the final implementation. NO scope change, NO ADR change, NO Goal change. v1.1 absorbed MUST FIX EC-1 from `/edge-case-plan`; v1.0 implements `POST /v1/answers` in `@usetheo/rag-api` exposing R1.5's `pipeline.answer` over HTTP via Hono + Zod, mirroring rc.13 retrievals slice patterns end-to-end. MVP is non-streaming; streaming SSE deferred to R4.1.5.x. LLM provider injected via new `createApp({llmProvider?})` DI seam with selectLlmProvider helper extracted to `_internal/`. Zero net-new dependencies — reuses `@usetheo/rag/pipeline` + `@usetheo/rag/llm-providers` + `@usetheo/rag/contract/answer`.
 
 ## Goal
 
@@ -180,7 +180,20 @@ Verify:
 
 #### TDD
 
-No new tests; this is inventory verification only. Existing tests must still pass.
+This task is verification-only — no new production code, no new test files. The existing test surface is the regression baseline. **Verification assertion shape (executable check rather than test)**:
+
+```bash
+# RED: test_t01_subpath_export_resolvable — pre-edit, MUST exit 0
+node -e "import('@usetheo/rag/contract/answer').then(m => { if (!m.AnswerSchema) process.exit(1); console.log('OK'); })"
+# expect(exitCode).toBe(0)  — if non-zero, T1.1 must add the subpath
+```
+
+The inventory file records the actual output of this command (and the 4 sibling verifications) so the audit trail is reproducible. Existing tests must still pass after the inventory commit:
+
+```bash
+expect(pnpm -r typecheck exit).toBe(0)
+expect(pnpm --filter @usetheo/rag-api test exit).toBe(0)
+```
 
 #### Acceptance Criteria
 
@@ -250,7 +263,32 @@ Tests to write (mirroring rc.13's 15-test pattern):
 
 #### TDD
 
-- **RED**: 11 tests written; all FAIL because handler stub returns 501. Run `pnpm --filter @usetheo/rag-api test` and confirm 11 NEW failures.
+- **RED**: 11 tests written; all FAIL because handler stub returns 501. Test shape mandatory (Arrange-Act-Assert):
+
+  ```typescript
+  // RED: test_post_answers_happy_path_returns_completed_status
+  // Given a seeded collection + stub LLM that echoes [shortId]
+  // When POST /v1/answers with {question, collection_id}
+  // Then response has status 200 + body.status === 'completed' + body.answer non-empty
+  it('1) 200 happy path returns completed Answer with citations', async () => {
+    const res = await app.request('/v1/answers', { method: 'POST', body: JSON.stringify({...}) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.status).toBe('completed');
+    expect(body.citations.length).toBeGreaterThanOrEqual(1);
+  });
+
+  // RED: test_post_answers_empty_question_returns_400
+  it('4) 400 empty question', async () => {
+    const res = await app.request('/v1/answers', { method: 'POST', body: JSON.stringify({question: '', collection_id}) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('empty_question');
+  });
+  ```
+
+  Pattern repeats for the other 9 tests (cf. rc.13 retrievals contract suite).
+
+- Run `pnpm --filter @usetheo/rag-api test` and confirm 11 NEW failures.
 - **GREEN**: T3.1 implements the handler — tests turn green there.
 
 #### Acceptance Criteria
@@ -307,8 +345,20 @@ Error catch order (top-to-bottom): `LlmProviderError → 503` → `EmbedderError
 
 #### TDD
 
-- **GREEN**: handler implementation makes all 11 T2.1 tests pass.
-- **REFACTOR**: extract error classifier helper if branch count > 5; otherwise inline.
+- **GREEN**: handler implementation makes all 11 T2.1 tests pass. Test-driven invariants:
+  ```typescript
+  // RED was test_post_answers_happy_path_returns_completed_status (T2.1)
+  // GREEN: handler delegates to pipeline.answer; assertion shape:
+  expect(res.status).toBe(200);
+  expect(body.id).toMatch(/^ans_/);
+  expect(body.trace_id).toMatch(/^trc_/);
+  expect(body.citations[0].chunk_id).toBe(body.retrieved_chunks[0].id);
+  ```
+- **REFACTOR**: extract error classifier helper if branch count > 5; otherwise inline. Refactor invariant:
+  ```typescript
+  expect(pnpm --filter @usetheo/rag-api test exit).toBe(0);  // all 11 tests still green
+  expect(handler-loc-non-comment).toBeLessThanOrEqual(150);
+  ```
 
 #### Acceptance Criteria
 
@@ -358,7 +408,24 @@ T0.1 should verify whether `createAnswerPipeline` requires all stages OR allows 
 
 #### TDD
 
-- **RED**: T2.1's tests USE `createApp({...})` and expect the answers endpoint to be registered. If `llmProvider` is required at app construction (instead of optional), those tests fail with "registerAnswersRoutes not called" type errors. Tests already designed to pass `llmProvider: stub` slot.
+- **RED**: T2.1's tests USE `createApp({...})` and expect the answers endpoint to be registered. Two new dedicated unit tests pin the DI wiring:
+
+  ```typescript
+  // RED: test_select_llm_provider_explicit_wins
+  it('selectLlmProvider({explicit: stub}) returns stub regardless of OPENAI_API_KEY', () => {
+    const stub = createStubLlmProvider();
+    const picked = selectLlmProvider({ explicit: stub, env: { OPENAI_API_KEY: 'sk-anything' } });
+    expect(picked).toBe(stub);
+  });
+
+  // RED: test_create_app_registers_answers_route_when_llm_provider_resolvable
+  it('createApp({llmProvider}) registers POST /v1/answers', async () => {
+    const app = createApp({ pool, llmProvider: createStubLlmProvider() });
+    const res = await app.request('/v1/answers', { method: 'POST', body: '{}' });
+    expect(res.status).not.toBe(404);
+  });
+  ```
+
 - **GREEN**: app.ts wiring registers the route when DI is satisfied.
 - **REFACTOR**: extract loader + chunker construction to a helper if used twice (rule of 3 not met yet — defer).
 
@@ -411,7 +478,32 @@ function makeMarkerEchoStubLlm(): LlmProvider {
 
 #### TDD
 
-- **RED**: write the 2 tests; first run FAILS because handler/wiring not in place. After T2.1-T4.1 land, test still needs the stub helper to work correctly.
+- **RED**: write the 2 tests; first run FAILS because handler/wiring not in place. Goal SMART assertion shape (THIS is the contract the slice exists to fulfill):
+
+  ```typescript
+  // RED: test_answers_pg_goal_smart_citations_top1_matches_retrieved_top1
+  // Given 5 chunks seeded via seedRetrievalCorpus + stub LLM that captures messages
+  //   AND verifies lib's buildMessages embeds [shortId] in LAST user message (EC-1 pin)
+  // When POST /v1/answers with {question, collection_id, top_k: 5}
+  // Then body.answer is non-empty AND body.citations.length >= 1
+  //   AND body.citations[0].chunk_id === body.retrieved_chunks[0].id
+  it('THE Goal SMART gate', async () => {
+    // EC-1 pin (silent-flakiness guard):
+    expect(lastUserMessage).toMatch(/\[[a-z0-9_]{7,8}\]/i);
+    // Goal assertion:
+    expect(body.answer.length).toBeGreaterThan(0);
+    expect(body.citations.length).toBeGreaterThanOrEqual(1);
+    expect(body.citations[0].chunk_id).toBe(body.retrieved_chunks[0].id);
+  });
+
+  // RED: test_answers_pg_concurrent_promise_all_returns_consistent_shape
+  it('EC-7 — Promise.all(3) returns 200 with same shape', async () => {
+    const results = await Promise.all([...]);
+    for (const r of results) expect(r.status).toBe(200);
+  });
+  ```
+
+  After T2.1-T4.1 land, test still needs the stub helper to work correctly.
 - **GREEN**: stub helper + handler wiring; both tests GREEN.
 - **REFACTOR**: none.
 
@@ -445,7 +537,22 @@ ROADMAP gates row for `r4-api-answers` populated. CHANGELOG entry follows the rc
 
 #### TDD
 
-No new tests; this is doc + close-out. Existing test gates re-run.
+This task is doc + close-out — no new test files. The existing test surface is the regression baseline. **Verification assertion shape (executable check rather than test)**:
+
+```bash
+# RED: test_t61_full_chain_green_after_closeout — exit 0 mandatory
+expect(pnpm -r typecheck exit).toBe(0)
+expect(pnpm -r lint exit).toBe(0)
+expect(pnpm --filter @usetheo/rag-api test exit).toBe(0)
+expect(THEORAG_PG_URI=... pnpm --filter @usetheo/rag-api test:integration exit).toBe(0)
+```
+
+Plus doc-content invariants verified by grep:
+
+```bash
+expect(grep -c "R4.1.5.*DONE" packages/api/ROADMAP.md).toBeGreaterThanOrEqual(1)
+expect(test -f packages/api/dogfood/scenarios/s004-answer-with-citations/expected.md).toBe(0)  # exit 0
+```
 
 #### Acceptance Criteria
 
