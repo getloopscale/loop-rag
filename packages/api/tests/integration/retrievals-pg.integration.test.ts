@@ -27,6 +27,7 @@ import { describeIntegration } from './_helpers/env.js';
 import { seedRetrievalCorpus, type SeededCorpus } from './_helpers/seed-corpus.js';
 
 interface RetrievalResponse {
+  trace_id: string;
   results: Array<{ text: string; score: number; document_id: string }>;
 }
 
@@ -55,6 +56,7 @@ describeIntegration('POST /v1/retrievals against real pgvector (R4.1.4 T5.1 — 
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as RetrievalResponse;
+    expect(body.trace_id).toMatch(/^trc_[a-z0-9]+$/);
     expect(body.results.length).toBe(5);
     // EC-6: identical text ⇒ stub cosine = 1.0; vector retriever maps
     // cosine distance 0 → similarity score 1.0. Hard floor > 0.7

@@ -19,10 +19,6 @@ import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
 } from 'looprag/chunkers';
-import {
-  createOpenAIEmbedder,
-  createStubEmbedder,
-} from 'looprag/embedders';
 import { createTxtLoader } from 'looprag/loaders';
 import {
   parseStage,
@@ -35,6 +31,7 @@ import {
 } from 'looprag/pipeline';
 import type { Pool } from 'pg';
 
+import { selectEmbedder } from './server/_internal/embedder-selection.js';
 import type { DrainLogger } from './server/lib/graceful-drain.js';
 import { createTokenBucket, type TokenBucket } from './server/lib/token-bucket.js';
 import type { ExecuteStageFn, PipelineCtx } from './worker.js';
@@ -85,19 +82,15 @@ export function buildDefaultStageExecutor(
   const tokenizer = createTiktokenTokenizer();
   const chunker = createRecursiveCharacterChunker({ tokenizer });
 
-  // Embedder selection: OpenAI if key present, stub otherwise. Stub
-  // produces 1536-dim deterministic vectors so dim-mismatch guard +
-  // pgvector schema column (R0.2) are honored either way.
-  const hasOpenAI = (deps.env['OPENAI_API_KEY'] ?? '').length > 0;
-  // OpenAI client reads OPENAI_API_KEY from process.env by default.
-  const embedder = hasOpenAI
-    ? createOpenAIEmbedder({})
-    : createStubEmbedder({ dimensions: 1536 });
-
+  // Embedder selection delegated to shared helper (R4.1.4 /review F-xval-2
+  // absorption — selectEmbedder honors the same `OPENAI_API_KEY`-based rule
+  // used by `createApp`, guaranteeing ingest + query use the SAME embedder
+  // so schema R0.2 unique idx `(chunk_id, provider, model)` semantics hold.
+  const embedder = selectEmbedder({ env: deps.env });
   const embedKey = `${embedder.provider}:${embedder.model}`;
   deps.logger.info(
     { provider: embedder.provider, model: embedder.model, embedKey },
-    `[worker] embedder wired (${hasOpenAI ? 'openai' : 'stub'})`,
+    `[worker] embedder wired (${embedder.provider})`,
   );
 
   // The closure routes by stage name; threads PipelineCtx between calls.
