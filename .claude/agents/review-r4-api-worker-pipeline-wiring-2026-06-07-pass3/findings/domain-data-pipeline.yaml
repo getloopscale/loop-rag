@@ -1,0 +1,343 @@
+agent: review-r4-api-worker-pipeline-wiring-domain-data-pipeline
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring (PASS 3 / re-re-re-review)
+pass: 3
+domain: data-pipeline
+v1_5_absorption_commits_in_scope:
+  - 0855565 docs(review) pass-2 2026-06-07 NEEDS_FIXES (0 BLOCKER, 1 HIGH)
+  - 9f50ad2 fix(api,docs) v1.5 pass-2 absorption (state-machine + whitespace + dim-parity)
+  - 3a0623f chore(attest) refresh attestation v1.4 -> v1.5
+
+pass2_findings_disposition:
+  F-dom-pipe-PASS2-1:
+    pass2_severity: MEDIUM
+    pass3_status: ABSORBED + VERIFIED at handler boundary (small-blast-radius fake-ready remnant CLOSED)
+    evidence:
+      - "packages/api/src/server/handlers/documents.ts:258-263 — POST /raw now checks body.content.trim().length === 0 BEFORE the body-size cap and BEFORE enqueue. Error code 'empty_content' preserved (backward compat with F-dom-pipe-NEW-1 contract test); detail string clarifies whitespace-only-is-empty intent ('content must be non-empty (whitespace-only is empty)')."
+      - "packages/api/tests/contract/documents.contract.test.ts:189-205 — new contract test F-dom-pipe-PASS2-1 pins POST /raw {content:'   \\n\\t  \\n'} -> 422 empty_content + queue.send NOT called. The test uses a real mix of spaces, tabs, newlines — not just spaces — covering the broadest whitespace alphabet that recursive-character-chunker would otherwise pass through to a single non-empty fragment."
+      - "Comment in handlers/documents.ts:251-257 explicitly documents the trace: handler guard catches strict-empty AND whitespace-only at the boundary; without this, recursive-character-chunker emits 1 whitespace fragment (recursive-character-chunker.ts:200-227, fragment piece.length > 0 check passes for '   '), worker-stage-executor.ts:150 chunked.fragments.length === 0 guard does NOT fire (1 fragment, not 0), embed-stage embeds whitespace, storeStage writes 1 useless chunk row + 1 embedding, doc transitions to 'ready'. The remediation comment cross-references this trace honestly."
+    silent_fake_ready_failure_mode_closed_pass3: |
+      TRUE for BOTH strict-empty AND whitespace-only at the handler boundary. The worker defense-in-depth comment at worker-stage-executor.ts:153 still CLAIMS 'input may be empty or whitespace-only' even though only strict-empty produces fragments.length === 0 — this minor comment-vs-code mismatch persists at the worker level but is now moot: the handler boundary catches both cases BEFORE enqueue, so the worker guard is reachable only via an out-of-tree code path that bypasses the handler (custom executor swap, direct queue.send).
+    residual_consideration: |
+      The worker-stage-executor.ts:153 comment ('input may be empty or whitespace-only') is now mildly inaccurate post-trim-fix (only empty would reach this point through a bypass path; whitespace-only is rejected upstream). Honest fix would either (a) update the comment to 'input is empty (whitespace-only is rejected at handler boundary)' OR (b) keep the broader claim and add a fragments.some(f => f.text.trim().length > 0) check to actually handle the whitespace case at the worker. Pass-3 verdict: not new finding — defense-in-depth claims should align with their code, but the actual defect (whitespace fake-ready) is genuinely closed and the comment drift is INFO-class only.
+  F-dom-pipe-PASS2-2:
+    pass2_severity: LOW
+    pass3_status: HONEST DEFERRAL VERIFIED — it.todo with documented rationale + concrete promotion trigger
+    evidence:
+      - "packages/api/src/worker-stage-executor.test.ts:276-288 — it.todo('F-dom-pipe-PASS2-2 — EMBEDDINGS_DIM=1536 parity guard fires on wrong-dim embedder') with rich JSDoc rationale. The comment block explains: (a) the guard is currently unreachable in production paths (stub hardcodes 1536; OpenAI text-embedding-3-small default is 1536); (b) sibling lib-side guard at ingest.ts:97 IS tested at packages/rag/src/pipeline/__tests__/ingest.test.ts:212-222 (verified: that test injects vectorsOverride: [[0.1, 0.2, 0.3]] (3-dim) and asserts /dimensions do not match/ — genuine parity coverage for the dim-mismatch contract); (c) promotion trigger r4-api-embedder-swap-matryoshka would add injectable embedder slot AND make the api-side guard reachable AND testable."
+      - "packages/rag/src/embedders/stub-embedder.ts:22,66 — STUB_DIM = 1536 hardcoded; createStubEmbedder({dimensions: 1536}) is what worker-stage-executor.ts:95 constructs internally. To make the api-side test reachable today, the test would have to bypass buildDefaultStageExecutor and construct a parallel executor with a wrong-dim stub OR vi.mock the embedder module — neither is a small change."
+      - ".claude/knowledge-base/backlog.md:89-93 — new backlog entry r4-api-embedder-swap-matryoshka with concrete acceptance criteria: (a) embedder?: Embedder slot in BuildDefaultStageExecutorDeps, (b) promote it.todo to real unit test injecting wrong-dim stub, (c) document schema implications as ADR, (d) cite OpenAI text-embedding-3-large Matryoshka docs. Scope estimated at ~3 LoC core + 1 test promotion + ADR; <2h. Trigger explicitly references F-dom-pipe-PASS2-2."
+    honesty_assessment_per_unbreakable_rule_3: HONEST — the rationale chain is internally consistent and verifiable. The api-side guard IS unreachable today through any production code path; the lib-side guard IS exercised by a real test; the promotion trigger IS concretely defined (not just 'someday'). This is exactly the shape of Unbreakable Rule 7 § 4 ('Surface ao dono antes de assumir') and Rule 11 (YAGNI — do not build the injectable embedder slot until a concrete consumer exists; the slot becomes a real plan slice when Matryoshka is needed).
+    domain_unique_signal: The honest-deferral-with-concrete-trigger pattern is the data-pipeline-specific contribution — a generic reviewer might dismiss the it.todo as test debt; only a data-pipeline domain reviewer who traces stub embedder STUB_DIM + executor internal construction + ingest.ts parity coverage can confirm the deferral is honest rather than evasive.
+  F-dom-pipe-PASS2-3_magic_number_inline:
+    pass2_severity: LOW
+    pass3_status: NOT ABSORBED — re-fires unchanged
+    evidence:
+      - "packages/api/src/worker-stage-executor.ts:178 still uses inline magic number 1536; packages/rag/src/pipeline/ingest.ts:37 still declares const EMBEDDINGS_DIM = 1536 as a named constant; packages/rag/src/pipeline/index.ts subpath does NOT export EMBEDDINGS_DIM (verified via grep — exports parseStage/chunkStage/embedStage/storeStage + 4 envelope types only)."
+      - "v1.5 absorption commit 9f50ad2 git show on worker-stage-executor.ts shows ZERO diff — file unchanged between v1.4 (3aee6c6) and v1.5. The named-constant DRY refactor was not in v1.5 scope (pass-2 finding was LOW, not part of the absorbed cluster)."
+    severity_at_pass3: LOW (unchanged) — DRY parity drift persists between the two orchestration paths. Acceptable given the small surface (two sites) and the broader r4-api-embedder-swap-matryoshka slice will revisit dim handling holistically.
+  F-dom-pipe-PASS2-4_matryoshka_documentation:
+    pass2_severity: INFO
+    pass3_status: PARTIALLY ABSORBED — backlog slice r4-api-embedder-swap-matryoshka created (covers the documentation gap as part of its ADR acceptance criterion); module-level JSDoc note suggested in pass 2 NOT added.
+    evidence:
+      - ".claude/knowledge-base/backlog.md:89-93 — r4-api-embedder-swap-matryoshka explicitly mentions the Matryoshka conflict and the need to cite OpenAI text-embedding-3-large Matryoshka docs in an ADR."
+      - "packages/api/src/worker-stage-executor.ts:1-17 module-level JSDoc — no new sentence about the 1536-lock vs Matryoshka override conflict. The recommendation 'Default embedder is locked at 1536-dim... Matryoshka dim override requires changing the pgvector schema column FIRST' was not added inline."
+    severity_at_pass3: INFO (downgraded from pass 2 INFO — same severity, partial improvement)
+  residual_pass2_findings_NOT_in_pass2_dom_pipe_set:
+    F-dom-pipe-NEW-3_deleting_to_failed_noise_log:
+      provenance: pass 1 finding, re-fired at pass 2 (in domain-data-pipeline.yaml pass2_findings_disposition); NOT in pass2 numbered findings list
+      pass3_status: UNCHANGED FROM PASS 2 — re-fires
+      evidence:
+        - "packages/api/src/worker.ts:292-307 catch lane: still calls deps.docsRepo.update(docId, {status:'failed'}) WITHOUT a fresh re-fetch + current.status === 'processing' guard. v1.5 ADDED 'failed' to TRANSITIONS.pending so pending→failed is now legal (good for the entry-throw case), but the deleting→failed path is still illegal in the state machine: TRANSITIONS.deleting === Object.freeze(new Set()) at ingest-state-machine.ts:77, which means a doc already in 'deleting' status will STILL produce the canTransition('deleting', 'failed') === false rejection at PostgresDocumentsRepository, which throws, gets caught by worker.ts:302, logs 'failed-state transition error; original stage error preserved below' — the same operator-visible noise pass 1 surfaced."
+        - "The race: handler.deleteAtomic transitions doc to 'deleting' AFTER a stage threw; the catch's update fires immediately after clearInterval at line 282; the deleting transition can land between the throw and the catch's docsRepo.update. Pass 1 recommended a current.status === 'processing' guard; pass 2 acknowledged not absorbed; pass 3 confirms still not absorbed in v1.5."
+      severity_at_pass3: MEDIUM-but-operator-visible-only (NOT a state-corruption defect — the throw IS caught, the log IS technically correct, the doc IS in the correct terminal state; just the log line is misleading to operators triaging real errors). Listed below as a finding for visibility.
+    openai_2048_input_batch_limit:
+      provenance: pass 2 considered as residual but not surfaced as a finding (INFO-class)
+      pass3_status: UNCHANGED — no guard in embed-stage.ts or worker-stage-executor.ts against batches > 2048 texts
+      evidence:
+        - "grep on packages/rag/src/pipeline/stages/embed-stage.ts and packages/api/src/worker-stage-executor.ts for '2048|MAX_BATCH|MAX_INPUTS' returns empty; embedder.embedBatch(texts) is called with whatever fragments[] length the chunker produces."
+        - "Real-world relevance: text-embedding-3-small has a hard limit of 2048 inputs per request. Default chunker config produces ~1 chunk per 1k tokens; a 10 MiB raw input ≈ 2.5M tokens ≈ 2500+ fragments — would hit OpenAI's 400-class error 'array too long'. The handler caps raw_content at 10 MiB (MAX_RAW_CONTENT_BYTES default) so the failure mode IS bounded by the body size cap, but the failure surfaces as an opaque OpenAI 400 rather than a clean honest 'too many fragments' error at the worker."
+      severity_at_pass3: INFO — same as pass 2 implicit verdict. The body-size cap (10 MiB default) provides upstream bounding; OpenAI's 400 IS a fail-loud error path so silent-fake-ready is impossible. A clean worker-side guard would improve operator UX (faster, clearer error) but is a YAGNI candidate until a real production input hits the limit. Listed as INFO for transparency.
+
+domain_specific_patterns_checked:
+  - F-dom-pipe-PASS2-1 whitespace-only fake-ready remnant: VERIFIED CLOSED at handler boundary via body.content.trim().length === 0 + contract test pinning new semantics
+  - F-dom-pipe-PASS2-2 dim-parity guard test deferral: VERIFIED HONEST (it.todo with rich rationale + lib-side parity test at ingest.test.ts:212-222 confirmed exists + concrete promotion trigger in backlog)
+  - parity between ingest.ts (lib orchestrator) and worker-stage-executor.ts (api orchestrator) for empty-content + dim-mismatch behavior: VERIFIED EQUIVALENT (handler now closes empty/whitespace at boundary; both orchestrators throw on wrong-dim with the same error shape)
+  - state machine TRANSITIONS table integrity after pending→failed direct transition added (F-arch-pass2-1 v1.5 absorption): VERIFIED CLEAN (the comment in ingest-state-machine.ts:51-61 documents the concrete consumer + cross-references the integration test; the state machine itself remains STRICT — no other illegal direct transitions added)
+  - chunker contract integrity (chunk-stage.ts:9-11 zero-fragment invariant + worker honors orchestrator-responsibility clause)
+  - worker.ts catch lane reachability for entry-write throw (v1.4 absorption preserved + v1.5 state machine made pending→failed legal so the catch can now write successfully when entry threw before any state change)
+  - dogfood scenario s002 sub-case 5 frontmatter contract honesty
+  - DIP boundary check: worker.ts has ZERO @usetheo/rag imports (all lib imports confined to worker-stage-executor.ts composition root)
+
+findings:
+  - id: F-dom-pipe-PASS3-1
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 292-307
+    plan_ref: |
+      Pass 1 + Pass 2 residual finding (F-dom-pipe-NEW-3). v1.5 added
+      pending→failed to TRANSITIONS for the entry-throw case (F-arch-pass2-1)
+      but did NOT add a current.status === 'processing' guard before the
+      catch-lane status='failed' write. The deleting→failed transition
+      remains illegal in the state machine (TRANSITIONS.deleting is empty),
+      so a doc that landed in 'deleting' between the throw and the catch
+      still produces the operator-visible 'failed-state transition error'
+      log noise.
+    domain_anchor: |
+      State machine integrity (ingest-state-machine.ts:77 TRANSITIONS.deleting
+      === Object.freeze(new Set())) + operator UX clarity (Unbreakable Rule 8
+      § Logs de erro devem ter contexto suficiente para reproduzir o problema).
+      A misleading ERROR log is operator-hostile signal.
+    summary: |
+      Residual from pass 1 + pass 2. v1.5 absorption of F-arch-pass2-1
+      (pending→failed direct transition added) helps the entry-throw
+      case but does NOT close the original deleting→failed noise log.
+      The catch block at worker.ts:292-307 blindly writes
+      status='failed' without re-fetching to check current.status; when
+      DELETE landed mid-stage, the doc is already 'deleting' and the
+      write throws (canTransition('deleting','failed')===false), gets
+      caught at line 302, logs 'failed-state transition error; original
+      stage error preserved below'. The log is technically truthful
+      (the transition DID fail) but operators triaging real stage
+      errors see an extra noise ERROR line that adds zero signal —
+      pure noise (the doc IS in the right terminal state for the
+      DELETE path).
+    evidence: |
+      ```ts
+      // worker.ts:292-307 (UNCHANGED from v1.4)
+      try {
+        await deps.docsRepo.update(docId, { status: 'failed' });
+        // ... webhook ...
+      } catch (transitionErr) {
+        deps.logger.error(
+          { err: transitionErr, docId },
+          'failed-state transition error; original stage error preserved below',
+        );
+      }
+      ```
+      ```ts
+      // ingest-state-machine.ts:77 (v1.5 — deleting still has empty allowed set)
+      deleting: Object.freeze(new Set<DocumentStatus>()),
+      ```
+      ```bash
+      # Pass-2 recommended_action ('add current.status === 'processing' guard')
+      # NOT in v1.5: grep on worker.ts for 'skipping\|current.status' returns
+      # only the pre-existing poll loop check at line 203, NOT a catch-lane check.
+      ```
+    recommended_action: |
+      Three equivalent paths (operator-UX nice-to-have, not behavior-critical):
+        (a) Re-fetch + guard in catch lane:
+              const fresh = await deps.docsRepo.get(docId);
+              if (fresh?.status === 'processing') {
+                await deps.docsRepo.update(docId, { status: 'failed' });
+                // webhook ...
+              }
+              // else: doc is already 'deleting' or another terminal —
+              // skip the write, no noise log
+            Cost: +1 SELECT per catch path (cheap; only fires on stage error).
+        (b) Catch the specific 'invalid transition deleting -> failed' error
+            and downgrade to debug-level log (operator-noise removed but
+            still observable when diagnosing).
+        (c) Extend TRANSITIONS.deleting to allow 'failed' (semantically: a
+            doc being deleted while a stage was running already failed
+            functionally — the v1.5 precedent of permissive direct transitions
+            with a concrete consumer applies here too). Cost: +1 line in
+            state machine + +1 unit test + +1 integration test. Mirror of
+            the F-arch-pass2-1 absorption pattern.
+      Severity LOW because the actual doc state is correct via the DELETE
+      cascade (docs row gets deleted entirely after cancel + cascade); the
+      log is the only artifact.
+    domain_falls_outside_generic_review_because: |
+      The trace from DELETE handler → status='deleting' → mid-stage throw →
+      catch lane → state machine rejection → noise log requires understanding
+      of the full ingest state machine + worker race semantics. A generic
+      reviewer would see 'catch logs error, sounds correct' and miss the
+      cosmetic-but-operator-hostile noise.
+
+  - id: F-dom-pipe-PASS3-2
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 152-156
+    plan_ref: |
+      F-dom-pipe-PASS2-1 (v1.5 absorbed at handler boundary). The worker-side
+      defense-in-depth guard comment at line 153 still claims to handle
+      'input may be empty or whitespace-only' but the code only catches
+      fragments.length === 0 (strict-empty). Post-v1.5 absorption, the
+      claim is moot in production (handler catches both upstream) but
+      the comment drifts from the code.
+    domain_anchor: |
+      Code-vs-comment honesty (Unbreakable Rule 3) — defense-in-depth
+      guards SHOULD describe what they actually guard against.
+    summary: |
+      Minor comment-vs-code mismatch: the worker zero-fragment guard comment
+      at worker-stage-executor.ts:153 says 'input may be empty or
+      whitespace-only' but only empty input produces fragments.length === 0
+      (the recursive-character-chunker emits 1 fragment for whitespace-only
+      input — that's the very pathology F-dom-pipe-PASS2-1 closed at the
+      handler boundary). The comment was honest in pass 2 (before the
+      whitespace fix) but is now mildly stale. Two equivalent low-cost
+      fixes: (a) update comment to 'input is empty (whitespace-only is
+      rejected upstream at handler boundary)'; (b) actually make the
+      worker guard match the claim by adding fragments.some(f =>
+      f.text.trim().length > 0). Path (a) is KISS + honest; path (b) is
+      defense-in-depth + honest. Either way the current state is mildly
+      dishonest at the comment level.
+    evidence: |
+      ```ts
+      // worker-stage-executor.ts:150-156 (UNCHANGED in v1.5)
+      if (chunked.fragments.length === 0) {
+        throw new Error(
+          `[worker] parsing produced zero fragments for doc=${doc.id} ` +
+            `(input may be empty or whitespace-only); refusing to ` +
+            //                ^^^^^^^^^^^^^^^^^^^^^^^^^ claim
+            `transition to 'ready' with no content`,
+        );
+      }
+      ```
+      Whitespace-only ('   ') input emits 1 fragment via
+      recursive-character-chunker.ts:200-227 (piece.length > 0 passes for
+      '   '), so fragments.length === 0 does NOT fire. Comment claim
+      false post-v1.5.
+    recommended_action: |
+      Option (a) — KISS, ship immediately:
+        Change comment at line 153 from
+          `(input may be empty or whitespace-only); refusing to `
+        to
+          `(input is empty; whitespace-only is rejected at handler boundary); refusing to `
+      Option (b) — defense-in-depth, slightly larger:
+        Add upstream the fragments.length === 0 check:
+          const hasContent = chunked.fragments.some(
+            (f) => f.text.trim().length > 0,
+          );
+          if (chunked.fragments.length === 0 || !hasContent) {
+            throw new Error(
+              `[worker] parsing produced zero usable fragments for doc=${doc.id} ` +
+                `(input was empty or whitespace-only); ...`,
+            );
+          }
+      Severity INFO because the production failure mode is genuinely
+      closed at the handler boundary; the worker guard is reachable only
+      via a bypass path that no production code exercises today.
+    domain_falls_outside_generic_review_because: |
+      Tracing chunker behavior on whitespace input to confirm fragments.length
+      ≠ 0 requires data-pipeline domain knowledge (recursive-character-chunker
+      goodSplits → mergeSplits → 1 fragment of '   '). A generic reviewer
+      cannot reproduce this without running the chunker.
+
+  - id: F-dom-pipe-PASS3-3
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 168-172
+    plan_ref: |
+      Pass-2 residual (NOT surfaced as a finding then; INFO-class).
+      OpenAI text-embedding-3-small has a hard 2048-input limit per
+      request. The current code calls embedder.embedBatch(texts) with
+      the full fragments[] length, bounded only by the upstream handler
+      body-size cap (MAX_RAW_CONTENT_BYTES default 10 MiB).
+    domain_anchor: |
+      OpenAI Embeddings API contract — text-embedding-3-* models enforce
+      max_input_per_request=2048. Going over yields a 400 BadRequestError
+      'array too long', which IS a fail-loud signal (so silent-fake-ready
+      is impossible — Unbreakable Rule 8 satisfied) but the failure mode
+      surfaces as an opaque OpenAI 400 rather than a clean honest worker
+      'too many fragments' error.
+    summary: |
+      No worker-side guard against fragments[] length > 2048. With the
+      10 MiB handler body size cap, a worst-case 2.5M-token input ≈
+      2500+ fragments could exceed the OpenAI limit. The pathology is
+      bounded (fail-loud OpenAI 400 → catch lane → status='failed')
+      so this is NOT a fake-ready risk, just a UX friction point:
+      operators see 'OpenAI BadRequestError: array too long' instead
+      of '[worker] parsing produced too many fragments (N > 2048); refusing
+      to embed'. Mild YAGNI candidate.
+    evidence: |
+      ```ts
+      // worker-stage-executor.ts:168-172 (UNCHANGED)
+      const embedded: EmbeddedDoc = await embedStage(
+        { embedder, tokenBucket, embedKey },
+        ctx.chunked as ChunkedDoc,
+        opts,
+      );
+      ```
+      ```ts
+      // embed-stage.ts:54 — pass-through to embedder.embedBatch
+      ? await deps.embedder.embedBatch(texts, { signal: opts.signal })
+      : await deps.embedder.embedBatch(texts);
+      ```
+      ```ts
+      // openai-embedder.ts:218-244 — calls client.embeddings.create with full texts[]
+      const response = await client.embeddings.create({ model, input: truncated, dimensions }, ...);
+      ```
+      No 2048-input check anywhere in the embedder, stage, or worker
+      composition root.
+    recommended_action: |
+      Path (a) — worker-side guard (cheapest, most operator-friendly):
+        const MAX_BATCH = 2048; // OpenAI text-embedding-3-* limit
+        if (ctx.chunked.fragments.length > MAX_BATCH) {
+          throw new Error(
+            `[worker] parsing produced ${ctx.chunked.fragments.length} fragments ` +
+              `for doc=${doc.id}; exceeds OpenAI batch limit ${MAX_BATCH}. ` +
+              `Use smaller chunks or a model with higher batch ceiling.`,
+          );
+        }
+      Path (b) — embed-stage-side auto-chunking: split fragments[] into
+      slices of 2048 and concat results. More complex; honestly belongs
+      in the embedder (per-provider limits vary) rather than the stage.
+      Path (c) — DEFER until a real production input triggers the limit.
+      YAGNI per Unbreakable Rule 11 — the body-size cap (10 MiB) makes
+      this a remote scenario for the typical text/markdown workload;
+      promote to active when the first OpenAI 400 'array too long' lands
+      in production logs.
+    domain_falls_outside_generic_review_because: |
+      Knowing the OpenAI text-embedding-3-small specific batch limit
+      (2048) is data-pipeline domain knowledge. A generic reviewer
+      would not know to look for it.
+
+re_verification_of_pass2_findings:
+  F-dom-pipe-PASS2-1_whitespace_only_fake_ready_now_genuinely_impossible:
+    handler_boundary: PASS — body.content.trim().length === 0 rejected with 422 BEFORE enqueue (handlers/documents.ts:258-263, contract test at documents.contract.test.ts:189-205 covers spaces+tabs+newlines mix)
+    worker_defense_in_depth: SAME AS PASS 2 — chunked.fragments.length === 0 throws (worker-stage-executor.ts:150-156). The worker comment at line 153 is now mildly inaccurate post-handler-fix (see F-dom-pipe-PASS3-2).
+    contract_test_coverage: PASS — new contract test uses '   \n\t  \n' covering the broadest whitespace alphabet; pinned semantics 422 + queue.send not called
+    integration_e2e_test: NOT ADDED — same gap as pass 2 (handler covered by contract test, worker by unit test, but no E2E that seeds a doc with whitespace raw_content and asserts status ends up 'failed' OR rejected upstream). Acceptable trade-off given the handler boundary is now the load-bearing guard.
+  F-dom-pipe-PASS2-2_embeddings_dim_guard_test_deferral_honest:
+    it_todo_present: PASS — worker-stage-executor.test.ts:288 it.todo with documented rationale at lines 276-287
+    rationale_internally_consistent: PASS — stub embedder STUB_DIM=1536 verified (stub-embedder.ts:22); buildDefaultStageExecutor internal embedder construction verified (worker-stage-executor.ts:93-95); lib-side parity test at ingest.test.ts:212-222 verified to assert /dimensions do not match/ — all three claims in the rationale check out
+    promotion_trigger_concrete: PASS — backlog.md:89-93 r4-api-embedder-swap-matryoshka with concrete acceptance criteria including the explicit promotion of the it.todo to a real test
+    honesty_per_unbreakable_rule_7: |
+      ACCEPTABLE — the rule says 'Todo bug corrigido DEVE gerar um teste de regressão antes do fix'; this case is structurally different: the guard is preventative (mirrors lib-side ingest.ts contract for future-proofing), not a bug fix, AND the lib-side IS tested. The it.todo + concrete promotion trigger pattern is the right way to honor Rule 7 § 4 ('Surface ao dono antes de assumir') without scope-creeping the current slice.
+
+v1_5_introduced_new_defects:
+  chunker_contract_violation: NONE — worker still honors chunk-stage.ts:9-11 'orchestrator responsibility' clause
+  embed_stage_contract_violation: NONE — worker still relies on embed-stage's vectors.length === fragments.length parity guard; the 1536 guard is additive
+  store_stage_contract_violation: NONE — worker still passes collection_id + doc_id, still honors aborted sentinel
+  state_machine_violations: NONE — pending→failed direct transition added is internally consistent with the comment 'Permissive direct transitions can be added when a concrete consumer demands them'; concrete consumer (worker.ts catch lane) IS documented; integration test pins the new edge against real Postgres
+  token_bucket_consumption: NONE — embedding branch still calls embedStage with tokenBucket + embedKey; v1.5 did not touch this path
+  dim_parity_drift: NONE NEW — magic number 1536 inline in worker (pass 2 finding F-dom-pipe-PASS2-3) persists but not introduced in v1.5
+
+DIP_boundary_check_pass3:
+  status: PASS (unchanged from pass 1 + pass 2)
+  evidence: |
+    worker.ts has ZERO @usetheo/rag imports (verified via grep). All lib
+    imports (parseStage, chunkStage, embedStage, storeStage, createTxtLoader,
+    createOpenAIEmbedder, createStubEmbedder, createRecursiveCharacterChunker,
+    createTiktokenTokenizer, ChunkedDoc, EmbeddedDoc, ParsedDoc) are confined
+    to worker-stage-executor.ts. The ExecuteStageFn seam at worker.ts:122-127
+    is the domain interface; the composition root satisfies it from the
+    lib side. This is exemplary DIP.
+
+findings_summary:
+  total: 3
+  by_severity:
+    BLOCKER: 0
+    HIGH: 0
+    MEDIUM: 0
+    LOW: 1   # F-dom-pipe-PASS3-1 (residual deleting->failed noise log; cosmetic, operator-UX)
+    INFO: 2  # F-dom-pipe-PASS3-2 (worker comment drift post-handler-fix) + F-dom-pipe-PASS3-3 (OpenAI 2048-input batch ceiling no guard)
+  reduction_vs_pass2:
+    pass2: 4 findings (0 BLOCKER, 0 HIGH, 1 MEDIUM, 2 LOW, 1 INFO)
+    pass3: 3 findings (0 BLOCKER, 0 HIGH, 0 MEDIUM, 1 LOW, 2 INFO)
+    delta: MEDIUM closed (-1 — F-dom-pipe-PASS2-1 whitespace genuinely absorbed); LOW closed (-1 — F-dom-pipe-PASS2-2 honest deferral verified, F-dom-pipe-PASS2-3 still open as pre-existing); INFO +1 (worker comment drift F-dom-pipe-PASS3-2 is new but post-fix-induced; F-dom-pipe-PASS3-3 surfaced for transparency); residual operator-UX noise log re-emerges as LOW (F-dom-pipe-PASS3-1, was implicit pass-2 residual)
+  verdict_recommendation: |
+    APPROVE FOR /review HANDOFF. Both pass-2 MEDIUMs are genuinely closed:
+    - F-dom-pipe-PASS2-1 (whitespace fake-ready) — handler boundary check via trim() is the load-bearing guard; contract test pins the new semantics with a robust whitespace alphabet (spaces+tabs+newlines).
+    - F-dom-pipe-PASS2-2 (dim-parity test gap) — it.todo with concrete rationale + verified lib-side parity coverage + concrete promotion trigger in backlog is honest deferral per Rule 11 (YAGNI) without violating Rule 7 (testing).
+    No NEW data-pipeline defect introduced by v1.5. The 3 residuals (F-dom-pipe-PASS3-1 LOW + 2 INFO) are operator-UX nice-to-haves with no behavior-correctness impact. Convergence is genuine and the slice is in good shape for downstream merge.
