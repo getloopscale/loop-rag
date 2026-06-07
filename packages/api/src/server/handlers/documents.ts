@@ -247,9 +247,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // alternative defense-in-depth chunkStage zero-fragment guard in the
     // worker (which still belongs there as a backstop — see
     // worker-stage-executor.ts).
-    if (body.content.length === 0) {
+    //
+    // F-dom-pipe-PASS2-1 absorbed (re-review v1.5 MEDIUM): trim BEFORE
+    // length check so whitespace-only payloads (e.g., '   ', '\n\n')
+    // are also rejected. Without this, the recursive-character-chunker
+    // emits 1 whitespace fragment → worker accepts it → status='ready'
+    // with 1 useless chunk — a smaller-blast-radius fake-ready
+    // remnant. Honest semantics: "content must be non-empty" means
+    // content with no real characters, not just zero-length.
+    if (body.content.trim().length === 0) {
       return c.json(
-        { error: 'empty_content', detail: 'content must be non-empty' },
+        { error: 'empty_content', detail: 'content must be non-empty (whitespace-only is empty)' },
         422,
       );
     }

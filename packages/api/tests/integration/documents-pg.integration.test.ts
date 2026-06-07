@@ -28,6 +28,7 @@ import type PgBoss from 'pg-boss';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { createPostgresDocumentsRepository } from '../../src/server/store/documents-store-pg.js';
 
 import { getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';
@@ -369,6 +370,38 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
       source_uri: 'https://example.com/hello.md',
     });
     expect(queue.send).toHaveBeenCalledOnce();
+  });
+
+  // F-arch-pass2-1 absorbed (re-review v1.5 HIGH): pending→failed direct
+  // transition is now permitted by the state machine. Concrete consumer
+  // is the worker.ts catch lane — when pending→processing entry update
+  // throws (transient pg error), catch must transition to 'failed'
+  // honestly. Before v1.5 this was REJECTED by canTransition and the
+  // doc stayed stuck in 'pending'. This integration test against real
+  // Postgres + PostgresDocumentsRepository pins the new edge end-to-end.
+  it('F-arch-pass2-1 — pending → failed transition succeeds against real Postgres', async () => {
+    const pool = await getPool();
+    const repo = createPostgresDocumentsRepository(pool);
+    // Seed a doc at status=pending via the real repository
+    await pool.query("INSERT INTO collections (id, name) VALUES ('col_p2f', 'pending-to-failed')");
+    const doc = await repo.create({
+      collection_id: 'col_p2f',
+      name: 'entry-throw.txt',
+      source_type: 'raw',
+      sha256_hash: 'sha-p2f-test',
+    });
+    expect(doc.status).toBe('pending');
+
+    // Transition pending → failed directly (the catch-lane semantic)
+    const updated = await repo.update(doc.id, { status: 'failed' });
+    expect(updated?.status).toBe('failed');
+
+    // Confirm via raw SELECT against real Postgres
+    const rows = await pool.query<{ status: string }>(
+      'SELECT status FROM documents WHERE id = $1',
+      [doc.id],
+    );
+    expect(rows.rows[0]?.status).toBe('failed');
   });
 
 });

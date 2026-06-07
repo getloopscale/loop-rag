@@ -127,8 +127,15 @@ describe('_validateStateTransition (wraps canTransition from T2.4)', () => {
     }
   });
 
-  it('rejects direct pending → ready / failed (STRICT — go through processing)', () => {
+  // F-arch-pass2-1 absorbed (re-review pass-2 v1.5 HIGH): pending→failed
+  // is now permitted (concrete consumer is the worker.ts catch lane for
+  // entry-write throws). pending→ready remains forbidden (no concrete
+  // consumer; would skip work).
+  it('rejects direct pending → ready (STRICT — must go through processing)', () => {
     expect(_validateStateTransition('pending', 'ready')).toBe(false);
-    expect(_validateStateTransition('pending', 'failed')).toBe(false);
+  });
+
+  it('F-arch-pass2-1 — accepts direct pending → failed (catch-lane entry-throw path)', () => {
+    expect(_validateStateTransition('pending', 'failed')).toBe(true);
   });
 });
