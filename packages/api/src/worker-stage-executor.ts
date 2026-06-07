@@ -1,0 +1,225 @@
+/**
+ * Composition root helper — wires real lib stage closures (R1.1 loader +
+ * R1.2 chunker + R1.3 embedder + R1.4 storage) into a single
+ * `ExecuteStageFn` consumed by `createIngestJobHandler` (worker.ts T3.1).
+ *
+ * Per plan r4-api-worker-pipeline-wiring v1.1 T4.1 + Q3:
+ *   - Default loader: createTxtLoader (TXT/plain content via POST /raw)
+ *   - Default chunker: createRecursiveCharacterChunker (R1.2 tier-1)
+ *   - Default embedder: createOpenAIEmbedder if OPENAI_API_KEY present;
+ *     createStubEmbedder otherwise (deterministic CI / dev path)
+ *   - Token-bucket per-(provider,model) singleton — 1 RPM tick per
+ *     OpenAI HTTP call (Q3)
+ *
+ * Operators with custom needs (PDF/MD/HTML loaders, custom chunker
+ * tuning, alternative embedders) override `loadModules` in
+ * `BootWorkerDeps` to supply their own executor.
+ */
+import {
+  createRecursiveCharacterChunker,
+  createTiktokenTokenizer,
+} from 'looprag/chunkers';
+import {
+  createOpenAIEmbedder,
+  createStubEmbedder,
+} from 'looprag/embedders';
+import { createTxtLoader } from 'looprag/loaders';
+import {
+  parseStage,
+  chunkStage,
+  embedStage,
+  storeStage,
+  type ChunkedDoc,
+  type EmbeddedDoc,
+  type ParsedDoc,
+} from 'looprag/pipeline';
+import type { Pool } from 'pg';
+
+import type { DrainLogger } from './server/lib/graceful-drain.js';
+import { createTokenBucket, type TokenBucket } from './server/lib/token-bucket.js';
+import type { ExecuteStageFn, PipelineCtx } from './worker.js';
+
+export interface BuildDefaultStageExecutorDeps {
+  readonly pool: Pool;
+  readonly env: NodeJS.ProcessEnv;
+  readonly logger: DrainLogger;
+}
+
+// Token-bucket singleton — shared across all jobs for the worker
+// process. Defaults match OpenAI text-embedding-3-small tier-1 (3000 RPM).
+// Operators override via env (LOOPRAG_EMBED_RPM, LOOPRAG_EMBED_BURST).
+//
+// F-inf-4 absorbed (review HIGH): a typo like LOOPRAG_EMBED_RPM=abc
+// previously produced NaN silently → token-bucket math breaks (no
+// rate limiting, OpenAI 429 storm). We now fail-fast at boot with a
+// precise error so operators fix the env before the worker accepts
+// jobs, per Unbreakable Rule 8 § Falhe Alto, Falhe Cedo, Falhe Claro.
+function parsePositiveEnv(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  defaultValue: number,
+): number {
+  const raw = env[key];
+  if (raw === undefined || raw === '') return defaultValue;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new Error(
+      `[worker] invalid ${key}='${raw}': must be a finite positive number ` +
+        `(parsed: ${parsed}). Default is ${defaultValue}.`,
+    );
+  }
+  return parsed;
+}
+
+function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
+  const ratePerMinute = parsePositiveEnv(env, 'LOOPRAG_EMBED_RPM', 3000);
+  const burst = parsePositiveEnv(env, 'LOOPRAG_EMBED_BURST', 100);
+  return createTokenBucket({ ratePerMinute, burst });
+}
+
+export function buildDefaultStageExecutor(
+  deps: BuildDefaultStageExecutorDeps,
+): ExecuteStageFn {
+  const tokenBucket = defaultBucket(deps.env);
+  const loader = createTxtLoader();
+  const tokenizer = createTiktokenTokenizer();
+  const chunker = createRecursiveCharacterChunker({ tokenizer });
+
+  // Embedder selection: OpenAI if key present, stub otherwise. Stub
+  // produces 1536-dim deterministic vectors so dim-mismatch guard +
+  // pgvector schema column (R0.2) are honored either way.
+  const hasOpenAI = (deps.env['OPENAI_API_KEY'] ?? '').length > 0;
+  // OpenAI client reads OPENAI_API_KEY from process.env by default.
+  const embedder = hasOpenAI
+    ? createOpenAIEmbedder({})
+    : createStubEmbedder({ dimensions: 1536 });
+
+  const embedKey = `${embedder.provider}:${embedder.model}`;
+  deps.logger.info(
+    { provider: embedder.provider, model: embedder.model, embedKey },
+    `[worker] embedder wired (${hasOpenAI ? 'openai' : 'stub'})`,
+  );
+
+  // The closure routes by stage name; threads PipelineCtx between calls.
+  // EC-5 absorbed: unknown stage name throws loud.
+  return async (stage, doc, ctx, opts) => {
+    switch (stage) {
+      case 'parsing': {
+        // parsing aggregates parseStage + chunkStage; checkpoint after
+        // produces a ChunkedDoc envelope in ctx.chunked.
+        //
+        // Content resolution: source_type='raw' -> doc.metadata['raw_content']
+        // (handler persists body.content here). source_type='url' is OUT
+        // OF SCOPE for this slice (would require fetcher injection per
+        // F-arch-10 + F-dom-3 DNS-rebind backlog). For non-raw types we
+        // throw loud to surface the unsupported case.
+        if (doc.source_type !== 'raw') {
+          throw new Error(
+            `[worker] parsing: source_type='${doc.source_type}' is not yet wired for the default executor. ` +
+              `Override loadModules to inject a custom executeStage. ` +
+              `Backlog: r4-api-documents-source-type-url-loader.`,
+          );
+        }
+        const rawContent = doc.metadata['raw_content'];
+        if (typeof rawContent !== 'string') {
+          throw new Error(
+            `[worker] parsing: doc.metadata.raw_content is missing or non-string for doc=${doc.id}`,
+          );
+        }
+        const sourceUri = doc.source_uri ?? `inline://${doc.id}`;
+        // F-dom-pipe-4 absorbed (review HIGH): createTxtLoader() returns
+        // Loader<Buffer> per R1.1; passing a string worked via JS
+        // coincidence (Buffer.toString existing on String prototype as
+        // String.toString) but violated the type contract. Buffer.from
+        // makes the call site honest at the type level.
+        const parsed: ParsedDoc = await parseStage(
+          { loader },
+          { source: Buffer.from(rawContent, 'utf8'), sourceUri },
+        );
+        const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
+        // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
+        // zero-fragment guard. The handler validates empty body.content
+        // at the boundary (handlers/documents.ts), but the chunker
+        // contract per packages/rag/src/pipeline/stages/chunk-stage.ts:9-11
+        // says: "zero chunks is an error" semantics live in the
+        // orchestrator. This worker IS the orchestrator for the api
+        // path, so we throw loud here too — preventing the silent
+        // fake-ready failure mode (status='ready' with 0 chunks/0
+        // embeddings) that plan Risk 7 exists to eliminate. The catch
+        // block in worker.ts transitions to 'failed' honestly.
+        if (chunked.fragments.length === 0) {
+          throw new Error(
+            `[worker] parsing produced zero fragments for doc=${doc.id} ` +
+              `(input may be empty or whitespace-only); refusing to ` +
+              `transition to 'ready' with no content`,
+          );
+        }
+        return {
+          outputRef: `parsed:${doc.id}:${chunked.fragments.length}`,
+          ctx: { ...ctx, parsed, chunked },
+        };
+      }
+      case 'embedding': {
+        if (ctx.chunked === undefined) {
+          throw new Error(
+            `[worker] embedding stage requires ctx.chunked (run parsing first)`,
+          );
+        }
+        const embedded: EmbeddedDoc = await embedStage(
+          { embedder, tokenBucket, embedKey },
+          ctx.chunked as ChunkedDoc,
+          opts,
+        );
+        // F-dom-pipe-NEW-2 absorbed (re-review MEDIUM): EMBEDDINGS_DIM
+        // parity guard. Mirrors ingest.ts orchestrator behavior. If a
+        // future embedder swap produces wrong-dim vectors, fail fast
+        // here instead of leaking to pgvector's CHECK constraint (late,
+        // expensive: storeStage already opened a transaction).
+        if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== 1536) {
+          throw new Error(
+            `[worker] embedder produced unexpected vector dim ` +
+              `${embedded.vectors[0]?.length ?? 'undefined'} for doc=${doc.id}; ` +
+              `expected 1536 (pgvector schema R0.2)`,
+          );
+        }
+        return {
+          outputRef: `embedded:${doc.id}:${embedded.vectors.length}`,
+          ctx: { ...ctx, embedded },
+        };
+      }
+      case 'storing': {
+        if (ctx.embedded === undefined) {
+          throw new Error(
+            `[worker] storing stage requires ctx.embedded (run embedding first)`,
+          );
+        }
+        const stored = await storeStage(
+          { pool: deps.pool },
+          ctx.embedded as EmbeddedDoc,
+          { doc_id: doc.id, collection_id: doc.collection_id },
+        );
+        const nextCtx: PipelineCtx = {
+          ...ctx,
+          stored,
+          ...(stored.aborted === true ? { aborted: true } : {}),
+        };
+        return {
+          outputRef: stored.aborted === true ? `aborted:${doc.id}` : `stored:${doc.id}:${stored.chunk_count}`,
+          ctx: nextCtx,
+        };
+      }
+      case 'pending': {
+        // 'pending' is the initial status, not an executable stage.
+        // STAGES iteration starts from nextStage('pending') = 'parsing',
+        // so this branch is unreachable in practice; included for
+        // exhaustiveness and to satisfy EC-5 absorbed shape.
+        throw new Error(`[worker] unexpected stage='pending' in executeStage`);
+      }
+      default: {
+        // EC-5 absorbed: fail-fast on unknown stage name.
+        const exhaustive: never = stage;
+        throw new Error(`[worker] executeStage: unknown stage ${String(exhaustive)}`);
+      }
+    }
+  };
+}

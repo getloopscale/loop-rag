@@ -5,7 +5,7 @@ import { describeIntegration } from '../_helpers/env.js';
 describeIntegration('schema introspection', () => {
   setupCleanDb({ beforeEach, afterAll });
 
-  it('has all 6 tables (collections, documents, chunks, embeddings, webhook_endpoints, webhook_deliveries)', async () => {
+  it('has all 8 tables (R0.2 + R4.1.3 document_checkpoints + collection_quotas)', async () => {
     const pool = await getPool();
     const r = await pool.query<{ tablename: string }>(
       "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename",
@@ -13,7 +13,9 @@ describeIntegration('schema introspection', () => {
     const names = r.rows.map((row) => row.tablename);
     expect(names).toEqual([
       'chunks',
+      'collection_quotas',
       'collections',
+      'document_checkpoints',
       'documents',
       'embeddings',
       'webhook_deliveries',

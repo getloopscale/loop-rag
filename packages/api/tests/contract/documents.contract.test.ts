@@ -160,6 +160,50 @@ interface DocumentBody {
 }
 
 describe('POST /v1/documents/raw (T4.2)', () => {
+  // F-dom-pipe-NEW-1 absorbed (re-review HIGH): empty content must be
+  // rejected at the boundary BEFORE enqueue. Otherwise the worker
+  // silently transitions the doc to status='ready' with 0 chunks/0
+  // embeddings — the placeholder fake-ready failure mode plan Risk 7
+  // exists to eliminate.
+  it('F-dom-pipe-NEW-1 — POST /raw with empty content returns 422 empty_content (no enqueue)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_test',
+        name: 'empty.txt',
+        content: '',
+      }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('empty_content');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
+  // F-dom-pipe-PASS2-1 absorbed (re-review v1.5 MEDIUM): tighten the
+  // empty-content check to ALSO reject whitespace-only payloads. Pins
+  // the new trim().length === 0 semantics.
+  it('F-dom-pipe-PASS2-1 — POST /raw with whitespace-only content returns 422 empty_content (no enqueue)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_test',
+        name: 'whitespace.txt',
+        content: '   \n\t  \n',
+      }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('empty_content');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
   it('creates document → 202 with status=pending + body shape', async () => {
     const queue = makeFakeQueue();
     const app = createApp({ queue });
