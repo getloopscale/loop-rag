@@ -64,24 +64,41 @@ export async function seedRetrievalCorpus(pool: Pool): Promise<SeededCorpus> {
   });
 
   const doc_ids: string[] = [];
-  for (const text of SEED_TEXTS) {
+  // F-dom-dp-2 absorption: wrap the 5-doc loop so a mid-loop ingest failure
+  // surfaces WITH the index that failed, instead of an opaque PipelineError
+  // that leaves the corpus in a partial state without explaining which doc
+  // broke. The integration test's `setupCleanDb({beforeEach})` TRUNCATEs
+  // before the next test, so partial state itself is safe; the goal here
+  // is DX — point at the failing seed text so a future debug session
+  // doesn't burn hours.
+  for (const [i, text] of SEED_TEXTS.entries()) {
     const doc_id = `doc_${createId()}`;
-    // Pre-INSERT documents row per Q7 BREAKING (rc.12): lib stages no
-    // longer INSERT documents — caller owns row creation.
-    await pool.query(
-      `INSERT INTO documents
-        (id, collection_id, status, current_step, name, source_type, source_uri,
-         size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
-       VALUES ($1, $2, 'pending', 'ingest', $3, 'raw', $4, 0, NULL, 0, '{}', ARRAY[]::text[], $5, NULL)`,
-      [doc_id, collection_id, `seed-${doc_id}.txt`, `inline://${doc_id}`, `sha-${doc_id}`],
-    );
-    await pipeline.ingest({
-      source: Buffer.from(text, 'utf8'),
-      doc_id,
-      collection_id,
-      sourceUri: `inline://${doc_id}`,
-    });
-    doc_ids.push(doc_id);
+    try {
+      // Pre-INSERT documents row per Q7 BREAKING (rc.12): lib stages no
+      // longer INSERT documents — caller owns row creation.
+      await pool.query(
+        `INSERT INTO documents
+          (id, collection_id, status, current_step, name, source_type, source_uri,
+           size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
+         VALUES ($1, $2, 'pending', 'ingest', $3, 'raw', $4, 0, NULL, 0, '{}', ARRAY[]::text[], $5, NULL)`,
+        [doc_id, collection_id, `seed-${doc_id}.txt`, `inline://${doc_id}`, `sha-${doc_id}`],
+      );
+      await pipeline.ingest({
+        source: Buffer.from(text, 'utf8'),
+        doc_id,
+        collection_id,
+        sourceUri: `inline://${doc_id}`,
+      });
+      doc_ids.push(doc_id);
+    } catch (err) {
+      throw new Error(
+        `seed-corpus partial failure at index ${i}/${SEED_TEXTS.length - 1} ` +
+          `(doc_id=${doc_id}, text=${JSON.stringify(text.slice(0, 40))}...): ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        { cause: err },
+      );
+    }
   }
 
   // EC-8 absorbed: pin chunks.length === 5 after seeding
