@@ -1,0 +1,239 @@
+agent: review-r4-api-worker-pipeline-wiring-wiring
+pass: 3
+review_date: 2026-06-07
+review_target: "0855565..3a0623f (v1.5 absorption: 0855565 review report → 9f50ad2 absorption → 3a0623f attestation refresh)"
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+plan_version: v1.5
+prior_pass: "pass-2 morning 2026-06-07 → READY_TO_MERGE (0 BLOCKER / 0 HIGH / 0 MEDIUM / 2 LOW / 1 INFO)"
+
+scope:
+  description: |
+    v1.5 introduced 3 internal-only code paths (no new exports):
+      (1) ingest-state-machine.ts — single-set edit: TRANSITIONS.pending gains 'failed'
+          (single-line semantic change to the strict transition table; JSDoc
+          documents the F-arch-pass2-1 absorption + concrete consumer).
+      (2) handlers/documents.ts — whitespace guard: body.content.trim().length === 0
+          before the existing length === 0 check in POST /v1/documents/raw.
+      (3) knowledge-base/backlog.md — new backlog entry
+          `r4-api-embedder-swap-matryoshka` (deferred-with-rationale for the
+          previously-unreachable EMBEDDINGS_DIM parity guard).
+
+triad_revalidation:
+  total_new_symbols: 0
+  notes: |
+    v1.5 added ZERO new public exports — the changes are SEMANTIC adjustments
+    inside pre-existing surfaces (TRANSITIONS table; POST /raw handler body).
+    The wiring-triad re-validation focuses on whether the new BEHAVIORAL edges
+    have honest pillar (a), (b), and (c) coverage.
+  pillar_a_honest_pass: 2 / 2
+  pillar_b_honest_pass: 2 / 2
+  pillar_c_observed: deferred (unchanged from v1.0..v1.4 per Goal renegotiation 2026-06-06)
+
+per_change_triad:
+
+  - change_id: V1.5-CHG-1
+    description: "ingest-state-machine.ts — pending → failed direct transition"
+    file: packages/api/src/server/lib/ingest-state-machine.ts
+    line_range: 50-66
+    pillar_a:
+      status: HONEST_PASS
+      caller_file: packages/api/src/worker.ts
+      caller_line: 293
+      caller_evidence: |
+        `await deps.docsRepo.update(docId, { status: 'failed' })` inside the
+        catch lane (line 293), reached when the pending→processing entry
+        update at line 224 throws (e.g., transient pg connection error).
+        Before v1.5 this update was silently rejected by
+        PostgresDocumentsRepository.canTransition (returning the prior row
+        unchanged) → doc stuck in 'pending'. After v1.5 the update succeeds
+        and the catch fires the processing→failed webhook + re-throws so
+        pg-boss routes to the failed-state pool.
+
+        F-arch-pass2-1 absorption rationale is the EXACT concrete consumer
+        the state machine's prior JSDoc invited ("Permissive direct
+        transitions can be added when a concrete consumer demands them").
+        Not a no-op, not a dead branch, not gaming — a real defect fix
+        with a named functional caller.
+      unit_test: packages/api/src/worker.test.ts:573 (F-dom-inf-2026-06-07-2)
+      unit_test_evidence: |
+        Mocks initial doc as status='pending' (line 575); throws on the
+        first docsRepo.update call (line 581 — the pending→processing
+        entry write); asserts the SECOND update fires with status='failed'
+        (line 603-605); asserts the webhook fires with from='processing'
+        to='failed' (line 606-608); asserts executeStage was NEVER called
+        because entry threw first (line 610). This test PINS the exact
+        catch-lane path that consumes the new TRANSITION edge.
+    pillar_b:
+      status: HONEST_PASS
+      integration_test_file: packages/api/tests/integration/documents-pg.integration.test.ts
+      integration_test_line: 382-405
+      evidence: |
+        Test name: "F-arch-pass2-1 — pending → failed transition succeeds
+        against real Postgres". Path: seeds collection col_p2f via raw SQL;
+        creates a doc through createPostgresDocumentsRepository.create
+        (line 387 — real repo, real Postgres, real canTransition call);
+        asserts doc.status === 'pending' (line 393); calls
+        repo.update(doc.id, { status: 'failed' }) — the EXACT statement
+        the worker catch lane executes (line 396); asserts the returned
+        row has status='failed' (line 397); raw SELECT confirms persistence
+        (line 400-404).
+
+        This is the canonical pillar (b) shape: REAL Postgres, REAL repo
+        (no spy/mock), REAL canTransition table consulted. If the v1.5
+        edit were reverted (or only added to the in-memory TRANSITIONS
+        without the actual table behavior shipping), this test would
+        fail because PostgresDocumentsRepository would reject the update.
+
+        Cross-confirmed: pure-unit coverage at
+        packages/api/src/server/lib/ingest-state-machine.test.ts:60-61
+        and store-level coverage at documents-store-pg.test.ts (mock pg
+        with the in-memory transitions) provide layered defense.
+    pillar_c:
+      status: DEFERRED_WITH_RATIONALE
+      defer_target: r4-api-dogfood-worker-subprocess
+      evidence: |
+        Per plan v1.2 Goal renegotiation (2026-06-06), runtime-metric proof
+        at DOGFOOD level is structurally unreachable for this parent slice
+        because `packages/api/dogfood/_helpers/pg-bound-slugs.ts:31`
+        injects a fake queue. The closure path is documented in backlog.md
+        line 87 with named acceptance criteria (a-d). The new pending→failed
+        edge inherits this deferral — it is part of the same worker pipeline
+        the runtime metric must observe end-to-end.
+
+        Integration-level evidence (Postgres + real repo) IS present and
+        is the legitimate v1.0 acceptance per backlog line 36
+        ("MET at integration-test level"). No regression of pillar (c)
+        in v1.5.
+
+  - change_id: V1.5-CHG-2
+    description: "handlers/documents.ts — whitespace-only content rejection"
+    file: packages/api/src/server/handlers/documents.ts
+    line_range: 258-263
+    pillar_a:
+      status: HONEST_PASS
+      caller_file: packages/api/src/server/handlers/documents.ts
+      caller_line: 258
+      caller_evidence: |
+        The check IS the caller — POST /v1/documents/raw handler executes
+        `body.content.trim().length === 0` on the live request body BEFORE
+        SHA256 compute (line 264), enqueue (queue.send call further down),
+        or any Postgres write. The handler is mounted on the OpenAPIHono
+        app via createApp({pool, queue}) in app.ts (verified via the
+        integration test which uses createApp directly). The check fires
+        on EVERY POST /raw request — fully reachable production path.
+
+        Not a no-op, not gated by env flag, not dead branch.
+      unit_test: implicit (the contract test at pillar_b covers this)
+    pillar_b:
+      status: HONEST_PASS
+      integration_test_file: packages/api/tests/contract/documents.contract.test.ts
+      integration_test_line: 189-205
+      evidence: |
+        Test name: "F-dom-pipe-PASS2-1 — POST /raw with whitespace-only
+        content returns 422 empty_content (no enqueue)". Path: creates
+        a real Hono app via createApp({queue}) (line 191); POSTs
+        content='   \n\t  \n' (line 198 — actual whitespace string);
+        asserts status === 422 (line 201); asserts body.error ===
+        'empty_content' (line 203); asserts queue.send was NOT called
+        (line 204) — proving the guard fires BEFORE enqueue.
+
+        This is a contract-level test exercising the real handler over
+        a real HTTP-shaped request — pillar (b) honest. The handler
+        decision boundary is the exact code path under test; no
+        mocking of the guard itself.
+    pillar_c:
+      status: NOT_APPLICABLE
+      evidence: |
+        This change is a REJECTION at the API boundary — there is no
+        production-side instrumentation to observe (no enqueue, no
+        downstream stage executes, no doc row inserted). The
+        observability surface is the 422 response itself (captured in
+        integration test). No runtime metric is owed; pillar (c)
+        does not apply to a pure input-validation defense-in-depth
+        slice.
+
+  - change_id: V1.5-CHG-3
+    description: "backlog.md — r4-api-embedder-swap-matryoshka deferred-with-rationale"
+    file: .claude/knowledge-base/backlog.md
+    line_range: 89-93
+    pillar_a:
+      status: NOT_APPLICABLE
+      evidence: |
+        No production code path. This is a deferral document for a future
+        slice that would make the previously-unreachable EMBEDDINGS_DIM
+        parity guard at worker-stage-executor.ts:188-194 testable by
+        adding an injectable embedder slot. The current PR carries an
+        it.todo at worker-stage-executor.test.ts:285 referencing this
+        backlog entry — proper deferred-with-rationale shape.
+    pillar_b:
+      status: NOT_APPLICABLE
+      evidence: |
+        Sibling lib-side guard at packages/rag/src/pipeline/ingest.ts:97
+        IS tested at packages/rag/src/pipeline/ingest.test.ts (cited in
+        worker-stage-executor.test.ts:282 — "ingest.test.ts:212-222 — that
+        test gives parity coverage for the contract"). Backlog entry
+        documents acceptance criteria + scope estimate.
+    pillar_c:
+      status: NOT_APPLICABLE
+
+integration_with_existing_flows:
+  - entrypoint: "POST /v1/documents/raw → createApp → /v1/documents/raw handler → handlers/documents.ts:235+"
+    reachability: PROVEN (contract test exercises via app.request)
+    new_code_reached: V1.5-CHG-2 whitespace guard at line 258
+    verdict: WIRED
+  - entrypoint: "pg-boss work() → setupWorker → handler closure (createIngestJobHandler) → worker.ts:179"
+    reachability: PROVEN (worker.test.ts F-dom-inf-2026-06-07-2 + worker-pipeline.integration.test.ts)
+    new_code_reached: V1.5-CHG-1 pending→failed transition (worker.ts:293 catch lane)
+    verdict: WIRED
+
+dead_exports_check:
+  new_exports_in_v1_5_range: 0
+  evidence: |
+    `git diff 0855565..9f50ad2 -- 'packages/api/src/**/*.ts' | grep '^+export'`
+    returns ZERO lines. v1.5 introduces no new public symbols — only
+    semantic adjustments inside pre-existing exported surfaces. No orphan
+    export risk.
+
+boundary_respect:
+  status: PASS
+  evidence: |
+    The 3 changed files (ingest-state-machine.ts, handlers/documents.ts,
+    backlog.md) all stay within their existing layer. No new cross-layer
+    imports introduced (verified via diff inspection). The DIP
+    composition root (worker.ts bootWorker) still wires real repos at
+    line 484+; no domain layer reached out to infrastructure.
+
+concurrent_safety:
+  status: PASS_DEEPENED
+  evidence: |
+    V1.5-CHG-1 widens the legal transition set but does NOT change the
+    Postgres write path: PostgresDocumentsRepository.update still uses
+    the existing CTE-with-canTransition guard. The pending→failed edge
+    is atomic per existing implementation. No new race surface introduced.
+
+    V1.5-CHG-2 is request-scoped synchronous validation — no shared state
+    touched. No race surface.
+
+    F-dom-inf-2026-06-07-3 from v1.4 (clearInterval-before-failed-write
+    in catch lane) is preserved at worker.ts:282 — the poll timer cannot
+    race the new failed transition for a pg-pool slot.
+
+findings: []
+
+verdict_summary: |
+  Pass 3 wiring re-validation against v1.5 (commits 0855565..9f50ad2..3a0623f)
+  finds 0 BLOCKER, 0 HIGH, 0 MEDIUM, 0 LOW. All 3 v1.5 changes are
+  honestly wired into existing flows: (1) the state-machine pending→failed
+  edge has a real catch-lane caller in worker.ts:293 with a dedicated
+  unit test (F-dom-inf-2026-06-07-2 at worker.test.ts:573) AND a real-
+  Postgres integration test (F-arch-pass2-1 at documents-pg.integration.test.ts:382);
+  (2) the whitespace guard fires on the production POST /raw handler at
+  documents.ts:258 with a contract test at documents.contract.test.ts:189;
+  (3) the matryoshka backlog entry is a proper deferred-with-rationale
+  document for a future slice. Pillar (c) remains DEFERRED per the
+  v1.0/v1.2 Goal renegotiation (closure mechanism documented at
+  backlog.md:84 for slice r4-api-dogfood-worker-subprocess). Zero new
+  public exports introduced. No orphan modules. No boundary violations.
+  No concurrent-safety regressions. Wiring triad upheld.
+
+verdict: READY_TO_MERGE
