@@ -564,4 +564,49 @@ describe('createIngestJobHandler', () => {
   // self-evidently correct and integration coverage exists; a fragile
   // unit test would add noise without value.
   it.todo('F-inf-5 — re-entrancy guard (verified by inspection + integration)');
+
+  // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): pending→processing
+  // entry-transition writes used to sit OUTSIDE the try, leaking docs
+  // stuck in 'pending' or 'processing' on entry-write failure. These two
+  // tests pin the new behavior where the catch lane fires for BOTH the
+  // entry transitions AND the stage-loop body.
+  it('F-dom-inf-2026-06-07-2 — entry pending→processing write throw routes through catch (transitions to failed)', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    const docsUpdateSpy = vi.mocked(docsRepo.update);
+    // First call (pending→processing) THROWS; second call (processing→failed) succeeds.
+    let updateCount = 0;
+    docsUpdateSpy.mockImplementation(async (_id, _patch) => {
+      updateCount += 1;
+      if (updateCount === 1) throw new Error('entry-transition pg failure');
+      return makeDoc({ status: 'failed' });
+    });
+    const executeStage = vi.fn(async () => ({ outputRef: 'x', ctx: {} }));
+    const webhookWriter = {
+      recordStatusTransition: vi.fn(async () => undefined),
+    };
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage,
+      webhookWriter,
+      logger: makeLogger(),
+    });
+
+    await expect(
+      handler({ id: 'jobZ', data: { doc_id: 'doc_entry_fail' } }),
+    ).rejects.toThrow(/entry-transition pg failure/);
+
+    // The catch lane MUST have fired despite the throw originating
+    // OUTSIDE the stage loop (in the entry transition).
+    expect(docsUpdateSpy).toHaveBeenCalledTimes(2);
+    expect(docsUpdateSpy).toHaveBeenNthCalledWith(2, 'doc_entry_fail', {
+      status: 'failed',
+    });
+    expect(webhookWriter.recordStatusTransition).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'processing', to: 'failed' }),
+    );
+    // Stage loop never ran because the entry transition threw first.
+    expect(executeStage).not.toHaveBeenCalled();
+  });
 });

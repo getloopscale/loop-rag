@@ -239,6 +239,20 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
+    // F-dom-pipe-NEW-1 absorbed (re-review HIGH): reject empty content
+    // BEFORE enqueuing — otherwise the worker would silently transition
+    // the doc to status='ready' with 0 chunks/0 embeddings (re-creating
+    // the placeholder fake-ready failure mode that plan Risk 7 was
+    // closing). Honest 422 at the boundary is cheaper than the
+    // alternative defense-in-depth chunkStage zero-fragment guard in the
+    // worker (which still belongs there as a backstop — see
+    // worker-stage-executor.ts).
+    if (body.content.length === 0) {
+      return c.json(
+        { error: 'empty_content', detail: 'content must be non-empty' },
+        422,
+      );
+    }
     // F-dom-4 fix: enforce body size cap before SHA256 compute
     if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
       return c.json(
