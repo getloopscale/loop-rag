@@ -183,6 +183,27 @@ describe('POST /v1/documents/raw (T4.2)', () => {
     expect(queue.send).not.toHaveBeenCalled();
   });
 
+  // F-dom-pipe-PASS2-1 absorbed (re-review v1.5 MEDIUM): tighten the
+  // empty-content check to ALSO reject whitespace-only payloads. Pins
+  // the new trim().length === 0 semantics.
+  it('F-dom-pipe-PASS2-1 — POST /raw with whitespace-only content returns 422 empty_content (no enqueue)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_test',
+        name: 'whitespace.txt',
+        content: '   \n\t  \n',
+      }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('empty_content');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
   it('creates document → 202 with status=pending + body shape', async () => {
     const queue = makeFakeQueue();
     const app = createApp({ queue });
