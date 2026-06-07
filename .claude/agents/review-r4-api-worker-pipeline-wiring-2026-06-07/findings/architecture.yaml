@@ -1,0 +1,750 @@
+agent: review-r4-api-worker-pipeline-wiring-architecture
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring (post-absorption commits a72e260, fbd178b, e4dcd72, 78f5eb4, 5044311)
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+rules_consulted:
+  - .claude/rules/architecture.md (read in full — § 1 layered boundaries, § 2 DIP, § 3 module cohesion, § 6 anti-patterns)
+  - .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md (Goal v1.2 renegotiated, ADRs D1-D7, Phase 0-6 tasks, absorption notes v1.1 → v1.3)
+  - .claude/rules/cycle-implement.md (Wiring triad + halt-loop contract + validation halt-loop)
+  - .claude/agents/review-r4-api-worker-pipeline-wiring-2026-06-06/findings/architecture.yaml (prior architecture verdict)
+
+findings:
+
+  # ─────────────────────────────────────────────────────────────────────
+  # ABSORPTION-FOCUSED FINDINGS — verify the BLOCKER + HIGH + MEDIUM
+  # absorption commits (fbd178b / e4dcd72 / 78f5eb4) cohere with
+  # architecture.md § 1, § 2, § 3, § 6 and do NOT introduce regressions.
+  # ─────────────────────────────────────────────────────────────────────
+
+  - id: F-arch-01
+    severity: INFO
+    file: packages/api/src/worker.ts
+    line: 273
+    plan_ref: F-inf-2 BLOCKER absorption (v1.2 commit fbd178b) + cycle-implement.md § Wiring triad
+    summary: |
+      F-inf-2 absorbed correctly. The handler's try/catch wraps the STAGES
+      loop and on stage throw transitions `docsRepo.update(status='failed')`
+      + `webhookWriter.recordStatusTransition({from:'processing', to:'failed'})`
+      then RE-THROWS so pg-boss DLQs at retryLimit:0 (EC-15 contract
+      preserved). The inner try/catch around the transition writes
+      preserves the ORIGINAL stage error if the failed-state write itself
+      fails (logged via `deps.logger.error` with context `{err:transitionErr, docId}`).
+      This is the canonical fail-fast-but-preserve-cause pattern
+      (Unbreakable Rule 8 § "Falhe alto, falhe cedo, falhe claro" +
+      § "Honestidade") — original stage error wins on the rethrow, the
+      transition error is logged separately. SRP preserved (single
+      catch-and-rethrow lane); LSP preserved (handler still satisfies
+      `(job) => Promise<void>` shape).
+    evidence: |
+      ```ts
+      } catch (err) {
+        try {
+          await deps.docsRepo.update(docId, { status: 'failed' });
+          if (deps.webhookWriter !== undefined) {
+            await deps.webhookWriter.recordStatusTransition({
+              doc_id: docId, from: 'processing', to: 'failed', at: new Date(),
+            });
+          }
+        } catch (transitionErr) {
+          deps.logger.error(
+            { err: transitionErr, docId },
+            'failed-state transition error; original stage error preserved below',
+          );
+        }
+        throw err;
+      } finally {
+        clearInterval(pollTimer);
+      }
+      ```
+    recommended_action: |
+      No action. Architectural absorption clean.
+
+  - id: F-arch-02
+    severity: INFO
+    file: packages/api/src/worker.ts
+    line: 210
+    plan_ref: F-inf-5 MEDIUM absorption (v1.2.x commit 78f5eb4) + § 6 anti-patterns
+    summary: |
+      F-inf-5 re-entrancy guard absorbed via `let polling = false` boolean
+      around the IIFE inside `setInterval(500)`. Pattern bounds resource
+      use to ONE in-flight `docsRepo.get(docId)` per job at any time —
+      missed ticks are dropped (next tick re-attempts). The `finally`
+      block reliably resets the flag. Architecturally clean — it's a
+      defensive guard inside an existing function, not a new abstraction.
+      The lack of unit test coverage (marked `it.todo` per F-inf-5 §)
+      is acknowledged honestly with rationale: fragility of vi.useFakeTimers
+      under never-cleared setInterval + handler await-loop. End-to-end
+      poll lifecycle IS covered by worker-pipeline-abort.integration.test.ts.
+      This is the right trade-off per Unbreakable Rule 3 (Honestidade) +
+      Rule 7 (testing pyramid — integration test exercises the contract
+      this guard protects). The 3-line idiom is self-evidently correct.
+    evidence: |
+      ```ts
+      const controller = new AbortController();
+      let polling = false;
+      const pollTimer = setInterval(() => {
+        if (polling) return;
+        polling = true;
+        void (async () => {
+          try {
+            const fresh = await deps.docsRepo.get(docId);
+            if (fresh === undefined || fresh.status === 'deleting') {
+              controller.abort();
+            }
+          } catch (err) {
+            deps.logger.error({ err, docId }, 'status poll error; continuing');
+          } finally {
+            polling = false;
+          }
+        })();
+      }, 500);
+      ```
+    recommended_action: |
+      No action. If a future slice (`r4-api-documents-retry-economy`) reads
+      poll metrics for back-pressure, extract `createStatusPoller(deps,
+      docId, intervalMs)` so the polling-guard pattern + observability
+      can be shared.
+
+  - id: F-arch-03
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 57
+    plan_ref: F-inf-4 HIGH absorption (v1.3 commit e4dcd72) + Unbreakable Rule 8
+    summary: |
+      F-inf-4 fail-fast env validation absorbed correctly via the
+      `parsePositiveEnv` helper. Pattern is the canonical "Falhe Alto,
+      Falhe Cedo, Falhe Claro" application at the composition root: a
+      typo (`THEORAG_EMBED_RPM=abc` → `Number('abc') === NaN`) would
+      previously poison `createTokenBucket()` math silently (no rate
+      limiting → OpenAI 429 storm); now the worker process exits
+      immediately at boot with a precise error message that names the
+      env key, the bad value, the parsed value, AND the default —
+      enough context for the operator to fix without reading source.
+      SRP preserved (helper does ONE thing: validate-or-throw). DIP
+      preserved (env is the injected dep). Cohesion ✓ — co-located with
+      `defaultBucket(env)` consumer.
+    evidence: |
+      ```ts
+      function parsePositiveEnv(
+        env: NodeJS.ProcessEnv,
+        key: string,
+        defaultValue: number,
+      ): number {
+        const raw = env[key];
+        if (raw === undefined || raw === '') return defaultValue;
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          throw new Error(
+            `[worker] invalid ${key}='${raw}': must be a finite positive number ` +
+              `(parsed: ${parsed}). Default is ${defaultValue}.`,
+          );
+        }
+        return parsed;
+      }
+      ```
+    recommended_action: |
+      No action. Excellent fail-fast template; if a future slice introduces
+      more env-numeric knobs (e.g., `THEORAG_POLL_INTERVAL_MS`), reuse this
+      helper to avoid the temptation to inline `Number(x) || default` which
+      swallows the typo case.
+
+  - id: F-arch-04
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 137
+    plan_ref: F-dom-pipe-4 HIGH absorption (v1.3 commit e4dcd72) + Loader<Buffer> R1.1 contract
+    summary: |
+      F-dom-pipe-4 cast correction absorbed. `createTxtLoader()` returns
+      `Loader<Buffer>` per R1.1; passing a raw `string` to `parseStage`
+      "worked" via JS coincidence (`Buffer.toString` happens to exist on
+      String prototype) but violated the type contract — a future loader
+      that exercises Buffer-specific APIs (`readUInt32LE`, `slice`,
+      `equals`) would have crashed at runtime opaquely. The
+      `Buffer.from(rawContent, 'utf8')` cast at the call site makes the
+      contract honest at the type level. LSP ✓ — `parseStage<Buffer>` no
+      longer receives a wrongly-typed substitute.
+    evidence: |
+      ```ts
+      // packages/api/src/worker-stage-executor.ts:137
+      const parsed: ParsedDoc = await parseStage(
+        { loader },
+        { source: Buffer.from(rawContent, 'utf8'), sourceUri },
+      );
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-05
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.test.ts
+    line: 1
+    plan_ref: F-tests-6 + F-wire-6 + F-dom-pipe-5 HIGH cluster (v1.3 commit e4dcd72)
+    summary: |
+      NEW unit-test file `worker-stage-executor.test.ts` (293 LoC; 16
+      tests) covers the composition root's branching surface that was
+      previously untested:
+        - 5 tests for `parsePositiveEnv` (defaults / NaN / zero /
+          negative / valid override) — closes F-inf-4 coverage gap
+        - 3 tests for embedder-selection branch (stub when no key /
+          openai when set / empty-string treated as absent) — closes
+          F-tests-6 coverage gap
+        - 4 tests for parsing stage preconditions (source_type=url
+          throws / missing raw_content / non-string / happy path)
+        - 1 test for embedding stage precondition (ctx.chunked missing)
+        - 1 test for storing stage precondition (ctx.embedded missing)
+        - 2 tests for EC-5 exhaustiveness (unknown stage / 'pending')
+      Wiring triad pillar (a) — Caller — satisfied: every public symbol
+      in `worker-stage-executor.ts` is now exercised by the unit suite
+      AND by `worker-pipeline.integration.test.ts` against real
+      pgvector. SRP per test ✓ ("describe behavior, not method" per
+      testing.md § 3). Tests use the dependency injection seam
+      (`buildDefaultStageExecutor({pool, env, logger})`) rather than
+      monkey-patching, matching the architecture's testability promise.
+    evidence: |
+      ```ts
+      // worker-stage-executor.test.ts:75-128 — F-inf-4 cluster
+      describe('worker-stage-executor — F-inf-4 env-knob validation', () => {
+        it('accepts default values when env vars are unset', () => { ... });
+        it('throws fail-fast when THEORAG_EMBED_RPM is non-numeric (typo)', ...);
+        it('throws fail-fast when THEORAG_EMBED_BURST is zero', ...);
+        it('throws fail-fast when THEORAG_EMBED_RPM is negative', ...);
+        it('accepts valid positive integer override', ...);
+      });
+      ```
+    recommended_action: |
+      No action — defer test-quality nits (e.g., empty-string OPENAI key
+      duplicate naming with no-key case) to the tests-reviewer agent.
+
+  - id: F-arch-06
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 515
+    plan_ref: Global Definition of Done — "File-size budget respected (every new/changed file ≤ 500 LoC per .claude/rules/architecture.md)"
+    summary: |
+      `worker.ts` is 515 LoC after the absorption commits (was 474 LoC at
+      a72e260; was 412 LoC at origin/main). Exceeds the plan's declared
+      ≤ 500 LoC file-size budget (§ Global Definition of Done line 1298).
+      The growth is justified mechanically — F-inf-2 (try/catch lane,
+      ~25 LoC), F-inf-5 (re-entrancy guard + comment, ~12 LoC), poll
+      timer comments expanded (~5 LoC) — each absorbing a real review
+      finding. But the cap exists for a reason: a single file with
+      handler factory + boot factory + 2 helper functions
+      (`redactCredentialKeys`) + 3 exported interfaces + 2 exported types
+      is approaching multi-responsibility. The plan acknowledged
+      F-xval-6 by hoisting `worker-stage-executor.ts` to a sibling; the
+      same justification ("separation of concerns is correct") suggests
+      that `worker.ts` itself should split: handler-factory vs boot
+      orchestration. Architecturally the cohesion is just barely
+      acceptable (both pieces serve "the worker process"), so this is
+      MEDIUM not HIGH.
+    evidence: |
+      ```
+      $ wc -l packages/api/src/worker.ts
+      515 packages/api/src/worker.ts
+      $ git show a72e260^:packages/api/src/worker.ts | wc -l
+      474
+      $ git show origin/main:packages/api/src/worker.ts | wc -l
+      412
+      ```
+      Plan § Global DoD line 1298 (verbatim):
+        "File-size budget respected (every new/changed file ≤ 500 LoC per
+        `.claude/rules/architecture.md`)"
+    recommended_action: |
+      Track in a follow-up slice (suggested slug
+      `r4-api-worker-handler-boot-split`): extract `createIngestJobHandler`
+      (and `PipelineCtx` / `ExecuteStageFn` types) into a new file
+      `worker-handler.ts` (~220 LoC); keep `worker.ts` for boot
+      orchestration only (`bootWorker` + `setupWorker` + the entry-point
+      guard, ~280 LoC). Move `redactCredentialKeys` into
+      `server/lib/redact.ts` (single-responsibility helper). Result:
+      `worker.ts` returns under 300 LoC; `worker-handler.ts` is the
+      single-purpose handler factory; tests stay green via re-export
+      shim if needed. Alternative: amend the plan to record the cap
+      breach + rationale (same pattern as F-xval-5 for `ingest.ts` at
+      144 LoC). Do NOT silently let this slide — future slices will
+      keep adding to `worker.ts` and the cohesion claim collapses.
+
+  - id: F-arch-07
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 101
+    plan_ref: F-arch-12 (prior /review MEDIUM, "accepted with rationale" v1.3 commit 78f5eb4)
+    summary: |
+      Prior architecture review's F-arch-12 (PipelineCtx fields typed as
+      `unknown` + two `as ChunkedDoc`/`as EmbeddedDoc` casts at the
+      composition root) was ACCEPTED-WITH-RATIONALE rather than fixed.
+      Honest acceptance per the absorption note, but the structural
+      issue persists: the two casts at `worker-stage-executor.ts:153,169`
+      bypass TS narrowing, and a future stage that puts the wrong shape
+      in `ctx` would crash at runtime instead of failing typecheck.
+      The accepted rationale ("integration test covers happy path +
+      executor guards throw on missing ctx fields") is true today but
+      brittle — the type system was DESIGNED to catch this class of
+      error and we are voluntarily forfeiting it. The architecturally
+      correct fix is documented in the prior finding's recommended_action
+      (import the 4 envelopes from `@usetheo/rag/pipeline` into
+      `worker.ts`; replace `unknown`; casts disappear). The composition
+      root may depend on inner layers per architecture.md § 1.
+    evidence: |
+      ```ts
+      // packages/api/src/worker.ts:101-107 (unchanged in absorption)
+      export interface PipelineCtx {
+        parsed?: unknown;
+        chunked?: unknown;
+        embedded?: unknown;
+        stored?: unknown;
+        aborted?: boolean;
+      }
+      ```
+      ```ts
+      // packages/api/src/worker-stage-executor.ts:153, 169 (unchanged)
+      ctx.chunked as ChunkedDoc,    // <-- bypasses TS narrowing
+      ctx.embedded as EmbeddedDoc,  // <-- bypasses TS narrowing
+      ```
+    recommended_action: |
+      Re-classify from "accepted" to "tracked": create a backlog entry
+      `r4-api-worker-pipeline-ctx-typed-envelopes` so the trade-off is
+      auditable. The fix is mechanical (4 type-only imports + drop
+      `unknown` + drop 2 casts) and would not destabilize any test.
+      Alternatively, do the fix in this slice's continuation (the
+      absorption already touched this file) before merging — cost is
+      ~10 LoC of change.
+
+  - id: F-arch-08
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 480
+    plan_ref: architecture.md § 1 (composition root) + § 6 (premature abstraction)
+    summary: |
+      `bootWorker` uses a dynamic `await import('./worker-stage-executor.js')`
+      to acquire `buildDefaultStageExecutor`. The dynamic import dodges
+      a hard circular dependency at TypeScript-resolution time (because
+      `worker-stage-executor.ts:40` imports types `ExecuteStageFn` and
+      `PipelineCtx` from `worker.js`). Both files now mutually depend
+      on each other; the dynamic-import idiom delays the actual
+      worker-stage-executor.js evaluation until after worker.js is
+      fully evaluated. This works at runtime but is a smell:
+        (a) type-only import on one side + dynamic value import on the
+            other is hiding a circular dep, not eliminating it;
+        (b) it makes the composition wiring late-bound where every
+            other module in the codebase is statically composed;
+        (c) tree-shakers / static analyzers will not see the dependency
+            edge.
+      The cleaner architectural fix is to move `PipelineCtx` and
+      `ExecuteStageFn` into `worker-handler.ts` (or `worker-types.ts`),
+      so the dependency edge becomes one-way:
+      `worker.ts (boot) → worker-handler.ts (types + handler factory) ←
+      worker-stage-executor.ts`. The dynamic import becomes a static
+      `import { buildDefaultStageExecutor } from './worker-stage-executor.js'`.
+    evidence: |
+      ```ts
+      // packages/api/src/worker.ts:480 — dynamic import in bootWorker
+      const { buildDefaultStageExecutor } = await import('./worker-stage-executor.js');
+      ```
+      ```ts
+      // packages/api/src/worker-stage-executor.ts:40 — type-only edge back
+      import type { ExecuteStageFn, PipelineCtx } from './worker.js';
+      ```
+      `$ grep -l "from.*worker-stage-executor" packages/api/src/*.ts`
+      returns only the dynamic-import line above — no static call site.
+    recommended_action: |
+      Resolve by extracting `PipelineCtx` + `ExecuteStageFn` to a sibling
+      `worker-handler.ts` (or `worker-types.ts`) in the same follow-up
+      slice suggested in F-arch-06. The dynamic import then becomes a
+      regular static import; the dependency graph becomes acyclic.
+      Strict LOW because runtime behavior is correct today, but pairing
+      this fix with F-arch-06 + F-arch-07 yields a meaningfully cleaner
+      module boundary.
+
+  - id: F-arch-09
+    severity: INFO
+    file: packages/rag/src/pipeline/ingest.ts
+    line: 144
+    plan_ref: F-xval-5 (v1.3 acceptance) + plan T2.1 ≤ 60 LoC budget
+    summary: |
+      `ingest.ts` is 144 LoC vs the plan-declared ≤ 60 LoC budget for the
+      "thin orchestrator". Accepted with rationale in v1.3 — the EC-3 /
+      EC-4 / EC-10 input-boundary guards are content-true orchestrator
+      responsibilities (per Unbreakable Rule 8 § "Falhe na Entrada") and
+      refactoring during BLOCKER absorption risked regressing 3 ECs
+      proven against real pgvector. The acceptance is honest. SRP
+      preserved — every line is "validate input or orchestrate one of
+      the 4 stages". DIP preserved — depends only on `PipelineDeps`
+      interface. The plan v1.3 note explicitly tracks the breach +
+      defers refactor to `r4-api-ingest-helper-extraction` if the file
+      grows past 200 LoC. Architecturally clean acceptance.
+    evidence: |
+      Plan v1.3 absorption note F-xval-5 (verbatim, line 12):
+        "Refactoring NOW would risk regressing 3 ECs proven against real
+        pgvector. The LoC budget is a guideline, not a hard cap;
+        a future slice (`r4-api-ingest-helper-extraction`) MAY split
+        if the file grows past 200 LoC."
+    recommended_action: |
+      No action. The acceptance rationale is solid and the deferred
+      slug exists.
+
+  # ─────────────────────────────────────────────────────────────────────
+  # NON-ABSORPTION FINDINGS (pre-existing or covered by prior review).
+  # Listed for completeness per the agent definition's "at least one
+  # finding per changed file" instruction. Most reuse the prior
+  # architecture review's findings since the absorption commits did
+  # not touch those structural decisions.
+  # ─────────────────────────────────────────────────────────────────────
+
+  - id: F-arch-10
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/types.ts
+    line: 71
+    plan_ref: ADR D1 + architecture.md § 2 (DIP)
+    summary: |
+      `TokenBucket` role-shape declared INSIDE lib and exported as a
+      public type. Concrete impl lives in api (`server/lib/token-bucket.ts`
+      line 28-30 — structurally identical) and is wired at the
+      composition root (`worker-stage-executor.ts:39, 77`). This is the
+      canonical DIP resolution: domain (lib) declares the role; adapter
+      (api) implements it; wiring happens at the top. Verified no
+      lib→api import via `grep -rn "from '@usetheo/rag-api'"
+      packages/rag/src/` → empty. ISP respected (single method).
+      Absorption commits did NOT touch this file.
+    evidence: |
+      ```ts
+      // packages/rag/src/pipeline/stages/types.ts:71-73
+      export interface TokenBucket {
+        consume(key: string, n: number): Promise<void>;
+      }
+      ```
+      ```ts
+      // packages/api/src/server/lib/token-bucket.ts:28-30 (structurally
+      // identical, intentional duplicate per DIP):
+      export interface TokenBucket {
+        consume(key: string, n: number): Promise<void>;
+      }
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-11
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/parse-stage.ts
+    line: 33
+    plan_ref: T1.1 — parseStage extracted
+    summary: |
+      Pure function; SRP ✓ (delegate to injected loader + envelope
+      AsyncIterable with sourceUri); 40 LoC ✓; no I/O beyond Loader's;
+      no Postgres / embedder imports. DIP ✓ — depends on Loader<unknown>
+      interface only. Absorption did NOT touch this file.
+    evidence: |
+      ```ts
+      export function parseStage(
+        deps: ParseStageDeps,
+        input: ParseStageInput,
+      ): Promise<ParsedDoc> {
+        const loaded = deps.loader.load(input.source);
+        const sourceUri = input.sourceUri ?? DEFAULT_SOURCE_URI;
+        return Promise.resolve({ loaded, sourceUri });
+      }
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-12
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/chunk-stage.ts
+    line: 25
+    plan_ref: T1.2 — chunkStage extracted
+    summary: |
+      Pure function; SRP ✓ (materializes AsyncIterable→array via
+      `collectChunks`); 32 LoC ✓; empty-input invariant delegated
+      upward to orchestrator (policy decision, not stage decision).
+      Cohesion + DIP ✓. Absorption did NOT touch this file.
+    evidence: |
+      ```ts
+      export async function chunkStage(
+        deps: ChunkStageDeps,
+        parsed: ParsedDoc,
+      ): Promise<ChunkedDoc> {
+        const chunked = deps.chunker.chunk(parsed.loaded);
+        const fragments = await collectChunks(chunked);
+        return { fragments, sourceUri: parsed.sourceUri };
+      }
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-13
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/embed-stage.ts
+    line: 42
+    plan_ref: T1.3 + Q3 + EC-6 (negative parity)
+    summary: |
+      Orchestrates token-bucket consume + embedder batch + parity invariant
+      under a single SRP ("embed one batch honestly under rate limits").
+      DIP ✓ — `Embedder` + optional `TokenBucket` injected.
+      AbortSignal threaded correctly via `EmbedStageOptions`. Parity
+      guard (vectors.length !== fragments.length) is fail-fast domain
+      behavior. Absorption did NOT touch this file.
+    evidence: |
+      ```ts
+      if (vectors.length !== chunked.fragments.length) {
+        throw new Error(
+          `embedStage parity invariant violated: ...`,
+        );
+      }
+      ```
+    recommended_action: |
+      No action. Optional improvement: parity violation could throw a typed
+      `EmbedderError` instead of generic Error so callers can discriminate
+      via `instanceof`. Below threshold.
+
+  - id: F-arch-14
+    severity: INFO
+    file: packages/rag/src/pipeline/stages/store-stage.ts
+    line: 35
+    plan_ref: T1.4 + ADR D5 + EC-3
+    summary: |
+      SRP ✓ — BEGIN/COMMIT transaction wrapping `insertChunksAndEmbeddings`
+      + EC-3 graceful 23503 handling. Triple-nested try/catch is
+      justified: outer try guards `client.release()`; inner-1 handles
+      transaction rollback; inner-2 catches EC-3 FK violation. DIP ✓ —
+      pool injected. Absorption did NOT touch this file.
+    evidence: |
+      Triple-nested try structure (annotated): outer guards release(),
+      middle handles ROLLBACK on inner throw, outermost catches EC-3 FK
+      violation and returns `{aborted:true}` sentinel.
+    recommended_action: |
+      No action. Optional follow-up: extract `withTransaction(client, fn)`
+      helper when a second consumer appears (Rule-of-3 YAGNI).
+
+  - id: F-arch-15
+    severity: INFO
+    file: packages/rag/src/pipeline/_internal/pg-errors.ts
+    line: 51
+    plan_ref: Dependencies § "no new deps" + Risk 11 (duplicate)
+    summary: |
+      Lib duplicates `isForeignKeyViolation` from
+      `packages/api/src/server/lib/pg-errors.ts` rather than importing
+      it (impossible per architecture.md § 1 — lib MUST NOT import api).
+      ~12 LoC. Rule-of-3 not yet triggered. Decision documented in file
+      header AND plan AND CHANGELOG. DIP ✓.
+    evidence: |
+      ```ts
+      // file header (verbatim):
+      // EC-3 absorbed (plan v1.1 Risk 11): two consumers (api + lib) does not
+      // yet trigger Rule-of-3 extraction to `@usetheo/rag-schema`.
+      ```
+    recommended_action: |
+      No action. Track third-consumer trigger via backlog.
+
+  - id: F-arch-16
+    severity: INFO
+    file: packages/rag/src/pipeline/_internal/insert-chunks-embeddings.ts
+    line: 26
+    plan_ref: ADR D5 — storeStage idempotency via ON CONFLICT
+    summary: |
+      Helper extracted from monolithic ingest.ts per D5. Each
+      `INSERT ... ON CONFLICT (...) DO UPDATE/NOTHING` SQL block has
+      inline comments explaining WHY. Helper is `_internal/` — not
+      exported in the public barrel. SRP + module cohesion ✓.
+    evidence: |
+      `_internal/insert-chunks-embeddings.ts` is NOT re-exported from
+      `packages/rag/src/pipeline/index.ts:75-89`.
+    recommended_action: |
+      No action.
+
+  - id: F-arch-17
+    severity: INFO
+    file: packages/rag/src/pipeline/_internal/collect-chunks.ts
+    line: 11
+    plan_ref: T1.2 chunkStage materialization helper
+    summary: |
+      19-LoC pure helper; AsyncIterable→array. Shared between `chunkStage`
+      and (potentially) ingest orchestrator. Internal-only; not exported.
+      Cohesion + SRP ✓.
+    evidence: |
+      ```ts
+      export async function collectChunks(iterable): Promise<ChunkedFragment[]> {
+        const out: ChunkedFragment[] = [];
+        for await (const fragment of iterable) out.push(fragment);
+        return out;
+      }
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-18
+    severity: INFO
+    file: packages/rag/src/pipeline/index.ts
+    line: 75
+    plan_ref: ADR D7 + architecture.md § 3 (public API minimization)
+    summary: |
+      Barrel re-exports the 4 stage functions + their Deps/Input/Options
+      types + the 5 envelopes — exactly the public surface declared in
+      ADR D7. Internal helpers (`_internal/*`) are NOT re-exported,
+      honoring "Public API is the contract — minimize it" per § 3.
+    evidence: |
+      ```ts
+      // index.ts:75-89 exports exactly: parseStage, chunkStage,
+      // embedStage, storeStage + their type companions.
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-19
+    severity: INFO
+    file: packages/rag/src/pipeline/types.ts
+    line: 57
+    plan_ref: Q7 + ADR D4 — CONTROLLED breaking change
+    summary: |
+      `IngestInput.doc_id: string` REQUIRED at the type system; runtime
+      guard in `ingest.ts:39` rejects whitespace via `trim().length===0`
+      (EC-4 absorbed). LSP ✓ — in-tree consumers atomically updated.
+      External-consumer break-glass documented in CHANGELOG.
+    evidence: |
+      ```ts
+      export interface IngestInput {
+        ...
+        doc_id: string;       // REQUIRED — was absent in baseline
+        collection_id: string;
+        ...
+      }
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-20
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 84
+    plan_ref: ADR D6 (drop env gate) + EC-5 exhaustiveness + composition root
+    summary: |
+      `buildDefaultStageExecutor` IS the composition root per
+      architecture.md § 1 — constructs concrete loader / chunker /
+      embedder / tokenBucket and closes over them inside the returned
+      `ExecuteStageFn`. Each switch branch is single-responsibility
+      (`parsing` / `embedding` / `storing` / `pending` sentinel). EC-5
+      `default: const exhaustive: never = stage; throw new Error(...)`
+      is the canonical TS exhaustiveness pattern. DIP boundary respected
+      — api depends on `@usetheo/rag/pipeline` published exports only.
+      Hard-coded default loader (`createTxtLoader`) with fail-fast throw
+      for `source_type='url'` + documented backlog slug
+      (`r4-api-documents-source-type-url-loader`) is OCP-compliant: the
+      escape valve `override loadModules to inject a custom executeStage`
+      preserves extension-without-modification.
+    evidence: |
+      ```ts
+      default: {
+        const exhaustive: never = stage;
+        throw new Error(`[worker] executeStage: unknown stage ${String(exhaustive)}`);
+      }
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-21
+    severity: INFO
+    file: packages/api/src/server/handlers/documents.ts
+    line: 261
+    plan_ref: T5.1 (raw_content persist) + ADR D4 (lib no longer owns doc row)
+    summary: |
+      Handler persists `body.content` into `metadata.raw_content` so the
+      worker's `parseStage` can read it back. Clean DIP-compliant
+      decoupling: handler owns the document row (ADR D4); worker reads
+      it. Diff is minimal (10 lines). 10 MiB bound via existing
+      `MAX_RAW_CONTENT_BYTES` + backlog reference
+      (`r4-api-documents-blob-storage`). Absorption did NOT touch this
+      file.
+    evidence: |
+      ```ts
+      const input: CreateDocumentInput = {
+        ...
+        metadata: { ...callerMetadata, raw_content: body.content },
+      };
+      ```
+    recommended_action: |
+      No action.
+
+  - id: F-arch-22
+    severity: LOW
+    file: packages/api/tests/integration/worker-pipeline.integration.test.ts
+    line: 54
+    plan_ref: architecture.md § 6 (anti-patterns — dead code)
+    summary: |
+      The `seedDocument` helper is defined (lines 54-69) but is unused;
+      the file workarounds the unused-export lint via `void seedDocument`
+      at line 174. The comment claims the helper is "kept for future
+      scenarios that exercise the create-via-repo path" — this is YAGNI
+      violation (Unbreakable Rule 11): if no current scenario exercises
+      it, the helper should be DELETED (not retained as scaffolding).
+      Architecturally minor — it is test-fixture code, not production —
+      but the suppression idiom (`void X` to silence the linter) is the
+      kind of thing that accumulates if not policed. Code-quality
+      review likely already flagged this as `dead_internal_symbol`
+      (PASS_WITH_CAVEATS soft cap) — surfacing here so architecture
+      review records the structural smell.
+    evidence: |
+      ```ts
+      // packages/api/tests/integration/worker-pipeline.integration.test.ts:172-174
+      // Silence the unused-import linter for the seedDocument helper (kept for
+      // future scenarios that exercise the create-via-repo path).
+      void seedDocument;
+      ```
+    recommended_action: |
+      Delete `seedDocument` (lines 54-69) AND the `void seedDocument`
+      suppression (lines 172-174). If a future scenario actually needs
+      it, re-introduce it then.
+
+summary:
+  total_findings: 22
+  by_severity:
+    BLOCKER: 0
+    HIGH: 0
+    MEDIUM: 2          # F-arch-06 (worker.ts LoC budget breach) + F-arch-07 (PipelineCtx unknown — accepted but unresolved)
+    LOW: 2             # F-arch-08 (dynamic-import circular hazard) + F-arch-22 (dead seedDocument helper)
+    INFO: 18
+  absorption_verdict: |
+    The 7 BLOCKER (v1.2 commit fbd178b) + 7 HIGH (v1.3 commit e4dcd72) +
+    1 MEDIUM (commit 78f5eb4) absorption commits are architecturally
+    sound:
+      - F-inf-2 catch block (worker.ts:273) — fail-fast lane materialized
+        cleanly; original stage error preserved on rethrow.
+      - F-inf-5 re-entrancy guard (worker.ts:210) — bounded-resource
+        pattern via boolean state; integration-test covered.
+      - F-inf-4 fail-fast env-knob validation (worker-stage-executor.ts:57)
+        — canonical Unbreakable Rule 8 application at the composition root.
+      - F-dom-pipe-4 Buffer.from cast (worker-stage-executor.ts:137) —
+        honors Loader<Buffer> contract at the type level.
+      - NEW worker-stage-executor.test.ts (16 tests) — wiring triad
+        pillar (a) caller-coverage satisfied for previously untested
+        composition root.
+    No DIP regressions detected (lib still does not import api;
+    verified via `grep`). No new SOLID violations. No console.* leaks
+    in new code; no `any` types; no kebab-case violations.
+  remaining_concerns: |
+    Two MEDIUM findings worth absorbing or backlog-tracking before merge:
+      1. F-arch-06: worker.ts exceeded the 500 LoC budget (515 LoC).
+         The growth was justified per finding but the cap was declared
+         in the plan and silently breaching it is the same pattern
+         F-xval-5 (ingest.ts) honestly documented. Either split via a
+         follow-up slice (recommended slug `r4-api-worker-handler-boot-split`)
+         OR amend the plan to record the breach + rationale.
+      2. F-arch-07: F-arch-12 from the prior review was accepted but
+         the underlying `PipelineCtx`-typed-as-`unknown` + 2 `as` casts
+         design is still a runtime-failure-mode the type system was
+         designed to catch. Recommend converting "accepted" to a
+         tracked backlog item (`r4-api-worker-pipeline-ctx-typed-envelopes`)
+         OR fixing in this slice's continuation (~10 LoC change).
+    F-arch-08 (LOW): dynamic-import of `worker-stage-executor.ts` from
+    `bootWorker` hides a circular dependency edge with the type-only
+    import on the other side. Resolves naturally as part of F-arch-06's
+    file split.
+    F-arch-22 (LOW): dead `seedDocument` helper in T5.1 integration
+    test — Rule 11 (YAGNI) violation; deletable in < 1 minute.
+  overall_verdict: |
+    READY_TO_MERGE-with-caveats. The absorption commits did the work
+    they promised; no architectural regression vs the prior /review
+    (architecture-2026-06-06) result. The 2 MEDIUM findings reflect
+    a budget breach (worker.ts ≤ 500 LoC) that the plan itself
+    declared, and an "accepted" structural compromise that deserves
+    explicit backlog tracking rather than silent dismissal. Neither
+    blocks merge but both should be surfaced in PR description so
+    downstream slices honor the trade-offs honestly per Unbreakable
+    Rule 3.
