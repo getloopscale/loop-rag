@@ -29,9 +29,11 @@ export const JOB_NAMES = Object.freeze({
 
 /**
  * Job-level send options per EC-15 base policy: `retryLimit: 0` — failures
- * land in pg-boss DLQ; operators trigger a NEW job via POST /v1/documents/
- * :id/retry (which honors per-stage checkpoints from T3.3 to skip already-
- * completed work). The parsing-stage-only retry-1 nuance from EC-15's
+ * land in pg-boss's failed-state retention pool (pg-boss v10 stores
+ * failed jobs in-table; there is no separate DLQ); operators trigger a
+ * NEW job via POST /v1/documents/:id/retry (which honors per-stage
+ * checkpoints from T3.3 to skip already-completed work). The
+ * parsing-stage-only retry-1 nuance from EC-15's
  * permissive clause is DEFERRED to backlog `r4-api-parsing-retry-once-only`
  * (pg-boss retryLimit is whole-job not per-stage in v10).
  *

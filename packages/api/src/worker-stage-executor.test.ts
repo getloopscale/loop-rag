@@ -235,6 +235,29 @@ describe('worker-stage-executor — parsing stage', () => {
     expect(result.ctx).toHaveProperty('chunked');
     expect(result.outputRef).toMatch(/^parsed:doc_test:/);
   });
+
+  // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
+  // zero-fragment guard at the worker. The handler validates empty
+  // body.content at the boundary (returns 422 empty_content), but if
+  // ANY future code path bypasses the handler validation (custom
+  // executor swap, direct queue.send, etc.), the worker's chunker
+  // contract per chunk-stage.ts:9-11 says "zero chunks is an error"
+  // — we throw here so the catch lane in worker.ts transitions to
+  // 'failed' honestly instead of silently transitioning to 'ready'
+  // with no content (the placeholder-fake-ready failure mode plan
+  // Risk 7 exists to eliminate).
+  it('F-dom-pipe-NEW-1 — parsing throws when chunked.fragments.length === 0 (empty content)', async () => {
+    const doc = makeDoc({
+      source_type: 'raw',
+      // Empty content bypasses the handler ONLY if a future code
+      // path calls the executor directly without the handler check.
+      // The unit test exercises the worker's defense-in-depth guard.
+      metadata: { raw_content: '' },
+    });
+    await expect(
+      executor('parsing', doc, {}, undefined),
+    ).rejects.toThrow(/parsing produced zero fragments/);
+  });
 });
 
 describe('worker-stage-executor — embedding stage precondition', () => {
