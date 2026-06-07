@@ -2,7 +2,13 @@
 
 > REST API server para `looprag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro em [`../../CLAUDE.md`](../../CLAUDE.md).
 
-**Status (2026-06-05):** Em construção. Workspace scaffold + `POST/GET/PATCH/DELETE /v1/collections` (in-memory baseline R4.1.1) + **R4.1.2 Postgres-backed persistence done** (DIP swap via `createApp({pool})`; integration suite 10/10; dogfood 9/9 contra real pgvector) em `develop`. Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git): `v0.0.0-rc.9` — cortou após shipar `cycle-dogfood-run` (rule + golden rule + skill + runner + scenario `s001-collection-crud` + `check_dogfood_run()` em `run_validation.py`); próximo corte virá após `/review` de R4.1.2 em `develop`. Ver [release record](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md).
+**Status (2026-06-07):** Em construção. Pipeline async de documentos end-to-end real shipped em `develop`. Estado consolidado:
+- **R4.1.1** Collections in-memory baseline **DONE**;
+- **R4.1.2** Collections + Postgres (DIP swap via `createApp({pool})`) **DONE** (rc.10);
+- **R4.1.3** Documents async ingest (6 endpoints + pg-boss + state-machine + SHA256 idempotency) **DONE** (rc.11);
+- **`r4-api-worker-pipeline-wiring`** (R4.1.3-followup unblocker — real `looprag` per-stage closures replacing the placeholder `executeStage`) **READY_TO_MERGE** (5 commits absorbed 7 BLOCKER + 14 HIGH + 7 MEDIUM cross 3 review passes; convergence trend 21 → 2 → 1 → 0 critical; 18 commits on `develop` aguardando rc.12 cut).
+
+Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git mais recente): `v0.0.0-rc.11` — cortou após R4.1.3 documents. **Próximo corte: `v0.0.0-rc.12`** capturando `r4-api-worker-pipeline-wiring` v1.5 absorption pass. **Próximo slice após release**: R4.1.4 Retrievals (corpus real agora disponível). Ver [release record rc.11](../../.claude/knowledge-base/releases/v0.0.0-rc.11-release.md).
 
 ## Princípios
 
@@ -32,13 +38,12 @@ Cada linha corresponde a um diretório de contract Zod em [`packages/rag/src/cor
 
 Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefixados com `r4-api-` para distinguir das outras peças da Fase 4 macro (R4.2 SDK TS, R4.3 SDK Python, etc).
 
-### R4.1.1 — Collections (in-memory baseline) · **em progresso**
+### R4.1.1 — Collections (in-memory baseline) · **DONE**
 
-- Endpoints: POST `/v1/collections` (done), GET (list + by_id), PATCH, DELETE.
-- Persistência: in-memory `Map<string, Collection>`.
-- Gate atingido (parcial): `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS` + scenario `s001-collection-crud` (4 sub-cases real HTTP, exercita POST `/v1/collections` 4 formas). `pnpm --filter looprag-api smoke` (legacy single-shot) mantido como fallback. Evidência runtime persistida em `.claude/knowledge-base/dogfood/evidence/{YYYY-MM-DD-HHMMSS}-{slice}/run.{json,md}` (gitignored per `audit-trail-rotation.md`).
-- Restante: contract tests cobrindo GET/PATCH/DELETE + 404 paths.
-- Slug: `r4-api-collections-baseline`.
+- Endpoints: POST `/v1/collections` (done) + close-out commit `8ec7e68` GET (list + by_id) + PATCH + DELETE + 404 paths. Contract tests 4 → 14 (4 POST + 2 GET list + 2 GET by_id + 3 PATCH + 3 DELETE).
+- Persistência: in-memory `Map<string, Collection>` (substituída por Postgres em R4.1.2).
+- Gate atingido: `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS` + scenario `s001-collection-crud` (8 sub-cases real HTTP, full CRUD).
+- Slug: `r4-api-collections-baseline`. Shipped sem `/auto-plan` formal (commits `8fcb0c5..f784ee8` + `4bcad22`/`8ec7e68`); decisão registrada na nota R4.1.1 do CHANGELOG `[Unreleased]`.
 
 ### R4.1.2 — Collections + Postgres — **Done (2026-06-05)**
 
@@ -48,9 +53,9 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - Gate atingido: (a) `pnpm --filter looprag-api test:integration` → 10/10 GREEN contra real pgvector (8 mirror contract + 1 persistence_roundtrip via raw SELECT + 1 EC-2 synthetic-name invariant); (b) `SLICE_SLUG=r4-api-collections-pg pnpm --filter looprag-api dogfood-run` → DOGFOOD_PASS com 9/9 sub-cases passed (evidence em `.claude/knowledge-base/dogfood/evidence/2026-06-05-162523-r4-api-collections-pg/`); (c) bare `pnpm dogfood-run` → DOGFOOD_PASS (rc.9 backward compat preserved — sub-case 9 skipped-as-passed quando env-gate off).
 - Slug: `r4-api-collections-pg`. Plan attested SHA `0daeca65...60604b`, verdict SHIPPABLE 98.0. Commits: 52c4107 (deps + subpath) · ba70df8 (PostgresRepo + async interface) · 6d771da (createApp pool + server.ts EC-3) · c6d1dab (vitest.integration config + helpers) · bf259c3 (10 integration scenarios) · 4f03a40 (dogfood sub-case 9) · 2a523c6 (runner pool injection).
 
-### R4.1.3 — Documents (DONE 2026-06-06)
+### R4.1.3 — Documents (DONE 2026-06-06; worker pipeline closure via `r4-api-worker-pipeline-wiring` DONE 2026-06-07)
 
-- **Status**: DONE (2026-06-06) — async ingest path shipped at thousands-of-users scale; pipeline.ingest worker composition deferred to backlog `r4-api-worker-pipeline-wiring`.
+- **Status**: DONE (2026-06-06) — async ingest path shipped at thousands-of-users scale. Initial slice cut shipped a placeholder `executeStage` gated by `LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1` (fail-closed boot). The real `pipeline.ingest` worker composition was delivered by follow-up slice **`r4-api-worker-pipeline-wiring`** (DONE 2026-06-07 — see block below); placeholder gate removed in rc.12.
 - **6 endpoints shipped**: POST `/v1/documents/raw` + POST `/v1/documents/url` (com EC-1 SSRF guard via `assertPublicUrl` BEFORE fetch) + GET `/v1/documents` (?collection_id= filter) + GET `/v1/documents/:id` + PATCH `/v1/documents/:id` + DELETE `/v1/documents/:id` (EC-3 status='deleting' transition + cascade). POST `/v1/documents/:id/retry` deferred → backlog `r4-api-documents-retry-endpoint`.
 - **MVP**: apenas `mode: 'fast'` (per EC-23 da lib); `hi_res`/`agentic_ocr` schema validation deferred → backlog `r4-api-documents-mode-validation`.
 - **Gate atingido**: (a) `SLICE_SLUG=r4-api-documents LOOPRAG_PG_URI=... OPENAI_API_KEY=... pnpm --filter looprag-api dogfood-run` → **DOGFOOD_PASS** (score_cap 100, 2 scenarios, 0 regressions); s002 ships 4 sub-cases including `persistence_roundtrip_pg` via independent `pg.Client` raw SELECT; (b) `pnpm --filter looprag-api test:integration` → **24/24 GREEN** (15 collections-pg + 9 documents-pg); EC-2 race scenario proves concurrent POST x5 same content → all return same id + exactly 1 Postgres row via partial unique idx `documents_collection_sha256_unique`; (c) `pnpm --filter looprag-api test` → **103/103 contract** PASS.
@@ -59,12 +64,21 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - **Slug**: `r4-api-documents`. Plan v1.3 (after 3 revisions: v1.0→v1.1 absorbed 5 MUST FIX edge cases; v1.1→v1.2 swapped @ladjs/graceful for in-tree drain; v1.2→v1.3 pg-boss pin bump after Node-engine ERR_PNPM_UNSUPPORTED_ENGINE at halt-loop iter 2). Plan-confidence verdict SHIPPABLE_WITH_CAVEATS 86.8.
 - **Deferred backlogs surfaced** (8 total — track in backlog grid below or future ROADMAP cycles): `r4-api-documents-retry-endpoint`, `r4-api-documents-delete-cancel-optimization`, `r4-api-documents-mode-validation`, `r4-api-worker-pipeline-wiring`, `r4-api-sha256-backfill`, `r4-api-pg-boss-major-bump`, `r4-api-parsing-retry-once-only`, `r4-api-dogfood-worker-subprocess`.
 
+### R4.1.3-followup — `r4-api-worker-pipeline-wiring` (READY_TO_MERGE 2026-06-07)
+
+- **Status**: READY_TO_MERGE (2026-06-07 pass-3) — primeira fatia que delivera a production-ready story para async document ingest. Substitui o placeholder `executeStage` em `packages/api/src/worker.ts` por composição real `looprag` via 4 stage closures (`parseStage` / `chunkStage` / `embedStage` / `storeStage`) extraídas atomicamente para `looprag/pipeline`.
+- **Lib mudanças**: 4 stage closures extraídas (`parseStage`, `chunkStage`, `embedStage`, `storeStage`); `ingestImpl` rewritten como thin orchestrator (input-boundary guards EC-3/EC-4/EC-10); `IngestInput.doc_id` AGORA REQUIRED (Q7, BREAKING controlled — único consumer in-tree é `e2e.test.ts`).
+- **API mudanças**: `worker.ts` switch routes to lib stage closures via `worker-stage-executor.ts` (NEW composition root); AbortController + `setInterval(500)` status poll (F-inf-5 re-entrancy guard); F-inf-2 catch lane com pending→failed transition (incluindo state-machine extension); F-inf-4 env-knob fail-fast validation; F-dom-pipe-NEW-1 empty-content + whitespace 422 rejection antes do enqueue; EMBEDDINGS_DIM parity guard; LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED.
+- **Gate atingido (Goal v1.2 renegotiated per Option B)**: integration-test level closure — `packages/rag/tests/integration/pipeline/store-stage.integration.test.ts` (4 tests, ON CONFLICT idempotency + EC-3 + EC-8) + `packages/api/tests/integration/worker-pipeline-abort.integration.test.ts` (slow-embedder + mid-flight DELETE proves AbortController chain) GREEN contra real pgvector. **DOGFOOD-level closure deferred** to backlog `r4-api-dogfood-worker-subprocess` (runner injeta fake queue — closure requer subprocess spawn).
+- **Cumulative absorption (4 review passes)**: 7 BLOCKER + 14 HIGH + 7 MEDIUM resolved in code + ~50 LOW/INFO documented + 4 new backlog entries (`r4-api-dogfood-worker-subprocess`, `r4-api-worker-handler-boot-split`, `r4-api-worker-pipeline-ctx-typed-envelopes`, `r4-api-embedder-swap-matryoshka`). Edge-case coverage 6/11 → **11/11 (100%)**. Test surface +6 unit files / +6 unit tests + 3 todos / +1 api-integration file / +2 api-integration tests.
+- **Slug**: `r4-api-worker-pipeline-wiring`. Plan evoluiu v1.0 → v1.5 (5 amendments documented inline). Reviews: `r4-api-worker-pipeline-wiring-review-2026-06-06.md` (NEEDS_FIXES 73 findings) → pass-1 (NEEDS_FIXES 46) → pass-2 (NEEDS_FIXES 25) → pass-3 (**READY_TO_MERGE 18**, 0 critical). Commits chave: fbd178b (v1.2 BLOCKER) · e4dcd72 (v1.3 HIGH) · 78f5eb4 (MEDIUM triage) · 3aee6c6 (v1.4 re-review) · 9f50ad2 (v1.5 state-machine + whitespace).
+
 ### R4.1.4 — Retrievals
 
 - POST `/v1/retrievals` com `strategy: 'vector'` (MVP), `top_k`, `filter` (MetadataFilter JSONB), `collection_id`.
 - Schema aceita `keyword`/`hybrid` mas retorna 501 enquanto R2.1 não shippar (CLAUDE.md pergunta #4).
-- Gate proposto: corpus 100 chunks ingested + POST retrieval com query semântica → `response.results[0].score > 0.7` + 5 itens; latency p95 < 500ms.
-- Bloqueador: R4.1.3.
+- Gate proposto: corpus 100 chunks ingested via `POST /v1/documents/raw` (agora real, via `r4-api-worker-pipeline-wiring`) + POST retrieval com query semântica → `response.results[0].score > 0.7` + 5 itens; latency p95 < 500ms.
+- Bloqueador: R4.1.3 (DONE) + `r4-api-worker-pipeline-wiring` (READY_TO_MERGE — corpus real agora ingestível end-to-end).
 - Slug: `r4-api-retrievals`.
 
 ### R4.1.5 — Answers
@@ -111,17 +125,26 @@ Estas fatias não pertencem a um domínio; vivem horizontalmente. Slugs descriti
 ## Sequência sugerida (dependências)
 
 ```
-R4.1.1 collections in-memory (em progresso)
+R4.1.1 collections in-memory (DONE)
        │
        ▼
 R4.1.2 collections + Postgres ──┬──► r4-api-ci-workspaces (paralelo)
-       │                         │
+       │ (DONE rc.10)            │
        ▼                         │
-R4.1.3 documents ────────────────┼──► R4.1.6 webhooks
-       │                         │
+R4.1.3 documents async ──────────┼──► R4.1.6 webhooks
+       │ (DONE rc.11; placeholder│
+       │  executeStage shipped   │
+       │  com fail-closed gate)  │
+       ▼                         │
+r4-api-worker-pipeline-wiring    │
+       │ (R4.1.3-followup,       │
+       │  READY_TO_MERGE 2026-06-07
+       │  — real pipeline.ingest;│
+       │  removes placeholder)   │
        ▼                         │
 R4.1.4 retrievals (vector MVP)   │
-       │                         │
+       │ ◄── primeiro consumer   │
+       │     do corpus real      │
        ▼                         │
 R4.1.5 answers (non-streaming) ──┘
        │
@@ -159,7 +182,8 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 |---|---|---|---|
 | `r4-api-collections-baseline` | `DOGFOOD_PASS` via scenario `s001-collection-crud` (POST 4 sub-cases). GET/PATCH/DELETE pendentes (entrarão como sub-cases adicionais em s001 OU como s001b-collection-read-update-delete) | ✓ Sim (POST sub-cases via v0.0.0-rc.9 — 4/4 passed; GET/PATCH/DELETE pendentes) | [`v0.0.0-rc.9-release.md`](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md) · runtime: `.claude/knowledge-base/dogfood/evidence/2026-06-05-*-*/run.{json,md}` (gitignored) |
 | `r4-api-collections-pg` | `DOGFOOD_PASS` via `s001-collection-crud` (mesmo scenario, agora contra Postgres) AND `crud_roundtrip_persisted_to_postgres == true` | ✓ Sim (DOGFOOD_PASS 9/9; integration 10/10 contra real pgvector; persistence_roundtrip via raw SELECT) | `.claude/knowledge-base/dogfood/evidence/2026-06-05-162523-r4-api-collections-pg/run.{json,md}` (gitignored) |
-| `r4-api-documents` | `DOGFOOD_PASS` via `s002-document-ingest-ready` (NEW) AND `document_status_ready_within_5s_txt == true` AND `cascade_delete_verified == true` | ✗ Não (slice futuro — R4.1.3; primeiro scenario com OpenAI real → `openai_cost_usd > 0`) | — |
+| `r4-api-documents` | `DOGFOOD_PASS` via `s002-document-ingest-async` AND `document_status_ready_within_5s_txt == true` AND `cascade_delete_verified == true` | ✓ Sim (DOGFOOD_PASS, 2 scenarios, s002 4 sub-cases incl. `persistence_roundtrip_pg` via raw SELECT) | rc.11 release record |
+| `r4-api-worker-pipeline-wiring` | Goal renegotiated v1.2 → integration-test level: `store-stage.integration.test.ts` (4 tests against real pgvector) + `worker-pipeline-abort.integration.test.ts` (slow-embedder + mid-flight DELETE proves AbortController chain) GREEN. DOGFOOD-level closure (`worker_pipeline_full_loop_observed == true` + `openai_cost_usd > 0`) **deferred** to backlog `r4-api-dogfood-worker-subprocess` (fake queue injection by runner). | ✓ Sim (integration-level — `pnpm --filter looprag test:integration` 32 files / 235 + 4 skipped; `pnpm --filter looprag-api test:integration` 5 files / 29 GREEN contra real pgvector) | Pass-3 /review report `r4-api-worker-pipeline-wiring-review-2026-06-07-pass3.md` — verdict READY_TO_MERGE (0 BLOCKER / 0 HIGH / 0 MEDIUM / 2 LOW / 16 INFO) |
 | `r4-api-retrievals` | `DOGFOOD_PASS` via `s003-vector-retrieval-top1` (NEW) AND `vector_top1_score > 0.7 on gold corpus` AND `latency_p95_ms < 500` | ✗ Não (slice futuro — R4.1.4) | — |
 | `r4-api-answers` | `DOGFOOD_PASS` via `s004-answer-with-citations` (NEW) AND `answer_text_non_empty == true` AND `citations_count >= 1` | ✗ Não (slice futuro — R4.1.5) | — |
 | `r4-api-webhooks` | `DOGFOOD_PASS` via `s006-webhook-document-created` (NEW) AND `delivered_within_5s_hmac_valid == true` AND `delivery_row_present == true` | ✗ Não (slice futuro — R4.1.6) | — |
@@ -167,7 +191,7 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 
 **Convention para futuros scenarios:** cada slice de domínio adiciona UMA pasta `packages/api/dogfood/scenarios/sN-{slug}/` (lexicographic ordering via `globby` per `runner.ts:90`). Após o slice mergear, `pnpm --filter looprag-api dogfood-run` exercita TODOS os scenarios acumulados em sequência (regressão automática per `regression.ts` — comparação same-`slice_invoked_from` only via EC-3).
 
-**Threshold para mover dogfood manifest Status de `planned` → `running`** (per `.claude/rules/dogfood-golden-rule.md § 2` + `.claude/knowledge-base/dogfood/manifest.md`): ≥ 3 R4.1.x slices consecutivos com green dogfood evidence. R4.1.1 (este slice em progresso) conta como 0.5 (POST done, restante pendente). Próximos: R4.1.2, R4.1.3, R4.1.4 → atinge threshold; só então `v1.0.0` é defensável.
+**Threshold para mover dogfood manifest Status de `planned` → `running`** (per `.claude/rules/dogfood-golden-rule.md § 2` + `.claude/knowledge-base/dogfood/manifest.md`): ≥ 3 R4.1.x slices consecutivos com green dogfood evidence. Estado atual (2026-06-07): R4.1.1 (full CRUD) + R4.1.2 (Postgres) + R4.1.3 (documents async) DONE com green dogfood. **Threshold atingido em rc.11.** Slice `r4-api-worker-pipeline-wiring` adiciona integration-level closure (dogfood-level deferido a `r4-api-dogfood-worker-subprocess`). Próximos: R4.1.4 (retrievals) consolida o claim; só então `v1.0.0` é defensável (precisa de produção real + métricas sustentadas per `dogfood-golden-rule.md § 1`).
 
 ## Cross-references
 
