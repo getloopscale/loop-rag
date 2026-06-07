@@ -1,0 +1,205 @@
+agent: architecture
+review_target: r4-api-retrievals
+plan: .claude/knowledge-base/plans/r4-api-retrievals-plan.md
+findings:
+  - id: F-arch-1
+    severity: HIGH
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 173
+    plan_ref: Plan § Absorbed MUST-FIX EC-3; Implementation log line 46 (claims EC-3 absorbed in T3.1)
+    summary: EC-3 (embedder failure handling — 503 embedder_unavailable + Retry-After / 502 embedder_error) NOT absorbed. Embedder errors fall through `throw err` → uncaught 500 with stack-trace leak. Plan-vs-code drift; Unbreakable Rule 8 fail-fast/fail-clear violation.
+    evidence: |
+      ```ts
+      // handlers/retrievals.ts:173-181
+      try {
+        const scored = await retriever.retrieve({...});
+        return c.json({ results: scored });
+      } catch (err) {
+        if (err instanceof RetrieverError) {
+          return jsonErr(c, 422, { error: 'retrieval_failed', detail: err.message });
+        }
+        throw err;   // <-- EmbedderError / OpenAI 429 / network 5xx leak as 500 with stack
+      }
+      ```
+      The plan EC-3 absorption text says: "wrap embedder call in try/catch returning 503 `embedder_unavailable` with `Retry-After` header on 429 (read `error.headers['retry-after']`), 502 `embedder_error` otherwise". Zero references to `embedder_unavailable`, `503`, `502`, or `Retry-After` exist anywhere in handler or contract tests.
+    recommended_action: |
+      (a) Add an `instanceof EmbedderError` branch (or duck-type the 429 by inspecting err.status / err.headers['retry-after']) returning 503 `embedder_unavailable` with Retry-After header on rate-limit, 502 `embedder_error` on transport/server failures, BEFORE the generic `throw err`. (b) Add 2 contract tests in retrievals.contract.test.ts that mock the retriever to throw EmbedderError-shaped errors and assert 503 + Retry-After header / 502 response envelope. (c) If the team consciously deferred EC-3, flip the implementation log line 46 from "absorbed" to "DEFERRED with ADR D8" and add D8 to plan.
+
+  - id: F-arch-2
+    severity: HIGH
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 75
+    plan_ref: Unbreakable Rule 9 (Não Reinvente) + Rule 12 (DRY); Plan ADR D3 ("composeFilter extended in R1.4 if needed")
+    summary: `findUnsupportedOperator` reimplements filter-tree walking + operator allow-list validation that already lives in `looprag/core/retrieval/metadata-filter.ts` (`MetadataFilterSchema` + `validateKeys` + `measureDepth`). Two sources of truth for filter validation invite drift between api (7-op MVP allow-list) and lib (8-op including `$or`/`$ne`/`$nin`).
+    evidence: |
+      ```ts
+      // handlers/retrievals.ts:36-44 + 75-96
+      const ALLOWED_OPERATORS = new Set<string>([
+        '$eq', '$gt', '$gte', '$lt', '$lte', '$in', '$and',
+      ]);
+      function findUnsupportedOperator(filter: Record<string, unknown>): string | null {
+        for (const [k, v] of Object.entries(filter)) {
+          if (k.startsWith('$')) {
+            if (!ALLOWED_OPERATORS.has(k)) return k;
+            if (Array.isArray(v)) {
+              for (const child of v) { ... recursive ... }
+            } else if (v !== null && typeof v === 'object') {
+              const inner = findUnsupportedOperator(v as Record<string, unknown>);
+              ...
+            }
+          }
+          ...
+        }
+      }
+      ```
+      Compare with `looprag/core/retrieval/metadata-filter.ts:56-93` which already implements `validateKeys` + `measureDepth` + Zod schema with same recursive shape. The api would be more KISS by importing `MetadataFilterSchema` directly + applying a thin allow-list narrowing (or extending the lib's schema with a `mvpOperators` option).
+    recommended_action: |
+      Replace the local `findUnsupportedOperator` with a single source of truth. Two acceptable paths:
+      (i) Apply `MetadataFilterSchema.safeParse(req.filter)` and downgrade unknown $-ops to 422 by reading `parsed.error.issues`. This reuses the lib's tested traversal.
+      (ii) Add an exported `validateMvpOperators(filter, allowed: Set<string>)` helper in `looprag/core/retrieval` and import it. Either path eliminates duplication. Document the choice in plan as ADR D8 (filter-validation single-source).
+
+  - id: F-arch-3
+    severity: HIGH
+    file: packages/api/src/server/app.ts
+    line: 88
+    plan_ref: Plan ADR D6 ("a single embedder selection rule lives in one place"); Plan T4.1 REFACTOR step ("selectEmbedder lives in packages/api/src/server/_internal/embedder-selection.ts (NEW) ≤ 30 LoC")
+    summary: `selectEmbedder` defined twice — once in `app.ts:88-92` (private) and once inline in `worker-stage-executor.ts:88-95`. Plan T4.1 acceptance criterion ("worker-stage-executor.ts refactored to consume selectEmbedder instead of inline logic") and REFACTOR step (extract to `_internal/embedder-selection.ts`) both unsatisfied. DRY violation, two sources of truth, future drift inevitable.
+    evidence: |
+      ```ts
+      // packages/api/src/server/app.ts:88-92
+      function selectEmbedder(options: CreateAppOptions): Embedder {
+        if (options.embedder !== undefined) return options.embedder;
+        const hasOpenAI = (process.env['OPENAI_API_KEY'] ?? '').length > 0;
+        return hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({ dimensions: 1536 });
+      }
+
+      // packages/api/src/worker-stage-executor.ts:88-95
+      const hasOpenAI = (deps.env['OPENAI_API_KEY'] ?? '').length > 0;
+      const embedder = hasOpenAI
+        ? createOpenAIEmbedder({})
+        : createStubEmbedder({ dimensions: 1536 });
+      ```
+      `packages/api/src/server/_internal/embedder-selection.ts` does NOT exist — `find` returns empty.
+    recommended_action: |
+      Create `packages/api/src/server/_internal/embedder-selection.ts` exporting `selectEmbedder(opts: { env: NodeJS.ProcessEnv | Record<string, string | undefined>; override?: Embedder }): Embedder`. Import from both `app.ts` and `worker-stage-executor.ts`. Pass `deps.env` from worker (so the env-source remains injectable per the worker's existing DI shape). Removes 4 duplicated lines and ensures any future change (e.g., Anthropic embedder) lands in one place.
+
+  - id: F-arch-4
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 172
+    plan_ref: Unbreakable Rule 12 (DRY); R0.1 contract `RetrievalResponseSchema` (`packages/rag/src/core/retrieval/retrieval-response.ts`)
+    summary: Handler returns `{ results: scored }` (ad-hoc shape) instead of conforming to the canonical `RetrievalResponseSchema` from the contract layer which requires `trace_id: z.string().min(1)`. Contract-vs-HTTP drift; the api silently invents its own response shape, defeating R0.1's purpose.
+    evidence: |
+      ```ts
+      // handlers/retrievals.ts:172
+      return c.json({ results: scored });
+      ```
+      vs `packages/rag/src/core/retrieval/retrieval-response.ts:8-11`:
+      ```ts
+      export const RetrievalResponseSchema = z.object({
+        trace_id: z.string().min(1),
+        results: z.array(ScoredChunkSchema),
+      });
+      ```
+      Also: the integration test at `tests/integration/retrievals-pg.integration.test.ts:29-31` defines a LOCAL `interface RetrievalResponse { results: ... }` instead of importing the canonical type — propagates the drift.
+    recommended_action: |
+      Either (a) emit `trace_id` in the handler (generate a cuid2 per request or read from `c.req.header('x-request-id')`) and validate the response shape against `RetrievalResponseSchema` before sending; OR (b) update `RetrievalResponseSchema` to make `trace_id` optional with a documented ADR explaining that observability is deferred to R2.4. Either way: replace the ad-hoc local `RetrievalResponse` interface in the integration test with `import type { RetrievalResponse } from 'looprag/contract/retrieval'`.
+
+  - id: F-arch-5
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 170
+    plan_ref: Plan T3.1 Acceptance Criteria ("No `any` types; all imports use `import type` where applicable"); Unbreakable Rule 3 (Honestidade — não esconder limitações)
+    summary: Filter passed to `retriever.retrieve` is cast `as MetadataFilter` WITHOUT validating against `MetadataFilterSchema`. The api Zod schema accepts `z.record(z.string(), z.unknown())` — any shape passes structural parse. The cast hides that the lib's stricter validation is bypassed (e.g., depth-cap 8, $-key whitelist). Type-system lie.
+    evidence: |
+      ```ts
+      // handlers/retrievals.ts:55-57 (Zod accepts arbitrary record)
+      filter: z.record(z.string(), z.unknown()).optional(),
+
+      // handlers/retrievals.ts:170 (unchecked cast)
+      ...(req.filter !== undefined ? { filter: req.filter as MetadataFilter } : {}),
+      ```
+      The lib's `composeFilter` does have a depth cap (8) and operator throw, so the worst case is a 422 retrieval_failed via the catch branch — but the api ought to reject malformed filters at the boundary with a precise 422 (per the existing pattern for other malformed inputs).
+    recommended_action: |
+      Validate `req.filter` against `MetadataFilterSchema.safeParse` before passing through. On failure, return 422 `invalid_filter` with the Zod path/message. This both (a) eliminates the unsafe `as MetadataFilter` cast (Rule-3 honesty) and (b) gives callers a specific error envelope rather than `retrieval_failed` after a wasted DB roundtrip. Aligns with F-arch-2.
+
+  - id: F-arch-6
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 183
+    plan_ref: Plan Global DoD ("Handler `handlers/retrievals.ts` ≤ 150 LoC")
+    summary: Handler file is 183 LoC; plan acceptance criterion says ≤ 150 LoC. 22% over budget. Acceptance criterion explicitly declared and unmet.
+    evidence: |
+      ```bash
+      $ wc -l packages/api/src/server/handlers/retrievals.ts
+      183 packages/api/src/server/handlers/retrievals.ts
+      ```
+      Plan Global Definition of Done line: "Handler `handlers/retrievals.ts` ≤ 150 LoC".
+    recommended_action: |
+      Either (a) lower LoC by removing the in-file `findUnsupportedOperator` (replaced by lib-side validator per F-arch-2) — gains ~25 LoC; OR (b) acknowledge the slight overshoot via an ADR amendment in the plan with rationale (e.g., EC-2/EC-4 absorption costs). Path (a) is preferred — composes with F-arch-2 fix.
+
+  - id: F-arch-7
+    severity: LOW
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 67
+    plan_ref: Unbreakable Rule 13 (SOLID — DIP/LSP); Plan T3.1 ("No `any` types")
+    summary: `jsonErr` helper accepts a union status `400 | 404 | 422 | 501` but casts to `c.json(body, status as 400)`. Type-system bypass that silences Hono's overload resolution failure for ResponseInit. Smells like fighting the type system rather than respecting it.
+    evidence: |
+      ```ts
+      function jsonErr(c: Context, status: 400 | 404 | 422 | 501, body: object) {
+        return c.json(body, status as 400);
+      }
+      ```
+    recommended_action: |
+      Use Hono's typed status helper or `c.json(body, { status })` ResponseInit overload. If Hono's overloads truly require a literal, narrow with a `switch (status)` that calls `c.json(body, 400)` etc. — explicit code over silent cast. KISS preserved; type-system honesty restored.
+
+  - id: F-arch-8
+    severity: LOW
+    file: packages/api/tests/integration/_helpers/seed-corpus.ts
+    line: 54
+    plan_ref: Plan T5.1 DoD; Plan Global DoD ("Helper `_helpers/seed-corpus.ts` ≤ 80 LoC")
+    summary: `retriever` is constructed but only used as a required dep for `createAnswerPipeline` — not actually used for retrieval inside the helper. Cohesion smell: the helper claims to be a "seed-corpus" but constructs a pipeline that requires non-seeding components (`retriever`, `llmProvider`). Acceptable given pipeline's current required-deps shape, but it's a YAGNI candidate to flag if the lib ever makes those optional. File is 102 LoC vs plan cap of ≤ 80 LoC.
+    evidence: |
+      ```ts
+      // seed-corpus.ts:54-64
+      const retriever = createVectorRetriever({ pool, embedder });
+      const llmProvider = createStubLlmProvider();
+      const pipeline = createAnswerPipeline({
+        pool, loader, chunker, embedder, retriever, llmProvider,
+      });
+      // ... only pipeline.ingest is called below; retriever/llmProvider unused
+      ```
+      ```bash
+      $ wc -l packages/api/tests/integration/_helpers/seed-corpus.ts
+      102 packages/api/tests/integration/_helpers/seed-corpus.ts
+      ```
+    recommended_action: |
+      Either (a) introduce an `IngestOnlyPipeline` factory in the lib (`createIngestPipeline({pool, loader, chunker, embedder})`) so the helper doesn't carry dead deps — aligns with ISP (consumer doesn't depend on methods it ignores); OR (b) document the over-supply as a lib limitation in the helper docstring + add `// TODO(R2.x): drop after pipeline supports ingest-only mode`. Either way, trim the helper to ≤ 80 LoC by extracting the documents-row INSERT helper.
+
+  - id: F-arch-9
+    severity: INFO
+    file: packages/rag/src/retrievers/filter-composer.ts
+    line: 217
+    plan_ref: Plan T1.1 EC-1 absorption; Filter composer header comment block updated
+    summary: EC-1 absorption (empty `$in`/`$nin` array throws RetrieverError) is implemented correctly + idiomatically. Throws loud per Rule 8 fail-fast; preserves cause + context; mirrors existing error-handling conventions in the file. No issues found.
+    evidence: |
+      ```ts
+      // filter-composer.ts:213-222
+      if ((val as MetadataValue[]).length === 0) {
+        throw new RetrieverError(`${op} array must be non-empty`, null, {
+          key,
+          operator: op,
+        });
+      }
+      ```
+    recommended_action: No action — clean absorption of EC-1.
+
+  - id: F-arch-10
+    severity: INFO
+    file: packages/api/tests/integration/_helpers/_t0_inventory_text
+    line: n/a
+    plan_ref: Plan T0.1 DoD ("Inventory file at path `packages/api/tests/integration/_helpers/_t0_inventory_text` (NEW file created by this task)")
+    summary: T0.1 preflight inventory artifact present at the path the plan declared. Filename intentionally lacks extension per plan-prescribed convention. No issues.
+    evidence: |
+      File exists with the preflight findings (paths verified, lib operator inventory, T1.1 collapse decision).
+    recommended_action: No action — matches plan DoD verbatim.

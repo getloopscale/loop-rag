@@ -15,12 +15,17 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
+import type { Embedder } from 'looprag/embedders';
+import { createVectorRetriever } from 'looprag/retrievers';
+import type { Retriever } from 'looprag/retrievers';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import { selectEmbedder } from './_internal/embedder-selection.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
+import { registerRetrievalsRoutes } from './handlers/retrievals.js';
 import type { DnsResolver } from './lib/url-safety.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
@@ -60,9 +65,28 @@ export interface CreateAppOptions {
    */
   readonly documentsFetcher?: (url: string) => Promise<string>;
   readonly documentsDnsResolver?: DnsResolver;
+  /**
+   * R4.1.4 D6 — injectable embedder for the retrievals handler. When
+   * absent, falls back to OpenAI when `OPENAI_API_KEY` is set, stub
+   * otherwise (mirrors worker-stage-executor.ts selection rule from
+   * rc.12). Tests inject a deterministic stub.
+   */
+  readonly embedder?: Embedder;
+  /**
+   * R4.1.4 D4 — direct retriever injection (test seam). When absent +
+   * `pool` is set, createVectorRetriever({pool}) is wired automatically.
+   */
+  readonly retriever?: Retriever;
+  /**
+   * R4.1.4 test seam — override the collections repository directly,
+   * bypassing the pool-derived default. Contract tests inject the
+   * in-memory variant to test 404/422 paths without a real pool.
+   */
+  readonly collectionsRepository?: CollectionsRepository;
 }
 
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
+  if (options.collectionsRepository !== undefined) return options.collectionsRepository;
   return options.pool === undefined
     ? createInMemoryCollectionsRepository()
     : createPostgresCollectionsRepository(options.pool);
@@ -94,6 +118,23 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
   registerDocumentsRoutes(app, docsDeps);
+
+  const retriever =
+    options.retriever ??
+    (options.pool !== undefined
+      ? createVectorRetriever({
+          pool: options.pool,
+          embedder: selectEmbedder(
+            options.embedder !== undefined ? { explicit: options.embedder } : {},
+          ),
+        })
+      : undefined);
+  if (retriever !== undefined) {
+    registerRetrievalsRoutes(app, {
+      collectionsRepo,
+      retriever,
+    });
+  }
 
   return app;
 }
