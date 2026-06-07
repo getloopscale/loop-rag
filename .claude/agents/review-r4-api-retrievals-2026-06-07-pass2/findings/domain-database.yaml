@@ -1,0 +1,168 @@
+agent: review-r4-api-retrievals-domain-database
+review_target: 5c36323 (fix-iteration after pass-1 NEEDS_FIXES)
+domain: database
+pass: 2
+domain_specific_patterns_checked:
+  - "F-dom-db-1: handler 7-op narrowing now documented inline (cites both surfaces)"
+  - "F-dom-db-2: empty $and/$or array semantics — verify Zod MetadataFilterSchema parse path"
+  - "F-dom-db-3: truncateAll shortcut still only TRUNCATEs collections CASCADE"
+  - "F-dom-db-4: HNSW hostile-planner upstream gate citation"
+  - "F-dom-db-5: seed-corpus INSERT column list vs schema"
+  - "NEW: seed-corpus try/catch transaction semantics (F-dom-dp-2 absorption)"
+  - "NEW: MetadataFilterSchema parse vs composeFilter surface — Zod-accepts/composer-crashes mismatch"
+  - "NEW: trace_id `trc_${cuid2}` vs R0.1 IdSchema prefix convention"
+findings:
+  - id: F-dom-db-1-RESOLVED
+    severity: RESOLVED
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 52-58
+    plan_ref: ADR D3 — 7-operator MVP allow-list
+    domain_anchor: packages/rag/src/core/retrieval/metadata-filter.ts § ValueOperatorObjectSchema
+    summary: |
+      Absorbed. Handler block-comment now documents the narrowing: lib's
+      `MetadataFilterSchema` recognizes the FULL 10-op Mongo surface
+      (explicitly names `$ne, $nin, $or` as deferred) and points to R2.1
+      keyword/hybrid as the slice that widens the list (EC-10 accepted-risk
+      cited). Spirit of the pass-1 recommendation satisfied — future
+      maintainers cannot widen the allow-list without seeing the deferred
+      ops + their owner slice.
+    evidence: |
+      retrievals.ts:52-58 (D3 block-comment); retrievals.ts:195-196
+      ("narrow lib's 10-op surface to slice's 7-op MVP allow-list").
+    note: |
+      Comment cites the lib SCHEMA (`MetadataFilterSchema`) rather than the
+      SQL composer (`filter-composer.ts`) suggested in pass-1. Both are
+      valid anchors — the schema is the broader-surface SoT; composer is
+      the SQL emitter. Either is sufficient to surface the narrowing.
+
+  - id: F-dom-db-2
+    severity: LOW
+    file: packages/rag/src/retrievers/filter-composer.ts
+    line: 124-128
+    plan_ref: EC-1 — empty array semantics
+    domain_anchor: composeLogical
+    summary: |
+      UNCHANGED. Verified Zod `MetadataFilterSchema` does NOT reject
+      `{$and: []}` / `{$or: []}` at parse (metadata-filter.ts:74
+      `z.array(RawMetadataFilterSchema)` allows empty arrays;
+      `superRefine` checks only depth + key validity). So composeLogical's
+      empty-WHERE behavior remains the active semantic — still produces
+      match-all silently for `{$and: []}` (Mongo-correct) AND for
+      `{$or: []}` (Mongo-incorrect; should be match-none). Not reachable
+      via the 7-op MVP (handler rejects `$or`); still a future-trap
+      identical to pass-1. Backlog item retained.
+
+  - id: F-dom-db-3
+    severity: LOW
+    file: packages/api/tests/integration/_helpers/db.ts
+    line: 42-45
+    plan_ref: T5.1 — integration test fixture
+    domain_anchor: packages/rag/tests/integration/_helpers/db.ts:37
+    summary: |
+      UNCHANGED. `truncateAll()` still only TRUNCATEs `collections RESTART
+      IDENTITY CASCADE`. Brittle but currently safe — relies on CASCADE
+      reaching documents/chunks/embeddings via FK chain. Same risk profile
+      as pass-1.
+
+  - id: F-dom-db-4
+    severity: INFO
+    file: packages/api/tests/integration/retrievals-pg.integration.test.ts
+    line: 33-99
+    plan_ref: Goal SMART
+    domain_anchor: packages/rag/tests/integration/retrievers/vector-retriever.integration.test.ts:369
+    summary: |
+      UNCHANGED. Fix-iteration added `+2` lines (trace_id assertion per
+      commit body) but still no `SET enable_seqscan = off`. R1.4 hostile-
+      planner test remains the upstream HNSW gate. INFO recommendation
+      (add 1-line comment citing R1.4) still applies — non-blocking.
+
+  - id: F-dom-db-5
+    severity: INFO
+    file: packages/api/tests/integration/_helpers/seed-corpus.ts
+    line: 76-85
+    plan_ref: Q7 BREAKING (rc.12)
+    domain_anchor: packages/rag/src/vectorstore/schema.ts
+    summary: |
+      UNCHANGED. INSERT column list still matches R0.2 schema verbatim
+      (14 columns, sha256_hash = `sha-${doc_id}` non-sentinel marker,
+      idempotency_key NULL). Pass-1 INFO recommendation (1-line sentinel
+      comment) still applies — non-blocking.
+
+  - id: F-dom-db-NEW-1
+    severity: INFO
+    file: packages/api/tests/integration/_helpers/seed-corpus.ts
+    line: 67-101
+    plan_ref: F-dom-dp-2 absorption
+    domain_anchor: pg implicit autocommit
+    summary: |
+      Verified the F-dom-dp-2 try/catch wrap. The 5-doc loop does TWO ops
+      per iteration (manual `INSERT INTO documents` at line 79-85 + then
+      `pipeline.ingest` at line 86-91). These are NOT inside a `BEGIN/
+      COMMIT` block — pg autocommits each statement. So if `pipeline.ingest`
+      throws AFTER `INSERT INTO documents` commits, the documents row IS
+      already persisted; the try/catch only re-throws WITH context (does
+      NOT roll back). NO transaction-semantics regression — there was no
+      transaction to break. Partial-state risk is bounded because
+      `setupCleanDb({beforeEach})` TRUNCATEs at the next test (and the
+      comment at lines 71-73 explicitly acknowledges this). Acceptable.
+
+  - id: F-dom-db-NEW-2
+    severity: LOW
+    file: packages/rag/src/core/retrieval/metadata-filter.ts
+    line: 14-29
+    plan_ref: F-api-2/3 absorption (MetadataFilterSchema reuse)
+    domain_anchor: ValueOperatorObjectSchema.strict() vs composeOperator switch
+    summary: |
+      Verified the new Zod parse path does NOT widen the SQL surface.
+      `ValueOperatorObjectSchema` enumerates exactly the 8 value-position
+      operators ($eq/$ne/$gt/$gte/$lt/$lte/$in/$nin) composeFilter
+      implements. `.strict()` rejects any other $-key at value position.
+      Top-level only allows $and/$or (TOP_LEVEL_OPERATORS set). NO
+      Zod-accepts-but-composer-crashes mismatch. ONE minor gap: Zod's
+      `z.union([z.array(z.string()), z.array(z.number())])` for $in/$nin
+      DOES accept empty arrays at parse — composeFilter's EC-1 guard
+      (lines 217-222) then throws RetrieverError at SQL-emit time, which
+      the handler classifies as client-fault → 422 retrieval_failed (per
+      isInfraRetrieverError logic). Behavior is loud + correct, but the
+      same logical-array empty-rejection could have been a Zod refine for
+      crisper 422 invalid_request at parse time. Cosmetic.
+
+  - id: F-dom-db-NEW-3
+    severity: INFO
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 227
+    plan_ref: F-api-2/3 absorption (response shape)
+    domain_anchor: packages/rag/src/core/_shared/id.ts § PREFIX_REGEX
+    summary: |
+      Verified `trc_${createId()}` honors the R0.1 IdSchema convention.
+      `PREFIX_REGEX = /^[a-z0-9]{2,4}$/` (id.ts:11) — `trc` is 3 chars,
+      lowercase alphanumeric. NO conflict with existing prefixes (`col_`,
+      `doc_`, `chk_`, etc.). Minor stylistic note: handler uses bare
+      `createId()` directly rather than `makeId('trc')` from the shared
+      module. `makeId('trc')` would run `assertValidPrefix` once at
+      module-load (cheap, defensive). Cosmetic — trace_id is opaque
+      session-scoped, not persisted with FK, so direct concat is safe.
+
+severity_counts:
+  BLOCKER: 0
+  HIGH: 0
+  MEDIUM: 0
+  LOW: 2
+  INFO: 3
+  RESOLVED: 1
+total_findings: 6
+verdict_recommendation: READY_TO_MERGE
+verdict_rationale: |
+  Pass-2 verification confirms F-dom-db-1 (the only MEDIUM from pass-1) is
+  ABSORBED — handler now carries inline narrowing documentation citing
+  the lib schema + deferred ops + owner slice. F-dom-db-2..5 UNCHANGED
+  per fix-iteration scope (all LOW/INFO, pre-existing); none block merge.
+  THREE new pass-2 verifications passed: (NEW-1) seed-corpus try/catch
+  preserves no transaction semantics because there was no transaction
+  to preserve — partial state bounded by setupCleanDb TRUNCATE;
+  (NEW-2) MetadataFilterSchema parse surface is strict and matches
+  composeFilter switch arms — no Zod-accepts-but-composer-crashes path
+  (one cosmetic gap on $in: [] going through composer EC-1 instead of
+  Zod refine, behavior still loud + correct); (NEW-3) `trc_${cuid2}`
+  trace_id format honors the 2-4 char lowercase prefix convention, no
+  IdSchema collision. Database-domain ships clean.

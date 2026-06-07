@@ -1,0 +1,181 @@
+agent: review-r4-api-retrievals-wiring
+review_target: pass-2 re-review of commit 5c36323 (fix-iteration of r4-api-retrievals)
+plan: .claude/knowledge-base/plans/r4-api-retrievals-plan.md
+triad_revalidation:
+  total_new_symbols: 4
+  pillar_a_honest_pass: 4 / 4    # all callers are real, functionally necessary
+  pillar_b_honest_pass: 3 / 4    # empty-$in HTTP path lacks an E2E test (still INFO)
+  pillar_c_observed: 0 / 0       # N/A per slice plan — no metric declared
+findings:
+  - id: F-wire-3-NEW
+    severity: INFO
+    file: packages/api/src/server/_internal/embedder-selection.ts
+    line: 30
+    plan_ref: F-xval-2 + F-dom-dp-4 absorption (commit 5c36323)
+    summary: |
+      selectEmbedder wiring triad VERIFIED HONEST — pillar (a) two real
+      callers (app.ts:127 HTTP retrieval path + worker-stage-executor.ts:89
+      ingest path) both functionally necessary; the helper exists precisely
+      to guarantee ingest+query embedder identity per schema R0.2 unique
+      idx (chunk_id, provider, model). Pillar (b) integration tests at
+      retrievals-pg.integration.test.ts inject embedder explicitly,
+      exercising the `opts.explicit` branch via createApp; the env-based
+      OPENAI_API_KEY branch is the production default and covered by
+      static import-graph reachability. Pillar (c) N/A — plan does not
+      declare a runtime metric for this slice (selectEmbedder is pure
+      DI, no side-effect; logger.info at worker boot site provides the
+      observability surface).
+    evidence: |
+      grep selectEmbedder src/ → 2 import sites + 2 call sites + 1 def
+      app.ts:122-131 retriever created with selectEmbedder result
+      worker-stage-executor.ts:86-93 embedder + logger.info wiring
+      retrievals-pg.integration.test.ts:41-43 + 74-76 createApp({pool, embedder, retriever})
+    recommended_action: |
+      No action — pure-DI helper without metric declaration is correct
+      per plan ADR D6 (≤30 LoC pure selection, no logging, no side-effects).
+      Observability lives at caller layer (worker logs embedKey).
+
+  - id: F-wire-4-NEW
+    severity: INFO
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 143
+    plan_ref: F-api-4 absorption (commit 5c36323)
+    summary: |
+      isInfraRetrieverError is a PRIVATE helper (not exported — confirmed
+      via grep of `^export` in retrievals.ts: only registerRetrievalsRoutes
+      and RetrievalsRoutesDeps are exported). Both branches (true/false)
+      reachable from the handler catch block at line 242. Contract test
+      #14 (line 319-339) exercises infra-fault path via mocked retriever
+      throwing `RetrieverError('embedder dimensions do not match schema')`
+      → asserts 503 retrieval_infra_error + Retry-After. Contract test
+      #15 (line 341-358) exercises client-shape path with generic message
+      → asserts 422 retrieval_failed. Both branches PROVEN reachable.
+    evidence: |
+      handlers/retrievals.ts:143-149 classifier (private fn, no export)
+      handlers/retrievals.ts:241-253 both branches in catch block
+      tests/contract/retrievals.contract.test.ts:319 #14 503 branch
+      tests/contract/retrievals.contract.test.ts:341 #15 422 branch
+    recommended_action: No action — private classifier with both branches tested.
+
+  - id: F-wire-5-NEW
+    severity: INFO
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 227
+    plan_ref: F-api-2/3 response shape (commit 5c36323)
+    summary: |
+      `trc_${createId()}` generated per-request inside response builder at
+      line 227 — NOT cached, NOT shared across requests (createId() is a
+      function call inside the handler's c.json arg, evaluated on each
+      invocation). Contract test #1 (line 87-102) asserts regex
+      `/^trc_[a-z0-9]+$/`; integration test (retrievals-pg:59) re-asserts.
+      cuid2 collision resistance and per-request freshness verified.
+    evidence: |
+      handlers/retrievals.ts:37 import createId from @paralleldrive/cuid2
+      handlers/retrievals.ts:227 c.json({trace_id: `trc_${createId()}`, ...})
+      tests/contract/retrievals.contract.test.ts:102 regex assertion
+      tests/integration/retrievals-pg.integration.test.ts:59 regex re-assertion
+    recommended_action: No action — per-request trace_id correctly wired.
+
+  - id: F-wire-6-NEW
+    severity: INFO
+    file: packages/api/src/server/_internal/embedder-selection.ts
+    line: 23
+    plan_ref: NEW export verification (pass-2 mandate)
+    summary: |
+      SelectEmbedderOptions interface is a TYPE-ONLY export consumed by
+      the selectEmbedder function signature at line 30. TS erases it at
+      runtime — no orphan-symbol concern. The interface is referenced
+      implicitly by both call sites (app.ts inlines `{ explicit: ... }`,
+      worker-stage-executor.ts inlines `{ env: deps.env }`); both match
+      the shape contract. No external consumer needs the named type today.
+    evidence: |
+      embedder-selection.ts:23-28 interface declaration
+      embedder-selection.ts:30 function signature uses interface
+      No external `import { SelectEmbedderOptions }` callers (grep clean)
+    recommended_action: |
+      No action — type-only exports without consumers are common at module
+      boundaries and aid future external typing. If still unused after
+      R4.1.5+, /code-quality D1 may flag for removal (currently below cap).
+
+  - id: F-wire-2-UNRESOLVED
+    severity: INFO
+    file: packages/rag/src/retrievers/filter-composer.ts
+    line: 218
+    plan_ref: EC-1 (r4-api-retrievals plan v1.0)
+    summary: |
+      EC-1 empty $in throw STILL NOT exercised end-to-end via HTTP. Lib's
+      ValueOperatorObjectSchema (metadata-filter.ts:23) accepts $in with
+      empty array (NO .min(1) on the inner z.array). Therefore an HTTP
+      request {filter: {field: {$in: []}}} parses successfully at Zod
+      level, reaches retriever.retrieve(), and triggers RetrieverError
+      at filter-composer.ts:218 ('$in array must be non-empty'). Handler
+      catches it → isInfraRetrieverError returns FALSE (message doesn't
+      match infra patterns) → 422 retrieval_failed. Pass-1 briefing's
+      hypothesis that fix-iteration's MetadataFilterSchema would short-
+      circuit this at Zod is FALSIFIED — the path remains reachable but
+      contract-test-only (no HTTP integration test).
+    evidence: |
+      packages/rag/src/core/retrieval/metadata-filter.ts:23 accepts empty array
+      packages/rag/src/core/retrieval/__tests__/metadata-filter.test.ts:19
+        explicit lib test "accepts $in with empty array (EC-19)"
+      packages/rag/src/retrievers/filter-composer.ts:218 throw on empty
+      grep "non-empty\|\\$in.*\\[\\]" tests/ → 0 hits at HTTP layer
+    recommended_action: |
+      Optional — add 1 contract test in retrievals.contract.test.ts that
+      POSTs {filter: {field: {$in: []}}} and asserts 422 retrieval_failed
+      with `cause` traceable to filter-composer. Non-blocking for merge;
+      INFO-only severity preserved from pass-1.
+
+  - id: F-wire-1-UNRESOLVED
+    severity: LOW
+    file: .claude/skills/implement/scripts/run_validation.py
+    line: 0
+    plan_ref: cycle-implement.md § Wiring triad — Step 5 progress file
+    summary: |
+      /implement Step 5 wiring check still skips with "no progress file"
+      message. This is a TOOLING gap in run_validation.py / check_wiring.py
+      (not slice-specific — affects every slice that does not opt-in to
+      progress-file emission). Pass-1 INFO finding unchanged by fix-
+      iteration commit 5c36323.
+    evidence: |
+      .claude/skills/implement/scripts/run_validation.py — wiring check
+      gated on existence of .progress-{slug}.json file
+      No progress file emitted by /implement for this slice
+    recommended_action: |
+      Track as cross-slice tooling backlog item (not r4-api-retrievals
+      scope). Manual wiring re-validation performed by this pass-2 review
+      compensates — see F-wire-3/4/5/6-NEW above. All NEW symbols pass
+      honest pillar (a) and pillar (b) checks via direct grep+read audit.
+
+orphan_module_check:
+  embedder-selection.ts:
+    callers: 2  # app.ts (HTTP path) + worker-stage-executor.ts (ingest path)
+    test_exercise: integration via createApp + worker boot smoke
+    verdict: NOT ORPHAN
+  isInfraRetrieverError:
+    scope: private (not exported)
+    callers: 1  # retrievals.ts handler catch block, both branches reachable
+    test_exercise: contract tests #14 + #15
+    verdict: NOT ORPHAN
+  trc_template:
+    scope: inline template literal in c.json response
+    callers: per-request (every successful retrieval)
+    test_exercise: contract #1 + integration regex assertion
+    verdict: NOT ORPHAN
+  SelectEmbedderOptions:
+    scope: type-only export
+    callers: function signature (implicit); no external import
+    verdict: NOT ORPHAN (type erases at runtime; aids future API typing)
+
+summary: |
+  Pass-2 verdict: all NEW symbols introduced by fix-iteration 5c36323 pass
+  the wiring triad in DEPTH. selectEmbedder has TWO real callers (app.ts +
+  worker-stage-executor.ts) both functionally necessary for embedder identity
+  invariant (schema R0.2 unique idx). isInfraRetrieverError both branches
+  PROVEN reachable via contract tests #14/#15. trc_${createId()} per-request
+  generation verified (regex tests #1 + integration). NO orphan modules.
+  Pass-1 F-wire-1 (LOW) + F-wire-2 (INFO) remain UNRESOLVED — both are
+  tooling/test-coverage gaps, NOT blocking issues; F-wire-2 hypothesis from
+  pass-1 briefing was falsified by direct lib inspection (empty $in still
+  reachable via HTTP, but only via mocked-retriever contract tests).
+  Recommended verdict: READY_TO_MERGE from wiring perspective.
