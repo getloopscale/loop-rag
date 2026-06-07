@@ -1,335 +1,271 @@
+/**
+ * Unit tests for the REWRITTEN `ingestImpl` (T2.1 + T2.2 + EC-4 + EC-10 +
+ * EC-3 propagation).
+ *
+ * Plan: r4-api-worker-pipeline-wiring v1.1
+ */
+import type { Pool, PoolClient } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ingestImpl } from '../ingest.js';
-import { PipelineError } from '../types.js';
 import type { Chunker } from '../../chunkers/types.js';
 import type { Embedder } from '../../embedders/types.js';
+import type { LlmProvider } from '../../llm-providers/types.js';
 import type { Loader } from '../../loaders/types.js';
 import type { Retriever } from '../../retrievers/types.js';
-import type { LlmProvider } from '../../llm-providers/types.js';
+import { ingestImpl } from '../ingest.js';
+import { PipelineError } from '../types.js';
+import type { IngestInput, PipelineDeps } from '../types.js';
 
-interface MockPool {
-  query: ReturnType<typeof vi.fn>;
-  connect: ReturnType<typeof vi.fn>;
+const DIM = 1536;
+
+interface CapturedSql {
+  text: string;
 }
 
-interface MockClient {
-  query: ReturnType<typeof vi.fn>;
-  release: ReturnType<typeof vi.fn>;
-}
-
-function makeMockPool(opts: {
-  clientQueryImpl?: (sql: string, params?: unknown[]) => unknown;
-  poolQueryImpl?: (sql: string, params?: unknown[]) => unknown;
-} = {}): MockPool & { client: MockClient } {
-  const clientImpl = opts.clientQueryImpl ?? (() => ({ rows: [] }));
-  const poolImpl = opts.poolQueryImpl ?? (() => ({ rows: [] }));
-  const client: MockClient = {
-    query: vi.fn((sql: string, params?: unknown[]) =>
-      Promise.resolve(clientImpl(sql, params)),
-    ),
+function makePool(opts: {
+  captured: CapturedSql[];
+  clientFailOnInsertChunks?: boolean | undefined;
+}): Pool {
+  const client = {
+    query: vi.fn(async (text: string) => {
+      opts.captured.push({ text });
+      if (
+        opts.clientFailOnInsertChunks &&
+        text.startsWith('INSERT INTO chunks')
+      ) {
+        throw Object.assign(new Error('FK fail'), {
+          code: '23503',
+          constraint: 'chunks_document_id_documents_id_fk',
+        });
+      }
+      if (text.startsWith('INSERT INTO chunks')) {
+        return { rows: [{ id: 'chk_mock' }] } as never;
+      }
+      return { rows: [] } as never;
+    }),
     release: vi.fn(),
+  } as unknown as PoolClient;
+  return {
+    query: vi.fn(async (text: string) => {
+      opts.captured.push({ text });
+      return { rows: [] };
+    }),
+    connect: vi.fn(async () => client),
+  } as unknown as Pool;
+}
+
+function makeLoader(texts: string[]): Loader<unknown> {
+  return {
+    load: async function* () {
+      for (let i = 0; i < texts.length; i++) {
+        yield {
+          text: texts[i]!,
+          meta: { sourceUri: 'pipeline:inline', chunkIndex: i },
+        };
+      }
+    },
   };
-  const pool: MockPool & { client: MockClient } = {
-    client,
-    query: vi.fn((sql: string, params?: unknown[]) =>
-      Promise.resolve(poolImpl(sql, params)),
+}
+
+function makeChunker(): Chunker<unknown> {
+  return {
+    chunk: async function* (loaded: unknown) {
+      for await (const chunk of loaded as AsyncIterable<{
+        text: string;
+        meta: { sourceUri: string; chunkIndex: number };
+      }>) {
+        yield {
+          text: chunk.text,
+          meta: chunk.meta,
+          tokenCount: 1,
+        };
+      }
+    },
+  };
+}
+
+function makeEmbedder(opts?: {
+  vectorsOverride?: number[][];
+  provider?: 'stub' | 'openai';
+  model?: string;
+}): Embedder {
+  return {
+    provider: opts?.provider ?? 'stub',
+    model: opts?.model ?? 'stub',
+    embed: vi.fn(),
+    embedBatch: vi.fn(async (texts: string[]) =>
+      opts?.vectorsOverride ?? texts.map(() => Array.from({ length: DIM }, () => 0.001)),
     ),
-    connect: vi.fn(() => Promise.resolve(client)),
   };
-  return pool;
 }
 
-const fakeLoader: Loader<string> = {
-  async *load(_input: string) {
-    yield {
-      sourceUri: 'inline://test',
-      chunkIndex: 0,
-      text: 'first chunk text',
-      meta: { sourceUri: 'inline://test', chunkIndex: 0 },
-    };
-    yield {
-      sourceUri: 'inline://test',
-      chunkIndex: 1,
-      text: 'second chunk text',
-      meta: { sourceUri: 'inline://test', chunkIndex: 1 },
-    };
-  },
-};
-
-const fakeChunker: Chunker<unknown> = {
-  async *chunk(input) {
-    let i = 0;
-    for await (const loaded of input) {
-      const text = (loaded as { text: string }).text;
-      yield {
-        text,
-        tokenCount: 10,
-        meta: { sourceUri: 'inline://test', chunkIndex: i },
-      };
-      i++;
-    }
-  },
-};
-
-function makeFakeEmbedder(dim: number): Embedder {
+function makeDeps(opts: {
+  captured: CapturedSql[];
+  loader?: Loader<unknown>;
+  embedder?: Embedder;
+  clientFailOnInsertChunks?: boolean;
+}): PipelineDeps {
   return {
-    provider: 'stub',
-    model: 'fake-test',
-    async embed(_text: string) {
-      return new Array(dim).fill(0.1) as number[];
-    },
-    async embedBatch(texts: string[]) {
-      return texts.map(() => new Array(dim).fill(0.1) as number[]);
-    },
+    pool: makePool({
+      captured: opts.captured,
+      clientFailOnInsertChunks: opts.clientFailOnInsertChunks,
+    }),
+    loader: opts.loader ?? makeLoader(['hello']),
+    chunker: makeChunker(),
+    embedder: opts.embedder ?? makeEmbedder(),
+    retriever: {} as Retriever,
+    llmProvider: {} as LlmProvider,
   };
 }
 
-const fakeRetriever: Retriever = {
-  retrieve: () => Promise.resolve([]),
-};
-
-const fakeLlmProvider: LlmProvider = {
-  generate: () => Promise.resolve({ text: '', finishReason: 'stop' as const }),
-};
-
-function makeDeps(pool: MockPool, embedderDim = 1536) {
+function input(overrides?: Partial<IngestInput>): IngestInput {
   return {
-    pool: pool as unknown as Parameters<typeof ingestImpl>[0]['pool'],
-    loader: fakeLoader as Loader<unknown>,
-    chunker: fakeChunker,
-    embedder: makeFakeEmbedder(embedderDim),
-    retriever: fakeRetriever,
-    llmProvider: fakeLlmProvider,
+    source: 'inline',
+    doc_id: 'doc_a',
+    collection_id: 'col_a',
+    ...overrides,
   };
 }
 
-describe('ingestImpl (R1.5 T3.2)', () => {
-  it('ingest_creates_document_record_with_processing_status', async () => {
-    const pool = makeMockPool();
-    const deps = makeDeps(pool);
-    await ingestImpl(deps, { source: 'hi', collection_id: 'col_test123456789012345678' });
-    const firstCall = pool.query.mock.calls[0]?.[0] as string;
-    expect(firstCall).toContain('INSERT INTO documents');
-    expect(firstCall).toContain("'processing'");
-  });
+describe('ingestImpl (thin orchestrator)', () => {
+  it('requires non-empty input.doc_id (throws PipelineError)', async () => {
+    const captured: CapturedSql[] = [];
+    const deps = makeDeps({ captured });
 
-  it('ingest_loader_to_chunker_to_embedder_flow_invoked', async () => {
-    const pool = makeMockPool();
-    const deps = makeDeps(pool);
-    const r = await ingestImpl(deps, { source: 'hi', collection_id: 'col_test123456789012345678' });
-    expect(r.chunk_count).toBe(2);
-    expect(r.embedding_dim).toBe(1536);
-  });
-
-  it('ingest_batched_embed_uses_embedBatch_not_embed', async () => {
-    const pool = makeMockPool();
-    const embedder = makeFakeEmbedder(1536);
-    const embedSpy = vi.spyOn(embedder, 'embed');
-    const embedBatchSpy = vi.spyOn(embedder, 'embedBatch');
-    await ingestImpl({ ...makeDeps(pool), embedder }, { source: 'hi', collection_id: 'col_test123456789012345678' });
-    expect(embedSpy).not.toHaveBeenCalled();
-    expect(embedBatchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('ingest_returns_doc_id_with_doc_prefix_per_R0_1', async () => {
-    const pool = makeMockPool();
-    const r = await ingestImpl(makeDeps(pool), { source: 'hi', collection_id: 'col_test123456789012345678' });
-    expect(r.doc_id).toMatch(/^doc_/);
-  });
-
-  it('ingest_updates_status_to_completed_on_success', async () => {
-    const pool = makeMockPool();
-    await ingestImpl(makeDeps(pool), { source: 'hi', collection_id: 'col_test123456789012345678' });
-    const updateCalls = pool.query.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && c[0].includes("status='completed'"),
-    );
-    expect(updateCalls).toHaveLength(1);
-  });
-
-  it('ingest_updates_status_to_failed_and_throws_PipelineError_on_loader_error', async () => {
-    const pool = makeMockPool();
-    const brokenLoader: Loader<unknown> = {
-      async *load() {
-        throw new Error('loader bombed');
-      },
-    };
     await expect(
-      ingestImpl({ ...makeDeps(pool), loader: brokenLoader }, { source: 'hi', collection_id: 'col_test123456789012345678' }),
-    ).rejects.toBeInstanceOf(PipelineError);
-    const failedCalls = pool.query.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && c[0].includes("status='failed'"),
-    );
-    expect(failedCalls).toHaveLength(1);
-  });
-
-  it('ingest_wraps_embedder_error_in_PipelineError', async () => {
-    const pool = makeMockPool();
-    const brokenEmbedder: Embedder = {
-      provider: 'stub',
-      model: 'broken',
-      embed: () => Promise.resolve([]),
-      embedBatch: () => Promise.reject(new Error('embedder bombed')),
-    };
-    await expect(
-      ingestImpl({ ...makeDeps(pool), embedder: brokenEmbedder }, {
-        source: 'hi',
-        collection_id: 'col_test123456789012345678',
-      }),
+      ingestImpl(deps, input({ doc_id: '' })),
     ).rejects.toBeInstanceOf(PipelineError);
   });
 
-  it('ingest_throws_when_loader_yields_zero_chunks', async () => {
-    const pool = makeMockPool();
-    const emptyLoader: Loader<unknown> = {
-      async *load() {
-        return;
-      },
-    };
+  it('EC-4 — rejects whitespace-only doc_id', async () => {
+    const captured: CapturedSql[] = [];
+    const deps = makeDeps({ captured });
+
     await expect(
-      ingestImpl({ ...makeDeps(pool), loader: emptyLoader }, { source: 'hi', collection_id: 'col_test123456789012345678' }),
+      ingestImpl(deps, input({ doc_id: '   \t\n' })),
     ).rejects.toBeInstanceOf(PipelineError);
   });
 
-  it('EC-1: ingest_dim_guard_throws_PipelineError_on_mismatch', async () => {
-    const pool = makeMockPool();
-    const deps = makeDeps(pool, /* embedderDim */ 384);
-    let caught: unknown;
-    try {
-      await ingestImpl(deps, { source: 'hi', collection_id: 'col_test123456789012345678' });
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(PipelineError);
-    const err = caught as PipelineError;
-    expect(err.message).toMatch(/dimensions do not match/i);
-    expect(err.context?.['expected']).toBe(1536);
-    expect(err.context?.['actual']).toBe(384);
-    // Verify NO chunks were inserted — pool.connect was never called
-    expect(pool.connect).not.toHaveBeenCalled();
+  it('does NOT INSERT into documents table', async () => {
+    const captured: CapturedSql[] = [];
+    const deps = makeDeps({ captured });
+
+    await ingestImpl(deps, input());
+
+    expect(
+      captured.find((c) => c.text.includes('INSERT INTO documents')),
+    ).toBeUndefined();
   });
 
-  it('EC-2: ingest_rolls_back_chunks_on_mid_batch_INSERT_failure', async () => {
-    let chunksInsertCount = 0;
-    const pool = makeMockPool({
-      clientQueryImpl: (sql: string) => {
-        if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') {
-          return { rows: [] };
-        }
-        if (sql.includes('INSERT INTO chunks')) {
-          chunksInsertCount++;
-          if (chunksInsertCount === 2) {
-            throw new Error('pgvector pretend-failure mid-batch');
-          }
-          return { rows: [] };
-        }
-        return { rows: [] };
+  it('does NOT UPDATE documents.status', async () => {
+    const captured: CapturedSql[] = [];
+    const deps = makeDeps({ captured });
+
+    await ingestImpl(deps, input());
+
+    expect(
+      captured.find((c) =>
+        /UPDATE\s+documents/i.test(c.text),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('orchestrates parse → chunk → embed → store in order', async () => {
+    const captured: CapturedSql[] = [];
+    const order: string[] = [];
+
+    const loader: Loader<unknown> = {
+      load: async function* () {
+        order.push('load');
+        yield {
+          text: 'hello',
+          meta: { sourceUri: 'pipeline:inline', chunkIndex: 0 },
+        };
       },
+    };
+    const embedder = makeEmbedder();
+    vi.mocked(embedder.embedBatch).mockImplementation(async () => {
+      order.push('embedBatch');
+      return [Array.from({ length: DIM }, () => 0.001)];
     });
-    await expect(
-      ingestImpl(makeDeps(pool), { source: 'hi', collection_id: 'col_test123456789012345678' }),
-    ).rejects.toBeInstanceOf(PipelineError);
-    // Verify ROLLBACK was issued
-    const rollbackCalls = pool.client.query.mock.calls.filter(
-      (c) => c[0] === 'ROLLBACK',
-    );
-    expect(rollbackCalls).toHaveLength(1);
-    // Verify COMMIT was NOT issued (transaction rolled back)
-    const commitCalls = pool.client.query.mock.calls.filter(
-      (c) => c[0] === 'COMMIT',
-    );
-    expect(commitCalls).toHaveLength(0);
-    // Verify documents.status='failed' was attempted
-    const failedCalls = pool.query.mock.calls.filter(
-      (c) => typeof c[0] === 'string' && c[0].includes("status='failed'"),
-    );
-    expect(failedCalls).toHaveLength(1);
+    const deps = makeDeps({ captured, loader, embedder });
+
+    await ingestImpl(deps, input());
+
+    // load fires (via parseStage); embedBatch fires (via embedStage);
+    // BEGIN+INSERTs (via storeStage) appear in captured SQL.
+    expect(order).toEqual(['load', 'embedBatch']);
+    expect(captured.find((c) => c.text === 'BEGIN')).toBeDefined();
+    expect(captured.find((c) => c.text === 'COMMIT')).toBeDefined();
   });
 
-  // R1.5.x T1.4 — F-arch-1 fix: provider + model must come from injected
-  // Embedder identity, NOT hardcoded 'stub'/'pipeline' literals.
-  it('ingest_persists_embedder_provider_in_embeddings_INSERT_params', async () => {
-    const pool = makeMockPool();
-    const openaiLikeEmbedder: Embedder = {
-      provider: 'openai',
-      model: 'text-embedding-3-small',
-      embed: () => Promise.resolve(new Array(1536).fill(0.1) as number[]),
-      embedBatch: (texts: string[]) =>
-        Promise.resolve(texts.map(() => new Array(1536).fill(0.1) as number[])),
-    };
-    await ingestImpl({ ...makeDeps(pool), embedder: openaiLikeEmbedder }, { source: 'hi', collection_id: 'col_test123456789012345678' });
-    const embeddingsInsert = pool.client.query.mock.calls.find(
-      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO embeddings'),
+  it('raises PipelineError on zero fragments', async () => {
+    const captured: CapturedSql[] = [];
+    const loader = makeLoader([]); // no chunks
+    const deps = makeDeps({ captured, loader });
+
+    await expect(ingestImpl(deps, input())).rejects.toThrow(
+      /zero chunks/,
     );
-    expect(embeddingsInsert).toBeDefined();
-    const params = embeddingsInsert![1] as unknown[];
-    // params: [embeddingId, chunkId, provider, model, dimensions, vector]
-    expect(params[2]).toBe('openai');
-    expect(params[3]).toBe('text-embedding-3-small');
-    // Defense: no leftover hardcoded literals
-    expect(params[2]).not.toBe('stub');
-    expect(params[3]).not.toBe('pipeline');
   });
 
-  // R1.5.x T2.3 — F-dom-1 fix: ingest catch unwraps typed Loader/Chunker/
-  // Embedder errors (parity with query.ts + answer.ts per Inquebrável Rule 8).
-  it('ingest_propagates_LoaderError_unwrapped_not_wrapped_in_PipelineError', async () => {
-    // Build a Loader that throws an Error with name='LoaderError'
-    // (matching the LoaderError shape from src/loaders/types.ts)
-    const loaderErr = new Error('synthetic load failure');
-    loaderErr.name = 'LoaderError';
-    const brokenLoader: Loader<unknown> = {
-      async *load() {
-        throw loaderErr;
+  it('applies dim-mismatch defensive guard', async () => {
+    const captured: CapturedSql[] = [];
+    const embedder = makeEmbedder({
+      vectorsOverride: [[0.1, 0.2, 0.3]], // wrong dim
+    });
+    const deps = makeDeps({ captured, embedder });
+
+    await expect(ingestImpl(deps, input())).rejects.toThrow(
+      /dimensions do not match/,
+    );
+  });
+
+  it('EC-10 — raises PipelineError (NOT TypeError) on empty vectors[]', async () => {
+    const captured: CapturedSql[] = [];
+    const embedder = makeEmbedder();
+    // Force embedder to return empty array — would normally fail parity
+    // in embedStage, but if fragments.length is also 0 it slips through;
+    // here we use a chunker yielding 1 fragment + embedder returning 0
+    // vectors via the parity-violation path. embedStage throws first
+    // (parity invariant) — its error reaches the catch in ingestImpl
+    // which re-throws as PipelineError.
+    vi.mocked(embedder.embedBatch).mockResolvedValueOnce([]);
+    const deps = makeDeps({ captured, embedder });
+
+    await expect(ingestImpl(deps, input())).rejects.toBeInstanceOf(
+      PipelineError,
+    );
+  });
+
+  it('error-unwrap (LoaderError/ChunkerError/EmbedderError) preserved', async () => {
+    const captured: CapturedSql[] = [];
+    const loader: Loader<unknown> = {
+      load: () => {
+        const err = new Error('boom');
+        err.name = 'LoaderError';
+        throw err;
       },
     };
-    const pool = makeMockPool();
-    let caught: unknown;
-    try {
-      await ingestImpl(
-        { ...makeDeps(pool), loader: brokenLoader },
-        { source: 'hi', collection_id: 'col_test123456789012345678' },
-      );
-    } catch (e) {
-      caught = e;
-    }
-    // F-dom-1 fix: caught error MUST be the LoaderError verbatim, NOT
-    // wrapped in PipelineError. Restores parity with query.ts / answer.ts.
-    expect(caught).toBe(loaderErr);
-    expect((caught as Error).name).toBe('LoaderError');
-    expect(caught).not.toBeInstanceOf(PipelineError);
+    const deps = makeDeps({ captured, loader });
+
+    await expect(ingestImpl(deps, input())).rejects.toMatchObject({
+      name: 'LoaderError',
+    });
   });
 
-  // R1.5.x T2.1 — F-arch-2 fix: collection_id is REQUIRED (TS type) +
-  // runtime guard against `as any` bypass.
-  it('ingest_throws_PipelineError_on_empty_collection_id', async () => {
-    const pool = makeMockPool();
-    const deps = makeDeps(pool);
-    let caught: unknown;
-    try {
-      // Forcibly violate via type assertion to simulate JSON-deserialized input
-      await ingestImpl(deps, { source: 'hi', collection_id: '' });
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(PipelineError);
-    expect((caught as PipelineError).message).toMatch(/collection_id/i);
-  });
+  it('EC-3 propagation — skips final transition when storeStage returns aborted', async () => {
+    const captured: CapturedSql[] = [];
+    const deps = makeDeps({
+      captured,
+      clientFailOnInsertChunks: true,
+    });
 
-  it('ingest_persists_embedder_model_per_injected_identity', async () => {
-    const pool = makeMockPool();
-    const largeEmbedder: Embedder = {
-      provider: 'openai',
-      model: 'text-embedding-3-large',
-      embed: () => Promise.resolve(new Array(1536).fill(0.2) as number[]),
-      embedBatch: (texts: string[]) =>
-        Promise.resolve(texts.map(() => new Array(1536).fill(0.2) as number[])),
-    };
-    await ingestImpl({ ...makeDeps(pool), embedder: largeEmbedder }, { source: 'hi', collection_id: 'col_test123456789012345678' });
-    const embeddingsInsert = pool.client.query.mock.calls.find(
-      (c) => typeof c[0] === 'string' && c[0].includes('INSERT INTO embeddings'),
-    );
-    const params = embeddingsInsert![1] as unknown[];
-    expect(params[3]).toBe('text-embedding-3-large');
+    const result = await ingestImpl(deps, input());
+
+    // No throw; chunk_count == 0 indicates aborted path.
+    expect(result.chunk_count).toBe(0);
+    expect(result.embedding_dim).toBe(0);
+    expect(result.doc_id).toBe('doc_a');
   });
 });

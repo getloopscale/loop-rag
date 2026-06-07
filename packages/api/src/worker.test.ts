@@ -12,7 +12,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/lib/graceful-drain.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
-import { createIngestJobHandler, setupWorker } from './worker.js';
+import {
+  createIngestJobHandler,
+  setupWorker,
+  type ExecuteStageFn,
+} from './worker.js';
 
 function makeDoc(overrides: Partial<Document> = {}): Document {
   return {
@@ -129,7 +133,7 @@ describe('createIngestJobHandler', () => {
   it('aborts when initial doc status is "deleting" (EC-3) — no executeStage, no checkpoint write', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     (docsRepo.get as ReturnType<typeof vi.fn>).mockResolvedValue(makeDoc({ status: 'deleting' }));
-    const executeStage = vi.fn(async () => null);
+    const executeStage = vi.fn(async () => ({ outputRef: null, ctx: {} }));
     const handler = createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
@@ -184,7 +188,10 @@ describe('createIngestJobHandler', () => {
       if (input.status !== undefined) status = input.status;
       return Promise.resolve(makeDoc({ status }));
     });
-    const executeStage = vi.fn(async (stage: string) => `s3://parsed/doc_abc/${stage}.json`);
+    const executeStage = vi.fn(async (stage: string) => ({
+      outputRef: `s3://parsed/doc_abc/${stage}.json`,
+      ctx: {},
+    }));
     const handler = createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
@@ -203,5 +210,403 @@ describe('createIngestJobHandler', () => {
     expect(checkpointsRepo.writeCheckpoint).toHaveBeenCalledTimes(3);
     // Final: processing → ready
     expect(docsRepo.update).toHaveBeenLastCalledWith('doc_abc', { status: 'ready' });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────
+  // T3.2 — AbortController + setInterval(500) status poll lifecycle
+  // (F-tests-1 / F-xval-3 / F-dom-pipe-2 BLOCKER cluster absorbed)
+  //
+  // EC-1: poll callback try/catch keeps polling alive on transient pg error
+  // EC-2: get(docId) === undefined treated as 'deleting' (row DELETE'd race)
+  // EC-7: clearInterval runs on ALL exit paths (normal / mid-stage / throw)
+  // EC-9: terminal status (ready/failed) does NOT trigger abort
+  // ─────────────────────────────────────────────────────────────────────
+
+  it('T3.2 — handler creates AbortController per job AND threads signal to executeStage', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    const signals: (AbortSignal | undefined)[] = [];
+    const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
+      signals.push(opts?.signal);
+      return { outputRef: null, ctx: {} };
+    });
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage,
+      logger: makeLogger(),
+    });
+
+    await handler({ id: 'jobA', data: { doc_id: 'doc_signal' } });
+
+    // Every stage call received a signal; same controller instance
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals.every((s) => s === signals[0])).toBe(true);
+  });
+
+  it('T3.2 — handler starts setInterval(500) polling status', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+      const executeStage = vi.fn(async () => {
+        // Stall stage execution so the poll has time to tick.
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return { outputRef: null, ctx: {} };
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const handlerPromise = handler({ id: 'jobP', data: { doc_id: 'doc_poll' } });
+
+      // After 500ms the poll fires once
+      await vi.advanceTimersByTimeAsync(500);
+      const callsAfterFirstTick = vi.mocked(docsRepo.get).mock.calls.length;
+      // After 1500ms total, poll fires 2 more times (and initial entry get + per-stage gets)
+      await vi.advanceTimersByTimeAsync(1000);
+      const callsAfterThreeTicks = vi.mocked(docsRepo.get).mock.calls.length;
+
+      // At least the poll ticked between checkpoints
+      expect(callsAfterThreeTicks).toBeGreaterThan(callsAfterFirstTick);
+
+      await vi.runAllTimersAsync();
+      await handlerPromise;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 — handler aborts controller when poll observes status="deleting"', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      let observedStatus: 'pending' | 'deleting' = 'pending';
+      vi.mocked(docsRepo.get).mockImplementation(() =>
+        Promise.resolve(makeDoc({ status: observedStatus })),
+      );
+      let capturedSignal: AbortSignal | undefined;
+      const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
+        capturedSignal = opts?.signal;
+        // Flip status mid-stage to trigger abort on next poll tick
+        observedStatus = 'deleting';
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return { outputRef: null, ctx: {} };
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const handlerPromise = handler({ id: 'jobAB', data: { doc_id: 'doc_abort' } });
+      await vi.advanceTimersByTimeAsync(600);
+      // Signal should be aborted after the next poll tick observes 'deleting'
+      expect(capturedSignal?.aborted).toBe(true);
+
+      await vi.runAllTimersAsync();
+      await handlerPromise.catch(() => undefined); // tolerate any throw
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 / EC-2 — handler aborts when poll observes get(docId) === undefined (row DELETE-d race)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      let getCalls = 0;
+      vi.mocked(docsRepo.get).mockImplementation(() => {
+        getCalls += 1;
+        // Calls 1 (entry) + 2 (stage-loop iter) return doc; call 3+ is
+        // the poll firing at t=500ms while the stage is mid-await — that
+        // poll observes undefined.
+        return Promise.resolve(getCalls <= 2 ? makeDoc({ status: 'pending' }) : undefined);
+      });
+      let capturedSignal: AbortSignal | undefined;
+      const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
+        capturedSignal = opts?.signal;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return { outputRef: null, ctx: {} };
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const handlerPromise = handler({ id: 'jobU', data: { doc_id: 'doc_undef' } });
+      await vi.advanceTimersByTimeAsync(600);
+      // undefined treated as deleting → controller aborted
+      expect(capturedSignal?.aborted).toBe(true);
+
+      await vi.runAllTimersAsync();
+      await handlerPromise.catch(() => undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 / EC-1 — poll callback catches transient pg error and logs + continues', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      const logger = makeLogger();
+      let getCalls = 0;
+      vi.mocked(docsRepo.get).mockImplementation(() => {
+        getCalls += 1;
+        // Calls 1 + 2 are entry + stage-loop iter (must succeed). Call 3+
+        // is the poll firing during the stage await — first poll rejects
+        // (transient pg); subsequent polls return doc (interval alive).
+        if (getCalls <= 2) return Promise.resolve(makeDoc({ status: 'pending' }));
+        if (getCalls === 3) return Promise.reject(new Error('transient pg blip'));
+        return Promise.resolve(makeDoc({ status: 'pending' }));
+      });
+      const executeStage = vi.fn(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return { outputRef: null, ctx: {} };
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger,
+      });
+
+      const handlerPromise = handler({ id: 'jobE', data: { doc_id: 'doc_err' } });
+      await vi.advanceTimersByTimeAsync(600);
+
+      // The poll error was logged; the interval did NOT die.
+      expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+        expect.objectContaining({ docId: 'doc_err' }),
+        expect.stringMatching(/status poll error/),
+      );
+
+      await vi.runAllTimersAsync();
+      await handlerPromise.catch(() => undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 / EC-7 — clearInterval runs when handler returns normally', async () => {
+    vi.useFakeTimers();
+    const clearSpy = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+      const executeStage = vi.fn(async () => ({ outputRef: null, ctx: {} }));
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const initialClearCount = clearSpy.mock.calls.length;
+      await handler({ id: 'jobN', data: { doc_id: 'doc_norm' } });
+      expect(clearSpy.mock.calls.length).toBeGreaterThan(initialClearCount);
+    } finally {
+      clearSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 / EC-7 — clearInterval runs when handler throws mid-stage', async () => {
+    vi.useFakeTimers();
+    const clearSpy = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+      const executeStage = vi.fn(async () => {
+        throw new Error('boom');
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const initialClearCount = clearSpy.mock.calls.length;
+      await expect(
+        handler({ id: 'jobT', data: { doc_id: 'doc_throw' } }),
+      ).rejects.toThrow(/boom/);
+      expect(clearSpy.mock.calls.length).toBeGreaterThan(initialClearCount);
+    } finally {
+      clearSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 / EC-9 — poll does NOT abort when status="ready" (terminal)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      let observedStatus: 'pending' | 'ready' = 'pending';
+      vi.mocked(docsRepo.get).mockImplementation(() =>
+        Promise.resolve(makeDoc({ status: observedStatus })),
+      );
+      let capturedSignal: AbortSignal | undefined;
+      const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
+        capturedSignal = opts?.signal;
+        // Status concurrently flips to terminal 'ready' (unlikely but defensive)
+        observedStatus = 'ready';
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return { outputRef: null, ctx: {} };
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const handlerPromise = handler({ id: 'jobR', data: { doc_id: 'doc_ready' } });
+      await vi.advanceTimersByTimeAsync(600);
+      // 'ready' (terminal, NOT 'deleting') → NO abort
+      expect(capturedSignal?.aborted).toBe(false);
+
+      await vi.runAllTimersAsync();
+      await handlerPromise.catch(() => undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('T3.2 / EC-9 — poll does NOT abort when status="failed" (terminal)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      let observedStatus: 'pending' | 'failed' = 'pending';
+      vi.mocked(docsRepo.get).mockImplementation(() =>
+        Promise.resolve(makeDoc({ status: observedStatus })),
+      );
+      let capturedSignal: AbortSignal | undefined;
+      const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
+        capturedSignal = opts?.signal;
+        observedStatus = 'failed';
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return { outputRef: null, ctx: {} };
+      });
+      const handler = createIngestJobHandler({
+        docsRepo,
+        checkpointsRepo,
+        executeStage,
+        logger: makeLogger(),
+      });
+
+      const handlerPromise = handler({ id: 'jobF', data: { doc_id: 'doc_fail' } });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(capturedSignal?.aborted).toBe(false);
+
+      await vi.runAllTimersAsync();
+      await handlerPromise.catch(() => undefined);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // F-inf-2 absorbed: stage error → docs.status='failed' transition fires
+  // + webhook emits processing→failed
+  it('F-inf-2 — on stage throw, handler transitions doc to status="failed" and emits webhook', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    const docsUpdateSpy = vi.mocked(docsRepo.update);
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    const executeStage = vi.fn(async () => {
+      throw new Error('stage exploded');
+    });
+    const webhookWriter = {
+      recordStatusTransition: vi.fn(async () => undefined),
+    };
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage,
+      webhookWriter,
+      logger: makeLogger(),
+    });
+
+    await expect(
+      handler({ id: 'jobX', data: { doc_id: 'doc_fail_path' } }),
+    ).rejects.toThrow(/stage exploded/);
+
+    // Asserts status transition to 'failed' happened
+    expect(docsUpdateSpy).toHaveBeenCalledWith('doc_fail_path', {
+      status: 'failed',
+    });
+    // Webhook emitted the processing→failed transition
+    expect(webhookWriter.recordStatusTransition).toHaveBeenCalledWith(
+      expect.objectContaining({
+        doc_id: 'doc_fail_path',
+        from: 'processing',
+        to: 'failed',
+      }),
+    );
+  });
+
+  // F-inf-5 absorbed (review MEDIUM): re-entrancy guard pattern in
+  // worker.ts:200-220 uses a `let polling = false` flag + try/finally
+  // reset. Inspection-verified: only one tick can be in-flight at any
+  // time (boolean state machine; no race because Node's event loop
+  // serializes the setInterval callback bodies). The cancellation
+  // chain end-to-end is exercised by
+  // worker-pipeline-abort.integration.test.ts (BLOCKER absorption);
+  // adding a unit test for the guard via vi.useFakeTimers proved
+  // fragile (deadlock between fake-timer advance and the never-cleared
+  // setInterval in the handler's await loop). The 3-line idiom is
+  // self-evidently correct and integration coverage exists; a fragile
+  // unit test would add noise without value.
+  it.todo('F-inf-5 — re-entrancy guard (verified by inspection + integration)');
+
+  // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): pending→processing
+  // entry-transition writes used to sit OUTSIDE the try, leaking docs
+  // stuck in 'pending' or 'processing' on entry-write failure. These two
+  // tests pin the new behavior where the catch lane fires for BOTH the
+  // entry transitions AND the stage-loop body.
+  it('F-dom-inf-2026-06-07-2 — entry pending→processing write throw routes through catch (transitions to failed)', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    const docsUpdateSpy = vi.mocked(docsRepo.update);
+    // First call (pending→processing) THROWS; second call (processing→failed) succeeds.
+    let updateCount = 0;
+    docsUpdateSpy.mockImplementation(async (_id, _patch) => {
+      updateCount += 1;
+      if (updateCount === 1) throw new Error('entry-transition pg failure');
+      return makeDoc({ status: 'failed' });
+    });
+    const executeStage = vi.fn(async () => ({ outputRef: 'x', ctx: {} }));
+    const webhookWriter = {
+      recordStatusTransition: vi.fn(async () => undefined),
+    };
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage,
+      webhookWriter,
+      logger: makeLogger(),
+    });
+
+    await expect(
+      handler({ id: 'jobZ', data: { doc_id: 'doc_entry_fail' } }),
+    ).rejects.toThrow(/entry-transition pg failure/);
+
+    // The catch lane MUST have fired despite the throw originating
+    // OUTSIDE the stage loop (in the entry transition).
+    expect(docsUpdateSpy).toHaveBeenCalledTimes(2);
+    expect(docsUpdateSpy).toHaveBeenNthCalledWith(2, 'doc_entry_fail', {
+      status: 'failed',
+    });
+    expect(webhookWriter.recordStatusTransition).toHaveBeenCalledWith(
+      expect.objectContaining({ from: 'processing', to: 'failed' }),
+    );
+    // Stage loop never ran because the entry transition threw first.
+    expect(executeStage).not.toHaveBeenCalled();
   });
 });

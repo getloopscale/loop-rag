@@ -15,6 +15,7 @@
 export const PG_BOUND_SLUGS = new Set<string>([
   'r4-api-collections-pg',
   'r4-api-documents',
+  'r4-api-worker-pipeline-wiring',
 ]);
 
 export function isPgBoundSlug(slug: string | undefined): boolean {
@@ -26,7 +27,10 @@ export function isPgBoundSlug(slug: string | undefined): boolean {
  * F-arch-7 fix: replaces the hard-coded `slice === 'r4-api-documents'` check
  * in runner.ts. Subset of PG_BOUND_SLUGS — collections-pg doesn't need queue.
  */
-const QUEUE_REQUIRING_SLUGS = new Set<string>(['r4-api-documents']);
+const QUEUE_REQUIRING_SLUGS = new Set<string>([
+  'r4-api-documents',
+  'r4-api-worker-pipeline-wiring',
+]);
 
 export function requiresFakeQueue(slug: string | undefined): boolean {
   return slug !== undefined && QUEUE_REQUIRING_SLUGS.has(slug);
