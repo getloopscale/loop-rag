@@ -13,8 +13,10 @@
  * EC-15 absorbed (BASE policy): ingest jobs are SENT with `retryLimit: 0`
  * via the producer at T4.2 (see `INGEST_SEND_OPTIONS` in queue.ts). In
  * pg-boss v10 `retryLimit` is a SendOption (producer side), NOT a
- * WorkOption (consumer side here). Failures land in pg-boss DLQ; the
- * operator triggers a NEW job via POST /v1/documents/:id/retry (which
+ * WorkOption (consumer side here). Failures land in pg-boss's
+ * failed-state retention pool (pg-boss v10 stores failed jobs in-table;
+ * there is no separate DLQ); the operator triggers a NEW job via POST
+ * /v1/documents/:id/retry (which
  * honors per-stage checkpoints from T3.3 to skip already-completed
  * work). The "parsing-stage-only retry-1" nuance from EC-15's permissive
  * clause is DEFERRED to the `r4-api-parsing-retry-once-only` backlog
@@ -180,33 +182,16 @@ export function createIngestJobHandler(
     if (initial === undefined) return; // deleted; idempotent skip
     if (initial.status === 'deleting') return; // EC-3 cancel before work started
     if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
-    if (initial.status === 'pending') {
-      await deps.docsRepo.update(docId, { status: 'processing' });
-      if (deps.webhookWriter !== undefined) {
-        await deps.webhookWriter.recordStatusTransition({
-          doc_id: docId,
-          from: 'pending',
-          to: 'processing',
-          at: new Date(),
-        });
-      }
-    }
 
     // T3.2 — per-job AbortController + background status poll. Aborts on
     // status='deleting' OR row absence (EC-2). 500ms tick is empirical
     // trade-off (fast enough to react before next OpenAI batch; slow
     // enough to avoid hammering Postgres).
     //
-    // F-inf-5 absorbed (review MEDIUM): re-entrancy guard. If a single
-    // tick's docsRepo.get takes longer than 500ms (transient pg slowness,
-    // pool exhaustion under multi-job contention), naked setInterval
-    // fires again and queues concurrent get(docId) calls, each holding
-    // a pg connection. Under sustained slow conditions this grows
-    // unboundedly and can starve the storeStage client.connect()
-    // acquisition mid-pipeline (default pool max=10). The boolean
-    // `polling` flag ensures only one tick is in-flight at any time —
-    // missed ticks are dropped (next tick re-attempts), bounded
-    // resource use.
+    // F-inf-5 absorbed (review MEDIUM): re-entrancy guard via `polling`
+    // flag ensures only ONE tick is in-flight at a time — missed ticks
+    // are dropped (next tick re-attempts), bounded resource use under
+    // sustained pg slowness.
     const controller = new AbortController();
     let polling = false;
     const pollTimer = setInterval(() => {
@@ -229,6 +214,24 @@ export function createIngestJobHandler(
     }, 500);
 
     try {
+      // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): the
+      // pending→processing transition + first webhook write moved
+      // INSIDE the try so a transient pg failure during the entry
+      // transition also routes through the catch's processing→failed
+      // lane (was previously OUTSIDE the try → leaked rows stuck in
+      // 'pending' or 'processing' on entry-write failure).
+      if (initial.status === 'pending') {
+        await deps.docsRepo.update(docId, { status: 'processing' });
+        if (deps.webhookWriter !== undefined) {
+          await deps.webhookWriter.recordStatusTransition({
+            doc_id: docId,
+            from: 'pending',
+            to: 'processing',
+            at: new Date(),
+          });
+        }
+      }
+
       let ctx: PipelineCtx = {};
 
       for (const stage of STAGES) {
@@ -271,13 +274,21 @@ export function createIngestJobHandler(
         });
       }
     } catch (err) {
+      // F-dom-inf-2026-06-07-3 absorbed (re-review MEDIUM): clear the
+      // poll timer FIRST so it cannot race the failed-state transition
+      // writes below for a pg-pool connection slot. The duplicate
+      // clearInterval is idempotent (Node ignores already-cleared
+      // handles).
+      clearInterval(pollTimer);
       // F-inf-2 absorbed (review BLOCKER): on stage error, transition
       // doc to 'failed' so the processing→failed state-machine lane is
       // reachable AND POST /retry has a non-dead path to consume. The
-      // throw is re-raised so pg-boss handles DLQ at retryLimit:0 base
-      // policy (EC-15). Best-effort: update + webhook are wrapped in
-      // try/catch so a transient pg failure during the status write does
-      // not mask the original stage error.
+      // throw is re-raised so pg-boss routes the failed job to the
+      // 'failed' state retention pool (pg-boss v10 stores failed jobs
+      // in-table; there is no separate DLQ — F-dom-inf-2026-06-07-1
+      // terminology cleanup absorbed). Best-effort: update + webhook
+      // are wrapped in try/catch so a transient pg failure during the
+      // status write does not mask the original stage error.
       try {
         await deps.docsRepo.update(docId, { status: 'failed' });
         if (deps.webhookWriter !== undefined) {
@@ -297,7 +308,9 @@ export function createIngestJobHandler(
       throw err;
     } finally {
       // EC-7 absorbed: clearInterval runs on ALL exit paths (normal
-      // return / mid-stage return / thrown).
+      // return / mid-stage return / thrown). Idempotent — already
+      // cleared at the top of `catch` for the throw path; safe to
+      // re-clear here.
       clearInterval(pollTimer);
     }
   };
@@ -367,8 +380,9 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
  * builds the ingest handler with a placeholder `executeStage` (the
  * pipeline-ingest fragment wiring against `looprag` lands in a
  * future slice — `r4-api-worker-pipeline-wiring`). The current scaffold
- * boots the queue + registers the handler; failed jobs land in DLQ as
- * expected (EC-15 retryLimit:0 base policy honored).
+ * boots the queue + registers the handler; failed jobs land in
+ * pg-boss's failed-state retention pool as expected (EC-15
+ * retryLimit:0 base policy honored).
  *
  * Injection seams for testability:
  *   - `env`     — `process.env` substitute so tests can flip env flags.
