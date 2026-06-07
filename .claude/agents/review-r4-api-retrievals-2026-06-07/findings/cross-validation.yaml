@@ -1,0 +1,199 @@
+agent: review-r4-api-retrievals-cross-validation
+review_target: main..HEAD for plan r4-api-retrievals
+plan: .claude/knowledge-base/plans/r4-api-retrievals-plan.md
+plan_attestation: f67d4adfb4af7e167f88ab94804ab660d7fd324300037546b8b63a75475e3009
+verdict_band: SHIPPABLE_WITH_CAVEATS
+
+task_to_commit_map:
+  T0.1: 03351df  # preflight inventory
+  T1.1: d6c704b  # EC-1 empty $in/$nin throw (composeFilter)
+  T2.1: 4f0e53a  # Zod + 8 contract tests (RED→GREEN folded with T3.1)
+  T3.1: 4f0e53a  # handler GREEN (same commit as T2.1)
+  T4.1: 4f0e53a  # createApp embedder + retriever DI seam (same commit)
+  T5.1: 06113b2  # integration test Goal gate + seed-corpus helper
+  T6.1: 5dd090d  # ROADMAP + CHANGELOG + s003 placeholder
+  audit-trail: aa816b8 + 74d38dc  # SEPA + /code-quality PASS artifact
+
+plan_tasks_summary:
+  total_tasks: 6
+  fully_implemented: 4   # T0.1, T1.1, T5.1, T6.1
+  partial: 2             # T3.1 (LoC + EC-3), T4.1 (helper inlined, worker not refactored)
+  missing: 0
+  diverged: 0
+acceptance_criteria_summary:
+  total: 31
+  satisfied: 27
+  unverified: 0
+  false_claims: 4   # see F-xval-1..F-xval-4
+adr_compliance:
+  total_adrs: 7      # D1-D7
+  respected: 6       # D1, D2, D3, D4, D5, D7 all honored
+  diverged_without_new_adr: 1   # D6 partial — helper not extracted, worker not refactored
+plan_drift:
+  plan_edited_after_implement: false
+  details: |
+    Plan attested at f67d4adfb4af7e... in commit 78dc13b (09:08 UTC). /implement
+    started after db5bae7 (09:12 UTC). Plan file untouched in slice diff.
+
+coverage_matrix_audit:
+  total_items: 12
+  satisfied: 12
+  partial: 1    # Item 8 (createApp embedder slot) — slot present but T4.1 DoD bullets unmet
+  notes: |
+    Item 8 ("createApp({embedder}) slot + DI seam") — slot is present in
+    app.ts and contract test 1 injects {embedder, retriever}, satisfying
+    the Coverage Matrix bullet at a minimum. However the plan-task-level
+    DoD ("helper at _internal/embedder-selection.ts ≤ 30 LoC" + "worker
+    refactored to consume selectEmbedder") is NOT met — F-xval-2 captures.
+
+findings:
+  - id: F-xval-1
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/retrievals.ts
+    plan_ref: |
+      T3.1 Acceptance Criteria #2 ("Handler file ≤ 150 LoC") +
+      Global DoD bullet "Handler handlers/retrievals.ts ≤ 150 LoC"
+    summary: Handler is 183 LoC, exceeding the plan's 150-LoC cap by 22%.
+    evidence: |
+      wc -l packages/api/src/server/handlers/retrievals.ts → 183 lines.
+      Plan task T3.1 line 344: "Handler file ≤ 150 LoC".
+      Plan Global DoD line 507: "Handler handlers/retrievals.ts ≤ 150 LoC".
+      CHANGELOG/commit message claims "~180 LoC" (4f0e53a) — acknowledged
+      but never adjusted to fit cap; the recursive findUnsupportedOperator
+      helper (lines 75-96, 22 LoC) is the main inflator and could be
+      extracted to _internal/filter-operator-walker.ts.
+    recommended_action: |
+      Either (a) extract findUnsupportedOperator to a small helper
+      (mirrors plan's _internal/ pattern from T4.1), or (b) record an
+      ADR in the implementation contract noting the 33-line overrun is
+      acceptable given EC-2/EC-4 absorption added validation surface.
+
+  - id: F-xval-2
+    severity: MEDIUM
+    file: packages/api/src/server/app.ts
+    plan_ref: |
+      T4.1 REFACTOR step ("selectEmbedder lives in packages/api/src/server/_internal/embedder-selection.ts (NEW) ≤ 30 LoC") +
+      Global DoD bullet "Helper _internal/embedder-selection.ts ≤ 30 LoC" +
+      T4.1 Acceptance Criteria #4 ("worker-stage-executor.ts refactored to consume selectEmbedder")
+    summary: |
+      D6 partially diverged — selectEmbedder is inlined into app.ts (lines
+      88-92, 5 LoC) instead of extracted to _internal/embedder-selection.ts;
+      no _internal/ directory exists; worker-stage-executor.ts still inlines
+      its own duplicate copy of the same selection rule (lines 90-95) and
+      was NOT refactored.
+    evidence: |
+      ls packages/api/src/server/_internal/ → directory does not exist.
+      grep selectEmbedder packages/api/src → only app.ts (1 file).
+      worker-stage-executor.ts:90-95 contains an independent
+      `hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({...})`
+      block — exactly the duplication D6 was meant to eliminate ("a
+      single embedder selection rule lives in one place").
+      Plan T4.1 REFACTOR line 380: explicit "_internal/embedder-selection.ts
+      (NEW) ≤ 30 LoC".
+      Plan T4.1 Acceptance Criteria #4 line 387: explicit
+      "worker-stage-executor.ts refactored to consume selectEmbedder".
+    recommended_action: |
+      Extract a 7-line module at packages/api/src/server/_internal/embedder-selection.ts
+      exporting `selectEmbedder(env: NodeJS.ProcessEnv)`, then update BOTH
+      app.ts and worker-stage-executor.ts to consume it. Single source of
+      truth restored; D6 DRY rationale honored.
+
+  - id: F-xval-3
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/retrievals.ts
+    plan_ref: |
+      Plan § Absorbed MUST-FIX EC-3 (line 587-593): "wrap embedder call
+      in try/catch returning 503 embedder_unavailable with Retry-After
+      header on 429 ... 502 embedder_error otherwise"
+    summary: |
+      EC-3 absorption is NOT visible in the handler. The try/catch only
+      handles RetrieverError → 422 retrieval_failed; OpenAI 429/5xx that
+      bubbles up from the retriever's internal embedder will produce an
+      unhandled 500 with stack trace, matching the original EC-3
+      scenario.
+    evidence: |
+      grep "503\|Retry-After\|embedder_unavailable\|embedder_error"
+      retrievals.ts retrievals.contract.test.ts → 0 matches.
+      Handler try/catch (lines 173-181) maps RetrieverError → 422,
+      `throw err` for everything else.
+      Plan EC-3 explicitly says "test in T3 mocks throw to assert
+      response shape" — no such test exists in the 8-test contract suite.
+      Note: D6 changed the handler to delegate embedding INTO the
+      retriever (text-shaped retrieve), so the embedder error now
+      surfaces wrapped in RetrieverError — but the 503 distinction +
+      Retry-After header is still absent.
+    recommended_action: |
+      Either (a) inspect RetrieverError.cause for OpenAI 429 / 5xx
+      shape and emit 503 with Retry-After in the existing catch block
+      + add a contract test, or (b) record explicit ADR deferring
+      EC-3 to a follow-up slice (the SEPA log claims absorption but
+      code does not honor it).
+
+  - id: F-xval-4
+    severity: LOW
+    file: packages/api/src/server/app.ts
+    plan_ref: |
+      T4.1 RED step #1 ("app.test.ts: explicit createApp({embedder: stubEmbedder}) → app uses the stub (verify via mock route)") +
+      T4.1 RED step #2 ("createApp({}) with OPENAI_API_KEY env unset → uses stub embedder")
+    summary: |
+      No new app.test.ts tests were added for the createApp embedder slot
+      and default fallback. T4.1 plan declares 2 new tests; the slice
+      commit (4f0e53a) only added retrievals.contract.test.ts. The slot
+      is exercised indirectly via the retrievals contract test, but the
+      direct unit-level verification mandated by T4.1 RED is missing.
+    evidence: |
+      git show 4f0e53a --name-only → no packages/api/src/server/app.test.ts edit.
+      Plan T4.1 line 360 declares the file in "Files to edit".
+      Plan T4.1 DoD line 391 says "167+ tests GREEN"; close-out commit
+      5dd090d reports "173 + 3 todos GREEN" (>167) — so coverage gate
+      met numerically, but the specific 2 tests T4.1 RED enumerated do
+      not exist as named tests.
+    recommended_action: |
+      Add 2 unit tests to app.test.ts as the plan declared, OR record
+      in the implementation contract that contract-test coverage of
+      the same slot is sufficient (the test seam IS exercised, just
+      from a different angle).
+
+  - id: F-xval-5
+    severity: LOW
+    file: packages/api/src/server/handlers/retrievals.ts
+    plan_ref: |
+      T2.1 RED test #2 ("501 keyword: ... + body {error: 'strategy_not_implemented', strategy: 'keyword', available: ['vector']}")
+      vs Plan T2.1 Acceptance Criteria #2 ("Zod schema covers: ... strategy (literal union)")
+    summary: |
+      Plan describes strategy as "literal union" but implementation uses
+      `z.enum(['vector', 'keyword', 'hybrid']).default('vector')` which
+      ACCEPTS keyword/hybrid into the request then rejects post-Zod with
+      the explicit 501 path. Functionally equivalent and arguably better
+      (descriptive 501 instead of generic 422 Zod failure), but a small
+      deviation from the plan wording worth flagging.
+    evidence: |
+      retrievals.ts:53 — `strategy: z.enum(['vector', 'keyword', 'hybrid']).default('vector')`.
+      Plan T2.1 RED tests #2/#3 expect 501 with `strategy: 'keyword'` field
+      echoed back — implementation honors this. Test 2/3 in
+      retrievals.contract.test.ts pass.
+    recommended_action: |
+      No code change needed; implementation is better than plan
+      literally read. Document the choice in the implementation contract
+      as an intentional refinement of T2.1.
+
+positive_observations:
+  - T1.1 EC-1 absorption exceeds plan — implementation rejects BOTH $in
+    and $nin empty arrays (filter-composer.ts:217-222); plan only said $in.
+  - T1.1 scope-reduction correctly justified by T0.1 inventory — plan
+    assumed composeFilter needed extension for $gte/$lte/$in/$and;
+    preflight found these were ALREADY supported (rc.7 hardening) so
+    T1.1 reduced to EC-1 only. Commit message d6c704b is explicit.
+  - D5 (zero net-new deps) honored — git diff main..HEAD on
+    packages/api/package.json and packages/rag/package.json shows zero
+    dependency changes.
+  - D4 (no SQL reimpl in api) strictly honored — handler delegates to
+    Retriever.retrieve; no SQL imports in retrievals.ts.
+  - D7 integration test is THE Goal SMART metric — 06113b2 lands
+    exactly the test the plan Goal sentence prescribed, with EC-6 +
+    EC-7 + EC-8 absorbed via seed-corpus helper.
+  - Coverage Matrix 12/12 substantively closed (with caveats above).
+  - Plan drift = none — plan attested before /implement started; not
+    edited during halt-loop (verified via git log on the plan file path).
+
+report_word_count_approx: 290

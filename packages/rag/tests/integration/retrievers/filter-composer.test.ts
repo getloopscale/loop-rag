@@ -98,6 +98,22 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     );
   });
 
+  // EC-1 (r4-api-retrievals plan v1.0) — empty $in array previously
+  // produced `WHERE col = ANY([])` which Postgres evaluates as
+  // always-false, returning zero matches indistinguishable from a
+  // legitimate no-results case. Throw loud instead.
+  it('EC-1 r4-api-retrievals: empty $in array throws RetrieverError', () => {
+    expect(() => composeFilter({ tier: { $in: [] } }, freshBuilder())).toThrow(
+      RetrieverError,
+    );
+  });
+
+  it('EC-1 r4-api-retrievals: empty $nin array throws RetrieverError', () => {
+    expect(() => composeFilter({ tier: { $nin: [] } }, freshBuilder())).toThrow(
+      RetrieverError,
+    );
+  });
+
   it('$and composes AND-joined parenthesized group', () => {
     const b = freshBuilder();
     const r = composeFilter({ $and: [{ a: 1 }, { b: 2 }] }, b);
