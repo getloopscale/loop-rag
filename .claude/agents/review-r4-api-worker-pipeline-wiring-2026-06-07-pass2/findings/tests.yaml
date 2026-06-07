@@ -1,0 +1,301 @@
+agent: review-r4-api-worker-pipeline-wiring-tests
+review_target: main..HEAD for plan r4-api-worker-pipeline-wiring (pass 2 — post-v1.4 absorption commits 4990a33 / 3aee6c6 / 6cebb53)
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+date: 2026-06-07
+pass: 2
+prior_pass:
+  date: 2026-06-07 (morning)
+  findings_count: 6
+  severity_breakdown: { BLOCKER: 0, HIGH: 0, MEDIUM: 1, LOW: 2, INFO: 3 }
+
+test_pyramid:
+  unit_added: 162   # 124 in src/*.test.ts + 38 in tests/contract/ (fake-queue + in-memory repos)
+  integration_added: 28   # 5 files in tests/integration/ using setupCleanDb({ beforeEach, afterAll })
+  e2e_added: 0    # dogfood runner exists as separate cycle (cycle-dogfood-run); no test-suite e2e
+  total: 190
+  pyramid_shape: HEALTHY  # 162 unit > 28 integration > 0 e2e — matches testing.md § 2 default
+
+pyramid_assessment: |
+  Pyramid is well-shaped for the slice. Unit tier (162) dominates as expected;
+  integration tier (28) exercises real Postgres + pgvector for repository
+  contracts AND for worker pipeline end-to-end paths (worker-pipeline.integration.test.ts,
+  worker-pipeline-abort.integration.test.ts, worker-drain.integration.test.ts).
+  All 5 integration files use the shared setupCleanDb({ beforeEach, afterAll })
+  helper — TRUNCATE-style state reset between tests confirmed.
+  E2E tier is intentionally empty for the slice: the cycle-dogfood-run path
+  (packages/api/dogfood/scenarios/) covers production-shaped end-to-end
+  scenarios out-of-band per .claude/rules/cycle-dogfood-run.md and is
+  invoked WARN-only inside scripts/run_validation.py.
+
+v1_4_test_additions:
+  total_new_tests: 3
+  files:
+    - path: packages/api/src/worker.test.ts
+      lines: 573-611
+      finding_ref: F-dom-inf-2026-06-07-2 (HIGH — re-review absorption)
+      kind: unit / behavior regression
+      test_shape: AAA-clean, single-behavior, deterministic
+      mocks: precise (only docsRepo.get + docsRepo.update + executeStage + webhookWriter)
+      determinism: no Math.random, no Date.now, no setTimeout in test body
+      asserts_real_behavior: |
+        Yes. Pins the v1.4 worker.ts:216-233 change moving the
+        pending→processing transition INSIDE the try block. Asserts the
+        catch lane fires when the entry-transition write throws — distinct
+        from F-inf-2 (stage-loop throw). Multi-assertion (4 expects) but
+        all aspects of ONE logical behavior (catch-lane routing for
+        entry-transition failure).
+      tdd_order: implementation + test in same commit (3aee6c6); typical for
+        regression-test absorption of a /review HIGH finding — not net-new
+        feature work.
+
+    - path: packages/api/src/worker-stage-executor.test.ts
+      lines: 249-260
+      finding_ref: F-dom-pipe-NEW-1 (HIGH — re-review absorption, defense-in-depth)
+      kind: unit / defense-in-depth assertion
+      test_shape: AAA-clean, single-behavior, deterministic
+      mocks: minimal — only the executor closure + makeDoc fixture
+      asserts_real_behavior: |
+        Yes. Asserts worker-stage-executor.ts:150 throws
+        "/parsing produced zero fragments/" when chunked.fragments.length === 0.
+        Exact error string matches production source. Complements (does not
+        overlap) the sibling "raw_content missing" / "raw_content non-string"
+        tests which test typeof checks; this test exercises the SEMANTIC
+        zero-fragment guard after parsing succeeds with empty input.
+      tdd_order: implementation + test in same commit (3aee6c6); regression-test absorption.
+
+    - path: packages/api/tests/contract/documents.contract.test.ts
+      lines: 168-184
+      finding_ref: F-dom-pipe-NEW-1 (HIGH — re-review absorption, boundary check)
+      kind: HTTP contract / boundary validation
+      test_shape: AAA-clean, single-behavior, deterministic
+      mocks: makeFakeQueue() — minimal pg-boss surface (send + cancel)
+      asserts_real_behavior: |
+        Yes. Asserts handlers/documents.ts:250 returns 422 with
+        body.error === 'empty_content' AND queue.send NOT called.
+        Three assertions covering ONE logical contract: "boundary
+        rejects empty content + classifies the error code + does not
+        enqueue a fake-ready job". No redundancy with the existing
+        EC-1/EC-2/F-xval-2 422 tests (each covers a distinct error code).
+      tdd_order: implementation + test in same commit (3aee6c6); regression-test absorption.
+
+edge_cases_from_plan_v1_4:
+  covered:
+    - "empty content (body.content == '') rejected at handler boundary → 422 empty_content"
+    - "empty content slipping past handler → worker zero-fragment guard throws"
+    - "entry-transition pg failure routes through catch (failed-state transition + processing→failed webhook)"
+    - "stage-loop throw routes through catch (F-inf-2, pre-existing)"
+    - "clearInterval runs on ALL exit paths: normal / mid-stage / throw (EC-7, pre-existing — does NOT pin v1.4 catch-top duplicate clearInterval)"
+  missing:
+    - "whitespace-only content (body.content == '   ') — plan v1.4 commentary at worker-stage-executor.test.ts:254 claims the guard 'catches whitespace edge cases' but no test asserts it; chunker behavior with whitespace-only input is not pinned in either layer"
+    - "EMBEDDINGS_DIM parity guard (F-dom-pipe-NEW-2 MEDIUM) — worker-stage-executor.ts:178 throws when vectors[0]?.length !== 1536 but no test exercises this branch"
+    - "F-dom-inf-2026-06-07-3 (MEDIUM) duplicate clearInterval at top of catch — existing EC-7 tests use toBeGreaterThan(initialClearCount) which is satisfied by either 1 or 2 calls; ordering (clearInterval BEFORE the failed-state write) is not pinned"
+
+skipped_or_only_tests:
+  count: 0
+  comment: |
+    No xit, no .skip, no .only, no @skip. Two it.todo() entries exist
+    (worker.test.ts:179 EC-15 retry-1 deferred to backlog;
+    worker.test.ts:566 F-inf-5 re-entrancy guard verified by inspection
+    + integration coverage). Both are documented deferrals with backlog
+    entries — they are NOT BLOCKER per testing.md § 6 anti-patterns
+    because they surface as deferrals at vitest --reporter=verbose, not
+    as silent skips.
+
+commented_out_test_blocks:
+  count: 0
+
+regression_redundancy_check: |
+  Cross-checked each new v1.4 test against pre-v1.2 + v1.2 + v1.3
+  test additions:
+
+  1. F-dom-inf-2026-06-07-2 (entry-transition throw) vs F-inf-2 (stage-loop
+     throw): Distinct paths through worker.ts try/catch. F-inf-2 mocks
+     executeStage to throw; new test mocks docsRepo.update to throw on
+     first call. The two tests guard the catch lane from two different
+     entry points — NOT redundant.
+
+  2. F-dom-pipe-NEW-1 (executor) vs F-dom-pipe-NEW-1 (contract): The
+     executor test guards the DEFENSE-IN-DEPTH path (future code paths
+     that bypass the handler); the contract test guards the BOUNDARY
+     path (production HTTP request rejection). Both layers are required
+     per the plan's explicit "(a) handler rejects (b) executor backstop"
+     dual-fix language — NOT redundant.
+
+  3. No redundant overlap detected with EC-7 (clearInterval on all exit
+     paths) tests — they assert presence-of-call, not ordering.
+
+  4. The 38 contract tests + 124 unit tests have no observable
+     duplicate assertions across files.
+
+mock_and_fixture_hygiene:
+  unit_tier: |
+    Precise mocks throughout: vi.fn() per dependency, not vi.mock() of
+    whole modules. The 3 v1.4 tests inject only the mocks they need
+    (e.g., docsUpdateSpy.mockImplementation with explicit call-counted
+    branch instead of stubbing the world).
+  integration_tier: |
+    All 5 integration files use setupCleanDb({ beforeEach, afterAll }) —
+    confirmed truncation-based reset; no shared mutable state between
+    tests; order-independent.
+  determinism: |
+    No Math.random in any v1.4 test. No real Date.now() assertions
+    (only a 2ms setTimeout in pre-existing repo test to differentiate
+    updated_at — not introduced in v1.4). No flaky-time assertions.
+
+flakiness_signals: |
+  Not observable from this review pass (no CI history accessed). The
+  v1.4 commit message reports 5 GREEN runs in sequence (17 files / 162
+  tests + 2 todo in unit, 28 in integration, 32 lib integration files).
+  No flaky-test reports surfaced.
+
+findings:
+  - id: F-tests-pass2-1
+    severity: MEDIUM
+    file: packages/api/src/worker-stage-executor.test.ts
+    line: 249
+    plan_ref: "v1.4 plan amendment line 8 — 'catches whitespace-only input that passes length>0 boundary check'"
+    summary: |
+      Plan v1.4 explicitly claims the worker zero-fragment guard
+      "catches whitespace-only input that passes length>0 boundary
+      check", but the only F-dom-pipe-NEW-1 test exercises empty
+      string ('') — which is ALSO blocked by the handler boundary.
+      The defense-in-depth value (whitespace-only slipping past the
+      handler) is NOT actually pinned by a test.
+    evidence: |
+      grep -n 'whitespace' packages/api/tests/  -> 0 matches
+      grep -n "raw_content: '\\s" packages/api/src/worker-stage-executor.test.ts  -> 0 matches
+      The F-dom-pipe-NEW-1 unit test sets metadata: { raw_content: '' };
+      a future regression that produces 0 fragments from whitespace-only
+      input (e.g., '   ') would NOT be detected.
+    recommended_action: |
+      Add a sibling test case to worker-stage-executor.test.ts:
+      "F-dom-pipe-NEW-1 — parsing throws when chunked.fragments.length === 0
+      (whitespace-only content)" with metadata: { raw_content: '   \\n\\t  ' }.
+      One additional rejects.toThrow assertion. ~10 LoC.
+
+  - id: F-tests-pass2-2
+    severity: MEDIUM
+    file: packages/api/src/worker-stage-executor.test.ts
+    line: N/A
+    plan_ref: F-dom-pipe-NEW-2 (re-review MEDIUM absorbed in v1.4)
+    summary: |
+      F-dom-pipe-NEW-2 added a NEW production guard at
+      worker-stage-executor.ts:178 (vectors[0]?.length !== 1536 → throw)
+      but no test exercises this branch. The guard mirrors ingest.ts
+      orchestrator behavior and is a defense against future embedder
+      swaps — exactly the kind of branch that gets silently regressed
+      because no test pins it.
+    evidence: |
+      grep -n '1536\|vector dim\|embedder produced' \
+        packages/api/src/worker-stage-executor.test.ts  -> 0 matches
+      Production code (worker-stage-executor.ts:173-184) is unguarded
+      by any unit test. The commit message lists the production change
+      without a corresponding test diff.
+    recommended_action: |
+      Add to worker-stage-executor.test.ts under the embedding-stage
+      describe block:
+      "F-dom-pipe-NEW-2 — embedding throws when embedder produces
+      wrong-dim vectors (defense against pgvector CHECK leak)".
+      Inject a fake embedder that returns vectors[0].length === 768
+      (or 1024) and assert the executor throws with
+      /expected 1536/. ~15 LoC.
+
+  - id: F-tests-pass2-3
+    severity: LOW
+    file: packages/api/src/worker.test.ts
+    line: 398-446 (existing EC-7 tests)
+    plan_ref: F-dom-inf-2026-06-07-3 (re-review MEDIUM absorbed in v1.4)
+    summary: |
+      v1.4 added a duplicate clearInterval at the TOP of catch
+      (worker.ts:282) to prevent a poll tick from racing the
+      failed-state-write for a pg-pool connection. The existing EC-7
+      tests assert toBeGreaterThan(initialClearCount) — which is
+      satisfied by EITHER 1 or 2 calls. The NEW ordering invariant
+      (clearInterval BEFORE docsRepo.update with status:failed in
+      the catch lane) is not pinned by any test.
+    evidence: |
+      grep -n 'invocationCallOrder\|callOrder' \
+        packages/api/src/worker.test.ts  -> 0 matches
+      The fix is a defensive measure (idempotent — Node ignores
+      already-cleared handles), so the regression risk is low. But
+      a future refactor reordering the catch body would silently
+      reintroduce the race the v1.4 fix existed to close.
+    recommended_action: |
+      Optionally strengthen the existing F-inf-2 test (worker.test.ts:518)
+      with one additional assertion using
+      vi.spyOn(globalThis, 'clearInterval').mock.invocationCallOrder
+      vs docsUpdateSpy.mock.invocationCallOrder to assert
+      clearInterval was called BEFORE the failed-state write.
+      ~5 LoC. LOW severity because the existing EC-7 coverage +
+      idempotency property of clearInterval already provides
+      substantial defense.
+
+  - id: F-tests-pass2-4
+    severity: INFO
+    file: packages/api/src/worker.test.ts
+    line: 573
+    plan_ref: testing.md § 3 — "Each test exercises ONE behavior"
+    summary: |
+      The F-dom-inf-2026-06-07-2 test asserts 4 expectations
+      (updateCount === 2, second call is status:failed, webhook
+      records processing→failed, executeStage NOT called). All 4
+      are aspects of ONE logical behavior (catch-lane routing) and
+      the test name is precise ("entry pending→processing write
+      throw routes through catch (transitions to failed)"). No
+      "and" in the test name. This is well-shaped per testing.md
+      and the multi-assert is justified — INFO only because some
+      reviewers may flag multi-assertion as a smell without
+      reading the context.
+    evidence: |
+      worker.test.ts:573 — single it() block; assertions all
+      describe the same control-flow path. The "Stage loop never
+      ran because the entry transition threw first" assertion
+      is genuinely redundant defensive evidence and acceptable.
+    recommended_action: No change required. Mentioned for completeness only.
+
+  - id: F-tests-pass2-5
+    severity: INFO
+    file: packages/api/src/worker.test.ts
+    line: 179, 566
+    plan_ref: testing.md § 6 — "permanently @skip'd tests are invisible technical debt"
+    summary: |
+      Two it.todo() entries (EC-15 retry-1 deferred to backlog
+      r4-api-parsing-retry-once-only; F-inf-5 re-entrancy guard
+      verified by inspection + integration). Both are documented
+      with explicit backlog/integration references. testing.md § 6
+      bans permanently @skip'd tests as invisible debt — these
+      it.todo entries ARE visible at vitest --reporter=verbose
+      and have concrete unblock conditions (the backlog slice +
+      the inspection-already-verified status). Not a violation.
+    evidence: |
+      worker.test.ts:170-181 — 11 lines of justification before
+      it.todo('EC-15: ...').
+      worker.test.ts:554-566 — 12 lines of justification before
+      it.todo('F-inf-5 — ...').
+    recommended_action: No change. Both deferrals satisfy testing.md.
+
+verdict_summary: |
+  v1.4 absorption is well-shaped from a test-quality standpoint. The
+  3 new tests (worker.test.ts F-dom-inf-2026-06-07-2,
+  worker-stage-executor.test.ts F-dom-pipe-NEW-1,
+  documents.contract.test.ts F-dom-pipe-NEW-1) are AAA-clean,
+  deterministic, single-behavior, assert real production strings, and
+  introduce no redundancy with pre-existing tests. The pyramid is
+  healthy (162 unit / 28 integration / 0 e2e + separate dogfood-run
+  cycle). Zero skipped/only leaks; two it.todo with documented
+  deferrals are not violations. Three remaining gaps deserve mention:
+  (1) whitespace-only content is named in the plan as a target but not
+  asserted, (2) the F-dom-pipe-NEW-2 vector-dim guard added in the
+  SAME v1.4 commit has no test, (3) the F-dom-inf-2026-06-07-3
+  clearInterval-before-write ordering isn't pinned. These are all
+  recoverable MEDIUM/LOW findings — none are BLOCKER. Recommend
+  absorption in a follow-up commit or backlog the dim-parity test
+  alongside the eventual embedder-swap slice.
+
+total_findings: 5
+severity_breakdown:
+  BLOCKER: 0
+  HIGH: 0
+  MEDIUM: 2
+  LOW: 1
+  INFO: 2

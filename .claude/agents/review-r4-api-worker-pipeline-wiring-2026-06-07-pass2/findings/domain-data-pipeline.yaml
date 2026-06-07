@@ -1,0 +1,362 @@
+agent: review-r4-api-worker-pipeline-wiring-domain-data-pipeline
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring (PASS 2 / re-re-review)
+pass: 2
+domain: data-pipeline
+v1_4_absorption_commits_in_scope:
+  - 4990a33 docs(review) re-review report 2026-06-07 NEEDS_FIXES (0 BLOCKER, 2 HIGH)
+  - 3aee6c6 fix(api,docs) v1.4 re-review HIGH + MEDIUM absorption (this commit closes F-dom-pipe-NEW-1 + F-dom-pipe-NEW-2)
+  - 6cebb53 chore(attest) refresh attestation v1.3 -> v1.4
+
+pass1_findings_disposition:
+  F-dom-pipe-NEW-1:
+    pass1_severity: HIGH
+    pass2_status: ABSORBED + VERIFIED at BOTH boundary AND defense-in-depth
+    evidence:
+      - "packages/api/src/server/handlers/documents.ts:250-255 — POST /raw rejects body.content.length === 0 with 422 empty_content BEFORE enqueueing the pg-boss job (no queue.send fires); queue idempotent."
+      - "packages/api/src/worker-stage-executor.ts:150-156 — defense-in-depth zero-fragment guard fires AFTER chunkStage returns; throws loud so worker.ts catch block (line 276) transitions doc to 'failed' honestly."
+      - "packages/api/tests/contract/documents.contract.test.ts:168-184 — F-dom-pipe-NEW-1 contract test: asserts 422 + body.error === 'empty_content' + queue.send NOT called."
+      - "packages/api/src/worker-stage-executor.test.ts:249-260 — F-dom-pipe-NEW-1 unit test: asserts executor('parsing', doc{raw_content:''}) throws /parsing produced zero fragments/."
+    silent_fake_ready_failure_mode_closed: TRUE (for strict-empty content; see F-dom-pipe-PASS2-1 for whitespace-only residual)
+    code_path_verified: |
+      Empty body.content -> handler 422 (no enqueue) -> queue.send not called -> worker never sees the job.
+      Future code path that bypasses handler (custom executor swap, direct queue.send): worker-stage-executor.ts:150-156
+      throws on chunked.fragments.length === 0 -> worker.ts catch lane transitions to status='failed' -> observable by operator.
+  F-dom-pipe-NEW-2:
+    pass1_severity: MEDIUM
+    pass2_status: PARTIALLY ABSORBED — guard wired in code; NO UNIT TEST per Unbreakable Rule 7
+    evidence_present:
+      - "packages/api/src/worker-stage-executor.ts:178-184 — guard fires inside 'embedding' case: throws when embedded.vectors[0]?.length !== 1536 BEFORE returning ctx to worker loop. Worker loop then enters 'storing' case which calls storeStage (which opens the pg transaction). So the guard fires BEFORE storeStage opens any tx — confirmed correct ordering."
+    evidence_missing:
+      - "NO unit test in worker-stage-executor.test.ts exercising the guard. Search grepped F-dom-pipe-NEW-2|1536|EMBEDDINGS_DIM|vector dim across worker-stage-executor.test.ts and worker.test.ts returned EMPTY. The pass 1 recommended_action explicitly requested: 'Add unit test in worker-stage-executor.test.ts injecting a synthetic embedder that returns 512-dim vectors and asserting the throw.' This was not delivered in v1.4."
+    severity_at_pass2: LOW (was MEDIUM at pass 1; downgraded because the GUARD is present, only the test is missing — Unbreakable Rule 7 violation but not a runtime defect)
+  F-dom-pipe-NEW-3:
+    pass1_severity: MEDIUM
+    pass2_status: NOT ABSORBED — re-fires
+    evidence:
+      - "worker.ts:282-308 catch block: F-dom-inf-2026-06-07-3 absorption added clearInterval(pollTimer) at the TOP of catch, but the deleting->failed transition race STILL produces noise log."
+      - "grep for 'skipping failed-state\\|current.status === processing' in worker.ts returns EMPTY — the recommended fix from pass 1 (guard the update with a current.status === 'processing' check) was not adopted."
+      - "Pass 1 finding pre-condition still holds: PostgresDocumentsRepository.update throws 'invalid transition deleting -> failed' when doc is already 'deleting'; v1.4 try/catch (worker.ts:292-307) catches the throw and logs 'failed-state transition error; original stage error preserved below' — noise the operator sees as ERROR when behavior is correct."
+  F-dom-pipe-NEW-4:
+    pass1_severity: LOW
+    pass2_status: NOT ABSORBED (out of scope for the v1.4 HIGH+MEDIUM cluster)
+    evidence:
+      - "scenario.ts JSDoc at line 314 (per pass 1) still references 'openai_cost_usd>0 assertion is skipped when no key'; v1.4 commit 3aee6c6 did not touch packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts."
+  F-dom-pipe-NEW-5:
+    pass1_severity: INFO
+    pass2_status: NOT ABSORBED (pre-existing R1.3 latent failure mode; out of slice scope)
+
+domain_specific_patterns_checked:
+  - F-dom-pipe-NEW-1 fake-ready failure mode genuinely impossible at BOTH handler boundary (422) AND worker defense-in-depth (throw chunked.fragments.length === 0)
+  - F-dom-pipe-NEW-2 EMBEDDINGS_DIM 1536 parity guard FIRES BEFORE storeStage opens pg transaction (verified via switch case ordering)
+  - parity between ingest.ts (lib orchestrator) and worker-stage-executor.ts (api orchestrator) for dim-mismatch behavior
+  - chunker contract integrity (chunk-stage.ts:9-11 invariant + worker honors orchestrator-responsibility clause)
+  - worker.ts catch lane reachability for entry-write throw (F-dom-inf-2026-06-07-2 — pending->processing transition + first webhook moved INSIDE try)
+  - clearInterval ordering vs catch transition writes (F-dom-inf-2026-06-07-3 — duplicate clearInterval at TOP of catch)
+  - 5-state DocumentStatus machine + strict canTransition guard at update()
+  - dogfood scenario s002 sub-case 5 frontmatter contract honesty
+
+findings:
+  - id: F-dom-pipe-PASS2-1
+    severity: MEDIUM
+    file: packages/api/src/worker-stage-executor.ts
+    line: 150-156
+    plan_ref: |
+      Plan v1.2 Risk 7 / Goal renegotiation — silent-fake-ready is the failure
+      mode the slice exists to close. v1.4 absorption claim references both
+      handler boundary AND worker defense-in-depth; the worker code comment
+      at line 153 EXPLICITLY claims to handle "input may be empty or
+      whitespace-only".
+    domain_anchor: |
+      Unbreakable Rule 3 (Honestidade Extrema) + Unbreakable Rule 8 (Valide na entrada).
+      packages/rag/src/loaders/txt-loader.ts:15-17 early-returns ONLY when
+      text.length === 0 (strict empty). packages/rag/src/chunkers/recursive-character-chunker.ts:202
+      early-returns ONLY when text.length === 0. For text === '   ' (three spaces)
+      both checks PASS, chunker emits 1 fragment with text='   ', embed-stage
+      embeds it, storeStage writes 1 chunk row + 1 embedding row, worker
+      transitions doc to 'ready'.
+    summary: |
+      Whitespace-only residual: handler guard is body.content.length === 0
+      (handlers/documents.ts:250) — strict empty only. Worker guard is
+      chunked.fragments.length === 0 (worker-stage-executor.ts:150) — also
+      strict empty. Neither catches whitespace-only input: POST /raw {content:'   '}
+      gets 202, worker chunks '   ' to 1 fragment (chunker default separators
+      pass whitespace through goodSplits → mergeSplits → 1 fragment of '   '),
+      embedding stage embeds it (stub or OpenAI both happily embed whitespace),
+      storeStage writes a chunk row with text='   ' + embedding, doc transitions
+      to status='ready'. The doc is functionally garbage (a whitespace-only
+      "ready" document polluting retrieval results), but the worker comment
+      at line 153 CLAIMS "input may be empty or whitespace-only" — code does
+      not match comment. This is a smaller-blast-radius re-fire of F-dom-pipe-NEW-1
+      (full empty was closed; whitespace-only was not).
+    evidence: |
+      ```ts
+      // handlers/documents.ts:250-255 — only strict empty
+      if (body.content.length === 0) {
+        return c.json({ error: 'empty_content', ... }, 422);
+      }
+      // does NOT catch body.content.trim().length === 0
+      ```
+      ```ts
+      // worker-stage-executor.ts:150-156 — guard text + comment mismatch
+      if (chunked.fragments.length === 0) {
+        throw new Error(
+          `[worker] parsing produced zero fragments for doc=${doc.id} ` +
+            `(input may be empty or whitespace-only); refusing to ` +
+            //                ^^^^^^^^^^^^^^^^^^^^^^^^^ — claim
+            `transition to 'ready' with no content`,
+        );
+      }
+      // Whitespace-only inputs produce chunked.fragments.length === 1,
+      // not 0. The "whitespace-only" claim is false.
+      ```
+      ```ts
+      // recursive-character-chunker.ts:200-227 — yields 1 fragment for '   '
+      const { text, ... } = await collectInput(input);     // text = '   '
+      if (text.length === 0) return;                       // FALSE for '   '
+      const pieces = recursiveSplit(text, ...);            // = ['   ']
+      for (const piece of pieces) {
+        if (piece.length === 0) continue;                  // skip if empty
+        // emits fragment for non-empty piece (incl. whitespace)
+        yield fragment;
+      }
+      ```
+    recommended_action: |
+      Two-part fix (defense-in-depth):
+        1. Handler boundary (preferred — fail-fastest): change
+           handlers/documents.ts:250 from
+             if (body.content.length === 0) { ... }
+           to
+             if (body.content.trim().length === 0) { ... }
+           Change error code to 'empty_or_whitespace_content' OR keep
+           'empty_content' for backward compat with the contract test (the
+           latter risks honesty-rule micro-violation since whitespace is not
+           strictly "empty").
+        2. Worker defense-in-depth: weaken the misleading comment at line
+           153 to match reality OR add a whitespace check upstream of the
+           fragments.length === 0 guard:
+             const hasNonWhitespace = chunked.fragments.some(
+               (f) => f.text.trim().length > 0
+             );
+             if (chunked.fragments.length === 0 || !hasNonWhitespace) {
+               throw new Error(
+                 `[worker] parsing produced zero usable fragments for ` +
+                 `doc=${doc.id} (input was empty or whitespace-only); ...`
+               );
+             }
+        3. Add contract test in documents.contract.test.ts asserting POST /raw
+           {content: '   '} returns 422.
+        4. Add unit test in worker-stage-executor.test.ts asserting the
+           whitespace-only worker guard.
+    domain_falls_outside_generic_review_because: |
+      The worker COMMENT explicitly claims to handle whitespace-only — only a
+      data-pipeline domain reviewer who actually traced the txt-loader +
+      recursive-character-chunker behavior on whitespace input would catch the
+      mismatch. A generic reviewer sees "guard present, comment correct, ship it".
+      The pathology is functionally the same as F-dom-pipe-NEW-1 (silent fake-
+      ready) at a smaller blast radius, which is exactly the recurrence pattern
+      the slice's Risk 7 exists to eliminate.
+
+  - id: F-dom-pipe-PASS2-2
+    severity: LOW
+    file: packages/api/src/worker-stage-executor.ts
+    line: 178-184
+    plan_ref: |
+      Pass 1 F-dom-pipe-NEW-2 recommended_action — "Add unit test in
+      worker-stage-executor.test.ts injecting a synthetic embedder that
+      returns 512-dim vectors and asserting the throw."
+    domain_anchor: |
+      Unbreakable Rule 7 (Se Não Tem Teste, Não Funciona) + § 3 — "Todo bug
+      corrigido DEVE gerar um teste de regressão antes do fix. Primeiro
+      escreva o teste que falha, depois corrija."
+    summary: |
+      v1.4 absorption added the EMBEDDINGS_DIM=1536 parity guard at
+      worker-stage-executor.ts:178-184 (good — wired BEFORE storeStage opens
+      its pg transaction, parity with ingest.ts:97-107 achieved). But no
+      unit test exercises the guard. grep for /F-dom-pipe-NEW-2|1536|
+      EMBEDDINGS_DIM|vector dim/ in worker-stage-executor.test.ts and
+      worker.test.ts returned EMPTY. Per Unbreakable Rule 7, code without
+      a test is code that functions by coincidence. A future refactor (e.g.,
+      swapping the inline 1536 magic for an env-var override) could silently
+      remove the guard with no signal.
+    evidence: |
+      ```ts
+      // worker-stage-executor.ts:178-184 — guard present in code
+      if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== 1536) {
+        throw new Error(
+          `[worker] embedder produced unexpected vector dim ` +
+            `${embedded.vectors[0]?.length ?? 'undefined'} for doc=${doc.id}; ` +
+            `expected 1536 (pgvector schema R0.2)`,
+        );
+      }
+      ```
+      ```bash
+      # No test exercises the guard
+      $ grep -n "F-dom-pipe-NEW-2\|1536\|vector dim\|EMBEDDINGS_DIM" \
+          packages/api/src/worker-stage-executor.test.ts \
+          packages/api/src/worker.test.ts
+      # (empty output)
+      ```
+    recommended_action: |
+      Add a unit test to worker-stage-executor.test.ts that injects a synthetic
+      embedder returning 512-dim vectors (or 1024, any non-1536 dim) and
+      asserts the executor('embedding', ...) call throws /expected 1536/. The
+      test needs to first run 'parsing' to populate ctx.chunked, then run
+      'embedding' with the synthetic embedder. Because buildDefaultStageExecutor
+      hardcodes the embedder via OPENAI_API_KEY presence, the test should
+      either:
+        (a) construct a parallel test executor by extracting the embedder seam
+            (refactor surface — moderately invasive); OR
+        (b) use vi.mock on '@usetheo/rag/embedders' to override createStubEmbedder
+            to return a synthetic that emits 512-dim vectors (minimal — preferred).
+    domain_falls_outside_generic_review_because: |
+      Per pass 1 finding F-dom-pipe-NEW-2 — the defense-in-depth principle for
+      TWO orchestration paths (ingest.ts + worker-stage-executor.ts) against ONE
+      schema is a data-pipeline domain concern. A generic reviewer would see
+      "guard added, ship it" and miss the missing regression test.
+
+  - id: F-dom-pipe-PASS2-3
+    severity: LOW
+    file: packages/api/src/worker-stage-executor.ts
+    line: 178
+    plan_ref: |
+      ingest.ts:37 declares `const EMBEDDINGS_DIM = 1536` as a NAMED constant
+      with comment "pgvector schema column dimension (R0.2)". worker-stage-
+      executor.ts inlines `1536` as a magic number.
+    domain_anchor: |
+      DRY — "Each conhecimento do sistema deve ter uma representação única e
+      autoritativa." The pgvector dim is a single piece of system knowledge
+      (the schema column type vector(1536)).
+    summary: |
+      Parity drift: ingest.ts uses a named constant EMBEDDINGS_DIM=1536
+      (single source of truth, easy to grep for); worker-stage-executor.ts
+      uses an inline magic number `1536`. If the pgvector schema column ever
+      changes (e.g., to 3072 for text-embedding-3-large native dim), the
+      operator needs to find ALL hardcoded sites. The lib's index.ts:75-82
+      exports the 4 stage closures + types but does NOT export
+      EMBEDDINGS_DIM, so the worker-side composition root has no idiomatic
+      way to re-use the lib's constant without an additional public export.
+    evidence: |
+      ```ts
+      // packages/rag/src/pipeline/ingest.ts:37
+      const EMBEDDINGS_DIM = 1536;
+      // packages/rag/src/pipeline/ingest.ts:97
+      if (embedded.vectors[0]!.length !== EMBEDDINGS_DIM) { ... }
+      ```
+      ```ts
+      // packages/api/src/worker-stage-executor.ts:178
+      if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== 1536) {
+      //                                                                ^^^^ magic
+      ```
+      ```ts
+      // packages/rag/src/pipeline/index.ts:75-82 — EMBEDDINGS_DIM NOT exported
+      export { parseStage } from './stages/parse-stage.js';
+      export { chunkStage } from './stages/chunk-stage.js';
+      export { embedStage } from './stages/embed-stage.js';
+      export { storeStage } from './stages/store-stage.js';
+      // no EMBEDDINGS_DIM
+      ```
+    recommended_action: |
+      Two equivalent paths, low priority:
+        (a) Export EMBEDDINGS_DIM from @usetheo/rag/pipeline and import it
+            in worker-stage-executor.ts (lib-as-source-of-truth — preferred);
+        (b) Declare a local `const EMBEDDINGS_DIM = 1536` at the top of
+            worker-stage-executor.ts with a comment cross-referencing the
+            lib (KISS — accepts mild duplication for module independence).
+      Option (a) is the proper DRY answer but requires a lib API surface
+      change; option (b) ships immediately with no breakage. Either way,
+      remove the magic number from line 178.
+    domain_falls_outside_generic_review_because: |
+      A generic reviewer would not connect the pgvector schema column
+      definition (in the schema migration) to the worker-side parity guard
+      and the lib-side EMBEDDINGS_DIM constant — the linkage is a data-
+      pipeline domain concern (knowledge of where the "dim" is declared in
+      the system).
+
+  - id: F-dom-pipe-PASS2-4
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 178
+    plan_ref: |
+      Pass 1 F-dom-pipe-NEW-2 mentioned that the OpenAI embedder permits
+      Matryoshka dim override via createOpenAIEmbedder({ dimensions: 512 }).
+      v1.4 absorption added the 1536 parity guard but did not document the
+      Matryoshka conflict.
+    domain_anchor: |
+      packages/rag/src/embedders/openai-embedder.ts allows operators to pass
+      `dimensions: 512` to text-embedding-3-small (last element of allowedDims
+      tuple [512, 1536]). The worker's 1536 guard makes this configuration
+      impossible without code changes.
+    summary: |
+      Informational — Matryoshka dim override is now BLOCKED by the
+      worker's hardcoded 1536 guard. This is correct behavior given the
+      pgvector schema column is vector(1536), but the failure-mode is now
+      a worker throw instead of a pg constraint error. Operators who
+      pre-v1.4 might have overridden loadModules to inject
+      createOpenAIEmbedder({dimensions:512}) will now get a clean failure
+      with the new error message ("expected 1536 (pgvector schema R0.2)").
+      Suggest documenting this in the OpenAPI for POST /v1/documents/raw OR
+      in worker-stage-executor.ts JSDoc so future operators understand WHY
+      the guard fires.
+    evidence: |
+      ```ts
+      // worker-stage-executor.ts:178-184 (v1.4 absorbed)
+      if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== 1536) {
+        throw new Error(`... expected 1536 (pgvector schema R0.2)`);
+      }
+      ```
+    recommended_action: |
+      Add a sentence to the worker-stage-executor.ts module-level JSDoc
+      (lines 1-17): "Default embedder is locked at 1536-dim (text-embedding-
+      3-small native) to match the pgvector vector(1536) schema column from
+      R0.2. Matryoshka dim override (e.g., createOpenAIEmbedder({dimensions:
+      512})) requires changing the pgvector schema column FIRST and is
+      explicitly out of scope for this slice." Add backlog entry
+      'r4-pipeline-matryoshka-dim-override' for the multi-schema-column
+      slice that would enable dim flexibility.
+    domain_falls_outside_generic_review_because: |
+      The link between Matryoshka dim overrides, the pgvector schema column,
+      and the worker-side guard is a data-pipeline domain concern that a
+      generic reviewer would not surface.
+
+re_verification_of_pass1_findings:
+  F-dom-pipe-NEW-1_silent_fake_ready_now_genuinely_impossible:
+    handler_boundary: PASS — strict-empty content rejected with 422 BEFORE enqueue (handlers/documents.ts:250-255, contract test at documents.contract.test.ts:168)
+    worker_defense_in_depth: PASS — chunked.fragments.length === 0 throws (worker-stage-executor.ts:150-156, unit test at worker-stage-executor.test.ts:249)
+    residual_whitespace_only_path: REMAINS OPEN — see F-dom-pipe-PASS2-1 above (whitespace-only inputs still produce status='ready' with 1 chunk of whitespace; smaller blast radius than empty but same pathology)
+    integration_e2e_test: NOT ADDED — pass 1 recommended_action also asked for "integration test that seeds a doc with raw_content:'' and asserts status ends up 'failed', NOT 'ready'". v1.4 only added the contract-level handler test + the unit-level worker test. The defense-in-depth path is therefore unit-tested in isolation but not e2e-tested. Acceptable trade-off; flagged as INFO observation.
+  F-dom-pipe-NEW-2_embeddings_dim_guard_fires_before_storeStage:
+    correct_ordering: PASS — embedding case (worker-stage-executor.ts:162-189) returns ctx after parity check; the SWITCH dispatches to 'storing' case on the next worker loop iteration, which is where storeStage opens its pg transaction. The guard fires inside 'embedding' BEFORE the next iteration.
+    parity_with_ingest_ts: SEMANTICALLY EQUIVALENT — both reject vectors[0].length !== 1536. ingest.ts uses a named constant; worker uses a magic number (see F-dom-pipe-PASS2-3 above). ingest.ts also has a separate vectors.length === 0 guard; worker relies on embed-stage's parity guard (vectors.length === fragments.length) + worker's own zero-fragment guard at parsing stage. Functionally equivalent through chain composition.
+    unit_test_present: FAIL — no unit test exercises the dim-mismatch guard (see F-dom-pipe-PASS2-2 above)
+
+v1_4_introduced_new_defects:
+  chunker_contract_violation: NONE — worker honors chunk-stage.ts:9-11 "orchestrator responsibility" clause by treating zero-fragment as an error at the worker level
+  parity_drift_ingest_ts_vs_worker_stage_executor_ts: MILD — magic number vs named constant; functionally equivalent; logged as F-dom-pipe-PASS2-3 (LOW)
+  embed_stage_contract_violation: NONE — worker still relies on embed-stage's vectors.length === fragments.length parity guard; the new 1536 guard is additive
+  store_stage_contract_violation: NONE — worker still passes collection_id + doc_id, still honors aborted sentinel
+  state_machine_violations: NONE NEW (F-dom-pipe-NEW-3 from pass 1 still open but is not new)
+  token_bucket_consumption: NONE — embedding branch still calls embedStage with tokenBucket + embedKey; no change in v1.4
+
+DIP_boundary_check_pass2:
+  status: PASS (unchanged from pass 1)
+  evidence: |
+    worker.ts has ZERO @usetheo/rag imports. All lib imports (parseStage,
+    chunkStage, embedStage, storeStage, createTxtLoader, createOpenAIEmbedder,
+    createStubEmbedder, createRecursiveCharacterChunker, createTiktokenTokenizer,
+    ChunkedDoc, EmbeddedDoc, ParsedDoc) are confined to worker-stage-executor.ts.
+    The ExecuteStageFn seam at worker.ts:122-127 is the domain interface; the
+    composition root satisfies it from the lib side. This is exemplary DIP.
+
+findings_summary:
+  total: 4
+  by_severity:
+    BLOCKER: 0
+    HIGH: 0
+    MEDIUM: 1
+    LOW: 2
+    INFO: 1
+  reduction_vs_pass1:
+    pass1: 5 findings (0 BLOCKER, 1 HIGH, 2 MEDIUM, 1 LOW, 1 INFO)
+    pass2: 4 findings (0 BLOCKER, 0 HIGH, 1 MEDIUM, 2 LOW, 1 INFO)
+    delta: HIGH closed (-1), MEDIUM net same (-2 closed + 1 new from whitespace-residual), LOW +1 (test gap + magic number), INFO same
+  verdict_recommendation: APPROVE WITH CAVEATS for /review handoff. The HIGH that re-fired at pass 1 (F-dom-pipe-NEW-1 fake-ready) is genuinely closed at BOTH boundary + defense-in-depth for strict-empty content; the whitespace-only residual is a smaller-blast-radius re-fire that warrants tracking but does NOT block merge. The missing unit test for F-dom-pipe-NEW-2 dim guard is a soft cap per Unbreakable Rule 7 but the guard itself is correctly placed. F-dom-pipe-NEW-3 noise-log issue is unchanged from pass 1 and is operator-visible but not behavior-incorrect.
