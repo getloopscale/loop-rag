@@ -1,0 +1,430 @@
+agent: review-r4-api-worker-pipeline-wiring-architecture
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring v1.4
+review_pass: 2 (post v1.4 absorption — commits 4990a33 / 3aee6c6 / 6cebb53)
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+pass1_baseline:
+  date: 2026-06-07
+  verdict: NEEDS_FIXES
+  finding_count: 46
+  high_count: 2
+  medium_count: 9
+  v1.4_absorption_claims:
+    - F-dom-inf-2026-06-07-2 (HIGH) — entry-transition writes moved INSIDE try
+    - F-dom-pipe-NEW-1 (HIGH) — empty content rejected with 422 + zero-fragment guard
+    - F-dom-inf-2026-06-07-3 (MEDIUM) — duplicate clearInterval at top of catch
+    - F-dom-inf-2026-06-07-1 (MEDIUM) — DLQ -> failed-state retention pool terminology
+    - F-dom-pipe-NEW-2 (MEDIUM) — EMBEDDINGS_DIM parity guard in worker-stage-executor
+    - F-arch-06 + F-arch-07 (MEDIUM) — accepted with rationale + backlog entries
+
+findings:
+  - id: F-arch-pass2-1
+    severity: HIGH
+    file: packages/api/src/worker.ts
+    line: 223-233 (entry transition) + 292-307 (catch lane)
+    plan_ref: v1.4 absorption claim for F-dom-inf-2026-06-07-2
+    summary: |
+      Partial-absorption defect — moving the entry-transition writes INSIDE
+      the try eliminates leaks ONLY when the pg update threw AFTER the row
+      was actually written (case A). In the case where the update threw
+      BEFORE writing (transient connection error, pool exhaustion, etc. —
+      case B), the row in the DB is still 'pending', and the catch lane's
+      `update(_, { status: 'failed' })` will be rejected by
+      `PostgresDocumentsRepository.update` because `canTransition('pending',
+      'failed')` returns false (only `processing→failed` and `failed→
+      processing` are allowed per ingest-state-machine.ts:54-65). The inner
+      try/catch around the catch lane swallows the transition error
+      (`transitionErr` logged, original `err` re-raised), so the row remains
+      stuck in 'pending' — re-creating the exact leak F-dom-inf-2026-06-07-2
+      was claimed to eliminate. The new unit test at worker.test.ts:573-611
+      uses a hand-rolled vi.fn() mock for docsRepo.update that does NOT
+      enforce the state machine — so the test passes despite the production
+      defect. NO integration test covers this scenario (grep -rn for
+      'entry-transition' / 'pending.*failed' in tests/integration/ returns
+      empty).
+    evidence: |
+      worker.ts:223-233 (entry transition INSIDE try):
+        if (initial.status === 'pending') {
+          await deps.docsRepo.update(docId, { status: 'processing' });
+          ...
+        }
+
+      worker.ts:292-307 (catch lane):
+        try {
+          await deps.docsRepo.update(docId, { status: 'failed' });
+          // ↑ In case B (entry write failed before landing) this call
+          //   throws "invalid transition pending -> failed" because the
+          //   row is still 'pending' in DB.
+          if (deps.webhookWriter !== undefined) {
+            await deps.webhookWriter.recordStatusTransition({
+              doc_id: docId,
+              from: 'processing',  // ← LYING: doc was never 'processing'
+              to: 'failed',
+              at: new Date(),
+            });
+          }
+        } catch (transitionErr) {
+          deps.logger.error(
+            { err: transitionErr, docId },
+            'failed-state transition error; original stage error preserved below',
+          );
+        }
+        // doc REMAINS stuck in 'pending'
+
+      documents-store-pg.ts:153-161 enforcement that the unit test mock skips:
+        if (
+          input.status !== undefined &&
+          input.status !== (existingRow.status as DocumentStatus) &&
+          !_validateStateTransition(existingRow.status as DocumentStatus, input.status)
+        ) {
+          throw new Error(
+            `PostgresDocumentsRepository.update: invalid transition ${existingRow.status} -> ${input.status}`,
+          );
+        }
+
+      ingest-state-machine.ts:52-65 declares pending→failed is NOT allowed:
+        pending: Object.freeze(new Set<DocumentStatus>(['processing', 'deleting'])),
+        // (no 'failed' in the set)
+    recommended_action: |
+      Add an explicit pre-catch state check before the catch lane's update:
+      either (a) re-read the row inside the catch and choose the catch
+      strategy based on actual current status — if still 'pending', issue
+      pending→deleting+delete or pending→processing+immediate failed; or
+      (b) widen the state machine to allow pending→failed (with ADR
+      rationale — this is a real failure mode not a contract violation).
+      Option (b) is cleaner and matches the underlying intent that "any
+      stage error including entry transition should be observable as
+      failed". Also fix the webhook payload's `from` field to reflect the
+      true prior state (not always 'processing'). Add an integration test
+      against real Postgres that simulates pool exhaustion during the
+      entry update and asserts the row reaches 'failed' (or whatever
+      terminal state the chosen fix mandates) — the existing unit test is
+      structurally incapable of catching this because mocked repos don't
+      enforce transitions.
+
+  - id: F-arch-pass2-2
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 282 + 314 (clearInterval at catch top + finally)
+    plan_ref: v1.4 absorption claim for F-dom-inf-2026-06-07-3
+    summary: |
+      The duplicate clearInterval is genuinely idempotent at the Node API
+      level (clearInterval on already-cleared handle is a documented no-op
+      — verified). The pattern is acceptable but the stated rationale
+      ("prevent a poll tick from racing the failed-state writes for a
+      pg-pool connection slot") is INCOMPLETE: a tick that has ALREADY
+      started executing the `void (async () => { ... })()` callback before
+      clearInterval fires will still run to completion in the
+      microtask/Promise queue and may still acquire a pg-pool connection
+      AFTER the catch's clearInterval. clearInterval only prevents FUTURE
+      ticks, not the in-flight callback. The `polling` re-entrancy guard
+      from F-inf-5 + the explicit `controller.abort()` semantics MAY
+      mitigate this, but the comment claim that clearInterval at the top
+      of catch "cannot race" the failed-state writes is over-stated.
+    evidence: |
+      worker.ts:197-214 (the poll uses void IIFE — fire-and-forget):
+        const pollTimer = setInterval(() => {
+          if (polling) return;
+          polling = true;
+          void (async () => {
+            try {
+              const fresh = await deps.docsRepo.get(docId);
+              // ← if this is in-flight when clearInterval fires, it
+              //   continues and may overlap the catch's writes
+              ...
+            } finally {
+              polling = false;
+            }
+          })();
+        }, 500);
+
+      worker.ts:277-282 (comment over-states):
+        // F-dom-inf-2026-06-07-3 absorbed (re-review MEDIUM): clear the
+        // poll timer FIRST so it cannot race the failed-state transition
+        // writes below for a pg-pool connection slot.
+        clearInterval(pollTimer);
+    recommended_action: |
+      Either (a) await the in-flight tick before issuing the catch's
+      writes (introduce a `pollPromise` that the catch can await — see
+      reference pattern from `pollPromise.finally(...)` in node-pg-pool
+      drain examples); or (b) downgrade the comment honesty to:
+      "clearInterval prevents FUTURE polls; an in-flight tick may still
+      execute concurrently — the impact is bounded by the `polling` flag
+      ensuring at most one tick is in-flight at any time". Option (b) is
+      KISS and matches what the code actually delivers.
+
+  - id: F-arch-pass2-3
+    severity: LOW
+    file: packages/api/src/worker.ts
+    line: 1 (file overall)
+    plan_ref: F-arch-06 (accepted with rationale + backlog deferral)
+    summary: |
+      worker.ts LoC drift — plan v1.4 § F-arch-06 cites 515 LoC; the file
+      after the v1.4 absorption is 529 LoC (verified via `wc -l`). 14 LoC
+      drift is below the 600 LoC deferral threshold (71 LoC remaining
+      headroom), so the deferral remains valid, but the plan's audit
+      record disagrees with the on-disk reality. This is a TRACKING
+      defect not a SOLID defect — the file is genuinely approaching
+      multi-responsibility (handler factory + boot factory + helpers + 3
+      exported interfaces), and the backlog deferral
+      `r4-api-worker-handler-boot-split` is correctly tracked. SRP is
+      borderline-OK: createIngestJobHandler (one factory) +
+      setupWorker (one orchestration function) + bootWorker (composition
+      root) + redactCredentialKeys (helper for boot logging) are
+      cohesive around "the worker process" but bootWorker has a
+      different reason-to-change (env injection / module loading shape)
+      from createIngestJobHandler (stage execution control flow).
+    evidence: |
+      $ wc -l packages/api/src/worker.ts
+      529 packages/api/src/worker.ts
+
+      plan v1.4 § F-arch-06 (line 12):
+        worker.ts now 515 LoC vs ≤ 500 budget...
+        future slice `r4-api-worker-handler-boot-split` MAY split if
+        the file exceeds 600 LoC.
+    recommended_action: |
+      Either (a) update the plan v1.4 absorption note to cite the
+      correct 529 LoC; or (b) acknowledge the +14 LoC drift in CHANGELOG
+      Unreleased §Changed as a tracking correction; or (c) leave both
+      records as-is since deferral remains valid. Lowest-cost is (a)
+      since the plan is the canonical record.
+
+  - id: F-arch-pass2-4
+    severity: INFO
+    file: packages/api/src/worker.ts
+    line: 295-300
+    plan_ref: v1.4 absorption side-effect of F-dom-inf-2026-06-07-2 fix
+    summary: |
+      Webhook payload integrity — the catch lane unconditionally emits
+      `from: 'processing', to: 'failed'`. After v1.4 moves the entry
+      transition INSIDE the try, in the entry-write-failure case (case
+      B above) this webhook is now LYING about the from-state because
+      the doc was never 'processing'. This is a marginal concern for
+      this slice (webhookWriter is currently optional and only seeds
+      the table for downstream R4.1.6) but it is a contract drift
+      observable to downstream consumers when webhook delivery ships.
+    evidence: |
+      worker.ts:295-300:
+        await deps.webhookWriter.recordStatusTransition({
+          doc_id: docId,
+          from: 'processing',  // ← may be 'pending' in entry-failure case
+          to: 'failed',
+          at: new Date(),
+        });
+    recommended_action: |
+      Capture the actual prior status in a local variable at the catch
+      entry (`const priorStatus = (await deps.docsRepo.get(docId))?.status
+      ?? 'unknown'`) and use it as the webhook `from` field. Defer if
+      webhookWriter remains a seed-only stub; track in
+      r4-api-worker-pipeline-ctx-typed-envelopes backlog or as a follow-up
+      to that slice.
+
+  - id: F-arch-pass2-5
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 140-156 + 173-184
+    plan_ref: v1.4 absorption claims for F-dom-pipe-NEW-1 + F-dom-pipe-NEW-2
+    summary: |
+      Defense-in-depth pattern correctly applied (handler 422 + worker
+      zero-fragment guard + embedding dim parity guard). Architecturally
+      sound — each guard fails fast at its own boundary; the new
+      `worker-stage-executor.test.ts` test pinning the zero-fragment
+      guard is well-formed (executor invoked directly with empty
+      raw_content; rejects with explicit error message). No SOLID
+      regression. The EMBEDDINGS_DIM parity guard mirrors ingest.ts'
+      orchestrator behavior (cross-checked at
+      packages/rag/src/pipeline/ingest.ts the existing guard);
+      cohesive, no DRY violation since each orchestrator has its own
+      composition needs.
+    evidence: |
+      worker-stage-executor.ts:150-156 — explicit error message + doc.id
+      worker-stage-executor.ts:178-184 — explicit dim check + R0.2 ref
+    recommended_action: No action required — clean absorption.
+
+  - id: F-arch-pass2-6
+    severity: INFO
+    file: packages/api/src/server/handlers/documents.ts
+    line: 239-253
+    plan_ref: v1.4 absorption claim for F-dom-pipe-NEW-1 handler side
+    summary: |
+      Handler-side empty-content rejection is correctly placed at the
+      boundary (before SHA256 compute, before queue.send). The 422
+      `empty_content` error envelope follows the existing handler
+      contract pattern. Contract test pinning at
+      documents.contract.test.ts:163-185 verifies the queue.send was
+      NOT called — strong evidence the handler-side guard is
+      fail-fast (Unbreakable Rule 8 § Falhe na Entrada).
+    evidence: |
+      handlers/documents.ts:248-253:
+        if (body.content.length === 0) {
+          return c.json(
+            { error: 'empty_content', detail: 'content must be non-empty' },
+            422,
+          );
+        }
+    recommended_action: No action required — clean absorption.
+
+  - id: F-arch-pass2-7
+    severity: INFO
+    file: packages/api/src/server/lib/queue.ts + packages/api/src/worker.ts (comments only)
+    line: queue.ts:32 + worker.ts:16-19, worker.ts:381-385
+    plan_ref: v1.4 absorption claim for F-dom-inf-2026-06-07-1 (terminology)
+    summary: |
+      Comment-only patch correctly replacing "pg-boss DLQ" -> "pg-boss's
+      failed-state retention pool" with the pg-boss v10 architectural
+      clarification. No code change; pure documentation accuracy fix.
+      Aligns with Honesty (Unbreakable Rule 3) since the prior wording
+      misled operators expecting a separate DLQ queue.
+    evidence: |
+      worker.ts:16-19:
+        Failures land in pg-boss's failed-state retention pool (pg-boss
+        v10 stores failed jobs in-table; there is no separate DLQ); the
+        operator triggers a NEW job via POST /v1/documents/:id/retry
+    recommended_action: No action required — clean absorption.
+
+  - id: F-arch-pass2-8
+    severity: INFO
+    file: .claude/knowledge-base/backlog.md
+    line: 89-99 (r4-api-worker-pipeline-ctx-typed-envelopes + r4-api-worker-handler-boot-split)
+    plan_ref: v1.4 absorption claim for F-arch-06 + F-arch-07
+    summary: |
+      Both deferrals are honestly tracked in backlog with explicit
+      trigger / acceptance criteria / estimated scope. The PipelineCtx
+      `unknown` deferral (F-arch-07) is properly elevated from "silent
+      acceptance" to "explicit backlog item" per the re-review concern.
+      The handler-boot-split deferral (F-arch-06) is tracked with a
+      concrete trigger (file > 600 LoC) and acceptance criteria
+      (handler factory in worker.ts + boot factory in worker-boot.ts).
+      This is the correct shape for deferred architectural debt.
+    evidence: |
+      backlog.md:89-93 — r4-api-worker-pipeline-ctx-typed-envelopes:
+        - Trigger: F-arch-07 — PipelineCtx unknown forcing 2 casts
+        - Acceptance: narrow types from @usetheo/rag/pipeline
+        - Estimated: ~10 LoC + 4-6 test updates; <2 hours
+
+      backlog.md:95-99 — r4-api-worker-handler-boot-split:
+        - Trigger: F-arch-06 — worker.ts 515 LoC > 500 budget
+        - Acceptance: split into worker.ts (handler) + worker-boot.ts (boot)
+        - Defer until: worker.ts exceeds 600 LoC
+    recommended_action: No action required — clean deferral pattern.
+
+  - id: F-arch-pass2-9
+    severity: INFO
+    file: packages/api/src/worker.test.ts
+    line: 573-611
+    plan_ref: v1.4 regression test for F-dom-inf-2026-06-07-2
+    summary: |
+      Unit test pins the post-v1.4 behavior at the mock-handler level
+      but does NOT exercise the state-machine enforcement layer (see
+      F-arch-pass2-1 above for the real defect this test misses). The
+      test itself is correctly structured at the unit-test layer
+      (Arrange-Act-Assert per testing.md §3); the gap is that this
+      mock-level guarantee does not match production behavior because
+      the real PostgresDocumentsRepository.update enforces canTransition.
+      Test pyramid hygiene: this should be paired with a real-pg
+      integration test (`worker-pipeline.integration.test.ts` or a new
+      sibling).
+    evidence: |
+      worker.test.ts:579-583 (mock impl bypasses state machine):
+        docsUpdateSpy.mockImplementation(async (_id, _patch) => {
+          updateCount += 1;
+          if (updateCount === 1) throw new Error('entry-transition pg failure');
+          return makeDoc({ status: 'failed' });  // ← no canTransition check
+        });
+    recommended_action: Pair with integration test — see F-arch-pass2-1.
+
+  - id: F-arch-pass2-10
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.ts
+    line: 1-225 (whole file unchanged structure)
+    plan_ref: F-xval-6 (v1.3) + v1.4 additions
+    summary: |
+      Composition root file remains 225 LoC (well under any LoC budget);
+      DIP respected (depends on @usetheo/rag/{chunkers,embedders,loaders,
+      pipeline} public subpaths + ./worker.js type-only); switch-based
+      stage routing is the correct shape for an Open/Closed extension
+      point (operators override via loadModules per BootWorkerDeps). No
+      SOLID regression from v1.4 additions.
+    evidence: |
+      $ wc -l packages/api/src/worker-stage-executor.ts
+      225 packages/api/src/worker-stage-executor.ts
+
+      Imports at lines 18-40 — all proper subpaths.
+    recommended_action: No action required.
+
+  - id: F-arch-pass2-11
+    severity: INFO
+    file: packages/api/src/worker-stage-executor.test.ts
+    line: 247-258
+    plan_ref: v1.4 regression test for F-dom-pipe-NEW-1 worker side
+    summary: |
+      Test correctly invokes the executor directly with empty raw_content
+      and asserts the worker-side zero-fragment guard throws. Pairs
+      with the handler-side contract test
+      (documents.contract.test.ts:163-185) for the boundary-level
+      rejection. Defense-in-depth correctly tested at both layers.
+    evidence: |
+      worker-stage-executor.test.ts:253-258:
+        const doc = makeDoc({
+          source_type: 'raw',
+          metadata: { raw_content: '' },
+        });
+        await expect(
+          executor('parsing', doc, {}, undefined),
+        ).rejects.toThrow(/parsing produced zero fragments/);
+    recommended_action: No action required — clean test.
+
+  - id: F-arch-pass2-12
+    severity: INFO
+    file: packages/api/tests/contract/documents.contract.test.ts
+    line: 163-185
+    plan_ref: v1.4 regression test for F-dom-pipe-NEW-1 handler side
+    summary: |
+      Contract test correctly asserts 422 + error code AND that
+      queue.send was NOT called — strong evidence of fail-fast at
+      boundary. Test structure follows existing handler-test patterns;
+      no architectural concerns.
+    evidence: |
+      documents.contract.test.ts:181-184:
+        expect(res.status).toBe(422);
+        const body = (await res.json()) as { error: string };
+        expect(body.error).toBe('empty_content');
+        expect(queue.send).not.toHaveBeenCalled();
+    recommended_action: No action required.
+
+summary:
+  pass2_findings_count: 12
+  new_high: 1   # F-arch-pass2-1 — partial absorption of F-dom-inf-2026-06-07-2
+  new_medium: 2  # F-arch-pass2-2 (clearInterval claim) + F-arch-pass2-3 (LoC drift)
+  new_low: 0
+  new_info: 9
+  verdict: NEEDS_FIXES
+  rationale: |
+    The v1.4 absorption batch successfully closed F-dom-pipe-NEW-1 (handler
+    boundary + worker defense-in-depth pattern), F-dom-pipe-NEW-2 (dim
+    parity), F-dom-inf-2026-06-07-1 (terminology), and the F-arch-06/07
+    deferrals are honestly tracked. However, the marquee fix for
+    F-dom-inf-2026-06-07-2 (entry-transition writes moved INSIDE try) is a
+    PARTIAL absorption — it eliminates the leak only when the entry
+    update threw AFTER writing the row, NOT when it threw before. In the
+    "before writing" case the row remains stuck in 'pending' because the
+    catch lane's pending->failed transition is rejected by the production
+    state machine. The unit test pinning the fix uses a mock that does
+    not enforce canTransition, so the test is structurally incapable of
+    catching this. No integration test exercises this path either.
+
+    The clearInterval duplication is technically idempotent (Node API
+    guaranteed) but the rationale comment over-states race-prevention —
+    an already-launched poll tick continues to run after clearInterval.
+    Comment-only honesty downgrade or pollPromise.await pattern needed.
+
+    The 14-LoC drift between plan's stated 515 and on-disk 529 for
+    worker.ts is a tracking defect, not a structural one — the deferral
+    threshold (600 LoC) remains valid.
+
+    Recommended next action: address F-arch-pass2-1 by either widening
+    the state machine to allow pending->failed (with ADR) OR adding an
+    explicit prior-status read in the catch lane; pair with an integration
+    test against real Postgres that simulates pool exhaustion during the
+    entry update. The handler-side defense-in-depth pattern from
+    F-dom-pipe-NEW-1 is the model: belt + braces at every layer where
+    integrity can be enforced.
