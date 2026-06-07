@@ -14,7 +14,7 @@ Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do pr
 ## Princípios
 
 - **Um endpoint por contrato Zod.** Toda rota REST reusa o schema da lib (`looprag/contract/*`) como source of truth para request/response. Sem definir tipos paralelos.
-- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. Sem doc drift.
+- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. Sem doc drift. **Estado atual (2026-06-07)**: os handlers v1 (collections / documents / retrievals) atualmente usam `app.post()`/`app.get()` plain — a migração para `app.openapi(createRoute(...), handler)` em todos os endpoints está escopada na fatia backlog `r4-api-openapi-public` (R4.1.5+); até essa fatia shippar, `/openapi.json` será vazio para os endpoints v1. Fix-iteration r4-api-retrievals 2026-06-07 absorve a honestidade desta divergência (Inquebrável Rule 3) sem expandir escopo para a migração — a fatia dedicada existe e está priorizada.
 - **Fatias por domínio, não por endpoint.** Uma fatia entrega TODOS os endpoints de UM domínio (CRUD + webhooks relacionados), em vez de salpicar POST aqui, GET ali. Reduz orphans + force-revisita do domínio.
 - **Pipeline reuse.** `/documents` POST consome `looprag/pipeline.ingest`; `/retrievals` POST consome `pipeline.query`; `/answers` POST consome `pipeline.answer`. Zero re-implementação.
 - **DIP nas integrações.** Pool Postgres, embedder, LLM provider são injetados em `createApp(options)`, não hard-coded. Stub providers para CI/teste.

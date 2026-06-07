@@ -15,13 +15,13 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { createOpenAIEmbedder, createStubEmbedder } from 'looprag/embedders';
 import type { Embedder } from 'looprag/embedders';
 import { createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import { selectEmbedder } from './_internal/embedder-selection.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
@@ -85,12 +85,6 @@ export interface CreateAppOptions {
   readonly collectionsRepository?: CollectionsRepository;
 }
 
-function selectEmbedder(options: CreateAppOptions): Embedder {
-  if (options.embedder !== undefined) return options.embedder;
-  const hasOpenAI = (process.env['OPENAI_API_KEY'] ?? '').length > 0;
-  return hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({ dimensions: 1536 });
-}
-
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
   if (options.collectionsRepository !== undefined) return options.collectionsRepository;
   return options.pool === undefined
@@ -128,7 +122,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const retriever =
     options.retriever ??
     (options.pool !== undefined
-      ? createVectorRetriever({ pool: options.pool, embedder: selectEmbedder(options) })
+      ? createVectorRetriever({
+          pool: options.pool,
+          embedder: selectEmbedder(
+            options.embedder !== undefined ? { explicit: options.embedder } : {},
+          ),
+        })
       : undefined);
   if (retriever !== undefined) {
     registerRetrievalsRoutes(app, {
