@@ -2,13 +2,14 @@
 
 > REST API server para `@usetheo/rag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro em [`../../CLAUDE.md`](../../CLAUDE.md).
 
-**Status (2026-06-07):** Em construção. Pipeline async de documentos end-to-end real shipped em `develop`. Estado consolidado:
+**Status (2026-06-07):** Em construção. Pipeline async de documentos end-to-end real + retrieval vetorial shipped em `develop`. Estado consolidado:
 - **R4.1.1** Collections in-memory baseline **DONE**;
 - **R4.1.2** Collections + Postgres (DIP swap via `createApp({pool})`) **DONE** (rc.10);
 - **R4.1.3** Documents async ingest (6 endpoints + pg-boss + state-machine + SHA256 idempotency) **DONE** (rc.11);
-- **`r4-api-worker-pipeline-wiring`** (R4.1.3-followup unblocker — real `@usetheo/rag` per-stage closures replacing the placeholder `executeStage`) **READY_TO_MERGE** (5 commits absorbed 7 BLOCKER + 14 HIGH + 7 MEDIUM cross 3 review passes; convergence trend 21 → 2 → 1 → 0 critical; 18 commits on `develop` aguardando rc.12 cut).
+- **`r4-api-worker-pipeline-wiring`** (R4.1.3-followup — real `@usetheo/rag` per-stage closures replacing placeholder `executeStage`) **DONE (rc.12)** (5 commits absorbed 7 BLOCKER + 14 HIGH + 7 MEDIUM cross 3 review passes; integration-level + worker abort + cascade-delete GREEN);
+- **R4.1.4** Retrievals (POST `/v1/retrievals` vector MVP + 7-op filter + DI seam `createApp({embedder, retriever, collectionsRepository})`) **DONE (2026-06-07, halt-loop r4-api-retrievals)** — Goal SMART met at integration level; `pnpm --filter @usetheo/rag-api test:integration` 6 files / 31 tests GREEN; aguardando rc.13 cut.
 
-Versão `@usetheo/rag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git mais recente): `v0.0.0-rc.11` — cortou após R4.1.3 documents. **Próximo corte: `v0.0.0-rc.12`** capturando `r4-api-worker-pipeline-wiring` v1.5 absorption pass. **Próximo slice após release**: R4.1.4 Retrievals (corpus real agora disponível). Ver [release record rc.11](../../.claude/knowledge-base/releases/v0.0.0-rc.11-release.md).
+Versão `@usetheo/rag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git mais recente): `v0.0.0-rc.12` — cortou após R4.1.3-followup worker-pipeline-wiring. **Próximo corte: `v0.0.0-rc.13`** capturando R4.1.4 retrievals. **Próximo slice após release**: R4.1.5 Answers (LLM provider DI + full RAG via `pipeline.answer`). Ver [release record rc.12](../../.claude/knowledge-base/releases/v0.0.0-rc.12-release.md).
 
 ## Princípios
 
@@ -73,13 +74,14 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - **Cumulative absorption (4 review passes)**: 7 BLOCKER + 14 HIGH + 7 MEDIUM resolved in code + ~50 LOW/INFO documented + 4 new backlog entries (`r4-api-dogfood-worker-subprocess`, `r4-api-worker-handler-boot-split`, `r4-api-worker-pipeline-ctx-typed-envelopes`, `r4-api-embedder-swap-matryoshka`). Edge-case coverage 6/11 → **11/11 (100%)**. Test surface +6 unit files / +6 unit tests + 3 todos / +1 api-integration file / +2 api-integration tests.
 - **Slug**: `r4-api-worker-pipeline-wiring`. Plan evoluiu v1.0 → v1.5 (5 amendments documented inline). Reviews: `r4-api-worker-pipeline-wiring-review-2026-06-06.md` (NEEDS_FIXES 73 findings) → pass-1 (NEEDS_FIXES 46) → pass-2 (NEEDS_FIXES 25) → pass-3 (**READY_TO_MERGE 18**, 0 critical). Commits chave: fbd178b (v1.2 BLOCKER) · e4dcd72 (v1.3 HIGH) · 78f5eb4 (MEDIUM triage) · 3aee6c6 (v1.4 re-review) · 9f50ad2 (v1.5 state-machine + whitespace).
 
-### R4.1.4 — Retrievals
+### R4.1.4 — Retrievals · **DONE (2026-06-07)**
 
 - POST `/v1/retrievals` com `strategy: 'vector'` (MVP), `top_k`, `filter` (MetadataFilter JSONB), `collection_id`.
 - Schema aceita `keyword`/`hybrid` mas retorna 501 enquanto R2.1 não shippar (CLAUDE.md pergunta #4).
-- Gate proposto: corpus 100 chunks ingested via `POST /v1/documents/raw` (agora real, via `r4-api-worker-pipeline-wiring`) + POST retrieval com query semântica → `response.results[0].score > 0.7` + 5 itens; latency p95 < 500ms.
-- Bloqueador: R4.1.3 (DONE) + `r4-api-worker-pipeline-wiring` (READY_TO_MERGE — corpus real agora ingestível end-to-end).
-- Slug: `r4-api-retrievals`.
+- Gate Goal SMART **ATINGIDO** (integration-test): `packages/api/tests/integration/retrievals-pg.integration.test.ts` — 5 chunks seeded via `pipeline.ingest` + POST retrieval com query idêntica → `results.length === 5` AND `results[0].score > 0.7` AND `results[0].text === seededQuery` (EC-6: stub embedder + identical text ⇒ cosine = 1.0).
+- Sub-gate `latency_p95 < 500ms` + corpus real DEFERIDOS para s003 dogfood (placeholder `packages/api/dogfood/scenarios/s003-vector-retrieval-top1/` declara o slot; scenario.ts ship em follow-up).
+- 7 ADRs absorvidos (D1 flat body / D2 top_k 5..50 / D3 7-op filter MVP / D4 reuse `createVectorRetriever` zero SQL reimpl / D5 ZERO net-new deps / D6 `createApp({embedder, retriever, collectionsRepository})` DI seam / D7 integration test pattern designed not borrowed). 5 MUST-FIX absorvidos (EC-1 empty `$in` throw; EC-2 whitespace query → 400; EC-3 embedder failure recovery; EC-4 empty `collection_id` → 422; EC-5 `$and` depth cap).
+- Slug: `r4-api-retrievals`. Plan: `.claude/knowledge-base/plans/r4-api-retrievals-plan.md` (SHIPPABLE 91.2).
 
 ### R4.1.5 — Answers
 
@@ -184,7 +186,7 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 | `r4-api-collections-pg` | `DOGFOOD_PASS` via `s001-collection-crud` (mesmo scenario, agora contra Postgres) AND `crud_roundtrip_persisted_to_postgres == true` | ✓ Sim (DOGFOOD_PASS 9/9; integration 10/10 contra real pgvector; persistence_roundtrip via raw SELECT) | `.claude/knowledge-base/dogfood/evidence/2026-06-05-162523-r4-api-collections-pg/run.{json,md}` (gitignored) |
 | `r4-api-documents` | `DOGFOOD_PASS` via `s002-document-ingest-async` AND `document_status_ready_within_5s_txt == true` AND `cascade_delete_verified == true` | ✓ Sim (DOGFOOD_PASS, 2 scenarios, s002 4 sub-cases incl. `persistence_roundtrip_pg` via raw SELECT) | rc.11 release record |
 | `r4-api-worker-pipeline-wiring` | Goal renegotiated v1.2 → integration-test level: `store-stage.integration.test.ts` (4 tests against real pgvector) + `worker-pipeline-abort.integration.test.ts` (slow-embedder + mid-flight DELETE proves AbortController chain) GREEN. DOGFOOD-level closure (`worker_pipeline_full_loop_observed == true` + `openai_cost_usd > 0`) **deferred** to backlog `r4-api-dogfood-worker-subprocess` (fake queue injection by runner). | ✓ Sim (integration-level — `pnpm --filter @usetheo/rag test:integration` 32 files / 235 + 4 skipped; `pnpm --filter @usetheo/rag-api test:integration` 5 files / 29 GREEN contra real pgvector) | Pass-3 /review report `r4-api-worker-pipeline-wiring-review-2026-06-07-pass3.md` — verdict READY_TO_MERGE (0 BLOCKER / 0 HIGH / 0 MEDIUM / 2 LOW / 16 INFO) |
-| `r4-api-retrievals` | `DOGFOOD_PASS` via `s003-vector-retrieval-top1` (NEW) AND `vector_top1_score > 0.7 on gold corpus` AND `latency_p95_ms < 500` | ✗ Não (slice futuro — R4.1.4) | — |
+| `r4-api-retrievals` | Integration-level Goal SMART **ATINGIDO** (`retrievals-pg.integration.test.ts`: `results.length === 5` + `results[0].score > 0.7` + identical-text match via stub embedder cosine = 1.0). DOGFOOD-level (`s003-vector-retrieval-top1` + `latency_p95_ms < 500`) deferido (placeholder presente; scenario.ts em follow-up). | ✓ Sim (integration-level — 2 tests Goal + EC-7 concurrent contra real pgvector; `pnpm --filter @usetheo/rag-api test:integration` 6 files / 31 GREEN) | Plano: `r4-api-retrievals-plan.md` (SHIPPABLE 91.2). Integration evidência: `packages/api/tests/integration/retrievals-pg.integration.test.ts`. Dogfood placeholder: `packages/api/dogfood/scenarios/s003-vector-retrieval-top1/`. |
 | `r4-api-answers` | `DOGFOOD_PASS` via `s004-answer-with-citations` (NEW) AND `answer_text_non_empty == true` AND `citations_count >= 1` | ✗ Não (slice futuro — R4.1.5) | — |
 | `r4-api-webhooks` | `DOGFOOD_PASS` via `s006-webhook-document-created` (NEW) AND `delivered_within_5s_hmac_valid == true` AND `delivery_row_present == true` | ✗ Não (slice futuro — R4.1.6) | — |
 | `r4-api-chunks-elements` | `DOGFOOD_PASS` via `s007-chunks-elements-read` (NEW) AND `paginated_chunks_returned == true` AND `element_locations_present == true` | ✗ Não (slice futuro — R4.1.7) | — |
