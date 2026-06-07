@@ -8,7 +8,22 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.0.0-rc.12] - 2026-06-07
+
+### Added
 - **R4.1.3-followup `r4-api-worker-pipeline-wiring` — Real `pipeline.ingest` replaces placeholder `executeStage`**: `looprag-api` worker now ingests documents end-to-end via real lib stage closures (T1.1-T1.4 extracted parseStage / chunkStage / embedStage / storeStage; T2.1 thin orchestrator over them). Worker handler routes via `executeStage(stage, doc, ctx, opts)` switch (T3.1) with per-job `AbortController` + `setInterval(500)` status poll (T3.2: EC-1 try/catch on poll callback; EC-2 `get()===undefined` treated as deleting; EC-7 `clearInterval` in `finally`; EC-9 terminal status skips abort). Token-bucket consume relocated INTO `embedStage` (T3.3, Q3). Listless-on-retry skip removed from worker iteration loop (T3.4, Q6 — was cosmetic). NEW `packages/api/src/worker-stage-executor.ts` composition root wires `parseStage + chunkStage` at 'parsing' / `embedStage` at 'embedding' / `storeStage` at 'storing' against default TXT loader + recursive chunker + OpenAI embedder (when `OPENAI_API_KEY` set) or stub. NEW integration tests `packages/api/tests/integration/worker-pipeline.integration.test.ts` (T5.1: documents.status=ready + chunks>0 + embeddings>0 against real pgvector; T5.2 + EC-7: abort + clearInterval). NEW dogfood sub-case 5 `worker_pipeline_full_loop_observed` in s002 (EC-11 timeout-message absorbed). Handler `POST /v1/documents/raw` now persists `body.content` in `documents.metadata.raw_content` (worker reads it; bounded by 10 MiB; BlobStore migration backlogged as `r4-api-documents-blob-storage`). End-to-end verified: 16 files / 133 tests + 1 todo (api), 41 files / 303 tests (rag), typecheck + lint clean, integration tests 4 files / 27 tests GREEN against real pgvector.
+
 
 ### Changed
 - **BREAKING (`looprag`): `IngestInput.doc_id: string` is now REQUIRED** (Q7 + ADR D4). Lib stages no longer `INSERT documents` or `UPDATE documents.status` — document row creation is 100% api-handler-owned. External consumers MUST pre-INSERT a documents row before calling `pipeline.ingest()`. Runtime guard rejects whitespace via `trim().length === 0` (EC-4). Only in-tree consumers exist (e2e integration test + dogfood pipeline script); updated atomically in T2.3. Project still in pre-release (0.0.0-rc.x) — this BREAKING change is absorbed within the rc bump.
@@ -16,11 +31,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **R4.1.3 plan Risk 7 (F-pipe-6/15 — placeholder fake-ready) RESOLVED** by removal of `LOOPRAG_ALLOW_PLACEHOLDER_WORKER` env gate.
 - **R4.1.3 plan Risk 10 (Goal metric renegotiation)** PARTIALLY RESOLVED — Goal SMART metric (`documents.status=ready` + `chunks>0` + `embeddings>0`) is met at INTEGRATION-TEST level (T5.1). DOGFOOD-level closure requires a worker subprocess spawn, deferred to backlog `r4-api-dogfood-worker-subprocess`.
 
-### Deprecated
 
 ### Removed
 - **`LOOPRAG_ALLOW_PLACEHOLDER_WORKER=1` boot env gate** removed from `bootWorker` (T4.1). The gate's safety function (refuse to boot the placeholder fake-ready worker) is fulfilled by the real implementation. Operators must NOT set this env in deploy scripts pointing at rc.12+ — it is now a noop.
 - **`listCompletedStages` skip-on-retry usage** removed from worker iteration loop (T3.4, Q6). The F-arch-4 batch-1 fix scope is superseded by the Q2 honest-in-memory retry decision. `readCheckpoints` and `writeCheckpoint` remain on `CheckpointsRepository` (audit / future use).
+
 
 ### Fixed
 - **R4.1.3-followup `r4-api-worker-pipeline-wiring` — re-review pass-2 v1.5 absorption (plan v1.4 → v1.5)**: pass-2 re-review (`.claude/knowledge-base/reviews/r4-api-worker-pipeline-wiring-review-2026-06-07-pass2.md`) caught 1 new HIGH + 2 cheap MEDIUM from the v1.4 absorption. Convergence trend healthy: 73 (2026-06-06) → 46 (pass 1) → 25 (pass 2). All v1.5 fixes absorbed:
