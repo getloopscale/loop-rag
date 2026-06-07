@@ -137,6 +137,23 @@ export function buildDefaultStageExecutor(
           { source: Buffer.from(rawContent, 'utf8'), sourceUri },
         );
         const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
+        // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
+        // zero-fragment guard. The handler validates empty body.content
+        // at the boundary (handlers/documents.ts), but the chunker
+        // contract per packages/rag/src/pipeline/stages/chunk-stage.ts:9-11
+        // says: "zero chunks is an error" semantics live in the
+        // orchestrator. This worker IS the orchestrator for the api
+        // path, so we throw loud here too — preventing the silent
+        // fake-ready failure mode (status='ready' with 0 chunks/0
+        // embeddings) that plan Risk 7 exists to eliminate. The catch
+        // block in worker.ts transitions to 'failed' honestly.
+        if (chunked.fragments.length === 0) {
+          throw new Error(
+            `[worker] parsing produced zero fragments for doc=${doc.id} ` +
+              `(input may be empty or whitespace-only); refusing to ` +
+              `transition to 'ready' with no content`,
+          );
+        }
         return {
           outputRef: `parsed:${doc.id}:${chunked.fragments.length}`,
           ctx: { ...ctx, parsed, chunked },
@@ -153,6 +170,18 @@ export function buildDefaultStageExecutor(
           ctx.chunked as ChunkedDoc,
           opts,
         );
+        // F-dom-pipe-NEW-2 absorbed (re-review MEDIUM): EMBEDDINGS_DIM
+        // parity guard. Mirrors ingest.ts orchestrator behavior. If a
+        // future embedder swap produces wrong-dim vectors, fail fast
+        // here instead of leaking to pgvector's CHECK constraint (late,
+        // expensive: storeStage already opened a transaction).
+        if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== 1536) {
+          throw new Error(
+            `[worker] embedder produced unexpected vector dim ` +
+              `${embedded.vectors[0]?.length ?? 'undefined'} for doc=${doc.id}; ` +
+              `expected 1536 (pgvector schema R0.2)`,
+          );
+        }
         return {
           outputRef: `embedded:${doc.id}:${embedded.vectors.length}`,
           ctx: { ...ctx, embedded },
