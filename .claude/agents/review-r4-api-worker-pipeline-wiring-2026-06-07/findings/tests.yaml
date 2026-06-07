@@ -1,0 +1,262 @@
+agent: review-r4-api-worker-pipeline-wiring-tests
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring (v1.3 absorption pass)
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+date: '2026-06-07'
+absorption_commits_examined:
+- 'a72e260 — docs: persist paired knowledge skills'
+- fbd178b — v1.2 7 BLOCKER absorption (F-tests-1, F-tests-2, F-inf-2 + 4 others)
+- e4dcd72 — v1.3 HIGH cluster absorption (F-tests-6 + F-tests-3 + F-inf-4 + F-dom-pipe-4)
+- 78f5eb4 — MEDIUM cluster triage (F-inf-5 it.todo marker + setInterval re-entrancy guard)
+- 5044311 — attestation refresh
+prior_review:
+  reference: .claude/knowledge-base/reviews/r4-api-worker-pipeline-wiring-review-2026-06-06.md
+  prior_verdict: NEEDS_FIXES (12 test-quality findings — 1 BLOCKER, 4 HIGH, 2 MEDIUM, 2 LOW, 3 INFO)
+  closed_in_this_session:
+  - F-tests-1
+  - F-tests-2
+  - F-tests-3
+  - F-tests-5
+  - F-tests-6
+  - F-inf-5
+test_pyramid:
+  unit_added: 60
+  unit_added_breakdown:
+    worker_test_ts: 15
+    worker_stage_executor_test_ts: 16
+    ingest_test_ts: 10
+    parse_stage_test_ts: 4
+    chunk_stage_test_ts: 3
+    embed_stage_test_ts: 7
+    store_stage_test_ts: 5
+  integration_added: 7
+  integration_added_breakdown:
+    store_stage_integration_test_ts: 4
+    worker_pipeline_integration_test_ts: 2
+    worker_pipeline_abort_integration_test_ts: 1
+  e2e_added: 0
+  e2e_scenario_present: true
+  e2e_scenario_path: packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts
+  total_added: 67
+  pyramid_shape: HEALTHY — unit:integration approximately 8.6:1, unit-heavy. testing.md section 2 satisfied.
+  flaky_signals_observed: 0
+edge_cases_from_plan:
+  declared_in_plan_v1_3:
+  - EC-1 — poll callback transient pg error must not silently disable abort
+  - EC-2 — poll observes get() returning undefined (row DELETED) must trigger abort
+  - EC-3 — storeStage 23503 FK violation handled gracefully via sentinel aborted-true
+  - EC-3-propagation — ingestImpl skips final status=ready transition when storeStage returns aborted
+  - EC-4 — doc_id runtime guard rejects whitespace-only string
+  - EC-5 — worker switch needs default throw on unknown stage
+  - EC-6 — embedStage THROWS on parity violation (vectors.length != fragments.length)
+  - EC-7 — clearInterval runs on ALL exit paths (normal / mid-stage / throw)
+  - EC-8 — storeStage RETURNING id arrays byte-equal across re-runs (idempotent IDs)
+  - EC-9 — poll skips abort when status=ready or failed (terminal)
+  - EC-10 — ingestImpl raises PipelineError (NOT TypeError) on empty vectors array
+  - EC-11 — dogfood polling exhausted emits last-observed-status error message
+  coverage_count: 11/11
+  covered:
+    EC-1:
+      file: packages/api/src/worker.test.ts:356
+      assertion: poll callback catches transient pg error and logs + continues
+    EC-2:
+      file: packages/api/src/worker.test.ts:319
+      assertion: handler aborts when poll observes get(docId) returning undefined (row DELETED race)
+    EC-3:
+      files:
+      - packages/rag/src/pipeline/stages/__tests__/store-stage.test.ts:114 (unit pg fake)
+      - packages/rag/tests/integration/pipeline/store-stage.integration.test.ts:142 (real pgvector)
+      - packages/api/tests/integration/worker-pipeline.integration.test.ts:128 (pre-handler skip lane)
+      - packages/api/src/worker.test.ts:133 (worker handler aborts at entry)
+      assertion: storeStage catches 23503 FK violation and returns aborted-true sentinel; orchestrator + worker propagate
+        gracefully
+    EC-3-propagation:
+      file: packages/rag/src/pipeline/__tests__/ingest.test.ts:257
+      assertion: ingestImpl returns chunk_count==0 without throwing AND does NOT UPDATE documents.status (combined with assertions
+        at lines 160-171)
+    EC-4:
+      file: packages/rag/src/pipeline/__tests__/ingest.test.ts:140
+      assertion: rejects whitespace-only doc_id (three spaces, tab, newline) with PipelineError
+    EC-5:
+      file: packages/api/src/worker-stage-executor.test.ts:268,282
+      assertion: default branch throws unknown-stage AND pending arm throws unexpected-stage (exhaustiveness, 2 tests)
+    EC-6:
+      file: packages/rag/src/pipeline/stages/__tests__/embed-stage.test.ts:117,124
+      assertion: embedStage throws on parity violation (vectors shorter AND longer than fragments — 2 tests)
+    EC-7:
+      file: packages/api/src/worker.test.ts:398,421
+      assertion: clearInterval runs when handler returns normally AND when handler throws mid-stage (2 tests)
+    EC-8:
+      file: packages/rag/tests/integration/pipeline/store-stage.integration.test.ts:119
+      assertion: first run + second run RETURNING id arrays byte-equal after sort (idempotent IDs via ON CONFLICT DO UPDATE)
+    EC-9:
+      file: packages/api/src/worker.test.ts:448,483
+      assertion: poll does NOT abort when status=ready OR failed (terminal — 2 tests)
+    EC-10:
+      file: packages/rag/src/pipeline/__tests__/ingest.test.ts:224
+      assertion: raises PipelineError (NOT TypeError) on empty vectors array
+      caveat: see F-tests-r2-1 below — exercises parity guard path not the empty-array guard path explicitly
+    EC-11:
+      file: packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts:378
+      assertion: on polling timeout error field includes the last observed status string
+      note: covered via dogfood scenario (E2E lane), not unit test — consistent with the F-inf-5 honesty pattern
+  missing: []
+tdd_compliance:
+  pattern_observed: halt-loop-atomic-commit
+  description: 'Tests + implementation arrive in the SAME commit for stage closures (e.g., 98dcc13 commit msg states TDD:
+    4 RED tests confirming). Strict TDD requires RED-first commit-history; halt-loop discipline (per cycle-implement.md) treats
+    RED-GREEN-REFACTOR as one iteration with one atomic commit. Commit messages explicitly enumerate RED tests written first
+    within the loop. Repo-wide convention.'
+  rigor_loss: LOW (advisory only — no behavioral coverage gap)
+  flags:
+  - id: TDD-1
+    severity: LOW
+    observation: commit-order does not show RED-first; but loop-internal RED-first is documented in commit messages
+mock_fixture_hygiene:
+  unit_test_determinism: PASS — vi.useFakeTimers() used consistently for setInterval-driven tests
+  integration_db_reset: PASS — setupCleanDb() truncates between tests in both rag and api integration helpers
+  no_random_data: PASS — zero Math.random / Date.now / new Date() in any test added in this slice
+  fake_timer_discipline: PASS — all 8 setInterval-related tests use vi.useFakeTimers + finally vi.useRealTimers
+  env_stubbing: PASS — vi.stubEnv(OPENAI_API_KEY) wrapped in try/finally with vi.unstubAllEnvs() (worker-stage-executor.test.ts:152)
+  mock_precision: PASS — mocks are scoped (DocumentsRepository / CheckpointsRepository / Embedder) — no global service-locator
+    pattern
+skipped_tests:
+  it_skip_count: 0
+  describe_skip_count: 0
+  xit_xtest_count: 0
+  it_only_describe_only_count: 0
+  it_todo_count: 2
+  it_todo_locations:
+  - file: packages/api/src/worker.test.ts:179
+    reason: EC-15 parsing-stage retry-1 deferred to backlog r4-api-parsing-retry-once-only
+    docs_present: true
+  - file: packages/api/src/worker.test.ts:566
+    reason: F-inf-5 re-entrancy guard verified by inspection + integration coverage
+    docs_present: true
+  verdict: ACCEPTABLE — both it.todo markers have explicit deferral rationale tied to backlog items / integration coverage;
+    not silent skips. Per testing.md section 6 the anti-pattern is permanently @skipd tests (invisible debt) — these are honest
+    surfaced deferrals with citations.
+runtime_sanity:
+  longest_test_timeout_ms: 15000
+  warn_threshold_ms: 30000
+  any_test_exceeds_threshold: false
+  fake_timer_protection: PASS — setInterval-driven tests use vi.useFakeTimers — no wall-clock dependency
+findings:
+- id: F-tests-r2-1
+  severity: MEDIUM
+  file: packages/rag/src/pipeline/__tests__/ingest.test.ts
+  line: 224
+  plan_ref: T2.1 line 640 — RED (EC-10) test of ingestImpl raising PipelineError when embedder returns empty vectors; the
+    plan describes tightening the dim-mismatch guard to check vectors.length === 0 BEFORE vectors[0].length access
+  summary: EC-10 test passes via the parity-violation path, not the empty-array guard path it was designed to exercise
+  evidence: 'The plan''s intent (line 640) is to assert ingestImpl''s guard CATCHES the empty-array case BEFORE vectors[0].length
+    would throw TypeError. The test stubs embedder.embedBatch to return [] but uses a loader yielding 1 fragment — embedStage''s
+    PARITY check (fragments.length=1 != vectors.length=0) fires FIRST and throws inside the stage. The test''s own comment
+    acknowledges this: embedStage throws first (parity invariant) — its error reaches the catch in ingestImpl which re-throws
+    as PipelineError. Result: the assertion rejects.toBeInstanceOf(PipelineError) passes for the WRONG reason. If someone
+    later loosened the embedStage parity guard, this test would silently start exercising the empty-array guard for the first
+    time — and might still pass even if the guard were removed.'
+  recommended_action: 'Add a second test that bypasses parity: yield 0 fragments AND stub embedBatch to return [] — then assert
+    PipelineError surfaces from the orchestrator''s defensive guard (not from embedStage). Alternatively, add an explicit
+    assertion that the error message contains the orchestrator-side guard text.'
+  severity_rationale: MEDIUM not HIGH because EC-10 IS exercised end-to-end (the orchestrator does reject empty vectors, just
+    via a different code path). The risk is regression-detection sensitivity, not behavioral gap.
+- id: F-tests-r2-2
+  severity: LOW
+  file: packages/api/src/worker.test.ts
+  lines:
+  - 225
+  - 356
+  - 518
+  plan_ref: .claude/rules/testing.md section 3 — Each test exercises ONE behavior; and in the test name is a smell
+  summary: Three test names use and / AND — each describes a compound behavior in one assertion
+  evidence: 'Line 225: handler creates AbortController per job AND threads signal to executeStage. Line 356: poll callback
+    catches transient pg error and logs + continues. Line 518: on stage throw handler transitions doc to status=failed and
+    emits webhook. Per testing.md section 3 the and pattern flags risk of testing more than one behavior. In practice each
+    IS one coherent behavior — but discipline says split or rename.'
+  recommended_action: Rename (e.g., creates per-job AbortController; signal threaded to executeStage) OR split (line 518 could
+    split into transitions doc to failed on stage throw + emits processing-failed webhook on stage throw). Lowest-friction
+    fix is the rename. Not blocking.
+  severity_rationale: LOW — discipline violations not coverage gaps. Each compound assertion is correct; the issue is reader-affordance
+    / test-name discipline.
+- id: F-tests-r2-3
+  severity: LOW
+  file: packages/api/src/worker.test.ts
+  line: 65
+  plan_ref: .claude/rules/testing.md section 3 — test names describe behavior, not method signatures
+  summary: Pre-existing test name is excessively verbose (188 chars) and mixes method-shape detail with implementation rationale
+  evidence: Name reads boots queue.start() + queue.work(INGEST_DOCUMENT, batchedHandler) — pg-boss v10 work() takes (name,
+    handler); retryLimit lives on SEND options at T4.2. This is a baseline test (not added in this slice). Reads as runbook
+    entry rather than behavior description.
+  recommended_action: Rename to boots queue + registers batch-adapted handler under ingest_document job name; move the rationale
+    to a code comment.
+  severity_rationale: LOW — pre-existing; cosmetic; not introduced in this slice.
+- id: F-tests-r2-4
+  severity: INFO
+  file: packages/api/src/worker.test.ts
+  line: 566
+  plan_ref: .claude/rules/testing.md section 6 — anti-pattern permanently skipped tests
+  summary: it.todo marker for F-inf-5 re-entrancy guard — honest surfacing of unit-test gap
+  evidence: 'The it.todo marker is documented at lines 554-566 with explicit rationale: vi.useFakeTimers caused fragility
+    on this specific guard pattern; the integration test worker-pipeline-abort.integration.test.ts covers the end-to-end cancellation
+    chain. This is an HONEST deferral with traceable coverage, not a silent skip.'
+  recommended_action: Acceptable as-is. testing.md section 6 prohibits permanently skipped tests (invisible debt) — it.todo
+    IS visible (vitest --reporter=verbose lists it at test discovery) and tied to integration coverage. Consider promoting
+    to a real unit test if a stable fake-timer pattern emerges in a future slice.
+- id: F-tests-r2-5
+  severity: INFO
+  file: packages/api/src/worker.test.ts
+  line: 179
+  plan_ref: backlog item r4-api-parsing-retry-once-only (EC-15 deferral)
+  summary: it.todo for EC-15 parsing-stage retry-1 — explicit backlog deferral
+  evidence: EC-15 ONLY-parsing-stage-may-use-retryLimit-1 cannot be expressed via pg-boss v10 SendOption (whole-job semantics).
+    Plan deferred this to backlog r4-api-parsing-retry-once-only. it.todo surfaces the deferral at test discovery time.
+  recommended_action: Acceptable per section 6 of testing.md (same rationale as F-tests-r2-4).
+- id: F-tests-r2-6
+  severity: INFO
+  file: packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts
+  line: 378
+  plan_ref: T5.3 line 1167 — RED scenario EC-11 sub-case 5 on 30s polling timeout emits error field including polling exhausted;
+    last observed status
+  summary: EC-11 covered in dogfood scenario, not in unit/integration test — consistent with this slices E2E pattern
+  evidence: 'The s002 sub-case 5 implements the EC-11 error-message contract at line 378 (error: polling exhausted; last observed
+    status=...). But this lives in the dogfood scenario (E2E lane), not in a *.test.ts file. The plan explicitly uses sub-case
+    5 as the Goal SMART metric measurement point.'
+  recommended_action: Acceptable. The dogfood-run cycle IS the E2E lane in this project (per cycle-dogfood-run.md). EC-11
+    asserts an operator-debugging behavior — the scenario IS the test of this behavior. A vitest unit test would over-mock
+    the polling loop and lose fidelity.
+cross_validation_against_user_directive:
+  user_claimed_absorption:
+    F-tests-1_blocker: 'CLAIM: 10 new RED unit tests for AbortController + setInterval(500) (EC-1, EC-2, EC-7, EC-9 x2, F-inf-2).
+      VERIFIED: 10 new it() blocks in worker.test.ts (git diff shows +10 it entries). Specifically: EC-1 (line 356), EC-2
+      (319), EC-7 (398+421), EC-9 (448+483), AbortController threading (225), setInterval (248), abort on deleting (284),
+      F-inf-2 failed transition (518), plus the T3.2 plain AbortController test pair. Count matches.'
+    F-tests-2_blocker: 'CLAIM: NEW store-stage.integration.test.ts (4 tests against real pgvector). VERIFIED: file exists
+      with 4 it() blocks (chunks idempotency, embeddings idempotency, EC-8, EC-3).'
+    F-tests-6_high: 'CLAIM: NEW worker-stage-executor.test.ts (16 unit tests). VERIFIED: file exists with 16 it() blocks across
+      5 describe blocks (env validation x5, embedder selection x3, parsing x4, embedding precondition x1, storing precondition
+      x1, EC-5 x2).'
+    F-tests-3_high: 'CLAIM: T5.2 test renamed to EC-3 pre-handler skip; mid-stage abort moved to worker-pipeline-abort. VERIFIED:
+      worker-pipeline.integration.test.ts:128 has the EC-3 pre-handler skip describe block; worker-pipeline-abort.integration.test.ts
+      contains the slow-embedder + mid-flight DELETE test with signalReceivedAndAborted assertion (line 102) AND no-orphan-chunks
+      assertion (line 109). The two lanes are correctly separated.'
+    F-tests-5_high: 'CLAIM: Moot via plan v1.2 Goal renegotiation. VERIFIED: plan line 1306 still requires openai_cost_usd
+      > 0 in evidence file but the dogfood scenario at line 314 explicitly states openai_cost_usd assertion is skipped when
+      no key — enforced by the dogfood-judge gate, not the runtime scenario. The mootness rationale stands.'
+    F-inf-5_medium: 'CLAIM: it.todo marker honestly surfaces unit-test gap; integration coverage in worker-pipeline-abort.
+      VERIFIED: worker.test.ts:566 it.todo present with documented rationale (lines 554-565); worker-pipeline-abort.integration.test.ts
+      covers cancellation end-to-end.'
+verdict:
+  overall: READY_TO_MERGE
+  with_caveats:
+  - F-tests-r2-1 (MEDIUM) — EC-10 test passes for the wrong reason; recommend a second test exercising the orchestrator empty-vectors
+    guard directly
+  rationale: 'The v1.2 + v1.3 absorption pass closed every prior BLOCKER and HIGH test-quality finding. All 11 edge cases
+    declared in plan v1.3 are exercised by at least one test (with EC-3 covered by 4 distinct tests across the worker / orchestrator
+    / lib boundaries — strong defense-in-depth). The test pyramid is healthy (60 unit / 7 integration / 0 vitest E2E, with
+    the dogfood-run cycle filling the E2E lane per cycle-dogfood-run.md). No skipped tests; the two it.todo markers are honest
+    surfaced deferrals with documented backlog or integration-coverage citations. The only new finding (F-tests-r2-1) is MEDIUM
+    severity — the EC-10 assertion fires for a different code path than the plan describes, which is a regression-detection
+    sensitivity issue, NOT a behavior-coverage gap (EC-10 IS exercised end-to-end). Two LOW findings are testing-discipline
+    cosmetics. All other findings are INFO. Per cycle-review.md verdict thresholds: READY_TO_MERGE — no BLOCKER, ≤ 2 HIGH
+    findings with documented mitigation. This review yields 0 BLOCKER, 0 HIGH, 1 MEDIUM, 2 LOW, 3 INFO → clears READY_TO_MERGE
+    with the MEDIUM treated as a follow-up improvement, not a blocker.'

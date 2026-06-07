@@ -45,13 +45,26 @@ export type IngestStage = 'pending' | 'parsing' | 'embedding' | 'storing';
  * STATUS transition table. STRICT — only declared transitions return true
  * from `canTransition`; all other (from, to) pairs return false (incl.
  * self-loops, direct pending→ready, and any transition out of a terminal
- * state). Permissive direct transitions (e.g., pending→failed) can be
- * added when a concrete consumer demands them (Rule 11 YAGNI — start
- * STRICT).
+ * state).
+ *
+ * F-arch-pass2-1 absorbed (re-review v1.5 HIGH): pending→failed direct
+ * transition added. Concrete consumer materialized — the worker.ts catch
+ * lane (F-inf-2 + F-dom-inf-2026-06-07-2 absorbed in v1.2/v1.4) MUST be
+ * able to transition documents to 'failed' when the pending→processing
+ * entry update itself throws (transient pg connection error). Before
+ * this, canTransition('pending', 'failed') returned false and the catch
+ * lane's update was silently rejected by PostgresDocumentsRepository,
+ * leaving the doc stuck in 'pending'. Adding this direct transition is
+ * semantically clean (a job failing before any successful state change
+ * IS a job failure) and the integration test
+ * `documents-pg.integration.test.ts` pins the new edge against real
+ * Postgres.
  */
 const TRANSITIONS: Readonly<Record<DocumentStatus, ReadonlySet<DocumentStatus>>> =
   Object.freeze({
-    pending: Object.freeze(new Set<DocumentStatus>(['processing', 'deleting'])),
+    pending: Object.freeze(
+      new Set<DocumentStatus>(['processing', 'failed', 'deleting']),
+    ),
     processing: Object.freeze(
       new Set<DocumentStatus>(['ready', 'failed', 'deleting']),
     ),

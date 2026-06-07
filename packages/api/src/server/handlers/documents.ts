@@ -239,6 +239,28 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
+    // F-dom-pipe-NEW-1 absorbed (re-review HIGH): reject empty content
+    // BEFORE enqueuing — otherwise the worker would silently transition
+    // the doc to status='ready' with 0 chunks/0 embeddings (re-creating
+    // the placeholder fake-ready failure mode that plan Risk 7 was
+    // closing). Honest 422 at the boundary is cheaper than the
+    // alternative defense-in-depth chunkStage zero-fragment guard in the
+    // worker (which still belongs there as a backstop — see
+    // worker-stage-executor.ts).
+    //
+    // F-dom-pipe-PASS2-1 absorbed (re-review v1.5 MEDIUM): trim BEFORE
+    // length check so whitespace-only payloads (e.g., '   ', '\n\n')
+    // are also rejected. Without this, the recursive-character-chunker
+    // emits 1 whitespace fragment → worker accepts it → status='ready'
+    // with 1 useless chunk — a smaller-blast-radius fake-ready
+    // remnant. Honest semantics: "content must be non-empty" means
+    // content with no real characters, not just zero-length.
+    if (body.content.trim().length === 0) {
+      return c.json(
+        { error: 'empty_content', detail: 'content must be non-empty (whitespace-only is empty)' },
+        422,
+      );
+    }
     // F-dom-4 fix: enforce body size cap before SHA256 compute
     if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
       return c.json(
@@ -258,13 +280,21 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       );
     }
     const hash = sha256(body.content);
+    // r4-api-worker-pipeline-wiring: persist raw_content in metadata so
+    // the worker's parseStage can read it. Bounded by MAX_RAW_CONTENT_BYTES
+    // (10 MiB) — large content -> memory pressure tracked in backlog
+    // r4-api-documents-blob-storage (CLAUDE.md #9 deferred).
+    const callerMetadata =
+      body.metadata !== undefined && typeof body.metadata === 'object'
+        ? body.metadata
+        : {};
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
       source_type: 'raw',
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
-      ...(body.metadata === undefined ? {} : { metadata: body.metadata }),
+      metadata: { ...callerMetadata, raw_content: body.content },
     };
     return createOrReturnCached(c, deps.repository, input, deps.queue);
   });
