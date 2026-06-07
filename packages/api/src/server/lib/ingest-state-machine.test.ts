@@ -49,6 +49,17 @@ describe('canTransition (STATUS layer)', () => {
     expect(canTransition('pending', 'deleting')).toBe(true);
     expect(canTransition('processing', 'deleting')).toBe(true);
   });
+
+  // F-arch-pass2-1 absorbed (re-review v1.5 HIGH): pending→failed direct
+  // transition added. Concrete consumer is the worker.ts catch lane —
+  // when the pending→processing entry update throws (transient pg error)
+  // the catch must be able to transition the doc to 'failed'. Before
+  // v1.5 this returned false and the catch's update was silently
+  // rejected by PostgresDocumentsRepository, leaving the doc stuck in
+  // 'pending'.
+  it('F-arch-pass2-1 — pending can transition directly to failed (catch-lane entry-throw path)', () => {
+    expect(canTransition('pending', 'failed')).toBe(true);
+  });
 });
 
 describe('nextStage (STAGE layer)', () => {

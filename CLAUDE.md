@@ -17,7 +17,7 @@ Outras peças (workers assíncronos, dashboard, SDK Python, cloud runtime gerenc
 2. **[`README.md`](./README.md)** — narrativa pública.
 3. **Este arquivo** — engenharia local. Itens `strategic` exigem aprovação do dono antes de alterar; o resto entra via PR + entrada no `CHANGELOG.md`.
 
-**Status (2026-06-04):** `looprag` Done end-to-end (Fase 0 + R1.1-R1.5 + R1.5.x; tag `v0.0.0-rc.8`). `looprag-api` em progresso (R4.1 T1-T3.x committed em `develop`). **Próximo na lib:** R2.1 Hybrid retrieval, bloqueado pela pergunta em aberto #4.
+**Status (2026-06-07):** `looprag` Done end-to-end (Fase 0 + R1.1-R1.5 + R1.5.x; tag `v0.0.0-rc.8`). `looprag-api` em progresso (R4.1.1 + R4.1.2 + R4.1.3 + slice unblocker `r4-api-worker-pipeline-wiring` todos DONE em `develop`; tag corrente `v0.0.0-rc.11`; rc.12 corte iminente). **Próximo na API:** R4.1.4 Retrievals (POST `/v1/retrievals` strategy=vector MVP) — primeiro consumer do corpus real ingerido pelo worker pipeline. **Próximo na lib:** R2.1 Hybrid retrieval, bloqueado pela pergunta em aberto #4.
 
 > **IMPORTANTE — Roadmap da REST API tem arquivo próprio.** Para qualquer trabalho em `packages/api/` (endpoints, slicing por domínio, gates, perguntas em aberto específicas da API), **a fonte de verdade é [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md)**, não este arquivo. Aqui só existe a linha-resumo na tabela Fase 4 abaixo. Mapeia 7 domínios (collections, documents, chunks, retrievals, answers, elements, webhooks) → endpoints REST → schemas Zod reutilizados, + 6 fatias cross-cutting (auth, openapi-public, observability, rate-limiting, deploy, ci-workspaces), + 7 perguntas em aberto A1-A7 distintas das #1/#4/#5/#7/#9 da lib.
 
@@ -101,7 +101,7 @@ Status + tag + dogfood gate compacto. Plano completo + comando do gate vivem em 
 
 | ID | Componente | Local | Status |
 |---|---|---|---|
-| R4.1 | REST API (`looprag-api`) | `packages/api/` (este monorepo) | **Em progresso (2026-06-04)** — ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio. R4.1.1 (collections in-memory) baseline em progresso |
+| R4.1 | REST API (`looprag-api`) | `packages/api/` (este monorepo) | **Em progresso (2026-06-07)** — ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio. R4.1.1 + R4.1.2 + R4.1.3 + `r4-api-worker-pipeline-wiring` DONE; próximo: R4.1.4 Retrievals |
 | R4.2 | SDK TypeScript | `looprag-sdk` (outro repo) | Planned (depende de R4.1) |
 | R4.3 | SDK Python | `loopknowledge` (outro repo) | Planned |
 | R4.4 | Dashboard | `looprag-dashboard` (outro repo) | Decision pending |

@@ -81,7 +81,7 @@ describeIntegration('worker-drain integration', () => {
         readCheckpoints: async () => [],
         listCompletedStages: async () => [],
       },
-      executeStage: async () => null,
+      executeStage: async () => ({ outputRef: null, ctx: {} }),
       logger: silentLogger,
     });
 

@@ -1,0 +1,330 @@
+/**
+ * Unit tests for worker-stage-executor.ts — closes F-tests-6 / F-wire-6 /
+ * F-dom-pipe-5 cluster (review HIGH).
+ *
+ * Plan: r4-api-worker-pipeline-wiring v1.2
+ *
+ * Scope:
+ *   - F-inf-4 — parsePositiveEnv throws on invalid env (rate / burst)
+ *   - F-dom-pipe-4 — parsing stage passes Buffer (not string) to TXT loader
+ *   - EC-5 — switch dispatching with unknown stage name throws
+ *   - parsing throws when source_type !== 'raw'
+ *   - parsing throws when doc.metadata.raw_content is missing or non-string
+ *   - embedding throws when ctx.chunked is missing
+ *   - storing throws when ctx.embedded is missing
+ *   - embedder selection: OpenAI when OPENAI_API_KEY set, stub otherwise
+ *
+ * Strategy: the executor is built via dependency injection (`pool`, `env`,
+ * `logger`). For unit-level coverage we DON'T need real Postgres or real
+ * embedding HTTP — we test the dispatch decision tree, the env-validation
+ * gate, the type-contract gate at the parsing stage, and the embedder-
+ * selection branch. Integration coverage for the storeStage write path
+ * lives in store-stage.integration.test.ts (BLOCKER absorption).
+ */
+import type { Pool } from 'pg';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { buildDefaultStageExecutor } from './worker-stage-executor.js';
+import type { DrainLogger } from './server/lib/graceful-drain.js';
+import type { Document } from './server/store/documents-store.js';
+
+interface SpyLogger extends DrainLogger {
+  info: ReturnType<typeof vi.fn<(obj: object, msg: string) => void>>;
+  error: ReturnType<typeof vi.fn<(obj: object, msg: string) => void>>;
+}
+
+function silentLogger(): SpyLogger {
+  return {
+    info: vi.fn<(obj: object, msg: string) => void>(),
+    error: vi.fn<(obj: object, msg: string) => void>(),
+  };
+}
+
+// Minimal pool surrogate — buildDefaultStageExecutor does NOT touch the
+// pool until the 'storing' stage runs. For unit coverage of the dispatch
+// table + env gate + parsing branch we can pass a cast-as-Pool object;
+// the storing branch is covered by store-stage.integration.test.ts.
+function fakePool(): Pool {
+  return {} as Pool;
+}
+
+function makeDoc(
+  overrides: Partial<{
+    id: string;
+    collection_id: string;
+    source_type: 'raw' | 'url';
+    metadata: Record<string, unknown>;
+    source_uri: string | null;
+  }> = {},
+): Document {
+  return {
+    id: overrides.id ?? 'doc_test',
+    collection_id: overrides.collection_id ?? 'col_test',
+    status: 'processing',
+    name: 'unit.txt',
+    source_type: overrides.source_type ?? 'raw',
+    source_uri: overrides.source_uri ?? 'inline://test',
+    sha256_hash: 'sha-unit',
+    idempotency_key: null,
+    metadata: overrides.metadata ?? { raw_content: 'hello world' },
+    created_at: '2026-06-06T00:00:00.000Z',
+    updated_at: '2026-06-06T00:00:00.000Z',
+  };
+}
+
+describe('worker-stage-executor — F-inf-4 env-knob validation', () => {
+  it('accepts default values when env vars are unset', () => {
+    expect(() =>
+      buildDefaultStageExecutor({
+        pool: fakePool(),
+        env: {},
+        logger: silentLogger(),
+      }),
+    ).not.toThrow();
+  });
+
+  it('throws fail-fast when LOOPKNOWLEDGE_EMBED_RPM is non-numeric (typo)', () => {
+    expect(() =>
+      buildDefaultStageExecutor({
+        pool: fakePool(),
+        env: { LOOPKNOWLEDGE_EMBED_RPM: 'abc' },
+        logger: silentLogger(),
+      }),
+    ).toThrow(/LOOPKNOWLEDGE_EMBED_RPM='abc'/);
+  });
+
+  it('throws fail-fast when LOOPKNOWLEDGE_EMBED_BURST is zero', () => {
+    expect(() =>
+      buildDefaultStageExecutor({
+        pool: fakePool(),
+        env: { LOOPKNOWLEDGE_EMBED_BURST: '0' },
+        logger: silentLogger(),
+      }),
+    ).toThrow(/LOOPKNOWLEDGE_EMBED_BURST='0'/);
+  });
+
+  it('throws fail-fast when LOOPKNOWLEDGE_EMBED_RPM is negative', () => {
+    expect(() =>
+      buildDefaultStageExecutor({
+        pool: fakePool(),
+        env: { LOOPKNOWLEDGE_EMBED_RPM: '-100' },
+        logger: silentLogger(),
+      }),
+    ).toThrow(/LOOPKNOWLEDGE_EMBED_RPM='-100'/);
+  });
+
+  it('accepts valid positive integer override', () => {
+    expect(() =>
+      buildDefaultStageExecutor({
+        pool: fakePool(),
+        env: {
+          LOOPKNOWLEDGE_EMBED_RPM: '500',
+          LOOPKNOWLEDGE_EMBED_BURST: '20',
+        },
+        logger: silentLogger(),
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe('worker-stage-executor — embedder selection branch', () => {
+  it('logs stub embedder wired when OPENAI_API_KEY is absent', () => {
+    const logger = silentLogger();
+    buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger,
+    });
+    const infoCalls = logger.info.mock.calls;
+    expect(infoCalls.length).toBeGreaterThan(0);
+    const [meta, msg] = infoCalls[0] ?? [];
+    expect(typeof meta).toBe('object');
+    expect(meta).toHaveProperty('provider');
+    expect(typeof msg).toBe('string');
+    expect(msg).toMatch(/embedder wired \(stub\)/);
+  });
+
+  it('logs openai embedder wired when OPENAI_API_KEY is set', () => {
+    // createOpenAIEmbedder reads process.env['OPENAI_API_KEY'] directly
+    // for SDK client construction (see openai-embedder.ts:152). The
+    // executor's branch decision reads deps.env. They MUST match for
+    // production runs; the test mirrors that contract via vi.stubEnv.
+    vi.stubEnv('OPENAI_API_KEY', 'sk-test');
+    try {
+      const logger = silentLogger();
+      buildDefaultStageExecutor({
+        pool: fakePool(),
+        env: { OPENAI_API_KEY: 'sk-test' },
+        logger,
+      });
+      const infoCalls = logger.info.mock.calls;
+      expect(infoCalls.length).toBeGreaterThan(0);
+      const [meta, msg] = infoCalls[0] ?? [];
+      expect(typeof meta).toBe('object');
+      expect(meta).toHaveProperty('provider');
+      expect(typeof msg).toBe('string');
+      expect(msg).toMatch(/embedder wired \(openai\)/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('treats empty-string OPENAI_API_KEY as absent (stub embedder)', () => {
+    const logger = silentLogger();
+    buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: { OPENAI_API_KEY: '' },
+      logger,
+    });
+    const infoCalls = logger.info.mock.calls;
+    expect(infoCalls.length).toBeGreaterThan(0);
+    const [meta, msg] = infoCalls[0] ?? [];
+    expect(typeof meta).toBe('object');
+    expect(meta).toHaveProperty('provider');
+    expect(typeof msg).toBe('string');
+    expect(msg).toMatch(/embedder wired \(stub\)/);
+  });
+});
+
+describe('worker-stage-executor — parsing stage', () => {
+  let executor: ReturnType<typeof buildDefaultStageExecutor>;
+
+  beforeEach(() => {
+    executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger: silentLogger(),
+    });
+  });
+
+  it('throws when source_type is url (out-of-scope for default executor)', async () => {
+    const doc = makeDoc({
+      source_type: 'url',
+      source_uri: 'https://example.com/doc.txt',
+      metadata: {},
+    });
+    await expect(
+      executor('parsing', doc, {}, undefined),
+    ).rejects.toThrow(/source_type='url' is not yet wired/);
+  });
+
+  it('throws when doc.metadata.raw_content is missing', async () => {
+    const doc = makeDoc({ source_type: 'raw', metadata: {} });
+    await expect(
+      executor('parsing', doc, {}, undefined),
+    ).rejects.toThrow(/raw_content is missing or non-string/);
+  });
+
+  it('throws when doc.metadata.raw_content is non-string', async () => {
+    const doc = makeDoc({
+      source_type: 'raw',
+      metadata: { raw_content: 42 },
+    });
+    await expect(
+      executor('parsing', doc, {}, undefined),
+    ).rejects.toThrow(/raw_content is missing or non-string/);
+  });
+
+  it('parsing returns ParsedDoc + ChunkedDoc envelopes in ctx', async () => {
+    const doc = makeDoc({
+      source_type: 'raw',
+      metadata: { raw_content: 'one two three four' },
+    });
+    const result = await executor('parsing', doc, {}, undefined);
+    expect(result.ctx).toHaveProperty('parsed');
+    expect(result.ctx).toHaveProperty('chunked');
+    expect(result.outputRef).toMatch(/^parsed:doc_test:/);
+  });
+
+  // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
+  // zero-fragment guard at the worker. The handler validates empty
+  // body.content at the boundary (returns 422 empty_content), but if
+  // ANY future code path bypasses the handler validation (custom
+  // executor swap, direct queue.send, etc.), the worker's chunker
+  // contract per chunk-stage.ts:9-11 says "zero chunks is an error"
+  // — we throw here so the catch lane in worker.ts transitions to
+  // 'failed' honestly instead of silently transitioning to 'ready'
+  // with no content (the placeholder-fake-ready failure mode plan
+  // Risk 7 exists to eliminate).
+  it('F-dom-pipe-NEW-1 — parsing throws when chunked.fragments.length === 0 (empty content)', async () => {
+    const doc = makeDoc({
+      source_type: 'raw',
+      // Empty content bypasses the handler ONLY if a future code
+      // path calls the executor directly without the handler check.
+      // The unit test exercises the worker's defense-in-depth guard.
+      metadata: { raw_content: '' },
+    });
+    await expect(
+      executor('parsing', doc, {}, undefined),
+    ).rejects.toThrow(/parsing produced zero fragments/);
+  });
+});
+
+describe('worker-stage-executor — embedding stage precondition', () => {
+  it('throws when ctx.chunked is missing (parsing did not run)', async () => {
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger: silentLogger(),
+    });
+    const doc = makeDoc();
+    await expect(
+      executor('embedding', doc, {}, undefined),
+    ).rejects.toThrow(/embedding stage requires ctx.chunked/);
+  });
+
+  // F-dom-pipe-PASS2-2 absorbed (re-review v1.5 MEDIUM): EMBEDDINGS_DIM
+  // parity guard at worker-stage-executor.ts:188-194 throws when the
+  // embedder returns wrong-dim vectors. Currently unreachable in
+  // production paths (stub hardcodes 1536; OpenAI text-embedding-3-small
+  // default is 1536) so this test is marked it.todo. To make it real,
+  // the executor would need an injectable embedder (today it constructs
+  // internally per OPENAI_API_KEY presence). Sibling lib-side guard at
+  // ingest.ts:97 IS tested at ingest.test.ts:212-222 — that test gives
+  // parity coverage for the contract. Promotion trigger: when
+  // r4-api-embedder-swap-matryoshka backlog ships (allowing per-request
+  // dim override), this guard becomes reachable AND testable via the
+  // injected embedder slot the swap slice would add.
+  it.todo('F-dom-pipe-PASS2-2 — EMBEDDINGS_DIM=1536 parity guard fires on wrong-dim embedder');
+});
+
+describe('worker-stage-executor — storing stage precondition', () => {
+  it('throws when ctx.embedded is missing (embedding did not run)', async () => {
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger: silentLogger(),
+    });
+    const doc = makeDoc();
+    await expect(
+      executor('storing', doc, {}, undefined),
+    ).rejects.toThrow(/storing stage requires ctx.embedded/);
+  });
+});
+
+describe('worker-stage-executor — EC-5 default branch', () => {
+  it("throws on unknown stage name (TypeScript 'never' exhaustiveness check)", async () => {
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger: silentLogger(),
+    });
+    const doc = makeDoc();
+    // Cast to bypass TS exhaustiveness — runtime check is what we're after.
+    await expect(
+      executor('unknown-stage' as 'parsing', doc, {}, undefined),
+    ).rejects.toThrow(/unknown stage unknown-stage/);
+  });
+
+  it("throws on 'pending' stage (unreachable in practice; exhaustiveness shape)", async () => {
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger: silentLogger(),
+    });
+    const doc = makeDoc();
+    await expect(
+      executor('pending', doc, {}, undefined),
+    ).rejects.toThrow(/unexpected stage='pending'/);
+  });
+});
