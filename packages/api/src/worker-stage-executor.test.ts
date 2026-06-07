@@ -272,6 +272,20 @@ describe('worker-stage-executor — embedding stage precondition', () => {
       executor('embedding', doc, {}, undefined),
     ).rejects.toThrow(/embedding stage requires ctx.chunked/);
   });
+
+  // F-dom-pipe-PASS2-2 absorbed (re-review v1.5 MEDIUM): EMBEDDINGS_DIM
+  // parity guard at worker-stage-executor.ts:188-194 throws when the
+  // embedder returns wrong-dim vectors. Currently unreachable in
+  // production paths (stub hardcodes 1536; OpenAI text-embedding-3-small
+  // default is 1536) so this test is marked it.todo. To make it real,
+  // the executor would need an injectable embedder (today it constructs
+  // internally per OPENAI_API_KEY presence). Sibling lib-side guard at
+  // ingest.ts:97 IS tested at ingest.test.ts:212-222 — that test gives
+  // parity coverage for the contract. Promotion trigger: when
+  // r4-api-embedder-swap-matryoshka backlog ships (allowing per-request
+  // dim override), this guard becomes reachable AND testable via the
+  // injected embedder slot the swap slice would add.
+  it.todo('F-dom-pipe-PASS2-2 — EMBEDDINGS_DIM=1536 parity guard fires on wrong-dim embedder');
 });
 
 describe('worker-stage-executor — storing stage precondition', () => {
