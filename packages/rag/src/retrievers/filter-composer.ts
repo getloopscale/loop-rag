@@ -210,6 +210,16 @@ function composeOperator(
         received: typeof val,
       });
     }
+    // EC-1 (r4-api-retrievals plan v1.0): reject empty array. Without
+    // this, `WHERE col = ANY([])` evaluates as always-false ($in) or
+    // always-true ($nin) — both semantically dishonest. Throw loud so
+    // the caller fixes the query.
+    if ((val as MetadataValue[]).length === 0) {
+      throw new RetrieverError(`${op} array must be non-empty`, null, {
+        key,
+        operator: op,
+      });
+    }
     const vPh = builder.bind(val as MetadataValue[]);
     const inExpr = `c.metadata->>${keyPh}::text = ANY(${vPh}::text[])`;
     return op === '$in' ? inExpr : `NOT (${inExpr})`;
