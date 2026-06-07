@@ -15,7 +15,14 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
+import {
+  createRecursiveCharacterChunker,
+  createTiktokenTokenizer,
+} from '@usetheo/rag/chunkers';
 import type { Embedder } from '@usetheo/rag/embedders';
+import type { LlmProvider } from '@usetheo/rag/llm-providers';
+import { createTxtLoader } from '@usetheo/rag/loaders';
+import { createAnswerPipeline } from '@usetheo/rag/pipeline';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import { createVectorRetriever } from '@usetheo/rag/retrievers';
 import type { Retriever } from '@usetheo/rag/retrievers';
@@ -23,6 +30,7 @@ import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { selectEmbedder } from './_internal/embedder-selection.js';
+import { selectLlmProvider } from './_internal/llm-provider-selection.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
@@ -86,12 +94,21 @@ export interface CreateAppOptions {
    */
   readonly collectionsRepository?: CollectionsRepository;
   /**
-   * R4.1.5 T2.1 test seam (TEMPORARY) — direct Pipeline injection.
-   * The proper DI seam ships in T4.1 as `llmProvider?: LlmProvider` plus
-   * inline `createAnswerPipeline` construction. For T2.1 the contract
-   * tests need to register `/v1/answers` to exercise the handler stub
-   * (which returns 501 unconditionally), so any Pipeline instance —
-   * even a no-op stub — is enough to trigger registration.
+   * R4.1.5 D6 — injectable LlmProvider for the answers handler. When
+   * absent, falls back to OpenAI when `OPENAI_API_KEY` is set, stub
+   * otherwise (mirrors the selectEmbedder pattern). Tests inject a
+   * deterministic stub. Per ADR D7 the worker does NOT consume this
+   * slot — only `createApp` does (answer-generation is request-time
+   * only; ingest never invokes an LLM).
+   */
+  readonly llmProvider?: LlmProvider;
+  /**
+   * R4.1.5 D5 test seam — direct Pipeline injection. When absent +
+   * `pool` is set + retriever is resolvable, `createAnswerPipeline({...})`
+   * is constructed automatically from loader+chunker+embedder+retriever+
+   * llmProvider. Contract tests inject stub Pipelines directly to
+   * bypass the lib's required-deps shape (mirrors rc.13 `retriever?`
+   * direct injection pattern).
    */
   readonly pipeline?: Pipeline;
 }
@@ -147,14 +164,33 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     });
   }
 
-  // R4.1.5 T2.1 — answers route stub registration. T4.1 refactors this
-  // to construct `createAnswerPipeline({pool, loader, chunker, embedder,
-  // retriever, llmProvider})` once at app boot (per EC-4 answered in
-  // T0.1 inventory — all 6 deps required).
-  if (options.pipeline !== undefined) {
+  // R4.1.5 T4.1 — answers route registration. Direct `pipeline?` test
+  // seam wins; otherwise we construct `createAnswerPipeline` ONCE at
+  // app boot when all 6 lib deps are resolvable (per EC-4 answered in
+  // T0.1 inventory: factory rejects partial construction). Loader +
+  // chunker reuse `worker-stage-executor.ts:81-83` pattern.
+  const pipeline =
+    options.pipeline ??
+    (options.pool !== undefined && retriever !== undefined
+      ? createAnswerPipeline({
+          pool: options.pool,
+          loader: createTxtLoader(),
+          chunker: createRecursiveCharacterChunker({
+            tokenizer: createTiktokenTokenizer(),
+          }),
+          embedder: selectEmbedder(
+            options.embedder !== undefined ? { explicit: options.embedder } : {},
+          ),
+          retriever,
+          llmProvider: selectLlmProvider(
+            options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
+          ),
+        })
+      : undefined);
+  if (pipeline !== undefined) {
     registerAnswersRoutes(app, {
       collectionsRepo,
-      pipeline: options.pipeline,
+      pipeline,
     });
   }
 
