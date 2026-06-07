@@ -1,0 +1,454 @@
+agent: review-r4-api-worker-pipeline-wiring-domain-data-pipeline
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring
+domain: data-pipeline
+commits_in_scope:
+  - 5044311 chore(attest) refresh attestation v1.1 -> v1.3
+  - 78f5eb4 fix(api,docs) MEDIUM cluster triage
+  - e4dcd72 fix(api,docs) v1.3 HIGH cluster absorption
+  - fbd178b fix(api,rag,docs) v1.2 7 BLOCKER absorption
+  - a72e260 docs(review) paired knowledge skills
+domain_specific_patterns_checked:
+  - per-stage closure architecture (parseStage / chunkStage / embedStage / storeStage)
+  - PipelineCtx envelope threaded between stages
+  - DIP boundary (worker.ts does not import looprag types — only ExecuteStageFn seam)
+  - AbortController + setInterval(500) status poll for mid-stage cancellation
+  - F-inf-5 re-entrancy guard (polling boolean flag + try/finally reset)
+  - F-inf-2 catch block honoring 5-state machine (processing→failed transition)
+  - F-dom-pipe-4 Buffer.from honors R1.1 Loader<Buffer> contract for txt-loader
+  - ON CONFLICT idempotency via chunks(document_id, index) + embeddings(chunk_id, provider, model)
+  - 5-state DocumentStatus machine + strict canTransition guard at update()
+  - storeStage EC-3 23503 FK violation → aborted=true sentinel propagation
+  - embedStage EC-6 parity guard (vectors.length === fragments.length)
+  - Token-bucket per-(provider,model) consume granularity (1 RPM per embedBatch call per Q3)
+  - OpenAI vs stub embedder selection branch (1536-dim parity)
+  - Plan Goal closure: chunks > 0 AND embeddings > 0 measured at integration level
+
+findings_summary:
+  total: 5
+  by_severity:
+    BLOCKER: 0
+    HIGH: 1
+    MEDIUM: 2
+    LOW: 1
+    INFO: 1
+  v1_v2_v3_absorption_verified:
+    F-dom-pipe-1: PASS — Goal renegotiated to integration-level (plan v1.2:21,28); store-stage.integration.test.ts + worker-pipeline-abort.integration.test.ts present and exercise real pgvector
+    F-dom-pipe-2: PASS — worker.test.ts:216-514 covers 10 new tests for AbortController/poll lifecycle (EC-1, EC-2, EC-7, EC-9, F-inf-2)
+    F-dom-pipe-3: PASS — worker-pipeline-abort.integration.test.ts:41 exercises slow-embedder + mid-flight DELETE; asserts signalReceivedAndAborted before slow embedder completes
+    F-dom-pipe-4: PASS — worker-stage-executor.ts:137 `Buffer.from(rawContent, 'utf8')` honors Loader<Buffer> contract from txt-loader.ts:10; worker-stage-executor.test.ts:228-237 covers happy-path execution
+    F-dom-pipe-5: PASS — worker-stage-executor.test.ts is NEW, 14 unit tests covering env validation, embedder selection, parsing/embedding/storing preconditions, EC-5 default branch
+
+findings:
+  - id: F-dom-pipe-NEW-1
+    severity: HIGH
+    file: packages/api/src/worker-stage-executor.ts
+    line: 139
+    plan_ref: Plan v1.2 Goal renegotiation (line 28) — slice's measurable closure is integration-level chunks+embeddings > 0; Risk 7 (F-pipe-6/15 — placeholder fake-ready) was the central failure mode this slice exists to eliminate
+    domain_anchor: |
+      packages/rag/src/pipeline/stages/chunk-stage.ts:9-11 explicitly states:
+        "Empty-input invariant: an empty chunker yields zero fragments → empty
+         fragments[] returned without throw. Higher-level 'zero chunks is an
+         error' semantics live in the orchestrator (T2.1), not in this stage."
+      Unbreakable Rule 3 (Honestidade Extrema) + Unbreakable Rule 8 (Falhe Alto, Falhe Cedo, Falhe Claro).
+      packages/rag/src/pipeline/ingest.ts:80-85 has the guard for the orchestrator path.
+    summary: |
+      Silent fake-ready resurfaces in the worker path. The worker-stage-executor
+      bypasses ingestImpl entirely (worker.ts switches per-stage via the executor
+      closure; documents.ts handler accepts empty body.content; verified in
+      handlers/documents.ts:239 — only `typeof body.content !== 'string'` is
+      checked, empty string passes). Flow for `raw_content: ''`:
+        1. parsing: TXT loader yields nothing for empty Buffer (txt-loader.ts:15-17 early-return)
+        2. chunkStage: 0 fragments (chunk-stage.ts:9-11 documented invariant)
+        3. embedStage parity check: vectors.length === fragments.length (0 === 0) passes
+        4. storeStage: insert-chunks-embeddings.ts:35 loop with fragments.length=0 inserts NOTHING
+        5. worker.ts:264: `docsRepo.update(status='ready')` fires
+      → document transitions to `ready` with 0 chunks, 0 embeddings. This is the
+      exact silent-fake-ready failure mode the plan's Risk 7 + Risk 10 (Goal
+      renegotiation) exists to eliminate. The orchestrator-path guard at
+      ingest.ts:80-85 (`PipelineError('ingest produced zero chunks')`) is NOT
+      reached because the worker uses the per-stage closures directly via
+      worker-stage-executor.ts.
+    evidence: |
+      ```ts
+      // worker-stage-executor.ts:135-143 — no zero-fragment guard
+      const parsed: ParsedDoc = await parseStage(...);
+      const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
+      return {
+        outputRef: `parsed:${doc.id}:${chunked.fragments.length}`,
+        ctx: { ...ctx, parsed, chunked },
+      };
+      // No: if (chunked.fragments.length === 0) throw new Error(...)
+      ```
+      ```ts
+      // packages/rag/src/pipeline/ingest.ts:80-85 — the guard EXISTS in orchestrator path
+      if (chunked.fragments.length === 0) {
+        throw new PipelineError('ingest produced zero chunks', null, { doc_id, sourceUri: parsed.sourceUri });
+      }
+      ```
+      ```ts
+      // handlers/documents.ts:239 — handler accepts empty string upstream
+      if (typeof body.content !== 'string') {
+        return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
+      }
+      // No: if (body.content.trim().length === 0) reject
+      ```
+    recommended_action: |
+      Add the zero-fragment guard at the worker boundary (defense-in-depth — also
+      fix at the handler entry point per Unbreakable Rule 8 § Valide na Entrada).
+      Two complementary fixes:
+        1. (preferred — fail-fast) worker-stage-executor.ts after line 139:
+             ```
+             if (chunked.fragments.length === 0) {
+               throw new Error(`[worker] parsing produced 0 fragments for doc=${doc.id} sourceUri=${sourceUri}`);
+             }
+             ```
+           This routes through the worker.ts F-inf-2 catch block → status='failed'
+           → observable by the operator.
+        2. (also recommended — input boundary) handlers/documents.ts:239 reject
+           `body.content.trim().length === 0` with 422 invalid_content. Empty
+           content is never a legitimate ingest request.
+      Add unit test in worker-stage-executor.test.ts asserting the throw.
+      Add integration test (worker-pipeline.integration.test.ts) that seeds a doc
+      with `raw_content: ''` and asserts status ends up 'failed', NOT 'ready'.
+    domain_falls_outside_generic_review_because: |
+      A generic reviewer would not understand the silent-fake-ready failure mode
+      is the SPECIFIC pathology the plan's Risk 7 / Risk 10 / Goal renegotiation
+      exists to eliminate. The chunkStage's documented "invariant" (zero
+      fragments returned without throw) only makes sense IF the orchestrator
+      guards downstream. The worker path bypassed the guard. This is exactly the
+      class of defect the domain-data-pipeline review is for — verifying the
+      slice closes the failure mode it claims to close.
+
+  - id: F-dom-pipe-NEW-2
+    severity: MEDIUM
+    file: packages/api/src/worker-stage-executor.ts
+    line: 151-159
+    plan_ref: |
+      Plan v1.1 EC-10 (absorbed in ingest.ts via plan v1.1 / commit 7d735da);
+      ADR D5 storeStage idempotency via ON CONFLICT — but no parallel guard
+      against dim mismatch between embedder output and pgvector schema column.
+    domain_anchor: |
+      packages/rag/src/pipeline/ingest.ts:89-107 contains the dim-mismatch guard
+      (EC-10 absorbed):
+        ```
+        if (embedded.vectors.length === 0) throw PipelineError(...)
+        if (embedded.vectors[0]!.length !== EMBEDDINGS_DIM) throw PipelineError(...)
+        ```
+      packages/rag/src/vectorstore/schema.ts pgvector column is `vector(1536)` (R0.2).
+      Unbreakable Rule 8 — fail at the boundary, not at the DB driver layer.
+    summary: |
+      Worker path lacks the EC-10 dim-mismatch guard that the orchestrator path
+      (ingest.ts) added in v1.1. If an operator overrides loadModules to inject
+      `createOpenAIEmbedder({ dimensions: 512 })` (a valid choice for
+      text-embedding-3-small per openai-tables.ts:35 — allowed dims are [512, 1536]),
+      the worker would silently embed at 512-dim and storeStage would fail with a
+      raw pgvector constraint error (vector(1536) column) instead of a clean
+      PipelineError at the embedding boundary. The default executor uses 1536-dim
+      stub OR default OpenAI (which defaults to 1536, the last element of allowedDims)
+      so the happy path passes — but the seam is open for production overrides.
+    evidence: |
+      ```ts
+      // worker-stage-executor.ts:145-160 — no EMBEDDINGS_DIM guard before storeStage
+      case 'embedding': {
+        if (ctx.chunked === undefined) throw new Error(...);
+        const embedded: EmbeddedDoc = await embedStage(
+          { embedder, tokenBucket, embedKey },
+          ctx.chunked as ChunkedDoc,
+          opts,
+        );
+        return { outputRef: `embedded:${doc.id}:${embedded.vectors.length}`, ctx: { ...ctx, embedded } };
+        // No: if (embedded.vectors[0]?.length !== 1536) throw ...
+      }
+      ```
+      ```ts
+      // packages/rag/src/pipeline/ingest.ts:97-107 — the guard EXISTS here
+      if (embedded.vectors[0]!.length !== EMBEDDINGS_DIM) {
+        throw new PipelineError('embedder dimensions do not match schema', null, ...);
+      }
+      ```
+    recommended_action: |
+      Add the dim-mismatch guard at the embedding case in worker-stage-executor.ts:
+        ```
+        const EMBEDDINGS_DIM = 1536;
+        ...
+        if (embedded.vectors.length > 0 && embedded.vectors[0]!.length !== EMBEDDINGS_DIM) {
+          throw new Error(`[worker] embedder dim mismatch: expected ${EMBEDDINGS_DIM}, got ${embedded.vectors[0]!.length} for doc=${doc.id}`);
+        }
+        ```
+      Add unit test in worker-stage-executor.test.ts injecting a synthetic
+      embedder that returns 512-dim vectors and asserting the throw.
+      Severity is MEDIUM (not HIGH) because the default executor's happy path
+      uses 1536-dim stub/OpenAI; a production operator would discover the mismatch
+      via the pgvector constraint error, not a silent corruption. Promotes to
+      HIGH if operators rely on Matryoshka dim override.
+    domain_falls_outside_generic_review_because: |
+      A generic reviewer would not know the orchestrator path explicitly added
+      this guard (EC-10 absorbed) and the worker path is a parallel composition
+      root that needs the same guard. The defense-in-depth principle for two
+      orchestration paths against ONE schema is a data-pipeline domain concern.
+
+  - id: F-dom-pipe-NEW-3
+    severity: MEDIUM
+    file: packages/api/src/worker.ts
+    line: 281-296
+    plan_ref: |
+      F-inf-2 (review BLOCKER absorption v1.2) — catch block transitions
+      processing→failed and honors the 5-state machine.
+    domain_anchor: |
+      packages/api/src/server/lib/ingest-state-machine.ts:55-57 declares:
+        `processing: Object.freeze(new Set<DocumentStatus>(['ready', 'failed', 'deleting']))`
+      So `processing→failed` is a VALID transition. The state-machine guard in
+      documents-store-pg.ts:153-161 throws on invalid transitions.
+      BUT: if stage throws AFTER status flipped to 'deleting' mid-execution (race
+      between F-inf-2 catch and the EC-3 cancel handler), the catch block attempts
+      `deleting → failed` which is NOT a valid transition (deleting is terminal,
+      transitions empty).
+    summary: |
+      F-inf-2 catch block correctness under 5-state machine: the absorption is
+      correct for the happy-path `processing → failed` lane, BUT the
+      `deleting → failed` race is NOT explicitly guarded. The catch block runs:
+        ```
+        await deps.docsRepo.update(docId, { status: 'failed' });
+        ```
+      which routes through PostgresDocumentsRepository.update which throws
+      "invalid transition deleting -> failed" when the doc is already in
+      'deleting'. The throw is caught by the inner try/catch (line 291) and
+      logged as `'failed-state transition error; original stage error preserved
+      below'`. The original error is re-raised so pg-boss DLQ handles it.
+      This is BEHAVIORALLY CORRECT (the doc is being deleted anyway; the state
+      machine's transition refusal is the right answer; the original error
+      surfaces). However, the log will show a spurious
+      "PostgresDocumentsRepository.update: invalid transition deleting -> failed"
+      every time a DELETE races with a stage failure. Operators tailing logs
+      will see noise that is NOT actionable.
+    evidence: |
+      ```ts
+      // worker.ts:273-296
+      } catch (err) {
+        try {
+          await deps.docsRepo.update(docId, { status: 'failed' });
+          // ^^ throws if doc.status === 'deleting' (state machine)
+          ...
+        } catch (transitionErr) {
+          deps.logger.error({ err: transitionErr, docId }, 'failed-state transition error; original stage error preserved below');
+        }
+        throw err;
+      }
+      ```
+      ```ts
+      // ingest-state-machine.ts:63-65
+      failed: ...,
+      deleting: Object.freeze(new Set<DocumentStatus>()),  // terminal — no transitions OUT
+      ```
+    recommended_action: |
+      Guard the failed-transition attempt by checking the current status first
+      (cheap optimization that quiets the noise log + preserves the existing
+      best-effort semantics):
+        ```
+        try {
+          const current = await deps.docsRepo.get(docId);
+          if (current !== undefined && current.status === 'processing') {
+            await deps.docsRepo.update(docId, { status: 'failed' });
+            if (deps.webhookWriter !== undefined) { ... }
+          } else {
+            deps.logger.info({ docId, status: current?.status }, 'skipping failed-state transition (doc not in processing)');
+          }
+        } catch (transitionErr) { ... }
+        ```
+      Add unit test in worker.test.ts covering the deleting-race scenario:
+      `vi.mocked(docsRepo.get).mockResolvedValueOnce(pending)` for entry,
+      then `mockResolvedValueOnce(deleting)` for the catch-block guard, then
+      assert `docsRepo.update` was NOT called.
+      Alternative (per Unbreakable Rule 11 / KISS): downgrade the noise log
+      from `error` to `debug` since it's a known race-window artifact.
+    domain_falls_outside_generic_review_because: |
+      The intersection of (a) the F-inf-2 catch block, (b) the 5-state machine
+      validateStateTransition gate, and (c) the EC-3 mid-flight DELETE handler is
+      a domain-data-pipeline concern. A generic reviewer would see "the catch
+      logs the transitionErr" and call it good. The domain reviewer sees the
+      spurious noise log that conflicts with Unbreakable Rule 3 (Honestidade) —
+      the operator should see an honest "skipped because doc is deleting"
+      message, not a misleading "invalid transition" error.
+
+  - id: F-dom-pipe-NEW-4
+    severity: LOW
+    file: packages/api/dogfood/scenarios/s002-document-ingest-async/scenario.ts
+    line: 314, 407
+    plan_ref: |
+      Plan v1.2 Goal renegotiation (line 31-32) deferred `openai_cost_usd > 0`
+      to the backlog slice `r4-api-dogfood-worker-subprocess`. Plan v1.2 line 28
+      kept "chunks > 0 AND embeddings > 0" at the integration-test level. But
+      the dogfood scenario's sub-case 5 was originally ALSO supposed to assert
+      `openai_cost_usd > 0` per plan v1.1 line 91.
+    domain_anchor: |
+      The dogfood-run frontmatter contract (dogfood-run-golden-rule.md § 5 + EC-11)
+      declares `openai_cost_usd` as a ledger field; scenario s002 sub-case 5 was
+      the slice's full-loop observation point.
+    summary: |
+      The deferred `openai_cost_usd > 0` assertion is correctly OUT of the
+      dogfood scenario (scenario.ts:314 JSDoc says "skipped when no key"; line
+      407 returns passed: true unconditionally if chunks > 0 AND embeddings > 0).
+      However the JSDoc claim at line 314 — "openai_cost_usd>0 assertion is
+      skipped when no key" — implies the assertion is PRESENT when key IS set.
+      Reading the code: lines 393-406 ONLY assert embeddings > 0; there is NO
+      conditional `if process.env.OPENAI_API_KEY then assert openai_cost_usd > 0`.
+      So the JSDoc misleads an auditor. This is an Unbreakable Rule 3
+      (Honestidade) micro-violation in documentation, not a runtime defect.
+    evidence: |
+      ```ts
+      // scenario.ts:306-318 JSDoc claim
+       * Asserts the full async ingest loop: POST /raw → poll status ≤ 30s →
+       * documents.status='ready' AND chunks>0 AND embeddings>0. Env-gated:
+       * runs only when `SLICE_SLUG=r4-api-worker-pipeline-wiring` AND
+       * `LOOPKNOWLEDGE_PG_URI` is set. OPENAI_API_KEY absence is OK — default
+       * stub embedder produces 1536-dim vectors so the count assertions
+       * still hold; `openai_cost_usd>0` assertion is skipped when no key.
+      ```
+      ```ts
+      // scenario.ts:393-407 — actual code: NO openai_cost_usd check
+      const embedCount = Number(embedCountResult.rows[0]?.count ?? 0);
+      if (embedCount === 0) {
+        return { name: '...', passed: false, error: `expected embeddings > 0 for doc_id=${docId}, got 0` };
+      }
+      return { name: 'worker_pipeline_full_loop_observed', passed: true };
+      ```
+    recommended_action: |
+      Edit scenario.ts JSDoc at line 314 to remove the misleading
+      "openai_cost_usd>0 assertion is skipped when no key" clause; replace with:
+      "OPENAI_API_KEY absence is OK — stub embedder produces 1536-dim vectors so
+      chunks+embeddings count assertions hold. The full openai_cost_usd > 0
+      closure is DEFERRED to the backlog slice r4-api-dogfood-worker-subprocess
+      per plan v1.2 Goal renegotiation."
+    domain_falls_outside_generic_review_because: |
+      A generic reviewer would not connect the dogfood scenario JSDoc to the plan
+      v1.2 Goal renegotiation deferral. The data-pipeline domain reviewer's job
+      is to verify the SLICE's measurable closure claim is honest at all
+      observation points.
+
+  - id: F-dom-pipe-NEW-5
+    severity: INFO
+    file: packages/rag/src/embedders/openai-embedder.ts
+    line: 218-244
+    plan_ref: Pre-existing R1.3 limitation; surfaced by this slice because the worker pipeline can now produce >2048 fragments.
+    domain_anchor: |
+      OpenAI /v1/embeddings API limit per request: 2048 inputs maximum.
+      packages/api/src/server/handlers/documents.ts:243 — MAX_RAW_CONTENT_BYTES
+      (default 10 MiB) admits content that, at the default recursive-character
+      chunker's ~512-token chunks, can exceed 2048 fragments easily
+      (10 MiB / ~2KB per chunk ≈ 5000+ fragments).
+    summary: |
+      Latent failure mode: when chunked.fragments.length > 2048, the worker's
+      embedStage call invokes embedder.embedBatch(texts) with a single
+      client.embeddings.create({input: texts, model, dimensions}) request, which
+      OpenAI rejects with HTTP 400 ("Too many inputs"). The worker's F-inf-2
+      catch block transitions the doc to 'failed' — so the failure is
+      OBSERVABLE, not silent — but the failure mode is the OpenAI embedder's
+      lack of internal batching, NOT a worker concern. This is a pre-existing
+      R1.3 limitation that the slice did NOT introduce, but the slice EXPOSES it
+      for the first time because the previous placeholder executeStage never
+      called the real OpenAI embedder.
+    evidence: |
+      ```ts
+      // openai-embedder.ts:218-243 — single HTTP call, no batching across requests
+      return executeWithBackoff(async () => {
+        const response = await client.embeddings.create({
+          model, input: truncated, dimensions,
+        }, ...);
+        ...
+      });
+      ```
+      ```ts
+      // handlers/documents.ts:65 — default MAX_RAW_CONTENT_BYTES at 10 MiB
+      const MAX_RAW_CONTENT_BYTES = ...;
+      ```
+    recommended_action: |
+      INFO-level finding — track in backlog as `r1-3-openai-embedder-batching`
+      (slice that chunks texts array into batches of ≤2048 within
+      `openai-embedder.embedBatch`). The fix lives in lib (R1.3), not in this
+      slice. Document the latent failure mode in the api OpenAPI under
+      POST /v1/documents/raw — recommend operators tune chunkSize larger for
+      large documents until R1.3 batching ships.
+      Optionally: surface a HIGH severity finding to add a worker-side guard at
+      worker-stage-executor.ts that throws a clean error BEFORE invoking
+      embedStage when fragments.length > 2000:
+        ```
+        if (chunked.fragments.length > 2000) {
+          throw new Error(`[worker] embedding batch exceeds OpenAI ceiling: ${chunked.fragments.length} > 2000`);
+        }
+        ```
+      This would convert the opaque OpenAI 400 into an honest error per
+      Unbreakable Rule 8.
+    domain_falls_outside_generic_review_because: |
+      A generic reviewer would not know the OpenAI /v1/embeddings 2048 input
+      limit. The data-pipeline domain reviewer flags it because the slice
+      EXPOSES the failure mode for the first time in this codebase.
+
+absorption_verification:
+  v1.2_BLOCKER_cluster:
+    F-inf-2:
+      status: ABSORBED + VERIFIED
+      evidence: worker.ts:273-302 catch/finally + worker.test.ts:518-552 covers stage error → status='failed' + webhook transition
+      caveat: F-dom-pipe-NEW-3 (MEDIUM) — deleting-race edge case produces noise log
+    F-tests-1/F-xval-3/F-dom-pipe-2:
+      status: ABSORBED + VERIFIED
+      evidence: worker.test.ts:225-514 covers AbortController + setInterval(500) + signal propagation + EC-1/EC-2/EC-7/EC-9 (10 new tests)
+    F-tests-2/F-wire-4/F-xval-4/F-dom-pipe-3:
+      status: ABSORBED + VERIFIED
+      evidence: packages/rag/tests/integration/pipeline/store-stage.integration.test.ts (NEW, 4 tests) + packages/api/tests/integration/worker-pipeline-abort.integration.test.ts (NEW)
+    F-dom-pipe-1:
+      status: ABSORBED via Goal renegotiation (plan v1.2 line 21-32)
+      evidence: dogfood scenario s002 sub-case 5 + plan declares deferred slice r4-api-dogfood-worker-subprocess for the full subprocess closure
+      caveat: F-dom-pipe-NEW-4 (LOW) — scenario JSDoc misleads about openai_cost_usd presence
+  v1.3_HIGH_cluster:
+    F-inf-4:
+      status: ABSORBED + VERIFIED
+      evidence: worker-stage-executor.ts:57-72 `parsePositiveEnv` + worker-stage-executor.test.ts:75-128 covers 5 env validation tests
+    F-dom-pipe-4:
+      status: ABSORBED + VERIFIED
+      evidence: worker-stage-executor.ts:137 `Buffer.from(rawContent, 'utf8')` + verified createTxtLoader() returns Loader<Buffer> at txt-loader.ts:10; worker-stage-executor.test.ts:228 covers happy-path
+    F-tests-3:
+      status: ABSORBED + VERIFIED (rename only)
+      evidence: worker-pipeline.integration.test.ts:128 honest 'EC-3 pre-handler skip' label
+    F-wire-5:
+      status: ACKNOWLEDGED (phantom citation)
+      evidence: plan v1.3 absorption note (line 11)
+    F-xval-5:
+      status: ACCEPTED WITH RATIONALE
+      evidence: ingest.ts is 144 LoC vs ≤60 budget; plan v1.3 (line 12) documents EC-3 + EC-4 + EC-10 absorptions justify the overage
+    F-xval-6:
+      status: ABSORBED + VERIFIED
+      evidence: worker-stage-executor.ts (196 LoC) created as a sibling composition root; plan v1.3 (line 13) corrected the T3.1 § Files-to-edit list
+    F-inf-5:
+      status: ABSORBED + VERIFIED BY INSPECTION
+      evidence: |
+        worker.ts:211-228 `let polling = false` + `if (polling) return; polling = true;` outside
+        the async IIFE; `try { ... } finally { polling = false; }` inside. Node's event loop
+        single-threaded execution between `if (polling)` and `polling = true` is RACE-FREE
+        (no other JS can interleave). worker.test.ts:566 `it.todo` documents that a
+        vi.useFakeTimers unit test for the guard proved fragile; integration coverage at
+        worker-pipeline-abort.integration.test.ts exercises the cancellation chain end-to-end.
+        Verdict: correct under the data-pipeline domain (no race with the stage-loop's
+        own docsRepo.get because both are serialized on the single event-loop thread;
+        the only contention is on the pg connection pool, which is bounded by the polling
+        flag itself).
+
+DIP_boundary_check:
+  status: PASS
+  evidence: |
+    packages/api/src/worker.ts imports:
+      - import type { Pool } from 'pg';        (driver type only)
+      - import type PgBoss from 'pg-boss';     (queue type only)
+      - import type { DrainLogger, ... }      (./server/lib/graceful-drain)
+      - import { isTerminal, nextStage, ... }  (./server/lib/ingest-state-machine)
+      - import { JOB_NAMES }                   (./server/lib/queue)
+      - import type { CheckpointsRepository }  (./server/store/checkpoints-store-pg)
+      - import type { Document, DocumentsRepository }  (./server/store/documents-store)
+    There are ZERO `looprag` imports in worker.ts. All lib imports
+    (createRecursiveCharacterChunker, createTiktokenTokenizer, createOpenAIEmbedder,
+    createStubEmbedder, createTxtLoader, parseStage, chunkStage, embedStage, storeStage,
+    ChunkedDoc, EmbeddedDoc, ParsedDoc) are confined to worker-stage-executor.ts,
+    which is the composition root for the default executor.
+    The ExecuteStageFn seam at worker.ts:120-125 is a domain-defined interface;
+    the executor satisfies it from the lib side. This is exemplary DIP per
+    architecture.md § 2.
+
