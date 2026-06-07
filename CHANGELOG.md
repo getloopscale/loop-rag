@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **R4.1.4 `r4-api-retrievals` T0.1 preflight + T1.1 EC-1 absorption (in progress)**: `looprag/retrievers/filter-composer` now throws `RetrieverError` on empty `$in: []` / `$nin: []` arrays (previously emitted `WHERE col = ANY([])` which Postgres evaluates as always-false — indistinguishable from a legitimate no-results case). 2 new integration tests pin the new behavior. T0.1 verified that all 7-operator MVP subset declared in plan ADR D3 (`$eq, $gt, $gte, $lt, $lte, $in, $and`) is already present in `filter-composer.ts`; EC-5 depth cap (`FILTER_DEPTH_CAP`) also already enforced. Slice plan attestation `f67d4adfb4af7e167f88ab94804ab660d7fd324300037546b8b63a75475e3009`. Test surface: lib 25/25 filter-composer integration; 303 total lib tests GREEN; typecheck + lint clean.
 
 ### Changed
 
