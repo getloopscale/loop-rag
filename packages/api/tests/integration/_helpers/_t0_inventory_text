@@ -1,0 +1,46 @@
+T0.1 PREFLIGHT INVENTORY — r4-api-retrievals
+================================================
+
+Date: 2026-06-07
+Plan: .claude/knowledge-base/plans/r4-api-retrievals-plan.md v1.0
+Attestation: f67d4adfb4af7e167f88ab94804ab660d7fd324300037546b8b63a75475e3009
+
+CONFIG VERIFICATION
+-------------------
+- packages/api/vitest.contract.config.ts:
+    include: ['tests/contract/**/*.contract.test.ts', 'src/**/*.test.ts']
+    → covers new tests/contract/retrievals.contract.test.ts ✓
+- packages/api/vitest.integration.config.ts:
+    include: ['tests/integration/**/*.test.ts']
+    → covers new tests/integration/retrievals-pg.integration.test.ts ✓
+- pg_isready -h localhost -p 5433: accepting connections ✓
+
+LIB INVENTORY — packages/rag/src/retrievers/filter-composer.ts
+---------------------------------------------------------------
+Operators already supported (verified by inspection):
+- $eq      (line 178)
+- $gt/$gte/$lt/$lte (lines 39, 41-44)
+- $in/$nin (line 205)
+- $and/$or (lines 96, 113)
+
+CONCLUSION: T1.1 (composeFilter extension) is REDUNDANT.
+The plan ADR D3 declared 7-operator MVP subset:
+$eq, $gt, $gte, $lt, $lte, $in, $and — all already present.
+Bonus operators $or and $nin also present (use TBD per plan
+boundary: only the 7-operator MVP subset is exposed via Zod
+in T2.1; others throw 422 unsupported_operator at handler).
+
+This means T1.1 collapses to "verify + skip implementation;
+unit tests against existing operators may be added if absent".
+The T1.1 → T2.1 dependency becomes trivial.
+
+NEXT
+----
+- T1.1: verify-only (no code change); skim existing
+  filter-composer unit tests; if 7-op coverage is missing,
+  add it; else skip.
+- T2.1: NEW handlers/retrievals.ts + tests/contract/retrievals.contract.test.ts
+- T3.1: handler GREEN
+- T4.1: createApp({embedder}) slot + worker DI refactor
+- T5.1: integration test (Goal gate)
+- T6.1: close-out
