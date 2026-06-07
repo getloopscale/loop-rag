@@ -1,91 +1,66 @@
-# Discover Edge Case Review — r4-api-answers
+# Edge Case Review — r4-api-answers
 
-**Date:** 2026-06-07
-**Discovery plan analyzed:** `.claude/knowledge-base/discoveries/plans/r4-api-answers-plan.md` v1.0
-**Research questions analyzed:** 7
-**Edge cases found:** 6 (MUST FIX: 0, SHOULD TEST: 4, DOCUMENT: 2)
-**Verdict:** **DISCOVERY PLAN OK** (no MUST FIX; SHOULD TEST items absorb as halt-loop checkpoints during `/discover-execute`)
+Date: 2026-06-07
+Tasks analyzed: 7 (T0.1, T1.1, T2.1, T3.1, T4.1, T5.1, T6.1)
+Edge cases found: 6 (MUST FIX: 1, SHOULD TEST: 3, DOCUMENT: 2)
 
-## Per-question checklist applied
+## MUST FIX
 
-| Q | Refs verified | Method sound | Time fits budget | Interpretation deterministic | Dependencies clear | Stop criterion explicit |
-|---|---|---|---|---|---|---|
-| Q1 | ✅ 3/3 | ✅ Read+Read+Read | ⚠️ tight — see EC-1 | ✅ structural (table rows) | ✅ standalone | ✅ 5-row table |
-| Q2 | ✅ 2/2 | ✅ Read+Read | ⚠️ file size off-by-2.5x — see EC-2 | ✅ structural | ✅ standalone | ✅ 4-row table |
-| Q3 | ✅ 2/2 (chat.js + utils dir) | ✅ Read+Grep | ✅ fits 20min | ⚠️ envelope may be implicit — see EC-3 | ✅ standalone | ✅ 3+1 rows |
-| Q4 | ✅ 1/1 | ⚠️ 1010-line file — see EC-4 | ⚠️ tight if read-in-full | ✅ structural | depends Q1 lightly | ✅ ≥5 most-relevant tests |
-| Q5 | ✅ deps files | ✅ Read+Read+Find | ✅ fits | ⚠️ may surface 3rd option not (litellm vs SDKs) — see EC-5 | ✅ standalone | ✅ comparison table |
-| Q6 | ✅ greps over real files | ✅ Grep+Grep+Read | ✅ fits | ✅ deterministic (commands are recorded in docstrings) | ✅ standalone | ✅ tools table |
-| Q7 | ✅ test dirs | ✅ Find+Find+Grep | ✅ fits | ⚠️ "cost containment" requires synthesis — see EC-6 | depends Q4 lightly | ✅ pattern table |
+### EC-1: T5.1 stub-LLM marker-injection relies on prompt format that isn't pinned by the lib's `buildMessages` contract
 
-All 10 cited `.claude/knowledge-base/references/...` paths resolve on-disk (pre-validated at plan-commit time `73c9704`). Zero fabricated citations.
+- **Affected task:** T5.1
+- **Family:** Boundary / Format
+- **Scenario:** The test's `makeMarkerEchoStubLlm()` regex parses `[a-z0-9_]{7,8}` markers out of the LAST user message in `messages`. This depends on `buildMessages(question, chunks)` in `packages/rag/src/pipeline/answer.ts` actually embedding those markers in the LAST message AND not, say, in a system message OR with a different format (e.g., `<chunk id="...">`). If lib's prompt construction evolves, the test silently goes from GREEN to flaky (stub never finds a marker → never injects citation → Goal SMART assertion fails).
+- **Impact:** Goal SMART contract becomes lib-prompt-format-dependent without explicit pinning. The Goal assertion `citations[0].chunk_id === retrieved_chunks[0].id` is the test's whole reason for existing — if it goes flaky, the slice cannot prove the Goal at integration level.
+- **Suggested fix:** T5.1 must add a pre-assertion that BEFORE invoking the handler, the test logs `lib's prompt format used` (e.g., by stubbing the LlmProvider to capture `messages` and assert on shape) — OR pin the lib's `buildMessages` output format via a snapshot test in the lib that both T5.1 stub helper and lib stay aligned with. Add as a sub-step in T5.1: "verify stub's regex matches lib's emitted marker format by calling `buildMessages` directly first".
 
-## SHOULD TEST (halt-loop checkpoints to add)
+## SHOULD TEST
 
-### EC-1: Q1 R2R budget — `retrieval_service.py` is 2090 LoC (not noted in plan)
+### EC-2: T3.1 handler may need to construct `createAnswerPipeline` per-request OR per-app — race-condition with mutable lib state?
 
-- **Affected question:** Q1
-- **Family:** Method (file-size surprise) / Scope (risk of full-read)
-- **Scenario:** Plan says "Read retrieval_service.py (the `rag` service method)" without size estimate. The file is 2090 LoC. If the halt-loop agent reads in full it burns ~2k tokens just for Q1.b, leaving little budget for Q1.c-e + Q4-Q7.
-- **Suggested halt-loop checkpoint:** Before reading `retrieval_service.py`, run `grep -n "def rag\|async def rag\|class.*Service" retrieval_service.py` to locate the rag method, then `Read` with `offset` + `limit=200` to read ONLY that section. Fail loud if rag method not found.
+- **Affected task:** T3.1, T4.1
+- **Family:** Concurrency / Resource lifecycle
+- **Suggested test:** Add a contract test that POSTs 5 concurrent answers via `Promise.all(5)` against the SAME stub-LLM/stub-pipeline app — assert all 5 return 200 with consistent shape (no shared-state pollution). T5.1's EC-7-style concurrency test partially covers this but at integration level, not contract level. Belt-and-suspenders.
 
-### EC-2: Q2 LlamaIndex — `citation_query_engine.py` is 506 LoC (plan said ~200 LoC, 2.5× off)
+### EC-3: T2.1 contract test #11 ("citations top-1 chunk_id match") uses stub retriever that always returns the SAME ordered chunks — what if real lib's `queryImpl` re-orders by HNSW?
 
-- **Affected question:** Q2
-- **Family:** Method (estimate drift)
-- **Scenario:** Plan's "full file — ~200 LoC" estimate is wrong; file is 506 LoC. Still readable but the wrong estimate could mislead the halt-loop's question-budget heuristic.
-- **Suggested halt-loop checkpoint:** Read in full (file is still small enough — 506 LoC fits one Read call). When updating the blueprint, note actual LoC vs plan estimate so future discovery plans calibrate better.
+- **Affected task:** T2.1 test #11
+- **Family:** Test-vs-prod parity
+- **Suggested test:** The contract test injects its own stub Retriever (not real `queryImpl`) so the ordering is whatever the test stub returns. That's fine for testing the citation MATCH behavior. But the GOAL SMART metric (T5.1) uses the real lib's `queryImpl` ordering. Add a halt-loop checkpoint: "T5.1 must NOT inject a custom retriever — let createAnswerPipeline construct its own from {pool, embedder}, so the test exercises the same `queryImpl` ordering production will use".
 
-### EC-3: Q4 test_citations.py — 1010 LoC requires grep-first
+### EC-4: T4.1 wiring assumes `createAnswerPipeline` accepts all stages even when only `answer` is invoked — verify in T0.1
 
-- **Affected question:** Q4
-- **Family:** Method (file-size surprise) / Budget
-- **Scenario:** Plan suggests `head -300` + `grep "def test"`. The "head -300" approach loses tests defined at line 500+. If the most-relevant tests cluster in the latter half, the 5-tests target may be under-served.
-- **Suggested halt-loop checkpoint:** Use `grep -n "def test_" .claude/knowledge-base/references/r2r/py/tests/unit/retrieval/test_citations.py` FIRST to get the full test inventory + line numbers. Then `Read` with explicit offset for the 5 most-relevant tests (target: marker extraction, empty corpus, invalid marker, deleted-chunk reference, multi-marker sentence). NOT first 300 lines.
+- **Affected task:** T4.1, T0.1
+- **Family:** Dependency / API contract
+- **Suggested test:** T0.1's inventory MUST verify `createAnswerPipeline({pool, loader, chunker, embedder, retriever, llmProvider})` either (a) accepts undefined/null for unused stages OR (b) requires all stages — and if (b), document the lightweight loader/chunker construction cost (createTxtLoader + createRecursiveCharacterChunker + createTiktokenTokenizer is ~50ms at app boot — acceptable, not free). Add as inventory question #6.
 
-### EC-4: Q5 LlmProvider abstraction may surface a 3rd option
+## DOCUMENT
 
-- **Affected question:** Q5
-- **Family:** Interpretation
-- **Scenario:** Plan compares R2R + LlamaIndex via "litellm vs per-provider SDKs" binary. R2R may use BOTH (litellm as default + override slots) OR may have its own custom provider abstraction layered on top.
-- **Suggested halt-loop checkpoint:** The comparison table MUST accept a third column value like "hybrid (litellm default + custom override)" or "custom abstraction over per-provider SDKs". Plan instructs binary — relax to "categorize honestly, even if categorization invents a new bucket".
+### EC-5: T3.1 handler error-classification order matters when nested errors occur (PipelineError wrapping LlmProviderError)
 
-## DOCUMENT (accepted risks)
+- **Accepted risk:** If lib's `answerImpl` wraps LlmProviderError in a PipelineError before re-throwing (it currently does NOT per `answer.ts` catch block lines 67-71: `if (e instanceof Error && (e.name === 'PipelineError' || e.name === 'LlmProviderError')) throw e`), the handler's catch order matters. If lib changes to wrap, our `LlmProviderError → 503` branch never fires; PipelineError → 422 catches everything. ACCEPTED because lib's current behavior is "pass-through both error types" — verified in T0.1 inventory. Document the dependency on lib's catch behavior in T3.1's deep dependency analysis. If lib changes, this slice's error classification REGRESSES silently.
 
-### EC-5: AnythingLLM error envelope may be implicit (no formal shape)
+### EC-6: T6.1 dogfood s004 placeholder is documentation-only — no CI gate from it
 
-- **Accepted risk:** AnythingLLM is a chat UI app (Node + Express), not a pure RAG API. Its error handling may delegate to Express's default error middleware without a formal `{error, detail}` envelope. The plan's Q3 sub-point (c) (envelope shape) may therefore answer "no explicit envelope; errors propagate as `{ message, code }` from Express defaults OR are not formalized". This is a legitimate answer — the blueprint must accept it and recommend rc.13 retrievals contract `{error, detail}` as the canonical shape regardless. NOT a method failure; an interpretation outcome.
-
-### EC-6: Q7 cost-containment "recommendation" is synthesis, not data extraction
-
-- **Accepted risk:** Q7 asks for both data extraction (what do R2R + LlamaIndex do?) AND synthesis (what should WE do?). The synthesis step is judgment, not citation-derived. The blueprint's Q7 row will carry a recommendation that reads as "informed opinion + 2 cited precedents", not as a citation-only fact. Per `discover-plan.md` Quality Rule 8 ("A discovery plan ASKS questions; it doesn't answer them"), the answer column may legitimately blend cited precedent + synthesized recommendation. Tag the recommendation row explicitly so `/discover-confidence` doesn't penalize it as low-citation-density.
+- **Accepted risk:** s004 placeholder ships a `expected.md` documenting the future scenario but NO `scenario.ts`. This means `pnpm --filter looprag-api dogfood-run` will not execute s004 — the dogfood gate for this slice exists at INTEGRATION-TEST level only (T5.1's Goal SMART). Acceptable per evolutive scenario catalog convention (rc.11 + rc.12 + rc.13 all followed this — s003 placeholder for retrievals shipped same way and is still pending follow-up). No regression introduced.
 
 ## Summary
 
-| Question | Edges found | MUST FIX | SHOULD TEST | DOCUMENT |
-|----------|-------------|----------|-------------|----------|
-| Q1 | 1 | 0 | 1 (EC-1) | 0 |
-| Q2 | 1 | 0 | 1 (EC-2) | 0 |
-| Q3 | 1 | 0 | 0 | 1 (EC-5) |
-| Q4 | 1 | 0 | 1 (EC-3) | 0 |
-| Q5 | 1 | 0 | 1 (EC-4) | 0 |
-| Q6 | 0 | 0 | 0 | 0 |
-| Q7 | 1 | 0 | 0 | 1 (EC-6) |
-| **Total** | **6** | **0** | **4** | **2** |
+| Task | Edges found | MUST FIX | SHOULD TEST | DOCUMENT |
+|------|-------------|----------|-------------|----------|
+| T0.1 | 1 | 0 | 1 (EC-4) | 0 |
+| T1.1 | 0 | 0 | 0 | 0 |
+| T2.1 | 1 | 0 | 1 (EC-3) | 0 |
+| T3.1 | 2 | 0 | 1 (EC-2) | 1 (EC-5) |
+| T4.1 | 1 | 0 | 1 (EC-2 shared) | 0 |
+| T5.1 | 2 | 1 (EC-1) | 0 | 0 |
+| T6.1 | 1 | 0 | 0 | 1 (EC-6) |
+| **Total** | **6** | **1** | **3** | **2** |
 
-**Verdict:** **DISCOVERY PLAN OK**
-
-Zero MUST FIX. The 4 SHOULD TEST items are halt-loop checkpoint refinements (file-size surprises + interpretation relaxations) that `/discover-execute` should honor in-flight, without re-cutting the plan. The 2 DOCUMENT items are accepted-risk acknowledgments — the blueprint may produce non-citation-pure answers for AnythingLLM envelope (Q3.c) and Q7 cost-containment recommendation, and that's OK.
+**Verdict:** PLAN NEEDS ADJUSTMENT (1 MUST FIX — EC-1)
 
 ## Recommended action
 
-1. Proceed directly to `/discover-execute r4-api-answers` (no plan revision needed).
-2. The halt-loop driver should fold the 4 SHOULD TEST checkpoints into per-iteration self-checks (e.g., "before reading a file with > 500 LoC, grep-first").
-3. The 2 DOCUMENT risks become inline notes in the blueprint when synthesizing those specific rows.
-
-## Cross-references
-
-- Discovery plan: `.claude/knowledge-base/discoveries/plans/r4-api-answers-plan.md` v1.0 (commit `73c9704`)
-- Cycle SoT: `.claude/rules/cycle-discover.md`
-- Golden rule: `.claude/rules/discover-blueprint-golden-rule.md`
-- Sibling pattern (prior slice): `.claude/knowledge-base/reviews/r4-api-retrievals-edge-cases-2026-06-07.md`
+1. Plan author absorbs EC-1 into T5.1's Deep Dependency Analysis: add explicit verification step that the stub's marker regex matches lib's `buildMessages` emitted format. Bump plan to v1.1.
+2. Halt-loop checkpoints for EC-2/3/4 fold into `/implement` per-task self-checks.
+3. EC-5/6 become inline notes in the affected tasks when the implementation runs.
