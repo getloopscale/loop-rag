@@ -1,0 +1,223 @@
+agent: review-r4-api-worker-pipeline-wiring-domain-infrastructure
+review_target: "origin/main..HEAD (v1.4 absorption commits 4990a33..6cebb53) for plan r4-api-worker-pipeline-wiring"
+pass: 2
+pass_1_reference: .claude/agents/review-r4-api-worker-pipeline-wiring-2026-06-07/findings/domain-infrastructure.yaml
+pass_1_findings_counts: { BLOCKER: 0, HIGH: 1, MEDIUM: 3, LOW: 2, INFO: 1 }
+pass_1_verdict: NEEDS_FIXES
+domain: infrastructure
+date: 2026-06-07
+session_context: |
+  Pass-2 re-review of v1.4 absorption (commits 4990a33 / 3aee6c6 / 6cebb53).
+  The v1.4 absorption (commit 3aee6c6) closes three pass-1 findings:
+    - F-dom-inf-2026-06-07-2 (HIGH): pending→processing entry-transition writes
+      moved INSIDE try block (regression test added in worker.test.ts).
+    - F-dom-inf-2026-06-07-3 (MEDIUM): duplicate clearInterval at TOP of catch
+      block (before failed-state writes), idempotent. finally clearInterval
+      preserved for normal/return paths.
+    - F-dom-inf-2026-06-07-1 (MEDIUM): "pg-boss DLQ" → "failed-state retention
+      pool" terminology cleanup applied to worker.ts:16, worker.ts:381 (now :384),
+      queue.ts:32 (now :33). All three load-bearing comment blocks rewritten.
+  Pass-1 LOW + INFO items (token-bucket validation behavior, deps version
+  pinning visibility) are not in v1.4 absorption scope; intentionally
+  carried to backlog per re-review report.
+
+domain_specific_patterns_checked:
+  - "pg-boss v10 retryLimit=0 SendOption + queue 'failed' state lifecycle (NO deadLetter queue declared anywhere)"
+  - "Node setInterval/clearInterval idempotency (already-cleared Timeout handle is no-op on re-clear)"
+  - "Node AbortController + signal propagation through pipeline stage closures (lifecycle unchanged in v1.4)"
+  - "try/catch/finally extension covers BOTH entry-transition writes AND stage-loop body"
+  - "pg.Pool max=10 contention under concurrent poll + stage-loop docsRepo.get during catch lane (race-window narrowed)"
+  - "Defense-in-depth zero-fragment guard at worker AND at handler boundary (handler 422 + worker throw)"
+  - "EMBEDDINGS_DIM=1536 parity guard at worker mirroring ingest.ts orchestrator (mirror, not new behavior)"
+  - "@hono/node-server graceful drain ordering unchanged (queue.stop -> pool.end)"
+  - "Webhook delivery transition writes wrapped in best-effort try/catch (preserves original stage error)"
+
+verification_method: |
+  Static analysis only. `pnpm vitest run` execution was denied at runtime;
+  the F-dom-inf-2026-06-07-2 regression test in worker.test.ts:568-608 was
+  read and structurally validated, not executed. Pre-existing test
+  coverage + the worker-stage-executor.test.ts:238-258 new defense-in-depth
+  test are reviewed by inspection.
+
+verifications:
+  - id: V-1
+    pass_1_finding: F-dom-inf-2026-06-07-2 (HIGH)
+    claim: "The try block extension covers BOTH entry-transition writes (line 184-192 originally → now INSIDE try at ~line 215+); no remaining writes-outside-try."
+    status: VERIFIED
+    evidence: |
+      worker.ts:182-184 — only READ-ONLY guards (initial.status checks +
+      return statements) remain between docsRepo.get and the try block.
+      First docsRepo.update is at line 224 (INSIDE try, pre-stage-loop).
+      First webhookWriter.recordStatusTransition is at line 226 (INSIDE try).
+      Stage loop at 237-261 also INSIDE try. Terminal-state write at 267
+      INSIDE try. catch at 276 fires for ALL write paths.
+      Regression test at worker.test.ts:570-608 pins behavior:
+        - First docsRepo.update (entry pending→processing) throws.
+        - Second docsRepo.update (catch lane processing→failed) succeeds.
+        - executeStage never called (entry transition threw first).
+        - webhook from='processing' to='failed' recorded.
+      No remaining mutations between docsRepo.get and try block — the
+      defect window from pass-1 is closed.
+    residual_concern: |
+      NONE for the original defect. Minor observation: line 184
+      `if (isTerminal(initial.status)) return;` is OUTSIDE the try but
+      is read-only (no DB write), so cannot leak state. Acceptable.
+
+  - id: V-2
+    pass_1_finding: F-dom-inf-2026-06-07-3 (MEDIUM)
+    claim: "The duplicate clearInterval idempotency claim is correct (Node setInterval handle semantics)."
+    status: VERIFIED_WITH_CAVEAT
+    evidence: |
+      Code at worker.ts:282 (catch top, before failed-state writes) and
+      worker.ts:314 (finally) both call `clearInterval(pollTimer)`.
+      Node.js Timers contract: clearInterval(timer) is idempotent — once
+      the Timeout object's internal _destroyed flag is set by the first
+      clearInterval, subsequent calls return without effect. The claim is
+      correct: "Node ignores already-cleared handles."
+      Race-for-pg-pool-slot window: NARROWED. By clearing the timer at
+      the TOP of catch, no NEW poll tick can fire after the catch begins.
+      The failed-state writes at lines 292+ proceed without competing
+      against future poll ticks for pool slots.
+    residual_concern: |
+      The fix narrows but does not fully ELIMINATE the in-flight-tick race.
+      An async IIFE (worker.ts:200-213) already in-flight at the moment
+      clearInterval runs WILL complete (clearInterval cannot abort an
+      already-scheduled microtask). Under the F-inf-5 polling=true guard,
+      at most ONE IIFE can be mid-flight, so worst-case pool-slot
+      contention is 1 (poll's docsRepo.get) + 1 (catch's docsRepo.update)
+      = 2 connections, both for the SAME doc_id. This is bounded and
+      acceptable.
+      No functional bug (per pass-1 finding: poll observing 'failed'
+      is an EC-9 no-op). The MEDIUM was about resource concurrency, and
+      v1.4 substantially closes the window. Eliminating fully would
+      require an AbortController wrapping the poll itself — overkill per
+      YAGNI for the actual operational risk.
+
+  - id: V-3
+    pass_1_finding: F-dom-inf-2026-06-07-1 (MEDIUM)
+    claim: "The terminology cleanup is consistent across worker.ts:16, worker.ts:381, queue.ts:32 (no remaining DLQ references that would re-introduce the inaccuracy)."
+    status: VERIFIED_WITH_RESIDUAL
+    evidence: |
+      grep -rn "DLQ\|dlq\|dead.letter" packages/api/src/ returns 4 hits:
+        - worker.ts:18  — "there is no separate DLQ" (cleanup statement: CORRECT)
+        - worker.ts:288 — "there is no separate DLQ" (cleanup statement: CORRECT)
+        - queue.ts:33   — "there is no separate DLQ" (cleanup statement: CORRECT)
+        - worker.test.ts:151 — test name "pg-boss DLQs at retryLimit:0" (residual)
+      The three load-bearing comments are rewritten correctly:
+        - "Failures land in pg-boss's failed-state retention pool
+           (pg-boss v10 stores failed jobs in-table; there is no
+           separate DLQ)."
+      This matches the pg-boss v10 introduction.md:18 contract.
+    residual_concern: |
+      worker.test.ts:151 test description still reads
+      "propagates executeStage throw → handler throws (so pg-boss DLQs
+      at retryLimit:0)". The "DLQs" verb form is the same inaccuracy
+      F-dom-inf-2026-06-07-1 documented (pg-boss does NOT "DLQ" a job
+      with retryLimit=0; it transitions to 'failed' state). LOW severity
+      (test name only, not runtime behavior) and arguably out of v1.4
+      scope (test file was untouched by v1.4 absorption in this area).
+      Flagging as new pass-2 LOW: F-dom-inf-2026-06-07-pass2-1.
+
+  - id: V-4
+    claim: "The v1.4 absorption did not introduce any new pg-boss / AbortController / pg.Pool defect."
+    status: VERIFIED
+    evidence: |
+      git diff 4990a33^..6cebb53 -- packages/api/src/ filtered for new
+      `AbortController`, `new Pool`, `new PgBoss` instantiations returned
+      ZERO hits.
+      AbortController lifecycle in current worker.ts:
+        - created at line 195 (before try), unchanged from v1.3
+        - aborted from poll callback at line 204, unchanged
+        - signal passed to executeStage at line 247, unchanged
+      pg-boss usage in setupWorker unchanged (lines 333-370). Drain
+      order [queue.stop → pool.end] preserved.
+      worker-stage-executor.ts changes (lines 137-188) ADD two new
+      defense-in-depth throws (zero-fragment guard + dim parity guard);
+      these route through the catch in worker.ts:276, which already
+      handles all stage-throw paths. No new resource lifecycle.
+      documents.ts handler change (lines 242-255) adds 422 short-circuit
+      BEFORE enqueue; no queue/pool resource touched.
+    residual_concern: NONE.
+
+new_findings_pass_2:
+  - id: F-dom-inf-2026-06-07-pass2-1
+    severity: LOW
+    file: packages/api/src/worker.test.ts
+    line: 151
+    plan_ref: F-dom-inf-2026-06-07-1 (MEDIUM terminology cleanup carry-over)
+    domain_anchor: ".claude/knowledge-base/references/pg-boss/docs/introduction.md:18 (failed state, NOT DLQ verb)"
+    summary: |
+      The v1.4 terminology cleanup correctly rewrote the three load-bearing
+      comment blocks (worker.ts:13-21, worker.ts:283-292, queue.ts:31-36),
+      but the test description at worker.test.ts:151 still reads "so pg-boss
+      DLQs at retryLimit:0" — same verb-form inaccuracy F-dom-inf-2026-06-07-1
+      documented. Per pg-boss v10 introduction.md:18, with retryLimit=0 the
+      job transitions to 'failed' state; pg-boss does not perform a "DLQ"
+      verb on it (the queue would need an explicit `deadLetter:` property
+      via `createQueue()` for DLQ semantics, which the codebase does not
+      declare).
+      Test name only; no runtime effect. Suggested rewrite:
+      "propagates executeStage throw → handler throws (so pg-boss
+      transitions job to failed state at retryLimit:0)".
+    evidence: |
+      ```ts
+      // packages/api/src/worker.test.ts:151
+      it('propagates executeStage throw → handler throws (so pg-boss DLQs at retryLimit:0)', async () => {
+      ```
+    recommended_action: |
+      Rewrite the it() description string to use "transitions to failed
+      state" instead of "DLQs". Single-line change. May be deferred to a
+      backlog terminology-sweep slice since it is test-name-only and
+      does not affect runtime, contract, or developer understanding of
+      the asserted behavior.
+
+  - id: F-dom-inf-2026-06-07-pass2-2
+    severity: INFO
+    file: packages/api/src/server/handlers/documents.ts
+    line: 250
+    plan_ref: F-dom-pipe-NEW-1 (re-review HIGH absorbed in v1.4)
+    domain_anchor: "input-validation symmetry with worker defense-in-depth"
+    summary: |
+      The handler boundary check `body.content.length === 0` rejects empty
+      strings but does NOT reject whitespace-only content (e.g., "   \n\n").
+      The worker-stage-executor backstop at worker-stage-executor.ts:147-153
+      catches the case via `chunked.fragments.length === 0` (recursive
+      chunker returns zero fragments for whitespace-only input), so the
+      doc DOES transition to 'failed' honestly — but only after enqueue +
+      dequeue + parse + chunk runs.
+      The intended layered defense holds, but operators submitting
+      whitespace-only payloads pay queueing latency before honest failure.
+      A future hardening could change line 250 to
+      `body.content.trim().length === 0` to short-circuit at the
+      boundary; current layering is acceptable.
+    evidence: |
+      ```ts
+      // documents.ts:250
+      if (body.content.length === 0) {
+        return c.json({ error: 'empty_content', detail: 'content must be non-empty' }, 422);
+      }
+      // chains to worker-stage-executor.ts:147-153 (chunker-output backstop)
+      ```
+    recommended_action: |
+      Optional: tighten boundary to `body.content.trim().length === 0` AND
+      emit a sibling test in documents.contract.test.ts for the
+      whitespace-only payload. Not blocking; current layered defense is
+      sound. INFO-level, not in v1.4 scope.
+
+verdict: READY_TO_MERGE
+verdict_summary: |
+  All 3 pass-1 findings within v1.4 absorption scope are correctly closed:
+  HIGH (F-dom-inf-2026-06-07-2) via try-block extension + regression test;
+  MEDIUM (F-dom-inf-2026-06-07-3) via duplicate clearInterval at top of catch
+  (idempotent per Node Timer semantics; race window for pg-pool slot
+  contention substantially narrowed though not fully eliminated — residual
+  documented as acceptable); MEDIUM (F-dom-inf-2026-06-07-1) via terminology
+  cleanup at the three load-bearing comment blocks. No new pg-boss /
+  AbortController / pg.Pool defect introduced. Two new pass-2 findings
+  surface (1 LOW test-name terminology carry-over, 1 INFO whitespace-only
+  boundary tightening opportunity) — neither blocks merge.
+
+residual_caveats:
+  - "F-dom-inf-2026-06-07-3 narrow race window: in-flight async IIFE at the moment clearInterval runs WILL complete (clearInterval does not cancel scheduled microtasks). Worst-case 2 pg connections for same doc_id under polling=true guard. Bounded; not a functional bug per EC-9; eliminating fully = overkill per YAGNI."
+  - "Test name worker.test.ts:151 still uses 'DLQs' verb; runtime behavior is unaffected (LOW carry-over, F-dom-inf-2026-06-07-pass2-1)."
+  - "Handler boundary at documents.ts:250 rejects empty content but not whitespace-only; worker-stage-executor backstop catches it but with queueing latency cost (INFO, F-dom-inf-2026-06-07-pass2-2)."

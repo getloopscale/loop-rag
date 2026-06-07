@@ -1,0 +1,449 @@
+agent: review-r4-api-worker-pipeline-wiring-cross-validation
+pass: 2
+review_target: origin/main..HEAD for plan r4-api-worker-pipeline-wiring v1.4
+plan: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+plan_version: v1.4
+plan_attestation_current: 23e86c1fe34b76099738b69b3cf03ecba4dcd3a735c996a0163739cbc10ba906
+plan_attestation_verified_on_disk: true
+audited_commits_pass2:
+  - 6cebb53 — chore(attest): refresh r4-api-worker-pipeline-wiring attestation (v1.3 -> v1.4)
+  - 3aee6c6 — fix(api,docs): v1.4 re-review HIGH + MEDIUM absorption (F-dom-inf-2026-06-07-2, F-dom-pipe-NEW-1, F-dom-inf-2026-06-07-3, F-dom-inf-2026-06-07-1, F-dom-pipe-NEW-2, F-arch-06, F-arch-07)
+  - 4990a33 — docs(review): re-review 2026-06-07 NEEDS_FIXES (0 BLOCKER, 2 HIGH) — this is the document that 3aee6c6 absorbs
+
+audited_commits_pass1_baseline:
+  - 5044311 — chore(attest): refresh v1.1 -> v1.3
+  - 78f5eb4 — fix(api,docs): /review MEDIUM cluster triage
+  - e4dcd72 — fix(api,docs): v1.3 HIGH cluster absorption
+  - fbd178b — fix(api,rag,docs): v1.2 7 BLOCKER absorption
+  - a72e260 — docs(review): persist paired knowledge skills
+
+plan_drift:
+  plan_edited_after_implement: true
+  plan_edits_during_pass2:
+    - 3aee6c6 — v1.4 amendment (HIGH + MEDIUM absorption header lines 5-13)
+  details: |
+    The plan was amended ONCE during pass 2 (commit 3aee6c6) to add the v1.4
+    absorption header documenting 2 HIGH + 5 MEDIUM defects from the re-review
+    (commit 4990a33). This is HONEST DRIFT per the Option B absorption protocol
+    established in pass 1:
+    
+    1. Each absorbed finding is named by finding id in the plan header
+       (lines 5-13: F-dom-inf-2026-06-07-2, F-dom-pipe-NEW-1, F-dom-inf-
+       2026-06-07-3, F-dom-inf-2026-06-07-1, F-dom-pipe-NEW-2, F-arch-06,
+       F-arch-07).
+    2. Each absorption is justified with rationale (root cause + fix).
+    3. Each absorption is traceable in the SAME commit (3aee6c6) to:
+       (a) code change with locus,
+       (b) regression test (where applicable),
+       (c) CHANGELOG [Unreleased] entry under § Fixed,
+       (d) backlog entry (for deferred F-arch-06, F-arch-07).
+    4. The Goal renegotiation (v1.2 RENEGOTIATED line 37) is PRESERVED
+       UNCHANGED in v1.4 — no silent erosion of the Option B closure.
+    5. Plan attestation refreshed in next commit (6cebb53) to lock the
+       v1.4 state at sha256 23e86c1fe34b76099738b69b3cf03ecba4dcd3a735c996a0163739cbc10ba906.
+    
+    Verified the on-disk attestation matches the file:
+       cat .claude/.attestations/r4-api-worker-pipeline-wiring.sha256
+       → 23e86c1fe34b76099738b69b3cf03ecba4dcd3a735c996a0163739cbc10ba906
+       sha256sum .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+       → 23e86c1fe34b76099738b69b3cf03ecba4dcd3a735c996a0163739cbc10ba906 (MATCH)
+    
+    Per cycle-review.md § Anti-patterns, this is the canonical NEEDS_FIXES
+    → READY_TO_MERGE absorption pattern. Drift IS present but is honestly
+    documented, structurally captured, and reproducible from commit history.
+
+goal_renegotiation_audit:
+  v1_2_goal_text_preserved_in_v1_4: true
+  v1_2_goal_location_in_v1_4: plan line 37-42
+  deferred_dogfood_level_closure_preserved: true
+  deferred_to_slice_in_backlog: r4-api-dogfood-worker-subprocess
+  verification: |
+    Read plan line 37: "v1.2 RENEGOTIATED (2026-06-06). Slice-level closure
+    is now integration-test level. The dogfood-level closure (real worker
+    subprocess + real OpenAI cost > 0) is DEFERRED to r4-api-dogfood-worker-
+    subprocess (declared in backlog)."
+    
+    Read plan line 41: "Deferred dogfood-level closure (re-aimed for
+    r4-api-dogfood-worker-subprocess): ...AND SELECT count(*) FROM chunks
+    WHERE document_id = ? > 0 AND openai_cost_usd > 0 in the dogfood
+    evidence file..."
+    
+    The v1.4 amendment (lines 5-13) sits ABOVE the v1.2 Goal renegotiation
+    header (lines 15-31) and the Goal section (line 35+) — additive, not
+    destructive. The renegotiation remains the load-bearing Goal contract;
+    v1.4 only patches 2 partial-absorption HIGH defects + 5 MEDIUMs from
+    the v1.2 BLOCKER batch's catch lane and the placeholder-fake-ready
+    failure mode that the renegotiation existed to eliminate.
+    
+    Backlog entry r4-api-dogfood-worker-subprocess at backlog.md:84
+    EXISTS UNCHANGED (verified — no edit in v1.4 commit 3aee6c6 affected
+    that section; only the two new backlog entries r4-api-worker-handler-
+    boot-split and r4-api-worker-pipeline-ctx-typed-envelopes were ADDED
+    to handle F-arch-06 + F-arch-07 deferrals).
+
+v1_4_absorption_item_audit:
+  - id: F-dom-inf-2026-06-07-2
+    declared_severity_in_plan: HIGH
+    declared_in_plan_header: line 7
+    plan_fix_declaration: "moved both entry-transition writes INSIDE the try block; added regression test F-dom-inf-2026-06-07-2 — entry pending→processing write throw routes through catch"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: packages/api/src/worker.ts
+        lines: 217-233
+        evidence: |
+          Pending→processing transition write (docsRepo.update at line 224
+          + webhook recordStatusTransition at lines 226-231) MOVED INSIDE
+          the try (starts line 216). Comment at lines 217-222 explicitly
+          attributes the move to "F-dom-inf-2026-06-07-2 absorbed
+          (re-review HIGH)". Verified via Read of worker.ts:180-300.
+      - file: packages/api/src/worker.test.ts
+        lines: 568-612
+        evidence: |
+          Regression test "F-dom-inf-2026-06-07-2 — entry pending→processing
+          write throw routes through catch (transitions to failed)" present
+          at line 573. Test mocks docsRepo.update to throw on FIRST call
+          (entry transition), then asserts SECOND update call is for
+          status='failed' AND webhook fires with from='processing'/to='failed'
+          AND executeStage was NEVER called (since entry threw first).
+          Verified via grep.
+    plan_vs_code_alignment: MATCH
+    verdict: FULLY_ABSORBED
+
+  - id: F-dom-pipe-NEW-1
+    declared_severity_in_plan: HIGH
+    declared_in_plan_header: line 8
+    plan_fix_declaration: "(a) handler handlers/documents.ts:POST /raw rejects empty content with 422 empty_content BEFORE enqueuing; (b) defense-in-depth zero-fragment guard at worker-stage-executor.ts:140 throws when chunked.fragments.length === 0"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: packages/api/src/server/handlers/documents.ts
+        lines: 242-256
+        evidence: |
+          POST /raw handler at line 248-253 added `if (body.content.length
+          === 0)` returning 422 with error="empty_content" BEFORE the
+          existing enqueue path. Comment at 242-247 explicitly attributes
+          to "F-dom-pipe-NEW-1 absorbed (re-review HIGH)". Verified via
+          grep + git show 3aee6c6.
+      - file: packages/api/src/worker-stage-executor.ts
+        lines: 140-156
+        evidence: |
+          Defense-in-depth zero-fragment guard at lines 150-156:
+          `if (chunked.fragments.length === 0) throw new Error([worker]
+          parsing produced zero fragments for doc=...)`. Comment at
+          140-149 explicitly attributes to "F-dom-pipe-NEW-1 absorbed
+          (re-review HIGH)". Verified via grep + Read.
+      - file: packages/api/tests/contract/documents.contract.test.ts
+        lines: 163-184
+        evidence: |
+          Contract test "F-dom-pipe-NEW-1 — POST /raw with empty content
+          returns 422 empty_content (no enqueue)" at line 168. Asserts
+          res.status===422, body.error==='empty_content', queue.send NOT
+          called. Verified via grep.
+      - file: packages/api/src/worker-stage-executor.test.ts
+        lines: 249-260
+        evidence: |
+          Unit test "F-dom-pipe-NEW-1 — parsing throws when chunked.
+          fragments.length === 0 (empty content)" at line 249. Asserts
+          executor('parsing', doc, {}, undefined) rejects with
+          /parsing produced zero fragments/. Verified via grep.
+    plan_vs_code_alignment: MATCH
+    verdict: FULLY_ABSORBED
+    notes: |
+      Two-layer absorption (handler 422 boundary check + worker defense-
+      in-depth) is the EXACT prescription from the re-review's recommended
+      action ("Either (a) ... OR (b) ..." — the implementation does BOTH,
+      which is stronger than what the plan declared. No divergence: the
+      plan also says "both behaviors pinned by tests" so both layers
+      were anticipated.
+
+  - id: F-dom-inf-2026-06-07-3
+    declared_severity_in_plan: MEDIUM
+    declared_in_plan_header: line 9
+    plan_fix_declaration: "added duplicate clearInterval at the TOP of catch (idempotent — Node ignores already-cleared handles); preserved the finally clearInterval for normal-return / mid-stage-return paths"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: packages/api/src/worker.ts
+        lines: 276-282
+        evidence: |
+          catch (err) block at line 276; clearInterval(pollTimer) added at
+          line 282 (BEFORE the existing failed-state-transition try/catch
+          at lines 283-307). Comment at lines 277-281 explicitly attributes
+          to "F-dom-inf-2026-06-07-3 absorbed (re-review MEDIUM)".
+          The finally block at lines 309-315 preserves the original
+          clearInterval (now idempotent). Verified via Read of
+          worker.ts:276-315.
+    plan_vs_code_alignment: MATCH
+    verdict: FULLY_ABSORBED
+
+  - id: F-dom-inf-2026-06-07-1
+    declared_severity_in_plan: MEDIUM
+    declared_in_plan_header: line 10
+    plan_fix_declaration: "3-comment patch across worker.ts:16, worker.ts:381, queue.ts:32 replacing DLQ -> failed-state retention pool with the pg-boss v10 architectural clarification"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: packages/api/src/worker.ts
+        lines_in_diff: 16, 286-289 (was 381 in plan declaration; line drift due to insertion above)
+        evidence: |
+          worker.ts diff shows 3 comment patches:
+          (1) line 16 (top JSDoc): "Failures land in pg-boss's failed-state
+              retention pool (pg-boss v10 stores failed jobs in-table;
+              there is no separate DLQ)"
+          (2) lines 286-289 (in catch comment): "pg-boss routes the failed
+              job to the 'failed' state retention pool (pg-boss v10 stores
+              failed jobs in-table; there is no separate DLQ —
+              F-dom-inf-2026-06-07-1 terminology cleanup absorbed)"
+          (3) line 381 (was 381 in plan; current line ~389 due to additions
+              above): "failed jobs land in pg-boss's failed-state retention
+              pool as expected (EC-15 retryLimit:0 base policy honored)"
+          Verified via git show 3aee6c6 -- packages/api/src/worker.ts.
+      - file: packages/api/src/server/lib/queue.ts
+        lines: 29-36
+        evidence: |
+          INGEST_SEND_OPTIONS JSDoc updated: "Failures land in pg-boss's
+          failed-state retention pool (pg-boss v10 stores failed jobs
+          in-table; there is no separate DLQ)". Comment ~lines 29-36
+          in current file. Verified via git show 3aee6c6.
+    plan_vs_code_alignment: MATCH
+    notes: |
+      Plan declares "worker.ts:381" but the current file's line 381 is
+      different because the v1.4 absorption INSERTED 14 LoC above it
+      (entry-transition move into try at ~217-233 + duplicate clearInterval
+      at ~277-282 + EMBEDDINGS_DIM guard not in worker.ts so 0 LoC there
+      + zero-fragment guard not in worker.ts so 0 LoC there). The 3-comment
+      patch is structurally identical; only line numbers drifted. This is
+      acceptable drift (plan was written before the commit; line numbers
+      are descriptive not load-bearing).
+    verdict: FULLY_ABSORBED
+
+  - id: F-dom-pipe-NEW-2
+    declared_severity_in_plan: MEDIUM
+    declared_in_plan_header: line 11
+    plan_fix_declaration: "added vectors[0]?.length !== 1536 check in the embedding branch"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: packages/api/src/worker-stage-executor.ts
+        lines: 173-184
+        evidence: |
+          Embedding branch parity guard at lines 178-184:
+          `if (embedded.vectors.length > 0 && embedded.vectors[0]?.length
+          !== 1536) throw new Error([worker] embedder produced unexpected
+          vector dim ... expected 1536 (pgvector schema R0.2))`. Comment
+          at 173-177 explicitly attributes to "F-dom-pipe-NEW-2 absorbed
+          (re-review MEDIUM)". Mirrors the ingest.ts orchestrator guard
+          per plan declaration. Verified via Read.
+    plan_vs_code_alignment: MATCH
+    verdict: FULLY_ABSORBED
+
+  - id: F-arch-06
+    declared_severity_in_plan: MEDIUM (accepted with rationale)
+    declared_in_plan_header: line 12
+    plan_fix_declaration: "Accepted with rationale ... future slice r4-api-worker-handler-boot-split MAY split if the file exceeds 600 LoC"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: .claude/knowledge-base/backlog.md
+        evidence: |
+          NEW backlog entry "### r4-api-worker-handler-boot-split" added.
+          Trigger: F-arch-06 (re-review 2026-06-07). Acceptance criteria:
+          split worker.ts into worker.ts (handler + 3 interfaces) +
+          worker-boot.ts (bootWorker + setupWorker + helper); preserve all
+          public exports; defer split until worker.ts > 600 LoC. Estimated
+          scope: ~50 LoC + test relocation. Verified via grep + git show
+          3aee6c6 -- .claude/knowledge-base/backlog.md.
+    plan_vs_code_alignment: MATCH_WITH_LOC_DISCREPANCY
+    verdict: ACCEPTED_WITH_RATIONALE_AND_BACKLOG_DEFERRAL
+    notes: |
+      Plan v1.4 line 12 says "worker.ts now 515 LoC vs ≤ 500 budget" but
+      the current file is 529 LoC (verified via wc -l). The discrepancy
+      arises because the plan's LoC count was written EARLIER than the
+      final state — F-dom-inf-2026-06-07-2 added the entry-transition
+      try wrap (~14 LoC) AFTER the plan author measured. Both 515 and 529
+      are within the 600 LoC backlog-defer trigger; no contract violation,
+      only a numerical staleness in the plan amendment header. Filed as
+      INFO below (F-xval-r2-1).
+
+  - id: F-arch-07
+    declared_severity_in_plan: MEDIUM (fixed via backlog entry)
+    declared_in_plan_header: line 13
+    plan_fix_declaration: "added backlog entry r4-api-worker-pipeline-ctx-typed-envelopes explicitly tracking the structural compromise as deferred work (not silent acceptance)"
+    absorption_commit: 3aee6c6
+    code_locus_verified:
+      - file: .claude/knowledge-base/backlog.md
+        evidence: |
+          NEW backlog entry "### r4-api-worker-pipeline-ctx-typed-envelopes"
+          added. Trigger: F-arch-07 (re-review 2026-06-07). Acceptance
+          criteria: narrow PipelineCtx.parsed/chunked/embedded/stored from
+          unknown to concrete envelope types from looprag/pipeline;
+          remove 2 casts at worker-stage-executor.ts:153,169; update test
+          mocks. Estimated scope: ~10 LoC + 4-6 test updates; <2 hours.
+          Verified via grep + git show 3aee6c6.
+    plan_vs_code_alignment: MATCH
+    verdict: EXPLICIT_BACKLOG_DEFERRAL (was silent acceptance per F-arch-12 v1.3; now structurally tracked)
+
+plan_tasks_summary:
+  total_baseline_tasks: 19
+  total_absorption_tasks_v1_2: 5
+  total_absorption_tasks_v1_3: 9
+  total_absorption_tasks_medium_triage: 2
+  total_absorption_tasks_v1_4: 7  # F-dom-inf-2026-06-07-2 + F-dom-pipe-NEW-1 + F-dom-inf-2026-06-07-3 + F-dom-inf-2026-06-07-1 + F-dom-pipe-NEW-2 + F-arch-06 (backlog) + F-arch-07 (backlog)
+  grand_total_tasks: 42
+  fully_implemented: 40
+  partial: 2  # F-arch-06 + F-arch-07 — accepted with backlog deferral, NOT in-slice code-resolution
+  missing: 0
+  diverged: 0
+
+acceptance_criteria_summary:
+  total: 71  # 64 baseline + 7 new v1.4
+  satisfied: 68
+  unverified: 0
+  false_claims: 0
+  acknowledged_partial_with_documented_rationale: 3
+  details: |
+    Three Acceptance Criteria remain formally partial but documented (carry-over
+    from pass 1 + 1 transient mismatch absorbed):
+    - T1.4 "ingest.ts ≤ 60 LoC" — F-xval-5 accepted in v1.3 (ingest.ts at
+      144 LoC; integrity guards per Unbreakable Rule 8 — no change).
+    - T5.3 "Sub-case 5 added + passes locally" / Global DoD DOGFOOD_PASS —
+      Goal v1.2 RENEGOTIATED to integration-test level (no change).
+    - Global DoD "openai_cost_usd > 0" — same v1.2 Goal renegotiation
+      (no change).
+    
+    Note: F-arch-06 "worker.ts ≤ 500 LoC" is ALSO formally partial in v1.4
+    but is filed as EXPLICITLY accepted via backlog deferral (similar to
+    F-xval-5 pattern); not counted as a false claim because plan v1.4
+    line 12 honestly says "Accepted with rationale".
+
+adr_compliance:
+  total_adrs: 7
+  respected: 7
+  diverged_without_new_adr: 0
+  details: |
+    All 7 ADRs (D1-D7) remain materially honored after v1.4 absorption:
+    - D1 (per-stage closures): unchanged — 4 stages still exported.
+    - D2 (honest in-memory retry): unchanged — ON CONFLICT preserved.
+    - D3 (AbortController + status poll): STRENGTHENED — F-dom-inf-
+      2026-06-07-3 added duplicate clearInterval at top of catch
+      (race elimination); F-dom-inf-2026-06-07-2 moved entry transitions
+      inside try (catch lane coverage strengthened).
+    - D4 (lib documents row ownership): unchanged.
+    - D5 (storeStage ON CONFLICT): unchanged.
+    - D6 (boot gate removed): unchanged.
+    - D7 (file layout): unchanged.
+    Plus 2 backlog ADR-equivalents added (r4-api-worker-handler-boot-split
+    + r4-api-worker-pipeline-ctx-typed-envelopes) for explicit deferral
+    of architectural debt — strictly improves the ADR audit trail vs v1.3.
+
+coverage_matrix_summary:
+  total_gaps: 22
+  resolved: 20
+  partially_resolved_per_v1_2_v1_3: 2
+  v1_4_changes_to_resolution_status: |
+    None of the original 22 Coverage Matrix gaps re-opened in v1.4. The
+    v1.4 absorption strengthened existing gap resolutions:
+    - Gap covering Risk 7 (placeholder fake-ready) — Pass 1 reported
+      this as "PARTIALLY at integration-test level"; v1.4 NOW eliminates
+      the resurfaced fake-ready path via F-dom-pipe-NEW-1 absorption
+      (handler 422 + worker zero-fragment guard). Gap STATUS strengthened
+      from "PARTIALLY" to "RESOLVED at integration level + handler
+      boundary" but stays under Goal v1.2 renegotiation scope.
+
+findings:
+  - id: F-xval-r2-1
+    severity: INFO
+    file: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+    plan_ref: line 12 "worker.ts now 515 LoC vs ≤ 500 budget"
+    summary: |
+      Numerical staleness in the plan v1.4 amendment header. Plan declares
+      "worker.ts now 515 LoC" but the actual current file is 529 LoC
+      (verified via `wc -l packages/api/src/worker.ts`).
+    evidence: |
+      Plan line 12: "F-arch-06 (MEDIUM) — worker.ts now 515 LoC vs ≤ 500
+      budget."
+      Actual on disk: wc -l → 529 lines.
+      Delta = +14 LoC unaccounted for.
+      
+      Best explanation: the plan v1.4 amendment was drafted BEFORE the
+      final entry-transition try wrap landed (~14 LoC), then committed
+      together with the code. The 515 number reflects an intermediate
+      state, not the final state.
+      
+      Material impact: NONE — the backlog defer trigger is "if file > 600
+      LoC" (plan line 12 + backlog.md r4-api-worker-handler-boot-split
+      acceptance criteria); both 515 AND 529 are well under 600. The
+      rationale ("integrity-guard semantics belongs in orchestrator")
+      stands either way.
+    recommended_action: |
+      No-op for this cycle. Optional 1-line plan amendment in a separate
+      hygiene PR to update "515 LoC" → "529 LoC" and "85 LoC headroom"
+      → "71 LoC headroom" in backlog.md:r4-api-worker-handler-boot-split.
+      Not load-bearing for the verdict.
+
+  - id: F-xval-r2-2
+    severity: INFO
+    file: |
+      packages/api/src/worker.ts
+      packages/api/src/server/lib/queue.ts
+    plan_ref: line 10 "3-comment patch across worker.ts:16, worker.ts:381, queue.ts:32"
+    summary: |
+      Plan declares F-dom-inf-2026-06-07-1 line numbers (worker.ts:16,
+      worker.ts:381, queue.ts:32) that drift slightly from the actual
+      current file due to LoC additions above them. Pass-2 verified the
+      3 comment patches DO exist and DO replace "DLQ" with "failed-state
+      retention pool" terminology; only the line numbers in the plan
+      header are slightly stale.
+    evidence: |
+      Plan v1.4 line 10 says "worker.ts:16, worker.ts:381, queue.ts:32".
+      Actual:
+      - worker.ts:16 — MATCH (top JSDoc; line stable since it's near
+        file top).
+      - worker.ts:381 — DRIFTED. Current line 381 references "EC-15
+        retryLimit:0 base policy honored" tail of the bootWorker JSDoc.
+        The "failed-state retention pool" comment is in the catch block
+        at lines 286-289 + bootWorker JSDoc at ~lines 389-390. Both
+        replacements exist; only the plan's line number is stale.
+      - queue.ts:32 — MATCH (INGEST_SEND_OPTIONS JSDoc).
+    recommended_action: |
+      No-op. Filed as INFO to document plan-line-number drift caused by
+      sibling absorption in the same commit. Code change is correct.
+
+  - id: F-xval-r2-3
+    severity: INFO
+    file: .claude/knowledge-base/plans/r4-api-worker-pipeline-wiring-plan.md
+    plan_ref: line 5 "Absorbed in commit pending"
+    summary: |
+      Plan v1.4 amendment header line 5 says "Absorbed in commit pending:".
+      The amendment was committed as 3aee6c6 in the SAME commit that
+      added the absorption header. After commit, the literal string
+      "commit pending" is technically obsolete — the commit IS 3aee6c6.
+    evidence: |
+      Plan line 5: "v1.4 (2026-06-07) — Re-review ... surfaced 2 new
+      HIGH + 3 cheap MEDIUM defects from the v1.2 / v1.3 absorption
+      batches. Absorbed in commit pending:"
+      
+      Actual commit: 3aee6c6 (verified via git log).
+    recommended_action: |
+      No-op for this cycle. Optional hygiene PR to replace "commit pending"
+      with "commit 3aee6c6" for audit trail clarity. Same pattern as the
+      v1.2 / v1.3 plan headers should be adopted retroactively.
+
+summary_table_by_severity:
+  BLOCKER: 0
+  HIGH: 0
+  MEDIUM: 0
+  LOW: 0
+  INFO: 3
+  TOTAL: 3
+
+v1_4_absorption_verdict_matrix:
+  F-dom-inf-2026-06-07-2_HIGH: FULLY_ABSORBED
+  F-dom-pipe-NEW-1_HIGH: FULLY_ABSORBED (handler 422 + worker zero-fragment guard + 2 tests)
+  F-dom-inf-2026-06-07-3_MEDIUM: FULLY_ABSORBED
+  F-dom-inf-2026-06-07-1_MEDIUM: FULLY_ABSORBED (3 comment patches; line numbers slightly stale in plan but code correct)
+  F-dom-pipe-NEW-2_MEDIUM: FULLY_ABSORBED
+  F-arch-06_MEDIUM: ACCEPTED_WITH_RATIONALE_AND_BACKLOG_DEFERRAL (515 vs 529 LoC mismatch is INFO-level)
+  F-arch-07_MEDIUM: EXPLICIT_BACKLOG_DEFERRAL
+
+cumulative_absorption_audit:
+  v1_2_blocker_batch: 7 BLOCKER absorbed (3 root causes + Goal renegotiation per Option B)
+  v1_3_high_batch: 7 HIGH absorbed; 7 deferred/moot via plan documentation
+  medium_triage_batch: F-inf-5 re-entrancy guard absorbed (code) + F-arch-12 documented (rationale)
+  v1_4_re_review_batch: 2 NEW HIGH + 3 cheap MEDIUM closed (this pass)
+  total_session_findings_resolved: 7 BLOCKER + 9 HIGH + 5 MEDIUM = 21 resolved with code/tests; 7 HIGH + ~6 MEDIUM via plan documentation
