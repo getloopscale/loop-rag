@@ -1,0 +1,220 @@
+agent: review-r4-api-retrievals-tests
+review_target: main..HEAD for plan r4-api-retrievals
+plan: .claude/knowledge-base/plans/r4-api-retrievals-plan.md
+test_pyramid:
+  unit_added: 2          # filter-composer.test.ts: EC-1 empty $in + empty $nin
+  contract_added: 8      # retrievals.contract.test.ts: 8 it() blocks (1 happy + 4b whitespace + 5 errors)
+  integration_added: 2   # retrievals-pg.integration.test.ts: Goal gate + EC-7 concurrency
+  e2e_added: 0           # s003 dogfood scenario is a placeholder only (no scenario.ts)
+  total: 12
+edge_cases_from_plan:
+  covered:
+    - EC-1 ($in empty array throws)
+    - EC-1 ($nin empty array throws)
+    - EC-2 (whitespace-only query → 400)
+    - EC-4 (empty collection_id → 422 invalid_collection_id)
+    - EC-6 (identical-text query → cosine = 1.0)
+    - EC-7 (concurrent Promise.all(5))
+    - EC-8 (chunks.length === 5 invariant inside seed-corpus.ts)
+  missing:
+    - EC-3 (embedder failure → 503/502 with Retry-After) — NOT TESTED ANYWHERE
+    - EC-5 ($and depth > cap → throw filter_too_deep) — composeFilter has FILTER_DEPTH_CAP=8 covered in filter-composer unit test (already pre-existing), but NO api-level contract test asserts the 422 envelope when a hostile caller posts deep $and
+findings:
+  - id: F-tests-1
+    severity: HIGH
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 1
+    plan_ref: EC-3 (absorbed MUST-FIX) + plan T3.1 Deep Dive — "wrap embedder call in try/catch returning 503 embedder_unavailable with Retry-After"
+    summary: EC-3 (embedder failure path) is absorbed in the plan as MUST-FIX but is NOT exercised by any test. Handler code has no try/catch around the embedder call either — the absorption is text-only.
+    evidence: |
+      grep -rn 'embedder_unavailable\|503\|Retry-After' packages/api/tests/ packages/api/src/server/handlers/retrievals.ts → 0 matches
+      Plan EC-3 explicitly says: "Test in T3 mocks throw to assert response shape" — no such test exists.
+      Handler retrievals.ts:159-181 calls retriever.retrieve() inside a try/catch, but the catch ONLY handles RetrieverError → 422. An OpenAI 429/timeout escaping createVectorRetriever propagates as uncaught 500 with stack-trace leak.
+    recommended_action: |
+      1. Add contract test: mock retriever whose retrieve() throws Error('rate-limit') with synthetic OpenAI error shape; assert response status === 503 + body.error === 'embedder_unavailable'.
+      2. Extend handler catch block to recognize embedder failure (instanceof error with .status === 429 OR sentinel name) and return 503/502 with Retry-After.
+
+  - id: F-tests-2
+    severity: HIGH
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 1
+    plan_ref: EC-5 (absorbed MUST-FIX) — "$and recursive filter unbounded depth causes stack overflow"
+    summary: EC-5 has a unit test at the lib level (filter-composer.test.ts:181-194 — FILTER_DEPTH_CAP throws) but NO contract test pins the api boundary translation (RetrieverError depth-cap → HTTP 422 envelope shape). The handler's catch block maps RetrieverError → `{error: 'retrieval_failed', detail}` — the operator name and depth cap context are buried in `detail`, not surfaced as a structured field for clients to act on.
+    evidence: |
+      grep -rn 'filter_too_deep\|FILTER_DEPTH_CAP\|depth' packages/api/tests/contract/ → 0 matches
+      Plan EC-5 fix: "throw Error('filter_too_deep: max 5 nested levels'); T1 unit test pins the cap."
+      Plan T1.1 says "T1 unit test pins the cap" — lib side covered. But MUST-FIX absorption is incomplete without api-level assertion of the propagated envelope.
+    recommended_action: |
+      Add contract test posting a $and filter nested >8 levels (FILTER_DEPTH_CAP); assert status === 422 AND body contains a stable identifier for "filter_too_deep" so clients can branch on it (not just substring-match on detail).
+
+  - id: F-tests-3
+    severity: MEDIUM
+    file: packages/api/tests/integration/retrievals-pg.integration.test.ts
+    line: 65
+    plan_ref: Goal SMART — "response.results[0].chunk.text contains the seeded keyword"
+    summary: Goal SMART text uses semantics `contains the seeded keyword` (substring/contains). The test asserts strict equality `expect(topText).toBe(seededQuery)`. The whole `seededQuery` IS a 5-keyword sentence (e.g., "carbon emission ratio Q1 2025 report"), so `toBe` is strictly stronger than `toContain('carbon')` and TRIVIALLY satisfies the literal Goal. However, this couples the test to a corpus-shape assumption that future chunkers may break (e.g., if chunker ever produces leading whitespace, normalized text, or trim differences, the test fails for the wrong reason). Plan T5.1 Acceptance Criteria literally says "results[0].chunk.text contains the seeded keyword" — semantics mismatch.
+    evidence: |
+      Plan Goal line 7: "response.results[0].chunk.text contains the seeded keyword"
+      Test line 65: expect(topText).toBe(seededQuery);
+      Acceptance Criteria line 433: "results[0].chunk.text contains the seeded keyword"
+    recommended_action: |
+      Change to `expect(topText).toContain('carbon')` (or extract `SEED_KEYWORDS[0]` const from seed-corpus.ts). Preserves Goal SMART semantic; decouples from EC-8 invariant (which already pins identity at seed time elsewhere).
+
+  - id: F-tests-4
+    severity: MEDIUM
+    file: packages/api/tests/integration/retrievals-pg.integration.test.ts
+    line: 68
+    plan_ref: EC-7 (absorbed) — concurrent Promise.all(5) exercises shared state
+    summary: EC-7 test posts the SAME body 5× and only asserts status === 200 + length === 3. It does NOT exercise any meaningful shared mutable state — every request hits the same read-only corpus through an independent retrieve() call. The test catches "handler crashes under parallel load" but does not catch "request N pollutes request M" because there is nothing to pollute. The test is technically green but does not detect the failure modes the EC implied (e.g., shared param builder reuse, cached embedder collisions, transaction interleaving).
+    evidence: |
+      Test lines 76-98: identical body × 5 parallel; asserts status + length only.
+      No assertion that result[0..N] are equivalent (or expectedly differ) between concurrent calls.
+      No introspection that the embedder/builder state didn't leak.
+    recommended_action: |
+      Strengthen: (a) issue 5 DIFFERENT queries in parallel (each binds different params); assert each response.results[0].text matches the expected per-query top hit. This actually exercises that the ParamBuilder + retriever do not interleave state across concurrent calls.
+
+  - id: F-tests-5
+    severity: MEDIUM
+    file: packages/api/tests/integration/retrievals-pg.integration.test.ts
+    line: 99
+    plan_ref: testing.md § 6 — "Tests must be independent between tests"
+    summary: Both integration tests independently call `seedRetrievalCorpus(pool)` inside the test body, after `setupCleanDb({beforeEach, afterAll})`. Per inspection of seed-corpus.ts, each call generates a fresh `col_${createId()}` so collection IDs don't collide. However, the test relies on global truncate-between-tests semantics from setupCleanDb — if that helper is ever changed to defer-clean-on-fail, the 2nd test could observe leftover documents. Worth pinning. Also: the 30_000ms timeout on `describeIntegration(..., 30_000)` is suspicious — plan T5.1 DoD says "Test runtime < 10s"; giving each test 30s headroom is a flakiness shield, not a target.
+    evidence: |
+      Line 99: `}, 30_000);` — describe-level timeout 30s.
+      Plan T5.1 line 434: "Test runtime < 10s".
+    recommended_action: |
+      Tighten timeout to 10_000 (10s) per plan DoD; if it actually needs >10s, surface as ADR. The 3× safety margin hides genuine performance regression.
+
+  - id: F-tests-6
+    severity: MEDIUM
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 30-46
+    plan_ref: testing.md § 6 — "Tests asserting on internal structure (break on every refactor)"
+    summary: Stub retriever fabricates a fully-shaped ScoredChunk (id, text, score, index, metadata, document_id, document_name, document_metadata, links). The happy-path test only asserts `body.results.length === 5` — it does NOT verify the response actually preserves the ScoredChunk shape end-to-end. This means a handler that mutates / strips / renames fields between Retriever.retrieve() and c.json() would slip past contract tests entirely. Schema preservation is a contract concern that NO test in this slice covers.
+    evidence: |
+      Line 81: `expect(body.results.length).toBe(5);` — only length check on happy path.
+      No assertion on body.results[0].text, body.results[0].score, body.results[0].document_id.
+      handlers/retrievals.ts:172 returns `c.json({results: scored})` — pass-through; no test pins this contract.
+    recommended_action: |
+      Add to the happy-path test: `expect(body.results[0]).toMatchObject({text: 'Chunk text 0', score: expect.any(Number), document_id: 'doc_0'})`. Locks the schema contract.
+
+  - id: F-tests-7
+    severity: MEDIUM
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 102-116
+    plan_ref: Plan T2.1 Acceptance Criteria — "501 hybrid: POST strategy: 'hybrid' → 501 same shape"
+    summary: 501 hybrid test (test #3) asserts ONLY `body.error === 'strategy_not_implemented'`. It does NOT assert the `available` array shape or the `strategy` field, despite the plan explicitly saying "501 same shape" — meaning both keyword and hybrid responses should be structurally identical. The keyword test (test #2) DOES assert available + strategy fields. Asymmetric assertion coverage means a regression that drops `available` from the hybrid branch would not be caught.
+    evidence: |
+      Test #2 lines 95-100: asserts error + strategy + available
+      Test #3 lines 113-115: asserts ONLY error
+      Plan T2.1 line 282-283: "501 hybrid: POST strategy: 'hybrid' → 501 same shape"
+    recommended_action: |
+      Mirror the test #2 assertions in test #3 — assert strategy === 'hybrid' AND available === ['vector'].
+
+  - id: F-tests-8
+    severity: MEDIUM
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 1
+    plan_ref: testing.md § 5 — "<name>.test.ts JS/TS (Jest) convention"
+    summary: Filename is `retrievals.contract.test.ts` (`.contract.test.ts` double-suffix). Project convention per `_t0_inventory_text` line 11 says `tests/contract/**/*.contract.test.ts` IS the glob — so this is intentional and consistent within api/. Confirmed not a defect — informational only.
+    evidence: |
+      _t0_inventory_text:11: include: ['tests/contract/**/*.contract.test.ts', 'src/**/*.test.ts']
+    recommended_action: |
+      None. Convention is consistent. Documenting to avoid future false flag.
+
+  - id: F-tests-9
+    severity: LOW
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 49
+    plan_ref: testing.md § 3 — "No 'and' in test names (split into multiple tests)"
+    summary: Goal-gate integration test name: `'THE Goal gate — 5 chunks seeded, identical-text query returns top-5 with score > 0.7'` — single it() asserting 3 distinct properties (length===5 AND score>0.7 AND text-match). Per testing.md § 3, this is a multi-behavior test that should be split (or use 3 separate expects with descriptions for granular failure attribution).
+    evidence: |
+      Test line 36: `it('THE Goal gate — 5 chunks seeded, identical-text query returns top-5 with score > 0.7', ...)`
+      Asserts: status, length, score, text — 4 distinct properties under one it().
+    recommended_action: |
+      Either split into 3 it() blocks under the same describe (`returns 5 results`, `top score > 0.7`, `top text matches seeded keyword`) OR add explanatory `.withContext(...)` / comments. Since the Goal SMART is a composite metric, a single test is arguably more honest — flag is informational.
+
+  - id: F-tests-10
+    severity: LOW
+    file: packages/api/tests/contract/retrievals.contract.test.ts
+    line: 30-46
+    plan_ref: cycle-implement.md — TDD RED → GREEN
+    summary: TDD discipline NOT externally verifiable from git history. Plan T2.1 explicitly says "6 contract tests written; all RED (failing) by end of T2" and "DoD: shows 6 tests FAILING (RED) — proves test wiring is real". Git log shows tests + handler implementation landed in the SAME commit (4f0e53a), making the RED → GREEN separation unobservable. This is a documentation/process gap, not a test correctness issue.
+    evidence: |
+      git log --format='%h %s' main..HEAD -- packages/api/tests/contract/retrievals.contract.test.ts
+        → 4f0e53a feat(api): T2.1+T3.1+T4.1 — POST /v1/retrievals (vector MVP)
+      git log --format='%h %s' main..HEAD -- packages/api/src/server/handlers/retrievals.ts
+        → 4f0e53a feat(api): T2.1+T3.1+T4.1 — POST /v1/retrievals (vector MVP)
+    recommended_action: |
+      Future cycles: separate the RED commit (tests only, failing) from the GREEN commit (handler) so /review can audit TDD compliance from history. For this slice, run `git stash`-style audit OR rely on implementation log evidence.
+
+  - id: F-tests-11
+    severity: LOW
+    file: packages/api/dogfood/scenarios/s003-vector-retrieval-top1/expected.md
+    line: 1
+    plan_ref: Plan T6.1 + ROADMAP gates table — "s003 placeholder directory exists with README"
+    summary: s003 dogfood scenario placeholder shipped with `expected.md` ONLY — no `scenario.ts`. Per cycle-dogfood-run.md, this is acceptable (evolutive — slice ships in follow-up). No e2e signal for this slice; the integration test (T5.1) is the closest equivalent. Informational: the wiring triad's "runtime metric" pillar is marked DEFERRED in plan Global DoD line 511 ("no new metrics introduced; ADR D6 explains that latency p95 belongs to dogfood s003, not unit").
+    evidence: |
+      ls packages/api/dogfood/scenarios/s003-vector-retrieval-top1/
+        → expected.md  (no scenario.ts)
+      Plan line 511: "runtime metric DEFERRED"
+    recommended_action: |
+      None for this slice. Follow-up slice ships the scenario.ts + observability/metric per ADR D6.
+
+  - id: F-tests-12
+    severity: LOW
+    file: packages/api/tests/integration/_helpers/seed-corpus.ts
+    line: 70-77
+    plan_ref: testing.md § 6 — "Tests must be deterministic"
+    summary: seed-corpus.ts uses `createId()` for both collection_id AND doc_id — non-deterministic across runs. Inside the test boundary this is fine (each beforeEach gets fresh ids), but the SQL INSERT path mixes `createId()` doc_id with raw INSERT to documents table. If the rc.12 documents-store schema migration ever introduces a new NOT NULL column, this raw INSERT silently fails ("column X violates not-null") and the helper's chunks.length===5 assertion catches it at the right place — verified good. Informational.
+    evidence: |
+      Line 44: `const collection_id = \`col_${createId()}\`;`
+      Line 68: `const doc_id = \`doc_${createId()}\`;`
+      Line 71-77: raw INSERT into documents (bypasses repository layer).
+    recommended_action: |
+      None. EC-8 invariant (chunks.length===5 check at line 92) catches schema drift. Documenting for future maintainability.
+
+  - id: F-tests-13
+    severity: LOW
+    file: packages/rag/tests/integration/retrievers/filter-composer.test.ts
+    line: 105-115
+    plan_ref: EC-1 absorbed MUST-FIX
+    summary: EC-1 tests (lines 105-115) assert `.toThrow(RetrieverError)` but do NOT pin the error MESSAGE. EC-1 absorption text says: "throw Error('unsupported_operator: empty $in array')". The implementation actually throws `${op} array must be non-empty` (filter-composer.ts:218). Future devs reading the test cannot know what the error text contract is — message could silently change. Plan text and implementation diverge in wording.
+    evidence: |
+      Plan EC-1 line 577: "throw Error('unsupported_operator: empty $in array')"
+      Implementation filter-composer.ts:218: `throw new RetrieverError(\`${op} array must be non-empty\`, ...)`
+      Test lines 105-115: only `.toThrow(RetrieverError)` — no message assertion.
+    recommended_action: |
+      Add `.toThrow(/non-empty/)` OR `.toThrow(/empty/)` to pin the message contract.  Acceptable to deviate from plan wording, but the test should pin SOMETHING about message stability.
+
+severity_summary:
+  BLOCKER: 0
+  HIGH: 2          # F-tests-1 (EC-3 untested), F-tests-2 (EC-5 api boundary untested)
+  MEDIUM: 5        # F-tests-3 (Goal SMART semantic mismatch), F-tests-4 (EC-7 weak), F-tests-5 (30s timeout), F-tests-6 (schema preservation), F-tests-7 (asymmetric 501 assertions)
+  LOW: 6           # F-tests-8 (info), F-tests-9 (multi-assert it), F-tests-10 (TDD unverifiable), F-tests-11 (info), F-tests-12 (info), F-tests-13 (message contract)
+  total: 13
+
+overall_assessment: |
+  Test suite for r4-api-retrievals is structurally sound and the Goal SMART
+  metric IS exercised against real pgvector with deterministic stub
+  embedder — the central plan promise is verifiable.
+
+  Pyramid balance is healthy: 2 unit + 8 contract + 2 integration; no e2e
+  (deliberately deferred to follow-up s003 dogfood scenario per ADR).
+
+  Two HIGH findings around MUST-FIX absorption gaps:
+    - EC-3 (embedder failure 503) absorbed in plan but NOT in tests OR handler
+      code — only the plan text reflects the absorption. This is a TRUE gap.
+    - EC-5 (depth-cap) covered at lib unit but NOT at api boundary — the
+      MUST-FIX promise of a structured 422 envelope is partial.
+
+  Goal SMART literal text ("contains the seeded keyword") is stricter than
+  necessary in the test (toBe instead of toContain) but trivially satisfies
+  the gate; recommend loosening to align semantics.
+
+  EC-7 concurrency test is weak (same body × 5; doesn't exercise meaningful
+  shared state) — would not catch ParamBuilder reuse or transaction
+  interleaving bugs the EC implied.
+
+  Recommended verdict: NEEDS_FIXES — F-tests-1 (EC-3 untested) is a true
+  MUST-FIX absorption gap that should not pass /review.
