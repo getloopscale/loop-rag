@@ -65,7 +65,21 @@ export async function answerImpl(
     // belt-and-suspenders).
     return AnswerSchema.parse(answer);
   } catch (e) {
-    if (e instanceof Error && (e.name === 'PipelineError' || e.name === 'LlmProviderError')) {
+    // R4.1.5 /review pass-1 F-dom-dp-1/2 absorption — allowlist extended
+    // to pass through `EmbedderError` + `RetrieverError` unwrapped so api
+    // consumers can map them to typed HTTP status codes (handlers/answers.ts
+    // ADR D3 mandate: EmbedderError → 503 embedder_unavailable + Retry-After;
+    // RetrieverError → 503/422 via infra classifier). Without this, the api
+    // sees only `PipelineError` and returns 422 `answer_failed` for what is
+    // genuinely a 503 transient embedder/pgvector failure — wrong status
+    // code, lost retry hint. Closes /review pass-1 HIGH cluster.
+    if (
+      e instanceof Error &&
+      (e.name === 'PipelineError' ||
+        e.name === 'LlmProviderError' ||
+        e.name === 'EmbedderError' ||
+        e.name === 'RetrieverError')
+    ) {
       throw e;
     }
     throw new PipelineError('answer pipeline failed', e, { question, ansId });

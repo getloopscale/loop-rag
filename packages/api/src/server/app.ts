@@ -147,14 +147,25 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   }
   registerDocumentsRoutes(app, docsDeps);
 
+  // R4.1.5 /review pass-1 F-arch-3 / F-dom-dp-3 absorption — single
+  // `selectEmbedder` invocation per `createApp` call so the LOCKED
+  // "ingest+query same embedder" invariant (per `_internal/embedder-selection.ts`
+  // docblock) is preserved across the retriever + answer-pipeline construction
+  // sites. Previously called TWICE (lines 155 + 181 in commit 88a0c56) which
+  // produced two distinct env-derived instances — latent today, breaks schema
+  // R0.2 unique-idx `(chunk_id, provider, model)` if `pipeline.ingest` ever
+  // routes through `createApp` (it would create chunks under one embedder
+  // identity and query under another).
+  const embedder = selectEmbedder(
+    options.embedder !== undefined ? { explicit: options.embedder } : {},
+  );
+
   const retriever =
     options.retriever ??
     (options.pool !== undefined
       ? createVectorRetriever({
           pool: options.pool,
-          embedder: selectEmbedder(
-            options.embedder !== undefined ? { explicit: options.embedder } : {},
-          ),
+          embedder,
         })
       : undefined);
   if (retriever !== undefined) {
@@ -178,9 +189,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
           chunker: createRecursiveCharacterChunker({
             tokenizer: createTiktokenTokenizer(),
           }),
-          embedder: selectEmbedder(
-            options.embedder !== undefined ? { explicit: options.embedder } : {},
-          ),
+          embedder,
           retriever,
           llmProvider: selectLlmProvider(
             options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
