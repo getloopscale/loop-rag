@@ -266,4 +266,66 @@ describe('POST /v1/answers (R4.1.5 T2.1)', () => {
     expect(body.retrieved_chunks?.length).toBeGreaterThanOrEqual(1);
     expect(body.citations[0]?.chunk_id).toBe(body.retrieved_chunks?.[0]?.id);
   });
+
+  // /review pass-1 F-tests-1 absorption — 3 contract tests for the error
+  // branches that were DEAD CODE before the pass-1 fix-iteration extended
+  // lib's answerImpl re-throw allowlist (commit a1b2c3d4... see CHANGELOG)
+  // so EmbedderError + RetrieverError now propagate unwrapped to the
+  // handler. Tests pin ADR D3 error classification end-to-end at the
+  // contract level.
+
+  it('12) F-tests-1 — 503 embedder_unavailable + Retry-After on EmbedderError', async () => {
+    const { EmbedderError } = await import('looprag/embedders');
+    const throwing = makeThrowingPipeline(
+      new EmbedderError('OpenAI rate limit (429)', null, { provider: 'openai' }),
+    );
+    const app = makeApp(throwing);
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'Hi', collection_id: seedCollectionId }),
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('5');
+    const body = (await res.json()) as { error: string; detail: string };
+    expect(body.error).toBe('embedder_unavailable');
+    expect(body.detail).toContain('rate limit');
+  });
+
+  it('13) F-tests-1 — 503 retrieval_infra_error + Retry-After on dim-mismatch RetrieverError', async () => {
+    const { RetrieverError } = await import('looprag/retrievers');
+    const throwing = makeThrowingPipeline(
+      new RetrieverError('embedder dimensions do not match schema', null, {
+        expected: 1536,
+        actual: 512,
+      }),
+    );
+    const app = makeApp(throwing);
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'Hi', collection_id: seedCollectionId }),
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('5');
+    const body = (await res.json()) as { error: string; detail: string };
+    expect(body.error).toBe('retrieval_infra_error');
+  });
+
+  it('14) F-tests-1 — 422 retrieval_failed on client-shaped RetrieverError', async () => {
+    const { RetrieverError } = await import('looprag/retrievers');
+    const throwing = makeThrowingPipeline(
+      new RetrieverError('filter node must be an object'),
+    );
+    const app = makeApp(throwing);
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'Hi', collection_id: seedCollectionId }),
+    });
+    expect(res.status).toBe(422);
+    expect(res.headers.get('Retry-After')).toBeNull();
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('retrieval_failed');
+  });
 });

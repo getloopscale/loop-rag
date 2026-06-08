@@ -42,10 +42,9 @@ import {
 import { EmbedderError } from 'looprag/embedders';
 import type { Retriever } from 'looprag/retrievers';
 import { RetrieverError } from 'looprag/retrievers';
-import type { Context } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 
+import { isInfraRetrieverError, jsonErr } from '../_internal/handler-errors.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 /**
@@ -93,19 +92,6 @@ export interface RetrievalsRoutesDeps {
   readonly retriever: Retriever;
 }
 
-function jsonErr(
-  c: Context,
-  status: ContentfulStatusCode,
-  body: object,
-  headers?: Record<string, string>,
-) {
-  const res = c.json(body, status);
-  if (headers !== undefined) {
-    for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
-  }
-  return res;
-}
-
 /**
  * Walk filter recursively rejecting operators outside the 7-op allow-list.
  * Lib's `MetadataFilterSchema` already accepted the input as well-formed —
@@ -130,22 +116,6 @@ function findUnsupportedOperator(filter: Record<string, unknown>): string | null
     }
   }
   return null;
-}
-
-/**
- * F-api-4 absorption: distinguish RetrieverError variants by message
- * content. Infra-fault messages (raised when the deployed embedder dim
- * disagrees with schema width, or when a DB row violates the public
- * `ScoredChunk` contract) are operator-fixable → 503 + Retry-After so
- * the caller can retry after a deploy/migration. Everything else is
- * client-shaped (bad filter / depth) → 422.
- */
-function isInfraRetrieverError(err: RetrieverError): boolean {
-  const m = err.message;
-  return (
-    m.includes('dimensions do not match') ||
-    m.includes('ScoredChunkSchema validation')
-  );
 }
 
 export function registerRetrievalsRoutes(
