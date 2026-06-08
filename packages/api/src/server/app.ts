@@ -15,13 +15,23 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
+import {
+  createRecursiveCharacterChunker,
+  createTiktokenTokenizer,
+} from 'looprag/chunkers';
 import type { Embedder } from 'looprag/embedders';
+import type { LlmProvider } from 'looprag/llm-providers';
+import { createTxtLoader } from 'looprag/loaders';
+import { createAnswerPipeline } from 'looprag/pipeline';
+import type { Pipeline } from 'looprag/pipeline';
 import { createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { selectEmbedder } from './_internal/embedder-selection.js';
+import { selectLlmProvider } from './_internal/llm-provider-selection.js';
+import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
@@ -83,6 +93,24 @@ export interface CreateAppOptions {
    * in-memory variant to test 404/422 paths without a real pool.
    */
   readonly collectionsRepository?: CollectionsRepository;
+  /**
+   * R4.1.5 D6 — injectable LlmProvider for the answers handler. When
+   * absent, falls back to OpenAI when `OPENAI_API_KEY` is set, stub
+   * otherwise (mirrors the selectEmbedder pattern). Tests inject a
+   * deterministic stub. Per ADR D7 the worker does NOT consume this
+   * slot — only `createApp` does (answer-generation is request-time
+   * only; ingest never invokes an LLM).
+   */
+  readonly llmProvider?: LlmProvider;
+  /**
+   * R4.1.5 D5 test seam — direct Pipeline injection. When absent +
+   * `pool` is set + retriever is resolvable, `createAnswerPipeline({...})`
+   * is constructed automatically from loader+chunker+embedder+retriever+
+   * llmProvider. Contract tests inject stub Pipelines directly to
+   * bypass the lib's required-deps shape (mirrors rc.13 `retriever?`
+   * direct injection pattern).
+   */
+  readonly pipeline?: Pipeline;
 }
 
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
@@ -119,20 +147,59 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   }
   registerDocumentsRoutes(app, docsDeps);
 
+  // R4.1.5 /review pass-1 F-arch-3 / F-dom-dp-3 absorption — single
+  // `selectEmbedder` invocation per `createApp` call so the LOCKED
+  // "ingest+query same embedder" invariant (per `_internal/embedder-selection.ts`
+  // docblock) is preserved across the retriever + answer-pipeline construction
+  // sites. Previously called TWICE (lines 155 + 181 in commit 88a0c56) which
+  // produced two distinct env-derived instances — latent today, breaks schema
+  // R0.2 unique-idx `(chunk_id, provider, model)` if `pipeline.ingest` ever
+  // routes through `createApp` (it would create chunks under one embedder
+  // identity and query under another).
+  const embedder = selectEmbedder(
+    options.embedder !== undefined ? { explicit: options.embedder } : {},
+  );
+
   const retriever =
     options.retriever ??
     (options.pool !== undefined
       ? createVectorRetriever({
           pool: options.pool,
-          embedder: selectEmbedder(
-            options.embedder !== undefined ? { explicit: options.embedder } : {},
-          ),
+          embedder,
         })
       : undefined);
   if (retriever !== undefined) {
     registerRetrievalsRoutes(app, {
       collectionsRepo,
       retriever,
+    });
+  }
+
+  // R4.1.5 T4.1 — answers route registration. Direct `pipeline?` test
+  // seam wins; otherwise we construct `createAnswerPipeline` ONCE at
+  // app boot when all 6 lib deps are resolvable (per EC-4 answered in
+  // T0.1 inventory: factory rejects partial construction). Loader +
+  // chunker reuse `worker-stage-executor.ts:81-83` pattern.
+  const pipeline =
+    options.pipeline ??
+    (options.pool !== undefined && retriever !== undefined
+      ? createAnswerPipeline({
+          pool: options.pool,
+          loader: createTxtLoader(),
+          chunker: createRecursiveCharacterChunker({
+            tokenizer: createTiktokenTokenizer(),
+          }),
+          embedder,
+          retriever,
+          llmProvider: selectLlmProvider(
+            options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
+          ),
+        })
+      : undefined);
+  if (pipeline !== undefined) {
+    registerAnswersRoutes(app, {
+      collectionsRepo,
+      pipeline,
     });
   }
 
