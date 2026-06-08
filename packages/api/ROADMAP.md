@@ -2,19 +2,20 @@
 
 > REST API server para `@usetheo/rag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro em [`../../CLAUDE.md`](../../CLAUDE.md).
 
-**Status (2026-06-07):** Em construção. Pipeline async de documentos end-to-end real + retrieval vetorial shipped em `develop`. Estado consolidado:
+**Status (2026-06-07):** Em construção. Pipeline async de documentos end-to-end real + retrieval vetorial + RAG answers shipped em `develop`. Estado consolidado:
 - **R4.1.1** Collections in-memory baseline **DONE**;
 - **R4.1.2** Collections + Postgres (DIP swap via `createApp({pool})`) **DONE** (rc.10);
 - **R4.1.3** Documents async ingest (6 endpoints + pg-boss + state-machine + SHA256 idempotency) **DONE** (rc.11);
-- **`r4-api-worker-pipeline-wiring`** (R4.1.3-followup — real `@usetheo/rag` per-stage closures replacing placeholder `executeStage`) **DONE (rc.12)** (5 commits absorbed 7 BLOCKER + 14 HIGH + 7 MEDIUM cross 3 review passes; integration-level + worker abort + cascade-delete GREEN);
-- **R4.1.4** Retrievals (POST `/v1/retrievals` vector MVP + 7-op filter + DI seam `createApp({embedder, retriever, collectionsRepository})`) **DONE (2026-06-07, halt-loop r4-api-retrievals)** — Goal SMART met at integration level; `pnpm --filter @usetheo/rag-api test:integration` 6 files / 31 tests GREEN; aguardando rc.13 cut.
+- **`r4-api-worker-pipeline-wiring`** (R4.1.3-followup) **DONE (rc.12)**;
+- **R4.1.4** Retrievals (POST `/v1/retrievals` vector MVP + 7-op filter + DI seam) **DONE (rc.13)**;
+- **R4.1.5** Answers (POST `/v1/answers` full RAG via `pipeline.answer` + `createApp({llmProvider})` DI seam `_internal/llm-provider-selection.ts`) **DONE (2026-06-07, halt-loop r4-api-answers)** — Goal SMART met at integration level (`citations[0].chunk_id === retrieved_chunks[0].id` via stub LlmProvider + EC-1 prompt-format pin); `pnpm --filter @usetheo/rag-api test:integration` 7 files / 33 tests GREEN; aguardando rc.14 cut.
 
-Versão `@usetheo/rag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git mais recente): `v0.0.0-rc.12` — cortou após R4.1.3-followup worker-pipeline-wiring. **Próximo corte: `v0.0.0-rc.13`** capturando R4.1.4 retrievals. **Próximo slice após release**: R4.1.5 Answers (LLM provider DI + full RAG via `pipeline.answer`). Ver [release record rc.12](../../.claude/knowledge-base/releases/v0.0.0-rc.12-release.md).
+Versão `@usetheo/rag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git mais recente): `v0.0.0-rc.13` — cortou após R4.1.4 retrievals. **Próximo corte: `v0.0.0-rc.14`** capturando R4.1.5 answers. **Próximo slice após release**: R4.1.6 Webhooks (delivery system + HMAC + DLQ via `webhook_deliveries`). Ver [release record rc.13](../../.claude/knowledge-base/releases/v0.0.0-rc.13-release.md).
 
 ## Princípios
 
 - **Um endpoint por contrato Zod.** Toda rota REST reusa o schema da lib (`@usetheo/rag/contract/*`) como source of truth para request/response. Sem definir tipos paralelos.
-- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. Sem doc drift. **Estado atual (2026-06-07)**: os handlers v1 (collections / documents / retrievals) atualmente usam `app.post()`/`app.get()` plain — a migração para `app.openapi(createRoute(...), handler)` em todos os endpoints está escopada na fatia backlog `r4-api-openapi-public` (R4.1.5+); até essa fatia shippar, `/openapi.json` será vazio para os endpoints v1. Fix-iteration r4-api-retrievals 2026-06-07 absorve a honestidade desta divergência (Inquebrável Rule 3) sem expandir escopo para a migração — a fatia dedicada existe e está priorizada.
+- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. Sem doc drift. **Estado atual (2026-06-07)**: os handlers v1 (collections / documents / retrievals / answers) atualmente usam `app.post()`/`app.get()` plain — a migração para `app.openapi(createRoute(...), handler)` em todos os endpoints está escopada na fatia backlog `r4-api-openapi-public` (R4.1.6+); até essa fatia shippar, `/openapi.json` será vazio para os endpoints v1. Fix-iteration r4-api-retrievals 2026-06-07 absorveu a honestidade desta divergência (Inquebrável Rule 3); fix-iteration r4-api-answers 2026-06-07 estende a enumeração a "answers" pelo mesmo motivo — a fatia dedicada existe e está priorizada.
 - **Fatias por domínio, não por endpoint.** Uma fatia entrega TODOS os endpoints de UM domínio (CRUD + webhooks relacionados), em vez de salpicar POST aqui, GET ali. Reduz orphans + force-revisita do domínio.
 - **Pipeline reuse.** `/documents` POST consome `@usetheo/rag/pipeline.ingest`; `/retrievals` POST consome `pipeline.query`; `/answers` POST consome `pipeline.answer`. Zero re-implementação.
 - **DIP nas integrações.** Pool Postgres, embedder, LLM provider são injetados em `createApp(options)`, não hard-coded. Stub providers para CI/teste.
@@ -83,14 +84,15 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - 7 ADRs absorvidos (D1 flat body / D2 top_k 5..50 / D3 7-op filter MVP / D4 reuse `createVectorRetriever` zero SQL reimpl / D5 ZERO net-new deps / D6 `createApp({embedder, retriever, collectionsRepository})` DI seam / D7 integration test pattern designed not borrowed). 5 MUST-FIX absorvidos (EC-1 empty `$in` throw; EC-2 whitespace query → 400; EC-3 embedder failure recovery; EC-4 empty `collection_id` → 422; EC-5 `$and` depth cap).
 - Slug: `r4-api-retrievals`. Plan: `.claude/knowledge-base/plans/r4-api-retrievals-plan.md` (SHIPPABLE 91.2).
 
-### R4.1.5 — Answers
+### R4.1.5 — Answers · **DONE (2026-06-07)**
 
 - POST `/v1/answers` (full RAG; `pipeline.answer`). Non-streaming.
-- LLM provider injetado em `createApp({llmProvider})` — default OpenAI via env, stub para CI.
+- LLM provider injetado em `createApp({llmProvider})` — default OpenAI via env, stub para CI. DI seam helper `_internal/llm-provider-selection.ts` (≤30 LoC) mirrors rc.13 `_internal/embedder-selection.ts` (ADR D6). Worker NÃO consome (D7 asymmetry — ingest path-only).
 - Streaming SSE DEFERRED para R4.1.5.x (depende de R3.3 na lib).
-- Gate proposto: POST question → 200 + `answer.text` não-vazio + `answer.citations[]` non-empty referenciando chunks reais via short-id markers (`[shortId]`).
-- Bloqueador: R4.1.4 + decisão de provider default no deployment.
-- Slug: `r4-api-answers`.
+- Gate Goal SMART **ATINGIDO** (integration-test): `packages/api/tests/integration/answers-pg.integration.test.ts` — 5 chunks seeded via `pipeline.ingest` + stub LlmProvider injects top-1 `[shortId]` marker → `body.answer` non-empty AND `body.citations.length >= 1` AND `body.citations[0].chunk_id === body.retrieved_chunks[0].id`. EC-1 prompt-format pin absorbed (silent-flakiness guard against lib prompt drift).
+- Sub-gate `latency_p95 < 500ms` + real-OpenAI smoke DEFERIDOS para s004 dogfood (placeholder `packages/api/dogfood/scenarios/s004-answer-with-citations/` declara o slot; scenario.ts ship em follow-up).
+- 7 ADRs absorvidos (D1 flat single-Zod body / D2 reuse `pipeline.answer` zero RAG reimpl / D3 error classification mirrors rc.13 + LlmProviderError + PipelineError / D4 reuse lib `AnswerSchema` + `CitationSchema` / D5 integration test stub LLM + real pgvector / D6 `selectLlmProvider` _internal extraction / D7 worker asymmetry). 1 MUST-FIX absorbed (EC-1 stub-LLM prompt-format pin).
+- Slug: `r4-api-answers`. Plan: `.claude/knowledge-base/plans/r4-api-answers-plan.md` v1.2 (SHIPPABLE_WITH_CAVEATS 70).
 
 ### R4.1.6 — Webhooks
 
@@ -187,7 +189,7 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 | `r4-api-documents` | `DOGFOOD_PASS` via `s002-document-ingest-async` AND `document_status_ready_within_5s_txt == true` AND `cascade_delete_verified == true` | ✓ Sim (DOGFOOD_PASS, 2 scenarios, s002 4 sub-cases incl. `persistence_roundtrip_pg` via raw SELECT) | rc.11 release record |
 | `r4-api-worker-pipeline-wiring` | Goal renegotiated v1.2 → integration-test level: `store-stage.integration.test.ts` (4 tests against real pgvector) + `worker-pipeline-abort.integration.test.ts` (slow-embedder + mid-flight DELETE proves AbortController chain) GREEN. DOGFOOD-level closure (`worker_pipeline_full_loop_observed == true` + `openai_cost_usd > 0`) **deferred** to backlog `r4-api-dogfood-worker-subprocess` (fake queue injection by runner). | ✓ Sim (integration-level — `pnpm --filter @usetheo/rag test:integration` 32 files / 235 + 4 skipped; `pnpm --filter @usetheo/rag-api test:integration` 5 files / 29 GREEN contra real pgvector) | Pass-3 /review report `r4-api-worker-pipeline-wiring-review-2026-06-07-pass3.md` — verdict READY_TO_MERGE (0 BLOCKER / 0 HIGH / 0 MEDIUM / 2 LOW / 16 INFO) |
 | `r4-api-retrievals` | Integration-level Goal SMART **ATINGIDO** (`retrievals-pg.integration.test.ts`: `results.length === 5` + `results[0].score > 0.7` + identical-text match via stub embedder cosine = 1.0). DOGFOOD-level (`s003-vector-retrieval-top1` + `latency_p95_ms < 500`) deferido (placeholder presente; scenario.ts em follow-up). | ✓ Sim (integration-level — 2 tests Goal + EC-7 concurrent contra real pgvector; `pnpm --filter @usetheo/rag-api test:integration` 6 files / 31 GREEN) | Plano: `r4-api-retrievals-plan.md` (SHIPPABLE 91.2). Integration evidência: `packages/api/tests/integration/retrievals-pg.integration.test.ts`. Dogfood placeholder: `packages/api/dogfood/scenarios/s003-vector-retrieval-top1/`. |
-| `r4-api-answers` | `DOGFOOD_PASS` via `s004-answer-with-citations` (NEW) AND `answer_text_non_empty == true` AND `citations_count >= 1` | ✗ Não (slice futuro — R4.1.5) | — |
+| `r4-api-answers` | Integration-level Goal SMART **ATINGIDO** (`answers-pg.integration.test.ts`: `body.status === 'completed'` + `body.citations.length >= 1` + `body.citations[0].chunk_id === body.retrieved_chunks[0].id` via stub LlmProvider injecting top-1 [shortId] marker + EC-1 prompt-format pin absorbed). DOGFOOD-level (`s004-answer-with-citations` real-OpenAI smoke + `latency_p95 < 500ms` + real corpus from POST /v1/documents/raw) deferido a follow-up (placeholder presente; scenario.ts em `r4-api-dogfood-answer-with-citations`). | ✓ Sim (integration-level — 2 tests Goal + EC-7 concurrent contra real pgvector; `pnpm --filter @usetheo/rag-api test:integration` 7 files / 33 GREEN) | Plano: `r4-api-answers-plan.md` v1.2 (SHIPPABLE_WITH_CAVEATS 70; attestation `5eb54183...`). Integration evidência: `packages/api/tests/integration/answers-pg.integration.test.ts`. Dogfood placeholder: `packages/api/dogfood/scenarios/s004-answer-with-citations/`. |
 | `r4-api-webhooks` | `DOGFOOD_PASS` via `s006-webhook-document-created` (NEW) AND `delivered_within_5s_hmac_valid == true` AND `delivery_row_present == true` | ✗ Não (slice futuro — R4.1.6) | — |
 | `r4-api-chunks-elements` | `DOGFOOD_PASS` via `s007-chunks-elements-read` (NEW) AND `paginated_chunks_returned == true` AND `element_locations_present == true` | ✗ Não (slice futuro — R4.1.7) | — |
 

@@ -1,0 +1,96 @@
+T0.1 PREFLIGHT INVENTORY — r4-api-answers
+==========================================
+
+Date: 2026-06-07
+Plan: .claude/knowledge-base/plans/r4-api-answers-plan.md v1.2
+Plan SHA: 5eb54183b03328adfff0c43596c8460796f36d516fe8afbb12b6146aebd0226c
+Iteration: 1
+
+=== VERIFY 1: @usetheo/rag/contract/answer subpath exists ===
+$ grep -A3 '"./contract/answer"' packages/rag/package.json
+    "./contract/answer": {
+      "types": "./src/core/answer/index.ts",
+      "default": "./src/core/answer/index.ts"
+    },
+RESULT: YES — subpath registered. T1.1 reduces to a regression test pin (NO new package.json edit).
+
+=== VERIFY 2: LlmProviderError exported from @usetheo/rag/llm-providers ===
+$ grep "export.*LlmProviderError" packages/rag/src/llm-providers/index.ts packages/rag/src/llm-providers/types.ts
+packages/rag/src/llm-providers/types.ts:71: export class LlmProviderError extends Error {
+packages/rag/src/llm-providers/index.ts:17: export { LlmProviderError } from './types.js';
+RESULT: YES — available for import in api handler error catch (T3.1).
+
+=== VERIFY 3: createAnswerPipeline factory signature ===
+$ grep -n "createAnswerPipeline\|PipelineDeps" packages/rag/src/pipeline/{index,types}.ts
+types.ts:33: export interface PipelineDeps {
+types.ts:34:   pool: Pool;
+types.ts:35:   loader: Loader<unknown>;
+types.ts:36:   chunker: Chunker<unknown>;
+types.ts:37:   embedder: Embedder;
+types.ts:38:   retriever: Retriever;
+types.ts:39:   llmProvider: LlmProvider;
+types.ts:40: }
+index.ts:23: export function createAnswerPipeline(deps: PipelineDeps): Pipeline {
+RESULT: YES — factory requires ALL 6 deps.
+
+**EC-4 ANSWERED (option b)**: api MUST construct loader + chunker at app boot
+(cannot pass undefined). Pattern already established by `worker-stage-executor.ts:81-83`:
+
+    const loader = createTxtLoader();
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer });
+
+T4.1 will reuse that pattern inline in `createApp` when wiring the answer pipeline.
+
+=== VERIFY 4: seedRetrievalCorpus reusable as-is ===
+$ grep -n "export.*seedRetrievalCorpus\|interface SeededCorpus" packages/api/tests/integration/_helpers/seed-corpus.ts
+seed-corpus.ts:25: export interface SeededCorpus {
+seed-corpus.ts:43: export async function seedRetrievalCorpus(pool: Pool): Promise<SeededCorpus> {
+
+Returns: { collection_id: string, doc_ids: ReadonlyArray<string>, texts: ReadonlyArray<string> }
+
+RESULT: YES — T5.1 reuses as-is. 5 chunks seeded with distinct text per chunk; integration test
+queries by exact-match text (cosine = 1.0 via stub embedder).
+
+=== VERIFY 5: selectEmbedder LoC budget ===
+$ wc -l packages/api/src/server/_internal/embedder-selection.ts
+35 packages/api/src/server/_internal/embedder-selection.ts
+(35 total; 12 non-comment per CHANGELOG rc.13 entry letter (e))
+
+RESULT: WITHIN BUDGET — T4.1's sibling `_internal/llm-provider-selection.ts` MUST also fit
+≤30 LoC non-comment cap per plan ADR D6. Total `_internal/` dir post-T4.1 will be ~70 raw LoC
+(still well under 500-LoC architecture.md guideline for the directory).
+
+=== Cross-checks ===
+
+Handler dir for T3.1: `packages/api/src/server/handlers/` confirmed.
+Current handlers: collections.ts, documents.ts, healthz.ts, retrievals.ts
+T3.1 will add: answers.ts (NEW, target ≤150 LoC non-comment).
+
+=== Existing test surface (baseline before this slice) ===
+api contract: 18 files / 181 passed + 3 todo
+api integration: 6 files / 31 passed (against real pgvector)
+rag contract: 41 files / 303 passed
+rag integration: 32 files / 237 passed + 4 skipped
+
+Expected post-slice:
+- api contract: 19 files / 192+3 (+1 file from T2.1; +11 tests from T2.1)
+- api integration: 7 files / 33 (+1 file from T5.1; +2 tests)
+- rag contract: 41 files / 304 (+1 test from T1.1 subpath regression pin)
+- rag integration: unchanged
+
+=== Summary ===
+
+5/5 inventory verifications PASSED.
+
+Key clarifications surfaced (folded into the implementation contract):
+1. T1.1 reduced to regression-pin test (subpath already exists; no package.json edit)
+2. EC-4 answered: createAnswerPipeline requires ALL 6 deps → T4.1 constructs loader+chunker
+   at app boot, reusing worker-stage-executor.ts pattern
+3. T4.1 budget pin: `_internal/llm-provider-selection.ts` ≤30 LoC non-comment (mirror rc.13)
+4. T3.1 handler target ≤150 LoC non-comment (mirror rc.13's honest cap target)
+
+Ready to proceed to T1.1 (regression pin) → T2.1 (contract tests RED) → T3.1+T4.1 (handler GREEN
++ DI wiring) → T5.1 (Goal SMART integration test) → T6.1 (close-out).
+
+No plan revision needed.
