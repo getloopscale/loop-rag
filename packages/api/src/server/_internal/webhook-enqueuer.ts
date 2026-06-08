@@ -1,0 +1,73 @@
+/**
+ * R4.1.6 T1.4 — webhook delivery enqueuer (best-effort fan-out helper).
+ *
+ * Plan: knowledge-base/plans/r4-api-webhooks-plan.md v1.1 (ADR D3)
+ *
+ * Consumed by:
+ * - Collections handlers (T5.1): emit `collection.*` after resource mutation
+ * - WebhookDeliveryWriter extension (T3.2): emit `document.*` from worker
+ *
+ * Per ADR D3 (polling-based emission): writes `webhook_deliveries` row
+ * and enqueues a `loopscale_webhook_delivery` pg-boss job per active endpoint.
+ * BEST-EFFORT: a failure on one endpoint is LOGGED but does NOT halt the
+ * fan-out OR re-throw to the caller (caller decided to emit; queue/repo
+ * hiccups are operational concerns, not handler errors).
+ *
+ * Payload validates ONCE upfront via lib's WebhookPayloadSchema — invalid
+ * data (e.g., EC-6 Date instead of ISO string) throws BEFORE any side effect.
+ */
+import type PgBoss from 'pg-boss';
+
+import { WebhookPayloadSchema, type WebhookPayload } from 'looprag/contract/webhook';
+
+import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../lib/queue.js';
+import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+
+export interface EnqueueWebhookDeliveryDeps {
+  readonly queue: Pick<PgBoss, 'send'>;
+  readonly repo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery'>;
+  readonly eventType: WebhookPayload['event_type'];
+  readonly data: WebhookPayload['data'];
+  readonly payloadIdGen: () => string;
+  readonly logger?: Pick<Console, 'warn'>;
+}
+
+export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): Promise<void> {
+  const logger = deps.logger ?? console;
+
+  // Validate payload upfront — fail FAST before any side effect.
+  // EC-6 absorbed: Zod rejects Date object for occurred_at (requires ISO string).
+  const payload = WebhookPayloadSchema.parse({
+    event_id: deps.payloadIdGen(),
+    event_type: deps.eventType,
+    data: deps.data,
+  });
+
+  const endpoints = await deps.repo.listActive();
+  for (const endpoint of endpoints) {
+    try {
+      await deps.repo.recordDelivery({
+        endpoint_id: endpoint.id,
+        event_type: payload.event_type,
+        payload: payload as unknown as Record<string, unknown>,
+      });
+    } catch (err) {
+      logger.warn(
+        `[webhook-enqueuer] recordDelivery failed for endpoint=${endpoint.id} event=${payload.event_type}: ${(err as Error).message}`,
+      );
+      // Best-effort — continue to next endpoint.
+    }
+    try {
+      await deps.queue.send(
+        JOB_NAMES.WEBHOOK_DELIVERY,
+        { endpoint_id: endpoint.id, payload },
+        WEBHOOK_DELIVERY_SEND_OPTIONS,
+      );
+    } catch (err) {
+      logger.warn(
+        `[webhook-enqueuer] boss.send failed for endpoint=${endpoint.id} event=${payload.event_type}: ${(err as Error).message}`,
+      );
+      // Best-effort — continue to next endpoint.
+    }
+  }
+}
