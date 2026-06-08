@@ -1,0 +1,138 @@
+agent: review-r4-api-answers-domain-data-pipeline
+review_target: main..HEAD for plan r4-api-answers (pass-2 verification, fix-iteration commit 1324fe7)
+domain: data-pipeline
+pass: 2
+pass_1_findings_verified: 5
+pass_1_findings_resolved: 4
+pass_1_findings_unchanged_by_design: 1
+domain_specific_patterns_checked:
+  - "lib answerImpl re-throw allowlist extension (EmbedderError + RetrieverError unwrapped propagation)"
+  - "handler ADR D3 error classification reachability (EmbedderError → 503 embedder_unavailable; RetrieverError → 503 infra / 422 client)"
+  - "LOCKED ingest+query embedder invariant (single selectEmbedder() per createApp)"
+  - "answerImpl pure-pass-through (no logic creep in fix-iteration)"
+  - "no regression in error wrapping for non-call-graph errors (LoaderError + ChunkerError remain wrapped — correct, answerImpl does not call loaders/chunkers)"
+
+findings:
+  - id: F-dom-dp-1-pass2
+    severity: INFO
+    file: packages/rag/src/pipeline/answer.ts
+    line: 76-84
+    plan_ref: "Pass-1 F-dom-dp-1 HIGH — EmbedderError catch arm DEAD CODE"
+    pass_1_status: HIGH (unreachable handler branch)
+    pass_2_status: RESOLVED
+    summary: |
+      EmbedderError now re-thrown UNWRAPPED by answerImpl catch. Handler arm
+      `EmbedderError → 503 embedder_unavailable + Retry-After: 5` at
+      handlers/answers.ts:111-118 is REACHABLE end-to-end.
+    evidence: |
+      packages/rag/src/pipeline/answer.ts:76-84 — allowlist on `e.name`:
+        'PipelineError' || 'LlmProviderError' || 'EmbedderError' || 'RetrieverError'
+      → all 4 re-thrown unwrapped.
+
+      Contract test #12 (answers.contract.test.ts:277-293):
+        throws EmbedderError → asserts res.status === 503,
+        Retry-After === '5', body.error === 'embedder_unavailable'.
+      End-to-end pinning confirmed.
+    recommended_action: None (resolved).
+
+  - id: F-dom-dp-2-pass2
+    severity: INFO
+    file: packages/rag/src/pipeline/answer.ts
+    line: 76-84
+    plan_ref: "Pass-1 F-dom-dp-2 HIGH — RetrieverError catch arm DEAD CODE"
+    pass_1_status: HIGH (unreachable handler branches infra/422)
+    pass_2_status: RESOLVED
+    summary: |
+      RetrieverError now re-thrown UNWRAPPED. Both handler branches at
+      handlers/answers.ts:119-132 (infra → 503 retrieval_infra_error + Retry-After;
+      client → 422 retrieval_failed) are REACHABLE via `isInfraRetrieverError`
+      classifier (handler-errors.ts:42).
+    evidence: |
+      Same allowlist on `e.name === 'RetrieverError'`.
+
+      Contract test #13 (answers.contract.test.ts:295-313): dim-mismatch
+      RetrieverError → 503 retrieval_infra_error + Retry-After: 5.
+
+      Contract test #14 (answers.contract.test.ts:315-330): client-shaped
+      RetrieverError ('filter node must be an object') → 422 retrieval_failed,
+      Retry-After: null.
+
+      Two-branch infra/client classifier exercised end-to-end.
+    recommended_action: None (resolved).
+
+  - id: F-dom-dp-3-pass2
+    severity: INFO
+    file: packages/api/src/server/app.ts
+    line: 159
+    plan_ref: "Pass-1 F-dom-dp-3 MEDIUM — selectEmbedder called twice (LOCKED invariant violation)"
+    pass_1_status: MEDIUM (two distinct env-derived embedder instances per createApp)
+    pass_2_status: RESOLVED
+    summary: |
+      selectEmbedder hoisted to single `const embedder` at app.ts:159. Reused at
+      app.ts:168 (retriever construction) AND app.ts:192 (createAnswerPipeline).
+      LOCKED ingest+query invariant (schema R0.2 unique idx
+      `(chunk_id, provider, model)`) restored.
+    evidence: |
+      `grep -n "selectEmbedder" packages/api/src/server/app.ts` returns:
+        line 32 (import), line 159 (single call site).
+      Lines 168 + 192 reference the hoisted `embedder` const, not re-invocations.
+      Docblock at embedder-selection.ts:8-15 explicitly LOCKS the rule with
+      schema rationale; satisfied at composition root.
+    recommended_action: None (resolved).
+
+  - id: F-dom-dp-4-pass2
+    severity: LOW
+    file: packages/api/dogfood/scenarios/
+    line: null
+    plan_ref: "Pass-1 F-dom-dp-4 LOW — EC-7 concurrency assertion gap"
+    pass_1_status: LOW (advisory, not blocking)
+    pass_2_status: UNCHANGED_BY_DESIGN
+    summary: |
+      Pre-existing dogfood-run concurrency assertion gap remains; not in scope
+      of this fix-iteration's HIGH-cluster closure. Tracked separately for
+      future slice.
+    evidence: |
+      No fix-iteration changes touched dogfood scenarios. Carry-over from
+      pass-1 with original recommendation intact.
+    recommended_action: Defer to dedicated EC-7 slice (carry-over).
+
+  - id: F-dom-dp-5-pass2
+    severity: INFO
+    file: packages/rag/src/pipeline/answer.ts
+    line: 30-86
+    plan_ref: "Pass-1 F-dom-dp-5 LOW (positive) — pure pass-through"
+    pass_1_status: LOW (positive)
+    pass_2_status: VERIFIED_NO_REGRESSION
+    summary: |
+      answerImpl remains pure pass-through. Fix-iteration added ONLY the
+      allowlist names ('EmbedderError', 'RetrieverError') to the existing
+      `e.name` check. No new orchestration, no logging, no side effects.
+      Path: queryImpl → buildMessages → llmProvider.generate → extractCitations
+      → AnswerSchema.parse(). Identical control flow to rc.12.
+    evidence: |
+      answer.ts:30-66 body unchanged vs pass-1 (try block 39-66). Only the
+      catch block at 67-86 was modified to extend the allowlist. Comment block
+      at 68-75 documents the rationale and cites the pass-1 finding IDs.
+      No imports added (LoaderError + ChunkerError correctly NOT imported,
+      correctly NOT in allowlist — they are not in the answerImpl call graph,
+      so wrapping them in PipelineError remains semantically correct).
+    recommended_action: None (no regression).
+
+verification_summary: |
+  HIGH cluster (F-dom-dp-1 + F-dom-dp-2) DECISIVELY RESOLVED.
+
+  Lib allowlist correctness: the 4-name list
+  (PipelineError | LlmProviderError | EmbedderError | RetrieverError)
+  is exhaustive over the answerImpl call graph. queryImpl invokes
+  embedder.embed (→ EmbedderError) and retriever.retrieve (→ RetrieverError);
+  buildMessages + extractCitations are pure; llmProvider.generate
+  (→ LlmProviderError); answerImpl itself wraps to PipelineError as fallback.
+  No other typed lib error can leak from this path. LoaderError/ChunkerError
+  are NOT in scope (only ingestImpl invokes loaders/chunkers — different
+  pipeline entrypoint, not touched by /v1/answers).
+
+  No regression introduced; no logic creep; pure surgical scope expansion of
+  3 lines in the `e.name` check (one boolean term per new error type) +
+  documentation comment.
+
+  DECISIVE VERDICT for HIGH cluster: PASS.

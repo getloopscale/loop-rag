@@ -1,0 +1,88 @@
+agent: review-r4-api-answers-domain-database
+review_target: pass-2 quick re-review of fix-iteration commit 1324fe7 (vs 8c41a8c pass-1 baseline)
+domain: database
+pass: 2
+baseline_commit: 8c41a8c
+fix_commit: 1324fe7
+verdict: READY_TO_MERGE
+domain_specific_patterns_checked:
+  - "Schema drift detection (drizzle/, store/, *.sql)"
+  - "Handler-side SQL = 0 invariant (pipeline.answer delegation, Rule 9)"
+  - "pgvector dim-mismatch error path mapping (rc.13 reuse precedent)"
+  - "No new migrations / no HNSW index changes"
+
+pass1_finding_status:
+  - id: F-db-1
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+  - id: F-db-2
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+  - id: F-db-3
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+  - id: F-db-4
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+  - id: F-db-5
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+  - id: F-db-6
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+  - id: F-db-7
+    pass1_severity: INFO
+    pass2_status: UNCHANGED
+
+zero_schema_drift_verification:
+  fix_commit_touched_lib_files:
+    - packages/rag/src/pipeline/answer.ts  # error allowlist extension only (16 net lines)
+    - packages/rag/src/core/answer/__tests__/subpath-export.test.ts  # test file, no runtime
+  fix_commit_touched_db_files: []
+  drizzle_migrations_added: 0
+  schema_changes: 0
+  hnsw_index_changes: 0
+  evidence: |
+    `git diff main..HEAD --stat -- 'packages/rag/src/**/*.ts' 'packages/rag/drizzle/' 'packages/api/src/server/store/'`
+    returned ONLY `packages/rag/src/pipeline/answer.ts` (+16 lines: 8-line allowlist
+    extension + comment block) and the subpath-export test. ZERO files under
+    `drizzle/` or `packages/api/src/server/store/` were modified.
+
+handler_sql_invariant_verification:
+  status: HOLDS
+  evidence: |
+    `grep -in "SQL|SELECT |INSERT |UPDATE |DELETE |FROM |drizzle|pg\.|pool\.|client\.query"
+     packages/api/src/server/handlers/answers.ts` returned only import lines
+    (`import type { OpenAPIHono }`, `import { EmbedderError }`, etc.) — ZERO SQL,
+    ZERO direct pool/client query, ZERO drizzle/ORM access in the handler.
+    Handler delegates 100% to `pipeline.answer(question, {top_k, collection})`
+    at handlers/answers.ts:97-100. Honors Rule 9 (pipeline reuse) + ADR D2
+    (zero RAG orchestration in api).
+
+pgvector_error_path_verification:
+  status: IMPROVED_BY_FIX
+  evidence: |
+    Fix iteration extended `packages/rag/src/pipeline/answer.ts:67-86` catch block
+    allowlist to re-throw `EmbedderError` + `RetrieverError` UNWRAPPED. Symmetric
+    with existing `PipelineError` + `LlmProviderError` precedent. This means:
+      - Real pgvector dim mismatch (RetrieverError 'dimensions do not match schema')
+        now propagates to api handler, which classifies via `isInfraRetrieverError`
+        → 503 retrieval_infra_error + Retry-After:5 (ADR D3 mandate).
+      - Previously these were wrapped in PipelineError → mapped to 422 answer_failed
+        — wrong status for a 503 transient infra fault.
+    Database-domain impact: pgvector schema/dim contract violations now surface
+    with correct operator-actionable HTTP semantics. No DB-side change required.
+
+new_findings_pass2: []
+
+summary: |
+  Pass-1 had 7 INFO findings, ZERO defects. Pass-2 verification confirms:
+    - Schema drift: ZERO (no drizzle/, no store/, no migrations touched in fix commit)
+    - Handler SQL invariant: HOLDS (grep confirms ZERO SQL/pool/drizzle in answers.ts;
+      100% delegation to pipeline.answer)
+    - pgvector dim-mismatch error path: IMPROVED — the lib's 1-line allowlist
+      extension means real RetrieverError 'dimensions do not match' now correctly
+      maps to 503 retrieval_infra_error (was 422 answer_failed pre-fix)
+    - All 7 INFO findings unchanged
+  Domain verdict: READY_TO_MERGE. Fix iteration is a net positive for database-domain
+  observability with zero regression risk to schema/DB layer.
