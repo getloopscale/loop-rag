@@ -172,8 +172,8 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
         queue,
         repo,
         eventType: 'document.created',
-        // @ts-expect-error — intentional: missing document_id
-        data: { collection: 'c1', occurred_at: '2026-06-08T00:00:00.000Z' },
+        // Intentional: missing document_id — Zod parse upfront catches it.
+        data: { collection: 'c1', occurred_at: '2026-06-08T00:00:00.000Z' } as never,
         payloadIdGen: () => 'evt_1',
       }),
     ).rejects.toThrow();
@@ -189,8 +189,8 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
         queue,
         repo,
         eventType: 'document.created',
-        // @ts-expect-error — intentional: Date object instead of ISO string
-        data: { document_id: 'doc_1', collection: 'c1', occurred_at: new Date() },
+        // Intentional: Date object instead of ISO string — Zod rejects upfront.
+        data: { document_id: 'doc_1', collection: 'c1', occurred_at: new Date() } as never,
         payloadIdGen: () => 'evt_1',
       }),
     ).rejects.toThrow();
