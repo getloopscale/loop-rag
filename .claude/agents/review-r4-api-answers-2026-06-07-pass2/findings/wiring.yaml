@@ -1,0 +1,53 @@
+agent: review-r4-api-answers-wiring
+review_target: pass-2 re-verification of fix-iteration commit 1324fe7 (r4-api-answers)
+plan: .claude/knowledge-base/plans/r4-api-answers-plan.md
+pass: 2
+prior_pass_verdict: PASS (0 findings)
+triad_revalidation:
+  total_new_symbols: 2  # jsonErr, isInfraRetrieverError (extracted to handler-errors.ts)
+  pillar_a_honest_pass: 2 / 2  # both imported by handlers/retrievals.ts + handlers/answers.ts
+  pillar_b_honest_pass: 2 / 2  # exercised indirectly via retrievals-pg.integration.test.ts + answers contract tests #12/#13/#14
+  pillar_c_observed: N/A      # pure helpers, no metric surface
+verifications_performed:
+  - check: "pillar (a) — handler-errors.ts imported by both handlers"
+    command: "grep -rn 'from.*handler-errors' packages/api/src/"
+    result: PASS
+    evidence: |
+      packages/api/src/server/handlers/answers.ts:37:  import { isInfraRetrieverError, jsonErr } from '../_internal/handler-errors.js';
+      packages/api/src/server/handlers/retrievals.ts:47: import { isInfraRetrieverError, jsonErr } from '../_internal/handler-errors.js';
+  - check: "pillar (b) — contract tests #12/#13/#14 exercise EmbedderError/RetrieverError branches now alive after lib allowlist extension"
+    command: "grep -n 'embedder_unavailable\\|retrieval_infra\\|retrieval_failed' packages/api/tests/contract/answers.contract.test.ts"
+    result: PASS
+    evidence: |
+      Test 12 → expects 503 embedder_unavailable (EmbedderError path)
+      Test 13 → expects 503 retrieval_infra_error (RetrieverError dim-mismatch path → isInfraRetrieverError=true)
+      Test 14 → expects 422 retrieval_failed (RetrieverError client-shape path → isInfraRetrieverError=false)
+  - check: "D7 ASYMMETRY preserved — selectLlmProvider still ONLY in app.ts (not worker)"
+    command: "grep -rn 'selectLlmProvider' packages/api/src/ --include='*.ts' | grep -v test | grep -v llm-provider-selection.ts"
+    result: PASS
+    evidence: "single hit at packages/api/src/server/app.ts:33 (import) + line 194 (call site); zero hits in worker-stage-executor.ts"
+  - check: "selectEmbedder hoist preserves LOCKED ingest+query identity invariant"
+    command: "grep -n 'selectEmbedder' packages/api/src/server/app.ts"
+    result: PASS
+    evidence: "exactly ONE `selectEmbedder(...)` call at app.ts:159; const `embedder` reused by retriever (line 168) AND answer-pipeline (line 192)"
+  - check: "api does NOT construct lib errors (EmbedderError/RetrieverError) — only instanceof checks"
+    command: "grep -rn 'throw new EmbedderError\\|throw new RetrieverError\\|new EmbedderError\\|new RetrieverError' packages/api/src/ --include='*.ts'"
+    result: PASS
+    evidence: "zero hits in src/; constructions ONLY in test files (mock thrower) — boundary respect intact"
+  - check: "lib allowlist extension keeps re-throw symmetry"
+    command: "sed -n '60,90p' packages/rag/src/pipeline/answer.ts"
+    result: PASS
+    evidence: |
+      Re-throw allowlist now: PipelineError || LlmProviderError || EmbedderError || RetrieverError (by err.name)
+      → ADR D3 mandate restored: handler's EmbedderError → 503 + Retry-After branch is LIVE
+      → handler's RetrieverError → isInfraRetrieverError classifier branch is LIVE
+findings: []
+verdict: PASS
+notes: |
+  Fix-iteration commit 1324fe7 cleanly absorbs F-arch-1/2/3 (Rule of 3 extraction) +
+  F-dom-dp-1/2/3 (lib allowlist + embedder hoist) without introducing new wiring debt.
+  The 2 newly-extracted helpers (jsonErr, isInfraRetrieverError) replace byte-identical
+  duplicates that pass-1 had already validated; net wiring is identical to pass-1 (caller
+  pillar (a) preserved across both handlers, integration via contract tests intact, no
+  new symbols requiring metrics). D7 ASYMMETRY + LOCKED embedder-identity invariants
+  both verified intact. Pass-2 verdict PASS — zero findings.
