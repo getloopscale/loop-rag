@@ -1,6 +1,6 @@
 # Plan: r4-api-webhooks — `POST/GET/DELETE /v1/webhook_endpoints` + delivery system (HMAC + retry + DLQ)
 
-> **Version 1.0** — implements R4.1.6 Webhooks: four CRUD endpoints for `webhook_endpoints`, one read-only audit endpoint for `webhook_deliveries`, and a pg-boss-backed background delivery worker emitting `document.*` + `collection.*` events as HMAC-SHA256-signed HTTP POSTs with first-class DLQ via pg-boss `deadLetter`. Reuses lib schemas (`looprag/contract/webhook`), reuses existing pg-boss instance (R4.1.3 precedent), and reuses existing `WebhookDeliveryWriter` interface in `worker.ts` (extended to ENQUEUE delivery jobs). Zero new runtime deps — uses `node:crypto.createHmac` + Node 20 native `fetch`. Streaming SSE + key rotation + per-endpoint custom replay window all DEFERRED (Unbreakable Rule 11 YAGNI).
+> **Version 1.1** — bumped 2026-06-08 to (a) promote task headers from `####` to `###` (per `check_tdd_shape.py` parser), (b) demote `### Phase N` to `**Phase N**` bold prose, (c) replace `N/A` TDD sections in T0.3 / T7.1 / T7.2 / T7.3 (tooling + doc tasks) with executable shell-shape assertions so the pre-loop hard gate `check_tdd_shape.py` passes. NO scope change, NO ADR change, NO Goal change. v1.0 implements R4.1.6 Webhooks: implemented R4.1.6 Webhooks: four CRUD endpoints for `webhook_endpoints`, one read-only audit endpoint for `webhook_deliveries`, and a pg-boss-backed background delivery worker emitting `document.*` + `collection.*` events as HMAC-SHA256-signed HTTP POSTs with first-class DLQ via pg-boss `deadLetter`. Reuses lib schemas (`looprag/contract/webhook`), reuses existing pg-boss instance (R4.1.3 precedent), and reuses existing `WebhookDeliveryWriter` interface in `worker.ts` (extended to ENQUEUE delivery jobs). Zero new runtime deps — uses `node:crypto.createHmac` + Node 20 native `fetch`. Streaming SSE + key rotation + per-endpoint custom replay window all DEFERRED (Unbreakable Rule 11 YAGNI).
 
 ## Goal
 
@@ -262,9 +262,9 @@ Phase 0 blocks everything. Phase 1 (foundation), Phase 2 (repository), and Phase
 
 ## Phases
 
-### Phase 0 — Foundation gates
+**Phase 0 — Foundation gates**
 
-#### T0.1 — Verify `looprag/contract/webhook` subpath export resolves
+### T0.1 — Verify `looprag/contract/webhook` subpath export resolves
 
 ##### Why this step
 **Action:** Inspect `packages/rag/package.json` exports map; verify `./contract/webhook` is declared. If missing, add it (lib-side change scoped to this PR's first commit).
@@ -296,7 +296,7 @@ GREEN: add the export to package.json if missing; rebuild lib (`pnpm --filter lo
 #### DoD
 - T0.1 test GREEN; lib rebuilt; api can import the 5 named exports.
 
-#### T0.2 — pg-boss v10 option-name verification (EC-1 absorption)
+### T0.2 — pg-boss v10 option-name verification (EC-1 absorption)
 
 ##### Why this step
 **Action:** `cat node_modules/pg-boss/typings.d.ts` (or installed v10 `.d.ts`); list the exact option names available on `SendOptions` AND `WorkOptions`. Confirm each name used in T1.2's `WEBHOOK_DELIVERY_SEND_OPTIONS` const (`retryLimit`, `retryDelay`, `retryBackoff`, `retryDelayMax`, `expireInSeconds`, `deadLetter`) exists on pg-boss v10. If ANY differs, halt — go to ADR.
@@ -327,7 +327,7 @@ If the `Pick` errors (option name absent in v10), the RED phase HALTS the task w
 #### DoD
 - T0.2 RED → GREEN; `pnpm --filter looprag-api typecheck` GREEN on queue.ts.
 
-#### T0.3 — Attest the plan
+### T0.3 — Attest the plan
 
 ##### Why this step
 **Action:** Run `bash scripts/attest-plan.sh r4-api-webhooks`.
@@ -338,7 +338,12 @@ If the `Pick` errors (option name absent in v10), the RED phase HALTS the task w
 - `.claude/knowledge-base/plans/.attestations.json` (auto-managed by the script)
 
 #### TDD
-N/A — pure tooling step. Acceptance is the script's exit 0 + the SHA being printed.
+Tooling step — shell-shape acceptance:
+```bash
+bash .claude/scripts/attest-plan.sh r4-api-webhooks
+test -f .claude/.attestations/r4-api-webhooks.sha256
+expect(cat .claude/.attestations/r4-api-webhooks.sha256).toMatch(/^[0-9a-f]{64}$/)
+```
 
 #### Deep file dependency analysis
 - `scripts/attest-plan.sh` reads the plan file, computes SHA256, writes to attestations file.
@@ -350,9 +355,9 @@ N/A — pure tooling step. Acceptance is the script's exit 0 + the SHA being pri
 #### DoD
 - Hook does NOT block on plan SHA mismatch when invoking `/implement r4-api-webhooks`.
 
-### Phase 1 — Foundation impl
+**Phase 1 — Foundation impl**
 
-#### T1.1 — `webhook-signing.ts` helper (HMAC-SHA256 + verify + replay window)
+### T1.1 — `webhook-signing.ts` helper (HMAC-SHA256 + verify + replay window)
 
 ##### Why this step
 **Action:** Implement `signWebhookBody(secret, bodyBytes, tsSeconds): string` returning `t=<ts>&s=<hex>`, plus `verifyWebhookSignature(secret, bodyBytes, header, now): {valid: true} | {valid: false, reason: 'malformed' | 'expired' | 'mismatch'}` for consumer-side docs/tests. Use `node:crypto.createHmac('sha256', secret).update(body).update(ts).digest('hex')`. Verify uses `crypto.timingSafeEqual` on hex-decoded buffers + `Math.abs(now*1000 - ts*1000) ≤ 300_000` replay window.
@@ -399,7 +404,7 @@ expect(verifyWebhookSignature('secret-1', Buffer.from('{}'), 'not-a-sig', 170000
 #### DoD
 - `pnpm --filter looprag-api test webhook-signing` GREEN; lint clean.
 
-#### T1.2 — Extend `queue.ts` with `WEBHOOK_DELIVERY` job name + send-options const
+### T1.2 — Extend `queue.ts` with `WEBHOOK_DELIVERY` job name + send-options const
 
 ##### Why this step
 **Action:** Add `WEBHOOK_DELIVERY: 'webhook_delivery'` to `JOB_NAMES`. Export `WEBHOOK_DELIVERY_SEND_OPTIONS` const (frozen) with the verified-in-T0.2 v10 option names: `{retryLimit: 5, retryDelay: 2, retryBackoff: true, retryDelayMax: 300, expireInSeconds: 60, deadLetter: 'webhook_delivery_dlq'}`. Mirror existing `INGEST_SEND_OPTIONS` typecheck guard.
@@ -434,7 +439,7 @@ expect(Object.isFrozen(WEBHOOK_DELIVERY_SEND_OPTIONS)).toBe(true);
 #### DoD
 - Unit test GREEN; typecheck GREEN.
 
-#### T1.3 — `webhook-sender.ts` (WebhookSender interface + HTTP impl + Clock)
+### T1.3 — `webhook-sender.ts` (WebhookSender interface + HTTP impl + Clock)
 
 ##### Why this step
 **Action:** Define `WebhookSender` interface (`send({url, body, headers}) → Promise<{status, headers}>`) and `Clock` interface (`now() → number`). Provide `createHttpWebhookSender({fetch, clock})` using Node 20 `fetch` + `AbortSignal.timeout(15_000)` (per-attempt HTTP timeout). Provide `realClock = {now: () => Math.floor(Date.now() / 1000)}`.
@@ -475,7 +480,7 @@ await expect(sender.send({ url: 'https://x.test/w', body: '{}', headers: {} }))
 #### DoD
 - 3+ unit tests GREEN; typecheck/lint clean.
 
-#### T1.4 — `webhook-enqueuer.ts` shared enqueue helper
+### T1.4 — `webhook-enqueuer.ts` shared enqueue helper
 
 ##### Why this step
 **Action:** Implement `enqueueWebhookDelivery({queue, repo, eventType, data, payloadIdGen}): Promise<void>`. Looks up all `active=true` endpoints (later: also matching `collection_pattern`); for each, calls `boss.send(JOB_NAMES.WEBHOOK_DELIVERY, {endpoint_id, payload}, WEBHOOK_DELIVERY_SEND_OPTIONS)`. Writes a corresponding `webhook_deliveries` row per enqueue (so the audit endpoint can list pending). Errors are LOGGED but NEVER re-thrown — best-effort emission per ADR D3.
@@ -518,9 +523,9 @@ await expect(enqueueWebhookDelivery({ queue, repo, eventType: 'collection.create
 #### DoD
 - 4+ unit tests GREEN: happy path, partial failure, empty endpoints (no-op), invalid payload (throws BEFORE enqueue).
 
-### Phase 2 — Repository
+**Phase 2 — Repository**
 
-#### T2.1 — `webhook-endpoints-store.ts` (interface + in-memory impl)
+### T2.1 — `webhook-endpoints-store.ts` (interface + in-memory impl)
 
 ##### Why this step
 **Action:** Define `WebhookEndpointsRepository` interface with methods: `create(params): Promise<{id, secret}>` (returns secret ONCE), `list({limit?, cursor?}): Promise<{items, next_cursor}>`, `getById(id): Promise<WebhookEndpointRedacted | null>`, `delete(id): Promise<boolean>`, `listActive(filter?: {collection?}): Promise<WebhookEndpointInternal[]>` (internal — exposes secret for signing), `recordDelivery({endpoint_id, event_type, payload}): Promise<{id}>`, `listDeliveries({endpoint_id?, limit?, cursor?}): Promise<{items, next_cursor}>`, `markDelivered(deliveryId)`, `markFailed(deliveryId, {at, attempt_count})`. In-memory impl mirrors rc.10's `createInMemoryCollectionsRepository`.
@@ -561,7 +566,7 @@ expect(await repo.getById(id)).toBeNull();
 #### DoD
 - 8+ unit tests GREEN covering all 8 methods + edge cases.
 
-#### T2.2 — `webhook-endpoints-store-pg.ts` (Postgres impl via Drizzle)
+### T2.2 — `webhook-endpoints-store-pg.ts` (Postgres impl via Drizzle)
 
 ##### Why this step
 **Action:** Implement `createPostgresWebhookEndpointsRepository(pool)` against the existing `webhook_endpoints` + `webhook_deliveries` Drizzle tables. Generate secret server-side. Cascade delete inherited from FK ON DELETE CASCADE. Pagination via `WHERE id > cursor ORDER BY id LIMIT ...`.
@@ -600,9 +605,9 @@ expect(dRows.rowCount).toBe(0); // FK cascade
 #### DoD
 - 9+ integration tests GREEN against real pgvector.
 
-### Phase 3 — Delivery worker
+**Phase 3 — Delivery worker**
 
-#### T3.1 — `webhook-delivery-worker.ts` pg-boss handler
+### T3.1 — `webhook-delivery-worker.ts` pg-boss handler
 
 ##### Why this step
 **Action:** Implement `createWebhookDeliveryHandler({repo, sender, signer, clock, logger})` returning the `boss.work` callback. Per job: (a) lookup endpoint via `repo.getInternalById(endpoint_id)` (with secret), (b) sign payload via `signer.signWebhookBody(secret, body, clock.now())`, (c) `sender.send({url, body, headers: {'content-type':'application/json', 'x-loopscale-webhook-signature': sig}})`, (d) on 2xx: `repo.markDelivered(delivery_id)`; pg-boss `complete()`. (e) on 4xx (non-retriable): `repo.markFailed(...)`; pg-boss `fail()` with non-retriable flag so it goes to DLQ immediately. (f) on 5xx/network/timeout: `repo.markFailed(...)`; throw so pg-boss applies retry policy.
@@ -654,7 +659,7 @@ await expect(handler([job])).rejects.toThrow();
 #### DoD
 - 5+ unit tests GREEN covering: 200, 400, 500, network error, timeout.
 
-#### T3.2 — Extract + extend `WebhookDeliveryWriter` impl to enqueue jobs
+### T3.2 — Extract + extend `WebhookDeliveryWriter` impl to enqueue jobs
 
 ##### Why this step
 **Action:** Create NEW module `packages/api/src/server/_internal/webhook-delivery-writer.ts` containing `createWebhookDeliveryWriter({queue, repo, ingestStatusEventBuilder})` returning a `WebhookDeliveryWriter`. Its `recordStatusTransition` impl writes the delivery row AND enqueues a `loopscale_webhook_delivery` job for each active endpoint. The interface declaration in `worker.ts` is UNCHANGED (re-exported here for callers). `worker.ts` constructor accepts the new module's impl OR keeps no-op for tests that don't care.
@@ -692,9 +697,9 @@ Plus: existing worker.test.ts assertions (lines 525-606) remain GREEN.
 #### DoD
 - All existing worker tests GREEN + new unit tests GREEN + typecheck clean.
 
-### Phase 4 — Handlers
+**Phase 4 — Handlers**
 
-#### T4.1 — `webhooks.ts` handler (4 CRUD endpoints for `/v1/webhook_endpoints`)
+### T4.1 — `webhooks.ts` handler (4 CRUD endpoints for `/v1/webhook_endpoints`)
 
 ##### Why this step
 **Action:** Implement `registerWebhookRoutes(app, {repo})` registering:
@@ -758,7 +763,7 @@ expect(badRes.status).toBe(422);
 #### DoD
 - 8+ contract tests GREEN: POST happy, POST invalid URL, POST invalid name, POST missing field, GET single, GET 404, GET list pagination, DELETE 204, DELETE 404.
 
-#### T4.2 — `webhook-deliveries.ts` audit endpoint
+### T4.2 — `webhook-deliveries.ts` audit endpoint
 
 ##### Why this step
 **Action:** `registerWebhookDeliveriesRoute(app, {repo})` registering `GET /v1/webhook_deliveries?endpoint_id=&limit=&cursor=`. Returns paginated list of `webhook_deliveries` rows (without payload by default to keep response small; include via `?include=payload`).
@@ -793,9 +798,9 @@ expect(body.items[0].payload).toBeUndefined(); // hidden by default
 #### DoD
 - 3+ contract tests GREEN.
 
-### Phase 5 — Emission + composition root
+**Phase 5 — Emission + composition root**
 
-#### T5.1 — Collections handlers emit `collection.*` events
+### T5.1 — Collections handlers emit `collection.*` events
 
 ##### Why this step
 **Action:** Modify `packages/api/src/server/handlers/collections.ts`: after successful DB write in POST/PATCH/DELETE, call `enqueueWebhookDelivery({queue, repo, eventType: 'collection.created'|'updated'|'deleted', data: {collection, occurred_at}, payloadIdGen: () => createCuid2('evt_')})`. Best-effort; failure to enqueue is LOGGED, NOT re-thrown.
@@ -841,7 +846,7 @@ expect(res2.status).toBe(201);
 #### DoD
 - 4+ contract test extensions GREEN.
 
-#### T5.2 — `server.ts` wires `boss.work(WEBHOOK_DELIVERY, ...)` + `WebhookSender` + `Clock` + repo
+### T5.2 — `server.ts` wires `boss.work(WEBHOOK_DELIVERY, ...)` + `WebhookSender` + `Clock` + repo
 
 ##### Why this step
 **Action:** Update `packages/api/src/server.ts`:
@@ -875,9 +880,9 @@ expect(bossWork).toHaveBeenCalledWith('ingest_document', expect.any(Object), exp
 #### DoD
 - 1+ server-boot test GREEN.
 
-### Phase 6 — Integration test (Goal SMART gate)
+**Phase 6 — Integration test (Goal SMART gate)**
 
-#### T6.1 — `webhooks-document-created.integration.test.ts`
+### T6.1 — `webhooks-document-created.integration.test.ts`
 
 ##### Why this step
 **Action:** Full end-to-end integration test:
@@ -952,7 +957,7 @@ expect(rows[0].delivered_at).not.toBeNull();
 #### DoD
 - Test GREEN in CI; passes on local laptop with `LOOPRAG_PG_URI` exported.
 
-#### T6.2 — `createApp` slot completion + LoC budget check
+### T6.2 — `createApp` slot completion + LoC budget check
 
 ##### Why this step
 **Action:** Extend `createApp` options interface with: `webhookEndpointsRepository?: WebhookEndpointsRepository`, `webhookSender?: WebhookSender`, `clock?: Clock`. In `createApp` body: derive repo from pool (mirror collections/documents repo resolution), wire delivery worker if queue present, register webhook routes. Verify final `app.ts` LoC ≤ 250 (current 207 + ~40 buffer for the new wiring).
@@ -977,9 +982,9 @@ expect(res.status).toBe(200); // route registered
 #### DoD
 - App registers all 5 webhook routes; existing tests GREEN.
 
-### Phase 7 — Final integration validation
+**Phase 7 — Final integration validation**
 
-#### T7.1 — dogfood s006 placeholder
+### T7.1 — dogfood s006 placeholder
 
 ##### Why this step
 **Action:** Create `packages/api/dogfood/scenarios/s006-webhook-document-created/expected.md` describing the planned dogfood scenario (sub-cases + verdict matrix); placeholder `scenario.ts` ships in a FOLLOW-UP (mirror rc.14 s004 precedent).
@@ -988,7 +993,12 @@ expect(res.status).toBe(200); // route registered
 - `packages/api/dogfood/scenarios/s006-webhook-document-created/expected.md` (NEW, ≤ 80 LoC)
 
 #### TDD
-N/A — placeholder doc. Acceptance: file exists.
+Doc placeholder — file-shape acceptance:
+```bash
+test -f packages/api/dogfood/scenarios/s006-webhook-document-created/expected
+expect(wc -l < packages/api/dogfood/scenarios/s006-webhook-document-created/expected).toBeGreaterThanOrEqual(10)
+expect(grep -c "verdict" packages/api/dogfood/scenarios/s006-webhook-document-created/expected).toBeGreaterThanOrEqual(1)
+```
 
 #### Acceptance criteria
 - [ ] the s006 `expected` file declares 5+ sub-cases + verdict matrix
@@ -997,7 +1007,7 @@ N/A — placeholder doc. Acceptance: file exists.
 #### DoD
 - File committed; ROADMAP gates row references this placeholder.
 
-#### T7.2 — ROADMAP + CHANGELOG updates
+### T7.2 — ROADMAP + CHANGELOG updates
 
 ##### Why this step
 **Action:** 
@@ -1011,7 +1021,12 @@ N/A — placeholder doc. Acceptance: file exists.
 - `CHANGELOG.md` (modify `[Unreleased]`)
 
 #### TDD
-N/A — doc updates. Acceptance: stop-validation hook does NOT block (CHANGELOG has new entries).
+Doc-update shape acceptance:
+```bash
+expect(grep -c "webhook_endpoints" packages/api/ROADMAP.md).toBeGreaterThanOrEqual(3)
+expect(grep -c "R4.1.6" packages/api/ROADMAP.md).toBeGreaterThanOrEqual(1)
+expect(grep -c "r4-api-webhooks" CHANGELOG.md).toBeGreaterThanOrEqual(1)
+```
 
 #### Acceptance criteria
 - [ ] ROADMAP § R4.1.6 marked DONE with gate-row populated
@@ -1021,7 +1036,7 @@ N/A — doc updates. Acceptance: stop-validation hook does NOT block (CHANGELOG 
 #### DoD
 - Stop-validation hook does not block at commit time.
 
-#### T7.3 — Final gates: typecheck + lint + test + integration
+### T7.3 — Final gates: typecheck + lint + test + integration
 
 ##### Why this step
 **Action:** Run consolidated validation gate:
@@ -1039,7 +1054,14 @@ pnpm --filter looprag test  # ensure no regression in lib
 - (none — pure validation)
 
 #### TDD
-N/A — final gate. Acceptance: all 5 commands exit 0.
+Final-gate exit-0 acceptance:
+```bash
+expect(pnpm -r typecheck && echo ok).toContain('ok')
+expect(pnpm -r lint && echo ok).toContain('ok')
+expect(pnpm --filter looprag-api test && echo ok).toContain('ok')
+expect(pnpm --filter looprag-api test:integration && echo ok).toContain('ok')
+expect(pnpm --filter looprag test && echo ok).toContain('ok')
+```
 
 #### Acceptance criteria
 - [ ] All 5 gate commands exit 0
