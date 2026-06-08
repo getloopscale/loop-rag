@@ -32,10 +32,9 @@ import { LlmProviderError } from 'looprag/llm-providers';
 import type { Pipeline } from 'looprag/pipeline';
 import { PipelineError } from 'looprag/pipeline';
 import { RetrieverError } from 'looprag/retrievers';
-import type { Context } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 
+import { isInfraRetrieverError, jsonErr } from '../_internal/handler-errors.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 const AnswerRequestSchema = z
@@ -51,27 +50,6 @@ type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
 export interface AnswersRoutesDeps {
   readonly collectionsRepo: CollectionsRepository;
   readonly pipeline: Pipeline;
-}
-
-function jsonErr(
-  c: Context,
-  status: ContentfulStatusCode,
-  body: object,
-  headers?: Record<string, string>,
-) {
-  const res = c.json(body, status);
-  if (headers !== undefined) {
-    for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
-  }
-  return res;
-}
-
-function isInfraRetrieverError(err: RetrieverError): boolean {
-  const m = err.message;
-  return (
-    m.includes('dimensions do not match') ||
-    m.includes('ScoredChunkSchema validation')
-  );
 }
 
 export function registerAnswersRoutes(
