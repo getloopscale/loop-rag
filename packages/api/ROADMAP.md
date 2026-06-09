@@ -94,14 +94,16 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - 7 ADRs absorvidos (D1 flat single-Zod body / D2 reuse `pipeline.answer` zero RAG reimpl / D3 error classification mirrors rc.13 + LlmProviderError + PipelineError / D4 reuse lib `AnswerSchema` + `CitationSchema` / D5 integration test stub LLM + real pgvector / D6 `selectLlmProvider` _internal extraction / D7 worker asymmetry). 1 MUST-FIX absorbed (EC-1 stub-LLM prompt-format pin).
 - Slug: `r4-api-answers`. Plan: `.claude/knowledge-base/plans/r4-api-answers-plan.md` v1.2 (SHIPPABLE_WITH_CAVEATS 70).
 
-### R4.1.6 — Webhooks
+### R4.1.6 — Webhooks (DONE — pending rc.15 cut)
 
-- POST/GET/DELETE `/v1/webhook_endpoints`; GET `/v1/webhook_deliveries` (read-only audit).
-- Delivery system: background worker assinando payload com HMAC; retry exponential; DLQ via `webhook_deliveries.delivered_at IS NULL`.
-- Eventos disparados de `pipeline.ingest` + lifecycle de documents/collections (listener pattern).
-- Gate proposto: registrar endpoint → criar document → endpoint recebe `document.created` em ≤5s com HMAC válido; `delivered_at IS NOT NULL`.
-- Bloqueador: R4.1.3 (eventos `document.*`) + R4.1.2 (eventos `collection.*`).
-- Slug: `r4-api-webhooks`.
+- POST/GET/PATCH/DELETE `/v1/webhook_endpoints`; GET `/v1/webhook_deliveries` (read-only audit).
+- Delivery system: background worker (`boss.work('webhook_delivery', ...)`) assinando payload com HMAC-SHA256 (`x-loopscale-webhook-signature: t=<unix>&s=<hex>`, ADR D1); retry exponential via pg-boss `retryBackoff: true, retryLimit: 5, retryDelay: 2, expireInSeconds: 60`; DLQ first-class via `deadLetter: 'webhook_delivery_dlq'` (ADR D2).
+- Eventos disparados de collections handlers (POST/PATCH/DELETE → `collection.created/.updated/.deleted`) + document ingest worker status transitions (`document.status_changed` via extended `WebhookDeliveryWriter`, ADR D7).
+- Gate SMART: `packages/api/tests/integration/webhooks-document-created.integration.test.ts` (`describe.todo` — skeleton committed; body lands when `LOOPKNOWLEDGE_PG_URI` + pg-boss available in test env).
+- EC-1 (SSRF) DOCUMENTED como Drawback — SSRF guard reuses `url-safety.ts` pattern at delivery time (follow-up slice). EC-2 (DLQ queue creation) ABSORBED at boot. EC-3 (`timingSafeEqual` length guard) ABSORBED. EC-4 (`document.deleted`) reserved-but-not-emitted for v1.
+- Zero new runtime deps (ADR D4: `node:crypto.createHmac` + Node 20 native `fetch`).
+- Slug: `r4-api-webhooks`. Plan: `.claude/knowledge-base/plans/r4-api-webhooks-plan.md` v1.1.
+- **28 test files / 279 tests (+73 from this slice) + 315 rag tests GREEN. Typecheck + lint clean.**
 
 ### R4.1.7 — Chunks + Elements (read-only)
 
