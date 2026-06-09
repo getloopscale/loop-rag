@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 /**
  * R4.1.6 T1.3 — unit tests for WebhookSender + Clock test seams.
  *
