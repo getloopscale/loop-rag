@@ -31,7 +31,11 @@ import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/lib/graceful-drain.js';
-import { resolveQueue } from './server/lib/queue.js';
+import { createWebhookDeliveryHandler } from './server/_internal/webhook-delivery-worker.js';
+import { createHttpWebhookSender, realClock } from './server/_internal/webhook-sender.js';
+import { signWebhookBody, verifyWebhookSignature } from './server/_internal/webhook-signing.js';
+import { JOB_NAMES, WEBHOOK_DELIVERY_DLQ_QUEUE_NAME, resolveQueue } from './server/lib/queue.js';
+import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
 
@@ -103,6 +107,29 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   // HTTP server only accepts traffic when the queue is fully bootstrapped.
   if (queue !== undefined) {
     await queue.start();
+
+    // R4.1.6 T5.2 — webhook delivery worker registration.
+    // EC-2 absorbed: createQueue for DLQ MUST run BEFORE any boss.send
+    // with deadLetter option; pg-boss v10 requires the target queue to
+    // exist or silently drops the redirect on retry exhaustion.
+    await queue.createQueue(JOB_NAMES.WEBHOOK_DELIVERY);
+    await queue.createQueue(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
+
+    if (pool !== undefined) {
+      const webhookRepo = createPostgresWebhookEndpointsRepository(pool);
+      const sender = createHttpWebhookSender({ fetch: globalThis.fetch });
+      const deliveryHandler = createWebhookDeliveryHandler({
+        repo: webhookRepo,
+        sender,
+        signer: { signWebhookBody, verifyWebhookSignature },
+        clock: realClock,
+      });
+      await queue.work(
+        JOB_NAMES.WEBHOOK_DELIVERY,
+        { pollingIntervalSeconds: 2 },
+        deliveryHandler,
+      );
+    }
   }
 
   const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
