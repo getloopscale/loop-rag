@@ -15,13 +15,15 @@
  * deleted between enqueue and dispatch), throw NonRetriableError to drop the
  * orphaned job — no point retrying against a vanished endpoint.
  */
+import type { WebhookPayload } from 'looprag/contract/webhook';
 import type PgBoss from 'pg-boss';
 
-import type { WebhookPayload } from 'looprag/contract/webhook';
 
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+
 import type { Clock, WebhookSender } from './webhook-sender.js';
-import { signWebhookBody, type VerifyResult } from './webhook-signing.js';
+import type { signWebhookBody} from './webhook-signing.js';
+import { type VerifyResult } from './webhook-signing.js';
 
 const SIGNATURE_HEADER = 'x-loopscale-webhook-signature';
 const CONTENT_TYPE_HEADER = 'content-type';
@@ -103,10 +105,9 @@ async function handleOne(
     });
   } catch (err) {
     // Network / timeout / abort — RETRIABLE per blueprint Q8.
-    const attemptCount = computeAttemptCount(job);
     await safeMarkFailed(deps.repo, logger, delivery_id, {
       at: new Date(),
-      attempt_count: attemptCount,
+      attempt_count: 1,
     });
     throw err;
   }
@@ -122,10 +123,10 @@ async function handleOne(
   }
 
   // Non-2xx — classify retriability.
-  const attemptCount = computeAttemptCount(job);
+  // pg-boss v10 Job<T> has no retryCount; simplest honest value = 1 per attempt.
   await safeMarkFailed(deps.repo, logger, delivery_id, {
     at: new Date(),
-    attempt_count: attemptCount,
+    attempt_count: 1,
   });
 
   // 4xx + 3xx → non-retriable (3xx because sender uses redirect:'manual'
@@ -157,13 +158,3 @@ async function safeMarkFailed(
   }
 }
 
-function computeAttemptCount(
-  job: PgBoss.Job<WebhookDeliveryJobData>,
-): number {
-  // pg-boss v10 `Job<T>` has no `retryCount` — only `JobWithMetadata` does.
-  // Without metadata fetch we cannot read attempts authoritatively; the row
-  // already has attempt_count from prior tries (or 0 initially). The
-  // simplest honest value: 1-based attempt counter incremented per failure.
-  // Operators reading `webhook_deliveries.attempt_count` see growing values.
-  return 1;
-}

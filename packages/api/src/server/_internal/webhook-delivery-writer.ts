@@ -13,10 +13,12 @@
  * NO production code provided a real impl (deferred to R4.1.6 per the
  * original F-xval-1 comment). This module fills that gap.
  */
+import { createId } from '@paralleldrive/cuid2';
 import type PgBoss from 'pg-boss';
 
 import type { WebhookDeliveryWriter } from '../../worker.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+
 import { enqueueWebhookDelivery } from './webhook-enqueuer.js';
 
 export interface CreateWebhookDeliveryWriterDeps {
@@ -46,10 +48,7 @@ export function createWebhookDeliveryWriter(
   deps: CreateWebhookDeliveryWriterDeps,
 ): WebhookDeliveryWriter {
   const logger = deps.logger ?? console;
-  const idGen = deps.payloadIdGen ?? (() => {
-    const { createId } = require('@paralleldrive/cuid2') as { createId: () => string };
-    return `evt_${createId()}`;
-  });
+  const idGen = deps.payloadIdGen ?? (() => `evt_${createId()}`);
 
   return {
     async recordStatusTransition(args) {

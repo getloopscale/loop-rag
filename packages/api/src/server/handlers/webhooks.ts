@@ -15,11 +15,11 @@
  * Per ROADMAP § Princípios: plain `app.post/get/delete` (the `/openapi.json`
  * migration is in backlog slice `r4-api-openapi-public`).
  */
+import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
   CreateWebhookEndpointParamsSchema,
   UpdateWebhookEndpointParamsSchema,
 } from 'looprag/contract/webhook';
-import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 
 import { jsonErr } from '../_internal/handler-errors.js';

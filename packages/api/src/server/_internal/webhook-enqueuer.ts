@@ -16,9 +16,9 @@
  * Payload validates ONCE upfront via lib's WebhookPayloadSchema — invalid
  * data (e.g., EC-6 Date instead of ISO string) throws BEFORE any side effect.
  */
+import { WebhookPayloadSchema, type WebhookPayload } from 'looprag/contract/webhook';
 import type PgBoss from 'pg-boss';
 
-import { WebhookPayloadSchema, type WebhookPayload } from 'looprag/contract/webhook';
 
 import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../lib/queue.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
@@ -49,7 +49,7 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
       await deps.repo.recordDelivery({
         endpoint_id: endpoint.id,
         event_type: payload.event_type,
-        payload: payload as unknown as Record<string, unknown>,
+        payload: payload,
       });
     } catch (err) {
       logger.warn(
