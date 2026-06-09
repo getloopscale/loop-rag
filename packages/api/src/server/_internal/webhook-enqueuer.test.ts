@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 /**
  * R4.1.6 T1.4 — webhook-enqueuer unit tests.
  *
@@ -13,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { enqueueWebhookDelivery } from './webhook-enqueuer.js';
 
 function makeStubRepo(opts: {
-  endpoints?: Array<{ id: string; secret: string; active: boolean }>;
+  endpoints?: { id: string; secret: string; active: boolean }[];
   recordError?: Error;
 } = {}) {
   const endpoints = (opts.endpoints ?? []).map((e, i) => ({
@@ -173,7 +174,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
         repo,
         eventType: 'document.created',
         // Intentional: missing document_id — Zod parse upfront catches it.
-        data: { collection: 'c1', occurred_at: '2026-06-08T00:00:00.000Z' } as never,
+        data: { collection: 'c1', occurred_at: '2026-06-08T00:00:00.000Z' },
         payloadIdGen: () => 'evt_1',
       }),
     ).rejects.toThrow();
@@ -190,7 +191,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
         repo,
         eventType: 'document.created',
         // Intentional: Date object instead of ISO string — Zod rejects upfront.
-        data: { document_id: 'doc_1', collection: 'c1', occurred_at: new Date() } as never,
+        data: { document_id: 'doc_1', collection: 'c1', occurred_at: new Date() },
         payloadIdGen: () => 'evt_1',
       }),
     ).rejects.toThrow();
