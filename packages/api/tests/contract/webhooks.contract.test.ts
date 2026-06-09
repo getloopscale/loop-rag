@@ -144,7 +144,8 @@ describe('PATCH + DELETE /v1/webhook_endpoints (sub-goal 2)', () => {
     const { id } = await repo.create({ name: 'n', url: 'https://r.test' });
     const res = await app.request(`/v1/webhook_endpoints/${id}`, { method: 'DELETE' });
     expect(res.status).toBe(204);
-    expect(await app.request(`/v1/webhook_endpoints/${id}`).then((r) => r.status)).toBe(404);
+    const check = await app.request(`/v1/webhook_endpoints/${id}`);
+    expect(check.status).toBe(404);
   });
 
   it('DELETE 404 on unknown id', async () => {
