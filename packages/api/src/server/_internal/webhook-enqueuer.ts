@@ -29,7 +29,7 @@ export interface EnqueueWebhookDeliveryDeps {
   readonly eventType: WebhookPayload['event_type'];
   readonly data: WebhookPayload['data'];
   readonly payloadIdGen: () => string;
-  readonly logger?: Pick<Console, 'warn'>;
+  readonly logger?: Pick<Console, 'warn'> | undefined;
 }
 
 export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): Promise<void> {

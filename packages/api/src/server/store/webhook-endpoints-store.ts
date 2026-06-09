@@ -58,15 +58,15 @@ export interface CreateWebhookEndpointResult {
 export interface CreateWebhookEndpointInput {
   readonly name: string;
   readonly url: string;
-  readonly collection_pattern?: string | null;
-  readonly active?: boolean;
+  readonly collection_pattern?: string | null | undefined;
+  readonly active?: boolean | undefined;
 }
 
 export interface UpdateWebhookEndpointInput {
-  readonly name?: string;
-  readonly url?: string;
-  readonly collection_pattern?: string | null;
-  readonly active?: boolean;
+  readonly name?: string | undefined;
+  readonly url?: string | undefined;
+  readonly collection_pattern?: string | null | undefined;
+  readonly active?: boolean | undefined;
 }
 
 export interface ListOptions {
