@@ -5,7 +5,7 @@
 **Status:** pre-1.0 (`@usetheo/rag@0.0.0-rc.8`). Pipeline RAG completo end-to-end (loader → chunker → embedder → vectorstore → retriever → LLM → answer com citations), 50+ testes de integração contra pgvector real. REST API server (`@usetheo/rag-api`) em construção.
 
 ```
-Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   MIT
+Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   Apache-2.0
 ```
 
 ---
@@ -18,7 +18,7 @@ A maioria das libs de RAG escolhe por você: o vectorstore, o LLM provider, o fo
 - **pgvector nativo, sem intermediários.** Drizzle ORM + `pg` direto contra Postgres com a extensão pgvector. Índice HNSW cosine, filtros JSONB, schemas versionados.
 - **DIP por padrão.** `Loader`, `Chunker`, `Embedder`, `Retriever`, `LlmProvider` são interfaces. Stub determinístico para CI; OpenAI para produção; troque por Anthropic/Voyage/local quando quiser.
 - **TDD-first.** 50+ testes de integração rodando contra Postgres real (não mock). Contract tests Zod em todas as fronteiras públicas.
-- **Sem lock-in.** MIT, código auditável, sem dependência de SaaS proprietário no caminho crítico.
+- **Sem lock-in.** Apache-2.0, código auditável, sem dependência de SaaS proprietário no caminho crítico.
 
 ## Status — o que está pronto
 
@@ -231,7 +231,7 @@ Issues e PRs: <https://github.com/usetheodev/theo-rag-engine/issues>.
 
 ## Licença
 
-[MIT](./LICENSE).
+[Apache-2.0](./LICENSE).
 
 ---
 
