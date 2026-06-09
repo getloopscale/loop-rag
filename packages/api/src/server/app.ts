@@ -151,7 +151,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const webhookEndpointsRepo = resolveWebhookEndpointsRepository(options);
 
   registerHealthzRoute(app);
-  registerCollectionsRoutes(app, collectionsRepo);
+  // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
+  // emit collection.created / collection.updated / collection.deleted events.
+  const collectionsWebhookDeps =
+    options.queue !== undefined
+      ? { queue: options.queue, webhookRepo: webhookEndpointsRepo }
+      : undefined;
+  registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
   registerWebhookRoutes(app, webhookEndpointsRepo);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
