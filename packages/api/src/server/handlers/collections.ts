@@ -14,13 +14,13 @@ import { createId } from '@paralleldrive/cuid2';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
-import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+import { enqueueWebhookDelivery } from '../_internal/webhook-enqueuer.js';
 import type {
   CollectionsRepository,
   CreateCollectionInput,
   UpdateCollectionInput,
 } from '../store/collections-store.js';
-import { enqueueWebhookDelivery } from '../_internal/webhook-enqueuer.js';
+import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 /**
  * R4.1.6 T5.1 — optional webhook emission deps. When provided,
