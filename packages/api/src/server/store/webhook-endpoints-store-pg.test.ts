@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument */
 /**
  * R4.1.6 T2.2 — Postgres-backed WebhookEndpointsRepository smoke tests.
  *
@@ -17,7 +18,7 @@ import { createPostgresWebhookEndpointsRepository } from './webhook-endpoints-st
 describe('createPostgresWebhookEndpointsRepository — factory shape (R4.1.6 T2.2)', () => {
   it('returns an object with every WebhookEndpointsRepository method', () => {
     // Cast to Pool — no methods are invoked, factory just stores the ref.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const fakePool = {} as any;
     const repo = createPostgresWebhookEndpointsRepository(fakePool);
     expect(typeof repo.create).toBe('function');

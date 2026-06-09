@@ -186,7 +186,7 @@ export function createInMemoryWebhookEndpointsRepository(): WebhookEndpointsRepo
       return Promise.resolve(paginate(all, opts));
     },
     listActive(filter) {
-      let result = Array.from(endpoints.values()).filter((e) => e.active);
+      const result = Array.from(endpoints.values()).filter((e) => e.active);
       if (filter?.collection !== undefined) {
         // v1: collection_pattern persisted but NOT consulted for filtering
         // (Unresolved Question Q1 / EC-13 DOCUMENT — emission goes to ALL

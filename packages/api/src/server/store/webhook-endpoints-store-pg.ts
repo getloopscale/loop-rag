@@ -32,7 +32,6 @@ import type {
   CreateWebhookEndpointInput,
   CreateWebhookEndpointResult,
   ListActiveFilter,
-  ListOptions,
   MarkFailedInput,
   PaginatedList,
   RecordDeliveryInput,
@@ -161,7 +160,8 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
       return { items, next_cursor };
     },
 
-    async listActive(_filter?: ListActiveFilter): Promise<readonly WebhookEndpointInternal[]> {
+    async listActive(_unusedFilter?: ListActiveFilter): Promise<readonly WebhookEndpointInternal[]> {
+      void _unusedFilter; // v1: EC-13 — collection_pattern NOT consulted; arg preserved for interface compat
       // v1: collection_pattern persisted but NOT consulted (EC-13 DOCUMENT).
       const rows = await db
         .select()

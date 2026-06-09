@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access */
 /**
  * R4.1.6 T3.1 — webhook delivery worker handler unit tests.
  *
