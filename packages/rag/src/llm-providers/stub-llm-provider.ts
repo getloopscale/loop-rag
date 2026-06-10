@@ -45,6 +45,7 @@ export function createStubLlmProvider(
     },
 
     // R3.3: stub streaming — splits full text into word-level chunks
+    // eslint-disable-next-line @typescript-eslint/require-await
     async *generateStream(messages: Message[]): AsyncIterable<LlmDelta> {
       const text = transformer(messages);
       const words = text.split(' ');
