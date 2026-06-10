@@ -12,7 +12,7 @@
  *  - Zero deps (only consumes `LlmProvider` types from T1.1).
  */
 
-import type { LlmProvider, LlmResponse, Message } from './types.js';
+import type { LlmDelta, LlmProvider, LlmResponse, Message } from './types.js';
 
 export interface StubLlmProviderOptions {
   /** Optional override — by default the stub echoes `[shortId]` markers
@@ -42,6 +42,19 @@ export function createStubLlmProvider(
         finishReason: 'stop' as const,
         usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
       });
+    },
+
+    // R3.3: stub streaming — splits full text into word-level chunks
+    async *generateStream(messages: Message[]): AsyncIterable<LlmDelta> {
+      const text = transformer(messages);
+      const words = text.split(' ');
+      for (let i = 0; i < words.length; i++) {
+        const isLast = i === words.length - 1;
+        yield {
+          text: i === 0 ? words[i]! : ` ${words[i]!}`,
+          ...(isLast ? { finishReason: 'stop' as const, usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 } } : {}),
+        };
+      }
     },
   };
 }

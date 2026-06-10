@@ -36,6 +36,7 @@ import { executeWithBackoff } from '../embedders/_internal/execute-with-backoff.
 import { LlmProviderError } from './types.js';
 import type {
   GenerateOptions,
+  LlmDelta,
   LlmProvider,
   LlmResponse,
   Message,
@@ -160,6 +161,47 @@ export function createOpenAILlmProvider(
         if (e instanceof Error && e.name === 'AbortError') throw e;
         if (e instanceof LlmProviderError) throw e;
         throw new LlmProviderError('OpenAI completion failed', e, { model });
+      }
+    },
+
+    // R3.3: streaming via OpenAI SDK stream API
+    async *generateStream(messages: Message[], callOpts?: GenerateOptions): AsyncIterable<LlmDelta> {
+      const model = callOpts?.model ?? defaultModel;
+      try {
+        const params: Record<string, unknown> = {
+          model,
+          messages: messages.map((m) => ({ role: m.role, content: m.content })),
+          stream: true,
+        };
+        if (callOpts?.temperature !== undefined) params['temperature'] = callOpts.temperature;
+        if (callOpts?.maxTokens !== undefined) params['max_completion_tokens'] = callOpts.maxTokens;
+
+        const stream = await client.chat.completions.create(params);
+
+        // OpenAI SDK returns an async iterable of chunk objects when stream: true
+        for await (const chunk of stream as AsyncIterable<{
+          choices: Array<{ delta: { content?: string | null }; finish_reason: string | null }>;
+          usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null;
+        }>) {
+          const choice = chunk.choices[0];
+          if (choice === undefined) continue;
+
+          const text = choice.delta.content ?? '';
+          const finishReason = choice.finish_reason as LlmResponse['finishReason'] | null;
+
+          if (finishReason !== null) {
+            const usage = chunk.usage != null
+              ? { promptTokens: chunk.usage.prompt_tokens, completionTokens: chunk.usage.completion_tokens, totalTokens: chunk.usage.total_tokens }
+              : undefined;
+            yield { text, finishReason, usage };
+          } else if (text !== '') {
+            yield { text };
+          }
+        }
+      } catch (e) {
+        if (e instanceof Error && e.name === 'AbortError') throw e;
+        if (e instanceof LlmProviderError) throw e;
+        throw new LlmProviderError('OpenAI streaming failed', e, { model });
       }
     },
   };
