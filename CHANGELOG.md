@@ -8,7 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- **R4.1 cross-cutting `r4-api-auth-baseline` — Bearer auth middleware (`LOOPRAG_API_KEY`)**: mirrors `loopmem` auth pattern 1:1. `AuthVerifier` DIP interface (`server/auth/auth-verifier.ts` NEW, 14 LoC) + `BearerAuthVerifier` concrete impl (`server/auth/bearer-verifier.ts` NEW, 48 LoC) reading `LOOPRAG_API_KEY` from env with fail-closed semantics (undefined → disabled; empty/whitespace → fail-closed; value → enforce via `timingSafeEqual` + EC-4 length guard) + `bearerAuth(verifier?)` Hono middleware (`server/auth/middleware.ts` NEW, 65 LoC) enforcing RFC 6750 case-insensitive Bearer scheme on `/v1/*` with auth-exempt set (`/v1/healthz`). `createApp({authVerifier?})` slot replaces the prior `never` reservation. 12 unit tests (bearer-verifier) + 12 contract tests (auth via createApp: valid → 200, missing → 401, wrong → 401, case-insensitive Bearer, non-Bearer scheme → 401, healthz exempt, POST webhooks blocked without auth, GET chunks passes auth then 404, fail-closed rejects all, fail-closed healthz still exempt, no-auth dev-mode pass-through). Test count: 312 (309 + 3 todo).
 
 ### Changed
 
@@ -19,6 +18,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.17] - 2026-06-10
+
+### Added
+- **R4.1 cross-cutting `r4-api-auth-baseline` — Bearer auth middleware (`LOOPRAG_API_KEY`)**: mirrors `loopmem` auth pattern 1:1. `AuthVerifier` DIP interface (`server/auth/auth-verifier.ts` NEW, 14 LoC) + `BearerAuthVerifier` concrete impl (`server/auth/bearer-verifier.ts` NEW, 48 LoC) reading `LOOPRAG_API_KEY` from env with fail-closed semantics (undefined → disabled; empty/whitespace → fail-closed; value → enforce via `timingSafeEqual` + EC-4 length guard) + `bearerAuth(verifier?)` Hono middleware (`server/auth/middleware.ts` NEW, 65 LoC) enforcing RFC 6750 case-insensitive Bearer scheme on `/v1/*` with auth-exempt set (`/v1/healthz`). `createApp({authVerifier?})` slot replaces the prior `never` reservation. 12 unit tests (bearer-verifier) + 12 contract tests (auth via createApp: valid → 200, missing → 401, wrong → 401, case-insensitive Bearer, non-Bearer scheme → 401, healthz exempt, POST webhooks blocked without auth, GET chunks passes auth then 404, fail-closed rejects all, fail-closed healthz still exempt, no-auth dev-mode pass-through). Test count: 312 (309 + 3 todo).
 
 ## [0.0.0-rc.16] - 2026-06-10
 
