@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **R4.1 cross-cutting `r4-api-openapi-public` — `GET /v1/openapi.json`**: publishes auto-generated OpenAPI 3.1 spec at `/v1/openapi.json`. 3 routes in spec (healthz + 2 chunks). Auth-exempt per loopmem EC-19. Remaining 12+ routes deferred (ADR D1). 6 new contract tests. Test count: 318.
 
 ### Changed
 
