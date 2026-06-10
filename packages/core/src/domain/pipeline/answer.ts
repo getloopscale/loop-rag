@@ -16,9 +16,9 @@
  *    UNWRAPPED so caller can inspect; other errors wrap in PipelineError.
  */
 
-import { makeId } from '../core/_shared/id.js';
-import type { Answer } from '../core/answer/answer.js';
-import { AnswerSchema } from '../core/answer/answer.js';
+import { makeId } from '../../contract/_shared/id.js';
+import type { Answer } from '../../contract/answer/answer.js';
+import { AnswerSchema } from '../../contract/answer/answer.js';
 import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';

@@ -14,9 +14,9 @@
 import type { Pool } from 'pg';
 
 import type { Chunker } from '../chunkers/types.js';
-import type { Answer } from '../core/answer/answer.js';
-import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
+import type { Answer } from '../../contract/answer/answer.js';
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Embedder } from '../embedders/types.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';

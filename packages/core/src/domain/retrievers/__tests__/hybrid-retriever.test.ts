@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ScoredChunk } from '../../core/chunk/scored-chunk.js';
+import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
 
 // We test the RRF logic by exercising createHybridRetriever with mocked sub-retrievers.
 // Since the hybrid retriever creates its own vector+keyword internally, we test
