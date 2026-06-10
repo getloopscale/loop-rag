@@ -8,10 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- **M1 Document content endpoints**: `GET /v1/documents/:id/content` (returns processed text from `metadata.raw_content`), `GET /v1/documents/:id/summary` (LLM-generated summary via `pipeline.answer`), `PUT /v1/documents/:id/file` (multipart file replacement + re-ingest with EC-1/EC-2/EC-3 patterns). Separate handler `documents-content.ts` (SRP). 7 new contract tests. Test count: 349 (API) + 332 (lib) = 681 total.
-
-### Fixed
-- Resolve typecheck + lint errors from R2.2/R3.3: `answerStream` stub in Pipeline mocks, `Array<T>` → `T[]`, `require-await` suppression on async generators, `Promise.resolve` in sync stub reranker.
 
 ### Changed
 
@@ -22,6 +18,15 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.23] - 2026-06-10
+
+### Added
+- **M1 Document content endpoints**: `GET /v1/documents/:id/content` (returns processed text from `metadata.raw_content`), `GET /v1/documents/:id/summary` (LLM-generated summary via `pipeline.answer`), `PUT /v1/documents/:id/file` (multipart file replacement + re-ingest with EC-1/EC-2/EC-3 patterns). Separate handler `documents-content.ts` (SRP). 7 new contract tests. Test count: 349 (API) + 332 (lib) = 681 total.
+
+
+### Fixed
+- Resolve typecheck + lint errors from R2.2/R3.3: `answerStream` stub in Pipeline mocks, `Array<T>` → `T[]`, `require-await` suppression on async generators, `Promise.resolve` in sync stub reranker.
 
 ## [0.0.0-rc.22] - 2026-06-10
 
