@@ -33,6 +33,7 @@ import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { bearerAuth } from './auth/middleware.js';
+import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
@@ -134,6 +135,8 @@ export interface CreateAppOptions {
   readonly webhookEndpointsRepository?: WebhookEndpointsRepository;
   /** R4.1.7 T2.2 test seam — override chunks repository. */
   readonly chunksRepository?: ChunksRepository;
+  /** r4-api-rate-limiting: override RPM for rate-limit middleware. */
+  readonly rateLimitRpm?: number | undefined;
 }
 
 function resolveChunksRepository(options: CreateAppOptions): ChunksRepository {
@@ -191,6 +194,10 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // r4-api-auth-baseline T2.1: bearer auth middleware on /v1/*. Mount AFTER
   // healthz + openapi.json (both auth-exempt) and BEFORE all domain routes.
   app.use('/v1/*', bearerAuth(options.authVerifier));
+
+  // r4-api-rate-limiting T1.2: per-key rate limiting on /v1/* AFTER auth
+  // (so we have the API key to use as rate-limit key).
+  app.use('/v1/*', rateLimitMiddleware({ rpm: options.rateLimitRpm }));
 
   registerChunksRoutes(app, chunksRepo);
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
