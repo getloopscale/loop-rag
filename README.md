@@ -9,7 +9,7 @@
 Full pipeline from PDF to cited answer. TypeScript-first. Postgres + pgvector.
 Plug your own embedder, retriever, reranker, and LLM — every stage is a swappable interface.
 
-[![License](https://img.shields.io/badge/license-MIT-7C3AED?style=flat-square)](./LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-7C3AED?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Tests](https://img.shields.io/badge/tests-674%20passing-brightgreen?style=flat-square)](#testing)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
@@ -204,7 +204,7 @@ import { ... } from '@usetheo/rag/contract';       // Zod schemas
 | Webhooks | HMAC + retry + DLQ | HMAC + retry | — | — |
 | Citations | Marker-based inline | Page-level | — | Node-level |
 | OpenAPI spec | Auto-generated 3.1 | Yes | — | — |
-| License | MIT | Proprietary | MIT | MIT |
+| License | Apache-2.0 | Proprietary | MIT | MIT |
 
 ## Testing
 
@@ -256,7 +256,7 @@ We welcome issues, PRs, and feedback. Before opening a PR, read [`CLAUDE.md`](./
 
 ## License
 
-[MIT](./LICENSE) — [usetheo.dev](https://usetheo.dev)
+[Apache-2.0](./LICENSE) — [usetheo.dev](https://usetheo.dev)
 
 <div align="center">
 
