@@ -33,7 +33,6 @@ import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { bearerAuth } from './auth/middleware.js';
-import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
@@ -42,6 +41,7 @@ import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerRetrievalsRoutes } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import type { DnsResolver } from './lib/url-safety.js';
+import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { createPostgresChunksRepository } from './store/chunks-store-pg.js';
 import type { ChunksRepository } from './store/chunks-store.js';
 import { createInMemoryChunksRepository } from './store/chunks-store.js';
@@ -210,6 +210,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerWebhookRoutes(app, webhookEndpointsRepo);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
+    chunksRepository: chunksRepo,
   };
   if (options.queue !== undefined) {
     Object.assign(docsDeps, { queue: options.queue });
