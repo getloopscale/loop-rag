@@ -312,3 +312,22 @@ Note: this slice is READ-ONLY — no write failure scenarios. The ingest pipelin
 ## Final Phase: Integration Validation
 
 T2.2 IS this phase. Final gate commands enumerated in T2.2 TDD section.
+
+## Absorbed MUST-FIX items (from /edge-case-plan)
+
+### EC-1 (auto-absorbed): Cursor pagination uses `id > $cursor` but ordering is by `index` — cursor semantics mismatch
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T1.2
+- **Family:** State / Boundary
+- **Scenario:** Plan says `WHERE document_id = $1 AND id > $cursor ORDER BY index ASC LIMIT $limit`. Cursor is chunk `id` (cuid2), but ordering is by `index`. cuid2 ids are NOT lexicographically monotonic with `index` order. A client paginating with `?cursor=chk_xyz` may skip or duplicate rows because `id > cursor` filters on id space while results are sorted by index space.
+- **Impact:** Pagination returns inconsistent pages — rows skipped or duplicated.
+- **Suggested fix:** Use `index > $cursor_index` as the cursor predicate (cursor = last item's `index`), matching the ORDER BY column. The unique index `chunks_document_id_index(document_id, index)` guarantees uniqueness within a document, so `index` is a safe cursor key.
+
+### EC-2 (auto-absorbed): `parseLimit` is duplicated per handler file — DRY violation
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T2.1
+- **Family:** Integration
+- **Scenario:** webhooks.ts already defines a local `parseLimit` (default 50, cap 200). The plan says to mirror the pattern. The new `handlers/chunks.ts` will need the same function, creating a copy.
+- **Impact:** Not a crash, but violates DRY (Unbreakable Rule 12 — third occurrence triggers extraction). With collections, webhooks, and now chunks, this is the 3rd handler with limit parsing.
+- **Suggested fix:** Extract `parseLimit` to `packages/api/src/server/lib/parse-limit.ts` (shared utility, ~5 LoC) and import from all handlers. Do this during REFACTOR phase of T2.1.
+
