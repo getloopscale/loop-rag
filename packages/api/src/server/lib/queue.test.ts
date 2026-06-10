@@ -7,7 +7,12 @@
 import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
-import { JOB_NAMES, resolveQueue } from './queue.js';
+import {
+  JOB_NAMES,
+  WEBHOOK_DELIVERY_DLQ_QUEUE_NAME,
+  WEBHOOK_DELIVERY_SEND_OPTIONS,
+  resolveQueue,
+} from './queue.js';
 
 describe('resolveQueue (lib/queue.ts env→Boss)', () => {
   it('returns undefined AND warns when THEORAG_PG_URI is absent', () => {
@@ -46,12 +51,44 @@ describe('resolveQueue (lib/queue.ts env→Boss)', () => {
 });
 
 describe('JOB_NAMES const', () => {
-  it('is a frozen record with INGEST_DOCUMENT entry (extension requires r4-api ADR)', () => {
+  it('is a frozen record with INGEST_DOCUMENT + WEBHOOK_DELIVERY entries', () => {
     expect(Object.isFrozen(JOB_NAMES)).toBe(true);
     expect(JOB_NAMES.INGEST_DOCUMENT).toBe('ingest_document');
+    expect(JOB_NAMES.WEBHOOK_DELIVERY).toBe('webhook_delivery');
     expect(() => {
       // @ts-expect-error — runtime mutation forbidden by Object.freeze
       JOB_NAMES.INGEST_DOCUMENT = 'mutated';
     }).toThrow();
+  });
+});
+
+describe('R4.1.6 T0.2 — WEBHOOK_DELIVERY send-options + DLQ name (EC-1 absorbed)', () => {
+  it('WEBHOOK_DELIVERY_DLQ_QUEUE_NAME is the literal "webhook_delivery_dlq"', () => {
+    expect(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME).toBe('webhook_delivery_dlq');
+  });
+
+  it('WEBHOOK_DELIVERY_SEND_OPTIONS has all 5 v10-verified fields (NO retryDelayMax — EC-1)', () => {
+    expect(WEBHOOK_DELIVERY_SEND_OPTIONS).toEqual({
+      retryLimit: 5,
+      retryDelay: 2,
+      retryBackoff: true,
+      expireInSeconds: 60,
+      deadLetter: 'webhook_delivery_dlq',
+    });
+    // EC-1 invariant: retryDelayMax is NOT a v10 option — must NOT be set.
+    expect('retryDelayMax' in WEBHOOK_DELIVERY_SEND_OPTIONS).toBe(false);
+  });
+
+  it('WEBHOOK_DELIVERY_SEND_OPTIONS is frozen', () => {
+    expect(Object.isFrozen(WEBHOOK_DELIVERY_SEND_OPTIONS)).toBe(true);
+  });
+
+  it('typecheck guard — Pick narrows against PgBoss.SendOptions (compile-time)', () => {
+    // F-pipe-1 mirror: if pg-boss bumps and renames a key, this line fails
+    // to compile — surfacing the breakage BEFORE wiring code drift.
+    const _typecheck: Readonly<
+      Pick<PgBoss.SendOptions, 'retryLimit' | 'retryDelay' | 'retryBackoff' | 'expireInSeconds' | 'deadLetter'>
+    > = WEBHOOK_DELIVERY_SEND_OPTIONS;
+    expect(_typecheck.retryLimit).toBe(5);
   });
 });

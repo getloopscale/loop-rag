@@ -3,7 +3,7 @@
   "version": "0.0.0-rc.0",
   "description": "REST API server for TheoRag. Exposes POST /v1/{collections,documents,retrievals,answers}. Consumes @usetheo/rag via workspace protocol.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "engines": {
     "node": ">=20.6.0"

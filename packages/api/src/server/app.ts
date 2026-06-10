@@ -36,6 +36,7 @@ import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerRetrievalsRoutes } from './handlers/retrievals.js';
+import { registerWebhookRoutes } from './handlers/webhooks.js';
 import type { DnsResolver } from './lib/url-safety.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
@@ -43,6 +44,9 @@ import { createInMemoryCollectionsRepository } from './store/collections-store.j
 import { createPostgresDocumentsRepository } from './store/documents-store-pg.js';
 import type { DocumentsRepository } from './store/documents-store.js';
 import { createInMemoryDocumentsRepository } from './store/documents-store.js';
+import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
+import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 
 export interface CreateAppOptions {
   /** Reserved for future auth injection (per theo-memory `AuthVerifier` shape). */
@@ -111,6 +115,12 @@ export interface CreateAppOptions {
    * direct injection pattern).
    */
   readonly pipeline?: Pipeline;
+  /**
+   * R4.1.6 T4.1/T6.2 test seam — override the webhook-endpoints repository
+   * directly, bypassing the pool-derived default. Contract tests inject the
+   * in-memory variant to test CRUD/404/422 paths without a real pool.
+   */
+  readonly webhookEndpointsRepository?: WebhookEndpointsRepository;
 }
 
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
@@ -126,13 +136,29 @@ function resolveDocumentsRepository(options: CreateAppOptions): DocumentsReposit
     : createPostgresDocumentsRepository(options.pool);
 }
 
+function resolveWebhookEndpointsRepository(options: CreateAppOptions): WebhookEndpointsRepository {
+  if (options.webhookEndpointsRepository !== undefined) return options.webhookEndpointsRepository;
+  return options.pool === undefined
+    ? createInMemoryWebhookEndpointsRepository()
+    : createPostgresWebhookEndpointsRepository(options.pool);
+}
+
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const app = new OpenAPIHono();
   const collectionsRepo = resolveCollectionsRepository(options);
   const documentsRepo = resolveDocumentsRepository(options);
 
+  const webhookEndpointsRepo = resolveWebhookEndpointsRepository(options);
+
   registerHealthzRoute(app);
-  registerCollectionsRoutes(app, collectionsRepo);
+  // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
+  // emit collection.created / collection.updated / collection.deleted events.
+  const collectionsWebhookDeps =
+    options.queue !== undefined
+      ? { queue: options.queue, webhookRepo: webhookEndpointsRepo }
+      : undefined;
+  registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
+  registerWebhookRoutes(app, webhookEndpointsRepo);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
   };
