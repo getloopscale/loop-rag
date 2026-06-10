@@ -11,14 +11,14 @@ export function createStubReranker(): Reranker {
     provider: 'stub',
     model: 'stub',
 
-    async rerank(
+    rerank(
       _query: string,
       chunks: ScoredChunk[],
       opts?: RerankOptions,
     ): Promise<ScoredChunk[]> {
       const result = chunks.map((c) => ({ ...c, rerank_score: c.score }));
       const topN = opts?.top_n ?? result.length;
-      return result.slice(0, topN);
+      return Promise.resolve(result.slice(0, topN));
     },
   };
 }
