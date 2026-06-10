@@ -15,6 +15,12 @@ export { RetrieverError } from './types.js';
 // Vector provider (production)
 export { createVectorRetriever, EMBEDDINGS_DIM } from './vector-retriever.js';
 
+// R2.1: Keyword (FTS) + Hybrid (RRF) retrievers
+export { createKeywordRetriever } from './keyword-retriever.js';
+export type { KeywordRetrieverOptions } from './keyword-retriever.js';
+export { createHybridRetriever } from './hybrid-retriever.js';
+export type { HybridRetrieverOptions } from './hybrid-retriever.js';
+
 // Advanced — surface the SQL filter composer + ParamBuilder for consumers
 // that need to emit WHERE fragments and thread placeholder numbering
 // alongside their own SQL composition. R1.4.x.1 T2.1 (ADR D1 BREAKING):
