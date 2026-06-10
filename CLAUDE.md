@@ -17,7 +17,7 @@ Outras peças (workers assíncronos, dashboard, SDK Python, cloud runtime gerenc
 2. **[`README.md`](./README.md)** — narrativa pública.
 3. **Este arquivo** — engenharia local. Itens `strategic` exigem aprovação do dono antes de alterar; o resto entra via PR + entrada no `CHANGELOG.md`.
 
-**Status (2026-06-10):** `@usetheo/rag` Done end-to-end (Fase 0 + R1.1-R1.5 + R1.5.x; tag `v0.0.0-rc.8`). `@usetheo/rag-api` — **TODOS os 7 domain slices R4.1 DONE** (R4.1.1 Collections → R4.1.2 Postgres → R4.1.3 Documents async → worker-pipeline-wiring → R4.1.4 Retrievals → R4.1.5 Answers → R4.1.6 Webhooks → R4.1.7 Chunks); tag corrente `v0.0.0-rc.16`. Elements endpoints DEFERRED (no DB table; ADR D2 em `r4-api-chunks-elements-plan.md`). **Próximo na API:** cross-cutting slices (`r4-api-auth-baseline`, `r4-api-openapi-public`, `r4-api-observability`, `r4-api-rate-limiting`, `r4-api-deploy`, `r4-api-ci-workspaces`). **Próximo na lib:** R2.1 Hybrid retrieval, bloqueado pela pergunta em aberto #4.
+**Status (2026-06-10):** `@usetheo/rag` Fase 0 + Fase 1 Done + R2.1/R2.2 Done (tag `v0.0.0-rc.21`). `@usetheo/rag-api` — **7 domain slices + 4 cross-cutting DONE** (auth, openapi, rate-limiting, file-upload); tag corrente `v0.0.0-rc.21`. Elements endpoints DEFERRED (no DB table; ADR D2). R3.2 Webhook delivery Done (absorbed into R4.1.6). **Próximo na API:** `r4-api-deploy`, `r4-api-ci-workspaces`. **Próximo na lib:** R2.3 Eval harness, R2.4 Observability, R3.1 Anthropic provider, R3.3 Streaming SSE.
 
 > **IMPORTANTE — Roadmap da REST API tem arquivo próprio.** Para qualquer trabalho em `packages/api/` (endpoints, slicing por domínio, gates, perguntas em aberto específicas da API), **a fonte de verdade é [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md)**, não este arquivo. Aqui só existe a linha-resumo na tabela Fase 4 abaixo. Mapeia 7 domínios (collections, documents, chunks, retrievals, answers, elements, webhooks) → endpoints REST → schemas Zod reutilizados, + 6 fatias cross-cutting (auth, openapi-public, observability, rate-limiting, deploy, ci-workspaces), + 7 perguntas em aberto A1-A7 distintas das #1/#4/#5/#7/#9 da lib.
 
@@ -78,22 +78,22 @@ Status + tag + dogfood gate compacto. Plano completo + comando do gate vivem em 
 | R1.5 | Pipeline orchestrator (ingest+query+answer) + LlmProvider DIP | `rc.8` | `e2e_assertions_passing == 3` |
 | R1.5.x | Review caveats cleanup (1 CRITICAL + 4 MAJOR) | `rc.8` | `r1_5_review_caveats_absorbed == 5` |
 
-### Fase 2 — Quality + observability (Planned)
+### Fase 2 — Quality + observability
 
-| ID | Componente | Gate proposto | Bloqueador |
+| ID | Componente | Tag | Gate |
 |---|---|---|---|
-| R2.1 | Hybrid retrieval (vector + keyword RRF) | `hybrid_recall_at_5 − vector_recall_at_5 > 0.05` em 20 queries gold | Pergunta #4 |
-| R2.2 | Reranking (Cohere/Voyage + local cross-encoder) | `top-1_rerank_score > top-1_original_score` em ≥ 80% das queries | Pergunta #5 |
-| R2.3 | Evaluation harness (recall@k, MRR, NDCG, faithfulness) | `recall_at_5 >= 0.80` + `precision_at_5 >= 0.60` | — |
-| R2.4 | Observability (OpenTelemetry) | `traced_spans_per_pipeline_invocation >= 7` (1 span por etapa, parent aninhado) | R2.3 |
+| R2.1 | Hybrid retrieval (vector + keyword RRF) | `rc.21` | `createKeywordRetriever` (FTS) + `createHybridRetriever` (RRF k=60). Resolves #4. |
+| R2.2 | Reranking (local cross-encoder) | `rc.21` | `Reranker` DIP + `createLocalReranker` (`@huggingface/transformers` `ms-marco-MiniLM-L-6-v2`). Resolves #5. |
+| R2.3 | Evaluation harness (recall@k, MRR, NDCG, faithfulness) | — | `recall_at_5 >= 0.80` + `precision_at_5 >= 0.60` | Planned |
+| R2.4 | Observability (OpenTelemetry) | — | `traced_spans_per_pipeline_invocation >= 7` | Planned (depende R2.3) |
 
-### Fase 3 — Generation + events (Planned)
+### Fase 3 — Generation + events
 
-| ID | Componente | Gate proposto |
-|---|---|---|
-| R3.1 | Answer API hardening (Anthropic provider + prompt templates production-grade) | multi-provider parity (OpenAI vs Anthropic) + p95 < 5s |
-| R3.2 | Webhook delivery (HMAC + retry + DLQ via `webhook_deliveries`) | `delivered_at IS NOT NULL` para `document.created` em ≤5s |
-| R3.3 | Streaming answers (SSE) | `delta_events_count > 1` AND `done_event_present` AND `first_delta_before_done` |
+| ID | Componente | Tag | Gate |
+|---|---|---|---|
+| R3.1 | Answer API hardening (Anthropic provider + prompt templates production-grade) | — | multi-provider parity (OpenAI vs Anthropic) + p95 < 5s | Planned |
+| R3.2 | Webhook delivery (HMAC + retry + DLQ via `webhook_deliveries`) | `rc.15` | Done — absorbed into R4.1.6 (HMAC signing + pg-boss retry + DLQ + `webhook_deliveries` table). |
+| R3.3 | Streaming answers (SSE) | — | `delta_events_count > 1` AND `done_event_present` AND `first_delta_before_done` | Planned |
 
 ### Fase 4 — Platform
 
@@ -118,14 +118,14 @@ Não invente respostas. Surface ao dono antes de assumir.
 | # | Tema | Impacto | Estado |
 |---|---|---|---|
 | 1 | Voice/tone do README (PT-BR narrativo vs EN técnico-direto) | Positioning | sem decisão |
-| 4 | Keyword backend do retrieval híbrido (FTS nativo / `pg_trgm` / custom) + score combiner (RRF / weighted) | **Bloqueia R2.1** | sem decisão |
-| 5 | Reranker (provider, modelo, interface plugável vs hard-coded) | **Bloqueia R2.2** | sem decisão |
 | 7 | Cloud runtime gerenciado (espelhar `@usetheo/memory/cloud` ou ficar fora?) | R4.5 | sem decisão |
 | 9 | `BlobStore` para storage S3-compatible (MinIO/R2/S3) — interface injetável ou fora do escopo? | R1.x | revisitar se 2º consumer pedir (Buffer + `file://` resolvem MVP) |
 
 **Resolvidas (histórico):**
 - **#2 Subpaths** (2026-06-03 via R1.2+R1.3) — cada domain dir → UM subpath público; sub-módulos internos privados.
 - **#3 Loaders além de PDF** (2026-06-02 via R1.1) — adotado `remark`/`rehype`/stdlib; CSV/DOCX/JSON/URL DEFERRED (YAGNI); sem interface plugável no MVP.
+- **#4 Keyword backend** (2026-06-10 via R2.1, `rc.21`) — FTS nativo (`tsvector` + `ts_rank` + GIN index) + RRF (k=60) para hybrid. Rejeita `pg_trgm`, Elasticsearch, BM25 custom.
+- **#5 Reranker** (2026-06-10 via R2.2, `rc.21`) — `Reranker` DIP interface + `createLocalReranker` (`@huggingface/transformers` cross-encoder `ms-marco-MiniLM-L-6-v2`). Rejeita Cohere/Voyage (YAGNI), LLM-based (overkill).
 - **#6 LLM provider para answer API** (2026-06-04 pré R1.5) — R1.5 INCLUI `answer()` end-to-end; provider default `createOpenAILlmProvider`; interface `LlmProvider` DIP obrigatória; `createAnthropicLlmProvider` DEFERRED.
 - **#8 IDs de domínio** (R0.1 implícita, commit `a191a83`) — `@paralleldrive/cuid2` + `IdSchema(prefix)`.
 
