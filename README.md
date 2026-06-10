@@ -1,158 +1,155 @@
+<div align="center">
+
+<img src="https://usetheo.dev/logo.png" alt="TheoRag" width="128" height="128" />
+
 # TheoRag
 
-> Infraestrutura open-source de RAG (Retrieval-Augmented Generation) — TypeScript-first, ancorada em Postgres + pgvector, pronta para produção.
+**Open-source RAG infrastructure — ingest, chunk, embed, retrieve, rerank, answer.**
 
-**Status:** pre-1.0 (`@usetheo/rag@0.0.0-rc.22`). Pipeline RAG completo end-to-end com hybrid retrieval (vector + keyword RRF), reranking local (cross-encoder), streaming SSE, e REST API server com 20+ endpoints. 650+ testes contra pgvector real.
+Full pipeline from PDF to cited answer. TypeScript-first. Postgres + pgvector.
+Plug your own embedder, retriever, reranker, and LLM — every stage is a swappable interface.
 
-```
-Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   MIT
-```
+[![License](https://img.shields.io/badge/license-MIT-7C3AED?style=flat-square)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tests](https://img.shields.io/badge/tests-674%20passing-brightgreen?style=flat-square)](#testing)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api)
+[![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
+
+[Quickstart](#quickstart) · [Features](#features) · [REST API](#rest-api) · [Streaming](#streaming) · [Architecture](#architecture) · [Testing](#testing) · [Contributing](#contributing)
+
+**Part of [Theo](https://usetheo.dev) — the open platform for AI agents.** [Learn more →](https://usetheo.dev)
+
+</div>
 
 ---
 
-## Por que TheoRag?
+## Why TheoRag?
 
-A maioria das libs de RAG escolhe por você: o vectorstore, o LLM provider, o formato de chunk, a estratégia de retrieval. TheoRag escolhe o oposto — define **interfaces injetáveis** em cada estágio do pipeline e te dá fábricas prontas que você pode trocar sem cirurgia no resto.
+Most RAG libraries pick the vectorstore, the LLM, the chunking strategy for you. TheoRag does the opposite — it defines **injectable interfaces** at every pipeline stage and ships ready-made factories you can swap without rewriting the rest.
 
-- **TypeScript-first, ESM puro.** Tipado de ponta a ponta com Zod nas fronteiras. Sem `any` escondido em wrappers.
-- **pgvector nativo, sem intermediários.** Drizzle ORM + `pg` direto contra Postgres com a extensão pgvector. Índice HNSW cosine, filtros JSONB, FTS nativo (`tsvector`), schemas versionados.
-- **Hybrid retrieval (R2.1).** Vector (cosine HNSW) + keyword (Postgres FTS) combinados via Reciprocal Rank Fusion. Reranking local via cross-encoder (`@huggingface/transformers`).
-- **Streaming SSE (R3.3).** `pipeline.answerStream()` emite deltas incrementais via Server-Sent Events. Compatível com OpenAI stream format.
-- **DIP por padrão.** `Loader`, `Chunker`, `Embedder`, `Retriever`, `Reranker`, `LlmProvider` são interfaces. Stub determinístico para CI; OpenAI para produção; troque por Anthropic/Voyage/local quando quiser.
-- **REST API completa.** 20+ endpoints: collections CRUD, documents (upload multipart + raw + url + content replacement), retrievals, answers (sync + streaming), webhooks (HMAC + retry + DLQ), chunks. OpenAPI 3.1 auto-gerado. Auth Bearer + rate limiting.
-- **TDD-first.** 650+ testes rodando contra Postgres real (não mock). Contract tests Zod em todas as fronteiras públicas.
-- **Sem lock-in.** MIT, código auditável, sem dependência de SaaS proprietário no caminho crítico.
+```ts
+import { createAnswerPipeline } from '@usetheo/rag/pipeline';
 
-## Status — o que está pronto
+const pipeline = createAnswerPipeline({ pool, loader, chunker, embedder, retriever, llmProvider });
 
-| Fase | Componente | Status | Release |
-|---|---|---|---|
-| R0.1 | Contract layer (8 módulos Zod) | done | `rc.1` |
-| R0.2 | DB schema (Drizzle + pgvector + HNSW) | done | `rc.1` |
-| R0.3 | Integration test harness | done | `rc.1` |
-| R1.1 | Loaders (PDF · Markdown · HTML · TXT) | done | `rc.1` |
-| R1.2 | Chunkers (recursive · heading-aware) + tiktoken | done | `rc.2` |
-| R1.3 | Embedders (stub · OpenAI) | done | `rc.3` |
-| R1.4 | Vector retriever (pgvector cosine + HNSW) | done | `rc.7` |
-| R1.5 | Pipeline orchestrator (ingest · query · answer) | done | `rc.8` |
-| R2.1 | Hybrid retrieval (vector + keyword RRF) | done | `rc.21` |
-| R2.2 | Reranking (local cross-encoder) | done | `rc.21` |
-| R2.3 | Evaluation harness (recall@k · MRR · NDCG) | planned | — |
-| R2.4 | Observability (OpenTelemetry) | planned | — |
-| R3.1 | Anthropic provider | planned | — |
-| R3.2 | Webhook delivery (HMAC + retry + DLQ) | done | `rc.15` |
-| R3.3 | Streaming answers (SSE) | done | `rc.22` |
-| R4.1 | REST API (`@usetheo/rag-api`) | done | `rc.15`–`rc.20` |
+await pipeline.ingest({ doc_id, collection_id, source: pdfBuffer });
+const answer = await pipeline.answer('What does the contract say about termination?');
+// → { answer: "Section 4.2 states... [abc1234]", citations: [{ chunk_id, text, score }] }
+```
 
-**REST API endpoints (R4.1):**
-- Collections CRUD (`/v1/collections`)
-- Documents: list, get, create (raw + url + **multipart file upload**), patch metadata, delete, retry, **PUT content replacement** (raw + url)
-- Chunks: list by document, get by id
-- Retrievals: vector / keyword / hybrid
-- Answers: sync + **streaming SSE**
-- Webhooks: CRUD + HMAC delivery + DLQ
-- Health: `/v1/healthz`
-- OpenAPI: `/v1/openapi.json` (auto-generated)
-- Auth: Bearer token (`THEORAG_API_KEY`)
-- Rate limiting: per-key sliding window (`THEORAG_RATE_LIMIT_RPM`)
+**No vendor lock-in.** Runs on your Postgres. Uses your LLM key. MIT licensed.
 
-Roadmap completo em [`CLAUDE.md § Roadmap macro`](./CLAUDE.md).
+## Features
 
-## Quick start
+- **6-stage pipeline** — `Loader` → `Chunker` → `Embedder` → `Retriever` → `Reranker` → `LlmProvider` — each a DIP interface
+- **4 loaders** — PDF (`unpdf`) · Markdown (`remark`) · HTML (`rehype`) · TXT — plus multipart file upload
+- **Hybrid retrieval** — vector (cosine HNSW) + keyword (Postgres FTS) combined via Reciprocal Rank Fusion
+- **Local reranking** — cross-encoder (`@huggingface/transformers`, `ms-marco-MiniLM-L-6-v2`) — $0, no API calls
+- **Streaming SSE** — `pipeline.answerStream()` yields `delta` → `citations` → `done` events
+- **Marker-based citations** — inline `[shortId]` markers in LLM output map to retrieved chunks
+- **20+ REST endpoints** — collections, documents, chunks, retrievals, answers, webhooks — all OpenAPI 3.1
+- **Multipart upload** — `POST /v1/documents` accepts PDF/MD/HTML/TXT files, converts to text, ingests
+- **Content replacement** — `PUT /v1/documents/:id/raw` and `PUT /v1/documents/:id/url` re-trigger ingest
+- **Webhook delivery** — HMAC-signed, retry with backoff, dead-letter queue via pg-boss
+- **Auth + rate limiting** — Bearer token + per-key sliding window (429 + Retry-After)
+- **pgvector native** — Drizzle ORM + `pg`, HNSW cosine index, FTS `tsvector` + GIN, JSONB metadata filters
+- **Tested** — 674 tests (332 lib + 342 API) against real pgvector, zero mocks in integration
 
-### Pré-requisitos
-
-- Node.js ≥ 20
-- pnpm ≥ 10 (`corepack enable && corepack prepare pnpm@latest --activate`)
-- Docker (para pgvector local)
-
-### Setup
+## Quickstart
 
 ```bash
-git clone https://github.com/usetheodev/theo-rag-engine.git
-cd theo-rag-engine
+# 1. Clone + install
+git clone https://github.com/usetheodev/theo-rag-engine.git && cd theo-rag-engine
 pnpm install
-pnpm compose:up                                    # sobe ankane/pgvector:v0.5.1 em :5432
+
+# 2. Start Postgres + pgvector
+pnpm compose:up
+
+# 3. Apply schema
 export THEORAG_PG_URI=postgres://postgres:postgres@localhost:5432/postgres
-pnpm --filter @usetheo/rag db:push                 # aplica schema + extensão pgvector
+pnpm --filter @usetheo/rag db:push
+
+# 4. Run tests
+pnpm test
 ```
 
 ### Hello, RAG
 
-```typescript
+```ts
 import { Pool } from 'pg';
 import { createTxtLoader } from '@usetheo/rag/loaders';
-import {
-  createRecursiveCharacterChunker,
-  createTiktokenTokenizer,
-} from '@usetheo/rag/chunkers';
-import { createStubEmbedder } from '@usetheo/rag/embedders';
-import { createVectorRetriever } from '@usetheo/rag/retrievers';
-import { createStubLlmProvider } from '@usetheo/rag/llm-providers';
+import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '@usetheo/rag/chunkers';
+import { createOpenAIEmbedder } from '@usetheo/rag/embedders';
+import { createHybridRetriever } from '@usetheo/rag/retrievers';
+import { createLocalReranker } from '@usetheo/rag/rerankers';
+import { createOpenAILlmProvider } from '@usetheo/rag/llm-providers';
 import { createAnswerPipeline } from '@usetheo/rag/pipeline';
 
 const pool = new Pool({ connectionString: process.env.THEORAG_PG_URI });
-const tokenizer = createTiktokenTokenizer();
-const embedder = createStubEmbedder({ dimensions: 1536 });
+const embedder = createOpenAIEmbedder({ apiKey: process.env.OPENAI_API_KEY! });
 
 const pipeline = createAnswerPipeline({
   pool,
   loader: createTxtLoader(),
-  chunker: createRecursiveCharacterChunker({
-    tokenizer,
-    chunkSize: 512,
-    chunkOverlap: 50,
-  }),
+  chunker: createRecursiveCharacterChunker({ tokenizer: createTiktokenTokenizer() }),
   embedder,
-  retriever: createVectorRetriever({ pool, embedder }),
-  llmProvider: createStubLlmProvider(),
+  retriever: createHybridRetriever({ pool, embedder }),  // vector + keyword RRF
+  reranker: createLocalReranker(),                        // local cross-encoder, $0
+  llmProvider: createOpenAILlmProvider({ apiKey: process.env.OPENAI_API_KEY! }),
 });
 
+// Ingest
 await pipeline.ingest({
-  doc_id: 'doc_example123',
-  collection_id: 'col_v4t8w0kdthsx0jjcq3llml73',
-  source: Buffer.from('TheoRag é uma lib de RAG escrita em TypeScript.', 'utf-8'),
-  sourceUri: 'inline://readme-example',
+  doc_id: 'doc_abc123', collection_id: 'col_xyz789',
+  source: Buffer.from('TheoRag is a TypeScript RAG infrastructure library.'),
 });
 
-const answer = await pipeline.answer('O que é TheoRag?');
-console.log(answer.answer);       // resposta com markers [shortId] inline
-console.log(answer.citations);    // ScoredChunk[] das fontes citadas
+// Answer with citations
+const answer = await pipeline.answer('What is TheoRag?');
+console.log(answer.answer);     // "TheoRag is a TypeScript RAG... [abc1234]"
+console.log(answer.citations);  // [{ chunk_id, text, score }]
 ```
 
-### Hybrid retrieval + reranking
+### Streaming
 
-```typescript
-import { createHybridRetriever } from '@usetheo/rag/retrievers';
-import { createStubReranker } from '@usetheo/rag/rerankers';
-
-const pipeline = createAnswerPipeline({
-  // ...same deps...
-  retriever: createHybridRetriever({ pool, embedder }), // vector + keyword RRF
-  reranker: createStubReranker(), // or createLocalReranker() for cross-encoder
-  llmProvider: createStubLlmProvider(),
-});
-
-// Hybrid query with reranking
-const chunks = await pipeline.query('postgres performance', {
-  rerank: true,
-  rerank_top_n: 5,
-});
-```
-
-### Streaming answers (SSE)
-
-```typescript
-for await (const event of pipeline.answerStream('O que é TheoRag?')) {
+```ts
+for await (const event of pipeline.answerStream('What is TheoRag?')) {
   if (event.type === 'delta') process.stdout.write(event.text);
   if (event.type === 'citations') console.log('\nSources:', event.citations);
   if (event.type === 'done') console.log('\nDone:', event.id);
 }
 ```
 
-Quer ir pra produção? Troque `createStubEmbedder` por `createOpenAIEmbedder({ apiKey, model: 'text-embedding-3-small' })` e `createStubLlmProvider` por `createOpenAILlmProvider({ apiKey, model: 'gpt-4o-mini' })`. Mesma interface, mesma `createAnswerPipeline` — só os providers mudam.
+## REST API
 
-## Arquitetura
+Built on [Hono](https://hono.dev) with auto-generated [OpenAPI 3.1](https://swagger.io/specification/) spec.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/v1/documents` | Upload file (multipart PDF/MD/HTML/TXT) |
+| `POST` | `/v1/documents/raw` | Ingest raw text |
+| `POST` | `/v1/documents/url` | Ingest from URL |
+| `PUT` | `/v1/documents/:id/raw` | Replace content + re-ingest |
+| `PUT` | `/v1/documents/:id/url` | Replace from URL + re-ingest |
+| `GET` | `/v1/documents` | List documents |
+| `GET` | `/v1/documents/:id` | Get document |
+| `PATCH` | `/v1/documents/:id` | Update metadata |
+| `DELETE` | `/v1/documents/:id` | Delete document + cascade |
+| `POST` | `/v1/retrievals` | Hybrid search (vector / keyword / hybrid) |
+| `POST` | `/v1/answers` | RAG answer with citations (sync or SSE stream) |
+| `GET` | `/v1/collections` | List collections |
+| `POST` | `/v1/collections` | Create collection |
+| `GET/PATCH/DELETE` | `/v1/collections/:id` | CRUD |
+| `GET` | `/v1/documents/:id/chunks` | List chunks |
+| `GET` | `/v1/chunks/:id` | Get chunk |
+| `POST/GET/PATCH/DELETE` | `/v1/webhook_endpoints` | Webhook CRUD |
+| `GET` | `/v1/healthz` | Liveness (auth-exempt) |
+| `GET` | `/v1/openapi.json` | Spec (auth-exempt) |
+
+**Security** — Bearer auth (`THEORAG_API_KEY`), rate limiting per key (default 60 RPM), auth-exempt healthz + openapi.
+
+## Architecture
 
 ```
    PDF/MD/HTML/TXT
@@ -169,110 +166,102 @@ Quer ir pra produção? Troque `createStubEmbedder` por `createOpenAIEmbedder({ 
                                      └──────────────┘
                                             ▲
                                             │ vector + keyword (RRF)
-                                            │
-   pergunta ─────────────────────▶  ┌───────────┐     ┌───────────┐
-                                    │ Retriever │ ──▶ │ Reranker  │ (optional)
+   question ─────────────────────▶  ┌───────────┐     ┌───────────┐
+                                    │ Retriever │ ──▶ │ Reranker  │
                                     └───────────┘     └───────────┘
                                                             │
                                                             ▼
                                                     ┌──────────────┐
-                                                    │ LlmProvider  │ ──▶ Answer { text, citations[] }
-                                                    └──────────────┘     or SSE stream (delta → done)
+                                                    │ LlmProvider  │ ──▶ Answer + citations
+                                                    └──────────────┘     or SSE stream
 ```
 
-Cada caixa é uma **interface injetável** (DIP). Você troca uma sem reescrever as outras. O orquestrador (`createAnswerPipeline`) só compõe — não conhece nenhuma implementação concreta.
+Every box is an **injectable interface** (DIP). Swap one without touching the others. The orchestrator (`createAnswerPipeline`) composes — it knows no concrete implementation.
 
-## Packages do monorepo
+### Subpath exports
 
-| Pacote | Descrição | Versão atual |
-|---|---|---|
-| [`@usetheo/rag`](./packages/rag) | Lib core do pipeline RAG (loaders, chunkers, embedders, retrievers, rerankers, pipeline, LLM providers) | `0.0.0-rc.22` |
-| [`@usetheo/rag-api`](./packages/api) | Servidor REST sobre `@usetheo/rag` (Hono + `@hono/zod-openapi`) | `0.0.0-rc.22` |
-
-### Subpath exports de `@usetheo/rag`
-
-```typescript
-import { ... } from '@usetheo/rag/contract';       // schemas Zod
-import { ... } from '@usetheo/rag/loaders';        // R1.1 — PDF, MD, HTML, TXT
-import { ... } from '@usetheo/rag/chunkers';       // R1.2 — recursive, heading-aware
-import { ... } from '@usetheo/rag/embedders';      // R1.3 — stub, OpenAI
-import { ... } from '@usetheo/rag/retrievers';     // R1.4+R2.1 — vector, keyword, hybrid
-import { ... } from '@usetheo/rag/rerankers';      // R2.2 — stub, local cross-encoder
-import { ... } from '@usetheo/rag/llm-providers';  // R1.5 — stub, OpenAI (+ streaming)
-import { ... } from '@usetheo/rag/pipeline';       // R1.5+R3.3 — ingest, query, answer, answerStream
+```ts
+import { ... } from '@usetheo/rag/loaders';        // PDF, MD, HTML, TXT
+import { ... } from '@usetheo/rag/chunkers';       // recursive, heading-aware, tiktoken
+import { ... } from '@usetheo/rag/embedders';      // stub, OpenAI
+import { ... } from '@usetheo/rag/retrievers';     // vector, keyword, hybrid
+import { ... } from '@usetheo/rag/rerankers';      // stub, local cross-encoder
+import { ... } from '@usetheo/rag/llm-providers';  // stub, OpenAI (+ streaming)
+import { ... } from '@usetheo/rag/pipeline';       // ingest, query, answer, answerStream
+import { ... } from '@usetheo/rag/contract';       // Zod schemas
 ```
 
-## Tech stack
+## Comparison
 
-**Core (`@usetheo/rag`)**
+| | TheoRag | Ragie | LangChain | LlamaIndex |
+|---|---|---|---|---|
+| Runtime | Self-hosted (Postgres) | Managed API | Framework | Framework |
+| Hybrid retrieval | Vector + FTS (RRF) | Vector + keyword + summary | Pluggable | Pluggable |
+| Local reranking | Cross-encoder ($0) | — | Via Cohere | Via Cohere/local |
+| Streaming SSE | `answerStream()` | — | LangServe | — |
+| File upload | Multipart (PDF/MD/HTML/TXT) | Multipart | Loaders | Loaders |
+| Content replacement | PUT raw/url (re-ingest) | PUT raw/url/file | — | — |
+| Webhooks | HMAC + retry + DLQ | HMAC + retry | — | — |
+| Citations | Marker-based inline | Page-level | — | Node-level |
+| OpenAPI spec | Auto-generated 3.1 | Yes | — | — |
+| License | MIT | Proprietary | MIT | MIT |
 
-- TypeScript 5.4+, ESM, Node ≥ 20
-- Drizzle ORM + `pg` (sem `@supabase/supabase-js`)
-- `pgvector` ≥ 0.5 com índice HNSW cosine + FTS (`tsvector` + GIN)
-- Zod 3.25 nas fronteiras públicas
-- `tiktoken` WASM (cl100k_base + per-model resolution)
-- `unpdf` (PDF), `remark`/`rehype`/`unified` (Markdown + HTML)
-- `@paralleldrive/cuid2` para IDs prefixados (`col_`, `doc_`, `chk_`, etc.)
-- `openai ^6.41.0` em `optionalDependencies` (embedder + LLM provider)
-- `@huggingface/transformers ^3.0.0` em `optionalDependencies` (local reranker cross-encoder)
+## Testing
 
-**REST API (`@usetheo/rag-api`)**
+```bash
+pnpm test                    # 674 contract tests
+pnpm test:integration        # integration tests (real pgvector)
+pnpm typecheck               # zero errors
+pnpm lint                    # zero warnings
+```
 
-- Hono + `@hono/zod-openapi` (OpenAPI 3.1 auto-gerado)
-- `@hono/node-server` (adapter Node 20+)
-- `pg-boss` (async job queue — ingest pipeline + webhook delivery)
-- Bearer auth + rate limiting (in-memory sliding window)
-
-**Test & quality**
-
-- Vitest 4 com 3 configs (contract default, integration, e2e)
-- ESLint 9 + typescript-eslint 8
-- Postgres via `ankane/pgvector:v0.5.1` (Docker Compose)
-
-## Documentação
-
-| Documento | Propósito |
+| Metric | Value |
 |---|---|
-| [`CLAUDE.md`](./CLAUDE.md) | Contrato de engenharia (decisões travadas, roadmap, perguntas em aberto) |
-| [`CHANGELOG.md`](./CHANGELOG.md) | Histórico [Keep a Changelog](https://keepachangelog.com/) + [SemVer](https://semver.org/) |
-| [`packages/rag/`](./packages/rag) | Lib core — código + testes |
-| [`packages/api/`](./packages/api) | REST API server (ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio) |
+| Contract tests | 674 passing (332 lib + 342 API) |
+| Test files | 83 |
+| Integration tests | 53 (against `ankane/pgvector:v0.5.1`) |
+| DIP interfaces | 7 (Loader, Chunker, Embedder, Retriever, Reranker, LlmProvider, Pipeline) |
+| REST endpoints | 20+ |
 
-## Desenvolvimento
+## Roadmap
+
+| Milestone | Status |
+|---|---|
+| Pipeline core (loaders → answer) | **Shipped** (rc.1–rc.8) |
+| Hybrid retrieval + reranking | **Shipped** (rc.21) |
+| Streaming SSE | **Shipped** (rc.22) |
+| REST API (20+ endpoints) | **Shipped** (rc.15–rc.20) |
+| Webhook delivery (HMAC + DLQ) | **Shipped** (rc.15) |
+| Auth + rate limiting + OpenAPI | **Shipped** (rc.17–rc.19) |
+| File upload + content replacement | **Shipped** (rc.20) |
+| Evaluation harness (recall@k, MRR) | Planned |
+| OpenTelemetry observability | Planned |
+| Anthropic provider | Planned |
+
+## Status
+
+> **Pre-release.** Feature-complete for the core use case (ingest → hybrid retrieve → rerank → answer with citations). 674 tests passing. Not yet published to npm. The `production-ready` label is gated on sustained real-world usage evidence.
+
+## Contributing
 
 ```bash
-pnpm install                                       # bootstrap do workspace
-pnpm compose:up                                    # pgvector local em :5432
-pnpm typecheck                                     # TypeScript em todos os pacotes
-pnpm test                                          # vitest contract em todos os pacotes
-pnpm test:integration                              # testes contra pgvector real
-pnpm test:e2e                                      # testes end-to-end
-pnpm lint                                          # ESLint em todos os pacotes
-pnpm --filter @usetheo/rag-api smoke               # smoke test do REST API
-pnpm compose:down                                  # derruba pgvector
+git clone https://github.com/usetheodev/theo-rag-engine.git
+cd theo-rag-engine
+pnpm install
+pnpm compose:up
+pnpm test
 ```
 
-Variável obrigatória para testes de integração + e2e:
+We welcome issues, PRs, and feedback. Before opening a PR, read [`CLAUDE.md`](./CLAUDE.md) for architectural decisions and open questions.
 
-```bash
-export THEORAG_PG_URI=postgres://postgres:postgres@localhost:5432/postgres
-```
+## License
 
-## Contribuindo
+[MIT](./LICENSE) — [usetheo.dev](https://usetheo.dev)
 
-TheoRag está em pre-1.0 — várias decisões arquiteturais ainda passam por revisão explícita. Antes de abrir PR:
+<div align="center">
 
-1. Leia [`CLAUDE.md § Decisões travadas`](./CLAUDE.md). Itens marcados `strategic` exigem aprovação do mantenedor.
-2. Confira [`CLAUDE.md § Perguntas em aberto`](./CLAUDE.md). Algumas áreas ainda não foram decididas — não invente respostas.
-3. Toda mudança visível ao consumidor entra no `CHANGELOG.md` em `[Unreleased]` antes do merge ([Keep a Changelog](https://keepachangelog.com/)).
-4. Bug fix começa por teste de regressão. Sem teste, não funciona — princípio inquebrável.
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.usetheo.dev/)
+[![X](https://img.shields.io/badge/X-@usetheodev-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/usetheodev)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-usetheodev-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://linkedin.com/company/usetheodev)
 
-Issues e PRs: <https://github.com/usetheodev/theo-rag-engine/issues>.
-
-## Licença
-
-[MIT](./LICENSE).
-
----
-
-TheoRag faz parte do ecossistema [Theo](https://usetheo.dev), ao lado de [`@usetheo/memory`](https://github.com/usetheodev/theo-memory) (managed memory). TheoKit (framework) e TheoCloud (runtime gerenciado) estão em definição — ver [`CLAUDE.md § Perguntas em aberto`](./CLAUDE.md).
+</div>
