@@ -7,7 +7,7 @@
  *
  * R2.2 ADR D1: local inference, $0 cost, no external API dependency.
  */
-import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 
 import { RerankerError } from './types.js';
 import type { Reranker, RerankOptions } from './types.js';

@@ -7,8 +7,8 @@
  */
 import type { Pool } from 'pg';
 
-import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Embedder } from '../embedders/types.js';
 
 import { createKeywordRetriever } from './keyword-retriever.js';

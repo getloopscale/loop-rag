@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { ParamBuilder } from '../_internal/param-builder.js';
-import { recordScenarioPass } from '../../../tests/_helpers/dogfood-evidence.js';
-import { SCENARIO_TITLES } from '../../../tests/_helpers/scenario-titles.js';
+import { recordScenarioPass } from '../../../../tests/_helpers/dogfood-evidence.js';
+import { SCENARIO_TITLES } from '../../../../tests/_helpers/scenario-titles.js';
 
 describe('ParamBuilder (R1.4.x T2.1)', () => {
   it('T2.1 ParamBuilder_bind_returns_placeholder_and_pushes_value', () => {
