@@ -8,8 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- **R2.1 `looprag/retrievers` — Keyword + Hybrid retrieval (FTS + RRF)**: `createKeywordRetriever({pool})` via Postgres FTS (`tsvector` + `ts_rank`), `createHybridRetriever({pool, embedder})` combining vector + keyword via Reciprocal Rank Fusion (k=60). Migration `0002_add_text_search.sql` adds `tsvector GENERATED ALWAYS AS` column + GIN index. Resolves question #4.
-- **R2.2 `looprag/rerankers` — Reranker DIP interface + local cross-encoder impl**: new subpath `./rerankers` with `Reranker` interface (mirrors Embedder/LlmProvider pattern), `createStubReranker()` (CI), `createLocalReranker()` (`@huggingface/transformers` cross-encoder `ms-marco-MiniLM-L-6-v2`). Pipeline `query()` optionally reranks post-retrieval when `rerank: true` + reranker injected. `QueryOptions` gains `rerank` + `rerank_top_n`. Resolves question #5.
 
 ### Changed
 
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.21] - 2026-06-10
+
+### Added
+- **R2.1 `looprag/retrievers` — Keyword + Hybrid retrieval (FTS + RRF)**: `createKeywordRetriever({pool})` via Postgres FTS (`tsvector` + `ts_rank`), `createHybridRetriever({pool, embedder})` combining vector + keyword via Reciprocal Rank Fusion (k=60). Migration `0002_add_text_search.sql` adds `tsvector GENERATED ALWAYS AS` column + GIN index. Resolves question #4.
+- **R2.2 `looprag/rerankers` — Reranker DIP interface + local cross-encoder impl**: new subpath `./rerankers` with `Reranker` interface (mirrors Embedder/LlmProvider pattern), `createStubReranker()` (CI), `createLocalReranker()` (`@huggingface/transformers` cross-encoder `ms-marco-MiniLM-L-6-v2`). Pipeline `query()` optionally reranks post-retrieval when `rerank: true` + reranker injected. `QueryOptions` gains `rerank` + `rerank_top_n`. Resolves question #5.
 
 ## [0.0.0-rc.20] - 2026-06-10
 
