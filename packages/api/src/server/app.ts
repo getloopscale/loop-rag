@@ -31,9 +31,9 @@ import type PgBoss from 'pg-boss';
 
 import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
-import { registerAnswersRoutes } from './handlers/answers.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { bearerAuth } from './auth/middleware.js';
+import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
@@ -173,9 +173,23 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
 
   registerHealthzRoute(app);
 
+  // r4-api-openapi-public T1.1: publish auto-generated OpenAPI 3.1 spec.
+  // Mount BEFORE bearer middleware so /v1/openapi.json is auth-exempt
+  // (codegen tools fetch spec BEFORE having credentials — theo-memory EC-19).
+  app.doc('/v1/openapi.json', {
+    openapi: '3.1.0',
+    info: {
+      title: '@usetheo/rag-api REST API',
+      version: '0.1.0-alpha',
+      description:
+        'REST distribution surface for TheoRag — RAG pipeline endpoints ' +
+        '(collections, documents, retrievals, answers, webhooks, chunks) + health.',
+      license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+    },
+  });
+
   // r4-api-auth-baseline T2.1: bearer auth middleware on /v1/*. Mount AFTER
-  // healthz (auth-exempt) and BEFORE all domain routes. Hono executes
-  // middleware along the matched path — ordering is load-bearing.
+  // healthz + openapi.json (both auth-exempt) and BEFORE all domain routes.
   app.use('/v1/*', bearerAuth(options.authVerifier));
 
   registerChunksRoutes(app, chunksRepo);
