@@ -1,0 +1,140 @@
+/**
+ * M1 Document Content — GET /content, GET /summary, PUT /file.
+ *
+ * Separate handler from documents.ts (SRP — documents.ts is 642 LoC).
+ * Ragie parity roadmap M1 quick wins.
+ */
+import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Pipeline } from 'looprag/pipeline';
+import type PgBoss from 'pg-boss';
+
+import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
+import { isCancellable } from '../lib/ingest-state-machine.js';
+import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
+import type { ChunksRepository } from '../store/chunks-store.js';
+import type { DocumentsRepository } from '../store/documents-store.js';
+
+const MAX_RAW_CONTENT_BYTES = Number(
+  process.env['DOCUMENTS_MAX_RAW_CONTENT_BYTES'] ?? 10_485_760,
+);
+const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
+
+export interface DocumentsContentDeps {
+  readonly repository: DocumentsRepository;
+  readonly chunksRepository?: ChunksRepository | undefined;
+  readonly pipeline?: Pipeline | undefined;
+  readonly queue?: PgBoss | undefined;
+}
+
+export function registerDocumentsContentRoutes(
+  app: OpenAPIHono,
+  deps: DocumentsContentDeps,
+): void {
+  // GET /v1/documents/:id/content — returns metadata.raw_content
+  app.get('/v1/documents/:id/content', async (c) => {
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(id);
+    if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
+
+    const rawContent = doc.metadata['raw_content'];
+    if (typeof rawContent !== 'string') {
+      return c.json(
+        { error: 'content_not_available', detail: 'document has no processed text content' },
+        404,
+      );
+    }
+    return c.json({ content: rawContent }, 200);
+  });
+
+  // GET /v1/documents/:id/summary — LLM-generated summary via pipeline
+  app.get('/v1/documents/:id/summary', async (c) => {
+    if (deps.pipeline === undefined) {
+      return c.json({ error: 'pipeline_unavailable', detail: 'LLM pipeline not configured' }, 503);
+    }
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(id);
+    if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
+
+    const rawContent = doc.metadata['raw_content'];
+    if (typeof rawContent !== 'string') {
+      return c.json(
+        { error: 'content_not_available', detail: 'document has no processed text content' },
+        404,
+      );
+    }
+
+    // EC-2: truncate large content before passing to LLM
+    const truncated = rawContent.length > SUMMARY_MAX_CHARS
+      ? rawContent.slice(0, SUMMARY_MAX_CHARS) + '\n\n[content truncated]'
+      : rawContent;
+
+    const answer = await deps.pipeline.answer(
+      `Provide a concise summary of the following document:\n\n${truncated}`,
+      { collection: doc.collection_id },
+    );
+    return c.json({ summary: answer.answer, document_id: id }, 200);
+  });
+
+  // PUT /v1/documents/:id/file — multipart file replacement + re-ingest
+  app.put('/v1/documents/:id/file', async (c) => {
+    if (deps.queue === undefined) {
+      return c.json({ error: 'queue_unavailable', detail: 'async ingest queue not configured' }, 503);
+    }
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(id);
+    if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
+
+    const body = await c.req.parseBody();
+    const file = body['file'];
+    if (!(file instanceof File)) {
+      return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload' }, 422);
+    }
+
+    const mime = file.type || 'application/octet-stream';
+    if (!isSupportedMime(mime)) {
+      return c.json({ error: 'unsupported_file_type', mime }, 422);
+    }
+
+    const buf = Buffer.from(await file.arrayBuffer());
+    if (buf.length > MAX_RAW_CONTENT_BYTES) {
+      return c.json({ error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` }, 413);
+    }
+
+    let content: string;
+    try {
+      content = await fileToText(buf, mime, file.name);
+    } catch (err) {
+      if (err instanceof FileParseError) {
+        return c.json({ error: 'file_parse_error', detail: err.message }, 422);
+      }
+      throw err;
+    }
+
+    // EC-3: cancel active job if processing
+    if (isCancellable(doc.status) && deps.queue !== undefined) {
+      const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
+      if (jobId !== undefined) {
+        try { await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId); } catch { /* best-effort */ }
+      }
+    }
+
+    // EC-2: delete old chunks
+    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
+
+    // EC-1: ready→pending transition + re-ingest
+    await deps.repository.update(id, {
+      status: 'pending',
+      metadata: { ...doc.metadata, raw_content: content },
+    });
+
+    const pending = await deps.repository.get(id);
+    if (pending !== undefined) {
+      const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { document_id: id }, INGEST_SEND_OPTIONS);
+      if (jobId !== null) {
+        await deps.repository.update(id, { metadata: { ...pending.metadata, job_id: jobId } });
+      }
+    }
+    const updated = await deps.repository.get(id);
+    return c.json(updated, 202);
+  });
+}
