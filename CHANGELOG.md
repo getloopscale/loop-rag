@@ -9,6 +9,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+### Fixed
+- Resolve typecheck + lint errors from R2.2/R3.3: `answerStream` stub in Pipeline mocks, `Array<T>` → `T[]`, `require-await` suppression on async generators, `Promise.resolve` in sync stub reranker.
+
 ### Changed
 
 ### Deprecated
