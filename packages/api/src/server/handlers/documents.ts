@@ -34,6 +34,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
+import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
 import { isCancellable } from '../lib/ingest-state-machine.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../lib/pg-errors.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
@@ -43,6 +44,7 @@ import {
   UrlSafetyError,
   type DnsResolver,
 } from '../lib/url-safety.js';
+import type { ChunksRepository } from '../store/chunks-store.js';
 import type {
   CreateDocumentInput,
   DocumentsRepository,
@@ -98,6 +100,8 @@ interface PostUrlBody {
 
 interface DocumentsRoutesDeps {
   readonly repository: DocumentsRepository;
+  /** EC-2 (r4-api-documents-file-upload): needed for deleteByDocumentId before re-ingest. */
+  readonly chunksRepository?: ChunksRepository;
   /** Optional pg-boss queue. When absent, POST endpoints return 503. */
   readonly queue?: PgBoss;
   /** Test seam — production uses native fetch. */
@@ -441,6 +445,197 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // and skips completed stages.
     await deps.repository.update(id, { status: 'processing' });
     await enqueueIngestJob(deps.queue, deps.repository, doc);
+    const updated = await deps.repository.get(id);
+    return c.json(updated, 202);
+  });
+
+  // ── r4-api-documents-file-upload T1.2: POST /v1/documents (multipart) ──
+
+  app.post('/v1/documents', async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const body = await c.req.parseBody();
+    const file = body['file'];
+
+    // EC-4: file field must be a File/Blob, not a plain string
+    if (!(file instanceof File)) {
+      return c.json(
+        { error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' },
+        422,
+      );
+    }
+
+    const collectionId = typeof body['collection_id'] === 'string' ? body['collection_id'] : '';
+    if (collectionId === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+
+    const mime = file.type || 'application/octet-stream';
+    if (!isSupportedMime(mime)) {
+      return c.json(
+        { error: 'unsupported_file_type', mime, supported: ['text/plain', 'text/markdown', 'text/html', 'application/pdf'] },
+        422,
+      );
+    }
+
+    const arrayBuf = await file.arrayBuffer();
+    const buf = Buffer.from(arrayBuf);
+    if (buf.length > MAX_RAW_CONTENT_BYTES) {
+      return c.json(
+        { error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` },
+        413,
+      );
+    }
+
+    let content: string;
+    try {
+      content = await fileToText(buf, mime, file.name);
+    } catch (err) {
+      if (err instanceof FileParseError) {
+        return c.json({ error: 'file_parse_error', detail: err.message }, 422);
+      }
+      throw err;
+    }
+
+    if (content.trim().length === 0) {
+      return c.json({ error: 'empty_content', detail: 'file produced no text content' }, 422);
+    }
+
+    const hash = sha256(content);
+    const name = typeof body['name'] === 'string' && body['name'] !== '' ? body['name'] : file.name;
+    const metadataRaw = typeof body['metadata'] === 'string'
+      ? (JSON.parse(body['metadata']) as Record<string, unknown>)
+      : {};
+    const input: CreateDocumentInput = {
+      collection_id: collectionId,
+      name,
+      source_type: 'raw',
+      sha256_hash: hash,
+      metadata: { ...metadataRaw, raw_content: content },
+    };
+    return createOrReturnCached(c, deps.repository, input, deps.queue);
+  });
+
+  // ── r4-api-documents-file-upload T2.1: PUT /v1/documents/:id/raw ──
+
+  app.put('/v1/documents/:id/raw', async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(id);
+    if (doc === undefined) return notFound(c, id);
+
+    const body = await readJsonBody<{ content?: string }>(c);
+    if (typeof body.content !== 'string' || body.content.trim().length === 0) {
+      return c.json({ error: 'invalid_content', detail: 'content must be a non-empty string' }, 422);
+    }
+    if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
+      return c.json(
+        { error: 'content_too_large', detail: `content exceeds ${MAX_RAW_CONTENT_BYTES} bytes` },
+        413,
+      );
+    }
+
+    // EC-3: cancel active job if doc is processing
+    if (isCancellable(doc.status) && deps.queue !== undefined) {
+      const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
+      if (jobId !== undefined) {
+        try {
+          await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
+        } catch {
+          if (doc.status === 'processing') {
+            return c.json(
+              { error: 'document_processing', detail: 'active job cancel failed; retry later' },
+              409,
+            );
+          }
+        }
+      }
+    }
+
+    // EC-2: delete old chunks before re-ingest
+    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
+    await deps.repository.update(id, {
+      status: 'pending',
+      metadata: { ...doc.metadata, raw_content: body.content },
+    });
+    const pending = await deps.repository.get(id);
+    if (pending !== undefined) {
+      await enqueueIngestJob(deps.queue, deps.repository, pending);
+    }
+    const updated = await deps.repository.get(id);
+    return c.json(updated, 202);
+  });
+
+  // ── r4-api-documents-file-upload T2.2: PUT /v1/documents/:id/url ──
+
+  app.put('/v1/documents/:id/url', async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(id);
+    if (doc === undefined) return notFound(c, id);
+
+    const body = await readJsonBody<{ url?: string }>(c);
+    if (typeof body.url !== 'string' || body.url === '') {
+      return c.json({ error: 'invalid_url', detail: 'url must be a non-empty string' }, 422);
+    }
+
+    // SSRF guard
+    let safeUrl: URL;
+    try {
+      safeUrl = await assertPublicUrl(body.url, deps.dnsResolver);
+    } catch (err) {
+      if (err instanceof UrlSafetyError) {
+        return c.json({ error: 'url_unsafe', reason: err.reason, url: body.url }, 422);
+      }
+      throw err;
+    }
+    safeUrl.username = '';
+    safeUrl.password = '';
+
+    // EC-3: cancel active job if doc is processing
+    if (isCancellable(doc.status) && deps.queue !== undefined) {
+      const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
+      if (jobId !== undefined) {
+        try {
+          await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
+        } catch {
+          if (doc.status === 'processing') {
+            return c.json(
+              { error: 'document_processing', detail: 'active job cancel failed; retry later' },
+              409,
+            );
+          }
+        }
+      }
+    }
+
+    const fetcher =
+      deps.fetcher ??
+      (async (url: string): Promise<string> => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+        const contentLength = res.headers.get('content-length');
+        if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
+          throw new Error(`fetch body exceeds ${MAX_FETCH_BYTES} bytes`);
+        }
+        const text = await res.text();
+        if (Buffer.byteLength(text, 'utf8') > MAX_FETCH_BYTES) {
+          throw new Error(`fetched content exceeds ${MAX_FETCH_BYTES} bytes`);
+        }
+        return text;
+      });
+    const content = await fetcher(safeUrl.toString());
+
+    // EC-2: delete old chunks before re-ingest
+    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
+    await deps.repository.update(id, {
+      status: 'pending',
+      source_uri: safeUrl.toString(),
+      metadata: { ...doc.metadata, raw_content: content },
+    });
+    const pending = await deps.repository.get(id);
+    if (pending !== undefined) {
+      await enqueueIngestJob(deps.queue, deps.repository, pending);
+    }
     const updated = await deps.repository.get(id);
     return c.json(updated, 202);
   });

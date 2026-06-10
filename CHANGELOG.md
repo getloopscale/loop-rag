@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **`r4-api-documents-file-upload` — multipart file upload + document content replacement**: `POST /v1/documents` (multipart/form-data — PDF/MD/HTML/TXT converted to text via lib loaders), `PUT /v1/documents/:id/raw` + `PUT /v1/documents/:id/url` (content replacement + re-ingest). EC-1: `ready→pending` state transition enabled. EC-2: `deleteByDocumentId` added to ChunksRepository for stale chunk cleanup. EC-3: active worker job cancelled before re-ingest. 14+ new tests. Test count: 349.
 
 ### Changed
 
