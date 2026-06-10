@@ -1,0 +1,113 @@
+/**
+ * R4.1.7 T2.1 — contract tests for GET /v1/documents/{id}/chunks + GET /v1/chunks/{id}.
+ *
+ * Plan: knowledge-base/plans/r4-api-chunks-elements-plan.md v1.0
+ * Goal: ≥ 8 assertions covering both endpoints + 404 + pagination.
+ */
+import { describe, expect, it, beforeEach } from 'vitest';
+
+import { createApp } from '../../src/server/app.js';
+import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
+
+function makeChunk(id: string, docId: string, index: number, text: string) {
+  return {
+    id,
+    document_id: docId,
+    collection_id: 'col_test',
+    index,
+    text,
+    metadata: {},
+    token_count: text.split(' ').length,
+    page_number: 1,
+    section_title: null,
+    created_at: '2026-06-10T00:00:00.000Z',
+  };
+}
+
+describe('GET /v1/documents/{doc_id}/chunks (R4.1.7 T2.1)', () => {
+  let repo: ReturnType<typeof createInMemoryChunksRepository>;
+  let app: ReturnType<typeof createApp>;
+
+  beforeEach(() => {
+    repo = createInMemoryChunksRepository();
+    repo.seed(makeChunk('chk_a', 'doc_1', 0, 'chunk zero'));
+    repo.seed(makeChunk('chk_b', 'doc_1', 1, 'chunk one'));
+    repo.seed(makeChunk('chk_c', 'doc_1', 2, 'chunk two'));
+    repo.seed(makeChunk('chk_d', 'doc_2', 0, 'other doc chunk'));
+    app = createApp({ chunksRepository: repo });
+  });
+
+  it('200 returns chunks for the specified document, sorted by index ASC', async () => {
+    const res = await app.request('/v1/documents/doc_1/chunks');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: Array<{ id: string; index: number; text: string }> };
+    expect(body.items).toHaveLength(3);
+    expect(body.items[0]!.index).toBe(0);
+    expect(body.items[1]!.index).toBe(1);
+    expect(body.items[2]!.index).toBe(2);
+    expect(body.items[0]!.text).toBe('chunk zero');
+  });
+
+  it('200 returns empty items for unknown document (NOT 404 — per Unresolved Q1 default)', async () => {
+    const res = await app.request('/v1/documents/doc_nonexist/chunks');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: unknown[]; next_cursor: number | null };
+    expect(body.items).toEqual([]);
+    expect(body.next_cursor).toBeNull();
+  });
+
+  it('paginates with ?limit and returns next_cursor (EC-1: cursor = index)', async () => {
+    const res1 = await app.request('/v1/documents/doc_1/chunks?limit=2');
+    expect(res1.status).toBe(200);
+    const page1 = (await res1.json()) as { items: Array<{ index: number }>; next_cursor: number | null };
+    expect(page1.items).toHaveLength(2);
+    expect(page1.next_cursor).toBe(1); // last item's index
+    const res2 = await app.request(`/v1/documents/doc_1/chunks?limit=2&cursor=${page1.next_cursor}`);
+    const page2 = (await res2.json()) as { items: Array<{ index: number }>; next_cursor: number | null };
+    expect(page2.items).toHaveLength(1);
+    expect(page2.items[0]!.index).toBe(2);
+    expect(page2.next_cursor).toBeNull();
+  });
+
+  it('does not leak chunks from other documents', async () => {
+    const res = await app.request('/v1/documents/doc_2/chunks');
+    const body = (await res.json()) as { items: Array<{ id: string }> };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]!.id).toBe('chk_d');
+  });
+
+  it('includes nullable fields (token_count, page_number, section_title) in response', async () => {
+    const res = await app.request('/v1/documents/doc_1/chunks');
+    const body = (await res.json()) as { items: Array<{ token_count: number | null; page_number: number | null; section_title: string | null }> };
+    expect(body.items[0]).toHaveProperty('token_count');
+    expect(body.items[0]).toHaveProperty('page_number');
+    expect(body.items[0]).toHaveProperty('section_title');
+  });
+});
+
+describe('GET /v1/chunks/{id} (R4.1.7 T2.1)', () => {
+  let repo: ReturnType<typeof createInMemoryChunksRepository>;
+  let app: ReturnType<typeof createApp>;
+
+  beforeEach(() => {
+    repo = createInMemoryChunksRepository();
+    repo.seed(makeChunk('chk_x', 'doc_1', 0, 'target chunk'));
+    app = createApp({ chunksRepository: repo });
+  });
+
+  it('200 returns the chunk by id', async () => {
+    const res = await app.request('/v1/chunks/chk_x');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { id: string; text: string };
+    expect(body.id).toBe('chk_x');
+    expect(body.text).toBe('target chunk');
+  });
+
+  it('404 for unknown chunk id', async () => {
+    const res = await app.request('/v1/chunks/chk_nonexist');
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: string; id: string };
+    expect(body.error).toBe('chunk_not_found');
+    expect(body.id).toBe('chk_nonexist');
+  });
+});
