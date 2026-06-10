@@ -23,6 +23,7 @@ import {
 import type { Context } from 'hono';
 
 import { jsonErr } from '../_internal/handler-errors.js';
+import { parseLimit } from '../lib/parse-limit.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 async function readJsonBody(c: Context): Promise<unknown> {
@@ -31,13 +32,6 @@ async function readJsonBody(c: Context): Promise<unknown> {
   } catch {
     return {};
   }
-}
-
-function parseLimit(raw: string | undefined): number {
-  if (raw === undefined) return 50;
-  const n = Number.parseInt(raw, 10);
-  if (!Number.isFinite(n) || n < 1) return 50;
-  return Math.min(n, 200);
 }
 
 function notFound(c: Context, id: string): Response {

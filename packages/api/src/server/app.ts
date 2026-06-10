@@ -32,12 +32,16 @@ import type PgBoss from 'pg-boss';
 import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
+import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerRetrievalsRoutes } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import type { DnsResolver } from './lib/url-safety.js';
+import { createPostgresChunksRepository } from './store/chunks-store-pg.js';
+import type { ChunksRepository } from './store/chunks-store.js';
+import { createInMemoryChunksRepository } from './store/chunks-store.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
@@ -121,6 +125,15 @@ export interface CreateAppOptions {
    * in-memory variant to test CRUD/404/422 paths without a real pool.
    */
   readonly webhookEndpointsRepository?: WebhookEndpointsRepository;
+  /** R4.1.7 T2.2 test seam — override chunks repository. */
+  readonly chunksRepository?: ChunksRepository;
+}
+
+function resolveChunksRepository(options: CreateAppOptions): ChunksRepository {
+  if (options.chunksRepository !== undefined) return options.chunksRepository;
+  return options.pool === undefined
+    ? createInMemoryChunksRepository()
+    : createPostgresChunksRepository(options.pool);
 }
 
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
@@ -149,8 +162,10 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const documentsRepo = resolveDocumentsRepository(options);
 
   const webhookEndpointsRepo = resolveWebhookEndpointsRepository(options);
+  const chunksRepo = resolveChunksRepository(options);
 
   registerHealthzRoute(app);
+  registerChunksRoutes(app, chunksRepo);
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
   const collectionsWebhookDeps =
