@@ -66,6 +66,7 @@ function makeStubPipeline(answerOverride?: Partial<Answer>): Pipeline {
     ingest: vi.fn(),
     query: vi.fn(),
     answer: vi.fn(async () => baseAnswer),
+    async *answerStream() { yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' }; },
   };
 }
 
@@ -76,6 +77,7 @@ function makeThrowingPipeline(err: Error): Pipeline {
     answer: vi.fn(async () => {
       throw err;
     }),
+    async *answerStream() { yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' }; },
   };
 }
 
