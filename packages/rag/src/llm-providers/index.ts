@@ -9,6 +9,7 @@
 
 // Core contract
 export type {
+  LlmDelta,
   LlmProvider,
   Message,
   GenerateOptions,

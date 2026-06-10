@@ -34,10 +34,15 @@ describe('Pipeline types (R1.5 T3.1)', () => {
       answer: () => {
         throw new Error('not implemented');
       },
+      // R3.3: answerStream added to Pipeline interface
+      async *answerStream() {
+        yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+      },
     };
     expect(typeof stub.ingest).toBe('function');
     expect(typeof stub.query).toBe('function');
     expect(typeof stub.answer).toBe('function');
+    expect(typeof stub.answerStream).toBe('function');
   });
 
   it('IngestResult_required_fields_doc_id_chunk_count_embedding_dim', () => {
