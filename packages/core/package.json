@@ -10,72 +10,72 @@
       "default": "./src/index.ts"
     },
     "./contract": {
-      "types": "./src/core/index.ts",
-      "default": "./src/core/index.ts"
+      "types": "./src/contract/index.ts",
+      "default": "./src/contract/index.ts"
     },
     "./contract/_shared": {
-      "types": "./src/core/_shared/index.ts",
-      "default": "./src/core/_shared/index.ts"
+      "types": "./src/contract/_shared/index.ts",
+      "default": "./src/contract/_shared/index.ts"
     },
     "./contract/collection": {
-      "types": "./src/core/collection/index.ts",
-      "default": "./src/core/collection/index.ts"
+      "types": "./src/contract/collection/index.ts",
+      "default": "./src/contract/collection/index.ts"
     },
     "./contract/document": {
-      "types": "./src/core/document/index.ts",
-      "default": "./src/core/document/index.ts"
+      "types": "./src/contract/document/index.ts",
+      "default": "./src/contract/document/index.ts"
     },
     "./contract/chunk": {
-      "types": "./src/core/chunk/index.ts",
-      "default": "./src/core/chunk/index.ts"
+      "types": "./src/contract/chunk/index.ts",
+      "default": "./src/contract/chunk/index.ts"
     },
     "./contract/retrieval": {
-      "types": "./src/core/retrieval/index.ts",
-      "default": "./src/core/retrieval/index.ts"
+      "types": "./src/contract/retrieval/index.ts",
+      "default": "./src/contract/retrieval/index.ts"
     },
     "./contract/webhook": {
-      "types": "./src/core/webhook/index.ts",
-      "default": "./src/core/webhook/index.ts"
+      "types": "./src/contract/webhook/index.ts",
+      "default": "./src/contract/webhook/index.ts"
     },
     "./contract/element": {
-      "types": "./src/core/element/index.ts",
-      "default": "./src/core/element/index.ts"
+      "types": "./src/contract/element/index.ts",
+      "default": "./src/contract/element/index.ts"
     },
     "./contract/answer": {
-      "types": "./src/core/answer/index.ts",
-      "default": "./src/core/answer/index.ts"
+      "types": "./src/contract/answer/index.ts",
+      "default": "./src/contract/answer/index.ts"
     },
     "./loaders": {
-      "types": "./src/loaders/index.ts",
-      "default": "./src/loaders/index.ts"
+      "types": "./src/domain/loaders/index.ts",
+      "default": "./src/domain/loaders/index.ts"
     },
     "./chunkers": {
-      "types": "./src/chunkers/index.ts",
-      "default": "./src/chunkers/index.ts"
+      "types": "./src/domain/chunkers/index.ts",
+      "default": "./src/domain/chunkers/index.ts"
     },
     "./embedders": {
-      "types": "./src/embedders/index.ts",
-      "default": "./src/embedders/index.ts"
+      "types": "./src/domain/embedders/index.ts",
+      "default": "./src/domain/embedders/index.ts"
     },
     "./retrievers": {
-      "types": "./src/retrievers/index.ts",
-      "default": "./src/retrievers/index.ts"
+      "types": "./src/domain/retrievers/index.ts",
+      "default": "./src/domain/retrievers/index.ts"
     },
     "./rerankers": {
-      "types": "./src/rerankers/index.ts",
-      "default": "./src/rerankers/index.ts"
+      "types": "./src/domain/rerankers/index.ts",
+      "default": "./src/domain/rerankers/index.ts"
     },
     "./llm-providers": {
-      "types": "./src/llm-providers/index.ts",
-      "default": "./src/llm-providers/index.ts"
+      "types": "./src/domain/llm-providers/index.ts",
+      "default": "./src/domain/llm-providers/index.ts"
     },
     "./pipeline": {
-      "types": "./src/pipeline/index.ts",
-      "default": "./src/pipeline/index.ts"
+      "types": "./src/domain/pipeline/index.ts",
+      "default": "./src/domain/pipeline/index.ts"
     },
     "./vectorstore": {
-      "types": "./src/vectorstore/index.ts",
-      "default": "./src/vectorstore/index.ts"
+      "types": "./src/infrastructure/db/index.ts",
+      "default": "./src/infrastructure/db/index.ts"
     }
   },
   "engines": {
