@@ -4,7 +4,7 @@
  * Composes query → buildMessages → llmProvider.generateStream →
  * yield deltas → extractCitations on accumulated text → yield citations → done.
  */
-import { makeId } from '../core/_shared/id.js';
+import { makeId } from '../../contract/_shared/id.js';
 import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';

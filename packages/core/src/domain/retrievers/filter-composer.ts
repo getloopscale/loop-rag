@@ -22,8 +22,8 @@
  * into the final SQL.
  */
 
-import type { MetadataValue } from '../core/_shared/metadata-value.js';
-import type { MetadataFilter } from '../core/retrieval/metadata-filter.js';
+import type { MetadataValue } from '../../contract/_shared/metadata-value.js';
+import type { MetadataFilter } from '../../contract/retrieval/metadata-filter.js';
 
 import type { ParamBuilder } from './_internal/param-builder.js';
 import { RetrieverError } from './types.js';

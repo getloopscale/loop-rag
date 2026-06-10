@@ -23,9 +23,9 @@
 
 import { toSql as pgvectorToSql } from 'pgvector';
 
-import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
-import { ScoredChunkSchema } from '../core/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 
 import { buildRetrieveSql } from './_internal/build-retrieve-sql.js';
 import { ParamBuilder } from './_internal/param-builder.js';
