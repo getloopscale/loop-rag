@@ -61,6 +61,10 @@
       "types": "./src/retrievers/index.ts",
       "default": "./src/retrievers/index.ts"
     },
+    "./rerankers": {
+      "types": "./src/rerankers/index.ts",
+      "default": "./src/rerankers/index.ts"
+    },
     "./llm-providers": {
       "types": "./src/llm-providers/index.ts",
       "default": "./src/llm-providers/index.ts"
@@ -122,6 +126,7 @@
     "vitest": "^4.0.0"
   },
   "optionalDependencies": {
+    "@huggingface/transformers": "^3.0.0",
     "openai": "^6.41.0"
   },
   "repository": {

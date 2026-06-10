@@ -20,6 +20,7 @@ import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
 import type { Embedder } from '../embedders/types.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
+import type { Reranker } from '../rerankers/types.js';
 import type { Retriever } from '../retrievers/types.js';
 
 /** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
@@ -36,6 +37,9 @@ export interface PipelineDeps {
   chunker: Chunker<unknown>;
   embedder: Embedder;
   retriever: Retriever;
+  /** R2.2: optional reranker. When present AND QueryOptions.rerank is true,
+   * runs post-retrieval reranking. When absent, reranking is skipped. */
+  reranker?: Reranker;
   llmProvider: LlmProvider;
 }
 
@@ -75,6 +79,10 @@ export interface QueryOptions {
   top_k?: number;
   filter?: RetrieveParams['filter'];
   collection?: string;
+  /** R2.2: when true AND deps.reranker is present, rerank results. Default false. */
+  rerank?: boolean;
+  /** R2.2: max results to return after reranking. Defaults to top_k. */
+  rerank_top_n?: number;
 }
 
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side

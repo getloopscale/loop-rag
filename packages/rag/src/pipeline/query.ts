@@ -23,18 +23,27 @@ export async function queryImpl(
     throw new PipelineError('query question must be non-empty', null, { question });
   }
   try {
-    return await deps.retriever.retrieve({
+    const chunks = await deps.retriever.retrieve({
       query: question,
       top_k: opts.top_k ?? DEFAULT_TOP_K,
       strategy: 'vector',
-      rerank: false,
+      rerank: false, // retriever-level rerank stays false; pipeline handles it
       recency_bias: false,
       ...(opts.filter && { filter: opts.filter }),
       ...(opts.collection && { collection: opts.collection }),
     });
+
+    // R2.2: optional reranking post-retrieval
+    if (opts.rerank && deps.reranker !== undefined) {
+      return await deps.reranker.rerank(question, chunks, {
+        top_n: opts.rerank_top_n ?? (opts.top_k ?? DEFAULT_TOP_K),
+      });
+    }
+
+    return chunks;
   } catch (e) {
-    // RetrieverError propagates unwrapped — caller can inspect domain error.
-    if (e instanceof Error && e.name === 'RetrieverError') throw e;
+    // RetrieverError / RerankerError propagate unwrapped.
+    if (e instanceof Error && (e.name === 'RetrieverError' || e.name === 'RerankerError')) throw e;
     throw new PipelineError('query failed', e, { question });
   }
 }
