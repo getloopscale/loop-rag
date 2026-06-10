@@ -56,9 +56,22 @@ export interface LlmResponse {
  * factories ship per CLAUDE.md #6 resolution: `createStubLlmProvider`
  * (CI/deterministic testing) + `createOpenAILlmProvider` (production
  * via openai SDK v6.41.0). */
+/** R3.3: streaming delta emitted by generateStream(). */
+export interface LlmDelta {
+  /** Incremental text chunk. Empty string on the final delta. */
+  text: string;
+  /** Present only on the final delta. */
+  finishReason?: LlmResponse['finishReason'];
+  /** Present only on the final delta (when upstream reports usage). */
+  usage?: LlmResponse['usage'];
+}
+
 export interface LlmProvider {
   /** Generate a completion from a sequence of chat messages. */
   generate(messages: Message[], opts?: GenerateOptions): Promise<LlmResponse>;
+  /** R3.3: streaming generation — yields incremental deltas. Optional;
+   * providers that don't support streaming omit this method. */
+  generateStream?(messages: Message[], opts?: GenerateOptions): AsyncIterable<LlmDelta>;
   /** Optional cleanup — mirrors R1.3 Embedder.dispose? pattern. Idempotent.
    * Resources INJECTED by caller are NEVER auto-disposed; only resources
    * OWNED by the provider (e.g., default-constructed openai client). */

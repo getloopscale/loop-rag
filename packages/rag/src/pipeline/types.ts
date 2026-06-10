@@ -94,10 +94,18 @@ export interface AnswerOptions extends QueryOptions {
   signal?: AbortSignal;
 }
 
+/** R3.3: SSE delta event emitted by answerStream(). */
+export type AnswerDelta =
+  | { type: 'delta'; text: string }
+  | { type: 'citations'; citations: Answer['citations']; retrieved_chunks: ScoredChunk[] }
+  | { type: 'done'; id: string; trace_id: string; created_at: string };
+
 export interface Pipeline {
   ingest(input: IngestInput): Promise<IngestResult>;
   query(question: string, opts?: QueryOptions): Promise<ScoredChunk[]>;
   answer(question: string, opts?: AnswerOptions): Promise<Answer>;
+  /** R3.3: streaming answer — yields SSE-shaped deltas. */
+  answerStream(question: string, opts?: AnswerOptions): AsyncIterable<AnswerDelta>;
 }
 
 /** Domain error raised by the pipeline orchestrator. Mirrors the
