@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **R4.1.7 `r4-api-chunks-elements` — GET /v1/documents/{id}/chunks + GET /v1/chunks/{id} (read-only)**: two new endpoints exposing chunks persisted by the R4.1.3 ingest pipeline. `ChunksRepository` interface + in-memory impl (`chunks-store.ts` NEW, 77 LoC) + Postgres impl via Drizzle (`chunks-store-pg.ts` NEW, 72 LoC). Handler at `handlers/chunks.ts` (NEW, 37 LoC). Pagination via `index` cursor (EC-1 absorbed — unique index `chunks_document_id_index` guarantees ordering). `parseLimit` extracted to shared `lib/parse-limit.ts` (EC-2 — DRY Rule of 3 triggered by 3rd handler). `createApp({chunksRepository?})` DI slot mirrors rc.10-15 pattern. Elements endpoints (`GET /v1/documents/{id}/elements`) DEFERRED per ADR D2 — no `elements` table in DB schema; requires lib-side migration. 7 contract tests covering: list by document (index-sorted ASC), empty document → 200 empty items, pagination with index cursor, cross-document isolation, nullable fields present, single chunk by id, 404 on unknown id. Test count: 290 (287 + 3 todo).
 
 ### Changed
 
