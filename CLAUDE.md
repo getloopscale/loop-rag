@@ -17,7 +17,7 @@ Outras peças (workers assíncronos, dashboard, SDK Python, cloud runtime gerenc
 2. **[`README.md`](./README.md)** — narrativa pública.
 3. **Este arquivo** — engenharia local. Itens `strategic` exigem aprovação do dono antes de alterar; o resto entra via PR + entrada no `CHANGELOG.md`.
 
-**Status (2026-06-10):** `@usetheo/rag` Fase 0 + Fase 1 Done + R2.1/R2.2 Done (tag `v0.0.0-rc.21`). `@usetheo/rag-api` — **7 domain slices + 4 cross-cutting DONE** (auth, openapi, rate-limiting, file-upload); tag corrente `v0.0.0-rc.21`. Elements endpoints DEFERRED (no DB table; ADR D2). R3.2 Webhook delivery Done (absorbed into R4.1.6). **Próximo na API:** `r4-api-deploy`, `r4-api-ci-workspaces`. **Próximo na lib:** R2.3 Eval harness, R2.4 Observability, R3.1 Anthropic provider, R3.3 Streaming SSE.
+**Status (2026-06-10):** `@usetheo/rag` Fase 0 + Fase 1 + R2.1/R2.2 + R3.2/R3.3 Done (tag `v0.0.0-rc.22`). `@usetheo/rag-api` — **7 domain slices + 4 cross-cutting DONE** (auth, openapi, rate-limiting, file-upload); tag corrente `v0.0.0-rc.22`. 650+ testes. **Próximo na API:** `r4-api-deploy`, `r4-api-ci-workspaces`. **Próximo na lib:** R2.3 Eval harness, R2.4 Observability, R3.1 Anthropic provider.
 
 > **IMPORTANTE — Roadmap da REST API tem arquivo próprio.** Para qualquer trabalho em `packages/api/` (endpoints, slicing por domínio, gates, perguntas em aberto específicas da API), **a fonte de verdade é [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md)**, não este arquivo. Aqui só existe a linha-resumo na tabela Fase 4 abaixo. Mapeia 7 domínios (collections, documents, chunks, retrievals, answers, elements, webhooks) → endpoints REST → schemas Zod reutilizados, + 6 fatias cross-cutting (auth, openapi-public, observability, rate-limiting, deploy, ci-workspaces), + 7 perguntas em aberto A1-A7 distintas das #1/#4/#5/#7/#9 da lib.
 
@@ -52,8 +52,9 @@ Detalhes de implementação vivem em `packages/rag/src/` + planos em `.claude/kn
 | `./chunkers` | `Chunker<TIn>` + `Tokenizer` DIP; recursive + heading-aware. Tokenizer `tiktoken` WASM (cl100k_base + model override). Refuta `@langchain/textsplitters`. | R1.2 |
 | `./embedders` | `Embedder` DIP (com `provider`+`model` readonly per R1.5.x). Impls: `createStubEmbedder` (CI) + `createOpenAIEmbedder` (`openai ^6.41.0` em `optionalDependencies`). `createLocalEmbedder` DEFERRED (R1.3.x — Blueprint EC-7: dim mismatch; quando shippar, adota `@huggingface/transformers` em vez de legacy `@xenova/transformers`). | R1.3 + R1.5.x |
 | `./retrievers` | `Retriever` DIP + `createVectorRetriever({pool, embedder})`. pgvector cosine + HNSW + `composeFilter(filter, builder)` API + `ensureHnswIndex(pool)` helper. | R1.4 |
-| `./llm-providers` | `LlmProvider` DIP (espelha Embedder). Impls: `createStubLlmProvider` (CI) + `createOpenAILlmProvider`. `createAnthropicLlmProvider` DEFERRED até 2º consumer concreto (Rule 11 YAGNI). Refuta Vercel AI SDK por citations RAG-specific. | R1.5 |
-| `./pipeline` | `Pipeline` + `createAnswerPipeline(deps)` (`ingest`/`query`/`answer`). Marker-based citation extraction (`[shortId]` 7-8 char cuid2 suffix). `IngestInput.collection_id` REQUIRED (R1.5.x). | R1.5 + R1.5.x |
+| `./rerankers` | `Reranker` DIP (espelha Embedder/LlmProvider). Impls: `createStubReranker` (CI) + `createLocalReranker` (`@huggingface/transformers` cross-encoder `ms-marco-MiniLM-L-6-v2`). Cohere/Voyage DEFERRED (YAGNI). | R2.2 |
+| `./llm-providers` | `LlmProvider` DIP (espelha Embedder). Impls: `createStubLlmProvider` (CI) + `createOpenAILlmProvider`. `generateStream?()` opcional (R3.3). `createAnthropicLlmProvider` DEFERRED até 2º consumer concreto (Rule 11 YAGNI). | R1.5 + R3.3 |
+| `./pipeline` | `Pipeline` + `createAnswerPipeline(deps)` (`ingest`/`query`/`answer`/`answerStream`). Marker-based citation extraction. `QueryOptions.rerank` + `rerank_top_n` (R2.2). `answerStream()` yields `AnswerDelta` SSE events (R3.3). | R1.5 + R2.2 + R3.3 |
 
 ## Roadmap
 
@@ -93,7 +94,7 @@ Status + tag + dogfood gate compacto. Plano completo + comando do gate vivem em 
 |---|---|---|---|
 | R3.1 | Answer API hardening (Anthropic provider + prompt templates production-grade) | — | multi-provider parity (OpenAI vs Anthropic) + p95 < 5s | Planned |
 | R3.2 | Webhook delivery (HMAC + retry + DLQ via `webhook_deliveries`) | `rc.15` | Done — absorbed into R4.1.6 (HMAC signing + pg-boss retry + DLQ + `webhook_deliveries` table). |
-| R3.3 | Streaming answers (SSE) | — | `delta_events_count > 1` AND `done_event_present` AND `first_delta_before_done` | Planned |
+| R3.3 | Streaming answers (SSE) | `rc.22` | Done — `LlmProvider.generateStream()` + `pipeline.answerStream()` (delta → citations → done). OpenAI + stub impls. |
 
 ### Fase 4 — Platform
 
