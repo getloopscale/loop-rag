@@ -19,6 +19,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.19] - 2026-06-10
+
+### Added
+- **R4.1 cross-cutting `r4-api-rate-limiting` — per-key request rate limiting**: in-memory sliding-window counter on `/v1/*`. `THEORAG_RATE_LIMIT_RPM` (default 60). 429 + Retry-After. Exempt: healthz + openapi.json. 11 new tests. Count: 329.
+
 ## [0.0.0-rc.18] - 2026-06-10
 
 ### Added
