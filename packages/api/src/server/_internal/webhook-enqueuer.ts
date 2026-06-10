@@ -45,12 +45,16 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
 
   const endpoints = await deps.repo.listActive();
   for (const endpoint of endpoints) {
+    // F-arch-1 fix: capture delivery_id from recordDelivery and pass it
+    // in the job data so the delivery worker can markDelivered/markFailed.
+    let deliveryId: string | undefined;
     try {
-      await deps.repo.recordDelivery({
+      const result = await deps.repo.recordDelivery({
         endpoint_id: endpoint.id,
         event_type: payload.event_type,
         payload: payload,
       });
+      deliveryId = result.id;
     } catch (err) {
       logger.warn(
         `[webhook-enqueuer] recordDelivery failed for endpoint=${endpoint.id} event=${payload.event_type}: ${(err as Error).message}`,
@@ -60,7 +64,7 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
     try {
       await deps.queue.send(
         JOB_NAMES.WEBHOOK_DELIVERY,
-        { endpoint_id: endpoint.id, payload },
+        { delivery_id: deliveryId ?? '', endpoint_id: endpoint.id, payload },
         WEBHOOK_DELIVERY_SEND_OPTIONS,
       );
     } catch (err) {
