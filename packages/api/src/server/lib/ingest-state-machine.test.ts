@@ -30,12 +30,16 @@ describe('canTransition (STATUS layer)', () => {
     expect(canTransition('processing', 'failed')).toBe(true);
   });
 
-  it('cannot transition from a terminal state (except failed → processing for retry per ADR D6)', () => {
-    // ready + deleting are STRICT terminal (no transitions allowed)
-    for (const from of ['ready', 'deleting'] as const) {
-      for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
-        expect(canTransition(from, to)).toBe(false);
-      }
+  it('cannot transition from a terminal state (except failed → processing for retry, ready → pending for content replacement)', () => {
+    // deleting is STRICT terminal (no transitions allowed)
+    for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
+      expect(canTransition('deleting', to)).toBe(false);
+    }
+    // EC-1 (r4-api-documents-file-upload): ready → pending for content replacement
+    expect(canTransition('ready', 'pending')).toBe(true);
+    // All other ready → X transitions still forbidden
+    for (const to of ['processing', 'ready', 'failed', 'deleting'] as const) {
+      expect(canTransition('ready', to)).toBe(false);
     }
     // F-arch-3 fix: failed → processing IS the operator-triggered retry path
     expect(canTransition('failed', 'processing')).toBe(true);
@@ -72,8 +76,9 @@ describe('nextStage (STAGE layer)', () => {
 });
 
 describe('isTerminal (STATUS layer)', () => {
-  it('ready is terminal', () => {
-    expect(isTerminal('ready')).toBe(true);
+  // EC-1: ready is no longer terminal (ready→pending for content replacement)
+  it('ready is NOT terminal (EC-1: ready→pending for content replacement)', () => {
+    expect(isTerminal('ready')).toBe(false);
   });
 
   it('failed is terminal', () => {

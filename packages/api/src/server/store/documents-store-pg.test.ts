@@ -115,12 +115,18 @@ describe('_validateStateTransition (wraps canTransition from T2.4)', () => {
     expect(_validateStateTransition('processing', 'deleting')).toBe(true);
   });
 
-  it('rejects ALL transitions from ready/deleting terminal states; failed→processing allowed for retry (ADR D6 / F-arch-3)', () => {
-    for (const from of ['ready', 'deleting'] as const) {
-      for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
-        expect(_validateStateTransition(from, to)).toBe(false);
-      }
+  it('rejects invalid transitions from ready/deleting/failed; EC-1 ready→pending + ADR D6 failed→processing allowed', () => {
+    // deleting is STRICT terminal
+    for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
+      expect(_validateStateTransition('deleting', to)).toBe(false);
     }
+    // EC-1: ready → pending allowed (content replacement)
+    expect(_validateStateTransition('ready', 'pending')).toBe(true);
+    // All other ready transitions forbidden
+    for (const to of ['processing', 'ready', 'failed', 'deleting'] as const) {
+      expect(_validateStateTransition('ready', to)).toBe(false);
+    }
+    // F-arch-3: failed → processing allowed (retry)
     expect(_validateStateTransition('failed', 'processing')).toBe(true);
     for (const to of ['pending', 'ready', 'failed', 'deleting'] as const) {
       expect(_validateStateTransition('failed', to)).toBe(false);
