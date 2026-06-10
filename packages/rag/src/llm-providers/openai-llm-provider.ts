@@ -180,7 +180,7 @@ export function createOpenAILlmProvider(
 
         // OpenAI SDK returns an async iterable of chunk objects when stream: true
         for await (const chunk of stream as AsyncIterable<{
-          choices: Array<{ delta: { content?: string | null }; finish_reason: string | null }>;
+          choices: { delta: { content?: string | null }; finish_reason: string | null }[];
           usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null;
         }>) {
           const choice = chunk.choices[0];
