@@ -10,13 +10,55 @@
  * @see packages/api/ROADMAP.md § R4.1.1
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createId } from '@paralleldrive/cuid2';
 import type { Context } from 'hono';
+import type PgBoss from 'pg-boss';
 
+import { enqueueWebhookDelivery } from '../_internal/webhook-enqueuer.js';
 import type {
   CollectionsRepository,
   CreateCollectionInput,
   UpdateCollectionInput,
 } from '../store/collections-store.js';
+import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+
+/**
+ * R4.1.6 T5.1 — optional webhook emission deps. When provided,
+ * POST/PATCH/DELETE emit `collection.*` events after DB write (best-effort
+ * per ADR D3; failure logged, NOT re-thrown). When undefined, no emission
+ * (backward compat with existing contract tests).
+ */
+export interface CollectionsWebhookDeps {
+  readonly queue: Pick<PgBoss, 'send'>;
+  readonly webhookRepo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery'>;
+  readonly logger?: Pick<Console, 'warn'>;
+}
+
+async function emitCollectionEvent(
+  webhookDeps: CollectionsWebhookDeps | undefined,
+  eventType: 'collection.created' | 'collection.updated' | 'collection.deleted',
+  collectionName: string,
+): Promise<void> {
+  if (webhookDeps === undefined) return;
+  try {
+    await enqueueWebhookDelivery({
+      queue: webhookDeps.queue,
+      repo: webhookDeps.webhookRepo,
+      eventType,
+      data: {
+        collection: collectionName,
+        occurred_at: new Date().toISOString(),
+      },
+      payloadIdGen: () => `evt_${createId()}`,
+      logger: webhookDeps.logger,
+    });
+  } catch {
+    // Best-effort per ADR D3 — collection handler MUST NOT fail because
+    // webhook emission hiccupped. enqueueWebhookDelivery already logs
+    // per-endpoint failures; this catch is for unexpected upfront errors
+    // (e.g., listActive itself rejects).
+  }
+}
 
 async function readJsonBody<T extends object>(c: Context): Promise<T> {
   try {
@@ -46,10 +88,12 @@ function notFound(c: Context, id: string): Response {
 export function registerCollectionsRoutes(
   app: OpenAPIHono,
   repository: CollectionsRepository,
+  webhookDeps?: CollectionsWebhookDeps,
 ): void {
   app.post('/v1/collections', async (c) => {
     const body = await readJsonBody<CreateCollectionInput>(c);
     const collection = await repository.create(body);
+    await emitCollectionEvent(webhookDeps, 'collection.created', collection.name ?? collection.id);
     return c.json(collection, 201);
   });
 
@@ -69,6 +113,7 @@ export function registerCollectionsRoutes(
     const body = await readJsonBody<UpdateCollectionInput>(c);
     const updated = await repository.update(id, body);
     if (updated === undefined) return notFound(c, id);
+    await emitCollectionEvent(webhookDeps, 'collection.updated', updated.name ?? id);
     return c.json(updated, 200);
   });
 
@@ -76,6 +121,7 @@ export function registerCollectionsRoutes(
     const id = c.req.param('id');
     const ok = await repository.delete(id);
     if (!ok) return notFound(c, id);
+    await emitCollectionEvent(webhookDeps, 'collection.deleted', id);
     return c.body(null, 204);
   });
 }
