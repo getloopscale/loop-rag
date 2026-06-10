@@ -2,10 +2,10 @@
 
 > Infraestrutura open-source de RAG (Retrieval-Augmented Generation) — TypeScript-first, ancorada em Postgres + pgvector, pronta para produção.
 
-**Status:** pre-1.0 (`looprag@0.0.0-rc.8`). Pipeline RAG completo end-to-end (loader → chunker → embedder → vectorstore → retriever → LLM → answer com citations), 50+ testes de integração contra pgvector real. REST API server (`looprag-api`) em construção.
+**Status:** pre-1.0 (`looprag@0.0.0-rc.22`). Pipeline RAG completo end-to-end com hybrid retrieval (vector + keyword RRF), reranking local (cross-encoder), streaming SSE, e REST API server com 20+ endpoints. 650+ testes contra pgvector real.
 
 ```
-Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   Apache-2.0
+Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   MIT
 ```
 
 ---
@@ -15,10 +15,13 @@ Node >= 20   •   TypeScript 5.4+   •   pnpm workspaces   •   Apache-2.0
 A maioria das libs de RAG escolhe por você: o vectorstore, o LLM provider, o formato de chunk, a estratégia de retrieval. LoopScaleRag escolhe o oposto — define **interfaces injetáveis** em cada estágio do pipeline e te dá fábricas prontas que você pode trocar sem cirurgia no resto.
 
 - **TypeScript-first, ESM puro.** Tipado de ponta a ponta com Zod nas fronteiras. Sem `any` escondido em wrappers.
-- **pgvector nativo, sem intermediários.** Drizzle ORM + `pg` direto contra Postgres com a extensão pgvector. Índice HNSW cosine, filtros JSONB, schemas versionados.
-- **DIP por padrão.** `Loader`, `Chunker`, `Embedder`, `Retriever`, `LlmProvider` são interfaces. Stub determinístico para CI; OpenAI para produção; troque por Anthropic/Voyage/local quando quiser.
-- **TDD-first.** 50+ testes de integração rodando contra Postgres real (não mock). Contract tests Zod em todas as fronteiras públicas.
-- **Sem lock-in.** Apache-2.0, código auditável, sem dependência de SaaS proprietário no caminho crítico.
+- **pgvector nativo, sem intermediários.** Drizzle ORM + `pg` direto contra Postgres com a extensão pgvector. Índice HNSW cosine, filtros JSONB, FTS nativo (`tsvector`), schemas versionados.
+- **Hybrid retrieval (R2.1).** Vector (cosine HNSW) + keyword (Postgres FTS) combinados via Reciprocal Rank Fusion. Reranking local via cross-encoder (`@huggingface/transformers`).
+- **Streaming SSE (R3.3).** `pipeline.answerStream()` emite deltas incrementais via Server-Sent Events. Compatível com OpenAI stream format.
+- **DIP por padrão.** `Loader`, `Chunker`, `Embedder`, `Retriever`, `Reranker`, `LlmProvider` são interfaces. Stub determinístico para CI; OpenAI para produção; troque por Anthropic/Voyage/local quando quiser.
+- **REST API completa.** 20+ endpoints: collections CRUD, documents (upload multipart + raw + url + content replacement), retrievals, answers (sync + streaming), webhooks (HMAC + retry + DLQ), chunks. OpenAPI 3.1 auto-gerado. Auth Bearer + rate limiting.
+- **TDD-first.** 650+ testes rodando contra Postgres real (não mock). Contract tests Zod em todas as fronteiras públicas.
+- **Sem lock-in.** MIT, código auditável, sem dependência de SaaS proprietário no caminho crítico.
 
 ## Status — o que está pronto
 
@@ -32,15 +35,26 @@ A maioria das libs de RAG escolhe por você: o vectorstore, o LLM provider, o fo
 | R1.3 | Embedders (stub · OpenAI) | done | `rc.3` |
 | R1.4 | Vector retriever (pgvector cosine + HNSW) | done | `rc.7` |
 | R1.5 | Pipeline orchestrator (ingest · query · answer) | done | `rc.8` |
-| R1.5 | LLM providers (stub · OpenAI) | done | `rc.8` |
-| R2.1 | Hybrid retrieval (vector + keyword RRF) | planned | — |
-| R2.2 | Reranking (Cohere/Voyage · cross-encoder local) | planned | — |
+| R2.1 | Hybrid retrieval (vector + keyword RRF) | done | `rc.21` |
+| R2.2 | Reranking (local cross-encoder) | done | `rc.21` |
 | R2.3 | Evaluation harness (recall@k · MRR · NDCG) | planned | — |
 | R2.4 | Observability (OpenTelemetry) | planned | — |
-| R3.1 | Answer API hardening (Anthropic · streaming) | planned | — |
-| R3.2 | Webhook delivery (HMAC + retry) | planned | — |
-| R3.3 | Streaming answers (SSE) | planned | — |
-| R4.1 | REST API server (`looprag-api`) | em progresso | — |
+| R3.1 | Anthropic provider | planned | — |
+| R3.2 | Webhook delivery (HMAC + retry + DLQ) | done | `rc.15` |
+| R3.3 | Streaming answers (SSE) | done | `rc.22` |
+| R4.1 | REST API (`looprag-api`) | done | `rc.15`–`rc.20` |
+
+**REST API endpoints (R4.1):**
+- Collections CRUD (`/v1/collections`)
+- Documents: list, get, create (raw + url + **multipart file upload**), patch metadata, delete, retry, **PUT content replacement** (raw + url)
+- Chunks: list by document, get by id
+- Retrievals: vector / keyword / hybrid
+- Answers: sync + **streaming SSE**
+- Webhooks: CRUD + HMAC delivery + DLQ
+- Health: `/v1/healthz`
+- OpenAPI: `/v1/openapi.json` (auto-generated)
+- Auth: Bearer token (`LOOPRAG_API_KEY`)
+- Rate limiting: per-key sliding window (`LOOPRAG_RATE_LIMIT_RPM`)
 
 Roadmap completo em [`CLAUDE.md § Roadmap macro`](./CLAUDE.md).
 
@@ -95,14 +109,45 @@ const pipeline = createAnswerPipeline({
 });
 
 await pipeline.ingest({
+  doc_id: 'doc_example123',
   collection_id: 'col_v4t8w0kdthsx0jjcq3llml73',
   source: Buffer.from('LoopScaleRag é uma lib de RAG escrita em TypeScript.', 'utf-8'),
   sourceUri: 'inline://readme-example',
 });
 
 const answer = await pipeline.answer('O que é LoopScaleRag?');
-console.log(answer.text);        // resposta com markers [shortId] inline
-console.log(answer.citations);   // ScoredChunk[] das fontes citadas
+console.log(answer.answer);       // resposta com markers [shortId] inline
+console.log(answer.citations);    // ScoredChunk[] das fontes citadas
+```
+
+### Hybrid retrieval + reranking
+
+```typescript
+import { createHybridRetriever } from 'looprag/retrievers';
+import { createStubReranker } from 'looprag/rerankers';
+
+const pipeline = createAnswerPipeline({
+  // ...same deps...
+  retriever: createHybridRetriever({ pool, embedder }), // vector + keyword RRF
+  reranker: createStubReranker(), // or createLocalReranker() for cross-encoder
+  llmProvider: createStubLlmProvider(),
+});
+
+// Hybrid query with reranking
+const chunks = await pipeline.query('postgres performance', {
+  rerank: true,
+  rerank_top_n: 5,
+});
+```
+
+### Streaming answers (SSE)
+
+```typescript
+for await (const event of pipeline.answerStream('O que é LoopScaleRag?')) {
+  if (event.type === 'delta') process.stdout.write(event.text);
+  if (event.type === 'citations') console.log('\nSources:', event.citations);
+  if (event.type === 'done') console.log('\nDone:', event.id);
+}
 ```
 
 Quer ir pra produção? Troque `createStubEmbedder` por `createOpenAIEmbedder({ apiKey, model: 'text-embedding-3-small' })` e `createStubLlmProvider` por `createOpenAILlmProvider({ apiKey, model: 'gpt-4o-mini' })`. Mesma interface, mesma `createAnswerPipeline` — só os providers mudam.
@@ -119,20 +164,20 @@ Quer ir pra produção? Troque `createStubEmbedder` por `createOpenAIEmbedder({ 
                                             │
                                             ▼
                                      ┌──────────────┐
-                                     │  pgvector    │  HNSW cosine + JSONB filters
+                                     │  pgvector    │  HNSW cosine + FTS tsvector
                                      │  (Postgres)  │
                                      └──────────────┘
                                             ▲
-                                            │ top-K
+                                            │ vector + keyword (RRF)
                                             │
-   pergunta ─────────────────────▶  ┌───────────┐
-                                    │ Retriever │
-                                    └───────────┘
-                                            │
-                                            ▼
-                                    ┌──────────────┐
-                                    │ LlmProvider  │ ──▶ Answer { text, citations[] }
-                                    └──────────────┘
+   pergunta ─────────────────────▶  ┌───────────┐     ┌───────────┐
+                                    │ Retriever │ ──▶ │ Reranker  │ (optional)
+                                    └───────────┘     └───────────┘
+                                                            │
+                                                            ▼
+                                                    ┌──────────────┐
+                                                    │ LlmProvider  │ ──▶ Answer { text, citations[] }
+                                                    └──────────────┘     or SSE stream (delta → done)
 ```
 
 Cada caixa é uma **interface injetável** (DIP). Você troca uma sem reescrever as outras. O orquestrador (`createAnswerPipeline`) só compõe — não conhece nenhuma implementação concreta.
@@ -141,27 +186,20 @@ Cada caixa é uma **interface injetável** (DIP). Você troca uma sem reescrever
 
 | Pacote | Descrição | Versão atual |
 |---|---|---|
-| [`looprag`](./packages/rag) | Lib core do pipeline RAG (loaders, chunkers, embedders, retriever, pipeline, LLM providers) | `0.0.0-rc.8` |
-| [`looprag-api`](./packages/api) | Servidor REST sobre `looprag` (Hono + `@hono/zod-openapi`) | `0.0.0-rc.0` (em construção) |
+| [`looprag`](./packages/rag) | Lib core do pipeline RAG (loaders, chunkers, embedders, retrievers, rerankers, pipeline, LLM providers) | `0.0.0-rc.22` |
+| [`looprag-api`](./packages/api) | Servidor REST sobre `looprag` (Hono + `@hono/zod-openapi`) | `0.0.0-rc.22` |
 
 ### Subpath exports de `looprag`
 
 ```typescript
-import { ... } from 'looprag';                // barrel
-import { ... } from 'looprag/contract';       // todos os schemas Zod
-import { ... } from 'looprag/contract/collection';
-import { ... } from 'looprag/contract/document';
-import { ... } from 'looprag/contract/chunk';
-import { ... } from 'looprag/contract/retrieval';
-import { ... } from 'looprag/contract/element';
-import { ... } from 'looprag/contract/answer';
-import { ... } from 'looprag/contract/webhook';
-import { ... } from 'looprag/loaders';        // R1.1
-import { ... } from 'looprag/chunkers';       // R1.2
-import { ... } from 'looprag/embedders';      // R1.3
-import { ... } from 'looprag/retrievers';     // R1.4
-import { ... } from 'looprag/llm-providers';  // R1.5
-import { ... } from 'looprag/pipeline';       // R1.5
+import { ... } from 'looprag/contract';       // schemas Zod
+import { ... } from 'looprag/loaders';        // R1.1 — PDF, MD, HTML, TXT
+import { ... } from 'looprag/chunkers';       // R1.2 — recursive, heading-aware
+import { ... } from 'looprag/embedders';      // R1.3 — stub, OpenAI
+import { ... } from 'looprag/retrievers';     // R1.4+R2.1 — vector, keyword, hybrid
+import { ... } from 'looprag/rerankers';      // R2.2 — stub, local cross-encoder
+import { ... } from 'looprag/llm-providers';  // R1.5 — stub, OpenAI (+ streaming)
+import { ... } from 'looprag/pipeline';       // R1.5+R3.3 — ingest, query, answer, answerStream
 ```
 
 ## Tech stack
@@ -170,18 +208,20 @@ import { ... } from 'looprag/pipeline';       // R1.5
 
 - TypeScript 5.4+, ESM, Node ≥ 20
 - Drizzle ORM + `pg` (sem `@supabase/supabase-js`)
-- `pgvector` ≥ 0.5 com índice HNSW cosine
+- `pgvector` ≥ 0.5 com índice HNSW cosine + FTS (`tsvector` + GIN)
 - Zod 3.25 nas fronteiras públicas
 - `tiktoken` WASM (cl100k_base + per-model resolution)
 - `unpdf` (PDF), `remark`/`rehype`/`unified` (Markdown + HTML)
 - `@paralleldrive/cuid2` para IDs prefixados (`col_`, `doc_`, `chk_`, etc.)
 - `openai ^6.41.0` em `optionalDependencies` (embedder + LLM provider)
+- `@huggingface/transformers ^3.0.0` em `optionalDependencies` (local reranker cross-encoder)
 
 **REST API (`looprag-api`)**
 
-- Hono + `@hono/zod-openapi` (OpenAPI 3.1 auto-gerado do schema)
+- Hono + `@hono/zod-openapi` (OpenAPI 3.1 auto-gerado)
 - `@hono/node-server` (adapter Node 20+)
-- Docker multi-stage (node:20-alpine)
+- `pg-boss` (async job queue — ingest pipeline + webhook delivery)
+- Bearer auth + rate limiting (in-memory sliding window)
 
 **Test & quality**
 
@@ -196,7 +236,7 @@ import { ... } from 'looprag/pipeline';       // R1.5
 | [`CLAUDE.md`](./CLAUDE.md) | Contrato de engenharia (decisões travadas, roadmap, perguntas em aberto) |
 | [`CHANGELOG.md`](./CHANGELOG.md) | Histórico [Keep a Changelog](https://keepachangelog.com/) + [SemVer](https://semver.org/) |
 | [`packages/rag/`](./packages/rag) | Lib core — código + testes |
-| [`packages/api/`](./packages/api) | REST API server — em construção (ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio) |
+| [`packages/api/`](./packages/api) | REST API server (ver [`packages/api/ROADMAP.md`](./packages/api/ROADMAP.md) para slicing por domínio) |
 
 ## Desenvolvimento
 
@@ -223,7 +263,7 @@ export LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:5432/postgres
 LoopScaleRag está em pre-1.0 — várias decisões arquiteturais ainda passam por revisão explícita. Antes de abrir PR:
 
 1. Leia [`CLAUDE.md § Decisões travadas`](./CLAUDE.md). Itens marcados `strategic` exigem aprovação do mantenedor.
-2. Confira [`CLAUDE.md § Perguntas em aberto`](./CLAUDE.md). Algumas áreas (voice/tone do README, hybrid retrieval backend, reranker provider, runtime gerenciado) ainda não foram decididas — não invente respostas.
+2. Confira [`CLAUDE.md § Perguntas em aberto`](./CLAUDE.md). Algumas áreas ainda não foram decididas — não invente respostas.
 3. Toda mudança visível ao consumidor entra no `CHANGELOG.md` em `[Unreleased]` antes do merge ([Keep a Changelog](https://keepachangelog.com/)).
 4. Bug fix começa por teste de regressão. Sem teste, não funciona — princípio inquebrável.
 
@@ -231,7 +271,7 @@ Issues e PRs: <https://github.com/getloopscale/rag-engine/issues>.
 
 ## Licença
 
-[Apache-2.0](./LICENSE).
+[MIT](./LICENSE).
 
 ---
 
