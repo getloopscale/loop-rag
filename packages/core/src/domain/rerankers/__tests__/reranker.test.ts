@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { ScoredChunk } from '../../core/chunk/scored-chunk.js';
+import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
 import { createStubReranker } from '../stub-reranker.js';
 import type { Reranker } from '../types.js';
 import { RerankerError } from '../types.js';

@@ -10,8 +10,8 @@ import { defineConfig } from 'drizzle-kit';
  * Prod workflow:  npm run db:generate  (drizzle-kit generate — produces SQL migrations)
  */
 export default defineConfig({
-  schema: './src/vectorstore/schema.ts',
-  out: './src/vectorstore/migrations',
+  schema: './src/infrastructure/db/schema.ts',
+  out: './src/infrastructure/db/migrations',
   dialect: 'postgresql',
   dbCredentials: {
     url: process.env['LOOPRAG_PG_URI'] ?? 'postgresql://looprag:looprag@localhost:5432/looprag',

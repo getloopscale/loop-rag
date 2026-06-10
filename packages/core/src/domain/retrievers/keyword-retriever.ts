@@ -9,9 +9,9 @@
  */
 import type { Pool } from 'pg';
 
-import { ScoredChunkSchema } from '../core/chunk/scored-chunk.js';
-import type { ScoredChunk } from '../core/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../core/retrieval/retrieve-params.js';
+import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 
 import { ParamBuilder } from './_internal/param-builder.js';
 import { composeFilter } from './filter-composer.js';

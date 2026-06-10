@@ -21,7 +21,7 @@
 import type { PoolClient } from 'pg';
 
 import type { ChunkedFragment } from '../../chunkers/types.js';
-import { makeId } from '../../core/_shared/id.js';
+import { makeId } from '../../../contract/_shared/id.js';
 
 export async function insertChunksAndEmbeddings(
   client: PoolClient,
