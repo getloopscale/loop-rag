@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **R2.2 `looprag/rerankers` — Reranker DIP interface + local cross-encoder impl**: new subpath `./rerankers` with `Reranker` interface (mirrors Embedder/LlmProvider pattern), `createStubReranker()` (CI), `createLocalReranker()` (`@huggingface/transformers` cross-encoder `ms-marco-MiniLM-L-6-v2`). Pipeline `query()` optionally reranks post-retrieval when `rerank: true` + reranker injected. `QueryOptions` gains `rerank` + `rerank_top_n`. Resolves question #5.
 
 ### Changed
 
