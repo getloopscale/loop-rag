@@ -6,6 +6,7 @@
  * + error class.
  */
 
+import { answerStreamImpl } from './answer-stream.js';
 import { answerImpl } from './answer.js';
 import { ingestImpl } from './ingest.js';
 import { queryImpl } from './query.js';
@@ -53,11 +54,13 @@ export function createAnswerPipeline(deps: PipelineDeps): Pipeline {
     ingest: (input: IngestInput) => ingestImpl(deps, input),
     query: (question: string, opts?: QueryOptions) => queryImpl(deps, question, opts),
     answer: (question: string, opts?: AnswerOptions) => answerImpl(deps, question, opts),
+    answerStream: (question: string, opts?: AnswerOptions) => answerStreamImpl(deps, question, opts),
   };
 }
 
 // Re-exports
 export type {
+  AnswerDelta,
   Pipeline,
   PipelineDeps,
   IngestInput,
