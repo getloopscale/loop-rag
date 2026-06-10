@@ -32,6 +32,8 @@ import type PgBoss from 'pg-boss';
 import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
+import type { AuthVerifier } from './auth/auth-verifier.js';
+import { bearerAuth } from './auth/middleware.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
@@ -53,8 +55,13 @@ import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 
 export interface CreateAppOptions {
-  /** Reserved for future auth injection (per theo-memory `AuthVerifier` shape). */
-  readonly authVerifier?: never;
+  /**
+   * R4.1 cross-cutting / r4-api-auth-baseline T2.1 — injectable AuthVerifier.
+   * When provided, `bearerAuth(authVerifier)` middleware is mounted on `/v1/*`.
+   * When absent + `THEORAG_API_KEY` undefined → auth disabled (dev mode).
+   * When absent + `THEORAG_API_KEY` set → BearerAuthVerifier auto-constructed.
+   */
+  readonly authVerifier?: AuthVerifier;
   /** Reserved for future OTel `Tracer` injection. */
   readonly tracer?: never;
   /** Reserved for future readiness probe (per theo-memory pattern). */
@@ -165,6 +172,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const chunksRepo = resolveChunksRepository(options);
 
   registerHealthzRoute(app);
+
+  // r4-api-auth-baseline T2.1: bearer auth middleware on /v1/*. Mount AFTER
+  // healthz (auth-exempt) and BEFORE all domain routes. Hono executes
+  // middleware along the matched path — ordering is load-bearing.
+  app.use('/v1/*', bearerAuth(options.authVerifier));
+
   registerChunksRoutes(app, chunksRepo);
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
