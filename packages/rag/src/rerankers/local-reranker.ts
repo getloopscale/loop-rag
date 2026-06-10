@@ -27,6 +27,7 @@ export function createLocalReranker(opts: LocalRerankerOptions = {}): Reranker {
   let pipelineInstance: any = null;
 
   async function ensurePipeline(): Promise<(texts: [string, string][]) => Promise<{ score: number }[]>> {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     if (pipelineInstance !== null) return pipelineInstance;
 
     try {
@@ -37,6 +38,7 @@ export function createLocalReranker(opts: LocalRerankerOptions = {}): Reranker {
       pipelineInstance = await pipeline('text-classification', modelId, {
         dtype: 'fp32',
       });
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-return
       return pipelineInstance;
     } catch (err) {
       throw new RerankerError(
