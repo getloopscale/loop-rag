@@ -1,0 +1,46 @@
+/**
+ * R4.1 cross-cutting / r4-api-auth-baseline T1.2 — BearerAuthVerifier.
+ *
+ * Mirrors `@usetheo/memory` src/server/auth/bearer-verifier.ts verbatim.
+ * Reads `THEORAG_API_KEY` from env with fail-closed semantics:
+ *   undefined → auth disabled (alpha mode)
+ *   empty/whitespace → fail-closed (every request 401)
+ *   value → enforce bearer match
+ *
+ * EC-4 absorbed: length-check BEFORE timingSafeEqual (prevents RangeError).
+ */
+import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
+
+import type { AuthVerifier } from './auth-verifier.js';
+
+const THEORAG_API_KEY_ENV = 'THEORAG_API_KEY';
+
+/**
+ * Read the API key from env with fail-closed sentinel semantics.
+ * @param env — process.env or override for testing.
+ */
+export function readApiKey(env: Record<string, string | undefined> = process.env): string | undefined {
+  const raw = env[THEORAG_API_KEY_ENV];
+  if (raw === undefined) return undefined;
+  if (raw.trim() === '') return '';
+  return raw;
+}
+
+export class BearerAuthVerifier implements AuthVerifier {
+  readonly #expected: Buffer;
+  readonly #failClosed: boolean;
+
+  constructor(expectedToken: string) {
+    this.#failClosed = expectedToken === '';
+    this.#expected = Buffer.from(expectedToken, 'utf8');
+  }
+
+  verify(token: string): Promise<boolean> {
+    if (this.#failClosed) return Promise.resolve(false);
+    const received = Buffer.from(token, 'utf8');
+    // EC-4: length-check before timingSafeEqual to avoid RangeError.
+    if (received.length !== this.#expected.length) return Promise.resolve(false);
+    return Promise.resolve(timingSafeEqual(received, this.#expected));
+  }
+}
