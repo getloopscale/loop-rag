@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type PgBoss from 'pg-boss';
 
 import { createApp } from '../../src/server/app.js';
+import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
 
 interface CollectionBody {
   id: string;
@@ -210,5 +212,69 @@ describe('DELETE /v1/collections/:id — delete (R4.1.1 close-out)', () => {
 
     const res2 = await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
     expect(res2.status).toBe(404);
+  });
+});
+
+// F-tests-3 fix: collection webhook emission contract tests (sub-goal 5)
+describe('POST/PATCH/DELETE /v1/collections — webhook emission (R4.1.6 T5.1 / F-tests-3)', () => {
+  function makeQueueAndApp() {
+    const queue = { send: vi.fn().mockResolvedValue('job-1') } as unknown as PgBoss;
+    const webhookRepo = createInMemoryWebhookEndpointsRepository();
+    const app = createApp({ queue, webhookEndpointsRepository: webhookRepo });
+    return { queue, webhookRepo, app };
+  }
+
+  it('POST /v1/collections emits collection.created to active endpoints', async () => {
+    const { queue, webhookRepo, app } = makeQueueAndApp();
+    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'test-col' }),
+    });
+    const sendMock = queue.send as ReturnType<typeof vi.fn>;
+    expect(sendMock).toHaveBeenCalled();
+    const [, jobData] = sendMock.mock.calls[0]!;
+    expect(jobData.payload.event_type).toBe('collection.created');
+  });
+
+  it('PATCH /v1/collections/:id emits collection.updated', async () => {
+    const { queue, webhookRepo, app } = makeQueueAndApp();
+    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    const created = await postCollection(app, { name: 'old' });
+    const sendMock = queue.send as ReturnType<typeof vi.fn>;
+    sendMock.mockClear();
+    await app.request(`/v1/collections/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'new' }),
+    });
+    expect(sendMock).toHaveBeenCalled();
+    const [, jobData] = sendMock.mock.calls[0]!;
+    expect(jobData.payload.event_type).toBe('collection.updated');
+  });
+
+  it('DELETE /v1/collections/:id emits collection.deleted', async () => {
+    const { queue, webhookRepo, app } = makeQueueAndApp();
+    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    const created = await postCollection(app, { name: 'to-delete' });
+    const sendMock = queue.send as ReturnType<typeof vi.fn>;
+    sendMock.mockClear();
+    await app.request(`/v1/collections/${created.id}`, { method: 'DELETE' });
+    expect(sendMock).toHaveBeenCalled();
+    const [, jobData] = sendMock.mock.calls[0]!;
+    expect(jobData.payload.event_type).toBe('collection.deleted');
+  });
+
+  it('best-effort: queue.send failure does NOT fail the collection handler', async () => {
+    const { queue, webhookRepo, app } = makeQueueAndApp();
+    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    (queue.send as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('queue down'));
+    const res = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'resilient' }),
+    });
+    expect(res.status).toBe(201);
   });
 });
