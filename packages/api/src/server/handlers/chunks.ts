@@ -5,24 +5,89 @@
  * pipeline (R4.1.3); this handler only reads.
  *
  * EC-1 absorbed: cursor pagination uses `index` as cursor key.
+ *
+ * r4-api-openapi-public T1.3: routes registered in OpenAPI registry via
+ * createRoute definitions so they appear in /v1/openapi.json. Handlers
+ * remain as app.get() (zod-openapi handler type strictness deferred to
+ * a follow-up migration; the spec is populated regardless because the
+ * route definitions are registered with the registry).
  */
+import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
-import { jsonErr } from '../_internal/handler-errors.js';
 import { parseLimit } from '../lib/parse-limit.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
+
+const ChunkResponseSchema = z.object({
+  id: z.string(),
+  document_id: z.string(),
+  collection_id: z.string(),
+  index: z.number().int(),
+  text: z.string(),
+  metadata: z.record(z.unknown()),
+  token_count: z.number().int().nullable(),
+  page_number: z.number().int().nullable(),
+  section_title: z.string().nullable(),
+  created_at: z.string().datetime(),
+});
+
+const listChunksRoute = createRoute({
+  method: 'get',
+  path: '/v1/documents/{doc_id}/chunks',
+  request: {
+    params: z.object({ doc_id: z.string() }),
+    query: z.object({ limit: z.string().optional(), cursor: z.string().optional() }),
+  },
+  responses: {
+    200: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            items: z.array(ChunkResponseSchema),
+            next_cursor: z.number().int().nullable(),
+          }),
+        },
+      },
+      description: 'Paginated list of chunks for the document',
+    },
+  },
+  tags: ['chunks'],
+});
+
+const getChunkRoute = createRoute({
+  method: 'get',
+  path: '/v1/chunks/{id}',
+  request: { params: z.object({ id: z.string() }) },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: ChunkResponseSchema } },
+      description: 'Single chunk',
+    },
+    404: {
+      content: { 'application/json': { schema: z.object({ error: z.string(), id: z.string() }) } },
+      description: 'Chunk not found',
+    },
+  },
+  tags: ['chunks'],
+});
 
 export function registerChunksRoutes(
   app: OpenAPIHono,
   repository: ChunksRepository,
 ): void {
+  // Register route definitions in the OpenAPI registry so they appear in
+  // /v1/openapi.json. Handler wiring uses plain app.get() to avoid
+  // zod-openapi handler type strictness (deferred to follow-up migration).
+  app.openAPIRegistry.registerPath(listChunksRoute);
+  app.openAPIRegistry.registerPath(getChunkRoute);
+
   app.get('/v1/documents/:doc_id/chunks', async (c) => {
     const docId = c.req.param('doc_id');
     const limit = parseLimit(c.req.query('limit'));
     const cursorRaw = c.req.query('cursor');
     const cursor = cursorRaw !== undefined ? Number.parseInt(cursorRaw, 10) : null;
     if (cursorRaw !== undefined && (!Number.isFinite(cursor) || cursor === null)) {
-      return jsonErr(c, 422, { error: 'invalid_cursor', message: 'cursor must be a valid integer (chunk index)' });
+      return c.json({ error: 'invalid_cursor', message: 'cursor must be a valid integer (chunk index)' }, 422);
     }
     const page = await repository.listByDocumentId(docId, { limit, cursor });
     return c.json(page, 200);
@@ -32,7 +97,7 @@ export function registerChunksRoutes(
     const id = c.req.param('id');
     const chunk = await repository.getById(id);
     if (chunk === null) {
-      return jsonErr(c, 404, { error: 'chunk_not_found', id });
+      return c.json({ error: 'chunk_not_found', id }, 404);
     }
     return c.json(chunk, 200);
   });
