@@ -36,6 +36,7 @@ import { bearerAuth } from './auth/middleware.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
+import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerRetrievalsRoutes } from './handlers/retrievals.js';
@@ -223,6 +224,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   }
   registerDocumentsRoutes(app, docsDeps);
 
+  // M1 content handler registered below, after pipeline construction.
+
   // R4.1.5 /review pass-1 F-arch-3 / F-dom-dp-3 absorption — single
   // `selectEmbedder` invocation per `createApp` call so the LOCKED
   // "ingest+query same embedder" invariant (per `_internal/embedder-selection.ts`
@@ -278,6 +281,14 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       pipeline,
     });
   }
+
+  // M1: document content endpoints (after pipeline construction)
+  registerDocumentsContentRoutes(app, {
+    repository: documentsRepo,
+    chunksRepository: chunksRepo,
+    pipeline,
+    queue: options.queue,
+  });
 
   return app;
 }
