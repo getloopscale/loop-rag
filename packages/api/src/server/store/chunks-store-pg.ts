@@ -71,5 +71,13 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
         .limit(1);
       return rows[0] === undefined ? null : mapRow(rows[0]);
     },
+
+    async deleteByDocumentId(documentId: string): Promise<number> {
+      const result = await db
+        .delete(chunks)
+        .where(eq(chunks.document_id, documentId))
+        .returning({ id: chunks.id });
+      return result.length;
+    },
   };
 }

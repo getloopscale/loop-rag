@@ -38,6 +38,8 @@ export interface ChunksRepository {
     opts?: ListChunksOptions,
   ): Promise<PaginatedChunkList>;
   getById(chunkId: string): Promise<ChunkRecord | null>;
+  /** EC-2 (r4-api-documents-file-upload): delete all chunks for a document before content replacement re-ingest. */
+  deleteByDocumentId(documentId: string): Promise<number>;
 }
 
 /** In-memory impl + seed method for test fixtures. */
@@ -72,6 +74,17 @@ export function createInMemoryChunksRepository(): ChunksRepository & {
 
     getById(chunkId: string): Promise<ChunkRecord | null> {
       return Promise.resolve(store.get(chunkId) ?? null);
+    },
+
+    deleteByDocumentId(documentId: string): Promise<number> {
+      let count = 0;
+      for (const [id, chunk] of store) {
+        if (chunk.document_id === documentId) {
+          store.delete(id);
+          count++;
+        }
+      }
+      return Promise.resolve(count);
     },
   };
 }
