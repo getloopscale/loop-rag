@@ -11,6 +11,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **standardize-project-structure** T1.1 — Workspace directory renamed from `packages/rag/` to `packages/core/` per Architecture Standard D2. npm package name unchanged (`@usetheo/rag`).
+- **standardize-project-structure** T1.2 — Internal layout reorganized: `core/` (Zod schemas) -> `contract/`, pipeline + loaders + chunkers + embedders + retrievers + rerankers + llm-providers -> `domain/`, vectorstore -> `infrastructure/db/`. 18 subpath exports updated. DIP boundary enforced.
+- **standardize-project-structure** T1.3 — 46 unit test files co-located from `__tests__/` to sit next to source files per Architecture Standard D4.
+- **standardize-project-structure** T1.4 — ESLint flat config moved to workspace root per Architecture Standard D5.
+
 ### Deprecated
 
 ### Removed
