@@ -99,6 +99,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
     const [name, data, options] = queue.send.mock.calls[0]!;
     expect(name).toBe('webhook_delivery');
     expect(data).toMatchObject({
+      delivery_id: 'whd_wh_a', // F-arch-1 fix: delivery_id now in job data
       endpoint_id: 'wh_a',
       payload: {
         event_id: 'evt_1',
