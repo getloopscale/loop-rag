@@ -1,0 +1,75 @@
+/**
+ * R4.1.7 T1.2 — Postgres-backed ChunksRepository (Drizzle).
+ *
+ * Read-only. No INSERT/UPDATE/DELETE — chunks are written by the ingest
+ * pipeline (R4.1.3). EC-1 absorbed: pagination cursor = `index` (not `id`)
+ * because the unique index `chunks_document_id_index(document_id, index)`
+ * guarantees ordering + uniqueness per document.
+ */
+import { chunks } from '@usetheo/rag/vectorstore';
+import { and, asc, eq, gt } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { Pool } from 'pg';
+
+import type {
+  ChunkRecord,
+  ChunksRepository,
+  ListChunksOptions,
+  PaginatedChunkList,
+} from './chunks-store.js';
+
+const DEFAULT_LIMIT = 50;
+
+type ChunkRow = typeof chunks.$inferSelect;
+
+function mapRow(row: ChunkRow): ChunkRecord {
+  return {
+    id: row.id,
+    document_id: row.document_id,
+    collection_id: row.collection_id,
+    index: row.index,
+    text: row.text,
+    metadata: row.metadata as Record<string, unknown>,
+    token_count: row.token_count,
+    page_number: row.page_number,
+    section_title: row.section_title,
+    created_at: row.created_at.toISOString(),
+  };
+}
+
+export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
+  const db = drizzle(pool);
+
+  return {
+    async listByDocumentId(
+      documentId: string,
+      opts?: ListChunksOptions,
+    ): Promise<PaginatedChunkList> {
+      const limit = opts?.limit ?? DEFAULT_LIMIT;
+      const cursorIndex = opts?.cursor ?? null;
+      const conditions = [
+        eq(chunks.document_id, documentId),
+        ...(cursorIndex !== null ? [gt(chunks.index, cursorIndex)] : []),
+      ];
+      const rows = await db
+        .select()
+        .from(chunks)
+        .where(and(...conditions))
+        .orderBy(asc(chunks.index))
+        .limit(limit);
+      const items = rows.map(mapRow);
+      const next_cursor =
+        items.length === limit ? (items[items.length - 1]?.index ?? null) : null;
+      return { items, next_cursor };
+    },
+
+    async getById(chunkId: string): Promise<ChunkRecord | null> {
+      const rows = await db
+        .select()
+        .from(chunks)
+        .where(eq(chunks.id, chunkId))
+        .limit(1);
+      return rows[0] === undefined ? null : mapRow(rows[0]);
+    },
+  };
+}
