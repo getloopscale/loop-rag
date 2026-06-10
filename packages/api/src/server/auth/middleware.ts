@@ -14,8 +14,8 @@ import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 
-/** Paths under /v1/* that are auth-exempt (healthz, future openapi.json). */
-const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz']);
+/** Paths under /v1/* that are auth-exempt (healthz, openapi spec). */
+const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/openapi.json']);
 
 /**
  * Build the bearer-auth middleware.
