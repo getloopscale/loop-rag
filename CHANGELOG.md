@@ -19,6 +19,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.22] - 2026-06-10
+
+### Added
+- **R3.3 Streaming answers (SSE)**: `LlmProvider.generateStream?()` returns `AsyncIterable<LlmDelta>`. Impl in OpenAI provider (SDK stream API) + stub (word-level chunking). `pipeline.answerStream()` yields `AnswerDelta` events (`delta` → `citations` → `done`). `AnswerDelta` type exported from `looprag/pipeline`. Gate: `delta_events_count > 1 AND done_event_present AND first_delta_before_done`. 6 new tests.
+
 ## [0.0.0-rc.21] - 2026-06-10
 
 ### Added
