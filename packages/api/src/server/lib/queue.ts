@@ -25,7 +25,21 @@ import PgBoss from 'pg-boss';
  */
 export const JOB_NAMES = Object.freeze({
   INGEST_DOCUMENT: 'ingest_document',
+  WEBHOOK_DELIVERY: 'webhook_delivery',
 } as const);
+
+/**
+ * R4.1.6 T0.2 — DLQ queue name for webhook deliveries that exhausted
+ * `WEBHOOK_DELIVERY_SEND_OPTIONS.retryLimit` retries. pg-boss v10's
+ * `deadLetter: <queue-name>` option auto-redirects exhausted jobs into
+ * this queue at the SQL layer. `server.ts` MUST call `boss.createQueue`
+ * on this name BEFORE the first `boss.send(..., {deadLetter})` per
+ * EC-2 absorbed (DLQ-queue-creation-order).
+ *
+ * NOT a `JOB_NAMES` entry because no worker registers against the DLQ
+ * (it is read-only audit consumed via `GET /v1/webhook_deliveries`).
+ */
+export const WEBHOOK_DELIVERY_DLQ_QUEUE_NAME = 'webhook_delivery_dlq' as const;
 
 /**
  * Job-level send options per EC-15 base policy: `retryLimit: 0` — failures
@@ -50,6 +64,37 @@ export const JOB_NAMES = Object.freeze({
 // `Readonly<{retryLimit:number}>` which would silently accept a rename.
 export const INGEST_SEND_OPTIONS: Readonly<Pick<PgBoss.SendOptions, 'retryLimit'>> = Object.freeze({
   retryLimit: 0,
+});
+
+/**
+ * R4.1.6 T0.2 — send-options for `loopscale_webhook_delivery` jobs.
+ *
+ * EC-1 absorbed: pg-boss v10.4.2 does NOT expose `retryDelayMax`
+ * (added in v11+). The blueprint specified it as a defensive cap;
+ * with `retryLimit: 5` + `retryDelay: 2` + `retryBackoff: true`, the
+ * exponential formula `2 * 2^N` produces delays of {2, 4, 8, 16, 32}s
+ * across attempts 1..5 — peak 32s on attempt 5. Bounded by retryLimit
+ * itself, so the missing ceiling is acceptable for v1. When pg-boss
+ * bumps to v11+ (backlog `r4-api-pg-boss-major-bump`), add
+ * `retryDelayMax: 300` here for defense against any future retryLimit
+ * inflation.
+ *
+ * Per ADR D2 + blueprint Q4: pg-boss first-class DLQ via `deadLetter`
+ * option auto-redirects exhausted jobs into `WEBHOOK_DELIVERY_DLQ_QUEUE_NAME`.
+ * F-pipe-1 typecheck-guard pattern (mirror of INGEST_SEND_OPTIONS): the
+ * Pick narrows against `PgBoss.SendOptions` so a future pg-boss rename
+ * surfaces as a TS error here rather than silent acceptance.
+ *
+ * @see plan ADR D2 / blueprint § Q4 / edge-case-plan EC-1
+ */
+export const WEBHOOK_DELIVERY_SEND_OPTIONS: Readonly<
+  Pick<PgBoss.SendOptions, 'retryLimit' | 'retryDelay' | 'retryBackoff' | 'expireInSeconds' | 'deadLetter'>
+> = Object.freeze({
+  retryLimit: 5,
+  retryDelay: 2,
+  retryBackoff: true,
+  expireInSeconds: 60,
+  deadLetter: WEBHOOK_DELIVERY_DLQ_QUEUE_NAME,
 });
 
 /**
