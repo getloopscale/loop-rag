@@ -68,7 +68,10 @@ const TRANSITIONS: Readonly<Record<DocumentStatus, ReadonlySet<DocumentStatus>>>
     processing: Object.freeze(
       new Set<DocumentStatus>(['ready', 'failed', 'deleting']),
     ),
-    ready: Object.freeze(new Set<DocumentStatus>()),
+    // EC-1 (r4-api-documents-file-upload): ready→pending enables content
+    // replacement via PUT /v1/documents/:id/raw and PUT .../url. The doc
+    // is re-ingested with new content; old chunks are deleted before enqueue.
+    ready: Object.freeze(new Set<DocumentStatus>(['pending'])),
     // F-arch-3 + ADR D6 retry semantics: failed → processing is the
     // explicit operator-triggered retry path (POST /v1/documents/:id/retry).
     // Worker on pickup consults checkpoints (T3.3 + F-arch-4 fix) and
@@ -77,8 +80,10 @@ const TRANSITIONS: Readonly<Record<DocumentStatus, ReadonlySet<DocumentStatus>>>
     deleting: Object.freeze(new Set<DocumentStatus>()),
   });
 
+// EC-1: ready removed from TERMINAL — it now has ready→pending for content
+// replacement. failed stays terminal (retry uses failed→processing, not pending).
 const TERMINAL: ReadonlySet<DocumentStatus> = Object.freeze(
-  new Set<DocumentStatus>(['ready', 'failed', 'deleting']),
+  new Set<DocumentStatus>(['failed', 'deleting']),
 );
 
 const CANCELLABLE: ReadonlySet<DocumentStatus> = Object.freeze(
