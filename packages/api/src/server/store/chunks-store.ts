@@ -1,0 +1,77 @@
+/**
+ * R4.1.7 T1.1 — ChunksRepository interface + in-memory impl.
+ *
+ * Read-only repository for chunks. The ingest pipeline (R4.1.3) is the sole
+ * writer; this interface exposes only reads. Per ADR D1, no mutation methods.
+ *
+ * EC-1 absorbed: cursor pagination uses `index` as cursor key (not `id`)
+ * because the unique index `chunks_document_id_index(document_id, index)`
+ * guarantees ordering + uniqueness per document.
+ */
+
+export interface ChunkRecord {
+  readonly id: string;
+  readonly document_id: string;
+  readonly collection_id: string;
+  readonly index: number;
+  readonly text: string;
+  readonly metadata: Readonly<Record<string, unknown>>;
+  readonly token_count: number | null;
+  readonly page_number: number | null;
+  readonly section_title: string | null;
+  readonly created_at: string;
+}
+
+export interface PaginatedChunkList {
+  readonly items: readonly ChunkRecord[];
+  readonly next_cursor: number | null;
+}
+
+export interface ListChunksOptions {
+  readonly limit?: number | undefined;
+  readonly cursor?: number | null | undefined;
+}
+
+export interface ChunksRepository {
+  listByDocumentId(
+    documentId: string,
+    opts?: ListChunksOptions,
+  ): Promise<PaginatedChunkList>;
+  getById(chunkId: string): Promise<ChunkRecord | null>;
+}
+
+/** In-memory impl + seed method for test fixtures. */
+export function createInMemoryChunksRepository(): ChunksRepository & {
+  seed(chunk: ChunkRecord): ChunkRecord;
+} {
+  const store = new Map<string, ChunkRecord>();
+
+  return {
+    seed(chunk: ChunkRecord): ChunkRecord {
+      store.set(chunk.id, chunk);
+      return chunk;
+    },
+
+    listByDocumentId(
+      documentId: string,
+      opts?: ListChunksOptions,
+    ): Promise<PaginatedChunkList> {
+      const limit = opts?.limit ?? 50;
+      const cursorIndex = opts?.cursor ?? null;
+      const forDoc = Array.from(store.values())
+        .filter((c) => c.document_id === documentId)
+        .sort((a, b) => a.index - b.index);
+      const startIdx =
+        cursorIndex === null ? 0 : forDoc.findIndex((c) => c.index > cursorIndex);
+      if (startIdx < 0) return Promise.resolve({ items: [], next_cursor: null });
+      const page = forDoc.slice(startIdx, startIdx + limit);
+      const next_cursor =
+        page.length === limit ? (page[page.length - 1]?.index ?? null) : null;
+      return Promise.resolve({ items: page, next_cursor });
+    },
+
+    getById(chunkId: string): Promise<ChunkRecord | null> {
+      return Promise.resolve(store.get(chunkId) ?? null);
+    },
+  };
+}
