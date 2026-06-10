@@ -11,7 +11,7 @@ Plug your own embedder, retriever, reranker, and LLM — every stage is a swappa
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-7C3AED?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tests](https://img.shields.io/badge/tests-674%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-681%20passing-brightgreen?style=flat-square)](#testing)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api)
 [![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
@@ -132,8 +132,11 @@ Built on [Hono](https://hono.dev) with auto-generated [OpenAPI 3.1](https://swag
 | `POST` | `/v1/documents/url` | Ingest from URL |
 | `PUT` | `/v1/documents/:id/raw` | Replace content + re-ingest |
 | `PUT` | `/v1/documents/:id/url` | Replace from URL + re-ingest |
+| `PUT` | `/v1/documents/:id/file` | Replace file (multipart) + re-ingest |
 | `GET` | `/v1/documents` | List documents |
 | `GET` | `/v1/documents/:id` | Get document |
+| `GET` | `/v1/documents/:id/content` | Get processed text content |
+| `GET` | `/v1/documents/:id/summary` | LLM-generated summary (BETA) |
 | `PATCH` | `/v1/documents/:id` | Update metadata |
 | `DELETE` | `/v1/documents/:id` | Delete document + cascade |
 | `POST` | `/v1/retrievals` | Hybrid search (vector / keyword / hybrid) |
@@ -217,11 +220,11 @@ pnpm lint                    # zero warnings
 
 | Metric | Value |
 |---|---|
-| Contract tests | 674 passing (332 lib + 342 API) |
+| Contract tests | 681 passing (332 lib + 349 API) |
 | Test files | 83 |
 | Integration tests | 53 (against `ankane/pgvector:v0.5.1`) |
 | DIP interfaces | 7 (Loader, Chunker, Embedder, Retriever, Reranker, LlmProvider, Pipeline) |
-| REST endpoints | 20+ |
+| REST endpoints | 28 |
 
 ## Roadmap
 
