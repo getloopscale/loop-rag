@@ -36,7 +36,8 @@ import type { Retriever, VectorRetrieverOptions } from './types.js';
 /** R0.2 schema vector width. EC-3 absorbed: embedder output dimensions
  * MUST equal this value or the factory throws RetrieverError before
  * issuing SQL (avoids raw pg `expected 1536 dimensions, not N` leak). */
-export const EMBEDDINGS_DIM = 1536;
+import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
+export const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
 
 interface RawRetrievalRow {
   id: string;

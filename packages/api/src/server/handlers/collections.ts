@@ -60,17 +60,8 @@ async function emitCollectionEvent(
   }
 }
 
-async function readJsonBody<T extends object>(c: Context): Promise<T> {
-  try {
-    const parsed = (await c.req.json()) as unknown;
-    if (parsed && typeof parsed === 'object') {
-      return parsed as T;
-    }
-  } catch {
-    // Missing body or non-JSON content-type — slice mínimo is lax.
-  }
-  return {} as T;
-}
+// DRY: shared helper (code review finding #78)
+import { readJsonBody } from './_internal/helpers.js';
 
 function notFound(c: Context, id: string): Response {
   return c.json({ error: 'collection_not_found', id }, 404);

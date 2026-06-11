@@ -110,17 +110,8 @@ interface DocumentsRoutesDeps {
   readonly dnsResolver?: DnsResolver;
 }
 
-async function readJsonBody<T extends object>(c: Context): Promise<T> {
-  try {
-    const parsed = (await c.req.json()) as unknown;
-    if (parsed !== null && typeof parsed === 'object') {
-      return parsed as T;
-    }
-  } catch {
-    // lax: missing body / non-JSON content-type
-  }
-  return {} as T;
-}
+// DRY: shared helper (code review finding #78)
+import { readJsonBody } from './_internal/helpers.js';
 
 function notFound(c: Context, id: string): Response {
   return c.json({ error: 'document_not_found', id }, 404);
