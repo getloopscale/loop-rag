@@ -129,7 +129,7 @@ export function registerDocumentsContentRoutes(
 
     const pending = await deps.repository.get(id);
     if (pending !== undefined) {
-      const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { document_id: id }, INGEST_SEND_OPTIONS);
+      const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: id }, INGEST_SEND_OPTIONS);
       if (jobId !== null) {
         await deps.repository.update(id, { metadata: { ...pending.metadata, job_id: jobId } });
       }

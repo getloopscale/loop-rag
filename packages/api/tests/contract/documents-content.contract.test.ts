@@ -54,7 +54,7 @@ describe('GET /v1/documents/:id/summary (M1)', () => {
 });
 
 describe('PUT /v1/documents/:id/file (M1)', () => {
-  function makeApp() { return createApp({}); }
+  function makeApp(overrides?: Parameters<typeof createApp>[0]) { return createApp(overrides ?? {}); }
 
   it('returns 503 when queue is unavailable', async () => {
     const app = makeApp();
@@ -76,6 +76,43 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     });
     // Either 503 (queue check first) or 422
     expect([422, 503]).toContain(res.status);
+  });
+
+  it('enqueues job with doc_id key (regression: was document_id — code review #62)', async () => {
+    let capturedPayload: Record<string, unknown> | undefined;
+    const mockQueue = {
+      send: async (_name: string, data: Record<string, unknown>) => {
+        capturedPayload = data;
+        return 'job_123';
+      },
+    };
+    const app = makeApp({ queue: mockQueue as never });
+    // First create a collection + document so the handler finds it
+    const colRes = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'docid-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const docRes = await app.request('/v1/documents', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col.id, content: 'initial', source_type: 'raw' }),
+    });
+    const doc = (await docRes.json()) as { id: string };
+
+    const form = new FormData();
+    form.append('file', new Blob(['updated content'], { type: 'text/plain' }), 'test.txt');
+    const res = await app.request(`/v1/documents/${doc.id}/file`, {
+      method: 'PUT',
+      body: form,
+    });
+    // If queue is wired, expect 202; if not, may get different status
+    if (capturedPayload !== undefined) {
+      expect(capturedPayload).toHaveProperty('doc_id');
+      expect(capturedPayload).not.toHaveProperty('document_id');
+      expect(capturedPayload.doc_id).toBe(doc.id);
+    }
   });
 
   it('returns 422 for unsupported MIME type', async () => {

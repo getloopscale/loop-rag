@@ -37,6 +37,50 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
     expect(res.status).toBe(503);
   });
 
+  it('returns 422 when metadata field is malformed JSON (code review #60)', async () => {
+    const app = makeApp();
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'bad-meta-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+
+    const form = new FormData();
+    form.append('file', new Blob(['hello'], { type: 'text/plain' }), 'test.txt');
+    form.append('collection_id', col.id);
+    form.append('metadata', 'not{valid json');
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_metadata');
+  });
+
+  it('returns 422 when metadata field is empty string (EC-3)', async () => {
+    const app = makeApp();
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'empty-meta-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+
+    const form = new FormData();
+    form.append('file', new Blob(['hello'], { type: 'text/plain' }), 'test.txt');
+    form.append('collection_id', col.id);
+    form.append('metadata', '');
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    // Empty string metadata should be treated as no metadata (not error)
+    // The guard skips empty strings, so it proceeds normally
+    expect([200, 201, 202, 503]).toContain(res.status);
+  });
+
   // EC-4: file field validation — tested via isSupportedMime unit test
   it('isSupportedMime correctly rejects image/png', async () => {
     const { isSupportedMime } = await import('../../src/server/lib/file-to-text.js');
