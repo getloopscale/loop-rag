@@ -74,9 +74,18 @@ export function rateLimitMiddleware(opts: RateLimitOptions = {}): MiddlewareHand
       return;
     }
 
+    // Use socket remote address by default. Only trust X-Forwarded-For when
+    // LOOPKNOWLEDGE_TRUSTED_PROXY is set (code review finding #8 — spoofable header).
+    const socketAddr = (c.env as Record<string, unknown>)?.['incoming']
+      ? ((c.env as Record<string, { socket?: { remoteAddress?: string } }>)['incoming']?.socket?.remoteAddress)
+      : undefined;
+    const trustedProxy = process.env['LOOPKNOWLEDGE_TRUSTED_PROXY'];
+    const clientIp = trustedProxy !== undefined
+      ? (c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? socketAddr ?? 'unknown')
+      : (socketAddr ?? 'unknown');
     const key = extractRateLimitKey(
       c.req.header('authorization'),
-      c.req.header('x-forwarded-for') ?? 'unknown',
+      clientIp,
     );
 
     if (!counter.check(key)) {

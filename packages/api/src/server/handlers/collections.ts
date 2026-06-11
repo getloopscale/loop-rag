@@ -98,7 +98,15 @@ export function registerCollectionsRoutes(
   });
 
   app.get('/v1/collections', async (c) => {
-    return c.json({ items: await repository.list() }, 200);
+    const limitRaw = c.req.query('limit');
+    const offsetRaw = c.req.query('offset');
+    const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
+    const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
+    const all = await repository.list();
+    const total = all.length;
+    const items = all.slice(offset, offset + limit);
+    c.header('X-Total-Count', String(total));
+    return c.json({ items }, 200);
   });
 
   app.get('/v1/collections/:id', async (c) => {
