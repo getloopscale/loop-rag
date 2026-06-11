@@ -367,10 +367,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   app.get('/v1/documents', async (c) => {
     const collectionId = c.req.query('collection_id');
+    const limitRaw = c.req.query('limit');
+    const offsetRaw = c.req.query('offset');
+    const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
+    const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
     const items = await deps.repository.list(
       collectionId === undefined ? undefined : { collection_id: collectionId },
     );
-    return c.json({ items }, 200);
+    const total = items.length;
+    const paginated = items.slice(offset, offset + limit);
+    c.header('X-Total-Count', String(total));
+    return c.json({ items: paginated }, 200);
   });
 
   app.get('/v1/documents/:id', async (c) => {
