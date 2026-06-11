@@ -40,7 +40,8 @@ import { isForeignKeyViolation, isUniqueViolation } from '../lib/pg-errors.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
 import { sha256 } from '../lib/sha256-hash.js';
 import {
-  assertPublicUrl,
+  assertPublicUrlPinned,
+  fetchWithPinnedDns,
   UrlSafetyError,
   type DnsResolver,
 } from '../lib/url-safety.js';
@@ -312,10 +313,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       );
     }
 
-    // EC-1: SSRF guard BEFORE fetch
-    let safeUrl: URL;
+    // EC-1: SSRF guard BEFORE fetch — pinned DNS to prevent TOCTOU rebinding
+    let pinned: import('../lib/url-safety.js').PinnedUrl;
     try {
-      safeUrl = await assertPublicUrl(body.url, deps.dnsResolver);
+      pinned = await assertPublicUrlPinned(body.url, deps.dnsResolver);
     } catch (err) {
       if (err instanceof UrlSafetyError) {
         return c.json({ error: 'url_unsafe', reason: err.reason, url: body.url }, 422);
@@ -323,13 +324,15 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       throw err;
     }
     // F-dom-10 fix: strip URL userinfo before persisting source_uri
+    const safeUrl = pinned.url;
     safeUrl.username = '';
     safeUrl.password = '';
 
     const fetcher =
       deps.fetcher ??
-      (async (url: string): Promise<string> => {
-        const res = await fetch(url);
+      (async (_url: string): Promise<string> => {
+        // Use pinned DNS to prevent rebinding between validation and fetch
+        const res = await fetchWithPinnedDns(pinned);
         if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
         // F-dom-4 fix: enforce fetch body size cap
         const contentLength = res.headers.get('content-length');
@@ -581,10 +584,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_url', detail: 'url must be a non-empty string' }, 422);
     }
 
-    // SSRF guard
+    // SSRF guard — pinned DNS
     let safeUrl: URL;
     try {
-      safeUrl = await assertPublicUrl(body.url, deps.dnsResolver);
+      const pinnedResult = await assertPublicUrlPinned(body.url, deps.dnsResolver);
+      safeUrl = pinnedResult.url;
     } catch (err) {
       if (err instanceof UrlSafetyError) {
         return c.json({ error: 'url_unsafe', reason: err.reason, url: body.url }, 422);

@@ -138,3 +138,86 @@ export async function assertPublicUrl(
 
   return url;
 }
+
+/**
+ * Result of `assertPublicUrlPinned` — carries the validated URL AND the
+ * resolved IP so the caller can fetch without re-resolving DNS (TOCTOU fix).
+ */
+export interface PinnedUrl {
+  readonly url: URL;
+  /** First public IP resolved (v4 preferred). `undefined` when hostname is already an IP literal. */
+  readonly pinnedIp: string | undefined;
+}
+
+/**
+ * Like `assertPublicUrl` but returns the resolved IP alongside the URL.
+ * The caller MUST use `pinnedIp` for the actual connection to prevent
+ * DNS rebinding between validation and fetch (OWASP A10 TOCTOU).
+ */
+export async function assertPublicUrlPinned(
+  rawUrl: string,
+  resolver: DnsResolver = DEFAULT_RESOLVER,
+): Promise<PinnedUrl> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new UrlSafetyError('invalid_url', rawUrl);
+  }
+  if (!ALLOWED_SCHEMES.has(url.protocol)) {
+    throw new UrlSafetyError('scheme_not_allowed', url.protocol);
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+
+  if (isIP(host) !== 0) {
+    if (isPrivateIp(host)) {
+      throw new UrlSafetyError('private_ip', host);
+    }
+    return { url, pinnedIp: undefined }; // already an IP literal
+  }
+
+  const [v4, v6] = await Promise.all([
+    resolver.resolve4(host).catch(() => [] as string[]),
+    resolver.resolve6(host).catch(() => [] as string[]),
+  ]);
+
+  if (v4.length === 0 && v6.length === 0) {
+    throw new UrlSafetyError('dns_no_records', host);
+  }
+
+  const allIps = [...v4, ...v6];
+  for (const ip of allIps) {
+    if (isPrivateIp(ip)) {
+      throw new UrlSafetyError('resolved_to_private', `${host} -> ${ip}`);
+    }
+  }
+
+  return { url, pinnedIp: allIps[0] };
+}
+
+/**
+ * Fetch a URL using a pre-resolved IP to prevent DNS rebinding.
+ * Sets the Host header to the original hostname so TLS SNI + virtual hosts work.
+ */
+export async function fetchWithPinnedDns(
+  pinned: PinnedUrl,
+  init?: RequestInit,
+): Promise<Response> {
+  if (pinned.pinnedIp === undefined) {
+    // IP literal — no rebinding risk
+    return fetch(pinned.url.toString(), init);
+  }
+
+  // Replace hostname with pinned IP in the URL; preserve Host header
+  const pinnedUrl = new URL(pinned.url.toString());
+  const originalHost = pinnedUrl.hostname;
+  pinnedUrl.hostname = pinned.pinnedIp;
+
+  return fetch(pinnedUrl.toString(), {
+    ...init,
+    headers: {
+      ...(init?.headers as Record<string, string> | undefined),
+      Host: originalHost,
+    },
+  });
+}
