@@ -1,3 +1,4 @@
+import { DEFAULT_EMBEDDING_DIM } from '@usetheo/rag/contract/_shared';
 /**
  * Composition root helper — wires real lib stage closures (R1.1 loader +
  * R1.2 chunker + R1.3 embedder + R1.4 storage) into a single
@@ -168,11 +169,11 @@ export function buildDefaultStageExecutor(
         // future embedder swap produces wrong-dim vectors, fail fast
         // here instead of leaking to pgvector's CHECK constraint (late,
         // expensive: storeStage already opened a transaction).
-        if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== 1536) {
+        if (embedded.vectors.length > 0 && embedded.vectors[0]?.length !== DEFAULT_EMBEDDING_DIM) {
           throw new Error(
             `[worker] embedder produced unexpected vector dim ` +
               `${embedded.vectors[0]?.length ?? 'undefined'} for doc=${doc.id}; ` +
-              `expected 1536 (pgvector schema R0.2)`,
+              `expected ${DEFAULT_EMBEDDING_DIM} (pgvector schema R0.2)`,
           );
         }
         return {
