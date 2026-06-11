@@ -188,7 +188,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       description:
         'REST distribution surface for LoopScaleRag — RAG pipeline endpoints ' +
         '(collections, documents, retrievals, answers, webhooks, chunks) + health.',
-      license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+      license: { name: 'Apache-2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' },
     },
   });
 

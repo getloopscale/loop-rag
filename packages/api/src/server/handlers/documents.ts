@@ -502,9 +502,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     const hash = sha256(content);
     const name = typeof body['name'] === 'string' && body['name'] !== '' ? body['name'] : file.name;
-    const metadataRaw = typeof body['metadata'] === 'string'
-      ? (JSON.parse(body['metadata']) as Record<string, unknown>)
-      : {};
+    let metadataRaw: Record<string, unknown> = {};
+    if (typeof body['metadata'] === 'string' && body['metadata'] !== '') {
+      try {
+        metadataRaw = JSON.parse(body['metadata']) as Record<string, unknown>;
+      } catch {
+        return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
+      }
+    }
     const input: CreateDocumentInput = {
       collection_id: collectionId,
       name,
