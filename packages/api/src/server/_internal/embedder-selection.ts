@@ -1,3 +1,4 @@
+import { DEFAULT_EMBEDDING_DIM } from '@usetheo/rag/contract/_shared';
 /**
  * R4.1.4 /review F-xval-2 + F-dom-dp-4 absorption — shared embedder
  * selection helper used by both `createApp` (HTTP retrieval path) AND
@@ -31,5 +32,5 @@ export function selectEmbedder(opts: SelectEmbedderOptions = {}): Embedder {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
   const hasOpenAI = (env['OPENAI_API_KEY'] ?? '').length > 0;
-  return hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({ dimensions: 1536 });
+  return hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({ dimensions: DEFAULT_EMBEDDING_DIM });
 }
