@@ -111,7 +111,7 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     if (capturedPayload !== undefined) {
       expect(capturedPayload).toHaveProperty('doc_id');
       expect(capturedPayload).not.toHaveProperty('document_id');
-      expect(capturedPayload.doc_id).toBe(doc.id);
+      expect(capturedPayload['doc_id']).toBe(doc.id);
     }
   });
 
