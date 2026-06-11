@@ -82,13 +82,46 @@ interface OpenAIChatCompletion {
   };
 }
 
+/** Build the params object for OpenAI chat completions. */
+function buildChatParams(
+  model: string,
+  messages: Message[],
+  callOpts?: GenerateOptions,
+  stream?: boolean,
+): Record<string, unknown> {
+  const params: Record<string, unknown> = {
+    model,
+    messages: messages.map((m) => ({ role: m.role, content: m.content })),
+  };
+  if (stream) params['stream'] = true;
+  if (callOpts?.temperature !== undefined) params['temperature'] = callOpts.temperature;
+  if (callOpts?.maxTokens !== undefined) params['max_completion_tokens'] = callOpts.maxTokens;
+  if (callOpts?.signal !== undefined) params['signal'] = callOpts.signal;
+  return params;
+}
+
+/** EC-5: defensive partial-usage coercion. */
+function parseUsage(
+  u: { prompt_tokens?: number | null; completion_tokens?: number | null; total_tokens?: number | null } | null | undefined,
+): LlmResponse['usage'] {
+  if (!u || u.prompt_tokens == null || u.completion_tokens == null || u.total_tokens == null) {
+    return undefined;
+  }
+  return { promptTokens: u.prompt_tokens, completionTokens: u.completion_tokens, totalTokens: u.total_tokens };
+}
+
+/** Wrap error with LlmProviderError unless it's AbortError or already typed. */
+function wrapLlmError(e: unknown, context: string, model: string): never {
+  if (e instanceof Error && e.name === 'AbortError') throw e;
+  if (e instanceof LlmProviderError) throw e;
+  throw new LlmProviderError(context, e, { model });
+}
+
 export function createOpenAILlmProvider(
   opts: OpenAILlmProviderOptions,
 ): LlmProvider {
   if (!opts.apiKey || typeof opts.apiKey !== 'string') {
-    throw new LlmProviderError('apiKey is required', null, {
-      provided: typeof opts.apiKey,
-    });
+    throw new LlmProviderError('apiKey is required', null, { provided: typeof opts.apiKey });
   }
 
   const client: OpenAIChatClient =
@@ -106,79 +139,32 @@ export function createOpenAILlmProvider(
       const model = callOpts?.model ?? defaultModel;
       try {
         const result = await executeWithBackoff(async () => {
-          const params: Record<string, unknown> = {
-            model,
-            messages: messages.map((m) => ({ role: m.role, content: m.content })),
-          };
-          if (callOpts?.temperature !== undefined) {
-            params['temperature'] = callOpts.temperature;
-          }
-          if (callOpts?.maxTokens !== undefined) {
-            params['max_completion_tokens'] = callOpts.maxTokens;
-          }
-          if (callOpts?.signal !== undefined) {
-            params['signal'] = callOpts.signal;
-          }
-          const raw = await client.chat.completions.create(params);
+          const raw = await client.chat.completions.create(buildChatParams(model, messages, callOpts));
           return raw as OpenAIChatCompletion;
         });
 
         const choice = result.choices[0];
         if (!choice) {
-          throw new LlmProviderError('OpenAI returned zero choices', null, {
-            id: result.id,
-            model,
-          });
+          throw new LlmProviderError('OpenAI returned zero choices', null, { id: result.id, model });
         }
 
-        // EC-5 absorbed: defensive partial-usage coercion
-        const usage = (() => {
-          const u = result.usage;
-          if (
-            !u ||
-            u.prompt_tokens == null ||
-            u.completion_tokens == null ||
-            u.total_tokens == null
-          ) {
-            return undefined;
-          }
-          return {
-            promptTokens: u.prompt_tokens,
-            completionTokens: u.completion_tokens,
-            totalTokens: u.total_tokens,
-          };
-        })();
-
+        const usage = parseUsage(result.usage);
         return {
-          // EC-6 absorbed: null content → '' coercion (tool_calls path)
-          text: choice.message.content ?? '',
+          text: choice.message.content ?? '', // EC-6: null content → '' coercion
           finishReason: choice.finish_reason,
-          ...(usage !== undefined && { usage }),
+          ...(usage !== undefined ? { usage } : {}),
           raw: result,
         };
       } catch (e) {
-        // AbortError propagates unwrapped (EC-4 R1.3 pattern from executeWithBackoff)
-        if (e instanceof Error && e.name === 'AbortError') throw e;
-        if (e instanceof LlmProviderError) throw e;
-        throw new LlmProviderError('OpenAI completion failed', e, { model });
+        wrapLlmError(e, 'OpenAI completion failed', model);
       }
     },
 
-    // R3.3: streaming via OpenAI SDK stream API
     async *generateStream(messages: Message[], callOpts?: GenerateOptions): AsyncIterable<LlmDelta> {
       const model = callOpts?.model ?? defaultModel;
       try {
-        const params: Record<string, unknown> = {
-          model,
-          messages: messages.map((m) => ({ role: m.role, content: m.content })),
-          stream: true,
-        };
-        if (callOpts?.temperature !== undefined) params['temperature'] = callOpts.temperature;
-        if (callOpts?.maxTokens !== undefined) params['max_completion_tokens'] = callOpts.maxTokens;
+        const stream = await client.chat.completions.create(buildChatParams(model, messages, callOpts, true));
 
-        const stream = await client.chat.completions.create(params);
-
-        // OpenAI SDK returns an async iterable of chunk objects when stream: true
         for await (const chunk of stream as AsyncIterable<{
           choices: { delta: { content?: string | null }; finish_reason: string | null }[];
           usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null;
@@ -190,18 +176,13 @@ export function createOpenAILlmProvider(
           const finishReason = choice.finish_reason as LlmResponse['finishReason'] | null;
 
           if (finishReason !== null) {
-            const usage = chunk.usage != null
-              ? { promptTokens: chunk.usage.prompt_tokens, completionTokens: chunk.usage.completion_tokens, totalTokens: chunk.usage.total_tokens }
-              : undefined;
-            yield { text, finishReason, usage };
+            yield { text, finishReason, usage: parseUsage(chunk.usage) };
           } else if (text !== '') {
             yield { text };
           }
         }
       } catch (e) {
-        if (e instanceof Error && e.name === 'AbortError') throw e;
-        if (e instanceof LlmProviderError) throw e;
-        throw new LlmProviderError('OpenAI streaming failed', e, { model });
+        wrapLlmError(e, 'OpenAI streaming failed', model);
       }
     },
   };
