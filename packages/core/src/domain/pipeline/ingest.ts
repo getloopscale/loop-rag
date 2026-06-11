@@ -34,7 +34,8 @@ import { PipelineError } from './types.js';
  * of this length; otherwise the INSERT would fail at the DB layer. We
  * guard at the orchestrator boundary so callers see PipelineError not
  * pg constraint violation. */
-const EMBEDDINGS_DIM = 1536;
+import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
+const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
 
 function validateDocId(doc_id: unknown): string {
   // EC-4 absorbed: whitespace-only is REJECTED. Without trim(), '   ' is
