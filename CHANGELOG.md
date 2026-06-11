@@ -11,6 +11,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **code-review-fixes-p0-p1** T0.1 — Fix silent data corruption: PUT /v1/documents/:id/file sent `document_id` but worker expected `doc_id` in job payload. Content re-ingest now works.
+- **code-review-fixes-p0-p1** T0.2 — Guard `JSON.parse` of multipart metadata field: malformed JSON now returns 422 instead of unhandled 500.
+- **code-review-fixes-p0-p1** T0.3 — Fix license mismatch: README and OpenAPI spec corrected from MIT to Apache-2.0 (matching LICENSE file).
+- **code-review-fixes-p0-p1** T1.3 — BREAKING: GET /v1/documents and GET /v1/collections now support `?limit=N&offset=N` pagination. Default limit=100, max=1000. Response includes `X-Total-Count` header.
+- **code-review-fixes-p0-p1** T1.4 — Rate-limit key derived from socket IP by default. X-Forwarded-For only trusted when `LOOPRAG_TRUSTED_PROXY` env var is set.
 - **standardize-project-structure** T1.1 — Workspace directory renamed from `packages/rag/` to `packages/core/` per Architecture Standard D2. npm package name unchanged (`looprag`).
 - **standardize-project-structure** T1.2 — Internal layout reorganized: `core/` (Zod schemas) -> `contract/`, pipeline + loaders + chunkers + embedders + retrievers + rerankers + llm-providers -> `domain/`, vectorstore -> `infrastructure/db/`. 18 subpath exports updated. DIP boundary enforced.
 - **standardize-project-structure** T1.3 — 46 unit test files co-located from `__tests__/` to sit next to source files per Architecture Standard D4.
