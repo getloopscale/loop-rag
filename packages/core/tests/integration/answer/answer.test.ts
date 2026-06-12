@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AnswerSchema } from '../../../src/core/answer/answer.js';
-import { CreateAnswerParamsSchema } from '../../../src/core/answer/create-answer-params.js';
-import { makeId } from '../../../src/core/_shared/id.js';
+import { AnswerSchema } from '../../../src/contract/answer/answer.js';
+import { CreateAnswerParamsSchema } from '../../../src/contract/answer/create-answer-params.js';
+import { makeId } from '../../../src/contract/_shared/id.js';
 
 /**
  * Answer integration tests are SHAPE-focused — the actual LLM call is out of

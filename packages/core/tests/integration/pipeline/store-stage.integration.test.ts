@@ -10,10 +10,10 @@
  */
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
-import { makeId } from '../../../src/core/_shared/id.js';
-import { storeStage } from '../../../src/pipeline/stages/store-stage.js';
-import type { EmbeddedDoc } from '../../../src/pipeline/stages/types.js';
-import type { ChunkedFragment } from '../../../src/chunkers/types.js';
+import { makeId } from '../../../src/contract/_shared/id.js';
+import { storeStage } from '../../../src/domain/pipeline/stages/store-stage.js';
+import type { EmbeddedDoc } from '../../../src/domain/pipeline/stages/types.js';
+import type { ChunkedFragment } from '../../../src/domain/chunkers/types.js';
 
 import { describeIntegration } from '../_helpers/env.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';

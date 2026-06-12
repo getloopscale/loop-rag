@@ -20,8 +20,8 @@
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { createVectorRetriever } from '../../../src/retrievers/index.js';
-import { RetrieveParamsSchema } from '../../../src/core/retrieval/retrieve-params.js';
+import { createVectorRetriever } from '../../../src/domain/retrievers/index.js';
+import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';

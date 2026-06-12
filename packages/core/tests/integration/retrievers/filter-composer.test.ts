@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   composeFilter,
   FILTER_DEPTH_CAP,
-} from '../../../src/retrievers/filter-composer.js';
+} from '../../../src/domain/retrievers/filter-composer.js';
 // R1.4.x T1.1: also import via the public subpath barrel to prove the
 // post-move re-export path resolves correctly (matches scenario #5 of the
 // T4.1 dogfood gate locked title contract).
@@ -11,9 +11,9 @@ import {
   composeFilter as composeFilterFromBarrel,
   FILTER_DEPTH_CAP as FILTER_DEPTH_CAP_FROM_BARREL,
   ParamBuilder as ParamBuilderFromBarrel,
-} from '../../../src/retrievers/index.js';
-import { ParamBuilder } from '../../../src/retrievers/_internal/param-builder.js';
-import { RetrieverError } from '../../../src/retrievers/types.js';
+} from '../../../src/domain/retrievers/index.js';
+import { ParamBuilder } from '../../../src/domain/retrievers/_internal/param-builder.js';
+import { RetrieverError } from '../../../src/domain/retrievers/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 

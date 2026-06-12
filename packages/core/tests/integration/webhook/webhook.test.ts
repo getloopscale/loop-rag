@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { WebhookPayloadSchema } from '../../../src/core/webhook/index.js';
+import { WebhookPayloadSchema } from '../../../src/contract/webhook/index.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 import { makeWebhookEndpointRow } from '../_helpers/factories.js';

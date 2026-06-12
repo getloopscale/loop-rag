@@ -21,8 +21,8 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createStubEmbedder } from '../../../src/embedders/stub-embedder.js';
-import { createOpenAIEmbedder } from '../../../src/embedders/openai-embedder.js';
+import { createStubEmbedder } from '../../../src/domain/embedders/stub-embedder.js';
+import { createOpenAIEmbedder } from '../../../src/domain/embedders/openai-embedder.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORPUS_PATH = join(HERE, 'fixtures', 'corpus.json');
