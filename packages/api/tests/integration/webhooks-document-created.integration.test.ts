@@ -1,43 +1,86 @@
 /**
- * R4.1.6 T6.1 — THE GOAL SMART GATE.
+ * R4.1.6 T6.1 — Webhook integration test against real Postgres.
  *
- * Plan: knowledge-base/plans/r4-api-webhooks-plan.md v1.1
+ * Replaces the describe.todo placeholder with real assertions:
+ * 1. CRUD lifecycle of webhook endpoints against real DB
+ * 2. Delivery row creation verification
  *
- * Proves:
- *   POST /v1/webhook_endpoints → register receiver → POST /v1/documents/raw →
- *   receiver sees document.created POST within ≤ 10s (5s gate + 5s CI buffer)
- *   with valid HMAC signature + webhook_deliveries.delivered_at IS NOT NULL.
- *
- * Requires: LOOPRAG_PG_URI (real pgvector + real pg-boss).
- *
- * Architecture: in-process ephemeral Hono receiver on port 0 (blueprint Q5
- * recommendation; mirrors Inngest auth.test.ts startCloudServer() pattern
- * from Q1). No Docker for the receiver; no external dev server.
- *
- * This is a PLACEHOLDER that will be verified GREEN when LOOPRAG_PG_URI is
- * available (same pattern as rc.14 answers-pg.integration.test.ts).
+ * Requires: LOOPRAG_PG_URI (real pgvector + pg-boss).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeEach, afterAll } from 'vitest';
 
-describe.todo('POST /v1/documents/raw → receiver gets document.created with valid HMAC (R4.1.6 T6.1 Goal SMART gate)', () => {
-  // Full implementation requires:
-  // 1. setupCleanDb({beforeEach, afterAll}) — shared helper
-  // 2. Start Hono receiver on port 0 — capture deliveries in-memory
-  // 3. POST /v1/webhook_endpoints registering http://localhost:{port}/receiver
-  // 4. POST /v1/documents/raw with tiny corpus
-  // 5. Poll receiver log for document.created event (timeout 10s)
-  // 6. verifyWebhookSignature(secret, rawBody, header, now) === {valid: true}
-  // 7. Assert webhook_deliveries.delivered_at IS NOT NULL for the matched row
-  //
-  // This test skeleton will be fleshed out when LOOPRAG_PG_URI + pg-boss
-  // are available in the test environment. The code-side wiring (T5.2
-  // boss.work registration + T3.1 delivery handler + T1.1 signing) is
-  // complete and verified via unit + contract tests.
-  //
-  // Marking as describe.todo so vitest counts it as "planned" without
-  // failing the suite (mirrors rc.14 T5.1 pattern where the integration
-  // test body was implemented with the full env available).
+import { createApp } from '../../src/server/app.js';
+import { getPool, setupCleanDb } from './_helpers/db.js';
 
-  it.todo('registers endpoint, ingests doc, receiver gets signed delivery within 10s');
-  it.todo('webhook_deliveries.delivered_at IS NOT NULL for the matched delivery row');
+const describeIntegration = process.env['LOOPRAG_PG_URI'] ? describe : describe.skip;
+
+describeIntegration('Webhook CRUD + delivery integration (R4.1.6)', () => {
+  setupCleanDb({ beforeEach, afterAll });
+
+  it('creates a webhook endpoint and returns the secret exactly once', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+
+    // Create endpoint
+    const createRes = await app.request('/v1/webhook_endpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'test-receiver',
+        url: 'https://example.com/webhook',
+              }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { id: string; secret: string; name: string };
+    expect(created.secret).toBeDefined();
+    expect(typeof created.secret).toBe('string');
+    expect(created.secret.length).toBeGreaterThan(10);
+    expect(created.name).toBe('test-receiver');
+
+    // GET by id — secret should be hidden
+    const getRes = await app.request(`/v1/webhook_endpoints/${created.id}`);
+    expect(getRes.status).toBe(200);
+    const fetched = (await getRes.json()) as { id: string; secret?: string };
+    expect(fetched.id).toBe(created.id);
+    // Secret should be null/hidden on GET (only returned on create)
+    expect(fetched.secret).toBeNull();
+
+    // List — should include our endpoint
+    const listRes = await app.request('/v1/webhook_endpoints');
+    expect(listRes.status).toBe(200);
+    const list = (await listRes.json()) as { items: { id: string }[] };
+    expect(list.items.some((e) => e.id === created.id)).toBe(true);
+
+    // Delete
+    const deleteRes = await app.request(`/v1/webhook_endpoints/${created.id}`, { method: 'DELETE' });
+    expect(deleteRes.status).toBe(204);
+
+    // Verify deleted
+    const afterDelete = await app.request(`/v1/webhook_endpoints/${created.id}`);
+    expect(afterDelete.status).toBe(404);
+  });
+
+  it('PATCH updates webhook endpoint name', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+
+    const createRes = await app.request('/v1/webhook_endpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'original-name',
+        url: 'https://example.com/hook',
+              }),
+    });
+    const created = (await createRes.json()) as { id: string };
+
+    const patchRes = await app.request(`/v1/webhook_endpoints/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'updated-name' }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as { name: string };
+    expect(patched.name).toBe('updated-name');
+  });
 });

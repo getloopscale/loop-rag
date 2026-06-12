@@ -173,6 +173,32 @@ interface IngestJobDeps {
  *  - EC-3 propagation: storeStage may return `aborted: true` via ctx;
  *    worker skips final `status='ready'` transition (row is gone).
  */
+/** Background status poll — aborts on status='deleting' OR row absence (CC extraction from handler). */
+function createStatusPoll(
+  docId: string,
+  deps: Pick<IngestJobDeps, 'docsRepo' | 'logger'>,
+): { controller: AbortController; pollTimer: ReturnType<typeof setInterval> } {
+  const controller = new AbortController();
+  let polling = false;
+  const pollTimer = setInterval(() => {
+    if (polling) return;
+    polling = true;
+    void (async () => {
+      try {
+        const fresh = await deps.docsRepo.get(docId);
+        if (fresh === undefined || fresh.status === 'deleting') {
+          controller.abort();
+        }
+      } catch (err) {
+        deps.logger.error({ err, docId }, 'status poll error; continuing');
+      } finally {
+        polling = false;
+      }
+    })();
+  }, 500);
+  return { controller, pollTimer };
+}
+
 export function createIngestJobHandler(
   deps: IngestJobDeps,
 ): (job: IngestJobPayload) => Promise<void> {
@@ -183,35 +209,8 @@ export function createIngestJobHandler(
     if (initial.status === 'deleting') return; // EC-3 cancel before work started
     if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
 
-    // T3.2 — per-job AbortController + background status poll. Aborts on
-    // status='deleting' OR row absence (EC-2). 500ms tick is empirical
-    // trade-off (fast enough to react before next OpenAI batch; slow
-    // enough to avoid hammering Postgres).
-    //
-    // F-inf-5 absorbed (review MEDIUM): re-entrancy guard via `polling`
-    // flag ensures only ONE tick is in-flight at a time — missed ticks
-    // are dropped (next tick re-attempts), bounded resource use under
-    // sustained pg slowness.
-    const controller = new AbortController();
-    let polling = false;
-    const pollTimer = setInterval(() => {
-      if (polling) return;
-      polling = true;
-      void (async () => {
-        try {
-          const fresh = await deps.docsRepo.get(docId);
-          if (fresh === undefined || fresh.status === 'deleting') {
-            controller.abort();
-          }
-        } catch (err) {
-          // EC-1 absorbed: log + continue. Transient pg error MUST NOT
-          // silently disable mid-stage cancellation. Next tick retries.
-          deps.logger.error({ err, docId }, 'status poll error; continuing');
-        } finally {
-          polling = false;
-        }
-      })();
-    }, 500);
+    // T3.2 — per-job AbortController + background status poll (extracted for CC).
+    const { controller, pollTimer } = createStatusPoll(docId, deps);
 
     try {
       // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): the

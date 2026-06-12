@@ -1,0 +1,83 @@
+/**
+ * Marker-based citation extraction — pure functions.
+ *
+ * Per plan r1-5-pipeline-orchestrator v1.1 T2.1 + blueprint D3 / Q8:
+ *  - `formatChunksForPrompt(chunks)` injects `[shortId]` markers into the
+ *    LLM prompt; the LLM is instructed (via T2.2 prompt) to cite using
+ *    these markers verbatim.
+ *  - `extractCitations(text, shortIdMap)` runs regex over the LLM emission
+ *    to recover chunk_ids. Mirrors r2r `extract_citations` pattern
+ *    (`.../r2r/py/core/utils/__init__.py:29-52`) — proven 5+ years in
+ *    production; deterministic given LLM follows marker discipline.
+ *  - EC-3 absorbed: short_id collision handling — when two chunks share
+ *    the same last-7-char shortId, the second falls back to last-8-char
+ *    discriminator. Both prompt and shortIdMap stay consistent so
+ *    `extractCitations` recovers both chunk_ids on round-trip.
+ *  - R3.1 upgrade path (DEFERRED): structured-output via OpenAI
+ *    `response_format: { type: 'json_schema' }` would force model to emit
+ *    `{ chunk_id: string }[]` directly. Marker approach chosen for R1.5
+ *    because: zero extra LLM calls + stub provider can emit markers
+ *    verbatim → full Goal SMART gate (c) determinism.
+ */
+
+import type { Citation } from '../../../contract/answer/citation.js';
+import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
+
+export interface FormattedChunks {
+  /** Prompt-ready text — each chunk on its own line, prefixed with
+   * `[shortId] {text}`. Newline-separated for readability in LLM context. */
+  text: string;
+  /** Map from shortId (7 or 8 char marker token) to the originating
+   * ScoredChunk — caller threads this into `extractCitations`. */
+  shortIdMap: Map<string, ScoredChunk>;
+}
+
+/** Derive a short marker token from a cuid2 chunk_id. The last 7 chars are
+ * URL-safe lowercase-alpha-num (cuid2 character set) — regex-compatible.
+ * Per R0.1 D2 + D10, chunk IDs are `chk_` + 24-char cuid2 body. */
+export function shortIdFor(chunkId: string): string {
+  return chunkId.slice(-7);
+}
+
+const CITATION_PATTERN = /\[([a-z0-9_]{7,8})\]/gi;
+
+export function formatChunksForPrompt(chunks: ScoredChunk[]): FormattedChunks {
+  const shortIdMap = new Map<string, ScoredChunk>();
+  const lines: string[] = [];
+  for (const chunk of chunks) {
+    const shortId = shortIdFor(chunk.id);
+    if (shortIdMap.has(shortId)) {
+      // EC-3 collision discriminator: use last 8 chars as alternate key.
+      const altId = chunk.id.slice(-8);
+      shortIdMap.set(altId, chunk);
+      lines.push(`[${altId}] ${chunk.text}`);
+    } else {
+      shortIdMap.set(shortId, chunk);
+      lines.push(`[${shortId}] ${chunk.text}`);
+    }
+  }
+  return { text: lines.join('\n\n'), shortIdMap };
+}
+
+export function extractCitations(
+  text: string,
+  shortIdMap: Map<string, ScoredChunk>,
+): Citation[] {
+  if (!text) return [];
+  const seen = new Set<string>();
+  const citations: Citation[] = [];
+  for (const match of text.matchAll(CITATION_PATTERN)) {
+    const shortId = match[1]!.toLowerCase();
+    if (seen.has(shortId)) continue;
+    seen.add(shortId);
+    // shortIdMap keys are stored as-emitted (preserve their case).
+    // We do a case-insensitive lookup by checking both as-is and lowercase.
+    const chunk = shortIdMap.get(shortId) ?? shortIdMap.get(match[1]!);
+    if (!chunk) continue; // ignore hallucinated markers
+    citations.push({
+      document_id: chunk.document_id,
+      chunk_id: chunk.id,
+    });
+  }
+  return citations;
+}

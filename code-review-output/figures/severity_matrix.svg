@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 310" font-family="system-ui,sans-serif" font-size="12">
+  <style>
+    .header{fill:#1a1a2e;font-weight:bold;font-size:14px}
+    .cell{stroke:#ccc;stroke-width:1}
+    .lab{fill:#333;font-size:10px}
+    .cnt{fill:#fff;font-size:12px;font-weight:bold;text-anchor:middle;dominant-baseline:central}
+    .h{fill:#c0392b}.m{fill:#d35400}.l{fill:#d4ac0d}.i{fill:#2980b9}.z{fill:#ecf0f1}
+    .cnt-dark{fill:#333;font-size:12px;font-weight:bold;text-anchor:middle;dominant-baseline:central}
+  </style>
+  <text x="320" y="22" text-anchor="middle" class="header">Severity x Category Matrix (120 findings)</text>
+  <!-- Col headers -->
+  <text x="145" y="48" class="lab" text-anchor="middle">security</text>
+  <text x="210" y="48" class="lab" text-anchor="middle">concurr.</text>
+  <text x="275" y="48" class="lab" text-anchor="middle">contract</text>
+  <text x="340" y="48" class="lab" text-anchor="middle">err.hndl</text>
+  <text x="405" y="48" class="lab" text-anchor="middle">complex.</text>
+  <text x="470" y="48" class="lab" text-anchor="middle">test</text>
+  <text x="535" y="48" class="lab" text-anchor="middle">other</text>
+  <!-- Row headers -->
+  <text x="72" y="82" class="lab" text-anchor="end">High</text>
+  <text x="72" y="127" class="lab" text-anchor="end">Medium</text>
+  <text x="72" y="172" class="lab" text-anchor="end">Low</text>
+  <text x="72" y="217" class="lab" text-anchor="end">Info</text>
+  <!-- High row -->
+  <rect x="115" y="62" width="60" height="36" class="cell h"/><text x="145" y="80" class="cnt">1</text>
+  <rect x="180" y="62" width="60" height="36" class="cell z"/>
+  <rect x="245" y="62" width="60" height="36" class="cell z"/>
+  <rect x="310" y="62" width="60" height="36" class="cell z"/>
+  <rect x="375" y="62" width="60" height="36" class="cell z"/>
+  <rect x="440" y="62" width="60" height="36" class="cell h"/><text x="470" y="80" class="cnt">1</text>
+  <rect x="505" y="62" width="60" height="36" class="cell z"/>
+  <!-- Medium row -->
+  <rect x="115" y="107" width="60" height="36" class="cell m"/><text x="145" y="125" class="cnt">2</text>
+  <rect x="180" y="107" width="60" height="36" class="cell m"/><text x="210" y="125" class="cnt">1</text>
+  <rect x="245" y="107" width="60" height="36" class="cell m"/><text x="275" y="125" class="cnt">4</text>
+  <rect x="310" y="107" width="60" height="36" class="cell m"/><text x="340" y="125" class="cnt">3</text>
+  <rect x="375" y="107" width="60" height="36" class="cell m"/><text x="405" y="125" class="cnt">28</text>
+  <rect x="440" y="107" width="60" height="36" class="cell m"/><text x="470" y="125" class="cnt">5</text>
+  <rect x="505" y="107" width="60" height="36" class="cell m"/><text x="535" y="125" class="cnt">5</text>
+  <!-- Low row -->
+  <rect x="115" y="152" width="60" height="36" class="cell l"/><text x="145" y="170" class="cnt-dark">1</text>
+  <rect x="180" y="152" width="60" height="36" class="cell l"/><text x="210" y="170" class="cnt-dark">1</text>
+  <rect x="245" y="152" width="60" height="36" class="cell l"/><text x="275" y="170" class="cnt-dark">4</text>
+  <rect x="310" y="152" width="60" height="36" class="cell l"/><text x="340" y="170" class="cnt-dark">4</text>
+  <rect x="375" y="152" width="60" height="36" class="cell z"/>
+  <rect x="440" y="152" width="60" height="36" class="cell l"/><text x="470" y="170" class="cnt-dark">4</text>
+  <rect x="505" y="152" width="60" height="36" class="cell l"/><text x="535" y="170" class="cnt-dark">19</text>
+  <!-- Info row -->
+  <rect x="115" y="197" width="60" height="36" class="cell z"/>
+  <rect x="180" y="197" width="60" height="36" class="cell z"/>
+  <rect x="245" y="197" width="60" height="36" class="cell z"/>
+  <rect x="310" y="197" width="60" height="36" class="cell z"/>
+  <rect x="375" y="197" width="60" height="36" class="cell i"/><text x="405" y="215" class="cnt">2</text>
+  <rect x="440" y="197" width="60" height="36" class="cell i"/><text x="470" y="215" class="cnt">1</text>
+  <rect x="505" y="197" width="60" height="36" class="cell i"/><text x="535" y="215" class="cnt">34</text>
+  <!-- Legend -->
+  <text x="115" y="260" class="lab">Blocking: 3 findings (1 high SSRF, 1 medium Dockerfile, 1 medium bare-catch)</text>
+  <text x="115" y="275" class="lab">"other" column = completeness(31) + maturity(12) + design_pattern(6) + performance(3) + magic_number(3) + code(3)</text>
+  <text x="115" y="290" class="lab">0 critical findings. 28 medium-complexity = cyclomatic complexity above McCabe threshold.</text>
+</svg>

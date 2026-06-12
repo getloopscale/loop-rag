@@ -14,6 +14,8 @@ import { createId } from '@paralleldrive/cuid2';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
+import { z } from 'zod';
+
 import { enqueueWebhookDelivery } from '../_internal/webhook-enqueuer.js';
 import type {
   CollectionsRepository,
@@ -60,17 +62,20 @@ async function emitCollectionEvent(
   }
 }
 
-async function readJsonBody<T extends object>(c: Context): Promise<T> {
-  try {
-    const parsed = (await c.req.json()) as unknown;
-    if (parsed && typeof parsed === 'object') {
-      return parsed as T;
-    }
-  } catch {
-    // Missing body or non-JSON content-type — slice mínimo is lax.
-  }
-  return {} as T;
-}
+// DRY: shared helper (code review finding #78)
+import { readJsonBody } from './_internal/helpers.js';
+
+/** Zod schema for POST /v1/collections — strict rejects unknown fields (T1.4). */
+const CreateCollectionSchema = z.object({
+  name: z.string().min(1).max(64).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+}).strict();
+
+/** Zod schema for PATCH /v1/collections/:id — strict rejects unknown fields (T1.4). */
+const UpdateCollectionSchema = z.object({
+  name: z.string().min(1).max(64).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+}).strict();
 
 function notFound(c: Context, id: string): Response {
   return c.json({ error: 'collection_not_found', id }, 404);
@@ -91,14 +96,27 @@ export function registerCollectionsRoutes(
   webhookDeps?: CollectionsWebhookDeps,
 ): void {
   app.post('/v1/collections', async (c) => {
-    const body = await readJsonBody<CreateCollectionInput>(c);
+    let body: CreateCollectionInput;
+    try {
+      body = await readJsonBody(c, CreateCollectionSchema) as CreateCollectionInput;
+    } catch (err) {
+      return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
+    }
     const collection = await repository.create(body);
     await emitCollectionEvent(webhookDeps, 'collection.created', collection.name ?? collection.id);
     return c.json(collection, 201);
   });
 
   app.get('/v1/collections', async (c) => {
-    return c.json({ items: await repository.list() }, 200);
+    const limitRaw = c.req.query('limit');
+    const offsetRaw = c.req.query('offset');
+    const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
+    const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
+    const all = await repository.list();
+    const total = all.length;
+    const items = all.slice(offset, offset + limit);
+    c.header('X-Total-Count', String(total));
+    return c.json({ items }, 200);
   });
 
   app.get('/v1/collections/:id', async (c) => {
@@ -110,7 +128,12 @@ export function registerCollectionsRoutes(
 
   app.patch('/v1/collections/:id', async (c) => {
     const id = c.req.param('id');
-    const body = await readJsonBody<UpdateCollectionInput>(c);
+    let body: UpdateCollectionInput;
+    try {
+      body = await readJsonBody(c, UpdateCollectionSchema) as UpdateCollectionInput;
+    } catch (err) {
+      return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
+    }
     const updated = await repository.update(id, body);
     if (updated === undefined) return notFound(c, id);
     await emitCollectionEvent(webhookDeps, 'collection.updated', updated.name ?? id);
