@@ -23,9 +23,9 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createVectorRetriever } from '../../../src/retrievers/index.js';
-import { createStubEmbedder } from '../../../src/embedders/stub-embedder.js';
-import { RetrieveParamsSchema } from '../../../src/core/retrieval/retrieve-params.js';
+import { createVectorRetriever } from '../../../src/domain/retrievers/index.js';
+import { createStubEmbedder } from '../../../src/domain/embedders/stub-embedder.js';
+import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 import {

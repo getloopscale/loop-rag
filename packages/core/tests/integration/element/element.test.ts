@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ElementSchema } from '../../../src/core/element/element.js';
-import { makeId } from '../../../src/core/_shared/id.js';
+import { ElementSchema } from '../../../src/contract/element/element.js';
+import { makeId } from '../../../src/contract/_shared/id.js';
 
 /**
  * Element integration tests focus on shape round-trip via Zod. The actual

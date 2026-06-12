@@ -10,7 +10,7 @@ import OpenAI from 'openai';
 // hoisted; safe in this file because no test relies on the REAL tiktoken
 // for its assertion (only the live-gated T3.2 OpenAI test uses real tokens,
 // and it SKIPs without OPENAI_API_KEY).
-vi.mock('../../../src/chunkers/tiktoken-tokenizer.js', () => ({
+vi.mock('../../../src/domain/chunkers/tiktoken-tokenizer.js', () => ({
   createTiktokenTokenizer: vi.fn(() => ({
     encode: () => [],
     decode: () => '',
@@ -18,14 +18,14 @@ vi.mock('../../../src/chunkers/tiktoken-tokenizer.js', () => ({
   })),
 }));
 
-import { createOpenAIEmbedder } from '../../../src/embedders/openai-embedder.js';
-import { EmbedderError } from '../../../src/embedders/types.js';
+import { createOpenAIEmbedder } from '../../../src/domain/embedders/openai-embedder.js';
+import { EmbedderError } from '../../../src/domain/embedders/types.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
-} from '../../../src/embedders/openai-tables.js';
-import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
-import type { Tokenizer } from '../../../src/chunkers/types.js';
+} from '../../../src/domain/embedders/openai-tables.js';
+import { createTiktokenTokenizer } from '../../../src/domain/chunkers/tiktoken-tokenizer.js';
+import type { Tokenizer } from '../../../src/domain/chunkers/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 

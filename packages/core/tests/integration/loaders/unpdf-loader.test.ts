@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-import { createUnpdfLoader } from '../../../src/loaders/unpdf-loader.js';
-import { LoaderError } from '../../../src/loaders/types.js';
+import { createUnpdfLoader } from '../../../src/domain/loaders/unpdf-loader.js';
+import { LoaderError } from '../../../src/domain/loaders/types.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
 

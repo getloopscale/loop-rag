@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { executeWithBackoff } from '../../../../src/embedders/_internal/execute-with-backoff.js';
-import { EmbedderError } from '../../../../src/embedders/types.js';
+import { executeWithBackoff } from '../../../../src/domain/embedders/_internal/execute-with-backoff.js';
+import { EmbedderError } from '../../../../src/domain/embedders/types.js';
 
 /** Stubs setTimeout to invoke its callback synchronously and records the
  * declared delay. Avoids real timers AND avoids Vitest fake-timer scheduler
