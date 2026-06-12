@@ -32,6 +32,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - **code-review-fixes-p0-p1** T1.6 — Fix SSRF DNS rebinding in PUT /v1/documents/:id/url: default fetcher now uses `fetchWithPinnedDns` instead of plain `fetch`, matching POST handler behavior.
 - **code-review-fixes-p0-p1** T1.7 — Dockerfile runtime stage now installs only production dependencies via `pnpm install --prod`, reducing image size and attack surface.
+- **code-review-fixes-p2-p4** T1.4 — POST /v1/collections, PATCH /v1/collections/:id, and PATCH /v1/documents/:id now validate request body with Zod `.strict()`, rejecting unknown fields with 422.
+- **code-review-fixes-p2-p4** T1.7 — Rate-limiter sliding-window Map now bounded at 10,000 entries (configurable via `LOOPRAG_RATE_LIMIT_MAX_BUCKETS`). Oldest entries evicted when cap reached, preventing memory exhaustion under unique-key traffic.
 
 ## [0.0.0-rc.23] - 2026-06-10
 

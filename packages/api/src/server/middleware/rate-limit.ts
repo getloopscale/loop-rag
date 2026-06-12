@@ -17,13 +17,35 @@ interface WindowEntry {
 }
 
 const WINDOW_MS = 60_000;
+/** Max entries before oldest are evicted. Prevents unbounded growth under unique-key traffic (finding #210). */
+const MAX_BUCKETS = Number(process.env['LOOPRAG_RATE_LIMIT_MAX_BUCKETS'] ?? 10_000);
 
-export function createSlidingWindowCounter(rpm: number): SlidingWindowCounter {
+export function createSlidingWindowCounter(rpm: number, maxBuckets = MAX_BUCKETS): SlidingWindowCounter {
   const windows = new Map<string, WindowEntry>();
+
+  /** Evict expired entries first; if still at cap, drop oldest by insertion order (making room for 1 new entry). */
+  function evictIfNeeded(now: number): void {
+    if (windows.size < maxBuckets) return;
+    // Pass 1: remove expired windows (cheap — O(n) but n is bounded by maxBuckets+1)
+    for (const [k, v] of windows) {
+      if (now - v.windowStart >= WINDOW_MS) windows.delete(k);
+    }
+    // Pass 2: if still at/over cap, delete oldest by Map insertion order to make room
+    if (windows.size >= maxBuckets) {
+      const excess = windows.size - maxBuckets + 1;
+      let deleted = 0;
+      for (const k of windows.keys()) {
+        if (deleted >= excess) break;
+        windows.delete(k);
+        deleted++;
+      }
+    }
+  }
 
   function getOrReset(key: string, now: number): WindowEntry {
     const entry = windows.get(key);
     if (entry === undefined || now - entry.windowStart >= WINDOW_MS) {
+      evictIfNeeded(now);
       const fresh = { count: 0, windowStart: now };
       windows.set(key, fresh);
       return fresh;
