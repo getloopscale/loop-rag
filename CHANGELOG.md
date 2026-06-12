@@ -11,6 +11,17 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **code-review-fixes-p0-p1** T0.1 — Fix silent data corruption: PUT /v1/documents/:id/file sent `document_id` but worker expected `doc_id` in job payload. Content re-ingest now works.
+- **code-review-fixes-p0-p1** T0.2 — Guard `JSON.parse` of multipart metadata field: malformed JSON now returns 422 instead of unhandled 500.
+- **code-review-fixes-p0-p1** T0.3 — Fix license mismatch: README and OpenAPI spec corrected from MIT to Apache-2.0 (matching LICENSE file).
+- **code-review-fixes-p0-p1** T1.3 — BREAKING: GET /v1/documents and GET /v1/collections now support `?limit=N&offset=N` pagination. Default limit=100, max=1000. Response includes `X-Total-Count` header.
+- **code-review-fixes-p0-p1** T1.2 — Prompt injection mitigation in GET /v1/documents/:id/summary: document content wrapped in XML delimiters with explicit instruction boundaries.
+- **code-review-fixes-p0-p1** T1.4 — Rate-limit key derived from socket IP by default. X-Forwarded-For only trusted when `LOOPKNOWLEDGE_TRUSTED_PROXY` env var is set.
+- **standardize-project-structure** T1.1 — Workspace directory renamed from `packages/rag/` to `packages/core/` per Architecture Standard D2. npm package name unchanged (`looprag`).
+- **standardize-project-structure** T1.2 — Internal layout reorganized: `core/` (Zod schemas) -> `contract/`, pipeline + loaders + chunkers + embedders + retrievers + rerankers + llm-providers -> `domain/`, vectorstore -> `infrastructure/db/`. 18 subpath exports updated. DIP boundary enforced.
+- **standardize-project-structure** T1.3 — 46 unit test files co-located from `__tests__/` to sit next to source files per Architecture Standard D4.
+- **standardize-project-structure** T1.4 — ESLint flat config moved to workspace root per Architecture Standard D5.
+
 ### Deprecated
 
 ### Removed
@@ -18,6 +29,19 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+- **code-review-fixes-p0-p1** T1.6 — Fix SSRF DNS rebinding in PUT /v1/documents/:id/url: default fetcher now uses `fetchWithPinnedDns` instead of plain `fetch`, matching POST handler behavior.
+- **code-review-fixes-p0-p1** T1.7 — Dockerfile runtime stage now installs only production dependencies via `pnpm install --prod`, reducing image size and attack surface.
+- **code-review-fixes-p2-p4** T1.4 — POST /v1/collections, PATCH /v1/collections/:id, and PATCH /v1/documents/:id now validate request body with Zod `.strict()`, rejecting unknown fields with 422.
+- **code-review-fixes-p2-p4** T1.7 — Rate-limiter sliding-window Map now bounded at 10,000 entries (configurable via `LOOPKNOWLEDGE_RATE_LIMIT_MAX_BUCKETS`). Oldest entries evicted when cap reached, preventing memory exhaustion under unique-key traffic.
+- **code-review-fixes-p2-p4** T1.5 — Webhook enqueuer now skips `queue.send` when `recordDelivery` fails (prevents jobs with empty `delivery_id`). Delivery worker catches `NonRetriableDeliveryError` and completes the job instead of letting pg-boss retry 4xx/3xx/EC-7 failures 5 times.
+- **code-review-fixes-p2-p4** T1.6 — PUT /raw and PUT /url skip enqueue when doc is already `pending`/`processing` (idempotency guard against duplicate ingest jobs from concurrent PUTs). Last-write-wins accepted as correct PUT semantics per ADR.
+- **code-review-fixes-p2-p4** T0.1/T1.3 — Cyclomatic complexity reduced across 10 hotspots: `isPrivateIpv4` lookup table (CC 22→4), `createInMemoryDocumentsRepository` helpers (CC 22→12), `createOpenAIEmbedder` validation extraction (CC 19→10), `createApp` pipeline-deps extraction (CC 16→10), cancel-job deduplication via `tryCancelActiveJob` (4 sites→1), domain error mapping via `mapDomainErrorToResponse` (answers+retrievals), multipart parse extraction, worker status-poll extraction. 10→1 function above CC=15.
+- **code-review-fixes-p2-p4** T1.8 — DRY: `MAX_RAW_CONTENT_BYTES` extracted to shared helpers (was duplicated in documents.ts + documents-content.ts).
+
+### Fixed
+
+- 27 core integration test files with broken imports after `src/` restructuring (T1.2). All 32 integration test files now pass (237 tests).
 
 ## [0.0.0-rc.23] - 2026-06-10
 

@@ -1,0 +1,141 @@
+{
+  "name": "looprag",
+  "version": "0.0.0-rc.0",
+  "description": "Open-source RAG (Retrieval-Augmented Generation) engine for the LoopScale ecosystem. Pre-release.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./contract": {
+      "types": "./src/contract/index.ts",
+      "default": "./src/contract/index.ts"
+    },
+    "./contract/_shared": {
+      "types": "./src/contract/_shared/index.ts",
+      "default": "./src/contract/_shared/index.ts"
+    },
+    "./contract/collection": {
+      "types": "./src/contract/collection/index.ts",
+      "default": "./src/contract/collection/index.ts"
+    },
+    "./contract/document": {
+      "types": "./src/contract/document/index.ts",
+      "default": "./src/contract/document/index.ts"
+    },
+    "./contract/chunk": {
+      "types": "./src/contract/chunk/index.ts",
+      "default": "./src/contract/chunk/index.ts"
+    },
+    "./contract/retrieval": {
+      "types": "./src/contract/retrieval/index.ts",
+      "default": "./src/contract/retrieval/index.ts"
+    },
+    "./contract/webhook": {
+      "types": "./src/contract/webhook/index.ts",
+      "default": "./src/contract/webhook/index.ts"
+    },
+    "./contract/element": {
+      "types": "./src/contract/element/index.ts",
+      "default": "./src/contract/element/index.ts"
+    },
+    "./contract/answer": {
+      "types": "./src/contract/answer/index.ts",
+      "default": "./src/contract/answer/index.ts"
+    },
+    "./loaders": {
+      "types": "./src/domain/loaders/index.ts",
+      "default": "./src/domain/loaders/index.ts"
+    },
+    "./chunkers": {
+      "types": "./src/domain/chunkers/index.ts",
+      "default": "./src/domain/chunkers/index.ts"
+    },
+    "./embedders": {
+      "types": "./src/domain/embedders/index.ts",
+      "default": "./src/domain/embedders/index.ts"
+    },
+    "./retrievers": {
+      "types": "./src/domain/retrievers/index.ts",
+      "default": "./src/domain/retrievers/index.ts"
+    },
+    "./rerankers": {
+      "types": "./src/domain/rerankers/index.ts",
+      "default": "./src/domain/rerankers/index.ts"
+    },
+    "./llm-providers": {
+      "types": "./src/domain/llm-providers/index.ts",
+      "default": "./src/domain/llm-providers/index.ts"
+    },
+    "./pipeline": {
+      "types": "./src/domain/pipeline/index.ts",
+      "default": "./src/domain/pipeline/index.ts"
+    },
+    "./vectorstore": {
+      "types": "./src/infrastructure/db/index.ts",
+      "default": "./src/infrastructure/db/index.ts"
+    }
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "src/**/*.ts",
+    "!src/**/__tests__/**",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-d.ts"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.contract.json",
+    "build": "tsc -p tsconfig.build.json",
+    "test:type": "tsc --noEmit -p tsconfig.contract.json --strict",
+    "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern",
+    "test": "vitest run --config vitest.contract.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "pretest:e2e": "pnpm run build",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "db:push": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPKNOWLEDGE_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push",
+    "db:generate": "drizzle-kit generate",
+    "publish:check": "npm publish --dry-run --tag next"
+  },
+  "dependencies": {
+    "@paralleldrive/cuid2": "^2.3.1",
+    "drizzle-orm": "^0.45.0",
+    "pg": "^8.13.0",
+    "pgvector": "^0.2.1",
+    "rehype-parse": "^9.0.0",
+    "remark-parse": "^11.0.0",
+    "tiktoken": "^1.0.22",
+    "unified": "^11.0.0",
+    "unpdf": "~1.6.2",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/hast": "^3.0.4",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^20.0.0",
+    "@types/pg": "^8.11.0",
+    "drizzle-kit": "^0.31.0",
+    "eslint": "^9.0.0",
+    "eslint-plugin-import": "^2.30.0",
+    "jiti": "^2.7.0",
+    "typescript": "^5.4.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.0.0"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^3.0.0",
+    "openai": "^6.41.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/getloopscale/rag-engine.git",
+    "directory": "packages/rag"
+  },
+  "bugs": {
+    "url": "https://github.com/getloopscale/rag-engine/issues"
+  },
+  "homepage": "https://getloopscale.com"
+}

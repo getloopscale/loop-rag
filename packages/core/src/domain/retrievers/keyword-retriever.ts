@@ -1,0 +1,115 @@
+/**
+ * R2.1 — Keyword retriever via Postgres FTS (tsvector + ts_rank).
+ *
+ * Per ADR D1: uses `to_tsquery('english', query)` for matching and
+ * `ts_rank(text_search, query)` for scoring. Falls back to
+ * `plainto_tsquery` when `to_tsquery` fails (malformed query).
+ *
+ * Requires migration 0002_add_text_search.sql (tsvector generated column + GIN index).
+ */
+import type { Pool } from 'pg';
+
+import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
+
+import { ParamBuilder } from './_internal/param-builder.js';
+import { composeFilter } from './filter-composer.js';
+import { RetrieverError } from './types.js';
+import type { Retriever } from './types.js';
+
+export interface KeywordRetrieverOptions {
+  pool: Pool;
+}
+
+interface RawKeywordRow {
+  id: string;
+  text: string;
+  score: number | string;
+  index: number;
+  metadata: Record<string, unknown> | null;
+  document_id: string;
+  document_name: string;
+  document_metadata: Record<string, unknown> | null;
+}
+
+export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever {
+  const { pool } = opts;
+
+  return {
+    async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
+      if (params.top_k === 0) return [];
+
+      const builder = new ParamBuilder();
+      const queryPh = builder.bind(params.query);
+      const filterRes = composeFilter(params.filter, builder);
+      const collPh =
+        params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      const limitPh = builder.bind(params.top_k);
+
+      // FTS query with fallback from to_tsquery to plainto_tsquery
+      const tsQueryExpr = `(
+        CASE
+          WHEN length(${queryPh}) > 0 THEN
+            COALESCE(
+              to_tsquery('english', ${queryPh}),
+              plainto_tsquery('english', ${queryPh})
+            )
+          ELSE plainto_tsquery('english', ${queryPh})
+        END
+      )`;
+
+      const conditions = ['c.text_search @@ ' + tsQueryExpr];
+      if (filterRes.where !== '') conditions.push(filterRes.where);
+      if (collPh !== undefined) conditions.push(`c.collection_id = ${collPh}`);
+
+      const sql = `
+        SELECT
+          c.id, c.text, c.index, c.metadata,
+          c.document_id, d.name AS document_name, d.metadata AS document_metadata,
+          ts_rank(c.text_search, ${tsQueryExpr}) AS score
+        FROM chunks c
+        JOIN documents d ON d.id = c.document_id
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY score DESC
+        LIMIT ${limitPh}
+      `;
+
+      try {
+        const result = await pool.query<RawKeywordRow>(sql, builder.getParams());
+        return result.rows.map((row) => mapKeywordRow(row));
+      } catch (err) {
+        throw new RetrieverError(
+          'keyword retrieval failed',
+          err,
+          { query: params.query },
+        );
+      }
+    },
+  };
+}
+
+function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
+  const score =
+    typeof row.score === 'string' ? Number.parseFloat(row.score) : row.score;
+  const candidate = {
+    id: row.id,
+    text: row.text,
+    score,
+    index: row.index,
+    metadata: row.metadata ?? {},
+    document_id: row.document_id,
+    document_name: row.document_name,
+    document_metadata: row.document_metadata ?? {},
+    links: {},
+  };
+  const parsed = ScoredChunkSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw new RetrieverError(
+      'keyword row failed ScoredChunkSchema validation',
+      parsed.error,
+      { row_id: row.id },
+    );
+  }
+  return parsed.data;
+}
