@@ -146,45 +146,40 @@ function truncateToLimit(
  *
  * Throws `EmbedderError` (with `cause` + `context`) on any validation
  * failure — never a generic `Error` or `TypeError`. */
-export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder {
-  // (1) env validation — required only when a client wasn't injected.
+/** Validate opts and resolve model + dimensions (CC extraction from createOpenAIEmbedder). */
+function resolveEmbedderConfig(opts: OpenAIEmbedderOptions): {
+  model: OpenAIEmbeddingModel;
+  dimensions: number;
+  allowedDims: readonly number[];
+} {
   if (opts.client === undefined && !process.env['OPENAI_API_KEY']) {
-    throw new EmbedderError(
-      'OPENAI_API_KEY environment variable required',
-      null,
-      { method: 'createOpenAIEmbedder' },
-    );
+    throw new EmbedderError('OPENAI_API_KEY environment variable required', null, {
+      method: 'createOpenAIEmbedder',
+    });
   }
-
-  // (2) EC-1 — runtime model whitelist. TS narrows the union at compile
-  // time, but callers may pass `as any` OR JSON-loaded config values.
   const model = opts.model ?? 'text-embedding-3-small';
   if (!(model in MODEL_TO_DIMENSIONS)) {
-    throw new EmbedderError(
-      `model not supported: ${String(model)}`,
-      null,
-      { model, allowed: Object.keys(MODEL_TO_DIMENSIONS) },
-    );
+    throw new EmbedderError(`model not supported: ${String(model)}`, null, {
+      model,
+      allowed: Object.keys(MODEL_TO_DIMENSIONS),
+    });
   }
-
   const allowedDims: readonly number[] = MODEL_TO_DIMENSIONS[model];
-
-  // (3) Matryoshka discrete dimension check (ADR D3).
   const dimensions = opts.dimensions ?? allowedDims[allowedDims.length - 1]!;
   if (!allowedDims.includes(dimensions)) {
-    throw new EmbedderError(
-      `dimensions ${dimensions} not supported for ${model}`,
-      null,
-      { model, dimensions, allowed: [...allowedDims] },
-    );
+    throw new EmbedderError(`dimensions ${dimensions} not supported for ${model}`, null, {
+      model,
+      dimensions,
+      allowed: [...allowedDims],
+    });
   }
+  return { model, dimensions, allowedDims };
+}
 
-  // (4) DI: client + tokenizer.
+export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder {
+  const { model, dimensions } = resolveEmbedderConfig(opts);
+
   const client = opts.client ?? new OpenAI(opts.clientOptions);
-  // R1.4.x T0.1 (EC-1): track tokenizer ownership. When the caller injects a
-  // tokenizer, the caller owns its lifecycle — `embedder.dispose()` must NOT
-  // dispose it (would corrupt the resource for other consumers sharing the
-  // same instance, e.g. R1.5 pipeline orchestrator).
   const ownsTokenizer = opts.tokenizer === undefined;
   const tokenizer =
     opts.tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] });

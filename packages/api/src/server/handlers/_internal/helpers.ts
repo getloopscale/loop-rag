@@ -1,9 +1,19 @@
 /**
  * Shared handler helpers — extracted per DRY (code review finding #78, #79).
- * Used by documents.ts + collections.ts (and any future handler).
+ * Used by documents.ts + collections.ts + retrievals.ts + answers.ts.
  */
 import type { Context } from 'hono';
+import type PgBoss from 'pg-boss';
 import type { ZodType } from 'zod';
+
+import { EmbedderError } from 'looprag/embedders';
+import { LlmProviderError } from 'looprag/llm-providers';
+import { PipelineError } from 'looprag/pipeline';
+import { RetrieverError } from 'looprag/retrievers';
+
+import { isCancellable, type DocumentStatus } from '../../lib/ingest-state-machine.js';
+import { isInfraRetrieverError } from '../../_internal/handler-errors.js';
+import { JOB_NAMES } from '../../lib/queue.js';
 
 /**
  * Parse and return the JSON body from a Hono Context.
@@ -40,4 +50,76 @@ export async function readJsonBody<T extends object>(
     throw err;
   }
   return result.data;
+}
+
+// ---------- shared constants (T1.8 DRY) ----------
+
+/** Max raw content size — shared across documents.ts + documents-content.ts. */
+export const MAX_RAW_CONTENT_BYTES = Number(
+  process.env['DOCUMENTS_MAX_RAW_CONTENT_BYTES'] ?? 10_485_760,
+);
+
+// ---------- DRY helpers (T1.3 CC reduction) ----------
+
+/**
+ * Cancel an active ingest job if the document is in a cancellable state.
+ * Returns 409 Response if cancel fails on a processing doc; undefined otherwise.
+ * Extracted from 4 duplicate sites in documents.ts + documents-content.ts.
+ */
+export async function tryCancelActiveJob(
+  c: Context,
+  status: DocumentStatus,
+  metadata: Readonly<Record<string, unknown>>,
+  queue: Pick<PgBoss, 'cancel'> | undefined,
+): Promise<Response | undefined> {
+  if (!isCancellable(status) || queue === undefined) return undefined;
+  const jobId = typeof metadata['job_id'] === 'string' ? metadata['job_id'] : undefined;
+  if (jobId === undefined) return undefined;
+  try {
+    await queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
+  } catch {
+    if (status === 'processing') {
+      return c.json(
+        { error: 'document_processing', detail: 'active job cancel failed; retry later' },
+        409,
+      );
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Map domain errors (EmbedderError, RetrieverError, LlmProviderError, PipelineError)
+ * to HTTP responses. Returns undefined if the error is not a known domain error.
+ * Extracted from duplicate catch blocks in retrievals.ts + answers.ts.
+ */
+export function mapDomainErrorToResponse(
+  c: Context,
+  err: unknown,
+): Response | undefined {
+  if (err instanceof EmbedderError) {
+    return c.json(
+      { error: 'embedder_unavailable', detail: (err as Error).message },
+      { status: 503, headers: { 'Retry-After': '5' } },
+    );
+  }
+  if (err instanceof RetrieverError) {
+    if (isInfraRetrieverError(err)) {
+      return c.json(
+        { error: 'retrieval_infra_error', detail: err.message },
+        { status: 503, headers: { 'Retry-After': '5' } },
+      );
+    }
+    return c.json({ error: 'retrieval_failed', detail: err.message }, 422);
+  }
+  if (err instanceof LlmProviderError) {
+    return c.json(
+      { error: 'llm_unavailable', detail: (err as Error).message },
+      { status: 503, headers: { 'Retry-After': '5' } },
+    );
+  }
+  if (err instanceof PipelineError) {
+    return c.json({ error: 'answer_failed', detail: (err as Error).message }, 422);
+  }
+  return undefined;
 }
