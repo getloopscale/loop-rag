@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-import { createHeadingAwareChunker } from '../../../src/chunkers/heading-aware-chunker.js';
-import { createRecursiveCharacterChunker } from '../../../src/chunkers/recursive-character-chunker.js';
-import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
-import { createRemarkMdLoader } from '../../../src/loaders/remark-md-loader.js';
-import type { LoadedChunk } from '../../../src/loaders/types.js';
+import { createHeadingAwareChunker } from '../../../src/domain/chunkers/heading-aware-chunker.js';
+import { createRecursiveCharacterChunker } from '../../../src/domain/chunkers/recursive-character-chunker.js';
+import { createTiktokenTokenizer } from '../../../src/domain/chunkers/tiktoken-tokenizer.js';
+import { createRemarkMdLoader } from '../../../src/domain/loaders/remark-md-loader.js';
+import type { LoadedChunk } from '../../../src/domain/loaders/types.js';
 import { collect } from '../_helpers/collect.js';
 
 const MEDIUM_MD_PATH = 'tests/integration/chunkers/fixtures/medium.md';

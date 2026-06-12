@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-import { createTxtLoader } from '../../../src/loaders/txt-loader.js';
+import { createTxtLoader } from '../../../src/domain/loaders/txt-loader.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
 

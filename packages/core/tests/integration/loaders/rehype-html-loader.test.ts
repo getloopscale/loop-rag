@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-import { createRehypeHtmlLoader } from '../../../src/loaders/rehype-html-loader.js';
+import { createRehypeHtmlLoader } from '../../../src/domain/loaders/rehype-html-loader.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
 

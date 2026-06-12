@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Pool, QueryResult } from 'pg';
 
-import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/retrievers/vector-retriever.js';
-import { RetrieverError } from '../../../src/retrievers/types.js';
-import { RetrieveParamsSchema } from '../../../src/core/retrieval/retrieve-params.js';
-import type { Embedder } from '../../../src/embedders/types.js';
+import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/domain/retrievers/vector-retriever.js';
+import { RetrieverError } from '../../../src/domain/retrievers/types.js';
+import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import type { Embedder } from '../../../src/domain/embedders/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
