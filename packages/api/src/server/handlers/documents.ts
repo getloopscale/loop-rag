@@ -584,17 +584,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_url', detail: 'url must be a non-empty string' }, 422);
     }
 
-    // SSRF guard — pinned DNS
-    let safeUrl: URL;
+    // SSRF guard — pinned DNS (T1.6: keep pinnedResult in scope for fetcher)
+    let pinned: import('../lib/url-safety.js').PinnedUrl;
     try {
-      const pinnedResult = await assertPublicUrlPinned(body.url, deps.dnsResolver);
-      safeUrl = pinnedResult.url;
+      pinned = await assertPublicUrlPinned(body.url, deps.dnsResolver);
     } catch (err) {
       if (err instanceof UrlSafetyError) {
         return c.json({ error: 'url_unsafe', reason: err.reason, url: body.url }, 422);
       }
       throw err;
     }
+    const safeUrl = pinned.url;
     safeUrl.username = '';
     safeUrl.password = '';
 
@@ -617,8 +617,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     const fetcher =
       deps.fetcher ??
-      (async (url: string): Promise<string> => {
-        const res = await fetch(url);
+      (async (_url: string): Promise<string> => {
+        // Use pinned DNS to prevent rebinding between validation and fetch
+        const res = await fetchWithPinnedDns(pinned);
         if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
         const contentLength = res.headers.get('content-length');
         if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
