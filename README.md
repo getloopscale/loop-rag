@@ -11,7 +11,7 @@ Plug your own embedder, retriever, reranker, and LLM — every stage is a swappa
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-7C3AED?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tests](https://img.shields.io/badge/tests-681%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-960%20passing-brightgreen?style=flat-square)](#testing)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api)
 [![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
@@ -48,27 +48,28 @@ const answer = await pipeline.answer('What does the contract say about terminati
 - **Local reranking** — cross-encoder (`@huggingface/transformers`, `ms-marco-MiniLM-L-6-v2`) — $0, no API calls
 - **Streaming SSE** — `pipeline.answerStream()` yields `delta` → `citations` → `done` events
 - **Marker-based citations** — inline `[shortId]` markers in LLM output map to retrieved chunks
-- **20+ REST endpoints** — collections, documents, chunks, retrievals, answers, webhooks — all OpenAPI 3.1
+- **31 REST endpoints** — collections, documents, chunks, retrievals, answers, webhooks — all OpenAPI 3.1
 - **Multipart upload** — `POST /v1/documents` accepts PDF/MD/HTML/TXT files, converts to text, ingests
 - **Content replacement** — `PUT /v1/documents/:id/raw` and `PUT /v1/documents/:id/url` re-trigger ingest
 - **Webhook delivery** — HMAC-signed, retry with backoff, dead-letter queue via pg-boss
-- **Auth + rate limiting** — Bearer token + per-key sliding window (429 + Retry-After)
+- **Auth + rate limiting** — Bearer token + per-key sliding window (429 + Retry-After), LRU eviction to prevent memory exhaustion
+- **Zod validation** — request bodies validated with `.strict()` schemas at handler boundaries
 - **pgvector native** — Drizzle ORM + `pg`, HNSW cosine index, FTS `tsvector` + GIN, JSONB metadata filters
-- **Tested** — 674 tests (332 lib + 342 API) against real pgvector, zero mocks in integration
+- **960 tests** — 688 contract + 272 integration against real pgvector, zero mocks in integration
 
 ## Quickstart
 
 ```bash
 # 1. Clone + install
-git clone https://github.com/getloopscale/rag-engine.git && cd looprag-engine
+git clone https://github.com/getloopscale/loop-rag.git && cd looprag
 pnpm install
 
 # 2. Start Postgres + pgvector
-pnpm compose:up
+docker compose up -d pgvector
 
 # 3. Apply schema
-export LOOPKNOWLEDGE_PG_URI=postgres://postgres:postgres@localhost:5432/postgres
-pnpm --filter looprag db:push
+export LOOPKNOWLEDGE_PG_URI=postgresql://therag:therag@localhost:5432/therag
+pnpm --filter looprag run db:push
 
 # 4. Run tests
 pnpm test
@@ -87,16 +88,15 @@ import { createOpenAILlmProvider } from 'looprag/llm-providers';
 import { createAnswerPipeline } from 'looprag/pipeline';
 
 const pool = new Pool({ connectionString: process.env.LOOPKNOWLEDGE_PG_URI });
-const embedder = createOpenAIEmbedder({ apiKey: process.env.OPENAI_API_KEY! });
 
 const pipeline = createAnswerPipeline({
   pool,
   loader: createTxtLoader(),
   chunker: createRecursiveCharacterChunker({ tokenizer: createTiktokenTokenizer() }),
-  embedder,
-  retriever: createHybridRetriever({ pool, embedder }),  // vector + keyword RRF
-  reranker: createLocalReranker(),                        // local cross-encoder, $0
-  llmProvider: createOpenAILlmProvider({ apiKey: process.env.OPENAI_API_KEY! }),
+  embedder: createOpenAIEmbedder(),
+  retriever: createHybridRetriever({ pool, embedder: createOpenAIEmbedder() }),
+  reranker: createLocalReranker(),
+  llmProvider: createOpenAILlmProvider(),
 });
 
 // Ingest
@@ -129,57 +129,72 @@ Built on [Hono](https://hono.dev) with auto-generated [OpenAPI 3.1](https://swag
 |---|---|---|
 | `POST` | `/v1/documents` | Upload file (multipart PDF/MD/HTML/TXT) |
 | `POST` | `/v1/documents/raw` | Ingest raw text |
-| `POST` | `/v1/documents/url` | Ingest from URL |
+| `POST` | `/v1/documents/url` | Ingest from URL (SSRF-protected with DNS pinning) |
 | `PUT` | `/v1/documents/:id/raw` | Replace content + re-ingest |
-| `PUT` | `/v1/documents/:id/url` | Replace from URL + re-ingest |
+| `PUT` | `/v1/documents/:id/url` | Replace from URL + re-ingest (DNS-pinned) |
 | `PUT` | `/v1/documents/:id/file` | Replace file (multipart) + re-ingest |
-| `GET` | `/v1/documents` | List documents |
+| `GET` | `/v1/documents` | List documents (`?limit=N&offset=N`) |
 | `GET` | `/v1/documents/:id` | Get document |
 | `GET` | `/v1/documents/:id/content` | Get processed text content |
-| `GET` | `/v1/documents/:id/summary` | LLM-generated summary (BETA) |
-| `PATCH` | `/v1/documents/:id` | Update metadata |
+| `GET` | `/v1/documents/:id/summary` | LLM-generated summary |
+| `PATCH` | `/v1/documents/:id` | Update metadata (Zod-validated) |
 | `DELETE` | `/v1/documents/:id` | Delete document + cascade |
+| `POST` | `/v1/documents/:id/retry` | Retry failed ingest (deferred) |
 | `POST` | `/v1/retrievals` | Hybrid search (vector / keyword / hybrid) |
-| `POST` | `/v1/answers` | RAG answer with citations (sync or SSE stream) |
-| `GET` | `/v1/collections` | List collections |
-| `POST` | `/v1/collections` | Create collection |
-| `GET/PATCH/DELETE` | `/v1/collections/:id` | CRUD |
+| `POST` | `/v1/answers` | RAG answer with citations |
+| `GET` | `/v1/collections` | List collections (`?limit=N&offset=N`) |
+| `POST` | `/v1/collections` | Create collection (Zod-validated) |
+| `GET` | `/v1/collections/:id` | Get collection |
+| `PATCH` | `/v1/collections/:id` | Update collection (Zod-validated) |
+| `DELETE` | `/v1/collections/:id` | Delete collection |
 | `GET` | `/v1/documents/:id/chunks` | List chunks |
 | `GET` | `/v1/chunks/:id` | Get chunk |
-| `POST/GET/PATCH/DELETE` | `/v1/webhook_endpoints` | Webhook CRUD |
+| `POST` | `/v1/webhook_endpoints` | Create webhook endpoint |
+| `GET` | `/v1/webhook_endpoints` | List webhook endpoints |
+| `GET` | `/v1/webhook_endpoints/:id` | Get webhook endpoint |
+| `PATCH` | `/v1/webhook_endpoints/:id` | Update webhook endpoint |
+| `DELETE` | `/v1/webhook_endpoints/:id` | Delete webhook endpoint |
+| `GET` | `/v1/webhook_deliveries` | List webhook deliveries |
 | `GET` | `/v1/healthz` | Liveness (auth-exempt) |
-| `GET` | `/v1/openapi.json` | Spec (auth-exempt) |
+| `GET` | `/v1/openapi.json` | OpenAPI 3.1 spec (auth-exempt) |
 
-**Security** — Bearer auth (`LOOPKNOWLEDGE_API_KEY`), rate limiting per key (default 60 RPM), auth-exempt healthz + openapi.
+**Security** — Bearer auth (`LOOPKNOWLEDGE_API_KEY`), rate limiting per key (default 60 RPM, LRU-bounded at 10k buckets), auth-exempt healthz + openapi. SSRF protection with DNS pinning on URL ingest endpoints.
 
 ## Architecture
 
 ```
    PDF/MD/HTML/TXT
-         │
-         ▼
-   ┌───────────┐     ┌───────────┐     ┌───────────┐
-   │  Loader   │ ──▶ │  Chunker  │ ──▶ │ Embedder  │
-   └───────────┘     └───────────┘     └───────────┘
-                                            │
-                                            ▼
-                                     ┌──────────────┐
-                                     │  pgvector    │  HNSW cosine + FTS tsvector
-                                     │  (Postgres)  │
-                                     └──────────────┘
-                                            ▲
-                                            │ vector + keyword (RRF)
-   question ─────────────────────▶  ┌───────────┐     ┌───────────┐
-                                    │ Retriever │ ──▶ │ Reranker  │
-                                    └───────────┘     └───────────┘
-                                                            │
-                                                            ▼
-                                                    ┌──────────────┐
-                                                    │ LlmProvider  │ ──▶ Answer + citations
-                                                    └──────────────┘     or SSE stream
+         |
+         v
+   +-----------+     +-----------+     +-----------+
+   |  Loader   | --> |  Chunker  | --> | Embedder  |
+   +-----------+     +-----------+     +-----------+
+                                            |
+                                            v
+                                     +--------------+
+                                     |  pgvector    |  HNSW cosine + FTS tsvector
+                                     |  (Postgres)  |
+                                     +--------------+
+                                            ^
+                                            | vector + keyword (RRF)
+   question ----------------------> +-----------+     +-----------+
+                                    | Retriever | --> | Reranker  |
+                                    +-----------+     +-----------+
+                                                            |
+                                                            v
+                                                    +--------------+
+                                                    | LlmProvider  | --> Answer + citations
+                                                    +--------------+     or SSE stream
 ```
 
 Every box is an **injectable interface** (DIP). Swap one without touching the others. The orchestrator (`createAnswerPipeline`) composes — it knows no concrete implementation.
+
+### Monorepo structure
+
+| Package | npm | Description |
+|---|---|---|
+| `packages/core/` | `looprag` | Pipeline library — loaders, chunkers, embedders, retrievers, rerankers, LLM providers, pipeline orchestrator |
+| `packages/api/` | `looprag-api` | REST distribution surface — Hono server, async ingest worker, webhook delivery |
 
 ### Subpath exports
 
@@ -203,7 +218,7 @@ import { ... } from 'looprag/contract';       // Zod schemas
 | Local reranking | Cross-encoder ($0) | — | Via Cohere | Via Cohere/local |
 | Streaming SSE | `answerStream()` | — | LangServe | — |
 | File upload | Multipart (PDF/MD/HTML/TXT) | Multipart | Loaders | Loaders |
-| Content replacement | PUT raw/url (re-ingest) | PUT raw/url/file | — | — |
+| Content replacement | PUT raw/url/file (re-ingest) | PUT raw/url/file | — | — |
 | Webhooks | HMAC + retry + DLQ | HMAC + retry | — | — |
 | Citations | Marker-based inline | Page-level | — | Node-level |
 | OpenAPI spec | Auto-generated 3.1 | Yes | — | — |
@@ -212,19 +227,19 @@ import { ... } from 'looprag/contract';       // Zod schemas
 ## Testing
 
 ```bash
-pnpm test                    # 674 contract tests
-pnpm test:integration        # integration tests (real pgvector)
+pnpm test                    # 688 contract tests (332 lib + 356 API)
+pnpm test:integration        # 272 integration tests (real pgvector)
 pnpm typecheck               # zero errors
 pnpm lint                    # zero warnings
 ```
 
 | Metric | Value |
 |---|---|
-| Contract tests | 681 passing (332 lib + 349 API) |
-| Test files | 83 |
-| Integration tests | 53 (against `ankane/pgvector:v0.5.1`) |
+| Contract tests | 688 (332 lib + 356 API) |
+| Integration tests | 272 (237 lib + 35 API) against `ankane/pgvector:v0.5.1` |
+| Test files | 125 |
 | DIP interfaces | 7 (Loader, Chunker, Embedder, Retriever, Reranker, LlmProvider, Pipeline) |
-| REST endpoints | 28 |
+| REST endpoints | 31 |
 
 ## Roadmap
 
@@ -233,25 +248,27 @@ pnpm lint                    # zero warnings
 | Pipeline core (loaders → answer) | **Shipped** (rc.1–rc.8) |
 | Hybrid retrieval + reranking | **Shipped** (rc.21) |
 | Streaming SSE | **Shipped** (rc.22) |
-| REST API (20+ endpoints) | **Shipped** (rc.15–rc.20) |
+| REST API (31 endpoints) | **Shipped** (rc.15–rc.23) |
 | Webhook delivery (HMAC + DLQ) | **Shipped** (rc.15) |
 | Auth + rate limiting + OpenAPI | **Shipped** (rc.17–rc.19) |
-| File upload + content replacement | **Shipped** (rc.20) |
+| File upload + content replacement | **Shipped** (rc.23) |
 | Evaluation harness (recall@k, MRR) | Planned |
 | OpenTelemetry observability | Planned |
 | Anthropic provider | Planned |
 
 ## Status
 
-> **Pre-release.** Feature-complete for the core use case (ingest → hybrid retrieve → rerank → answer with citations). 674 tests passing. Not yet published to npm. The `production-ready` label is gated on sustained real-world usage evidence.
+> **Pre-release** (`v0.0.0-rc.23`). Feature-complete for the core use case (ingest → hybrid retrieve → rerank → answer with citations). 960 tests passing (688 contract + 272 integration). Not yet published to npm. Designed for production scenarios but the `production-ready` claim is gated on sustained real-world usage evidence.
 
 ## Contributing
 
 ```bash
-git clone https://github.com/getloopscale/rag-engine.git
-cd looprag-engine
+git clone https://github.com/getloopscale/loop-rag.git
+cd looprag
 pnpm install
-pnpm compose:up
+docker compose up -d pgvector
+export LOOPKNOWLEDGE_PG_URI=postgresql://therag:therag@localhost:5432/therag
+pnpm --filter looprag run db:push
 pnpm test
 ```
 
