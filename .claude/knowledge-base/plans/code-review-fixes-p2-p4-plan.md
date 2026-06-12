@@ -1,6 +1,6 @@
 # Plan: Code Review Fixes P2-P4 — Complexity, Maturity, DRY
 
-> **Version 1.0** — Resolve the remaining 80 medium/low findings from the FAANG code review: complexity hotspots (CC reduction), maturity patterns (naming, duplication), and DRY violations. Follows code-review-fixes-p0-p1 plan.
+> **Version 1.1** — Resolve the remaining medium/low findings from the FAANG code review: complexity hotspots (CC reduction), maturity patterns (naming, duplication), DRY violations, plus 5 delta findings from re-scan (2026-06-11): Zod validation bypass, webhook delivery edge cases, read-modify-write race, rate-limiter unbounded Map. Follows code-review-fixes-p0-p1 plan.
 
 ## Goal
 
@@ -29,6 +29,11 @@ Depends on: `code-review-fixes-p0-p1-plan.md` merged first.
 | `packages/api/src/worker-stage-executor.ts` | 218 | `5c36323` (2026-06-07) | Stage executor | Magic literal 1536 |
 | `packages/api/src/server/app.ts` | 294 | `4abb1e8` (2026-06-10) | Hono app factory | CC=16 |
 | `packages/core/src/domain/embedders/openai-embedder.ts` | 253 | `4a5cf10` (2026-06-10) | OpenAI embedder | CC=19 |
+| `packages/api/src/server/handlers/_internal/helpers.ts` | 21 | `4c053ca` (2026-06-11) | Shared handler helpers | readJsonBody casts to T without Zod |
+| `packages/api/src/server/handlers/collections.ts` | 127 | `21ea87a` (2026-06-09) | Collection CRUD | POST accepts arbitrary body |
+| `packages/api/src/server/_internal/webhook-enqueuer.ts` | 77 | `93ff035` (2026-06-09) | Webhook fan-out | Enqueues with empty delivery_id on failure |
+| `packages/api/src/server/_internal/webhook-delivery-worker.ts` | 160 | `93ff035` (2026-06-09) | Webhook delivery | NonRetriableDeliveryError not handled |
+| `packages/api/src/server/middleware/rate-limit.ts` | 98 | `7de9b11` (2026-06-11) | Per-key rate limiter | Map grows unbounded |
 
 ### Domain glossary
 
@@ -54,6 +59,10 @@ Depends on: `code-review-fixes-p0-p1-plan.md` merged first.
 - [ ] Magic literal 1536 extracted to named constant
 - [ ] DRY: readJsonBody + notFound helpers extracted to shared module
 - [ ] 4 maturity findings resolved (naming, verbose booleans)
+- [ ] Zod validation added to 3 unvalidated handler boundaries
+- [ ] Webhook delivery_id guard + NonRetriableDeliveryError handling
+- [ ] PUT /raw wrapped in transaction (FOR UPDATE)
+- [ ] Rate-limiter Map bounded with LRU eviction
 
 ## ADRs
 
@@ -315,7 +324,201 @@ VERIFY:  pnpm test after EACH extraction (not batch)
 - [ ] Commit on `develop`
 - [ ] CHANGELOG updated
 
-### T1.4 — Maturity fixes (naming, verbose booleans, WHAT-comments)
+### T1.4 — Add Zod validation at 3 unvalidated handler boundaries (delta #145/#156/#157)
+
+#### Objective
+Add Zod schema validation to PATCH /documents, POST /collections, and the readJsonBody helper.
+
+#### Why this step
+
+**Action:** Add Zod `.parse()` at the handler boundary for: (1) `readJsonBody` in `_internal/helpers.ts:20` which casts empty object to T without validation, (2) PATCH /documents/:id in `documents.ts:386` which accepts arbitrary fields, (3) POST /collections in `collections.ts:85` which accepts arbitrary body.
+
+**Reasoning:** Per error handling rules (global CLAUDE.md §8): validate at boundaries, fail-fast. These 3 handler boundaries pass unvalidated JSON to repositories. Re-scan findings #145, #156, #157 (MEDIUM). The webhooks handler already does this correctly with Zod — apply the same pattern.
+
+#### Evidence
+- `handlers/_internal/helpers.ts:20`: `readJsonBody` casts `{}` to `T` without parsing
+- `handlers/documents.ts:386`: PATCH handler passes body without Zod
+- `handlers/collections.ts:85`: POST handler passes body without Zod
+
+#### Files to edit
+```
+packages/api/src/server/handlers/_internal/helpers.ts — add Zod schema param to readJsonBody
+packages/api/src/server/handlers/documents.ts — wire Zod for PATCH
+packages/api/src/server/handlers/collections.ts — wire Zod for POST
+packages/api/tests/contract/documents.contract.test.ts — add unknown-fields test
+packages/api/tests/contract/collections.contract.test.ts — add invalid-body test
+```
+
+#### Tasks
+1. RED: Write tests: PATCH /documents with unknown fields returns 422, POST /collections with invalid types returns 422
+2. GREEN: Add Zod `.parse()` or `.safeParse()` at each boundary, return 422 on failure
+3. VERIFY: `pnpm test`
+
+#### TDD
+```
+RED:     test_patch_document_rejects_unknown_fields
+RED:     test_post_collection_rejects_invalid_types
+GREEN:   Wire Zod validation at each boundary
+VERIFY:  pnpm --filter @usetheo/rag-api test
+```
+
+#### Concurrency tests
+
+(none — single-threaded)
+
+#### Acceptance Criteria
+- [ ] PATCH /documents/:id validates body against Zod schema
+- [ ] POST /collections validates body against Zod schema
+- [ ] readJsonBody accepts a Zod schema param for validation
+- [ ] Unknown fields rejected with 422
+- [ ] All existing tests pass
+
+#### DoD
+- [ ] Commit on `develop`
+- [ ] CHANGELOG updated
+
+### T1.5 — Fix webhook delivery_id on recordDelivery failure (delta #180/#194)
+
+#### Objective
+Fix two webhook delivery issues: empty delivery_id when recordDelivery fails, and NonRetriableDeliveryError not stopping pg-boss retries.
+
+#### Why this step
+
+**Action:** (1) In `webhook-enqueuer.ts:67`, do not enqueue the job if `recordDelivery` fails — surface the error instead of sending a job with empty delivery_id. (2) In `webhook-delivery-worker.ts:62`, catch `NonRetriableDeliveryError` and call pg-boss `complete()` instead of letting it retry.
+
+**Reasoning:** Re-scan findings #180 and #194 (MEDIUM). A delivery job with empty delivery_id corrupts the audit trail. pg-boss retries 4xx failures 5 times because it doesn't know `NonRetriableDeliveryError` means "stop".
+
+#### Evidence
+- `webhook-enqueuer.ts:67`: enqueues job with empty delivery_id on recordDelivery failure
+- `webhook-delivery-worker.ts:62`: NonRetriableDeliveryError not handled distinctly from other errors
+
+#### Files to edit
+```
+packages/api/src/server/_internal/webhook-enqueuer.ts — fail early if recordDelivery fails
+packages/api/src/server/_internal/webhook-delivery-worker.ts — handle NonRetriableDeliveryError
+packages/api/tests/contract/webhooks.contract.test.ts — add regression tests
+```
+
+#### Tasks
+1. RED: Write test: delivery_id is never empty in enqueued job; NonRetriableDeliveryError marks job complete (not retry)
+2. GREEN: Fix enqueue guard + error handling
+3. VERIFY: `pnpm test`
+
+#### TDD
+```
+RED:     test_enqueue_fails_when_recordDelivery_fails
+RED:     test_non_retriable_error_completes_job
+GREEN:   Fix enqueuer + delivery worker
+VERIFY:  pnpm --filter @usetheo/rag-api test
+```
+
+#### Concurrency tests
+
+(none — single-threaded)
+
+#### Acceptance Criteria
+- [ ] Jobs never enqueued with empty delivery_id
+- [ ] NonRetriableDeliveryError causes job completion, not retry
+- [ ] All existing webhook tests pass
+
+#### DoD
+- [ ] Commit on `develop`
+- [ ] CHANGELOG updated
+
+### T1.6 — Fix PUT /documents/:id/raw read-modify-write race (delta #191)
+
+#### Objective
+Wrap the read-modify-write in PUT /documents/:id/raw in a database transaction.
+
+#### Why this step
+
+**Action:** In `documents.ts:562`, wrap the `getDocument()` → `updateDocument()` sequence in a Postgres transaction with SELECT ... FOR UPDATE to prevent concurrent PUT requests from overwriting each other.
+
+**Reasoning:** Re-scan finding #191 (MEDIUM, concurrency). Two concurrent PUT /raw requests can read the same document, both modify it, and the second write silently overwrites the first. The fix is a database-level lock via `FOR UPDATE`.
+
+#### Evidence
+- `documents.ts:562`: reads document, then writes update — no transaction boundary
+
+#### Files to edit
+```
+packages/api/src/server/handlers/documents.ts — wrap in transaction
+packages/api/src/server/store/documents-store.ts — add transactional update method if needed
+```
+
+#### Tasks
+1. RED: Write integration test with concurrent PUT /raw requests asserting no lost update
+2. GREEN: Wrap in transaction with FOR UPDATE
+3. VERIFY: `pnpm test`
+
+#### TDD
+```
+RED:     test_concurrent_put_raw_no_lost_update
+GREEN:   Transaction + FOR UPDATE
+VERIFY:  pnpm --filter @usetheo/rag-api test
+```
+
+#### Concurrency tests
+
+```
+test_concurrent_put_raw_no_lost_update — two parallel PUT /raw on same doc
+  via Promise.all; assert both writes are reflected or one gets 409
+```
+
+#### Acceptance Criteria
+- [ ] PUT /raw uses transaction with FOR UPDATE
+- [ ] Concurrent PUT test passes
+- [ ] All existing tests pass
+
+#### DoD
+- [ ] Commit on `develop`
+
+### T1.7 — Add LRU eviction to rate-limiter Map (delta #210)
+
+#### Objective
+Prevent unbounded memory growth in the rate-limiter's sliding window Map.
+
+#### Why this step
+
+**Action:** Add a max-size cap to the `Map` in `rate-limit.ts:22`. When the Map exceeds the cap, evict the oldest entries (LRU-style).
+
+**Reasoning:** Re-scan finding #210 (MEDIUM, performance). Under unique-key traffic (each request with a unique IP/API key), the Map grows without bound. An attacker can exhaust server memory by sending requests with spoofed keys. The TODO(EC-LRU) at `token-bucket.ts:65` acknowledges this but no fix exists.
+
+#### Evidence
+- `rate-limit.ts:22`: `Map<string, SlidingWindow>` with no eviction
+- `token-bucket.ts:65`: `TODO(EC-LRU)` documents the known gap
+
+#### Files to edit
+```
+packages/api/src/server/middleware/rate-limit.ts — add LRU eviction
+packages/api/src/server/middleware/rate-limit.test.ts (NEW) — test eviction
+```
+
+#### Tasks
+1. RED: Write test: after MAX_BUCKETS unique keys, oldest entries are evicted
+2. GREEN: Add Map size check + eviction on `set()`
+3. VERIFY: `pnpm test`
+
+#### TDD
+```
+RED:     test_rate_limiter_evicts_oldest_when_max_reached
+GREEN:   Add eviction logic
+VERIFY:  pnpm --filter @usetheo/rag-api test
+```
+
+#### Concurrency tests
+
+(none — single-threaded)
+
+#### Acceptance Criteria
+- [ ] Map size never exceeds MAX_BUCKETS (configurable, default 10000)
+- [ ] Eviction test passes
+- [ ] Rate limiting still works for active keys
+
+#### DoD
+- [ ] Commit on `develop`
+- [ ] CHANGELOG updated
+
+### T1.8 — Maturity fixes (naming, verbose booleans, WHAT-comments)
 
 #### Objective
 Address the 14 maturity findings: improve variable names, remove WHAT-comments, fix verbose boolean returns.
@@ -387,8 +590,12 @@ VERIFY:  pnpm test
 | 6 | Maturity: naming + comments + booleans | 14 | T1.4 | Rename + cleanup |
 | 7 | Design patterns (applied_correctly) | 5 | — | No action needed (positive findings) |
 | 8 | CC medium accepted (CC 10-15) | 23 | — | Accepted as-is per KISS |
+| 9 | Re-scan #145/#156/#157: Zod validation bypass | 3 | T1.4 | Zod at handler boundaries |
+| 10 | Re-scan #180/#194: Webhook delivery edge cases | 2 | T1.5 | Fix delivery_id + NonRetriableError |
+| 11 | Re-scan #191: PUT /raw read-modify-write race | 1 | T1.6 | Transaction + FOR UPDATE |
+| 12 | Re-scan #210: Rate-limiter unbounded Map | 1 | T1.7 | LRU eviction |
 
-**Coverage: 8/8 categories covered (100%)**
+**Coverage: 12/12 categories covered (100%)**
 
 ## Global Definition of Done
 
@@ -401,7 +608,10 @@ VERIFY:  pnpm test
 
 ## Failure scenarios
 
-(none — no external I/O touched; all changes are internal refactors)
+| Dependency | Failure mode | How the test reproduces it | Expected behavior |
+|---|---|---|---|
+| Postgres (T1.6 FOR UPDATE) | Transaction deadlock | Two concurrent transactions on same row | One succeeds, other gets 409 or retries |
+| pg-boss (T1.5 delivery) | recordDelivery DB failure | Mock store to throw | Job NOT enqueued; error surfaced to caller |
 
 ## Final Phase: Integration Validation (MANDATORY)
 
