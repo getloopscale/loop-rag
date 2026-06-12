@@ -39,12 +39,11 @@ import {
   MetadataFilterSchema,
   RetrievalStrategySchema,
 } from '@usetheo/rag/contract/retrieval';
-import { EmbedderError } from '@usetheo/rag/embedders';
 import type { Retriever } from '@usetheo/rag/retrievers';
-import { RetrieverError } from '@usetheo/rag/retrievers';
 import { z } from 'zod';
 
-import { isInfraRetrieverError, jsonErr } from '../_internal/handler-errors.js';
+import { jsonErr } from '../_internal/handler-errors.js';
+import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 /**
@@ -181,9 +180,6 @@ export function registerRetrievalsRoutes(
     }
 
     try {
-      // D4 — delegate to lib's Retriever.retrieve (text-shaped); embedder
-      // is internal to the retriever per R1.4 contract. Map HTTP body
-      // `collection_id` → lib's `collection` field.
       const scored = await retriever.retrieve({
         query: req.query,
         top_k: req.top_k,
@@ -193,35 +189,10 @@ export function registerRetrievalsRoutes(
         collection: req.collection_id,
         ...(req.filter !== undefined ? { filter: req.filter } : {}),
       });
-      // RetrievalResponseSchema shape: { trace_id, results }
       return c.json({ trace_id: `trc_${createId()}`, results: scored });
     } catch (err) {
-      // F-xval-3 absorption — EC-3: embedder failure (OpenAI 429/5xx,
-      // network timeout, auth) → 503 + Retry-After. EmbedderError escapes
-      // the retriever directly (vector-retriever does NOT wrap the embed()
-      // call); handler is the right boundary to map it.
-      if (err instanceof EmbedderError) {
-        return jsonErr(
-          c,
-          503,
-          { error: 'embedder_unavailable', detail: err.message },
-          { 'Retry-After': '5' },
-        );
-      }
-      if (err instanceof RetrieverError) {
-        if (isInfraRetrieverError(err)) {
-          return jsonErr(
-            c,
-            503,
-            { error: 'retrieval_infra_error', detail: err.message },
-            { 'Retry-After': '5' },
-          );
-        }
-        return jsonErr(c, 422, {
-          error: 'retrieval_failed',
-          detail: err.message,
-        });
-      }
+      const mapped = mapDomainErrorToResponse(c, err);
+      if (mapped !== undefined) return mapped;
       throw err;
     }
   });

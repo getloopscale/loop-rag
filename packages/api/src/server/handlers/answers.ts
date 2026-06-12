@@ -27,14 +27,11 @@
  *         (all with Retry-After: 5)
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { EmbedderError } from '@usetheo/rag/embedders';
-import { LlmProviderError } from '@usetheo/rag/llm-providers';
 import type { Pipeline } from '@usetheo/rag/pipeline';
-import { PipelineError } from '@usetheo/rag/pipeline';
-import { RetrieverError } from '@usetheo/rag/retrievers';
 import { z } from 'zod';
 
-import { isInfraRetrieverError, jsonErr } from '../_internal/handler-errors.js';
+import { jsonErr } from '../_internal/handler-errors.js';
+import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 const AnswerRequestSchema = z
@@ -100,42 +97,8 @@ export function registerAnswersRoutes(
       });
       return c.json(answer);
     } catch (err) {
-      if (err instanceof LlmProviderError) {
-        return jsonErr(
-          c,
-          503,
-          { error: 'llm_unavailable', detail: err.message },
-          { 'Retry-After': '5' },
-        );
-      }
-      if (err instanceof EmbedderError) {
-        return jsonErr(
-          c,
-          503,
-          { error: 'embedder_unavailable', detail: err.message },
-          { 'Retry-After': '5' },
-        );
-      }
-      if (err instanceof RetrieverError) {
-        if (isInfraRetrieverError(err)) {
-          return jsonErr(
-            c,
-            503,
-            { error: 'retrieval_infra_error', detail: err.message },
-            { 'Retry-After': '5' },
-          );
-        }
-        return jsonErr(c, 422, {
-          error: 'retrieval_failed',
-          detail: err.message,
-        });
-      }
-      if (err instanceof PipelineError) {
-        return jsonErr(c, 422, {
-          error: 'answer_failed',
-          detail: err.message,
-        });
-      }
+      const mapped = mapDomainErrorToResponse(c, err);
+      if (mapped !== undefined) return mapped;
       throw err;
     }
   });
