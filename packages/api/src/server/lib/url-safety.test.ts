@@ -170,7 +170,7 @@ describe('fetchWithPinnedDns (T1.8 — DNS-pinned fetch)', () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
       capturedUrl = typeof input === 'string' ? input : input.toString();
-      capturedHost = (init?.headers as Record<string, string>)?.Host ?? '';
+      capturedHost = (init?.headers as Record<string, string>)?.['Host'] ?? '';
       return new Response('ok', { status: 200 });
     };
 
