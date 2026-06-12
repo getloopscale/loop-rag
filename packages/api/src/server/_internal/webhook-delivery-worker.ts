@@ -68,7 +68,20 @@ export function createWebhookDeliveryHandler(deps: DeliveryHandlerDeps) {
 
   return async function handler(jobs: PgBoss.Job<WebhookDeliveryJobData>[]): Promise<void> {
     for (const job of jobs) {
-      await handleOne(deps, logger, job);
+      try {
+        await handleOne(deps, logger, job);
+      } catch (err) {
+        if (err instanceof NonRetriableDeliveryError) {
+          // T1.5 fix: pg-boss v10 retries on any thrown error regardless of
+          // error type. Catching NonRetriableDeliveryError here and returning
+          // normally causes pg-boss to mark the job as completed (no retry).
+          // The failure is already recorded via markFailed in handleOne.
+          logger.warn(`[webhook-delivery-worker] non-retriable: ${err.message}`);
+          continue;
+        }
+        // Retriable errors (5xx, network) — re-throw so pg-boss retries.
+        throw err;
+      }
     }
   };
 }
