@@ -74,9 +74,7 @@ const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast']);
  * for text/markdown; PDF uploads use POST /url which fetches the
  * remote resource. Operators can override via env var.
  */
-const MAX_RAW_CONTENT_BYTES = Number(
-  process.env['DOCUMENTS_MAX_RAW_CONTENT_BYTES'] ?? 10_485_760,
-);
+// MAX_RAW_CONTENT_BYTES imported from _internal/helpers.ts (T1.8 DRY)
 const MAX_FETCH_BYTES = Number(
   process.env['DOCUMENTS_MAX_FETCH_BYTES'] ?? 26_214_400,
 ); // 25 MB default for fetched URLs
@@ -113,14 +111,57 @@ interface DocumentsRoutesDeps {
   readonly dnsResolver?: DnsResolver;
 }
 
-// DRY: shared helper (code review finding #78)
-import { readJsonBody } from './_internal/helpers.js';
+// DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
+import { MAX_RAW_CONTENT_BYTES, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
 
 /** Zod schema for PATCH /v1/documents/:id — strict rejects unknown fields (T1.4). */
 const PatchDocumentSchema = z.object({
   name: z.string().min(1).max(512).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 }).strict();
+
+/** Parse and validate multipart file upload body (CC extraction from POST /documents). */
+async function parseMultipartUpload(
+  c: Context,
+  body: Record<string, unknown>,
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown> }> {
+  const file = body['file'];
+  if (!(file instanceof File)) {
+    return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
+  }
+  const collectionId = typeof body['collection_id'] === 'string' ? body['collection_id'] : '';
+  if (collectionId === '') return c.json({ error: 'invalid_collection_id' }, 422);
+
+  const mime = file.type || 'application/octet-stream';
+  if (!isSupportedMime(mime)) {
+    return c.json({ error: 'unsupported_file_type', mime, supported: ['text/plain', 'text/markdown', 'text/html', 'application/pdf'] }, 422);
+  }
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (buf.length > MAX_RAW_CONTENT_BYTES) {
+    return c.json({ error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` }, 413);
+  }
+  let content: string;
+  try {
+    content = await fileToText(buf, mime, file.name);
+  } catch (err) {
+    if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
+    throw err;
+  }
+  if (content.trim().length === 0) {
+    return c.json({ error: 'empty_content', detail: 'file produced no text content' }, 422);
+  }
+  const hash = sha256(content);
+  const name = typeof body['name'] === 'string' && body['name'] !== '' ? body['name'] : file.name;
+  let metadata: Record<string, unknown> = {};
+  if (typeof body['metadata'] === 'string' && body['metadata'] !== '') {
+    try {
+      metadata = JSON.parse(body['metadata']) as Record<string, unknown>;
+    } catch {
+      return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
+    }
+  }
+  return { collectionId, name, content, hash, metadata };
+}
 
 function notFound(c: Context, id: string): Response {
   return c.json({ error: 'document_not_found', id }, 404);
@@ -469,68 +510,16 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.post('/v1/documents', async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await c.req.parseBody();
-    const file = body['file'];
 
-    // EC-4: file field must be a File/Blob, not a plain string
-    if (!(file instanceof File)) {
-      return c.json(
-        { error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' },
-        422,
-      );
-    }
+    const parsed = await parseMultipartUpload(c, body);
+    if (parsed instanceof Response) return parsed;
 
-    const collectionId = typeof body['collection_id'] === 'string' ? body['collection_id'] : '';
-    if (collectionId === '') {
-      return c.json({ error: 'invalid_collection_id' }, 422);
-    }
-
-    const mime = file.type || 'application/octet-stream';
-    if (!isSupportedMime(mime)) {
-      return c.json(
-        { error: 'unsupported_file_type', mime, supported: ['text/plain', 'text/markdown', 'text/html', 'application/pdf'] },
-        422,
-      );
-    }
-
-    const arrayBuf = await file.arrayBuffer();
-    const buf = Buffer.from(arrayBuf);
-    if (buf.length > MAX_RAW_CONTENT_BYTES) {
-      return c.json(
-        { error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` },
-        413,
-      );
-    }
-
-    let content: string;
-    try {
-      content = await fileToText(buf, mime, file.name);
-    } catch (err) {
-      if (err instanceof FileParseError) {
-        return c.json({ error: 'file_parse_error', detail: err.message }, 422);
-      }
-      throw err;
-    }
-
-    if (content.trim().length === 0) {
-      return c.json({ error: 'empty_content', detail: 'file produced no text content' }, 422);
-    }
-
-    const hash = sha256(content);
-    const name = typeof body['name'] === 'string' && body['name'] !== '' ? body['name'] : file.name;
-    let metadataRaw: Record<string, unknown> = {};
-    if (typeof body['metadata'] === 'string' && body['metadata'] !== '') {
-      try {
-        metadataRaw = JSON.parse(body['metadata']) as Record<string, unknown>;
-      } catch {
-        return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
-      }
-    }
     const input: CreateDocumentInput = {
-      collection_id: collectionId,
-      name,
+      collection_id: parsed.collectionId,
+      name: parsed.name,
       source_type: 'raw',
-      sha256_hash: hash,
-      metadata: { ...metadataRaw, raw_content: content },
+      sha256_hash: parsed.hash,
+      metadata: { ...parsed.metadata, raw_content: parsed.content },
     };
     return createOrReturnCached(c, deps.repository, input, deps.queue);
   });
@@ -560,22 +549,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // but we don't double-enqueue. Per grill put-raw-race-transaction Q2.
     const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
-    // EC-3: cancel active job if doc is processing
-    if (isCancellable(doc.status) && deps.queue !== undefined) {
-      const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
-      if (jobId !== undefined) {
-        try {
-          await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
-        } catch {
-          if (doc.status === 'processing') {
-            return c.json(
-              { error: 'document_processing', detail: 'active job cancel failed; retry later' },
-              409,
-            );
-          }
-        }
-      }
-    }
+    // EC-3: cancel active job if doc is processing (DRY via tryCancelActiveJob)
+    const cancelErr = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
+    if (cancelErr !== undefined) return cancelErr;
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
@@ -623,22 +599,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    // EC-3: cancel active job if doc is processing
-    if (isCancellable(doc.status) && deps.queue !== undefined) {
-      const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
-      if (jobId !== undefined) {
-        try {
-          await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
-        } catch {
-          if (doc.status === 'processing') {
-            return c.json(
-              { error: 'document_processing', detail: 'active job cancel failed; retry later' },
-              409,
-            );
-          }
-        }
-      }
-    }
+    // EC-3: cancel active job (DRY via tryCancelActiveJob)
+    const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
+    if (cancelErr2 !== undefined) return cancelErr2;
 
     const fetcher =
       deps.fetcher ??

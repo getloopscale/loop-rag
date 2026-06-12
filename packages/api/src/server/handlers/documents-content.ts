@@ -9,14 +9,12 @@ import type { Pipeline } from 'looprag/pipeline';
 import type PgBoss from 'pg-boss';
 
 import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
-import { isCancellable } from '../lib/ingest-state-machine.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
+import { tryCancelActiveJob } from './_internal/helpers.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
-const MAX_RAW_CONTENT_BYTES = Number(
-  process.env['DOCUMENTS_MAX_RAW_CONTENT_BYTES'] ?? 10_485_760,
-);
+import { MAX_RAW_CONTENT_BYTES } from './_internal/helpers.js';
 const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
 
 export interface DocumentsContentDeps {
@@ -125,13 +123,8 @@ export function registerDocumentsContentRoutes(
       throw err;
     }
 
-    // EC-3: cancel active job if processing
-    if (isCancellable(doc.status) && deps.queue !== undefined) {
-      const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
-      if (jobId !== undefined) {
-        try { await deps.queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId); } catch { /* best-effort */ }
-      }
-    }
+    // EC-3: cancel active job (DRY via tryCancelActiveJob)
+    await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
 
     // EC-2: delete old chunks
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
