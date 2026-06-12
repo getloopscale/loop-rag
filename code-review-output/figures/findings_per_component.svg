@@ -1,13 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="250" font-family="monospace" font-size="11">
-  <rect width="600" height="250" fill="#1a1a2e"/>
-  <text x="300" y="25" fill="#e0e0e0" text-anchor="middle" font-size="14" font-weight="bold">Findings by Category</text>
-  <rect x="40" y="40" width="252" height="16" fill="#ff9100" rx="2"/><text x="300" y="52" fill="#fff" font-size="10">complexity: 36</text>
-  <rect x="40" y="62" width="98" height="16" fill="#ffd600" rx="2"/><text x="145" y="74" fill="#fff" font-size="10">maturity: 14</text>
-  <rect x="40" y="84" width="84" height="16" fill="#448aff" rx="2"/><text x="130" y="96" fill="#fff" font-size="10">completeness: 12</text>
-  <rect x="40" y="106" width="56" height="16" fill="#ff1744" rx="2"/><text x="102" y="118" fill="#fff" font-size="10">test: 8</text>
-  <rect x="40" y="128" width="42" height="16" fill="#e040fb" rx="2"/><text x="88" y="140" fill="#fff" font-size="10">contract: 6</text>
-  <rect x="40" y="150" width="35" height="16" fill="#00e676" rx="2"/><text x="82" y="162" fill="#fff" font-size="10">pattern: 5</text>
-  <rect x="40" y="172" width="35" height="16" fill="#ff6e40" rx="2"/><text x="82" y="184" fill="#fff" font-size="10">error_handling: 5</text>
-  <rect x="40" y="194" width="28" height="16" fill="#ff1744" rx="2"/><text x="75" y="206" fill="#fff" font-size="10">security: 4</text>
-  <rect x="40" y="216" width="28" height="16" fill="#18ffff" rx="2"/><text x="75" y="228" fill="#fff" font-size="10">performance: 4</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 300" font-family="system-ui,sans-serif" font-size="11">
+  <style>
+    .title{fill:#1a1a2e;font-weight:bold;font-size:14px}
+    .bar{fill:#2980b9;rx:2}
+    .bar-hot{fill:#c0392b;rx:2}
+    .lab{fill:#333;font-size:10px}
+    .val{fill:#333;font-size:11px;font-weight:bold}
+  </style>
+  <text x="350" y="20" text-anchor="middle" class="title">Findings per File (Top 10)</text>
+  <text x="240" y="50" text-anchor="end" class="lab">handlers/documents.ts</text>
+  <rect x="245" y="38" width="360" height="16" class="bar-hot"/><text x="612" y="50" class="val">18</text>
+  <text x="240" y="72" text-anchor="end" class="lab">worker.ts</text>
+  <rect x="245" y="60" width="120" height="16" class="bar"/><text x="370" y="72" class="val">6</text>
+  <text x="240" y="94" text-anchor="end" class="lab">lib/url-safety.ts</text>
+  <rect x="245" y="82" width="80" height="16" class="bar"/><text x="330" y="94" class="val">4</text>
+  <text x="240" y="116" text-anchor="end" class="lab">handlers/documents-content.ts</text>
+  <rect x="245" y="104" width="80" height="16" class="bar"/><text x="330" y="116" class="val">4</text>
+  <text x="240" y="138" text-anchor="end" class="lab">server/app.ts</text>
+  <rect x="245" y="126" width="80" height="16" class="bar"/><text x="330" y="138" class="val">4</text>
+  <text x="240" y="160" text-anchor="end" class="lab">pipeline/index.ts</text>
+  <rect x="245" y="148" width="60" height="16" class="bar"/><text x="310" y="160" class="val">3</text>
+  <text x="240" y="182" text-anchor="end" class="lab">middleware/rate-limit.ts</text>
+  <rect x="245" y="170" width="60" height="16" class="bar"/><text x="310" y="182" class="val">3</text>
+  <text x="240" y="204" text-anchor="end" class="lab">lib/token-bucket.ts</text>
+  <rect x="245" y="192" width="60" height="16" class="bar"/><text x="310" y="204" class="val">3</text>
+  <text x="240" y="226" text-anchor="end" class="lab">chunkers/recursive-char.ts</text>
+  <rect x="245" y="214" width="40" height="16" class="bar"/><text x="290" y="226" class="val">2</text>
+  <text x="240" y="248" text-anchor="end" class="lab">worker-stage-executor.ts</text>
+  <rect x="245" y="236" width="40" height="16" class="bar"/><text x="290" y="248" class="val">2</text>
+  <text x="245" y="280" class="lab">Red = file with blocking finding(s). documents.ts is the clear hotspot (3x runner-up).</text>
 </svg>
