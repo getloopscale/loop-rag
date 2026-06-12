@@ -1,0 +1,98 @@
+/**
+ * R2.1 — Hybrid retriever: vector + keyword combined via Reciprocal Rank Fusion.
+ *
+ * Per ADR D2: RRF formula = 1/(k + rank_vector) + 1/(k + rank_keyword)
+ * with k=60 (standard constant). Chunks found by only one strategy
+ * get half-RRF: 1/(k + rank).
+ */
+import type { Pool } from 'pg';
+
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
+import type { Embedder } from '../embedders/types.js';
+
+import { createKeywordRetriever } from './keyword-retriever.js';
+import { RetrieverError } from './types.js';
+import type { Retriever } from './types.js';
+import { createVectorRetriever } from './vector-retriever.js';
+
+const RRF_K = 60;
+
+export interface HybridRetrieverOptions {
+  pool: Pool;
+  embedder: Embedder;
+}
+
+export function createHybridRetriever(opts: HybridRetrieverOptions): Retriever {
+  const vectorRetriever = createVectorRetriever(opts);
+  const keywordRetriever = createKeywordRetriever({ pool: opts.pool });
+
+  return {
+    async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
+      if (params.top_k === 0) return [];
+
+      // Run both in parallel; keyword may return [] if no FTS matches
+      const vectorParams = { ...params, strategy: 'vector' as const };
+      const keywordParams = { ...params, strategy: 'keyword' as const };
+
+      let vectorResults: ScoredChunk[] = [];
+      let keywordResults: ScoredChunk[] = [];
+
+      try {
+        [vectorResults, keywordResults] = await Promise.all([
+          vectorRetriever.retrieve(vectorParams),
+          keywordRetriever.retrieve(keywordParams).catch(() => []),
+        ]);
+      } catch (err) {
+        throw new RetrieverError('hybrid retrieval failed', err, {
+          query: params.query,
+        });
+      }
+
+      return rrfCombine(vectorResults, keywordResults, params.top_k);
+    },
+
+    dispose(): void {
+      vectorRetriever.dispose?.();
+    },
+  };
+}
+
+/**
+ * Reciprocal Rank Fusion: combines two ranked lists into one.
+ * score = 1/(k + rank_in_list_A) + 1/(k + rank_in_list_B)
+ * Chunks appearing in only one list get only one term.
+ */
+function rrfCombine(
+  vectorResults: ScoredChunk[],
+  keywordResults: ScoredChunk[],
+  topK: number,
+): ScoredChunk[] {
+  const scores = new Map<string, { chunk: ScoredChunk; rrfScore: number }>();
+
+  for (let i = 0; i < vectorResults.length; i++) {
+    const chunk = vectorResults[i]!;
+    scores.set(chunk.id, {
+      chunk,
+      rrfScore: 1 / (RRF_K + i),
+    });
+  }
+
+  for (let i = 0; i < keywordResults.length; i++) {
+    const chunk = keywordResults[i]!;
+    const existing = scores.get(chunk.id);
+    if (existing !== undefined) {
+      existing.rrfScore += 1 / (RRF_K + i);
+    } else {
+      scores.set(chunk.id, {
+        chunk,
+        rrfScore: 1 / (RRF_K + i),
+      });
+    }
+  }
+
+  return Array.from(scores.values())
+    .sort((a, b) => b.rrfScore - a.rrfScore)
+    .slice(0, topK)
+    .map(({ chunk, rrfScore }) => ({ ...chunk, score: rrfScore }));
+}

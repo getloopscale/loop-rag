@@ -113,7 +113,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
     expect(sentReq.headers['content-type']).toBe('application/json');
   });
 
-  it('on 4xx → markFailed + throws (job → DLQ via pg-boss retry exhaustion semantics)', async () => {
+  it('on 4xx → markFailed + completes without throw (T1.5: non-retriable caught in outer handler)', async () => {
     const repo = makeStubRepo();
     const sender = makeStubSender(400);
     const handler = createWebhookDeliveryHandler({
@@ -122,12 +122,14 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'c'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
     });
-    await expect(handler([makeJob()])).rejects.toThrow();
+    // T1.5 fix: NonRetriableDeliveryError is caught in the outer loop so
+    // pg-boss marks the job completed (no retry). Handler resolves normally.
+    await expect(handler([makeJob()])).resolves.toBeUndefined();
     expect(repo.markFailed).toHaveBeenCalled();
     expect(repo.markDelivered).not.toHaveBeenCalled();
   });
 
-  it('on 3xx → markFailed + throws (EC-5 — redirects already manual; 3xx is non-retriable)', async () => {
+  it('on 3xx → markFailed + completes without throw (T1.5: non-retriable)', async () => {
     const repo = makeStubRepo();
     const sender = makeStubSender(302);
     const handler = createWebhookDeliveryHandler({
@@ -136,7 +138,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'd'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
     });
-    await expect(handler([makeJob()])).rejects.toThrow();
+    await expect(handler([makeJob()])).resolves.toBeUndefined();
     expect(repo.markFailed).toHaveBeenCalled();
   });
 
@@ -166,7 +168,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
     expect(repo.markFailed).toHaveBeenCalled();
   });
 
-  it('EC-7: endpoint cascade-deleted between enqueue and dispatch → throws non-retriable', async () => {
+  it('EC-7: endpoint cascade-deleted between enqueue and dispatch → completes (T1.5: non-retriable caught)', async () => {
     const repo = {
       getInternalById: vi.fn().mockResolvedValue(null),
       markDelivered: vi.fn(),
@@ -179,9 +181,10 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       signer: { signWebhookBody: vi.fn(), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
     });
-    await expect(handler([makeJob()])).rejects.toThrow(/endpoint/i);
+    // T1.5 fix: NonRetriableDeliveryError caught in outer loop → resolves normally
+    await expect(handler([makeJob()])).resolves.toBeUndefined();
     expect(sender.send).not.toHaveBeenCalled();
-    expect(repo.markFailed).not.toHaveBeenCalled(); // no row to update — endpoint cascade-deleted the deliveries
+    expect(repo.markFailed).not.toHaveBeenCalled();
   });
 
   it('iterates multiple jobs in a single call (pg-boss batching)', async () => {

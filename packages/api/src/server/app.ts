@@ -167,6 +167,42 @@ function resolveWebhookEndpointsRepository(options: CreateAppOptions): WebhookEn
     : createPostgresWebhookEndpointsRepository(options.pool);
 }
 
+/** Build embedder → retriever → pipeline chain (CC extraction from createApp). */
+function buildPipelineDeps(
+  options: CreateAppOptions,
+  collectionsRepo: CollectionsRepository,
+): {
+  embedder: ReturnType<typeof selectEmbedder>;
+  retriever: Retriever | undefined;
+  pipeline: Pipeline | undefined;
+} {
+  const embedder = selectEmbedder(
+    options.embedder !== undefined ? { explicit: options.embedder } : {},
+  );
+  const retriever =
+    options.retriever ??
+    (options.pool !== undefined
+      ? createVectorRetriever({ pool: options.pool, embedder })
+      : undefined);
+  const pipeline =
+    options.pipeline ??
+    (options.pool !== undefined && retriever !== undefined
+      ? createAnswerPipeline({
+          pool: options.pool,
+          loader: createTxtLoader(),
+          chunker: createRecursiveCharacterChunker({
+            tokenizer: createTiktokenTokenizer(),
+          }),
+          embedder,
+          retriever,
+          llmProvider: selectLlmProvider(
+            options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
+          ),
+        })
+      : undefined);
+  return { embedder, retriever, pipeline };
+}
+
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const app = new OpenAPIHono();
   const collectionsRepo = resolveCollectionsRepository(options);
@@ -188,7 +224,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       description:
         'REST distribution surface for TheoRag — RAG pipeline endpoints ' +
         '(collections, documents, retrievals, answers, webhooks, chunks) + health.',
-      license: { name: 'MIT', url: 'https://opensource.org/licenses/MIT' },
+      license: { name: 'Apache-2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' },
     },
   });
 
@@ -226,60 +262,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
 
   // M1 content handler registered below, after pipeline construction.
 
-  // R4.1.5 /review pass-1 F-arch-3 / F-dom-dp-3 absorption — single
-  // `selectEmbedder` invocation per `createApp` call so the LOCKED
-  // "ingest+query same embedder" invariant (per `_internal/embedder-selection.ts`
-  // docblock) is preserved across the retriever + answer-pipeline construction
-  // sites. Previously called TWICE (lines 155 + 181 in commit 88a0c56) which
-  // produced two distinct env-derived instances — latent today, breaks schema
-  // R0.2 unique-idx `(chunk_id, provider, model)` if `pipeline.ingest` ever
-  // routes through `createApp` (it would create chunks under one embedder
-  // identity and query under another).
-  const embedder = selectEmbedder(
-    options.embedder !== undefined ? { explicit: options.embedder } : {},
-  );
-
-  const retriever =
-    options.retriever ??
-    (options.pool !== undefined
-      ? createVectorRetriever({
-          pool: options.pool,
-          embedder,
-        })
-      : undefined);
+  // Pipeline deps construction extracted for CC reduction (T1.3).
+  const { embedder, retriever, pipeline } = buildPipelineDeps(options, collectionsRepo);
   if (retriever !== undefined) {
-    registerRetrievalsRoutes(app, {
-      collectionsRepo,
-      retriever,
-    });
+    registerRetrievalsRoutes(app, { collectionsRepo, retriever });
   }
-
-  // R4.1.5 T4.1 — answers route registration. Direct `pipeline?` test
-  // seam wins; otherwise we construct `createAnswerPipeline` ONCE at
-  // app boot when all 6 lib deps are resolvable (per EC-4 answered in
-  // T0.1 inventory: factory rejects partial construction). Loader +
-  // chunker reuse `worker-stage-executor.ts:81-83` pattern.
-  const pipeline =
-    options.pipeline ??
-    (options.pool !== undefined && retriever !== undefined
-      ? createAnswerPipeline({
-          pool: options.pool,
-          loader: createTxtLoader(),
-          chunker: createRecursiveCharacterChunker({
-            tokenizer: createTiktokenTokenizer(),
-          }),
-          embedder,
-          retriever,
-          llmProvider: selectLlmProvider(
-            options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
-          ),
-        })
-      : undefined);
   if (pipeline !== undefined) {
-    registerAnswersRoutes(app, {
-      collectionsRepo,
-      pipeline,
-    });
+    registerAnswersRoutes(app, { collectionsRepo, pipeline });
   }
 
   // M1: document content endpoints (after pipeline construction)
