@@ -34,6 +34,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **code-review-fixes-p0-p1** T1.7 — Dockerfile runtime stage now installs only production dependencies via `pnpm install --prod`, reducing image size and attack surface.
 - **code-review-fixes-p2-p4** T1.4 — POST /v1/collections, PATCH /v1/collections/:id, and PATCH /v1/documents/:id now validate request body with Zod `.strict()`, rejecting unknown fields with 422.
 - **code-review-fixes-p2-p4** T1.7 — Rate-limiter sliding-window Map now bounded at 10,000 entries (configurable via `LOOPKNOWLEDGE_RATE_LIMIT_MAX_BUCKETS`). Oldest entries evicted when cap reached, preventing memory exhaustion under unique-key traffic.
+- **code-review-fixes-p2-p4** T1.5 — Webhook enqueuer now skips `queue.send` when `recordDelivery` fails (prevents jobs with empty `delivery_id`). Delivery worker catches `NonRetriableDeliveryError` and completes the job instead of letting pg-boss retry 4xx/3xx/EC-7 failures 5 times.
 
 ## [0.0.0-rc.23] - 2026-06-10
 

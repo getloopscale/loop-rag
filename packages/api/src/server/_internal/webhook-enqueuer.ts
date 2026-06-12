@@ -59,12 +59,15 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
       logger.warn(
         `[webhook-enqueuer] recordDelivery failed for endpoint=${endpoint.id} event=${payload.event_type}: ${(err as Error).message}`,
       );
-      // Best-effort — continue to next endpoint.
+      // T1.5 fix: skip enqueue when recordDelivery fails — a job with empty
+      // delivery_id corrupts the audit trail and the delivery worker cannot
+      // mark it delivered/failed. Best-effort continues to next endpoint.
+      continue;
     }
     try {
       await deps.queue.send(
         JOB_NAMES.WEBHOOK_DELIVERY,
-        { delivery_id: deliveryId ?? '', endpoint_id: endpoint.id, payload },
+        { delivery_id: deliveryId, endpoint_id: endpoint.id, payload },
         WEBHOOK_DELIVERY_SEND_OPTIONS,
       );
     } catch (err) {
