@@ -7,8 +7,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { assertPublicUrl, UrlSafetyError } from './url-safety.js';
-import type { DnsResolver } from './url-safety.js';
+import {
+  assertPublicUrl,
+  assertPublicUrlPinned,
+  fetchWithPinnedDns,
+  UrlSafetyError,
+} from './url-safety.js';
+import type { DnsResolver, PinnedUrl } from './url-safety.js';
 
 /** Fake resolver — returns whatever the test injects. */
 function fakeResolver(v4: string[], v6: string[] = []): DnsResolver {
@@ -125,5 +130,82 @@ describe('assertPublicUrl', () => {
     await expect(assertPublicUrl('http://192.0.0.1/')).rejects.toBeInstanceOf(
       UrlSafetyError,
     );
+  });
+});
+
+describe('assertPublicUrlPinned (T1.8 — DNS pinning)', () => {
+  it('rejects a hostname resolving to a private IP', async () => {
+    const resolver = fakeResolver(['10.0.0.1']);
+    await expect(
+      assertPublicUrlPinned('https://evil.example.com/', resolver),
+    ).rejects.toBeInstanceOf(UrlSafetyError);
+  });
+
+  it('returns pinnedIp for a hostname resolving to a public IP', async () => {
+    const resolver = fakeResolver(['93.184.216.34']);
+    const result = await assertPublicUrlPinned('https://example.com/', resolver);
+    expect(result.url.hostname).toBe('example.com');
+    expect(result.pinnedIp).toBe('93.184.216.34');
+  });
+
+  it('returns pinnedIp undefined for an IP-literal URL', async () => {
+    const result = await assertPublicUrlPinned('https://93.184.216.34/');
+    expect(result.pinnedIp).toBeUndefined();
+  });
+
+  it('rejects dns_no_records when resolver returns empty', async () => {
+    const resolver = fakeResolver([]);
+    await expect(
+      assertPublicUrlPinned('https://no-records.example.com/', resolver),
+    ).rejects.toBeInstanceOf(UrlSafetyError);
+  });
+});
+
+describe('fetchWithPinnedDns (T1.8 — DNS-pinned fetch)', () => {
+  it('replaces hostname with pinnedIp and sets Host header', async () => {
+    let capturedUrl = '';
+    let capturedHost = '';
+
+    // Mock global fetch to capture the request
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = typeof input === 'string' ? input : input.toString();
+      capturedHost = (init?.headers as Record<string, string>)?.Host ?? '';
+      return new Response('ok', { status: 200 });
+    };
+
+    try {
+      const pinned: PinnedUrl = {
+        url: new URL('https://example.com/path'),
+        pinnedIp: '93.184.216.34',
+      };
+      const res = await fetchWithPinnedDns(pinned);
+      expect(res.status).toBe(200);
+      expect(capturedUrl).toContain('93.184.216.34');
+      expect(capturedHost).toBe('example.com');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('uses original URL for IP-literal (pinnedIp undefined)', async () => {
+    let capturedUrl = '';
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: string | URL | Request) => {
+      capturedUrl = typeof input === 'string' ? input : input.toString();
+      return new Response('ok', { status: 200 });
+    };
+
+    try {
+      const pinned: PinnedUrl = {
+        url: new URL('https://93.184.216.34/path'),
+        pinnedIp: undefined,
+      };
+      const res = await fetchWithPinnedDns(pinned);
+      expect(res.status).toBe(200);
+      expect(capturedUrl).toContain('93.184.216.34');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

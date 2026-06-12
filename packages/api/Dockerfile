@@ -15,6 +15,12 @@ FROM node:20-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 RUN corepack enable
-COPY --from=builder /app /app
+COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/packages/rag/package.json ./packages/rag/package.json
+COPY --from=builder /app/packages/rag/dist ./packages/rag/dist
+COPY --from=builder /app/packages/api/package.json ./packages/api/package.json
+COPY --from=builder /app/packages/api/dist ./packages/api/dist
+RUN pnpm install --frozen-lockfile --prod
 EXPOSE 8787
 CMD ["pnpm", "--filter", "looprag-api", "start"]
