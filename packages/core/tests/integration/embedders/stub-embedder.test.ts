@@ -8,8 +8,8 @@ import {
   STUB_DIM,
   createStubEmbedder,
   stubEmbed,
-} from '../../../src/embedders/stub-embedder.js';
-import { EmbedderError } from '../../../src/embedders/types.js';
+} from '../../../src/domain/embedders/stub-embedder.js';
+import { EmbedderError } from '../../../src/domain/embedders/types.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORPUS_PATH = join(HERE, 'fixtures', 'corpus.json');

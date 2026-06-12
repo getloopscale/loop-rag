@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { LoadedChunk } from '../../../src/loaders/types.js';
-import { ChunkerError } from '../../../src/chunkers/types.js';
-import { createRecursiveCharacterChunker } from '../../../src/chunkers/recursive-character-chunker.js';
-import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
+import type { LoadedChunk } from '../../../src/domain/loaders/types.js';
+import { ChunkerError } from '../../../src/domain/chunkers/types.js';
+import { createRecursiveCharacterChunker } from '../../../src/domain/chunkers/recursive-character-chunker.js';
+import { createTiktokenTokenizer } from '../../../src/domain/chunkers/tiktoken-tokenizer.js';
 import { collect } from '../_helpers/collect.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-import { createHeadingAwareChunker } from '../../../src/chunkers/heading-aware-chunker.js';
-import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
-import { createRemarkMdLoader } from '../../../src/loaders/remark-md-loader.js';
-import { createRehypeHtmlLoader } from '../../../src/loaders/rehype-html-loader.js';
-import type { LoadedChunk } from '../../../src/loaders/types.js';
+import { createHeadingAwareChunker } from '../../../src/domain/chunkers/heading-aware-chunker.js';
+import { createTiktokenTokenizer } from '../../../src/domain/chunkers/tiktoken-tokenizer.js';
+import { createRemarkMdLoader } from '../../../src/domain/loaders/remark-md-loader.js';
+import { createRehypeHtmlLoader } from '../../../src/domain/loaders/rehype-html-loader.js';
+import type { LoadedChunk } from '../../../src/domain/loaders/types.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
 

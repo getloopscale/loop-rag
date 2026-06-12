@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { ChunkerError } from '../../../src/chunkers/types.js';
-import { createTiktokenTokenizer } from '../../../src/chunkers/tiktoken-tokenizer.js';
+import { ChunkerError } from '../../../src/domain/chunkers/types.js';
+import { createTiktokenTokenizer } from '../../../src/domain/chunkers/tiktoken-tokenizer.js';
 
 describe('createTiktokenTokenizer (T1.2)', () => {
   it('EC-5: WASM init works in ESM Node 20 (cl100k_base default)', () => {

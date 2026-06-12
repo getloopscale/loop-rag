@@ -26,17 +26,17 @@ import { createTiktokenTokenizer, createRecursiveCharacterChunker } from '@useth
 import { createStubLlmProvider } from '@usetheo/rag/llm-providers';
 import { createAnswerPipeline, type PipelineDeps } from '@usetheo/rag/pipeline';
 import { createVectorRetriever } from '@usetheo/rag/retrievers';
-import { makeId } from '../../../src/core/_shared/id.js';
+import { makeId } from '../../../src/contract/_shared/id.js';
 import { describeIntegration } from '../_helpers/env.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { makeCollectionRow } from '../_helpers/factories.js';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
 import type { Pool } from 'pg';
 import type { AsyncIterableIterator } from 'node:stream';
-import type { LoadedChunk } from '../../../src/loaders/types.js';
-import type { ChunkedFragment } from '../../../src/chunkers/types.js';
-import type { Loader } from '../../../src/loaders/types.js';
-import type { Embedder } from '../../../src/embedders/types.js';
+import type { LoadedChunk } from '../../../src/domain/loaders/types.js';
+import type { ChunkedFragment } from '../../../src/domain/chunkers/types.js';
+import type { Loader } from '../../../src/domain/loaders/types.js';
+import type { Embedder } from '../../../src/domain/embedders/types.js';
 
 const SEEDED_FACT = 'The capital of Atlantis is Poseidonia.';
 
