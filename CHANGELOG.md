@@ -39,6 +39,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **code-review-fixes-p2-p4** T0.1/T1.3 — Cyclomatic complexity reduced across 10 hotspots: `isPrivateIpv4` lookup table (CC 22→4), `createInMemoryDocumentsRepository` helpers (CC 22→12), `createOpenAIEmbedder` validation extraction (CC 19→10), `createApp` pipeline-deps extraction (CC 16→10), cancel-job deduplication via `tryCancelActiveJob` (4 sites→1), domain error mapping via `mapDomainErrorToResponse` (answers+retrievals), multipart parse extraction, worker status-poll extraction. 10→1 function above CC=15.
 - **code-review-fixes-p2-p4** T1.8 — DRY: `MAX_RAW_CONTENT_BYTES` extracted to shared helpers (was duplicated in documents.ts + documents-content.ts).
 
+### Fixed
+
+- 27 core integration test files with broken imports after `src/` restructuring (T1.2). All 32 integration test files now pass (237 tests).
+
 ## [0.0.0-rc.23] - 2026-06-10
 
 ### Added
