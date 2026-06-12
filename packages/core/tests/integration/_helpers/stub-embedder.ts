@@ -5,4 +5,4 @@
  * (factories.ts + retrieval.test.ts) keep working without import changes.
  */
 
-export { stubEmbed, STUB_DIM } from '../../../src/embedders/stub-embedder.js';
+export { stubEmbed, STUB_DIM } from '../../../src/domain/embedders/stub-embedder.js';

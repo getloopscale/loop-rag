@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
-import { createRemarkMdLoader } from '../../../src/loaders/remark-md-loader.js';
+import { createRemarkMdLoader } from '../../../src/domain/loaders/remark-md-loader.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
 
