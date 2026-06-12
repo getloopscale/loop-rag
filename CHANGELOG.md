@@ -30,6 +30,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+- **code-review-fixes-p0-p1** T1.6 — Fix SSRF DNS rebinding in PUT /v1/documents/:id/url: default fetcher now uses `fetchWithPinnedDns` instead of plain `fetch`, matching POST handler behavior.
+- **code-review-fixes-p0-p1** T1.7 — Dockerfile runtime stage now installs only production dependencies via `pnpm install --prod`, reducing image size and attack surface.
+
 ## [0.0.0-rc.23] - 2026-06-10
 
 ### Added

@@ -1,6 +1,6 @@
 # Plan: Code Review Fixes P0-P1 — Critical Bugs + Security + License
 
-> **Version 1.0** — Resolve all critical and high-severity findings from the FAANG code review (code-review-output/FINAL-REPORT.md) that represent bugs, security vulnerabilities, or legal issues. 17 findings across P0 (3 immediate bugs + license) and P1 (SSRF, prompt injection, pagination, rate-limit, webhook test).
+> **Version 1.1** — Resolve all critical and high-severity findings from the FAANG code review. 17 original findings across P0/P1 + 3 delta findings from re-scan (2026-06-11): SSRF TOCTOU on PUT endpoint, Dockerfile devDeps in runtime image, DNS pinning test gap.
 
 ## Goal
 
@@ -520,6 +520,152 @@ VERIFY:  pnpm --filter looprag-api test:integration
 #### DoD (Definition of Done)
 - [ ] Commit on `develop`
 
+### T1.6 — Fix SSRF TOCTOU in PUT /v1/documents/:id/url (delta from re-scan #134)
+
+#### Objective
+Close the SSRF gap in the PUT endpoint that was missed by T1.1 (which fixed POST only).
+
+#### Why this step (action + reasoning)
+
+**Action:** Replace `fetch(url)` at `documents.ts:621` with `fetchWithPinnedDns(pinnedResult)`, mirroring the POST handler at line 335.
+
+**Reasoning:** T1.1 (commit `cc55fb6`) pinned DNS for POST /v1/documents/url but the PUT /v1/documents/:id/url endpoint at line 590 calls `assertPublicUrlPinned` then discards the pinned IP and falls through to plain `fetch(url)` at line 621. The `pinnedResult` variable is in scope — the fix is wiring it into the default fetcher. Re-scan finding #134 (HIGH, blocking).
+
+#### Evidence
+- `documents.ts:590`: `const pinnedResult = await assertPublicUrlPinned(body.url, deps.dnsResolver)` — pinned result available
+- `documents.ts:621`: `const res = await fetch(url)` — plain fetch, ignoring pinnedResult
+- `documents.ts:335`: `const res = await fetchWithPinnedDns(pinned)` — POST does it correctly
+
+#### Files to edit
+```
+packages/api/src/server/handlers/documents.ts — wire fetchWithPinnedDns at line 621
+packages/api/src/server/lib/url-safety.test.ts — add PUT-specific DNS rebinding test
+```
+
+#### Deep file dependency analysis
+- `documents.ts` already imports `fetchWithPinnedDns` at line 44. The fix is changing the default fetcher closure at line 620-632 to use `fetchWithPinnedDns(pinnedResult)` instead of `fetch(url)`.
+- No API contract change — same HTTP behavior, just using the pinned IP.
+
+#### Tasks
+1. RED: Write test simulating PUT /url with DNS rebinding (mock dns.resolve to return different IPs)
+2. GREEN: Replace `fetch(url)` with `fetchWithPinnedDns(pinnedResult)` in the default fetcher
+3. VERIFY: `pnpm test`
+
+#### TDD
+```
+RED:     test_put_url_uses_pinned_dns_not_re_resolved
+GREEN:   Wire fetchWithPinnedDns in PUT default fetcher
+REFACTOR: None expected
+VERIFY:  pnpm --filter looprag-api test
+```
+
+#### Concurrency tests
+
+(none — single-threaded)
+
+#### Acceptance Criteria
+- [ ] PUT /v1/documents/:id/url uses `fetchWithPinnedDns` not plain `fetch`
+- [ ] DNS rebinding test passes
+- [ ] All existing url-safety tests pass
+- [ ] Pass: `pnpm typecheck` zero errors
+
+#### DoD (Definition of Done)
+- [ ] Commit on `develop`
+- [ ] CHANGELOG updated
+
+### T1.7 — Prune Dockerfile devDependencies from runtime image (delta from re-scan #201)
+
+#### Objective
+Remove devDependencies from the production Docker image.
+
+#### Why this step (action + reasoning)
+
+**Action:** In `packages/api/Dockerfile`, add `pnpm install --frozen-lockfile --prod` in the runtime stage or only COPY the production node_modules from the builder.
+
+**Reasoning:** The current Dockerfile copies the entire `/app` from builder (line 18: `COPY --from=builder /app /app`), which includes devDependencies (vitest, @types/*, etc.). This increases image size and attack surface. OWASP container hardening. Re-scan finding #201 (MEDIUM, blocking).
+
+#### Evidence
+- `packages/api/Dockerfile:18`: `COPY --from=builder /app /app`
+- devDependencies include vitest, typescript, @types packages — none needed at runtime
+
+#### Files to edit
+```
+packages/api/Dockerfile — add prod-only install or selective COPY
+```
+
+#### Tasks
+1. RED: N/A (infrastructure fix — verified by `docker build` + inspecting node_modules size)
+2. GREEN: Add `RUN pnpm install --frozen-lockfile --prod` in runtime stage or selective COPY
+3. VERIFY: `docker build -t looprag-api-test packages/api/ && docker run --rm looprag-api-test ls node_modules | wc -l`
+
+#### TDD
+```
+RED:     N/A (Dockerfile change)
+GREEN:   Prune devDeps from runtime
+VERIFY:  docker build succeeds; runtime image has no vitest/typescript
+```
+
+#### Concurrency tests
+
+(none — single-threaded)
+
+#### Acceptance Criteria
+- [ ] Runtime image does not contain vitest, typescript, or @types packages
+- [ ] `docker build` succeeds
+- [ ] API starts correctly from the built image
+
+#### DoD (Definition of Done)
+- [ ] Commit on `develop`
+- [ ] CHANGELOG updated
+
+### T1.8 — Add unit tests for DNS pinning functions (delta from re-scan #207)
+
+#### Objective
+Add test coverage for `assertPublicUrlPinned` and `fetchWithPinnedDns` — the security-critical functions added by T1.1 that have zero tests.
+
+#### Why this step (action + reasoning)
+
+**Action:** Add unit tests in `url-safety.test.ts` covering private-IP rejection via pinned resolution and DNS rebinding simulation.
+
+**Reasoning:** The functions added by T1.1 (commit `cc55fb6`) are the only security-critical untested code paths in the API. The existing 15 tests in url-safety.test.ts cover `assertPublicUrl` but not the pinned variants. Re-scan finding #207 (HIGH).
+
+#### Evidence
+- `url-safety.ts:157`: `assertPublicUrlPinned` — zero test references
+- `url-safety.ts:202`: `fetchWithPinnedDns` — zero test references
+- `url-safety.test.ts`: 15 tests, all for `assertPublicUrl` only
+
+#### Files to edit
+```
+packages/api/src/server/lib/url-safety.test.ts — add tests for pinned variants
+```
+
+#### Tasks
+1. RED: Write 4 tests: (a) assertPublicUrlPinned rejects private IP, (b) assertPublicUrlPinned allows public IP, (c) fetchWithPinnedDns uses pinned IP (mock dns.resolve), (d) fetchWithPinnedDns rejects if DNS rebinds to private
+2. GREEN: Tests should pass against existing implementation
+3. VERIFY: `pnpm test`
+
+#### TDD
+```
+RED:     test_assertPublicUrlPinned_rejects_private_ip
+RED:     test_assertPublicUrlPinned_allows_public_ip
+RED:     test_fetchWithPinnedDns_uses_pinned_ip
+RED:     test_fetchWithPinnedDns_rejects_rebind_to_private
+GREEN:   All should pass (functions already implemented by T1.1)
+VERIFY:  pnpm --filter looprag-api test
+```
+
+#### Concurrency tests
+
+(none — single-threaded)
+
+#### Acceptance Criteria
+- [ ] 4 new tests for DNS pinning functions
+- [ ] All tests pass
+- [ ] Coverage of url-safety.ts includes pinned variants
+
+#### DoD (Definition of Done)
+- [ ] Commit on `develop`
+
 ---
 
 ## Phase 2: Integration Validation (MANDATORY)
@@ -566,8 +712,11 @@ VERIFY:  pnpm --filter looprag-api test:integration
 | 9 | #90 No test for doc_id mismatch | T0.1 | Regression test in T0.1 |
 | 10 | #91 No test for JSON.parse | T0.2 | Regression test in T0.2 |
 | 11 | #92 No test for SSRF TOCTOU | T1.1 | Regression test in T1.1 |
+| 12 | Re-scan #134: PUT /url SSRF TOCTOU (HIGH) | T1.6 | Wire fetchWithPinnedDns in PUT default fetcher |
+| 13 | Re-scan #201: Dockerfile copies devDeps (MEDIUM) | T1.7 | Prune devDependencies from runtime image |
+| 14 | Re-scan #207: No test for DNS pinning functions (HIGH) | T1.8 | 4 unit tests for assertPublicUrlPinned + fetchWithPinnedDns |
 
-**Coverage: 11/11 gaps covered (100%)**
+**Coverage: 14/14 gaps covered (100%)**
 
 ## Global Definition of Done
 
