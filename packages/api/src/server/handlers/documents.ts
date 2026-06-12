@@ -554,6 +554,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       );
     }
 
+    // T1.6 idempotency guard: if doc is already pending/processing, a concurrent
+    // PUT already enqueued an ingest job. Skip to avoid redundant jobs.
+    // Last-write-wins: the update() below still fires (PG uses FOR UPDATE),
+    // but we don't double-enqueue. Per grill put-raw-race-transaction Q2.
+    const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
+
     // EC-3: cancel active job if doc is processing
     if (isCancellable(doc.status) && deps.queue !== undefined) {
       const jobId = typeof doc.metadata['job_id'] === 'string' ? doc.metadata['job_id'] : undefined;
@@ -577,9 +583,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       status: 'pending',
       metadata: { ...doc.metadata, raw_content: body.content },
     });
-    const pending = await deps.repository.get(id);
-    if (pending !== undefined) {
-      await enqueueIngestJob(deps.queue, deps.repository, pending);
+    if (!skipEnqueue) {
+      const pending = await deps.repository.get(id);
+      if (pending !== undefined) {
+        await enqueueIngestJob(deps.queue, deps.repository, pending);
+      }
     }
     const updated = await deps.repository.get(id);
     return c.json(updated, 202);
@@ -597,6 +605,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.url !== 'string' || body.url === '') {
       return c.json({ error: 'invalid_url', detail: 'url must be a non-empty string' }, 422);
     }
+
+    // T1.6 idempotency guard (same as PUT /raw — see grill Q2)
+    const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
     // SSRF guard — pinned DNS (T1.6: keep pinnedResult in scope for fetcher)
     let pinned: import('../lib/url-safety.js').PinnedUrl;
@@ -654,9 +665,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_uri: safeUrl.toString(),
       metadata: { ...doc.metadata, raw_content: content },
     });
-    const pending = await deps.repository.get(id);
-    if (pending !== undefined) {
-      await enqueueIngestJob(deps.queue, deps.repository, pending);
+    if (!skipEnqueue) {
+      const pending = await deps.repository.get(id);
+      if (pending !== undefined) {
+        await enqueueIngestJob(deps.queue, deps.repository, pending);
+      }
     }
     const updated = await deps.repository.get(id);
     return c.json(updated, 202);
