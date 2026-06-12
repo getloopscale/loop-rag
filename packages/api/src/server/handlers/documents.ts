@@ -34,6 +34,8 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
+import { z } from 'zod';
+
 import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
 import { isCancellable } from '../lib/ingest-state-machine.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../lib/pg-errors.js';
@@ -113,6 +115,12 @@ interface DocumentsRoutesDeps {
 
 // DRY: shared helper (code review finding #78)
 import { readJsonBody } from './_internal/helpers.js';
+
+/** Zod schema for PATCH /v1/documents/:id — strict rejects unknown fields (T1.4). */
+const PatchDocumentSchema = z.object({
+  name: z.string().min(1).max(512).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+}).strict();
 
 function notFound(c: Context, id: string): Response {
   return c.json({ error: 'document_not_found', id }, 404);
@@ -383,7 +391,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   app.patch('/v1/documents/:id', async (c) => {
     const id = c.req.param('id');
-    const body = await readJsonBody<UpdateDocumentInput>(c);
+    let body: UpdateDocumentInput;
+    try {
+      // Zod .strict() rejects unknown fields; output keys match UpdateDocumentInput
+      body = await readJsonBody(c, PatchDocumentSchema) as UpdateDocumentInput;
+    } catch (err) {
+      return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
+    }
     const updated = await deps.repository.update(id, body);
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);
