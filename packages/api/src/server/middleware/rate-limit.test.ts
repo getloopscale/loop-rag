@@ -40,4 +40,20 @@ describe('createSlidingWindowCounter (r4-api-rate-limiting T1.1)', () => {
     const counter = createSlidingWindowCounter(5);
     expect(counter.retryAfterSeconds('unknown')).toBe(0);
   });
+
+  it('evicts oldest entries when max buckets exceeded (T1.7 — finding #210)', () => {
+    const maxBuckets = 3;
+    const counter = createSlidingWindowCounter(10, maxBuckets);
+    // Fill to max
+    counter.check('a');
+    counter.check('b');
+    counter.check('c');
+    // 4th key triggers eviction of oldest ('a')
+    counter.check('d');
+    // 'a' should have been evicted — a fresh check resets its counter
+    // (if it were still present with count=1, this would return true regardless,
+    // so we verify via retryAfterSeconds which returns 0 for unknown keys)
+    expect(counter.retryAfterSeconds('a')).toBe(0); // evicted
+    expect(counter.retryAfterSeconds('d')).toBeGreaterThan(0); // still present
+  });
 });

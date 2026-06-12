@@ -94,6 +94,29 @@ export interface DocumentsRepository {
   deleteAtomic(id: string, transitionToDeleting: boolean): Promise<boolean>;
 }
 
+/** Apply partial update to an existing document (CC extraction — T0.1/T1.3). */
+function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
+  return {
+    ...existing,
+    name: input.name ?? existing.name,
+    status: input.status ?? existing.status,
+    source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
+    metadata: input.metadata ?? existing.metadata,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+/** Find first doc in store matching a predicate (CC extraction — T0.1/T1.3). */
+function findByPredicate(
+  store: Map<string, Document>,
+  predicate: (d: Document) => boolean,
+): Document | undefined {
+  for (const doc of store.values()) {
+    if (predicate(doc)) return doc;
+  }
+  return undefined;
+}
+
 export function createInMemoryDocumentsRepository(): DocumentsRepository {
   const store = new Map<string, Document>();
 
@@ -133,14 +156,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
     update(id, input) {
       const existing = store.get(id);
       if (existing === undefined) return Promise.resolve(undefined);
-      const updated: Document = {
-        ...existing,
-        name: input.name ?? existing.name,
-        status: input.status ?? existing.status,
-        source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
-        metadata: input.metadata ?? existing.metadata,
-        updated_at: new Date().toISOString(),
-      };
+      const updated = applyUpdate(existing, input);
       store.set(id, updated);
       return Promise.resolve(updated);
     },
@@ -149,29 +165,17 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
     },
     checkContentHash(collection_id, sha256_hash) {
       if (sha256_hash === '') return Promise.resolve(undefined);
-      for (const doc of store.values()) {
-        if (doc.collection_id === collection_id && doc.sha256_hash === sha256_hash) {
-          return Promise.resolve(doc);
-        }
-      }
-      return Promise.resolve(undefined);
+      return Promise.resolve(
+        findByPredicate(store, (d) => d.collection_id === collection_id && d.sha256_hash === sha256_hash),
+      );
     },
     checkIdempotencyKey(collection_id, idempotency_key) {
       if (idempotency_key === '') return Promise.resolve(undefined);
-      for (const doc of store.values()) {
-        if (
-          doc.collection_id === collection_id &&
-          doc.idempotency_key === idempotency_key
-        ) {
-          return Promise.resolve(doc);
-        }
-      }
-      return Promise.resolve(undefined);
+      return Promise.resolve(
+        findByPredicate(store, (d) => d.collection_id === collection_id && d.idempotency_key === idempotency_key),
+      );
     },
     deleteAtomic(id, transitionToDeleting) {
-      // In-memory: sync ops are inherently atomic vs other in-memory
-      // callers (single-threaded JS). Transition + delete just for
-      // contract parity with Postgres impl.
       const existing = store.get(id);
       if (existing === undefined) return Promise.resolve(false);
       if (transitionToDeleting) {

@@ -38,7 +38,7 @@ const answer = await pipeline.answer('What does the contract say about terminati
 // → { answer: "Section 4.2 states... [abc1234]", citations: [{ chunk_id, text, score }] }
 ```
 
-**No vendor lock-in.** Runs on your Postgres. Uses your LLM key. MIT licensed.
+**No vendor lock-in.** Runs on your Postgres. Uses your LLM key. Apache-2.0 licensed.
 
 ## Features
 
