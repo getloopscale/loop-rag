@@ -11,6 +11,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **code-review-2026-06-13** F#6/F#12/F#13 — Internal DRY cleanup (no behavior change): offset/limit pagination clamp extracted to `parseOffsetPagination` (was duplicated in GET /v1/documents + GET /v1/collections); `webhooks.ts` now reuses the shared `readJsonBody` helper instead of a local redefinition; the size-capped pinned-DNS URL fetch extracted to `fetchPinned` (was byte-identical in POST /url + PUT /:id/url).
 - **code-review-fixes-p0-p1** T0.1 — Fix silent data corruption: PUT /v1/documents/:id/file sent `document_id` but worker expected `doc_id` in job payload. Content re-ingest now works.
 - **code-review-fixes-p0-p1** T0.2 — Guard `JSON.parse` of multipart metadata field: malformed JSON now returns 422 instead of unhandled 500.
 - **code-review-fixes-p0-p1** T0.3 — Fix license mismatch: README and OpenAPI spec corrected from MIT to Apache-2.0 (matching LICENSE file).
