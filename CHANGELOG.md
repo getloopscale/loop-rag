@@ -11,6 +11,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **code-review-2026-06-13** F#1/F#3/F#5 — Documentation honesty: README endpoint table no longer marks `POST /v1/documents/:id/retry` as "(deferred)" (it is implemented) and no longer claims `/v1/retrievals` exposes keyword/hybrid via REST (the endpoint returns 501 for non-`vector` strategies until the wiring ships; the capability exists in the lib). The public `RetrieveParamsSchema` JSDoc now states that `rerank`/`recency_bias`/`max_chunks_per_document` are accepted-but-deferred by the default vector retriever.
 - **code-review-2026-06-13** F#6/F#12/F#13 — Internal DRY cleanup (no behavior change): offset/limit pagination clamp extracted to `parseOffsetPagination` (was duplicated in GET /v1/documents + GET /v1/collections); `webhooks.ts` now reuses the shared `readJsonBody` helper instead of a local redefinition; the size-capped pinned-DNS URL fetch extracted to `fetchPinned` (was byte-identical in POST /url + PUT /:id/url).
 - **code-review-fixes-p0-p1** T0.1 — Fix silent data corruption: PUT /v1/documents/:id/file sent `document_id` but worker expected `doc_id` in job payload. Content re-ingest now works.
 - **code-review-fixes-p0-p1** T0.2 — Guard `JSON.parse` of multipart metadata field: malformed JSON now returns 422 instead of unhandled 500.
