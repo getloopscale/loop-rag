@@ -167,6 +167,30 @@ function notFound(c: Context, id: string): Response {
   return c.json({ error: 'document_not_found', id }, 404);
 }
 
+/**
+ * F#15 (code review 2026-06-13): boundary validation for `name`. Returns a
+ * 422 Response when invalid, undefined when acceptable. The DocumentSchema
+ * invariant is `name: z.string().min(1)` — a missing/blank name must be
+ * rejected before persistence, not silently stored.
+ */
+function validateDocumentName(c: Context, name: unknown): Response | undefined {
+  if (typeof name !== 'string' || name.trim().length === 0) {
+    return c.json({ error: 'invalid_name', detail: 'name must be a non-empty string' }, 422);
+  }
+  return undefined;
+}
+
+/** F#15: idempotency_key, when present, must be a string (or null/undefined). */
+function validateIdempotencyKey(c: Context, key: unknown): Response | undefined {
+  if (key !== undefined && key !== null && typeof key !== 'string') {
+    return c.json(
+      { error: 'invalid_idempotency_key', detail: 'idempotency_key must be a string or null' },
+      422,
+    );
+  }
+  return undefined;
+}
+
 function queueUnavailable(c: Context): Response {
   return c.json(
     {
@@ -281,6 +305,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
+    // F#15 (code review 2026-06-13): validate name at the boundary. The
+    // DocumentSchema invariant is name: z.string().min(1); persisting an
+    // undefined/blank name created documents that violate the contract.
+    const nameErr = validateDocumentName(c, body.name);
+    if (nameErr !== undefined) return nameErr;
+    const idemErr = validateIdempotencyKey(c, body.idempotency_key);
+    if (idemErr !== undefined) return idemErr;
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
@@ -350,6 +381,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
+    // F#15 (code review 2026-06-13): validate name + idempotency_key at boundary.
+    const nameErr = validateDocumentName(c, body.name);
+    if (nameErr !== undefined) return nameErr;
+    const idemErr = validateIdempotencyKey(c, body.idempotency_key);
+    if (idemErr !== undefined) return idemErr;
     if (typeof body.url !== 'string') {
       return c.json({ error: 'invalid_url', detail: 'url must be a string' }, 422);
     }
@@ -396,6 +432,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       });
     const content = await fetcher(safeUrl.toString());
     const hash = sha256(content);
+    // F#2 (code review 2026-06-13): persist the already-fetched content as
+    // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
+    // worker can parse a source_type='url' doc without re-fetching. Without
+    // this the worker rejected every URL ingest job and the doc → failed.
+    const callerMetadata =
+      body.metadata !== undefined && typeof body.metadata === 'object' ? body.metadata : {};
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -403,7 +445,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_uri: safeUrl.toString(),
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
-      ...(body.metadata === undefined ? {} : { metadata: body.metadata }),
+      metadata: { ...callerMetadata, raw_content: content },
     };
     return createOrReturnCached(c, deps.repository, input, deps.queue);
   });

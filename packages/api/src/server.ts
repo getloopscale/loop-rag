@@ -126,7 +126,9 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       });
       await queue.work(
         JOB_NAMES.WEBHOOK_DELIVERY,
-        { pollingIntervalSeconds: 2 },
+        // F#16: includeMetadata exposes job.retryCount so the delivery worker
+        // records an accurate attempt_count in the audit log on each retry.
+        { pollingIntervalSeconds: 2, includeMetadata: true },
         deliveryHandler,
       );
     }
