@@ -197,7 +197,7 @@ describe('worker-stage-executor — parsing stage', () => {
     });
   });
 
-  it('throws when source_type is url (out-of-scope for default executor)', async () => {
+  it('throws when source_type is url WITHOUT pre-fetched raw_content', async () => {
     const doc = makeDoc({
       source_type: 'url',
       source_uri: 'https://example.com/doc.txt',
@@ -205,7 +205,23 @@ describe('worker-stage-executor — parsing stage', () => {
     });
     await expect(
       executor('parsing', doc, {}, undefined),
-    ).rejects.toThrow(/source_type='url' is not yet wired/);
+    ).rejects.toThrow(/requires pre-fetched/);
+  });
+
+  // F#2 (code review 2026-06-13): the handler pre-fetches URL content and
+  // persists it as metadata.raw_content; the worker then parses it like any
+  // raw doc (it never fetches URLs itself). Previously every URL ingest job
+  // was rejected and the document transitioned to 'failed'.
+  it('F#2 — parses source_type=url when metadata.raw_content is pre-fetched', async () => {
+    const doc = makeDoc({
+      source_type: 'url',
+      source_uri: 'https://example.com/doc.txt',
+      metadata: { raw_content: 'fetched url body one two three' },
+    });
+    const result = await executor('parsing', doc, {}, undefined);
+    expect(result.ctx).toHaveProperty('parsed');
+    expect(result.ctx).toHaveProperty('chunked');
+    expect(result.outputRef).toMatch(/^parsed:doc_test:/);
   });
 
   it('throws when doc.metadata.raw_content is missing', async () => {

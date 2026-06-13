@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createWebhookDeliveryHandler } from './webhook-delivery-worker.js';
 import type { Clock, WebhookSender } from './webhook-sender.js';
+import { UrlSafetyError } from '../lib/url-safety.js';
 import type { VerifyResult } from './webhook-signing.js';
 import type { WebhookEndpointInternal, WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
@@ -39,6 +40,14 @@ const JOB_PAYLOAD = {
 };
 
 const FIXED_CLOCK: Clock = { now: () => 1_700_000_000 };
+
+/**
+ * F#14 (code review 2026-06-13): the delivery worker now runs an injectable
+ * SSRF guard before sending. These unit tests exercise delivery LOGIC, not
+ * the guard (which has its own url-safety.test.ts), so they inject a
+ * pass-through — exactly as they stub the sender/repo/signer.
+ */
+const allowAnyUrl = async (): Promise<void> => undefined;
 
 function makeJob(opts: Partial<{ delivery_id: string; endpoint_id: string }> = {}): PgBoss.Job<{
   delivery_id: string;
@@ -89,6 +98,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1700000000&s=' + 'a'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     await expect(handler([makeJob()])).resolves.toBeUndefined();
     expect(repo.markDelivered).toHaveBeenCalledWith('whd_1', expect.any(Date));
@@ -104,6 +114,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: signSpy, verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     await handler([makeJob()]);
     expect(signSpy).toHaveBeenCalledWith('sec1', expect.any(Buffer), 1_700_000_000);
@@ -121,6 +132,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'c'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     // T1.5 fix: NonRetriableDeliveryError is caught in the outer loop so
     // pg-boss marks the job completed (no retry). Handler resolves normally.
@@ -137,6 +149,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'd'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     await expect(handler([makeJob()])).resolves.toBeUndefined();
     expect(repo.markFailed).toHaveBeenCalled();
@@ -150,6 +163,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'e'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     await expect(handler([makeJob()])).rejects.toThrow();
     expect(repo.markFailed).toHaveBeenCalled();
@@ -163,6 +177,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'f'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     await expect(handler([makeJob()])).rejects.toThrow(/ECONNRESET/);
     expect(repo.markFailed).toHaveBeenCalled();
@@ -180,6 +195,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn(), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     // T1.5 fix: NonRetriableDeliveryError caught in outer loop → resolves normally
     await expect(handler([makeJob()])).resolves.toBeUndefined();
@@ -195,6 +211,7 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
       sender,
       signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'g'.repeat(64)), verifyWebhookSignature: noVerify },
       clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
     });
     await handler([
       makeJob({ delivery_id: 'whd_1' }),
@@ -202,5 +219,50 @@ describe('createWebhookDeliveryHandler (R4.1.6 T3.1)', () => {
     ]);
     expect(sender.send).toHaveBeenCalledTimes(2);
     expect(repo.markDelivered).toHaveBeenCalledTimes(2);
+  });
+
+  // F#14 (code review 2026-06-13): endpoint URL must pass the SSRF guard
+  // before the worker fetches it (the guard that protects POST /documents/url
+  // was not reused for webhook delivery). An unsafe URL → markFailed +
+  // NON-retriable (a private URL won't become public on retry), and the
+  // sender is never invoked.
+  it('F#14 — unsafe endpoint url → markFailed + non-retriable; sender NOT called', async () => {
+    const repo = makeStubRepo();
+    const sender = makeStubSender(200);
+    const handler = createWebhookDeliveryHandler({
+      repo,
+      sender,
+      signer: { signWebhookBody: vi.fn(), verifyWebhookSignature: noVerify },
+      clock: FIXED_CLOCK,
+      assertUrlSafe: async () => {
+        throw new UrlSafetyError('private_ip', '127.0.0.1');
+      },
+    });
+    await expect(handler([makeJob()])).resolves.toBeUndefined();
+    expect(sender.send).not.toHaveBeenCalled();
+    expect(repo.markFailed).toHaveBeenCalled();
+    expect(repo.markDelivered).not.toHaveBeenCalled();
+  });
+
+  // F#16 (code review 2026-06-13): attempt_count was hard-coded to 1 on every
+  // retry, erasing retry history from the audit log. With includeMetadata the
+  // pg-boss job carries retryCount; attempt_count = retryCount + 1.
+  it('F#16 — attempt_count reflects job.retryCount + 1 (audit retry history)', async () => {
+    const repo = makeStubRepo();
+    const sender = makeStubSender(503); // retriable failure
+    const handler = createWebhookDeliveryHandler({
+      repo,
+      sender,
+      signer: { signWebhookBody: vi.fn().mockReturnValue('t=1&s=' + 'h'.repeat(64)), verifyWebhookSignature: noVerify },
+      clock: FIXED_CLOCK,
+      assertUrlSafe: allowAnyUrl,
+    });
+    const job = { ...makeJob(), retryCount: 2 } as PgBoss.Job<{
+      delivery_id: string;
+      endpoint_id: string;
+      payload: typeof JOB_PAYLOAD;
+    }>;
+    await expect(handler([job])).rejects.toThrow();
+    expect(repo.markFailed).toHaveBeenCalledWith('whd_1', expect.objectContaining({ attempt_count: 3 }));
   });
 });

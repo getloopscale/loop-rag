@@ -102,20 +102,23 @@ export function buildDefaultStageExecutor(
         // parsing aggregates parseStage + chunkStage; checkpoint after
         // produces a ChunkedDoc envelope in ctx.chunked.
         //
-        // Content resolution: source_type='raw' -> doc.metadata['raw_content']
-        // (handler persists body.content here). source_type='url' is OUT
-        // OF SCOPE for this slice (would require fetcher injection per
-        // F-arch-10 + F-dom-3 DNS-rebind backlog). For non-raw types we
-        // throw loud to surface the unsupported case.
-        if (doc.source_type !== 'raw') {
-          throw new Error(
-            `[worker] parsing: source_type='${doc.source_type}' is not yet wired for the default executor. ` +
-              `Override loadModules to inject a custom executeStage. ` +
-              `Backlog: r4-api-documents-source-type-url-loader.`,
-          );
-        }
+        // Content resolution (F#2, code review 2026-06-13): the api handler
+        // (POST/PUT /v1/documents/url) pre-fetches URL content through the
+        // SSRF-guarded fetcher and persists it as metadata.raw_content — the
+        // worker NEVER fetches URLs itself. So the default executor processes
+        // ANY doc that carries raw_content, regardless of source_type. A
+        // non-raw doc WITHOUT pre-fetched raw_content remains unsupported
+        // (an in-worker URL loader is backlog
+        // r4-api-documents-source-type-url-loader); we throw loud for it.
         const rawContent = doc.metadata['raw_content'];
         if (typeof rawContent !== 'string') {
+          if (doc.source_type !== 'raw') {
+            throw new Error(
+              `[worker] parsing: source_type='${doc.source_type}' requires pre-fetched ` +
+                `metadata.raw_content (the handler fetches URL content before enqueue). ` +
+                `Backlog: r4-api-documents-source-type-url-loader.`,
+            );
+          }
           throw new Error(
             `[worker] parsing: doc.metadata.raw_content is missing or non-string for doc=${doc.id}`,
           );
