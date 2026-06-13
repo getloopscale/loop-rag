@@ -26,13 +26,7 @@ import { jsonErr } from '../_internal/handler-errors.js';
 import { parseLimit } from '../lib/parse-limit.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
-async function readJsonBody(c: Context): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch {
-    return {};
-  }
-}
+import { readJsonBody } from './_internal/helpers.js';
 
 function notFound(c: Context, id: string): Response {
   return jsonErr(c, 404, { error: 'webhook_endpoint_not_found', id });
@@ -43,7 +37,7 @@ export function registerWebhookRoutes(
   repository: WebhookEndpointsRepository,
 ): void {
   app.post('/v1/webhook_endpoints', async (c) => {
-    const body = await readJsonBody(c);
+    const body = await readJsonBody<Record<string, unknown>>(c);
     const parsed = CreateWebhookEndpointParamsSchema.safeParse(body);
     if (!parsed.success) {
       return jsonErr(c, 422, {
@@ -71,7 +65,7 @@ export function registerWebhookRoutes(
 
   app.patch('/v1/webhook_endpoints/:id', async (c) => {
     const id = c.req.param('id');
-    const body = await readJsonBody(c);
+    const body = await readJsonBody<Record<string, unknown>>(c);
     const parsed = UpdateWebhookEndpointParamsSchema.safeParse(body);
     if (!parsed.success) {
       return jsonErr(c, 422, {
