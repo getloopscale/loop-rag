@@ -8,10 +8,8 @@
  *  - GET    /v1/documents/:id       — by id
  *  - PATCH  /v1/documents/:id       — partial update (metadata, status)
  *  - DELETE /v1/documents/:id       — EC-3 status='deleting' + cascade
- *
- * DEFERRED:
- *  - POST /v1/documents/:id/retry — requires full T3.3 checkpoint
- *    integration; backlog slice `r4-api-documents-retry-endpoint`
+ *  - POST   /v1/documents/:id/retry — re-enqueue a failed doc (F-arch-3);
+ *                                     only status='failed' qualifies (else 422)
  *
  * Absorbed edge cases:
  *  - EC-1 SSRF: POST /url calls `assertPublicUrl` (T2.5) BEFORE fetch.
