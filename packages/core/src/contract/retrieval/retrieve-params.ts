@@ -6,6 +6,15 @@ import { RetrievalStrategySchema } from './strategy.js';
 /**
  * POST /retrievals request body. EC-3: query min(1), max 8192. EC-9: top_k max 100.
  * Strict mode rejects partition (must use `collection` per D3).
+ *
+ * F#3 (code review 2026-06-13) — capability note: `rerank`, `recency_bias` and
+ * `max_chunks_per_document` are accepted by this schema but DEFERRED in the
+ * default vector retriever (EC-4): it fail-fasts with `RetrieverError('... not
+ * implemented')`. `rerank` is honored at the pipeline level (`deps.reranker`);
+ * `strategy != 'vector'` requires the hybrid retriever. `recency_bias` and
+ * `max_chunks_per_document` have no shipped implementation yet (R2.1/R2.2).
+ * The fields remain in the schema for forward-compat; do not assume the
+ * default retriever honors them.
  */
 export const RetrieveParamsSchema = z
   .object({
