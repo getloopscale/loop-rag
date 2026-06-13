@@ -46,6 +46,7 @@ import {
   fetchWithPinnedDns,
   UrlSafetyError,
   type DnsResolver,
+  type PinnedUrl,
 } from '../lib/url-safety.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type {
@@ -112,7 +113,7 @@ interface DocumentsRoutesDeps {
 }
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
-import { MAX_RAW_CONTENT_BYTES, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
+import { MAX_RAW_CONTENT_BYTES, parseOffsetPagination, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
 
 /** Zod schema for PATCH /v1/documents/:id — strict rejects unknown fields (T1.4). */
 const PatchDocumentSchema = z.object({
@@ -189,6 +190,25 @@ function validateIdempotencyKey(c: Context, key: unknown): Response | undefined 
     );
   }
   return undefined;
+}
+
+/**
+ * F#13 (code review 2026-06-13): default URL fetch with body-size cap and
+ * pinned DNS (anti-rebinding). Extracted from the byte-identical closures in
+ * POST /v1/documents/url and PUT /v1/documents/:id/url.
+ */
+async function fetchPinned(pinned: PinnedUrl, maxBytes: number): Promise<string> {
+  const res = await fetchWithPinnedDns(pinned);
+  if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+  const contentLength = res.headers.get('content-length');
+  if (contentLength !== null && Number(contentLength) > maxBytes) {
+    throw new Error(`fetch body exceeds ${maxBytes} bytes`);
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new Error(`fetched content exceeds ${maxBytes} bytes`);
+  }
+  return text;
 }
 
 function queueUnavailable(c: Context): Response {
@@ -399,7 +419,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
 
     // EC-1: SSRF guard BEFORE fetch — pinned DNS to prevent TOCTOU rebinding
-    let pinned: import('../lib/url-safety.js').PinnedUrl;
+    let pinned: PinnedUrl;
     try {
       pinned = await assertPublicUrlPinned(body.url, deps.dnsResolver);
     } catch (err) {
@@ -413,24 +433,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    const fetcher =
-      deps.fetcher ??
-      (async (_url: string): Promise<string> => {
-        // Use pinned DNS to prevent rebinding between validation and fetch
-        const res = await fetchWithPinnedDns(pinned);
-        if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-        // F-dom-4 fix: enforce fetch body size cap
-        const contentLength = res.headers.get('content-length');
-        if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
-          throw new Error(`fetch body exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        const text = await res.text();
-        if (Buffer.byteLength(text, 'utf8') > MAX_FETCH_BYTES) {
-          throw new Error(`fetched content exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        return text;
-      });
-    const content = await fetcher(safeUrl.toString());
+    const content = deps.fetcher
+      ? await deps.fetcher(safeUrl.toString())
+      : await fetchPinned(pinned, MAX_FETCH_BYTES);
     const hash = sha256(content);
     // F#2 (code review 2026-06-13): persist the already-fetched content as
     // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
@@ -452,10 +457,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   app.get('/v1/documents', async (c) => {
     const collectionId = c.req.query('collection_id');
-    const limitRaw = c.req.query('limit');
-    const offsetRaw = c.req.query('offset');
-    const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
-    const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
+    const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
     const items = await deps.repository.list(
       collectionId === undefined ? undefined : { collection_id: collectionId },
     );
@@ -628,7 +630,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
     // SSRF guard — pinned DNS (T1.6: keep pinnedResult in scope for fetcher)
-    let pinned: import('../lib/url-safety.js').PinnedUrl;
+    let pinned: PinnedUrl;
     try {
       pinned = await assertPublicUrlPinned(body.url, deps.dnsResolver);
     } catch (err) {
@@ -645,23 +647,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr2 !== undefined) return cancelErr2;
 
-    const fetcher =
-      deps.fetcher ??
-      (async (_url: string): Promise<string> => {
-        // Use pinned DNS to prevent rebinding between validation and fetch
-        const res = await fetchWithPinnedDns(pinned);
-        if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-        const contentLength = res.headers.get('content-length');
-        if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
-          throw new Error(`fetch body exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        const text = await res.text();
-        if (Buffer.byteLength(text, 'utf8') > MAX_FETCH_BYTES) {
-          throw new Error(`fetched content exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        return text;
-      });
-    const content = await fetcher(safeUrl.toString());
+    const content = deps.fetcher
+      ? await deps.fetcher(safeUrl.toString())
+      : await fetchPinned(pinned, MAX_FETCH_BYTES);
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
