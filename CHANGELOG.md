@@ -28,8 +28,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 
+- **code-review-2026-06-13** F#15 — POST /v1/documents/raw and /url now reject a missing or blank `name` (422 `invalid_name`) and a non-string `idempotency_key` (422 `invalid_idempotency_key`) at the boundary. Previously a body omitting `name` created a document with no name, violating the public Document contract (`name` is required).
+- **code-review-2026-06-13** F#2 — POST /v1/documents/url now works end-to-end: the handler already fetched the URL content (SSRF-guarded) but discarded it, so the default worker rejected every URL ingest job and the document transitioned to `failed`. The fetched content is now persisted as `raw_content` and the worker parses pre-fetched URL docs (it never fetches URLs itself).
+- **code-review-2026-06-13** F#16 — Webhook delivery audit log now records the real attempt number (`attempt_count = pg-boss retryCount + 1`) on each retry instead of a hard-coded `1`, preserving retry history. The delivery worker is registered with `includeMetadata: true`.
+
 ### Security
 
+- **code-review-2026-06-13** F#14 — Webhook delivery now runs the SSRF guard (`assertPublicUrl`, the same check that protects POST /v1/documents/url) on the tenant-registered endpoint URL before fetching it. A URL resolving to private/loopback/metadata space (e.g. 169.254.169.254) is refused and the delivery is marked failed + non-retriable (→ DLQ) instead of being fetched.
 - **code-review-fixes-p0-p1** T1.6 — Fix SSRF DNS rebinding in PUT /v1/documents/:id/url: default fetcher now uses `fetchWithPinnedDns` instead of plain `fetch`, matching POST handler behavior.
 - **code-review-fixes-p0-p1** T1.7 — Dockerfile runtime stage now installs only production dependencies via `pnpm install --prod`, reducing image size and attack surface.
 - **code-review-fixes-p2-p4** T1.4 — POST /v1/collections, PATCH /v1/collections/:id, and PATCH /v1/documents/:id now validate request body with Zod `.strict()`, rejecting unknown fields with 422.
