@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+#
+# commit-msg hook — bloqueia trailers de co-autoria no histórico.
+#
+# Política do projeto: nenhuma co-autoria de assistentes de IA (Co-Authored-By)
+# pode entrar no histórico de commits. Este hook falha-fecha (fail-closed) se
+# detectar a linha, forçando a remoção antes do commit ser aceito.
+#
+# Ativação (uma vez por clone):
+#   git config core.hooksPath .githooks
+#
+# Bypass de emergência (desencorajado): git commit --no-verify
+
+msg_file="$1"
+
+if grep -iqE '^[[:space:]]*co-authored-by[[:space:]]*:' "$msg_file"; then
+    echo "------------------------------------------------------------------" >&2
+    echo "ERRO: trailer 'Co-Authored-By' detectado na mensagem de commit." >&2
+    echo "" >&2
+    echo "A politica do projeto proibe co-autoria no historico de commits." >&2
+    echo "Remova a(s) linha(s) abaixo e refaca o commit:" >&2
+    echo "" >&2
+    grep -inE '^[[:space:]]*co-authored-by[[:space:]]*:' "$msg_file" | sed 's/^/  /' >&2
+    echo "------------------------------------------------------------------" >&2
+    exit 1
+fi
+
+exit 0
