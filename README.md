@@ -139,8 +139,8 @@ Built on [Hono](https://hono.dev) with auto-generated [OpenAPI 3.1](https://swag
 | `GET` | `/v1/documents/:id/summary` | LLM-generated summary |
 | `PATCH` | `/v1/documents/:id` | Update metadata (Zod-validated) |
 | `DELETE` | `/v1/documents/:id` | Delete document + cascade |
-| `POST` | `/v1/documents/:id/retry` | Retry failed ingest (deferred) |
-| `POST` | `/v1/retrievals` | Hybrid search (vector / keyword / hybrid) |
+| `POST` | `/v1/documents/:id/retry` | Retry failed ingest |
+| `POST` | `/v1/retrievals` | Vector search — REST exposes `strategy=vector`; `keyword`/`hybrid` exist in the lib but the endpoint returns 501 until the strategy wiring ships |
 | `POST` | `/v1/answers` | RAG answer with citations |
 | `GET` | `/v1/collections` | List collections (`?limit=N&offset=N`) |
 | `POST` | `/v1/collections` | Create collection (Zod-validated) |
