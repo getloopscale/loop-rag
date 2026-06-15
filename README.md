@@ -1,0 +1,403 @@
+<div align="center">
+
+<img src="https://usetheo.dev/logo.png" alt="Theo RAG" width="128" height="128" />
+
+# Theo RAG
+
+**Drop documents in. Get cited answers out.**
+
+The open-source RAG engine for TypeScript — ingest, retrieve, and answer with
+citations over a clean REST API. Self-hosted on **your** Postgres, **your** LLM key.
+No proprietary vector database. No vendor lock-in. Apache-2.0.
+
+[![License](https://img.shields.io/badge/license-Apache--2.0-7C3AED?style=flat-square)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tests](https://img.shields.io/badge/tests-950%2B%20passing-brightgreen?style=flat-square)](#testing)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Postgres](https://img.shields.io/badge/Postgres-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api)
+[![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
+
+[Quickstart](#quickstart) · [Why](#why-theo-rag) · [REST API](#rest-api) · [Library](#use-it-as-a-library) · [Pipeline](#the-rag-pipeline) · [Architecture](#architecture) · [Comparison](#comparison) · [Roadmap](#roadmap) · [Contributing](#contributing)
+
+**Part of [Theo](https://usetheo.dev) — the open platform for AI agents.** [Learn more →](https://usetheo.dev)
+
+</div>
+
+---
+
+## Why Theo RAG?
+
+Building retrieval-augmented generation in-house means stitching together a loader,
+a chunker, an embedder, a vector store, a retriever, a reranker, an LLM client, an
+async ingest queue, idempotency, webhooks, and citation tracking — and then keeping
+all of it correct. Managed RAG APIs solve that, but they take your data, lock you to
+their stack, and bill per call.
+
+**Theo RAG gives you the whole pipeline as code you own.** Point it at a Postgres
+database, give it an OpenAI key, and you have a production-shaped RAG service — the
+same one you'd pay a SaaS for — running on your own infrastructure.
+
+```bash
+# Ingest a document
+curl -X POST http://localhost:8787/v1/documents/raw \
+  -H "Content-Type: application/json" \
+  -d '{"collection_id":"col_abc","name":"refunds.md","content":"Refunds are issued within 14 days..."}'
+
+# Ask a question — get an answer with citations back to the source chunks
+curl -X POST http://localhost:8787/v1/answers \
+  -H "Content-Type: application/json" \
+  -d '{"collection_id":"col_abc","question":"How long do refunds take?"}'
+```
+```json
+{
+  "answer": "Refunds are issued within 14 days of the request.",
+  "citations": [{ "document_id": "doc_xyz", "chunk_id": "chk_0a1b" }],
+  "retrieved_chunks": [{ "id": "chk_0a1b", "text": "Refunds are issued within 14 days...", "score": 0.94 }]
+}
+```
+
+**Your Postgres. Your LLM key. Apache-2.0.** Run the lib in-process, or the REST API as a service.
+
+## Features
+
+- **End-to-end pipeline** — `ingest → parse → chunk → embed → store → retrieve → answer`, every stage swappable.
+- **Three retrieval strategies** — dense **vector** (pgvector HNSW cosine), lexical **keyword** (Postgres full-text search), and **hybrid** (Reciprocal Rank Fusion).
+- **Citations by default** — every answer maps back to the exact chunks it used. No black-box generation.
+- **Streaming answers** — token-by-token via Server-Sent Events for responsive UIs.
+- **Reranking** — pluggable cross-encoder interface (local Hugging Face transformers, opt-in).
+- **Async ingest that survives failure** — a Postgres-backed worker queue (pg-boss) with a 5-state machine and per-stage checkpoints, so a crashed ingest resumes instead of restarting.
+- **Idempotent by content & key** — re-ingesting the same bytes (SHA-256) or the same `Idempotency-Key` is a no-op, not a duplicate.
+- **Webhooks** — HMAC-signed delivery with exponential backoff, retries, and a dead-letter queue.
+- **Hardened ingest from URLs** — SSRF protection with DNS pinning (TOCTOU-safe) on every fetch.
+- **Multi-tenant by collection** — isolated namespaces with cascade delete and per-collection quotas.
+- **Two surfaces, one contract** — the same Zod schemas drive the `@usetheo/rag` library and the `@usetheo/rag-api` REST server, so there's no drift between them.
+- **OpenAPI 3.1** — the full spec is auto-generated and served at `/v1/openapi.json`.
+- **Pure TypeScript, no proprietary infra** — runs on any Postgres with the `pgvector` extension (RDS, Supabase, Neon, or a container).
+
+## Quickstart
+
+Theo RAG runs on Node ≥ 20 and any Postgres with `pgvector`. It is **pre-release and
+not yet on npm** — run it from source.
+
+```bash
+# 1. Clone
+git clone https://github.com/usetheodev/theo-rag.git
+cd theo-rag
+pnpm install
+
+# 2. Start Postgres + pgvector
+pnpm compose:up            # docker compose up -d pgvector (ankane/pgvector:v0.5.1)
+
+# 3. Apply the schema (creates the vector extension + tables)
+export THEORAG_PG_URI=postgresql://therag:therag@localhost:5432/therag
+pnpm --filter @usetheo/rag run db:push
+
+# 4. Start the API and the ingest worker (two terminals)
+export OPENAI_API_KEY=sk-...        # used for embeddings + answers
+export THEORAG_ACK_NO_AUTH=1        # dev-only: boot without an API key (fail-closed by default)
+pnpm --filter @usetheo/rag-api start     # → http://localhost:8787
+pnpm --filter @usetheo/rag-api worker    # async document ingest
+```
+
+Now drive it end to end:
+
+```bash
+# Create a collection
+curl -X POST http://localhost:8787/v1/collections \
+  -H "Content-Type: application/json" \
+  -d '{"name":"handbook"}'
+# → { "id": "col_abc...", "name": "handbook", ... }
+
+# Ingest a document (returns 202 — the worker processes it asynchronously)
+curl -X POST http://localhost:8787/v1/documents/raw \
+  -H "Content-Type: application/json" \
+  -d '{"collection_id":"col_abc...","name":"pto.md","content":"Employees accrue 2 days of PTO per month."}'
+
+# Retrieve the most relevant chunks
+curl -X POST http://localhost:8787/v1/retrievals \
+  -H "Content-Type: application/json" \
+  -d '{"collection_id":"col_abc...","query":"how much PTO do I get","strategy":"hybrid","top_k":5}'
+
+# Or get a full cited answer
+curl -X POST http://localhost:8787/v1/answers \
+  -H "Content-Type: application/json" \
+  -d '{"collection_id":"col_abc...","question":"How much PTO do I accrue?"}'
+```
+
+> **Tip** — Or bring the whole stack up at once with `docker compose up -d` (pgvector + api + worker).
+
+## REST API
+
+Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/) spec
+at `GET /v1/openapi.json`. **28 endpoints** across six resources, plus health and spec.
+
+<details open>
+<summary><b>Collections</b> — isolated document namespaces</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/v1/collections` | Create a collection |
+| `GET` | `/v1/collections` | List collections (offset pagination) |
+| `GET` | `/v1/collections/:id` | Get one |
+| `PATCH` | `/v1/collections/:id` | Update |
+| `DELETE` | `/v1/collections/:id` | Delete (cascades to documents, chunks, embeddings) |
+
+</details>
+
+<details>
+<summary><b>Documents</b> — ingest, manage, and re-process sources</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/v1/documents/raw` | Ingest raw text / Markdown / HTML |
+| `POST` | `/v1/documents/url` | Ingest from a URL (SSRF-guarded, DNS-pinned) |
+| `POST` | `/v1/documents` | Upload a file (multipart) |
+| `GET` | `/v1/documents` | List (`?collection_id=` filter, pagination) |
+| `GET` | `/v1/documents/:id` | Get one |
+| `PATCH` | `/v1/documents/:id` | Update metadata / status |
+| `DELETE` | `/v1/documents/:id` | Delete (cancels the job, cascades chunks) |
+| `POST` | `/v1/documents/:id/retry` | Re-enqueue a failed document |
+| `PUT` | `/v1/documents/:id/raw` | Replace raw content + re-ingest |
+| `PUT` | `/v1/documents/:id/url` | Replace source URL + re-ingest |
+| `PUT` | `/v1/documents/:id/file` | Replace file + re-ingest |
+| `GET` | `/v1/documents/:id/content` | Fetch the stored raw content |
+| `GET` | `/v1/documents/:id/summary` | Generate an LLM summary |
+
+</details>
+
+<details>
+<summary><b>Chunks</b> — inspect extracted fragments</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/v1/documents/:doc_id/chunks` | List a document's chunks (cursor pagination) |
+| `GET` | `/v1/chunks/:id` | Get a single chunk |
+
+</details>
+
+<details>
+<summary><b>Retrieval & Answers</b> — the RAG core</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/v1/retrievals` | Search: `vector` / `keyword` / `hybrid` + metadata filters |
+| `POST` | `/v1/answers` | Full RAG — retrieve + LLM generation with citations (streamable) |
+
+</details>
+
+<details>
+<summary><b>Webhooks</b> — react to ingest events</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/v1/webhook_endpoints` | Register an endpoint |
+| `GET` | `/v1/webhook_endpoints` | List endpoints |
+| `GET` | `/v1/webhook_endpoints/:id` | Get one |
+| `PATCH` | `/v1/webhook_endpoints/:id` | Update |
+| `DELETE` | `/v1/webhook_endpoints/:id` | Delete (cascades deliveries) |
+| `GET` | `/v1/webhook_deliveries` | Delivery audit log (`?endpoint_id=` filter) |
+
+Events: `collection.created/updated/deleted`, `document.created/status_changed/deleted`.
+Deliveries are signed (`x-theo-webhook-signature: t=<unix>&s=<hmac-sha256>`), retried
+with backoff, and dead-lettered after the retry budget.
+
+</details>
+
+**Security** — Bearer-token auth (`THEORAG_API_KEY`, fail-closed by default), per-token /
+per-IP sliding-window rate limiting, request-size caps (10 MB raw, 25 MB fetch), and
+SSRF guards on every outbound fetch. `/v1/healthz` and `/v1/openapi.json` are auth-exempt.
+
+## Use it as a library
+
+Prefer to embed RAG primitives directly in your app instead of running a server?
+`@usetheo/rag` ships every stage as a composable factory behind a Dependency-Inversion
+interface — swap any piece (loader, chunker, embedder, retriever, reranker, LLM) without
+touching the rest.
+
+```ts
+import { Pool } from 'pg';
+import { createUnpdfLoader } from '@usetheo/rag/loaders';
+import { createTiktokenTokenizer, createRecursiveCharacterChunker } from '@usetheo/rag/chunkers';
+import { createOpenAIEmbedder } from '@usetheo/rag/embedders';
+import { createVectorRetriever } from '@usetheo/rag/retrievers';
+import { createOpenAILlmProvider } from '@usetheo/rag/llm-providers';
+import { createAnswerPipeline } from '@usetheo/rag/pipeline';
+
+const pool = new Pool({ connectionString: process.env.THEORAG_PG_URI });
+const tokenizer = createTiktokenTokenizer();
+// The OpenAI embedder reads OPENAI_API_KEY from the environment.
+const embedder = createOpenAIEmbedder({ model: 'text-embedding-3-small' });
+
+const pipeline = createAnswerPipeline({
+  pool,
+  loader: createUnpdfLoader(),
+  chunker: createRecursiveCharacterChunker({ tokenizer, chunkSize: 512, chunkOverlap: 64 }),
+  embedder,
+  retriever: createVectorRetriever({ pool, embedder }),
+  llmProvider: createOpenAILlmProvider({ apiKey: process.env.OPENAI_API_KEY, model: 'gpt-4o-mini' }),
+});
+
+// Retrieve the top chunks for a query…
+const hits = await pipeline.query('What is our refund window?');
+
+// …or generate a cited answer.
+const answer = await pipeline.answer('What is our refund window?');
+```
+
+Each subpath is importable on its own — `@usetheo/rag/loaders`, `/chunkers`,
+`/embedders`, `/retrievers`, `/rerankers`, `/llm-providers`, `/pipeline`,
+`/vectorstore`, and the Zod `/contract/*` schemas shared with the REST API.
+
+> The library exposes the building blocks; the REST API wires them into a managed,
+> async, multi-tenant service. Pick the altitude that fits your app.
+
+## The RAG pipeline
+
+Every stage has multiple implementations and a stub for fast, deterministic tests.
+
+| Stage | Implementations |
+|---|---|
+| **Loaders** | Plain text · Markdown (`remark`) · HTML (`rehype`) · PDF (`unpdf`) |
+| **Chunkers** | Recursive-character · Heading-aware · tiktoken token counting |
+| **Embedders** | OpenAI (`text-embedding-3-small` / `-large`) · deterministic stub |
+| **Retrievers** | Vector (pgvector HNSW) · Keyword (Postgres FTS) · Hybrid (RRF) + Mongo-style metadata filters (`$eq $gt $gte $lt $lte $in $and`) |
+| **Rerankers** | Local cross-encoder (Hugging Face transformers, opt-in) · passthrough stub |
+| **LLM providers** | OpenAI chat (streaming + non-streaming) · deterministic stub |
+
+The stub providers mean you can run the **entire pipeline with zero external calls** in
+unit tests — real OpenAI and real pgvector are reserved for integration tests.
+
+## Architecture
+
+A pnpm monorepo with a clean dependency direction: the API depends on the library;
+the library depends on nothing outward-facing.
+
+```
+packages/
+├── core/   @usetheo/rag      — the engine (library)
+│   └── src/
+│       ├── contract/         Zod schemas + interfaces (the shared contract)
+│       ├── domain/
+│       │   ├── loaders/      txt · markdown · html · pdf
+│       │   ├── chunkers/     recursive · heading-aware · tokenizer
+│       │   ├── embedders/    openai · stub
+│       │   ├── retrievers/   vector · keyword · hybrid · filter-composer
+│       │   ├── rerankers/    local cross-encoder · stub
+│       │   ├── llm-providers/ openai · stub
+│       │   └── pipeline/     ingest · query · answer · answerStream (4 stages)
+│       └── infrastructure/
+│           └── db/           Drizzle schema + migrations (pgvector)
+│
+└── api/    @usetheo/rag-api  — the REST server
+    └── src/
+        ├── server/           Hono app · handlers · auth · rate-limit · stores
+        ├── server.ts         HTTP entrypoint (port 8787)
+        └── worker.ts         async ingest worker (pg-boss, 4-stage executor)
+```
+
+**Design principles** — Dependency Inversion at every boundary (`createApp({ pool,
+embedder, retriever, llmProvider })` accepts any implementation), a single composition
+root, and one source of truth for every contract: the same Zod schema validates a
+library call and an HTTP request.
+
+**Stack** — TypeScript · [Hono](https://hono.dev) · [Zod](https://zod.dev) ·
+[Drizzle ORM](https://orm.drizzle.team) · [pgvector](https://github.com/pgvector/pgvector) ·
+[pg-boss](https://github.com/timgit/pg-boss) · [Vitest](https://vitest.dev).
+
+## Comparison
+
+How Theo RAG positions against direct alternatives in the RAG-engine space:
+
+| | **Theo RAG** | Ragie | R2R | Morphik | LlamaCloud |
+|---|---|---|---|---|---|
+| Open source | ✅ Apache-2.0 | ❌ | ✅ | ✅ | ❌ |
+| Self-hosted | ✅ | ❌ (managed) | ✅ | ✅ | ❌ (managed) |
+| Primary language | **TypeScript** | — (closed API) | Python | Python | Python / TS SDK |
+| Default vector store | Postgres + pgvector | proprietary | Postgres + pgvector | Postgres | LlamaCloud |
+| REST API | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Cited answers | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Hybrid retrieval | ✅ vector + keyword + RRF | ✅ | ✅ | ✅ | ✅ |
+| Streaming (SSE) | ✅ | ✅ | partial | — | ✅ |
+| Webhooks + DLQ | ✅ HMAC | ✅ | — | — | callbacks |
+| No proprietary infra | ✅ any Postgres | ❌ | ✅ | ✅ | ❌ |
+
+<sub>Best-effort comparison from public documentation as of June 2026. Theo RAG is the
+TypeScript-native, self-hosted choice; it tracks API parity with managed services like
+Ragie while keeping your data on infrastructure you control. Spot an error? Open a PR.</sub>
+
+## Testing
+
+```bash
+pnpm test                  # contract + unit tests (no external services)
+pnpm test:integration      # against a real ankane/pgvector:v0.5.1 container
+pnpm typecheck             # strict TypeScript, zero errors
+pnpm lint                  # ESLint, zero warnings
+```
+
+| Metric | Value |
+|---|---|
+| Tests | **950+** across 126 test files |
+| Integration | run against **real pgvector** (not mocked) |
+| Test layers | contract (Zod) · unit · integration · dogfood (real HTTP scenarios) |
+| Type safety | TypeScript `strict`, end-to-end |
+
+Integration tests exercise the engine against a real Postgres + pgvector container, and
+dogfood scenarios drive the live HTTP server — because passing unit tests prove logic,
+not a working system.
+
+## Roadmap
+
+Theo RAG is built milestone-by-milestone toward feature parity with managed RAG APIs.
+
+| Area | Status |
+|---|---|
+| Collections + Postgres persistence | **Shipped** |
+| Documents + async ingest worker | **Shipped** |
+| Vector retrieval (pgvector HNSW) | **Shipped** |
+| Keyword + hybrid retrieval (RRF) | **Shipped** |
+| Reranking interface | **Shipped** |
+| Full RAG answers + citations | **Shipped** |
+| Streaming answers (SSE) | **Shipped** |
+| Webhooks (HMAC + retries + DLQ) | **Shipped** |
+| Document content + summary endpoints | **Shipped** |
+| Pluggable auth backends (API key / OIDC) | Planned |
+| Multi-tenant authorization (row-level) | Planned |
+| Horizontal worker scaling | Planned |
+| Additional embedders & rerankers | Planned |
+
+## Status
+
+> **Pre-release** (`v0.0.0-rc.24`). The engine is feature-complete for the core
+> ingest → retrieve → answer flow and validated against real Postgres + OpenAI. It is
+> **not yet published to npm** — run from source or Docker. We don't claim it ready for
+> production yet: that bar stays unchecked until backed by sustained real-world usage evidence.
+
+## Contributing
+
+```bash
+git clone https://github.com/usetheodev/theo-rag.git
+cd theo-rag
+pnpm install
+pnpm compose:up            # start pgvector
+pnpm test
+```
+
+Issues, PRs, and feedback are all welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md) for
+the development workflow and the note on pgvector index DDL.
+
+## License
+
+[Apache-2.0](./LICENSE) — Copyright 2026 [usetheo.dev](https://usetheo.dev). See [NOTICE](./NOTICE) for third-party attributions.
+
+<div align="center">
+
+**If Theo RAG is useful to you, [give it a ⭐](https://github.com/usetheodev/theo-rag) — it's the signal that keeps the project moving.**
+
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.usetheo.dev/)
+[![X](https://img.shields.io/badge/X-@usetheodev-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/usetheodev)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-usetheodev-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://linkedin.com/company/usetheodev)
+
+**Part of [Theo](https://usetheo.dev) — the open platform for AI agents.**
+
+</div>
