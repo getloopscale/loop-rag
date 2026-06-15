@@ -8,10 +8,8 @@
  *  - GET    /v1/documents/:id       — by id
  *  - PATCH  /v1/documents/:id       — partial update (metadata, status)
  *  - DELETE /v1/documents/:id       — EC-3 status='deleting' + cascade
- *
- * DEFERRED:
- *  - POST /v1/documents/:id/retry — requires full T3.3 checkpoint
- *    integration; backlog slice `r4-api-documents-retry-endpoint`
+ *  - POST   /v1/documents/:id/retry — re-enqueue a failed doc (F-arch-3);
+ *                                     only status='failed' qualifies (else 422)
  *
  * Absorbed edge cases:
  *  - EC-1 SSRF: POST /url calls `assertPublicUrl` (T2.5) BEFORE fetch.
@@ -46,6 +44,7 @@ import {
   fetchWithPinnedDns,
   UrlSafetyError,
   type DnsResolver,
+  type PinnedUrl,
 } from '../lib/url-safety.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type {
@@ -112,7 +111,7 @@ interface DocumentsRoutesDeps {
 }
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
-import { MAX_RAW_CONTENT_BYTES, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
+import { MAX_RAW_CONTENT_BYTES, parseOffsetPagination, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
 
 /** Zod schema for PATCH /v1/documents/:id — strict rejects unknown fields (T1.4). */
 const PatchDocumentSchema = z.object({
@@ -165,6 +164,49 @@ async function parseMultipartUpload(
 
 function notFound(c: Context, id: string): Response {
   return c.json({ error: 'document_not_found', id }, 404);
+}
+
+/**
+ * F#15 (code review 2026-06-13): boundary validation for `name`. Returns a
+ * 422 Response when invalid, undefined when acceptable. The DocumentSchema
+ * invariant is `name: z.string().min(1)` — a missing/blank name must be
+ * rejected before persistence, not silently stored.
+ */
+function validateDocumentName(c: Context, name: unknown): Response | undefined {
+  if (typeof name !== 'string' || name.trim().length === 0) {
+    return c.json({ error: 'invalid_name', detail: 'name must be a non-empty string' }, 422);
+  }
+  return undefined;
+}
+
+/** F#15: idempotency_key, when present, must be a string (or null/undefined). */
+function validateIdempotencyKey(c: Context, key: unknown): Response | undefined {
+  if (key !== undefined && key !== null && typeof key !== 'string') {
+    return c.json(
+      { error: 'invalid_idempotency_key', detail: 'idempotency_key must be a string or null' },
+      422,
+    );
+  }
+  return undefined;
+}
+
+/**
+ * F#13 (code review 2026-06-13): default URL fetch with body-size cap and
+ * pinned DNS (anti-rebinding). Extracted from the byte-identical closures in
+ * POST /v1/documents/url and PUT /v1/documents/:id/url.
+ */
+async function fetchPinned(pinned: PinnedUrl, maxBytes: number): Promise<string> {
+  const res = await fetchWithPinnedDns(pinned);
+  if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+  const contentLength = res.headers.get('content-length');
+  if (contentLength !== null && Number(contentLength) > maxBytes) {
+    throw new Error(`fetch body exceeds ${maxBytes} bytes`);
+  }
+  const text = await res.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new Error(`fetched content exceeds ${maxBytes} bytes`);
+  }
+  return text;
 }
 
 function queueUnavailable(c: Context): Response {
@@ -281,6 +323,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
+    // F#15 (code review 2026-06-13): validate name at the boundary. The
+    // DocumentSchema invariant is name: z.string().min(1); persisting an
+    // undefined/blank name created documents that violate the contract.
+    const nameErr = validateDocumentName(c, body.name);
+    if (nameErr !== undefined) return nameErr;
+    const idemErr = validateIdempotencyKey(c, body.idempotency_key);
+    if (idemErr !== undefined) return idemErr;
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
@@ -350,6 +399,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
+    // F#15 (code review 2026-06-13): validate name + idempotency_key at boundary.
+    const nameErr = validateDocumentName(c, body.name);
+    if (nameErr !== undefined) return nameErr;
+    const idemErr = validateIdempotencyKey(c, body.idempotency_key);
+    if (idemErr !== undefined) return idemErr;
     if (typeof body.url !== 'string') {
       return c.json({ error: 'invalid_url', detail: 'url must be a string' }, 422);
     }
@@ -363,7 +417,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
 
     // EC-1: SSRF guard BEFORE fetch — pinned DNS to prevent TOCTOU rebinding
-    let pinned: import('../lib/url-safety.js').PinnedUrl;
+    let pinned: PinnedUrl;
     try {
       pinned = await assertPublicUrlPinned(body.url, deps.dnsResolver);
     } catch (err) {
@@ -377,25 +431,16 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    const fetcher =
-      deps.fetcher ??
-      (async (_url: string): Promise<string> => {
-        // Use pinned DNS to prevent rebinding between validation and fetch
-        const res = await fetchWithPinnedDns(pinned);
-        if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-        // F-dom-4 fix: enforce fetch body size cap
-        const contentLength = res.headers.get('content-length');
-        if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
-          throw new Error(`fetch body exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        const text = await res.text();
-        if (Buffer.byteLength(text, 'utf8') > MAX_FETCH_BYTES) {
-          throw new Error(`fetched content exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        return text;
-      });
-    const content = await fetcher(safeUrl.toString());
+    const content = deps.fetcher
+      ? await deps.fetcher(safeUrl.toString())
+      : await fetchPinned(pinned, MAX_FETCH_BYTES);
     const hash = sha256(content);
+    // F#2 (code review 2026-06-13): persist the already-fetched content as
+    // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
+    // worker can parse a source_type='url' doc without re-fetching. Without
+    // this the worker rejected every URL ingest job and the doc → failed.
+    const callerMetadata =
+      body.metadata !== undefined && typeof body.metadata === 'object' ? body.metadata : {};
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -403,17 +448,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_uri: safeUrl.toString(),
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
-      ...(body.metadata === undefined ? {} : { metadata: body.metadata }),
+      metadata: { ...callerMetadata, raw_content: content },
     };
     return createOrReturnCached(c, deps.repository, input, deps.queue);
   });
 
   app.get('/v1/documents', async (c) => {
     const collectionId = c.req.query('collection_id');
-    const limitRaw = c.req.query('limit');
-    const offsetRaw = c.req.query('offset');
-    const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
-    const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
+    const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
     const items = await deps.repository.list(
       collectionId === undefined ? undefined : { collection_id: collectionId },
     );
@@ -586,7 +628,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
     // SSRF guard — pinned DNS (T1.6: keep pinnedResult in scope for fetcher)
-    let pinned: import('../lib/url-safety.js').PinnedUrl;
+    let pinned: PinnedUrl;
     try {
       pinned = await assertPublicUrlPinned(body.url, deps.dnsResolver);
     } catch (err) {
@@ -603,23 +645,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr2 !== undefined) return cancelErr2;
 
-    const fetcher =
-      deps.fetcher ??
-      (async (_url: string): Promise<string> => {
-        // Use pinned DNS to prevent rebinding between validation and fetch
-        const res = await fetchWithPinnedDns(pinned);
-        if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-        const contentLength = res.headers.get('content-length');
-        if (contentLength !== null && Number(contentLength) > MAX_FETCH_BYTES) {
-          throw new Error(`fetch body exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        const text = await res.text();
-        if (Buffer.byteLength(text, 'utf8') > MAX_FETCH_BYTES) {
-          throw new Error(`fetched content exceeds ${MAX_FETCH_BYTES} bytes`);
-        }
-        return text;
-      });
-    const content = await fetcher(safeUrl.toString());
+    const content = deps.fetcher
+      ? await deps.fetcher(safeUrl.toString())
+      : await fetchPinned(pinned, MAX_FETCH_BYTES);
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);

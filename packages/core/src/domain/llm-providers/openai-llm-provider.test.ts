@@ -179,6 +179,28 @@ describe('createOpenAILlmProvider (R1.5 T1.3)', () => {
     expect(r.usage).toBeUndefined();
   });
 
+  it('generate_forwards_AbortSignal_in_request_options_not_body', async () => {
+    // Regression for code review #15: the AbortSignal must reach the OpenAI
+    // SDK request *options* (2nd arg of create) so the HTTP call is actually
+    // cancellable. Placing it in the request *body* (1st arg) makes the SDK
+    // ignore it — abort/timeout silently no-op.
+    const client = makeFakeClient(() => okResponse());
+    const p = createOpenAILlmProvider({
+      apiKey: 'sk-test',
+      client: client as unknown as OpenAIChatClient,
+    });
+    const controller = new AbortController();
+    await p.generate([{ role: 'user', content: 'x' }], { signal: controller.signal });
+
+    const call = client.chat.completions.create.mock.calls[0];
+    const body = call?.[0] as Record<string, unknown>;
+    const options = call?.[1] as Record<string, unknown> | undefined;
+    // signal must NOT be serialized into the request body
+    expect(body['signal']).toBeUndefined();
+    // signal must be forwarded as a request option
+    expect(options?.['signal']).toBe(controller.signal);
+  });
+
   it('EC-6: generate_handles_null_content_with_tool_calls_path', async () => {
     const client = makeFakeClient(() =>
       okResponse({

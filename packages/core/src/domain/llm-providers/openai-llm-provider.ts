@@ -48,7 +48,10 @@ import type {
 export interface OpenAIChatClient {
   chat: {
     completions: {
-      create: (params: Record<string, unknown>) => Promise<unknown>;
+      create: (
+        params: Record<string, unknown>,
+        options?: { signal?: AbortSignal },
+      ) => Promise<unknown>;
     };
   };
 }
@@ -96,8 +99,19 @@ function buildChatParams(
   if (stream) params['stream'] = true;
   if (callOpts?.temperature !== undefined) params['temperature'] = callOpts.temperature;
   if (callOpts?.maxTokens !== undefined) params['max_completion_tokens'] = callOpts.maxTokens;
-  if (callOpts?.signal !== undefined) params['signal'] = callOpts.signal;
+  // Code review #15: the AbortSignal does NOT belong in the request body —
+  // the OpenAI SDK ignores it there, so abort/timeout silently no-op. It is
+  // forwarded via the request options instead (see buildRequestOptions).
   return params;
+}
+
+/** Build the SDK request options (2nd arg of `create`). Carries the
+ * AbortSignal so the underlying HTTP call is actually cancellable. */
+function buildRequestOptions(
+  callOpts?: GenerateOptions,
+): { signal?: AbortSignal } | undefined {
+  if (callOpts?.signal === undefined) return undefined;
+  return { signal: callOpts.signal };
 }
 
 /** EC-5: defensive partial-usage coercion. */
@@ -139,7 +153,10 @@ export function createOpenAILlmProvider(
       const model = callOpts?.model ?? defaultModel;
       try {
         const result = await executeWithBackoff(async () => {
-          const raw = await client.chat.completions.create(buildChatParams(model, messages, callOpts));
+          const raw = await client.chat.completions.create(
+            buildChatParams(model, messages, callOpts),
+            buildRequestOptions(callOpts),
+          );
           return raw as OpenAIChatCompletion;
         });
 
@@ -163,7 +180,10 @@ export function createOpenAILlmProvider(
     async *generateStream(messages: Message[], callOpts?: GenerateOptions): AsyncIterable<LlmDelta> {
       const model = callOpts?.model ?? defaultModel;
       try {
-        const stream = await client.chat.completions.create(buildChatParams(model, messages, callOpts, true));
+        const stream = await client.chat.completions.create(
+          buildChatParams(model, messages, callOpts, true),
+          buildRequestOptions(callOpts),
+        );
 
         for await (const chunk of stream as AsyncIterable<{
           choices: { delta: { content?: string | null }; finish_reason: string | null }[];

@@ -204,6 +204,37 @@ describe('POST /v1/documents/raw (T4.2)', () => {
     expect(queue.send).not.toHaveBeenCalled();
   });
 
+  // F#15 (code review 2026-06-13): name was persisted unvalidated — a body
+  // omitting `name` created a document with name=undefined, violating the
+  // DocumentSchema invariant (name: z.string().min(1)). Validate at boundary.
+  it('F#15 — POST /raw with missing name returns 422 invalid_name (no enqueue)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_test', content: 'hello world' }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_name');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
+  it('F#15 — POST /raw with blank name returns 422 invalid_name (no enqueue)', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_test', name: '   ', content: 'hello' }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_name');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
   it('creates document → 202 with status=pending + body shape', async () => {
     const queue = makeFakeQueue();
     const app = createApp({ queue });
