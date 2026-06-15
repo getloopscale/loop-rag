@@ -1,9 +1,11 @@
 /**
  * R2.1 — Keyword retriever via Postgres FTS (tsvector + ts_rank).
  *
- * Per ADR D1: uses `to_tsquery('english', query)` for matching and
- * `ts_rank(text_search, query)` for scoring. Falls back to
- * `plainto_tsquery` when `to_tsquery` fails (malformed query).
+ * Per ADR D1 (amended — code review #16): uses
+ * `websearch_to_tsquery('english', query)` for matching and
+ * `ts_rank(text_search, query)` for scoring. `websearch_to_tsquery` is safe
+ * for raw user input — unlike `to_tsquery`, it never raises on multi-word or
+ * malformed queries, so no exception-fallback is needed.
  *
  * Requires migration 0002_add_text_search.sql (tsvector generated column + GIN index).
  */
@@ -47,17 +49,14 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
         params.collection !== undefined ? builder.bind(params.collection) : undefined;
       const limitPh = builder.bind(params.top_k);
 
-      // FTS query with fallback from to_tsquery to plainto_tsquery
-      const tsQueryExpr = `(
-        CASE
-          WHEN length(${queryPh}) > 0 THEN
-            COALESCE(
-              to_tsquery('english', ${queryPh}),
-              plainto_tsquery('english', ${queryPh})
-            )
-          ELSE plainto_tsquery('english', ${queryPh})
-        END
-      )`;
+      // Code review #16: `to_tsquery` RAISES a Postgres syntax error on any
+      // multi-word or operator-bearing user input (e.g. "vector database",
+      // "foo & ("). The previous COALESCE(to_tsquery, plainto_tsquery) fallback
+      // could never catch it because COALESCE only handles NULL, not exceptions
+      // — so user-controlled queries crashed the retriever. `websearch_to_tsquery`
+      // is purpose-built for raw user input: it parses web-search syntax
+      // (quoted phrases, OR, -negation) and NEVER raises on malformed input.
+      const tsQueryExpr = `websearch_to_tsquery('english', ${queryPh})`;
 
       const conditions = ['c.text_search @@ ' + tsQueryExpr];
       if (filterRes.where !== '') conditions.push(filterRes.where);
