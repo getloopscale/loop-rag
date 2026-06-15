@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **dev-tooling** Hook `commit-msg` versionado em `.githooks/` que bloqueia trailers `Co-Authored-By` na mensagem de commit (fail-closed, qualquer capitalização). Ativado automaticamente em cada clone via `postinstall` (`git config core.hooksPath .githooks`). Bypass de emergência: `git commit --no-verify`.
+
 ### Changed
 
 ### Deprecated
