@@ -63,7 +63,7 @@ async function emitCollectionEvent(
 }
 
 // DRY: shared helper (code review finding #78)
-import { readJsonBody } from './_internal/helpers.js';
+import { parseOffsetPagination, readJsonBody } from './_internal/helpers.js';
 
 /** Zod schema for POST /v1/collections — strict rejects unknown fields (T1.4). */
 const CreateCollectionSchema = z.object({
@@ -108,10 +108,7 @@ export function registerCollectionsRoutes(
   });
 
   app.get('/v1/collections', async (c) => {
-    const limitRaw = c.req.query('limit');
-    const offsetRaw = c.req.query('offset');
-    const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
-    const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
+    const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
     const all = await repository.list();
     const total = all.length;
     const items = all.slice(offset, offset + limit);

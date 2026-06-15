@@ -52,6 +52,23 @@ export async function readJsonBody<T extends object>(
   return result.data;
 }
 
+// ---------- offset/limit pagination (F#6 DRY) ----------
+
+/**
+ * Parse `?limit=&offset=` query params into a clamped {limit, offset}.
+ * Extracted per DRY (code review F#6) — the identical clamp was inlined in
+ * GET /v1/documents and GET /v1/collections. limit ∈ [1, 1000] (default 100),
+ * offset ≥ 0 (default 0). Non-numeric input falls back to the defaults.
+ */
+export function parseOffsetPagination(
+  limitRaw: string | undefined,
+  offsetRaw: string | undefined,
+): { limit: number; offset: number } {
+  const limit = Math.min(Math.max(parseInt(limitRaw ?? '100', 10) || 100, 1), 1000);
+  const offset = Math.max(parseInt(offsetRaw ?? '0', 10) || 0, 0);
+  return { limit, offset };
+}
+
 // ---------- shared constants (T1.8 DRY) ----------
 
 /** Max raw content size — shared across documents.ts + documents-content.ts. */
