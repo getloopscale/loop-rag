@@ -8,9 +8,9 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
-import type { Principal, WorkspaceRole } from './auth-verifier.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
 import { roleSatisfies } from './auth-verifier.js';
-import { requireRole } from './middleware.js';
+import { bearerAuth, requireRole } from './middleware.js';
 
 describe('roleSatisfies', () => {
   it('owner satisfies every minimum', () => {
@@ -65,5 +65,21 @@ describe('requireRole', () => {
   it('owner-gated route rejects an admin (403)', async () => {
     const res = await appWithRole('admin', 'owner').request('/guarded');
     expect(res.status).toBe(403);
+  });
+});
+
+describe('bearerAuth — infra failure fails closed (F-auth-1)', () => {
+  it('returns 503 (not 500, not a default-owner Principal) when resolvePrincipal throws', async () => {
+    const throwingVerifier: AuthVerifier = {
+      resolvePrincipal: () => Promise.reject(new Error('connection terminated: Postgres down')),
+      verify: () => Promise.resolve(true),
+    };
+    const app = new Hono();
+    app.use('/v1/*', bearerAuth(throwingVerifier));
+    app.get('/v1/ping', (c) => c.json({ ok: true }));
+
+    const res = await app.request('/v1/ping', { headers: { Authorization: 'Bearer anything' } });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'service_unavailable' });
   });
 });

@@ -76,4 +76,13 @@ describe('createInMemoryMembersRepository', () => {
     const repo = createInMemoryMembersRepository();
     expect(await repo.remove(WS, 'usr_nope')).toEqual({ ok: false, reason: 'not_found' });
   });
+
+  it('getMemberRole returns the role for a member, null for a non-member or other workspace', async () => {
+    const repo = createInMemoryMembersRepository();
+    const added = await repo.addByEmail(WS, 'role@x.test', 'admin');
+    const uid = added.ok ? added.member.user_id : '';
+    expect(await repo.getMemberRole(WS, uid)).toBe('admin');
+    expect(await repo.getMemberRole(WS, 'usr_nope')).toBeNull();
+    expect(await repo.getMemberRole(OTHER, uid)).toBeNull();
+  });
 });
