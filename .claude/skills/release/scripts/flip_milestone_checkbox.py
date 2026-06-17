@@ -33,10 +33,17 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+# Security audit #3 (CWE-426): resolve `git` to an absolute path at import time
+# instead of relying on PATH lookup inside subprocess (bandit B607 / ruff S607).
+# Falls back to the bare name if resolution fails (e.g. unusual layouts), which
+# preserves the previous behaviour rather than hard-failing.
+_GIT = shutil.which("git") or "git"
 
 
 def _header_re(milestone_id: str) -> re.Pattern[str]:
@@ -77,10 +84,10 @@ def _git_commit(roadmap_path: Path, milestone_id: str, version: str) -> str | No
     repo = roadmap_path.resolve().parent
     msg = f"chore(roadmap): mark {milestone_id} done (v{version})"
     try:
-        subprocess.run(["git", "-C", str(repo), "add", str(roadmap_path)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "commit", "-m", msg], check=True, capture_output=True)
+        subprocess.run([_GIT, "-C", str(repo), "add", str(roadmap_path)], check=True, capture_output=True)
+        subprocess.run([_GIT, "-C", str(repo), "commit", "-m", msg], check=True, capture_output=True)
         result = subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            [_GIT, "-C", str(repo), "rev-parse", "HEAD"],
             check=True,
             capture_output=True,
             text=True,
