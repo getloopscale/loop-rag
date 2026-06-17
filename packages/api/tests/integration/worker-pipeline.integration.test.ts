@@ -56,7 +56,7 @@ async function seedDocument(
   collection_id: string,
   docsRepo: DocumentsRepository,
 ): Promise<void> {
-  await docsRepo.create({
+  await docsRepo.create('default', {
     collection_id,
     name: 'integration.txt',
     source_type: 'raw',
@@ -101,7 +101,7 @@ describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-han
       logger: silentLogger(),
     });
 
-    await handler({ id: 'job_wp1', data: { doc_id: 'doc_wp1' } });
+    await handler({ id: 'job_wp1', data: { doc_id: 'doc_wp1', workspace_id: 'default' } });
 
     // T5.1 assertions
     const docRow = await pool.query<{ status: string }>(
@@ -157,7 +157,7 @@ describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-han
       logger: silentLogger(),
     });
 
-    await handler({ id: 'job_wp2', data: { doc_id: 'doc_wp2' } });
+    await handler({ id: 'job_wp2', data: { doc_id: 'doc_wp2', workspace_id: 'default' } });
 
     // doc was in 'deleting' so worker aborted before executing stages —
     // no chunks should have been created.

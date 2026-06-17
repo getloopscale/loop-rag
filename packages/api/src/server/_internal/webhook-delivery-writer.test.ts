@@ -32,7 +32,7 @@ describe('createWebhookDeliveryWriter (R4.1.6 T3.2 / ADR D7)', () => {
     const deps = makeStubDeps();
     const writer = createWebhookDeliveryWriter(deps);
     await writer.recordStatusTransition({
-      doc_id: 'doc_1', from: 'pending', to: 'processing', at: new Date('2026-06-08'),
+      doc_id: 'doc_1', workspace_id: 'default', from: 'pending', to: 'processing', at: new Date('2026-06-08'),
     });
     expect(deps.queue.send).toHaveBeenCalledTimes(1);
     expect(deps.repo.recordDelivery).toHaveBeenCalledTimes(1);
@@ -45,7 +45,7 @@ describe('createWebhookDeliveryWriter (R4.1.6 T3.2 / ADR D7)', () => {
     // MUST NOT throw:
     await expect(
       writer.recordStatusTransition({
-        doc_id: 'doc_1', from: 'pending', to: 'processing', at: new Date(),
+        doc_id: 'doc_1', workspace_id: 'default', from: 'pending', to: 'processing', at: new Date(),
       }),
     ).resolves.toBeUndefined();
     expect(deps.logger.warn).toHaveBeenCalled();
@@ -55,7 +55,7 @@ describe('createWebhookDeliveryWriter (R4.1.6 T3.2 / ADR D7)', () => {
     const deps = makeStubDeps();
     const writer = createWebhookDeliveryWriter(deps);
     await writer.recordStatusTransition({
-      doc_id: 'doc_1', from: 'processing', to: 'processing', at: new Date(),
+      doc_id: 'doc_1', workspace_id: 'default', from: 'processing', to: 'processing', at: new Date(),
     });
     expect(deps.queue.send).not.toHaveBeenCalled();
   });
@@ -64,7 +64,7 @@ describe('createWebhookDeliveryWriter (R4.1.6 T3.2 / ADR D7)', () => {
     const deps = makeStubDeps();
     const writer = createWebhookDeliveryWriter(deps);
     await writer.recordStatusTransition({
-      doc_id: 'doc_1', from: '', to: 'processing', at: new Date(),
+      doc_id: 'doc_1', workspace_id: 'default', from: '', to: 'processing', at: new Date(),
     });
     expect(deps.queue.send).not.toHaveBeenCalled();
   });
@@ -73,7 +73,7 @@ describe('createWebhookDeliveryWriter (R4.1.6 T3.2 / ADR D7)', () => {
     const deps = makeStubDeps();
     const writer = createWebhookDeliveryWriter(deps);
     // The interface expects this exact shape — compile-time check:
-    const fn: (args: { doc_id: string; from: string; to: string; at: Date }) => Promise<void> =
+    const fn: (args: { doc_id: string; workspace_id: string; from: string; to: string; at: Date }) => Promise<void> =
       writer.recordStatusTransition.bind(writer);
     expect(typeof fn).toBe('function');
   });

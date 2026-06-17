@@ -20,6 +20,8 @@ const ID_PREFIX = 'doc_';
 
 export interface Document {
   readonly id: string;
+  /** r4-api-workspace-isolation — owning workspace (denormalized from collection). */
+  readonly workspace_id: string;
   readonly collection_id: string;
   readonly status: DocumentStatus;
   readonly name: string;
@@ -53,20 +55,31 @@ export interface ListDocumentsOptions {
   readonly collection_id?: string;
 }
 
+/**
+ * r4-api-workspace-isolation — every method takes the caller's `workspaceId`
+ * first (mandatory). Cross-workspace get/update/delete resolve to
+ * undefined/false (→ 404 upstream). `create` stamps `workspace_id` from the
+ * param, never from the input body.
+ */
 export interface DocumentsRepository {
-  create(input: CreateDocumentInput): Promise<Document>;
-  get(id: string): Promise<Document | undefined>;
-  list(opts?: ListDocumentsOptions): Promise<Document[]>;
-  update(id: string, input: UpdateDocumentInput): Promise<Document | undefined>;
-  delete(id: string): Promise<boolean>;
+  create(workspaceId: string, input: CreateDocumentInput): Promise<Document>;
+  get(workspaceId: string, id: string): Promise<Document | undefined>;
+  list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]>;
+  update(
+    workspaceId: string,
+    id: string,
+    input: UpdateDocumentInput,
+  ): Promise<Document | undefined>;
+  delete(workspaceId: string, id: string): Promise<boolean>;
   /**
    * D5 idempotency lookup. Returns the existing document when a row in the
-   * SAME collection already has the given sha256_hash. Sentinel `''` is
-   * EXCLUDED from matching (mirrors the partial unique idx
+   * SAME workspace+collection already has the given sha256_hash. Sentinel `''`
+   * is EXCLUDED from matching (mirrors the partial unique idx
    * `documents_collection_sha256_unique WHERE sha256_hash != ''` from T1.2 —
    * legacy R1.5 ingest path inserts with default '' do NOT trigger dedupe).
    */
   checkContentHash(
+    workspaceId: string,
     collection_id: string,
     sha256_hash: string,
   ): Promise<Document | undefined>;
@@ -74,24 +87,23 @@ export interface DocumentsRepository {
    * F-dom-6 fix: caller-supplied idempotency_key dedupe lookup. Mirrors
    * `checkContentHash` shape so the handler can offer uniform 200-cached
    * semantics for BOTH dedupe axes (content-hash + idempotency_key).
-   * Without this, an idempotency_key collision used to bubble out as
-   * 500 instead of 200 cached.
    */
   checkIdempotencyKey(
+    workspaceId: string,
     collection_id: string,
     idempotency_key: string,
   ): Promise<Document | undefined>;
   /**
    * F-db-2 fix: atomic DELETE-with-state-transition for EC-3 cancel race.
    * When `transitionToDeleting` is true, the implementation MUST perform
-   * the status update + DELETE in a single transaction so concurrent
-   * DELETEs cannot race past each other or interleave with worker
-   * checkpoint writes. Returns false when the row doesn't exist.
-   *
-   * The handler decides whether to transition based on `isCancellable`;
-   * the repo just executes atomically.
+   * the status update + DELETE in a single transaction. Returns false when the
+   * row doesn't exist in the caller's workspace.
    */
-  deleteAtomic(id: string, transitionToDeleting: boolean): Promise<boolean>;
+  deleteAtomic(
+    workspaceId: string,
+    id: string,
+    transitionToDeleting: boolean,
+  ): Promise<boolean>;
 }
 
 /** Apply partial update to an existing document (CC extraction — T0.1/T1.3). */
@@ -120,11 +132,18 @@ function findByPredicate(
 export function createInMemoryDocumentsRepository(): DocumentsRepository {
   const store = new Map<string, Document>();
 
+  /** Return the row only when it belongs to the caller's workspace. */
+  const owned = (workspaceId: string, id: string): Document | undefined => {
+    const d = store.get(id);
+    return d !== undefined && d.workspace_id === workspaceId ? d : undefined;
+  };
+
   return {
-    create(input) {
+    create(workspaceId, input) {
       const now = new Date().toISOString();
       const doc: Document = {
         id: `${ID_PREFIX}${createId()}`,
+        workspace_id: workspaceId,
         collection_id: input.collection_id,
         status: 'pending',
         name: input.name,
@@ -139,11 +158,11 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       store.set(doc.id, doc);
       return Promise.resolve(doc);
     },
-    get(id) {
-      return Promise.resolve(store.get(id));
+    get(workspaceId, id) {
+      return Promise.resolve(owned(workspaceId, id));
     },
-    list(opts) {
-      const all = Array.from(store.values());
+    list(workspaceId, opts) {
+      const all = Array.from(store.values()).filter((d) => d.workspace_id === workspaceId);
       const filtered =
         opts?.collection_id === undefined
           ? all
@@ -153,30 +172,43 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       );
       return Promise.resolve(sorted);
     },
-    update(id, input) {
-      const existing = store.get(id);
+    update(workspaceId, id, input) {
+      const existing = owned(workspaceId, id);
       if (existing === undefined) return Promise.resolve(undefined);
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
       return Promise.resolve(updated);
     },
-    delete(id) {
+    delete(workspaceId, id) {
+      if (owned(workspaceId, id) === undefined) return Promise.resolve(false);
       return Promise.resolve(store.delete(id));
     },
-    checkContentHash(collection_id, sha256_hash) {
+    checkContentHash(workspaceId, collection_id, sha256_hash) {
       if (sha256_hash === '') return Promise.resolve(undefined);
       return Promise.resolve(
-        findByPredicate(store, (d) => d.collection_id === collection_id && d.sha256_hash === sha256_hash),
+        findByPredicate(
+          store,
+          (d) =>
+            d.workspace_id === workspaceId &&
+            d.collection_id === collection_id &&
+            d.sha256_hash === sha256_hash,
+        ),
       );
     },
-    checkIdempotencyKey(collection_id, idempotency_key) {
+    checkIdempotencyKey(workspaceId, collection_id, idempotency_key) {
       if (idempotency_key === '') return Promise.resolve(undefined);
       return Promise.resolve(
-        findByPredicate(store, (d) => d.collection_id === collection_id && d.idempotency_key === idempotency_key),
+        findByPredicate(
+          store,
+          (d) =>
+            d.workspace_id === workspaceId &&
+            d.collection_id === collection_id &&
+            d.idempotency_key === idempotency_key,
+        ),
       );
     },
-    deleteAtomic(id, transitionToDeleting) {
-      const existing = store.get(id);
+    deleteAtomic(workspaceId, id, transitionToDeleting) {
+      const existing = owned(workspaceId, id);
       if (existing === undefined) return Promise.resolve(false);
       if (transitionToDeleting) {
         store.set(id, { ...existing, status: 'deleting', updated_at: new Date().toISOString() });

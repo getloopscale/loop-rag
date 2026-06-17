@@ -50,6 +50,7 @@ const ID_PREFIX = 'doc_';
 export function _mapRow(row: DocumentRow): Document {
   return {
     id: row.id,
+    workspace_id: row.workspace_id,
     collection_id: row.collection_id,
     status: row.status as DocumentStatus,
     name: row.name,
@@ -81,7 +82,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
   const db = drizzle(pool);
 
   return {
-    async create(input: CreateDocumentInput): Promise<Document> {
+    async create(workspaceId: string, input: CreateDocumentInput): Promise<Document> {
       // F-db-7 absorbed: 9 fields explicitly supplied; 6 fields fall to
       // DB defaults intentionally (slice-mínimo Document shape does not
       // surface them):
@@ -102,6 +103,9 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .insert(documents)
         .values({
           id,
+          // r4-api-workspace-isolation: stamp the owning workspace from the
+          // Principal — never from the request body.
+          workspace_id: workspaceId,
           collection_id: input.collection_id,
           status: 'pending',
           name: input.name,
@@ -118,25 +122,37 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       return _mapRow(row);
     },
 
-    async get(id: string): Promise<Document | undefined> {
-      const rows = await db.select().from(documents).where(eq(documents.id, id)).limit(1);
+    async get(workspaceId: string, id: string): Promise<Document | undefined> {
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+        .limit(1);
       const row = rows[0];
       return row === undefined ? undefined : _mapRow(row);
     },
 
-    async list(opts?: ListDocumentsOptions): Promise<Document[]> {
-      const rows =
+    async list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]> {
+      const where =
         opts?.collection_id === undefined
-          ? await db.select().from(documents).orderBy(asc(documents.created_at))
-          : await db
-              .select()
-              .from(documents)
-              .where(eq(documents.collection_id, opts.collection_id))
-              .orderBy(asc(documents.created_at));
+          ? eq(documents.workspace_id, workspaceId)
+          : and(
+              eq(documents.workspace_id, workspaceId),
+              eq(documents.collection_id, opts.collection_id),
+            );
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(where)
+        .orderBy(asc(documents.created_at));
       return rows.map(_mapRow);
     },
 
-    async update(id: string, input: UpdateDocumentInput): Promise<Document | undefined> {
+    async update(
+      workspaceId: string,
+      id: string,
+      input: UpdateDocumentInput,
+    ): Promise<Document | undefined> {
       // SELECT FOR UPDATE serializes concurrent PATCHes on the same row;
       // mirrors collections-store-pg pattern. Status transitions validated
       // via _validateStateTransition before the UPDATE fires.
@@ -144,7 +160,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         const existing = await tx
           .select()
           .from(documents)
-          .where(eq(documents.id, id))
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .for('update')
           .limit(1);
         const existingRow = existing[0];
@@ -170,21 +186,25 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
             updated_at: new Date(),
           })
-          .where(eq(documents.id, id))
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .returning();
         return updated === undefined ? undefined : _mapRow(updated);
       });
     },
 
-    async delete(id: string): Promise<boolean> {
+    async delete(workspaceId: string, id: string): Promise<boolean> {
       const deleted = await db
         .delete(documents)
-        .where(eq(documents.id, id))
+        .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
         .returning({ id: documents.id });
       return deleted.length > 0;
     },
 
-    async deleteAtomic(id: string, transitionToDeleting: boolean): Promise<boolean> {
+    async deleteAtomic(
+      workspaceId: string,
+      id: string,
+      transitionToDeleting: boolean,
+    ): Promise<boolean> {
       // F-db-2 fix: SELECT FOR UPDATE + (optional UPDATE status='deleting')
       // + DELETE in ONE transaction. Concurrent DELETEs on the same row
       // serialise on the row lock; the worker's per-stage status check
@@ -194,7 +214,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         const existing = await tx
           .select({ id: documents.id, status: documents.status })
           .from(documents)
-          .where(eq(documents.id, id))
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .for('update')
           .limit(1);
         if (existing[0] === undefined) return false;
@@ -202,17 +222,18 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           await tx
             .update(documents)
             .set({ status: 'deleting', updated_at: new Date() })
-            .where(eq(documents.id, id));
+            .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)));
         }
         const deleted = await tx
           .delete(documents)
-          .where(eq(documents.id, id))
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .returning({ id: documents.id });
         return deleted.length > 0;
       });
     },
 
     async checkContentHash(
+      workspaceId: string,
       collection_id: string,
       sha256_hash: string,
     ): Promise<Document | undefined> {
@@ -224,6 +245,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .from(documents)
         .where(
           and(
+            eq(documents.workspace_id, workspaceId),
             eq(documents.collection_id, collection_id),
             eq(documents.sha256_hash, sha256_hash),
             // F-db-6 absorbed: belt-and-suspenders alongside the early
@@ -242,6 +264,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
     },
 
     async checkIdempotencyKey(
+      workspaceId: string,
       collection_id: string,
       idempotency_key: string,
     ): Promise<Document | undefined> {
@@ -256,6 +279,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .from(documents)
         .where(
           and(
+            eq(documents.workspace_id, workspaceId),
             eq(documents.collection_id, collection_id),
             eq(documents.idempotency_key, idempotency_key),
           ),

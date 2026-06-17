@@ -1,20 +1,34 @@
 {
-  "version": "7",
-  "dialect": "postgresql",
-  "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1780427325908,
-      "tag": "0000_striped_bloodstorm",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1780731340435,
-      "tag": "0001_misty_wolfsbane",
-      "breakpoints": true
-    }
-  ]
+	"version": "7",
+	"dialect": "postgresql",
+	"entries": [
+		{
+			"idx": 0,
+			"version": "7",
+			"when": 1780427325908,
+			"tag": "0000_striped_bloodstorm",
+			"breakpoints": true
+		},
+		{
+			"idx": 1,
+			"version": "7",
+			"when": 1780731340435,
+			"tag": "0001_misty_wolfsbane",
+			"breakpoints": true
+		},
+		{
+			"idx": 3,
+			"version": "7",
+			"when": 1781698785144,
+			"tag": "0003_workspace_isolation",
+			"breakpoints": true
+		},
+		{
+			"idx": 4,
+			"version": "7",
+			"when": 1781714068253,
+			"tag": "0004_workspace_members",
+			"breakpoints": true
+		}
+	]
 }

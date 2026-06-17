@@ -17,6 +17,7 @@ import type PgBoss from 'pg-boss';
 import { z } from 'zod';
 
 import { enqueueWebhookDelivery } from '../_internal/webhook-enqueuer.js';
+import { getPrincipal } from '../auth/middleware.js';
 import type {
   CollectionsRepository,
   CreateCollectionInput,
@@ -38,6 +39,7 @@ export interface CollectionsWebhookDeps {
 
 async function emitCollectionEvent(
   webhookDeps: CollectionsWebhookDeps | undefined,
+  workspaceId: string,
   eventType: 'collection.created' | 'collection.updated' | 'collection.deleted',
   collectionName: string,
 ): Promise<void> {
@@ -46,6 +48,7 @@ async function emitCollectionEvent(
     await enqueueWebhookDelivery({
       queue: webhookDeps.queue,
       repo: webhookDeps.webhookRepo,
+      workspaceId,
       eventType,
       data: {
         collection: collectionName,
@@ -102,14 +105,14 @@ export function registerCollectionsRoutes(
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
-    const collection = await repository.create(body);
-    await emitCollectionEvent(webhookDeps, 'collection.created', collection.name ?? collection.id);
+    const collection = await repository.create(getPrincipal(c).workspaceId, body);
+    await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.created', collection.name ?? collection.id);
     return c.json(collection, 201);
   });
 
   app.get('/v1/collections', async (c) => {
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
-    const all = await repository.list();
+    const all = await repository.list(getPrincipal(c).workspaceId);
     const total = all.length;
     const items = all.slice(offset, offset + limit);
     c.header('X-Total-Count', String(total));
@@ -118,7 +121,7 @@ export function registerCollectionsRoutes(
 
   app.get('/v1/collections/:id', async (c) => {
     const id = c.req.param('id');
-    const collection = await repository.get(id);
+    const collection = await repository.get(getPrincipal(c).workspaceId, id);
     if (collection === undefined) return notFound(c, id);
     return c.json(collection, 200);
   });
@@ -131,17 +134,17 @@ export function registerCollectionsRoutes(
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
-    const updated = await repository.update(id, body);
+    const updated = await repository.update(getPrincipal(c).workspaceId, id, body);
     if (updated === undefined) return notFound(c, id);
-    await emitCollectionEvent(webhookDeps, 'collection.updated', updated.name ?? id);
+    await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.updated', updated.name ?? id);
     return c.json(updated, 200);
   });
 
   app.delete('/v1/collections/:id', async (c) => {
     const id = c.req.param('id');
-    const ok = await repository.delete(id);
+    const ok = await repository.delete(getPrincipal(c).workspaceId, id);
     if (!ok) return notFound(c, id);
-    await emitCollectionEvent(webhookDeps, 'collection.deleted', id);
+    await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.deleted', id);
     return c.body(null, 204);
   });
 }

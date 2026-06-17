@@ -77,21 +77,14 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
 // imported by tests).
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   /* eslint-disable no-console */
-  // F-dom-5 fix: fail-closed authn posture at deploy boundary. The slice
-  // ships WITHOUT per-request auth (no AuthVerifier wired); operators
-  // who deploy this to anything beyond a private dev env MUST opt in via
-  // `LOOPKNOWLEDGE_ACK_NO_AUTH=1`. README must NOT use production-ready language
-  // until per-handler IDOR (assertCallerOwns) lands in backlog slice
-  // `r4-api-documents-tenancy-and-authz`. OWASP A01:2021 — fail-closed.
-  if (process.env['LOOPKNOWLEDGE_ACK_NO_AUTH'] !== '1') {
-    console.error(
-      '[looprag-api] REFUSING TO BOOT — no authn wired on /v1/documents endpoints. ' +
-        'This slice is multitenant-unsafe by design (see review F-dom-5 + backlog ' +
-        'r4-api-documents-tenancy-and-authz). To opt in for trusted dev/private ' +
-        'networks, export LOOPKNOWLEDGE_ACK_NO_AUTH=1.',
-    );
-    process.exit(1);
-  }
+  // r4-api-workspace-isolation: the F-dom-5 `LOOPKNOWLEDGE_ACK_NO_AUTH` refuse-to-boot
+  // guard is REMOVED. Per-workspace authorization now scopes every /v1 object to
+  // the workspace resolved from the API key (cross-workspace access → 404), so
+  // the multitenant-unsafe condition that guard protected against no longer
+  // exists. Auth posture: when LOOPKNOWLEDGE_API_KEY is set (or a pool-backed
+  // api_keys table is populated) requests are authenticated + scoped; with
+  // neither, the server runs in single-"default"-workspace dev mode (no
+  // cross-tenant surface). OWASP A01:2021 — closed.
   const port = Number(process.env['PORT'] ?? 8787);
   const pool = resolvePool({ env: process.env, warn: (msg) => console.warn(msg) });
   const queue = resolveQueue({ env: process.env, warn: (msg) => console.warn(msg) });

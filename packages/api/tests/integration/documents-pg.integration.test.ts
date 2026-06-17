@@ -384,7 +384,7 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
     const repo = createPostgresDocumentsRepository(pool);
     // Seed a doc at status=pending via the real repository
     await pool.query("INSERT INTO collections (id, name) VALUES ('col_p2f', 'pending-to-failed')");
-    const doc = await repo.create({
+    const doc = await repo.create('default', {
       collection_id: 'col_p2f',
       name: 'entry-throw.txt',
       source_type: 'raw',
@@ -393,7 +393,7 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
     expect(doc.status).toBe('pending');
 
     // Transition pending → failed directly (the catch-lane semantic)
-    const updated = await repo.update(doc.id, { status: 'failed' });
+    const updated = await repo.update('default', doc.id, { status: 'failed' });
     expect(updated?.status).toBe('failed');
 
     // Confirm via raw SELECT against real Postgres

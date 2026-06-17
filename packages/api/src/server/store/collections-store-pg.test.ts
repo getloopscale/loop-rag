@@ -20,6 +20,7 @@ type Row = typeof collections.$inferSelect;
 
 const baseRow = (overrides: Partial<Row>): Row => ({
   id: 'col_abcdef0123456789',
+  workspace_id: 'default',
   name: 'placeholder',
   description: null,
   is_default: false,

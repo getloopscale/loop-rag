@@ -76,7 +76,7 @@ describe('GET /v1/webhook_endpoints (list + by_id) — secret hidden (sub-goal 1
   });
 
   it('GET /v1/webhook_endpoints/:id returns secret:null (redaction invariant)', async () => {
-    const { id } = await repo.create({ name: 'n', url: 'https://r.test' });
+    const { id } = await repo.create('default', { name: 'n', url: 'https://r.test' });
     const res = await app.request(`/v1/webhook_endpoints/${id}`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { id: string; secret: string | null };
@@ -93,7 +93,7 @@ describe('GET /v1/webhook_endpoints (list + by_id) — secret hidden (sub-goal 1
 
   it('GET /v1/webhook_endpoints paginates (?limit&cursor)', async () => {
     for (let i = 0; i < 5; i++) {
-      await repo.create({ name: `n${i}`, url: `https://r${i}.test` });
+      await repo.create('default', { name: `n${i}`, url: `https://r${i}.test` });
     }
     const res1 = await app.request('/v1/webhook_endpoints?limit=2');
     expect(res1.status).toBe(200);
@@ -118,7 +118,7 @@ describe('PATCH + DELETE /v1/webhook_endpoints (sub-goal 2)', () => {
   });
 
   it('PATCH 200 applies partial changes; secret still null', async () => {
-    const { id } = await repo.create({ name: 'old', url: 'https://r.test', active: true });
+    const { id } = await repo.create('default', { name: 'old', url: 'https://r.test', active: true });
     const res = await app.request(`/v1/webhook_endpoints/${id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
@@ -141,7 +141,7 @@ describe('PATCH + DELETE /v1/webhook_endpoints (sub-goal 2)', () => {
   });
 
   it('DELETE 204 on success', async () => {
-    const { id } = await repo.create({ name: 'n', url: 'https://r.test' });
+    const { id } = await repo.create('default', { name: 'n', url: 'https://r.test' });
     const res = await app.request(`/v1/webhook_endpoints/${id}`, { method: 'DELETE' });
     expect(res.status).toBe(204);
     const check = await app.request(`/v1/webhook_endpoints/${id}`);
@@ -164,7 +164,7 @@ describe('GET /v1/webhook_deliveries (T4.2 audit endpoint — sub-goal 3 + EC-8)
   });
 
   it('200 returns paginated list filtered by endpoint_id', async () => {
-    const { id: epId } = await repo.create({ name: 'n', url: 'https://r.test' });
+    const { id: epId } = await repo.create('default', { name: 'n', url: 'https://r.test' });
     await repo.recordDelivery({
       endpoint_id: epId,
       event_type: 'document.created',
@@ -190,8 +190,8 @@ describe('GET /v1/webhook_deliveries (T4.2 audit endpoint — sub-goal 3 + EC-8)
   });
 
   it('200 without endpoint_id returns all deliveries', async () => {
-    const { id: a } = await repo.create({ name: 'a', url: 'https://r.test' });
-    const { id: b } = await repo.create({ name: 'b', url: 'https://r.test' });
+    const { id: a } = await repo.create('default', { name: 'a', url: 'https://r.test' });
+    const { id: b } = await repo.create('default', { name: 'b', url: 'https://r.test' });
     await repo.recordDelivery({
       endpoint_id: a,
       event_type: 'document.created',

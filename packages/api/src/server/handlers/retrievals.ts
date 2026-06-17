@@ -43,6 +43,7 @@ import type { Retriever } from 'looprag/retrievers';
 import { z } from 'zod';
 
 import { jsonErr } from '../_internal/handler-errors.js';
+import { getPrincipal } from '../auth/middleware.js';
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
@@ -170,8 +171,8 @@ export function registerRetrievalsRoutes(
       }
     }
 
-    // 404 collection_id existence check
-    const collection = await deps.collectionsRepo.get(req.collection_id);
+    // 404 collection_id existence check (scoped to the caller's workspace)
+    const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
       return jsonErr(c, 404, {
         error: 'collection_not_found',
