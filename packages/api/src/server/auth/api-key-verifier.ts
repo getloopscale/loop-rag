@@ -15,12 +15,16 @@
  */
 import { createHash } from 'node:crypto';
 
-import type { AuthVerifier, Principal } from './auth-verifier.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
 
-/** Result of a key-hash lookup against the `api_keys` table. */
+/** Result of a key-hash lookup against the `api_keys` table (+ member role). */
 export interface ApiKeyRecord {
   readonly id: string;
   readonly workspaceId: string;
+  /** r4-api-workspace-members — the member this key acts as (null = legacy). */
+  readonly userId: string | null;
+  /** The member's role in the workspace; defaults to 'member' when no membership. */
+  readonly role: WorkspaceRole;
   /** True when `revoked_at` is set — the key no longer authenticates. */
   readonly revoked: boolean;
 }
@@ -51,7 +55,7 @@ export class ApiKeyAuthVerifier implements AuthVerifier {
     if (record === null || record.revoked) return null;
     // Fire-and-forget last_used_at update — never block or fail the request.
     this.#touch?.(record.id);
-    return { workspaceId: record.workspaceId };
+    return { workspaceId: record.workspaceId, userId: record.userId, role: record.role };
   }
 
   async verify(token: string): Promise<boolean> {

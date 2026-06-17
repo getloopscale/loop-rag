@@ -16,13 +16,32 @@
 /** The default workspace every legacy / dev-mode request collapses to. */
 export const DEFAULT_WORKSPACE_ID = 'default';
 
+/** The seeded owner member of the default workspace (migration 0004). */
+export const DEFAULT_OWNER_USER_ID = 'default-owner';
+
 /**
- * The authenticated actor of a request. API-first / machine-to-machine: the
- * tenant IS the account that owns the API key. Human users / roles are a later
- * slice that will feed the same `Principal`.
+ * r4-api-workspace-members — a member's role within a workspace. owner > admin
+ * > member. owner/admin may manage keys + members; member may use RAG.
+ */
+export type WorkspaceRole = 'owner' | 'admin' | 'member';
+
+const ROLE_RANK: Record<WorkspaceRole, number> = { member: 0, admin: 1, owner: 2 };
+
+/** True when `role` is at least as privileged as `min`. */
+export function roleSatisfies(role: WorkspaceRole, min: WorkspaceRole): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[min];
+}
+
+/**
+ * The authenticated actor of a request. API-first / machine-to-machine: the API
+ * key is the credential; `userId`+`role` (r4-api-workspace-members) identify the
+ * member it acts as and gate workspace-management operations.
  */
 export interface Principal {
   readonly workspaceId: string;
+  /** The member this key acts as; null for legacy keys with no member. */
+  readonly userId: string | null;
+  readonly role: WorkspaceRole;
 }
 
 export interface AuthVerifier {
