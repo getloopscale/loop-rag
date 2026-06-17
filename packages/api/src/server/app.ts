@@ -111,6 +111,12 @@ export interface CreateAppOptions {
    */
   readonly collectionsRepository?: CollectionsRepository;
   /**
+   * r4-api-workspace-isolation test seam — override the documents repository
+   * directly (e.g. the chunks contract test seeds documents so the chunk
+   * ownership gate has a parent to resolve).
+   */
+  readonly documentsRepository?: DocumentsRepository;
+  /**
    * R4.1.5 D6 — injectable LlmProvider for the answers handler. When
    * absent, falls back to OpenAI when `OPENAI_API_KEY` is set, stub
    * otherwise (mirrors the selectEmbedder pattern). Tests inject a
@@ -155,6 +161,7 @@ function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRep
 }
 
 function resolveDocumentsRepository(options: CreateAppOptions): DocumentsRepository {
+  if (options.documentsRepository !== undefined) return options.documentsRepository;
   return options.pool === undefined
     ? createInMemoryDocumentsRepository()
     : createPostgresDocumentsRepository(options.pool);
@@ -236,7 +243,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // (so we have the API key to use as rate-limit key).
   app.use('/v1/*', rateLimitMiddleware({ rpm: options.rateLimitRpm }));
 
-  registerChunksRoutes(app, chunksRepo);
+  registerChunksRoutes(app, chunksRepo, documentsRepo);
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
   const collectionsWebhookDeps =

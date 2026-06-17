@@ -59,6 +59,7 @@ function makeDoc(
 ): Document {
   return {
     id: overrides.id ?? 'doc_test',
+    workspace_id: 'default',
     collection_id: overrides.collection_id ?? 'col_test',
     status: 'processing',
     name: 'unit.txt',

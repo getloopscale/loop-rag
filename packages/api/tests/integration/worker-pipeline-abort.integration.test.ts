@@ -88,12 +88,12 @@ describeIntegration('worker-pipeline abort integration (T5.2 — mid-stage cance
     // Run handler — DELETE the document after a delay to simulate mid-flight DELETE.
     const handlerPromise = handler({
       id: 'job_ab1',
-      data: { doc_id: 'doc_ab1' },
+      data: { doc_id: 'doc_ab1', workspace_id: 'default' },
     });
 
     // Wait briefly so worker enters embed stage; THEN DELETE the doc.
     await new Promise((resolve) => setTimeout(resolve, 800));
-    await docsRepo.deleteAtomic('doc_ab1', true);
+    await docsRepo.deleteAtomic('default', 'doc_ab1', true);
 
     await handlerPromise.catch(() => undefined);
 
