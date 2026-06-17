@@ -195,8 +195,14 @@ function validateIdempotencyKey(c: Context, key: unknown): Response | undefined 
  * pinned DNS (anti-rebinding). Extracted from the byte-identical closures in
  * POST /v1/documents/url and PUT /v1/documents/:id/url.
  */
-async function fetchPinned(pinned: PinnedUrl, maxBytes: number): Promise<string> {
-  const res = await fetchWithPinnedDns(pinned);
+async function fetchPinned(
+  pinned: PinnedUrl,
+  maxBytes: number,
+  dnsResolver?: DnsResolver,
+): Promise<string> {
+  // audit #1: pass the handler's resolver so redirect re-validation uses the
+  // same DNS view as the initial assertPublicUrlPinned check.
+  const res = await fetchWithPinnedDns(pinned, undefined, dnsResolver);
   if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
   const contentLength = res.headers.get('content-length');
   if (contentLength !== null && Number(contentLength) > maxBytes) {
@@ -433,7 +439,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     const content = deps.fetcher
       ? await deps.fetcher(safeUrl.toString())
-      : await fetchPinned(pinned, MAX_FETCH_BYTES);
+      : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
     const hash = sha256(content);
     // F#2 (code review 2026-06-13): persist the already-fetched content as
     // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
@@ -647,7 +653,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     const content = deps.fetcher
       ? await deps.fetcher(safeUrl.toString())
-      : await fetchPinned(pinned, MAX_FETCH_BYTES);
+      : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);

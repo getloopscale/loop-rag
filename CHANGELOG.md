@@ -9,9 +9,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- **dev-tooling** Hook `commit-msg` versionado em `.githooks/` que bloqueia trailers `Co-Authored-By` na mensagem de commit (fail-closed, qualquer capitalização). Ativado automaticamente em cada clone via `postinstall` (`git config core.hooksPath .githooks`). Bypass de emergência: `git commit --no-verify`.
-- **docs** README OSS profissional na raiz do repositório — hero outcome-shaped, quickstart copiável, tabela completa dos 28 endpoints REST, exemplo de uso da biblioteca `looprag`, arquitetura, comparação com alternativas (Ragie/R2R/Morphik/LlamaCloud) e CTA. Substitui o README removido durante a reestruturação.
-
 ### Changed
 
 ### Deprecated
@@ -21,6 +18,24 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.25] - 2026-06-17
+
+### Added
+
+- **dev-tooling** Hook `commit-msg` versionado em `.githooks/` que bloqueia trailers `Co-Authored-By` na mensagem de commit (fail-closed, qualquer capitalização). Ativado automaticamente em cada clone via `postinstall` (`git config core.hooksPath .githooks`). Bypass de emergência: `git commit --no-verify`.
+- **docs** README OSS profissional na raiz do repositório — hero outcome-shaped, quickstart copiável, tabela completa dos 28 endpoints REST, exemplo de uso da biblioteca `looprag`, arquitetura, comparação com alternativas (Ragie/R2R/Morphik/LlamaCloud) e CTA. Substitui o README removido durante a reestruturação.
+
+
+### Security
+
+- **api** Corrigida SSRF via redirect HTTP no ingest de documentos por URL: `fetchWithPinnedDns` agora segue redirects manualmente (`redirect:'manual'`) e revalida cada destino `Location` pelo guard SSRF (limite de 5 saltos), impedindo que um host público redirecione para `169.254.169.254`/serviços internos e contorne o DNS-pinning (auditoria de segurança #1, CWE-918 / OWASP A10).
+- **deps** `hono` atualizado para `^4.12.25`, fechando 5 CVEs (CVE-2026-54286/87/88/89/90: CORS, serve-static path traversal, adaptadores Lambda) — auditoria de segurança #5, OWASP A06.
+- **deps** `esbuild` forçado para `>=0.28.1` via pnpm override, fechando GHSA-gv7w-rqvm-qjhr / GHSA-67mh-4wv8-2f99 / GHSA-g7r4-m6w7-qqqr (dev-server/Deno, build-time) — `pnpm audit` agora reporta zero vulnerabilidades (auditoria de segurança #6, OWASP A06).
+- **infra** Dockerfile da API agora dropa privilégios (`USER node`) em vez de rodar como root e adiciona `HEALTHCHECK` contra `/v1/healthz` (auditoria de segurança #7 CWE-250, #8). Guidance de pin por digest documentada.
+- **infra** docker-compose vincula a porta do Postgres a `127.0.0.1` por padrão (não mais exposta na LAN) e documenta que produção DEVE definir `POSTGRES_PASSWORD` forte — o default `therag` é dev-only (auditoria de segurança #9, CWE-1188).
+- **ci** Adicionado workflow `security-sast.yml` que roda semgrep (rulesets `p/typescript` + `p/javascript` + `p/owasp-top-ten`) em cada PR/push, cobrindo a superfície TypeScript de produção que antes não tinha SAST automatizado (auditoria de segurança #2, OWASP A05).
+- **tooling** `flip_milestone_checkbox.py` resolve `git` por caminho absoluto via `shutil.which` em vez de depender do PATH (auditoria de segurança #3, CWE-426); fixture de teste deixa de usar `/tmp` hardcoded (auditoria de segurança #4, B108).
 
 ## [0.0.0-rc.24] - 2026-06-15
 
