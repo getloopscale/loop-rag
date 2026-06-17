@@ -1,0 +1,36 @@
+# Security audit #2 (OWASP A05 / CWE-1059): the production surface is 100%
+# TypeScript and previously had NO automated static security analysis. This
+# workflow runs semgrep with the TypeScript + OWASP Top-Ten rulesets on every
+# PR and push to the protected branches, failing the build on any finding.
+#
+# Third-party study material under .claude/knowledge-base/references/ is
+# excluded (it is other projects' code, not ours).
+name: Security SAST
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    name: semgrep (TypeScript / OWASP)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run semgrep
+        run: |
+          semgrep scan \
+            --config p/typescript \
+            --config p/javascript \
+            --config p/owasp-top-ten \
+            --error \
+            --exclude '.claude/knowledge-base/references' \
+            --exclude 'node_modules' \
+            --exclude 'dist' \
+            --exclude '**/*.test.ts'

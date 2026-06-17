@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).parent.parent / "scripts"
@@ -168,7 +169,9 @@ def test_run_structural_cli_exit_code_1_on_invalid() -> None:
 
 def test_run_structural_cli_exit_code_2_on_error() -> None:
     proc = subprocess.run(
-        [sys.executable, str(SCRIPTS_DIR / "run_structural.py"), "/tmp/__not_a_plan__"],
+        # audit #4: avoid a hardcoded /tmp path (bandit B108) — build a
+        # guaranteed-nonexistent path under the OS temp dir instead.
+        [sys.executable, str(SCRIPTS_DIR / "run_structural.py"), str(Path(tempfile.gettempdir()) / "__not_a_plan__")],
         capture_output=True,
         text=True,
         check=False,

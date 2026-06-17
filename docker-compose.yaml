@@ -23,12 +23,18 @@ services:
     image: ankane/pgvector:v0.5.1
     container_name: looprag_pgvector
     restart: unless-stopped
+    # SECURITY (audit #9, CWE-1188): the defaults below are for LOCAL DEV ONLY.
+    # Production MUST set a strong POSTGRES_PASSWORD (and ideally POSTGRES_USER)
+    # via env/secret — never ship the `looprag` default to a real deployment.
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-looprag}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-looprag}
       POSTGRES_DB: ${POSTGRES_DB:-looprag}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # SECURITY (audit #9): bound to 127.0.0.1 so the (weakly-credentialed) dev
+      # database is reachable only from the host, never exposed on the LAN.
+      # Override POSTGRES_BIND=0.0.0.0 only with strong creds + a firewall.
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
