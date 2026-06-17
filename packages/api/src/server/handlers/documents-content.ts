@@ -8,6 +8,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import type PgBoss from 'pg-boss';
 
+import { getPrincipal } from '../auth/middleware.js';
 import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
 import { tryCancelActiveJob } from './_internal/helpers.js';
@@ -31,7 +32,7 @@ export function registerDocumentsContentRoutes(
   // GET /v1/documents/:id/content — returns metadata.raw_content
   app.get('/v1/documents/:id/content', async (c) => {
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
 
     const rawContent = doc.metadata['raw_content'];
@@ -50,7 +51,7 @@ export function registerDocumentsContentRoutes(
       return c.json({ error: 'pipeline_unavailable', detail: 'LLM pipeline not configured' }, 503);
     }
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
 
     const rawContent = doc.metadata['raw_content'];
@@ -94,7 +95,7 @@ export function registerDocumentsContentRoutes(
       return c.json({ error: 'queue_unavailable', detail: 'async ingest queue not configured' }, 503);
     }
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
 
     const body = await c.req.parseBody();
@@ -130,19 +131,19 @@ export function registerDocumentsContentRoutes(
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
 
     // EC-1: ready→pending transition + re-ingest
-    await deps.repository.update(id, {
+    await deps.repository.update(getPrincipal(c).workspaceId, id, {
       status: 'pending',
       metadata: { ...doc.metadata, raw_content: content },
     });
 
-    const pending = await deps.repository.get(id);
+    const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (pending !== undefined) {
-      const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: id }, INGEST_SEND_OPTIONS);
+      const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: id, workspace_id: getPrincipal(c).workspaceId }, INGEST_SEND_OPTIONS);
       if (jobId !== null) {
-        await deps.repository.update(id, { metadata: { ...pending.metadata, job_id: jobId } });
+        await deps.repository.update(getPrincipal(c).workspaceId, id, { metadata: { ...pending.metadata, job_id: jobId } });
       }
     }
-    const updated = await deps.repository.get(id);
+    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
 }

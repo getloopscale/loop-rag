@@ -15,8 +15,10 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
+import { getPrincipal } from '../auth/middleware.js';
 import { parseLimit } from '../lib/parse-limit.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
+import type { DocumentsRepository } from '../store/documents-store.js';
 
 const ChunkResponseSchema = z.object({
   id: z.string(),
@@ -74,6 +76,12 @@ const getChunkRoute = createRoute({
 export function registerChunksRoutes(
   app: OpenAPIHono,
   repository: ChunksRepository,
+  // r4-api-workspace-isolation: chunks have no own workspace_id column; they
+  // inherit ownership from their parent document. The chunks routes gate on
+  // document ownership (documentsRepo.get(ws, docId) → 404 cross-workspace)
+  // before returning any chunk, so a caller cannot read another workspace's
+  // chunks even though ChunksRepository itself stays unscoped.
+  documentsRepo: DocumentsRepository,
 ): void {
   // Register route definitions in the OpenAPI registry so they appear in
   // /v1/openapi.json. Handler wiring uses plain app.get() to avoid
@@ -89,6 +97,11 @@ export function registerChunksRoutes(
     if (cursorRaw !== undefined && (!Number.isFinite(cursor) || cursor === null)) {
       return c.json({ error: 'invalid_cursor', message: 'cursor must be a valid integer (chunk index)' }, 422);
     }
+    // Workspace gate: 404 if the document is not in the caller's workspace.
+    const doc = await documentsRepo.get(getPrincipal(c).workspaceId, docId);
+    if (doc === undefined) {
+      return c.json({ error: 'document_not_found', id: docId }, 404);
+    }
     const page = await repository.listByDocumentId(docId, { limit, cursor });
     return c.json(page, 200);
   });
@@ -97,6 +110,12 @@ export function registerChunksRoutes(
     const id = c.req.param('id');
     const chunk = await repository.getById(id);
     if (chunk === null) {
+      return c.json({ error: 'chunk_not_found', id }, 404);
+    }
+    // Workspace gate: verify the chunk's parent document is in the caller's
+    // workspace; otherwise 404 (don't leak existence across workspaces).
+    const doc = await documentsRepo.get(getPrincipal(c).workspaceId, chunk.document_id);
+    if (doc === undefined) {
       return c.json({ error: 'chunk_not_found', id }, 404);
     }
     return c.json(chunk, 200);

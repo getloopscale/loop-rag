@@ -21,6 +21,7 @@ import {
 function makeDoc(overrides: Partial<Document> = {}): Document {
   return {
     id: 'doc_abc',
+    workspace_id: 'default',
     collection_id: 'col_x',
     status: 'pending',
     name: 'sample.pdf',
@@ -63,7 +64,7 @@ function makeLogger(): DrainLogger {
 
 describe('setupWorker', () => {
   it('boots queue.start() + queue.work(INGEST_DOCUMENT, batchedHandler) — pg-boss v10 work() takes (name, handler); retryLimit lives on SEND options at T4.2', async () => {
-    type BatchHandler = (jobs: { id: string; data: { doc_id: string } }[]) => Promise<unknown>;
+    type BatchHandler = (jobs: { id: string; data: { doc_id: string; workspace_id: string } }[]) => Promise<unknown>;
     const start = vi.fn(async () => undefined);
     const work = vi.fn<(name: string, handler: BatchHandler) => Promise<string>>(
       async () => 'subscription-id',
@@ -89,12 +90,12 @@ describe('setupWorker', () => {
     // Verify batch adapter wraps single handler — invoking the registered
     // batch handler with a 2-job array calls singleHandler twice in order.
     await registered([
-      { id: 'job-a', data: { doc_id: 'doc_1' } },
-      { id: 'job-b', data: { doc_id: 'doc_2' } },
+      { id: 'job-a', data: { doc_id: 'doc_1', workspace_id: 'default' } },
+      { id: 'job-b', data: { doc_id: 'doc_2', workspace_id: 'default' } },
     ]);
     expect(singleHandler).toHaveBeenCalledTimes(2);
-    expect(singleHandler).toHaveBeenNthCalledWith(1, { id: 'job-a', data: { doc_id: 'doc_1' } });
-    expect(singleHandler).toHaveBeenNthCalledWith(2, { id: 'job-b', data: { doc_id: 'doc_2' } });
+    expect(singleHandler).toHaveBeenNthCalledWith(1, { id: 'job-a', data: { doc_id: 'doc_1', workspace_id: 'default' } });
+    expect(singleHandler).toHaveBeenNthCalledWith(2, { id: 'job-b', data: { doc_id: 'doc_2', workspace_id: 'default' } });
   });
 
   it('passes drainables to setupGracefulDrain in correct order [queue.stop, pool.end]', async () => {
@@ -141,7 +142,7 @@ describe('createIngestJobHandler', () => {
       logger: makeLogger(),
     });
 
-    await handler({ id: 'job1', data: { doc_id: 'doc_abc' } });
+    await handler({ id: 'job1', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
 
     expect(executeStage).not.toHaveBeenCalled();
     expect(checkpointsRepo.writeCheckpoint).not.toHaveBeenCalled();
@@ -163,7 +164,7 @@ describe('createIngestJobHandler', () => {
     });
 
     await expect(
-      handler({ id: 'job2', data: { doc_id: 'doc_abc' } }),
+      handler({ id: 'job2', data: { doc_id: 'doc_abc', workspace_id: 'default' } }),
     ).rejects.toBe(boom);
   });
 
@@ -184,7 +185,7 @@ describe('createIngestJobHandler', () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'pending';
     vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(makeDoc({ status })));
-    vi.mocked(docsRepo.update).mockImplementation((_id, input) => {
+    vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
       if (input.status !== undefined) status = input.status;
       return Promise.resolve(makeDoc({ status }));
     });
@@ -199,17 +200,17 @@ describe('createIngestJobHandler', () => {
       logger: makeLogger(),
     });
 
-    await handler({ id: 'job3', data: { doc_id: 'doc_abc' } });
+    await handler({ id: 'job3', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
 
     // Pending → processing transition first
-    expect(docsRepo.update).toHaveBeenCalledWith('doc_abc', { status: 'processing' });
+    expect(docsRepo.update).toHaveBeenCalledWith('default', 'doc_abc', { status: 'processing' });
     // 3 stages executed
     expect(executeStage).toHaveBeenCalledTimes(3);
     expect(executeStage.mock.calls.map((c) => c[0])).toEqual(['parsing', 'embedding', 'storing']);
     // 3 checkpoints written
     expect(checkpointsRepo.writeCheckpoint).toHaveBeenCalledTimes(3);
     // Final: processing → ready
-    expect(docsRepo.update).toHaveBeenLastCalledWith('doc_abc', { status: 'ready' });
+    expect(docsRepo.update).toHaveBeenLastCalledWith('default', 'doc_abc', { status: 'ready' });
   });
 
   // ─────────────────────────────────────────────────────────────────────
@@ -237,7 +238,7 @@ describe('createIngestJobHandler', () => {
       logger: makeLogger(),
     });
 
-    await handler({ id: 'jobA', data: { doc_id: 'doc_signal' } });
+    await handler({ id: 'jobA', data: { doc_id: 'doc_signal', workspace_id: 'default' } });
 
     // Every stage call received a signal; same controller instance
     expect(signals.length).toBeGreaterThan(0);
@@ -262,7 +263,7 @@ describe('createIngestJobHandler', () => {
         logger: makeLogger(),
       });
 
-      const handlerPromise = handler({ id: 'jobP', data: { doc_id: 'doc_poll' } });
+      const handlerPromise = handler({ id: 'jobP', data: { doc_id: 'doc_poll', workspace_id: 'default' } });
 
       // After 500ms the poll fires once
       await vi.advanceTimersByTimeAsync(500);
@@ -304,7 +305,7 @@ describe('createIngestJobHandler', () => {
         logger: makeLogger(),
       });
 
-      const handlerPromise = handler({ id: 'jobAB', data: { doc_id: 'doc_abort' } });
+      const handlerPromise = handler({ id: 'jobAB', data: { doc_id: 'doc_abort', workspace_id: 'default' } });
       await vi.advanceTimersByTimeAsync(600);
       // Signal should be aborted after the next poll tick observes 'deleting'
       expect(capturedSignal?.aborted).toBe(true);
@@ -341,7 +342,7 @@ describe('createIngestJobHandler', () => {
         logger: makeLogger(),
       });
 
-      const handlerPromise = handler({ id: 'jobU', data: { doc_id: 'doc_undef' } });
+      const handlerPromise = handler({ id: 'jobU', data: { doc_id: 'doc_undef', workspace_id: 'default' } });
       await vi.advanceTimersByTimeAsync(600);
       // undefined treated as deleting → controller aborted
       expect(capturedSignal?.aborted).toBe(true);
@@ -379,7 +380,7 @@ describe('createIngestJobHandler', () => {
         logger,
       });
 
-      const handlerPromise = handler({ id: 'jobE', data: { doc_id: 'doc_err' } });
+      const handlerPromise = handler({ id: 'jobE', data: { doc_id: 'doc_err', workspace_id: 'default' } });
       await vi.advanceTimersByTimeAsync(600);
 
       // The poll error was logged; the interval did NOT die.
@@ -410,7 +411,7 @@ describe('createIngestJobHandler', () => {
       });
 
       const initialClearCount = clearSpy.mock.calls.length;
-      await handler({ id: 'jobN', data: { doc_id: 'doc_norm' } });
+      await handler({ id: 'jobN', data: { doc_id: 'doc_norm', workspace_id: 'default' } });
       expect(clearSpy.mock.calls.length).toBeGreaterThan(initialClearCount);
     } finally {
       clearSpy.mockRestore();
@@ -436,7 +437,7 @@ describe('createIngestJobHandler', () => {
 
       const initialClearCount = clearSpy.mock.calls.length;
       await expect(
-        handler({ id: 'jobT', data: { doc_id: 'doc_throw' } }),
+        handler({ id: 'jobT', data: { doc_id: 'doc_throw', workspace_id: 'default' } }),
       ).rejects.toThrow(/boom/);
       expect(clearSpy.mock.calls.length).toBeGreaterThan(initialClearCount);
     } finally {
@@ -468,7 +469,7 @@ describe('createIngestJobHandler', () => {
         logger: makeLogger(),
       });
 
-      const handlerPromise = handler({ id: 'jobR', data: { doc_id: 'doc_ready' } });
+      const handlerPromise = handler({ id: 'jobR', data: { doc_id: 'doc_ready', workspace_id: 'default' } });
       await vi.advanceTimersByTimeAsync(600);
       // 'ready' (terminal, NOT 'deleting') → NO abort
       expect(capturedSignal?.aborted).toBe(false);
@@ -502,7 +503,7 @@ describe('createIngestJobHandler', () => {
         logger: makeLogger(),
       });
 
-      const handlerPromise = handler({ id: 'jobF', data: { doc_id: 'doc_fail' } });
+      const handlerPromise = handler({ id: 'jobF', data: { doc_id: 'doc_fail', workspace_id: 'default' } });
       await vi.advanceTimersByTimeAsync(600);
       expect(capturedSignal?.aborted).toBe(false);
 
@@ -534,11 +535,11 @@ describe('createIngestJobHandler', () => {
     });
 
     await expect(
-      handler({ id: 'jobX', data: { doc_id: 'doc_fail_path' } }),
+      handler({ id: 'jobX', data: { doc_id: 'doc_fail_path', workspace_id: 'default' } }),
     ).rejects.toThrow(/stage exploded/);
 
     // Asserts status transition to 'failed' happened
-    expect(docsUpdateSpy).toHaveBeenCalledWith('doc_fail_path', {
+    expect(docsUpdateSpy).toHaveBeenCalledWith('default', 'doc_fail_path', {
       status: 'failed',
     });
     // Webhook emitted the processing→failed transition
@@ -594,13 +595,13 @@ describe('createIngestJobHandler', () => {
     });
 
     await expect(
-      handler({ id: 'jobZ', data: { doc_id: 'doc_entry_fail' } }),
+      handler({ id: 'jobZ', data: { doc_id: 'doc_entry_fail', workspace_id: 'default' } }),
     ).rejects.toThrow(/entry-transition pg failure/);
 
     // The catch lane MUST have fired despite the throw originating
     // OUTSIDE the stage loop (in the entry transition).
     expect(docsUpdateSpy).toHaveBeenCalledTimes(2);
-    expect(docsUpdateSpy).toHaveBeenNthCalledWith(2, 'doc_entry_fail', {
+    expect(docsUpdateSpy).toHaveBeenNthCalledWith(2, 'default', 'doc_entry_fail', {
       status: 'failed',
     });
     expect(webhookWriter.recordStatusTransition).toHaveBeenCalledWith(
