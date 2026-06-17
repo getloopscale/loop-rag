@@ -8,6 +8,46 @@ import { describe, expect, it, beforeEach } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
+import type { Document, DocumentsRepository } from '../../src/server/store/documents-store.js';
+
+/**
+ * r4-api-workspace-isolation: chunks routes gate on document ownership, so the
+ * parent documents must resolve in the caller's workspace. This stub returns a
+ * minimal Document (in the 'default' workspace) for the known seeded ids, and
+ * undefined otherwise — exercising the 404 cross-workspace/unknown-doc path.
+ */
+function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
+  const known = new Set(knownDocIds);
+  const notImpl = () => Promise.reject(new Error('not used in chunks contract'));
+  return {
+    get: (workspaceId: string, id: string): Promise<Document | undefined> =>
+      Promise.resolve(
+        workspaceId === 'default' && known.has(id)
+          ? ({
+              id,
+              workspace_id: 'default',
+              collection_id: 'col_x',
+              status: 'ready',
+              name: 'seed',
+              source_type: 'raw',
+              source_uri: null,
+              sha256_hash: 'h',
+              idempotency_key: null,
+              metadata: {},
+              created_at: '2026-06-17T00:00:00.000Z',
+              updated_at: '2026-06-17T00:00:00.000Z',
+            } satisfies Document)
+          : undefined,
+      ),
+    create: notImpl as DocumentsRepository['create'],
+    list: notImpl as DocumentsRepository['list'],
+    update: notImpl as DocumentsRepository['update'],
+    delete: notImpl as DocumentsRepository['delete'],
+    checkContentHash: notImpl as DocumentsRepository['checkContentHash'],
+    checkIdempotencyKey: notImpl as DocumentsRepository['checkIdempotencyKey'],
+    deleteAtomic: notImpl as DocumentsRepository['deleteAtomic'],
+  };
+}
 
 function makeChunk(id: string, docId: string, index: number, text: string) {
   return {
@@ -34,7 +74,7 @@ describe('GET /v1/documents/{doc_id}/chunks (R4.1.7 T2.1)', () => {
     repo.seed(makeChunk('chk_b', 'doc_1', 1, 'chunk one'));
     repo.seed(makeChunk('chk_c', 'doc_1', 2, 'chunk two'));
     repo.seed(makeChunk('chk_d', 'doc_2', 0, 'other doc chunk'));
-    app = createApp({ chunksRepository: repo });
+    app = createApp({ chunksRepository: repo, documentsRepository: stubDocsRepo(['doc_1', 'doc_2']) });
   });
 
   it('200 returns chunks for the specified document, sorted by index ASC', async () => {
@@ -48,12 +88,13 @@ describe('GET /v1/documents/{doc_id}/chunks (R4.1.7 T2.1)', () => {
     expect(body.items[0]!.text).toBe('chunk zero');
   });
 
-  it('200 returns empty items for unknown document (NOT 404 — per Unresolved Q1 default)', async () => {
+  it('404 for unknown/cross-workspace document (r4-api-workspace-isolation ownership gate)', async () => {
+    // Was "200 empty per Unresolved Q1"; workspace isolation now returns 404
+    // so a caller cannot probe whether a document exists in another workspace.
     const res = await app.request('/v1/documents/doc_nonexist/chunks');
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { items: unknown[]; next_cursor: number | null };
-    expect(body.items).toEqual([]);
-    expect(body.next_cursor).toBeNull();
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('document_not_found');
   });
 
   it('paginates with ?limit and returns next_cursor (EC-1: cursor = index)', async () => {
@@ -92,7 +133,7 @@ describe('GET /v1/chunks/{id} (R4.1.7 T2.1)', () => {
   beforeEach(() => {
     repo = createInMemoryChunksRepository();
     repo.seed(makeChunk('chk_x', 'doc_1', 0, 'target chunk'));
-    app = createApp({ chunksRepository: repo });
+    app = createApp({ chunksRepository: repo, documentsRepository: stubDocsRepo(['doc_1']) });
   });
 
   it('200 returns the chunk by id', async () => {

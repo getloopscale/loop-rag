@@ -34,6 +34,7 @@ import type PgBoss from 'pg-boss';
 
 import { z } from 'zod';
 
+import { getPrincipal } from '../auth/middleware.js';
 import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
 import { isCancellable } from '../lib/ingest-state-machine.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../lib/pg-errors.js';
@@ -233,17 +234,20 @@ function queueUnavailable(c: Context): Response {
  * nowhere to read the job id from.
  */
 async function enqueueIngestJob(
+  workspaceId: string,
   queue: PgBoss,
   repository: DocumentsRepository,
   doc: { id: string; metadata: Readonly<Record<string, unknown>> },
 ): Promise<void> {
   const jobId = await queue.send(
     JOB_NAMES.INGEST_DOCUMENT,
-    { doc_id: doc.id },
+    // r4-api-workspace-isolation: the worker is a system actor with no HTTP
+    // request, so the job carries the owning workspace for repository scoping.
+    { doc_id: doc.id, workspace_id: workspaceId },
     INGEST_SEND_OPTIONS,
   );
   if (typeof jobId === 'string' && jobId !== '') {
-    await repository.update(doc.id, {
+    await repository.update(workspaceId, doc.id, {
       metadata: { ...doc.metadata, job_id: jobId },
     });
   }
@@ -251,12 +255,13 @@ async function enqueueIngestJob(
 
 async function createOrReturnCached(
   c: Context,
+  workspaceId: string,
   repository: DocumentsRepository,
   input: CreateDocumentInput,
   queue: PgBoss | undefined,
 ): Promise<Response> {
   // EC-2 happy path: check for existing content-hash match BEFORE INSERT
-  const existing = await repository.checkContentHash(input.collection_id, input.sha256_hash);
+  const existing = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
   if (existing !== undefined) {
     c.header('X-Idempotent', 'cached');
     return c.json(existing, 200);
@@ -267,6 +272,7 @@ async function createOrReturnCached(
   // the expected contract for BOTH dedupe axes.
   if (input.idempotency_key !== null && input.idempotency_key !== undefined) {
     const existingByKey = await repository.checkIdempotencyKey(
+      workspaceId,
       input.collection_id,
       input.idempotency_key,
     );
@@ -277,9 +283,9 @@ async function createOrReturnCached(
   }
 
   try {
-    const created = await repository.create(input);
+    const created = await repository.create(workspaceId, input);
     if (queue !== undefined) {
-      await enqueueIngestJob(queue, repository, created);
+      await enqueueIngestJob(workspaceId, queue, repository, created);
     }
     return c.json(created, 202);
   } catch (err) {
@@ -287,7 +293,7 @@ async function createOrReturnCached(
     // another concurrent request inserted between our checkContentHash
     // and our create. Re-query and return the winner.
     if (isUniqueViolation(err, SHA256_IDX_NAME)) {
-      const winner = await repository.checkContentHash(input.collection_id, input.sha256_hash);
+      const winner = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
       if (winner !== undefined) {
         c.header('X-Idempotent', 'cached-via-race-recovery');
         return c.json(winner, 200);
@@ -303,6 +309,7 @@ async function createOrReturnCached(
       input.idempotency_key !== undefined
     ) {
       const winner = await repository.checkIdempotencyKey(
+        workspaceId,
         input.collection_id,
         input.idempotency_key,
       );
@@ -396,7 +403,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       idempotency_key: body.idempotency_key ?? null,
       metadata: { ...callerMetadata, raw_content: body.content },
     };
-    return createOrReturnCached(c, deps.repository, input, deps.queue);
+    return createOrReturnCached(c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue);
   });
 
   app.post('/v1/documents/url', async (c) => {
@@ -456,13 +463,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       idempotency_key: body.idempotency_key ?? null,
       metadata: { ...callerMetadata, raw_content: content },
     };
-    return createOrReturnCached(c, deps.repository, input, deps.queue);
+    return createOrReturnCached(c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue);
   });
 
   app.get('/v1/documents', async (c) => {
     const collectionId = c.req.query('collection_id');
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
     const items = await deps.repository.list(
+      getPrincipal(c).workspaceId,
       collectionId === undefined ? undefined : { collection_id: collectionId },
     );
     const total = items.length;
@@ -473,7 +481,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   app.get('/v1/documents/:id', async (c) => {
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
     return c.json(doc, 200);
   });
@@ -487,14 +495,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
-    const updated = await deps.repository.update(id, body);
+    const updated = await deps.repository.update(getPrincipal(c).workspaceId, id, body);
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);
   });
 
   app.delete('/v1/documents/:id', async (c) => {
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
 
     const cancellable = isCancellable(doc.status);
@@ -517,7 +525,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
 
     // EC-3 + F-db-2 fix: atomic transition + delete via deleteAtomic.
-    const ok = await deps.repository.deleteAtomic(id, cancellable);
+    const ok = await deps.repository.deleteAtomic(getPrincipal(c).workspaceId, id, cancellable);
     if (!ok) return notFound(c, id);
     return c.body(null, 204);
   });
@@ -529,7 +537,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.post('/v1/documents/:id/retry', async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
     if (doc.status !== 'failed') {
       return c.json(
@@ -547,9 +555,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // does not declare this transition; the retry endpoint owns the
     // exception and writes directly. Worker on pickup reads checkpoints
     // and skips completed stages.
-    await deps.repository.update(id, { status: 'processing' });
-    await enqueueIngestJob(deps.queue, deps.repository, doc);
-    const updated = await deps.repository.get(id);
+    await deps.repository.update(getPrincipal(c).workspaceId, id, { status: 'processing' });
+    await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, doc);
+    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
 
@@ -569,7 +577,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: parsed.hash,
       metadata: { ...parsed.metadata, raw_content: parsed.content },
     };
-    return createOrReturnCached(c, deps.repository, input, deps.queue);
+    return createOrReturnCached(c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue);
   });
 
   // ── r4-api-documents-file-upload T2.1: PUT /v1/documents/:id/raw ──
@@ -577,7 +585,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.put('/v1/documents/:id/raw', async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
 
     const body = await readJsonBody<{ content?: string }>(c);
@@ -603,17 +611,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
-    await deps.repository.update(id, {
+    await deps.repository.update(getPrincipal(c).workspaceId, id, {
       status: 'pending',
       metadata: { ...doc.metadata, raw_content: body.content },
     });
     if (!skipEnqueue) {
-      const pending = await deps.repository.get(id);
+      const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
       if (pending !== undefined) {
-        await enqueueIngestJob(deps.queue, deps.repository, pending);
+        await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
       }
     }
-    const updated = await deps.repository.get(id);
+    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
 
@@ -622,7 +630,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.put('/v1/documents/:id/url', async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
-    const doc = await deps.repository.get(id);
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
 
     const body = await readJsonBody<{ url?: string }>(c);
@@ -657,18 +665,18 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
-    await deps.repository.update(id, {
+    await deps.repository.update(getPrincipal(c).workspaceId, id, {
       status: 'pending',
       source_uri: safeUrl.toString(),
       metadata: { ...doc.metadata, raw_content: content },
     });
     if (!skipEnqueue) {
-      const pending = await deps.repository.get(id);
+      const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
       if (pending !== undefined) {
-        await enqueueIngestJob(deps.queue, deps.repository, pending);
+        await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
       }
     }
-    const updated = await deps.repository.get(id);
+    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
 }

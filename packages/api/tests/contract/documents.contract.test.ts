@@ -18,7 +18,7 @@ import { createInMemoryDocumentsRepository } from '../../src/server/store/docume
 describe('DocumentsRepository (in-memory contract)', () => {
   it('create assigns id with doc_ prefix + status=pending + timestamps', async () => {
     const repo = createInMemoryDocumentsRepository();
-    const doc = await repo.create({
+    const doc = await repo.create('default', {
       collection_id: 'col_test',
       name: 'sample.pdf',
       source_type: 'raw',
@@ -38,44 +38,44 @@ describe('DocumentsRepository (in-memory contract)', () => {
 
   it('get returns the created document by id; unknown id returns undefined', async () => {
     const repo = createInMemoryDocumentsRepository();
-    const created = await repo.create({
+    const created = await repo.create('default', {
       collection_id: 'col_x',
       name: 'a.txt',
       source_type: 'raw',
       sha256_hash: 'hash1',
     });
-    const fetched = await repo.get(created.id);
+    const fetched = await repo.get('default', created.id);
     expect(fetched).toEqual(created);
-    const missing = await repo.get('doc_nonexistent');
+    const missing = await repo.get('default', 'doc_nonexistent');
     expect(missing).toBeUndefined();
   });
 
   it('list filters by collection_id when provided; returns all when omitted', async () => {
     const repo = createInMemoryDocumentsRepository();
-    const docA = await repo.create({
+    const docA = await repo.create('default', {
       collection_id: 'col_a',
       name: '1',
       source_type: 'raw',
       sha256_hash: 'h1',
     });
-    const docB = await repo.create({
+    const docB = await repo.create('default', {
       collection_id: 'col_b',
       name: '2',
       source_type: 'raw',
       sha256_hash: 'h2',
     });
-    const all = await repo.list();
+    const all = await repo.list('default');
     expect(all).toHaveLength(2);
-    const onlyA = await repo.list({ collection_id: 'col_a' });
+    const onlyA = await repo.list('default', { collection_id: 'col_a' });
     expect(onlyA).toHaveLength(1);
     expect(onlyA[0]?.id).toBe(docA.id);
-    const onlyB = await repo.list({ collection_id: 'col_b' });
+    const onlyB = await repo.list('default', { collection_id: 'col_b' });
     expect(onlyB[0]?.id).toBe(docB.id);
   });
 
   it('update applies partial changes + refreshes updated_at; unknown id returns undefined', async () => {
     const repo = createInMemoryDocumentsRepository();
-    const created = await repo.create({
+    const created = await repo.create('default', {
       collection_id: 'col_y',
       name: 'orig.pdf',
       source_type: 'raw',
@@ -83,30 +83,30 @@ describe('DocumentsRepository (in-memory contract)', () => {
     });
     // wait a millisecond so updated_at differs deterministically
     await new Promise<void>((r) => setTimeout(r, 2));
-    const updated = await repo.update(created.id, { status: 'processing' });
+    const updated = await repo.update('default', created.id, { status: 'processing' });
     expect(updated?.status).toBe('processing');
     expect(updated?.name).toBe('orig.pdf'); // unchanged
     expect(updated?.updated_at).not.toBe(created.updated_at);
-    const missing = await repo.update('doc_nope', { status: 'failed' });
+    const missing = await repo.update('default', 'doc_nope', { status: 'failed' });
     expect(missing).toBeUndefined();
   });
 
   it('delete returns true on hit, false on miss; deletes are observable', async () => {
     const repo = createInMemoryDocumentsRepository();
-    const doc = await repo.create({
+    const doc = await repo.create('default', {
       collection_id: 'col_z',
       name: 'gone.txt',
       source_type: 'raw',
       sha256_hash: 'hz',
     });
-    expect(await repo.delete(doc.id)).toBe(true);
-    expect(await repo.get(doc.id)).toBeUndefined();
-    expect(await repo.delete(doc.id)).toBe(false);
+    expect(await repo.delete('default', doc.id)).toBe(true);
+    expect(await repo.get('default', doc.id)).toBeUndefined();
+    expect(await repo.delete('default', doc.id)).toBe(false);
   });
 
   it('checkContentHash returns existing doc on match within same collection (D5 idempotency); sentinel "" never matches', async () => {
     const repo = createInMemoryDocumentsRepository();
-    const original = await repo.create({
+    const original = await repo.create('default', {
       collection_id: 'col_idem',
       name: 'first.txt',
       source_type: 'raw',
@@ -114,21 +114,21 @@ describe('DocumentsRepository (in-memory contract)', () => {
     });
 
     // Same collection, same hash → existing doc returned (T4.2 EC-2 race recovery uses this)
-    const match = await repo.checkContentHash('col_idem', 'deadbeef');
+    const match = await repo.checkContentHash('default', 'col_idem', 'deadbeef');
     expect(match?.id).toBe(original.id);
 
     // Different collection, same hash → no match (scoped per collection per D4)
-    const noMatch = await repo.checkContentHash('col_other', 'deadbeef');
+    const noMatch = await repo.checkContentHash('default', 'col_other', 'deadbeef');
     expect(noMatch).toBeUndefined();
 
     // Sentinel '' MUST NOT match — partial unique idx semantics (legacy R1.5 inserts)
-    await repo.create({
+    await repo.create('default', {
       collection_id: 'col_idem',
       name: 'legacy.txt',
       source_type: 'raw',
       sha256_hash: '',
     });
-    const sentinel = await repo.checkContentHash('col_idem', '');
+    const sentinel = await repo.checkContentHash('default', 'col_idem', '');
     expect(sentinel).toBeUndefined();
   });
 });
@@ -556,14 +556,14 @@ describe('GET / PATCH / DELETE /v1/documents/:id (T4.2)', () => {
   it('F-tests-3: DELETE on ready doc SKIPS the cancel path (negative-path assertion)', async () => {
     const queue = makeFakeQueue();
     const repo = createInMemoryDocumentsRepository();
-    const created = await repo.create({
+    const created = await repo.create('default', {
       collection_id: 'col_ready',
       name: 'done.txt',
       source_type: 'raw',
       sha256_hash: 'hash_ready',
     });
-    await repo.update(created.id, { status: 'processing' });
-    await repo.update(created.id, { status: 'ready' });
+    await repo.update('default', created.id, { status: 'processing' });
+    await repo.update('default', created.id, { status: 'ready' });
 
     const { OpenAPIHono } = await import('@hono/zod-openapi');
     const app = new OpenAPIHono();
@@ -581,14 +581,14 @@ describe('GET / PATCH / DELETE /v1/documents/:id (T4.2)', () => {
   it('F-arch-3: POST /v1/documents/:id/retry on failed doc → re-enqueues + 202', async () => {
     const queue = makeFakeQueue();
     const repo = createInMemoryDocumentsRepository();
-    const created = await repo.create({
+    const created = await repo.create('default', {
       collection_id: 'col_retry',
       name: 'failed.txt',
       source_type: 'raw',
       sha256_hash: 'hash_failed',
     });
-    await repo.update(created.id, { status: 'processing' });
-    await repo.update(created.id, { status: 'failed' });
+    await repo.update('default', created.id, { status: 'processing' });
+    await repo.update('default', created.id, { status: 'failed' });
 
     const { OpenAPIHono } = await import('@hono/zod-openapi');
     const app = new OpenAPIHono();
