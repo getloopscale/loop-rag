@@ -23,6 +23,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Security
 
 - **api** Corrigida SSRF via redirect HTTP no ingest de documentos por URL: `fetchWithPinnedDns` agora segue redirects manualmente (`redirect:'manual'`) e revalida cada destino `Location` pelo guard SSRF (limite de 5 saltos), impedindo que um host público redirecione para `169.254.169.254`/serviços internos e contorne o DNS-pinning (auditoria de segurança #1, CWE-918 / OWASP A10).
+- **deps** `hono` atualizado para `^4.12.25`, fechando 5 CVEs (CVE-2026-54286/87/88/89/90: CORS, serve-static path traversal, adaptadores Lambda) — auditoria de segurança #5, OWASP A06.
+- **deps** `esbuild` forçado para `>=0.28.1` via pnpm override, fechando GHSA-gv7w-rqvm-qjhr / GHSA-67mh-4wv8-2f99 / GHSA-g7r4-m6w7-qqqr (dev-server/Deno, build-time) — `pnpm audit` agora reporta zero vulnerabilidades (auditoria de segurança #6, OWASP A06).
 
 ## [0.0.0-rc.24] - 2026-06-15
 
