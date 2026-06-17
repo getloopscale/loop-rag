@@ -7,15 +7,29 @@
  * Mount order matters: auth-exempt routes (healthz) MUST be registered
  * BEFORE this middleware in Hono's middleware chain.
  */
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 
-import type { AuthVerifier } from './auth-verifier.js';
+import type { AuthVerifier, Principal } from './auth-verifier.js';
+import { DEFAULT_WORKSPACE_ID } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 
+/** Context-variable key under which the resolved Principal is stored. */
+const PRINCIPAL_KEY = 'principal';
+
 /** Paths under /v1/* that are auth-exempt (healthz, openapi spec). */
 const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/openapi.json']);
+
+/**
+ * r4-api-workspace-isolation — read the request's Principal. Defaults to the
+ * `"default"` workspace when none was set (dev mode / exempt paths that still
+ * touch a repository). Handlers MUST use this to scope every repository call.
+ */
+export function getPrincipal(c: Context): Principal {
+  const p = c.get(PRINCIPAL_KEY) as Principal | undefined;
+  return p ?? { workspaceId: DEFAULT_WORKSPACE_ID };
+}
 
 /**
  * Build the bearer-auth middleware.
@@ -35,7 +49,9 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
     // Resolve verifier: explicit > env-derived > disabled.
     const apiKey = readApiKey();
     if (verifier === undefined && apiKey === undefined) {
-      // Auth disabled — dev/alpha mode.
+      // Auth disabled — dev/alpha mode. Collapse to the single default
+      // workspace so downstream repository scoping still has a Principal.
+      c.set(PRINCIPAL_KEY, { workspaceId: DEFAULT_WORKSPACE_ID });
       await next();
       return;
     }
@@ -54,12 +70,15 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
     }
 
     const token = match[1]!;
-    const ok = await effectiveVerifier.verify(token);
-    if (!ok) {
+    // r4-api-workspace-isolation: resolve the Principal (workspace), not just a
+    // boolean. null → 401; success → inject for downstream repository scoping.
+    const principal = await effectiveVerifier.resolvePrincipal(token);
+    if (principal === null) {
       c.header('WWW-Authenticate', 'Bearer');
       return c.json({ error: 'unauthorized', message: 'Invalid API key' }, 401);
     }
 
+    c.set(PRINCIPAL_KEY, principal);
     await next();
   };
 }
