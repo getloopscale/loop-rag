@@ -9,9 +9,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- **dev-tooling** Hook `commit-msg` versionado em `.githooks/` que bloqueia trailers `Co-Authored-By` na mensagem de commit (fail-closed, qualquer capitalização). Ativado automaticamente em cada clone via `postinstall` (`git config core.hooksPath .githooks`). Bypass de emergência: `git commit --no-verify`.
-- **docs** README OSS profissional na raiz do repositório — hero outcome-shaped, quickstart copiável, tabela completa dos 28 endpoints REST, exemplo de uso da biblioteca `looprag`, arquitetura, comparação com alternativas (Ragie/R2R/Morphik/LlamaCloud) e CTA. Substitui o README removido durante a reestruturação.
-
 ### Changed
 
 ### Deprecated
@@ -19,6 +16,16 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+
+### Security
+
+## [0.0.0-rc.25] - 2026-06-17
+
+### Added
+
+- **dev-tooling** Hook `commit-msg` versionado em `.githooks/` que bloqueia trailers `Co-Authored-By` na mensagem de commit (fail-closed, qualquer capitalização). Ativado automaticamente em cada clone via `postinstall` (`git config core.hooksPath .githooks`). Bypass de emergência: `git commit --no-verify`.
+- **docs** README OSS profissional na raiz do repositório — hero outcome-shaped, quickstart copiável, tabela completa dos 28 endpoints REST, exemplo de uso da biblioteca `looprag`, arquitetura, comparação com alternativas (Ragie/R2R/Morphik/LlamaCloud) e CTA. Substitui o README removido durante a reestruturação.
+
 
 ### Security
 
