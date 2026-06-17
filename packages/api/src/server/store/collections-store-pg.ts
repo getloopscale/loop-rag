@@ -41,7 +41,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { collections } from 'looprag/vectorstore';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -71,6 +71,7 @@ export function _mapRow(row: CollectionRow): Collection {
   const syntheticForId = _synthesizeName(row.id);
   return {
     id: row.id,
+    workspace_id: row.workspace_id,
     // EC-2: exact-match reversal only — `unnamed-foo` legitimate names preserved
     name: row.name === syntheticForId ? null : row.name,
     metadata: (row.metadata_schema as Record<string, unknown> | null) ?? {},
@@ -82,7 +83,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
   const db = drizzle(pool);
 
   return {
-    async create(input: CreateCollectionInput): Promise<Collection> {
+    async create(workspaceId: string, input: CreateCollectionInput): Promise<Collection> {
       const id = `${ID_PREFIX}${createId()}`;
       const nameOrSynthetic = typeof input.name === 'string' ? input.name : _synthesizeName(id);
 
@@ -90,6 +91,9 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
         .insert(collections)
         .values({
           id,
+          // r4-api-workspace-isolation: stamp the owning workspace from the
+          // Principal — never from the request body.
+          workspace_id: workspaceId,
           name: nameOrSynthetic,
           metadata_schema: input.metadata ?? null,
         })
@@ -101,18 +105,30 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       return _mapRow(row);
     },
 
-    async get(id: string): Promise<Collection | undefined> {
-      const rows = await db.select().from(collections).where(eq(collections.id, id)).limit(1);
+    async get(workspaceId: string, id: string): Promise<Collection | undefined> {
+      const rows = await db
+        .select()
+        .from(collections)
+        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
+        .limit(1);
       const row = rows[0];
       return row === undefined ? undefined : _mapRow(row);
     },
 
-    async list(): Promise<Collection[]> {
-      const rows = await db.select().from(collections).orderBy(asc(collections.created_at));
+    async list(workspaceId: string): Promise<Collection[]> {
+      const rows = await db
+        .select()
+        .from(collections)
+        .where(eq(collections.workspace_id, workspaceId))
+        .orderBy(asc(collections.created_at));
       return rows.map(_mapRow);
     },
 
-    async update(id: string, input: UpdateCollectionInput): Promise<Collection | undefined> {
+    async update(
+      workspaceId: string,
+      id: string,
+      input: UpdateCollectionInput,
+    ): Promise<Collection | undefined> {
       // H1 absorbed (F-arch-4 / F-dom-db-4 / F-wire-2): wrap SELECT+UPDATE
       // in a transaction with row-level lock so concurrent PATCH calls
       // serialize on the same row instead of racing into a lost-update.
@@ -121,7 +137,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
         const existing = await tx
           .select()
           .from(collections)
-          .where(eq(collections.id, id))
+          .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
           .for('update')
           .limit(1);
         const existingRow = existing[0];
@@ -143,7 +159,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
             metadata_schema: nextMetadata,
             updated_at: new Date(),
           })
-          .where(eq(collections.id, id))
+          .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
           .returning();
 
         if (updated === undefined) return undefined;
@@ -151,10 +167,10 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       });
     },
 
-    async delete(id: string): Promise<boolean> {
+    async delete(workspaceId: string, id: string): Promise<boolean> {
       const deleted = await db
         .delete(collections)
-        .where(eq(collections.id, id))
+        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
         .returning({ id: collections.id });
       return deleted.length > 0;
     },
