@@ -27,6 +27,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **deps** `esbuild` forçado para `>=0.28.1` via pnpm override, fechando GHSA-gv7w-rqvm-qjhr / GHSA-67mh-4wv8-2f99 / GHSA-g7r4-m6w7-qqqr (dev-server/Deno, build-time) — `pnpm audit` agora reporta zero vulnerabilidades (auditoria de segurança #6, OWASP A06).
 - **infra** Dockerfile da API agora dropa privilégios (`USER node`) em vez de rodar como root e adiciona `HEALTHCHECK` contra `/v1/healthz` (auditoria de segurança #7 CWE-250, #8). Guidance de pin por digest documentada.
 - **infra** docker-compose vincula a porta do Postgres a `127.0.0.1` por padrão (não mais exposta na LAN) e documenta que produção DEVE definir `POSTGRES_PASSWORD` forte — o default `looprag` é dev-only (auditoria de segurança #9, CWE-1188).
+- **ci** Adicionado workflow `security-sast.yml` que roda semgrep (rulesets `p/typescript` + `p/javascript` + `p/owasp-top-ten`) em cada PR/push, cobrindo a superfície TypeScript de produção que antes não tinha SAST automatizado (auditoria de segurança #2, OWASP A05).
+- **tooling** `flip_milestone_checkbox.py` resolve `git` por caminho absoluto via `shutil.which` em vez de depender do PATH (auditoria de segurança #3, CWE-426); fixture de teste deixa de usar `/tmp` hardcoded (auditoria de segurança #4, B108).
 
 ## [0.0.0-rc.24] - 2026-06-15
 
