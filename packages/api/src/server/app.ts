@@ -31,6 +31,7 @@ import type PgBoss from 'pg-boss';
 
 import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
+import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { bearerAuth } from './auth/middleware.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
@@ -235,9 +236,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     },
   });
 
-  // r4-api-auth-baseline T2.1: bearer auth middleware on /v1/*. Mount AFTER
-  // healthz + openapi.json (both auth-exempt) and BEFORE all domain routes.
-  app.use('/v1/*', bearerAuth(options.authVerifier));
+  // r4-api-auth-baseline T2.1 + r4-api-workspace-isolation P5: auth middleware
+  // on /v1/*. Mount AFTER healthz + openapi.json (both auth-exempt) and BEFORE
+  // all domain routes. When a pool is present and no explicit verifier was
+  // injected, wire the ApiKeyAuthVerifier (DB key_hash lookup) composed with
+  // the legacy LOOPRAG_API_KEY → default-workspace bridge.
+  const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.pool);
+  app.use('/v1/*', bearerAuth(authVerifier));
 
   // r4-api-rate-limiting T1.2: per-key rate limiting on /v1/* AFTER auth
   // (so we have the API key to use as rate-limit key).
