@@ -51,6 +51,10 @@ htmlcov/
 # Skill local state
 **/.loopscale/
 
+# loop-security-audit output (generated audit artifacts; not source)
+security-output/
+.claude/security-audit-loop.local.md
+
 # Halt-loop driver prompts
 .claude/halt-loop-prompts/
 
