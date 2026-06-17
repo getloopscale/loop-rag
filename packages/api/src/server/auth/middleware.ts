@@ -9,8 +9,8 @@
  */
 import type { Context, MiddlewareHandler } from 'hono';
 
-import type { AuthVerifier, Principal } from './auth-verifier.js';
-import { DEFAULT_WORKSPACE_ID } from './auth-verifier.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
+import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
@@ -28,7 +28,26 @@ const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/openapi.json']);
  */
 export function getPrincipal(c: Context): Principal {
   const p = c.get(PRINCIPAL_KEY) as Principal | undefined;
-  return p ?? { workspaceId: DEFAULT_WORKSPACE_ID };
+  return p ?? { workspaceId: DEFAULT_WORKSPACE_ID, userId: DEFAULT_OWNER_USER_ID, role: 'owner' };
+}
+
+/**
+ * r4-api-workspace-members — authz middleware. Returns 403 `insufficient_role`
+ * when the request's Principal role is below `min`. Mount on management routes
+ * (api_keys, members) AFTER the auth middleware. RAG routes do NOT use this —
+ * any member may use them.
+ */
+export function requireRole(min: WorkspaceRole): MiddlewareHandler {
+  return async (c, next): Promise<void | Response> => {
+    const { role } = getPrincipal(c);
+    if (!roleSatisfies(role, min)) {
+      return c.json(
+        { error: 'insufficient_role', required: min, actual: role },
+        403,
+      );
+    }
+    await next();
+  };
 }
 
 /**
@@ -49,9 +68,13 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
     // Resolve verifier: explicit > env-derived > disabled.
     const apiKey = readApiKey();
     if (verifier === undefined && apiKey === undefined) {
-      // Auth disabled — dev/alpha mode. Collapse to the single default
-      // workspace so downstream repository scoping still has a Principal.
-      c.set(PRINCIPAL_KEY, { workspaceId: DEFAULT_WORKSPACE_ID });
+      // Auth disabled — dev/alpha mode. Collapse to the default workspace's
+      // seeded owner so downstream scoping + role gates have a Principal.
+      c.set(PRINCIPAL_KEY, {
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        userId: DEFAULT_OWNER_USER_ID,
+        role: 'owner',
+      });
       await next();
       return;
     }
