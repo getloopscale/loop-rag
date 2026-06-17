@@ -39,6 +39,7 @@ export interface CollectionsWebhookDeps {
 
 async function emitCollectionEvent(
   webhookDeps: CollectionsWebhookDeps | undefined,
+  workspaceId: string,
   eventType: 'collection.created' | 'collection.updated' | 'collection.deleted',
   collectionName: string,
 ): Promise<void> {
@@ -47,6 +48,7 @@ async function emitCollectionEvent(
     await enqueueWebhookDelivery({
       queue: webhookDeps.queue,
       repo: webhookDeps.webhookRepo,
+      workspaceId,
       eventType,
       data: {
         collection: collectionName,
@@ -104,7 +106,7 @@ export function registerCollectionsRoutes(
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
     const collection = await repository.create(getPrincipal(c).workspaceId, body);
-    await emitCollectionEvent(webhookDeps, 'collection.created', collection.name ?? collection.id);
+    await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.created', collection.name ?? collection.id);
     return c.json(collection, 201);
   });
 
@@ -134,7 +136,7 @@ export function registerCollectionsRoutes(
     }
     const updated = await repository.update(getPrincipal(c).workspaceId, id, body);
     if (updated === undefined) return notFound(c, id);
-    await emitCollectionEvent(webhookDeps, 'collection.updated', updated.name ?? id);
+    await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.updated', updated.name ?? id);
     return c.json(updated, 200);
   });
 
@@ -142,7 +144,7 @@ export function registerCollectionsRoutes(
     const id = c.req.param('id');
     const ok = await repository.delete(getPrincipal(c).workspaceId, id);
     if (!ok) return notFound(c, id);
-    await emitCollectionEvent(webhookDeps, 'collection.deleted', id);
+    await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.deleted', id);
     return c.body(null, 204);
   });
 }

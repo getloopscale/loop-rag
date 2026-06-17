@@ -26,6 +26,8 @@ import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-stor
 export interface EnqueueWebhookDeliveryDeps {
   readonly queue: Pick<PgBoss, 'send'>;
   readonly repo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery'>;
+  /** r4-api-workspace-isolation — only same-workspace endpoints receive events. */
+  readonly workspaceId: string;
   readonly eventType: WebhookPayload['event_type'];
   readonly data: WebhookPayload['data'];
   readonly payloadIdGen: () => string;
@@ -43,7 +45,7 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
     data: deps.data,
   });
 
-  const endpoints = await deps.repo.listActive();
+  const endpoints = await deps.repo.listActive(deps.workspaceId);
   for (const endpoint of endpoints) {
     // F-arch-1 fix: capture delivery_id from recordDelivery and pass it
     // in the job data so the delivery worker can markDelivered/markFailed.

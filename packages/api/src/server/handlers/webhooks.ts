@@ -23,6 +23,7 @@ import {
 import type { Context } from 'hono';
 
 import { jsonErr } from '../_internal/handler-errors.js';
+import { getPrincipal } from '../auth/middleware.js';
 import { parseLimit } from '../lib/parse-limit.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
@@ -45,20 +46,20 @@ export function registerWebhookRoutes(
         details: parsed.error.flatten(),
       });
     }
-    const created = await repository.create(parsed.data);
+    const created = await repository.create(getPrincipal(c).workspaceId, parsed.data);
     return c.json(created, 201);
   });
 
   app.get('/v1/webhook_endpoints', async (c) => {
     const limit = parseLimit(c.req.query('limit'));
     const cursor = c.req.query('cursor') ?? null;
-    const page = await repository.list({ limit, cursor });
+    const page = await repository.list(getPrincipal(c).workspaceId, { limit, cursor });
     return c.json(page, 200);
   });
 
   app.get('/v1/webhook_endpoints/:id', async (c) => {
     const id = c.req.param('id');
-    const endpoint = await repository.getById(id);
+    const endpoint = await repository.getById(getPrincipal(c).workspaceId, id);
     if (endpoint === null) return notFound(c, id);
     return c.json(endpoint, 200);
   });
@@ -73,14 +74,14 @@ export function registerWebhookRoutes(
         details: parsed.error.flatten(),
       });
     }
-    const updated = await repository.update(id, parsed.data);
+    const updated = await repository.update(getPrincipal(c).workspaceId, id, parsed.data);
     if (updated === null) return notFound(c, id);
     return c.json(updated, 200);
   });
 
   app.delete('/v1/webhook_endpoints/:id', async (c) => {
     const id = c.req.param('id');
-    const ok = await repository.delete(id);
+    const ok = await repository.delete(getPrincipal(c).workspaceId, id);
     if (!ok) return notFound(c, id);
     return c.body(null, 204);
   });
@@ -90,9 +91,9 @@ export function registerWebhookRoutes(
     const limit = parseLimit(c.req.query('limit'));
     const cursor = c.req.query('cursor') ?? null;
     const endpointId = c.req.query('endpoint_id');
-    const opts: Parameters<typeof repository.listDeliveries>[0] = { limit, cursor };
+    const opts: Parameters<typeof repository.listDeliveries>[1] = { limit, cursor };
     if (endpointId !== undefined) opts.endpoint_id = endpointId;
-    const page = await repository.listDeliveries(opts);
+    const page = await repository.listDeliveries(getPrincipal(c).workspaceId, opts);
     return c.json(page, 200);
   });
 }
