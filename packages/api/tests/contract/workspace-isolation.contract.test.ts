@@ -12,6 +12,8 @@ import { describe, expect, it, beforeEach } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
+import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
+import type { ChunkRecord } from '../../src/server/store/chunks-store.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
@@ -35,17 +37,20 @@ describe('workspace isolation — cross-workspace IDOR is 404', () => {
   let collectionsRepo: ReturnType<typeof createInMemoryCollectionsRepository>;
   let documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository>;
   let webhookRepo: ReturnType<typeof createInMemoryWebhookEndpointsRepository>;
+  let chunksRepo: ReturnType<typeof createInMemoryChunksRepository>;
   let app: ReturnType<typeof createApp>;
 
   beforeEach(() => {
     collectionsRepo = createInMemoryCollectionsRepository();
     documentsRepo = createInMemoryDocumentsRepository();
     webhookRepo = createInMemoryWebhookEndpointsRepository();
+    chunksRepo = createInMemoryChunksRepository();
     app = createApp({
       authVerifier: twoWorkspaceVerifier,
       collectionsRepository: collectionsRepo,
       documentsRepository: documentsRepo,
       webhookEndpointsRepository: webhookRepo,
+      chunksRepository: chunksRepo,
     });
   });
 
@@ -73,7 +78,7 @@ describe('workspace isolation — cross-workspace IDOR is 404', () => {
     expect(bodyA.items).toHaveLength(2);
   });
 
-  it('documents: workspace B cannot GET/DELETE workspace A’s document (404)', async () => {
+  it('documents: workspace B cannot GET/PATCH/DELETE workspace A’s document (404)', async () => {
     const doc = await documentsRepo.create(WS_A, {
       collection_id: 'col_a',
       name: 'secret.txt',
@@ -82,10 +87,54 @@ describe('workspace isolation — cross-workspace IDOR is 404', () => {
     });
     expect((await app.request(`/v1/documents/${doc.id}`, authA)).status).toBe(200);
     expect((await app.request(`/v1/documents/${doc.id}`, authB)).status).toBe(404);
+    expect(
+      (await app.request(`/v1/documents/${doc.id}`, { method: 'PATCH', headers: authB.headers, body: '{"name":"hijack"}' })).status,
+    ).toBe(404);
     expect((await app.request(`/v1/documents/${doc.id}`, { method: 'DELETE', headers: authB.headers })).status).toBe(404);
     // list scoping
     const listB = (await (await app.request('/v1/documents', authB)).json()) as { items: unknown[] };
     expect(listB.items).toHaveLength(0);
+  });
+
+  it('chunks: workspace B cannot read chunks of workspace A’s document (404, both routes)', async () => {
+    const doc = await documentsRepo.create(WS_A, {
+      collection_id: 'col_a',
+      name: 'a.txt',
+      source_type: 'raw',
+      sha256_hash: 'h-chunk',
+    });
+    const chunk: ChunkRecord = {
+      id: 'chk_secret',
+      document_id: doc.id,
+      collection_id: 'col_a',
+      index: 0,
+      text: 'workspace A secret',
+      metadata: {},
+      token_count: null,
+      page_number: null,
+      section_title: null,
+      created_at: '2026-06-17T00:00:00.000Z',
+    };
+    chunksRepo.seed(chunk);
+
+    // Same-workspace can read; cross-workspace gets 404 via the document gate.
+    expect((await app.request(`/v1/documents/${doc.id}/chunks`, authA)).status).toBe(200);
+    expect((await app.request(`/v1/documents/${doc.id}/chunks`, authB)).status).toBe(404);
+    expect((await app.request(`/v1/chunks/${chunk.id}`, authA)).status).toBe(200);
+    expect((await app.request(`/v1/chunks/${chunk.id}`, authB)).status).toBe(404);
+  });
+
+  it('webhook_deliveries: workspace B cannot see workspace A’s delivery audit log', async () => {
+    const ep = await webhookRepo.create(WS_A, { name: 'a-hook', url: 'https://a.example.test/h' });
+    await webhookRepo.recordDelivery({
+      endpoint_id: ep.id,
+      event_type: 'collection.created',
+      payload: { collection: 'a-secret' },
+    });
+    const listB = (await (await app.request('/v1/webhook_deliveries', authB)).json()) as { items: unknown[] };
+    expect(listB.items).toHaveLength(0);
+    const listA = (await (await app.request('/v1/webhook_deliveries', authA)).json()) as { items: unknown[] };
+    expect(listA.items).toHaveLength(1);
   });
 
   it('webhook_endpoints: workspace B cannot GET/PATCH/DELETE workspace A’s endpoint (404); list scoped', async () => {
