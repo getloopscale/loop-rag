@@ -12,6 +12,11 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "pnpm": {
+    "overrides": {
+      "esbuild@>=0.17.0 <0.28.1": ">=0.28.1"
+    }
+  },
   "scripts": {
     "postinstall": "git config core.hooksPath .githooks || true",
     "test": "pnpm -r test",
