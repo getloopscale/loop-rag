@@ -8,6 +8,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -47,6 +48,45 @@ export const workspaces = pgTable('workspaces', {
 });
 
 /**
+ * r4-api-workspace-members (Slice 2) — a human member. Created/managed via the
+ * member-management API; no login yet (the API key is the actor). `email` is the
+ * stable human identifier.
+ */
+export const users = pgTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * r4-api-workspace-members — M:N membership of users in workspaces with a role
+ * (`owner` > `admin` > `member`). owner/admin may manage keys + members; member
+ * may use the RAG endpoints. Composite PK (workspace_id, user_id) — a user has
+ * exactly one role per workspace.
+ */
+export const workspace_users = pgTable(
+  'workspace_users',
+  {
+    workspace_id: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    user_id: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').notNull().default('member'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.user_id] }),
+    roleCheck: check(
+      'workspace_users_role_check',
+      sql`${table.role} IN ('owner', 'admin', 'member')`,
+    ),
+  }),
+);
+
+/**
  * r4-api-workspace-isolation — API key → workspace resolution. Stores ONLY the
  * SHA-256 hash of the key (never the raw value); the raw key is shown once at
  * creation. `revoked_at` soft-revokes; `last_used_at` is updated async.
@@ -56,6 +96,10 @@ export const api_keys = pgTable('api_keys', {
   workspace_id: text('workspace_id')
     .notNull()
     .references(() => workspaces.id, { onDelete: 'cascade' }),
+  // r4-api-workspace-members — the member this key acts as; its role is resolved
+  // via workspace_users. Nullable for legacy keys minted before members existed
+  // (backfilled to the default-owner in migration 0004).
+  user_id: text('user_id').references(() => users.id, { onDelete: 'set null' }),
   key_hash: text('key_hash').notNull().unique(),
   name: text('name').notNull(),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
