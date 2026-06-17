@@ -22,6 +22,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+- **api** Corrigida SSRF via redirect HTTP no ingest de documentos por URL: `fetchWithPinnedDns` agora segue redirects manualmente (`redirect:'manual'`) e revalida cada destino `Location` pelo guard SSRF (limite de 5 saltos), impedindo que um host público redirecione para `169.254.169.254`/serviços internos e contorne o DNS-pinning (auditoria de segurança #1, CWE-918 / OWASP A10).
+
 ## [0.0.0-rc.24] - 2026-06-15
 
 ### Added

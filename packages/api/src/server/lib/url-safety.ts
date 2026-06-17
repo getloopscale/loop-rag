@@ -136,24 +136,56 @@ export async function assertPublicUrlPinned(
   return { url, pinnedIp: allIps[0] };
 }
 
-/** Fetch a URL using a pre-resolved IP to prevent DNS rebinding. */
-export async function fetchWithPinnedDns(
-  pinned: PinnedUrl,
-  init?: RequestInit,
-): Promise<Response> {
+/**
+ * Max redirect hops followed by `fetchWithPinnedDns`. Ingest never needs deep
+ * redirect chains; bounding the loop prevents redirect-loop DoS.
+ */
+const MAX_REDIRECTS = 5;
+
+/** One pinned request with redirect following DISABLED (audit #1). */
+async function pinnedFetchOnce(pinned: PinnedUrl, init?: RequestInit): Promise<Response> {
+  const reqInit: RequestInit = { ...init, redirect: 'manual' };
   if (pinned.pinnedIp === undefined) {
-    return fetch(pinned.url.toString(), init);
+    return fetch(pinned.url.toString(), reqInit);
   }
   const pinnedUrl = new URL(pinned.url.toString());
   const originalHost = pinnedUrl.hostname;
   pinnedUrl.hostname = pinned.pinnedIp;
   return fetch(pinnedUrl.toString(), {
-    ...init,
+    ...reqInit,
     headers: {
       ...(init?.headers as Record<string, string> | undefined),
       Host: originalHost,
     },
   });
+}
+
+/**
+ * Fetch a URL using a pre-resolved IP to prevent DNS rebinding.
+ *
+ * Security audit finding #1 (CWE-918 / OWASP A10): redirects are followed
+ * MANUALLY. Each 3xx `Location` is re-validated through `assertPublicUrlPinned`
+ * before the next hop, so an attacker-controlled public host cannot 302 to an
+ * internal target (e.g. `169.254.169.254`) and bypass the SSRF guard — the same
+ * mitigation the webhook sender applies via `redirect:'manual'`. Bounded to
+ * `MAX_REDIRECTS` hops; a 3xx without a `Location` is returned unchanged.
+ */
+export async function fetchWithPinnedDns(
+  pinned: PinnedUrl,
+  init?: RequestInit,
+  resolver: DnsResolver = DEFAULT_RESOLVER,
+): Promise<Response> {
+  let current = pinned;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const res = await pinnedFetchOnce(current, init);
+    if (res.status < 300 || res.status >= 400) return res;
+    const location = res.headers.get('location');
+    if (location === null || location === '') return res;
+    // Re-validate the redirect target — throws UrlSafetyError when private.
+    const nextUrl = new URL(location, current.url);
+    current = await assertPublicUrlPinned(nextUrl.toString(), resolver);
+  }
+  throw new UrlSafetyError('too_many_redirects', `exceeded ${MAX_REDIRECTS} redirects`);
 }
 
 // ---------- UrlSafetyError (placed last to avoid lizard TS parser scope leak) ----------
