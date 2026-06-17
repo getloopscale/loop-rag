@@ -63,6 +63,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
     await enqueueWebhookDelivery({
       queue,
       repo,
+      workspaceId: 'default',
       eventType: 'document.created',
       data: SAMPLE_DATA,
       payloadIdGen: () => 'evt_test_1',
@@ -78,6 +79,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
     await enqueueWebhookDelivery({
       queue,
       repo,
+      workspaceId: 'default',
       eventType: 'document.created',
       data: SAMPLE_DATA,
       payloadIdGen: () => 'evt_1',
@@ -92,6 +94,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
     await enqueueWebhookDelivery({
       queue,
       repo,
+      workspaceId: 'default',
       eventType: 'document.created',
       data: SAMPLE_DATA,
       payloadIdGen: () => 'evt_1',
@@ -133,6 +136,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
       enqueueWebhookDelivery({
         queue,
         repo,
+      workspaceId: 'default',
         eventType: 'document.created',
         data: SAMPLE_DATA,
         payloadIdGen: () => 'evt_1',
@@ -157,6 +161,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
       enqueueWebhookDelivery({
         queue,
         repo,
+      workspaceId: 'default',
         eventType: 'document.created',
         data: SAMPLE_DATA,
         payloadIdGen: () => 'evt_1',
@@ -173,6 +178,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
       enqueueWebhookDelivery({
         queue,
         repo,
+      workspaceId: 'default',
         eventType: 'document.created',
         // Intentional: missing document_id — Zod parse upfront catches it.
         data: { collection: 'c1', occurred_at: '2026-06-08T00:00:00.000Z' },
@@ -190,6 +196,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
       enqueueWebhookDelivery({
         queue,
         repo,
+      workspaceId: 'default',
         eventType: 'document.created',
         // Intentional: Date object instead of ISO string — Zod rejects upfront.
         data: { document_id: 'doc_1', collection: 'c1', occurred_at: new Date() },
