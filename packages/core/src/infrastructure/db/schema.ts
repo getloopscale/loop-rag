@@ -35,11 +35,47 @@ export const vector = customType<{ data: number[]; driverData: string }>({
   },
 });
 
+/**
+ * r4-api-workspace-isolation — the tenant boundary. Every /v1 object belongs to
+ * a workspace; a request's workspace is resolved from its API key. See
+ * knowledge-base/discoveries/blueprints/workspace-isolation-pattern.md.
+ */
+export const workspaces = pgTable('workspaces', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * r4-api-workspace-isolation — API key → workspace resolution. Stores ONLY the
+ * SHA-256 hash of the key (never the raw value); the raw key is shown once at
+ * creation. `revoked_at` soft-revokes; `last_used_at` is updated async.
+ */
+export const api_keys = pgTable('api_keys', {
+  id: text('id').primaryKey(),
+  workspace_id: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  key_hash: text('key_hash').notNull().unique(),
+  name: text('name').notNull(),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revoked_at: timestamp('revoked_at', { withTimezone: true }),
+  last_used_at: timestamp('last_used_at', { withTimezone: true }),
+});
+
 export const collections = pgTable(
   'collections',
   {
     id: text('id').primaryKey(),
-    name: text('name').notNull().unique(),
+    // r4-api-workspace-isolation — tenancy anchor (cascade root). Default
+    // 'default' keeps the migration non-destructive: existing rows backfill to
+    // the default workspace, new inserts always pass it explicitly from the
+    // Principal.
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
     description: text('description'),
     is_default: boolean('is_default').notNull().default(false),
     context_aware: boolean('context_aware').notNull().default(false),
@@ -57,6 +93,14 @@ export const collections = pgTable(
     oneDefault: uniqueIndex('collections_one_default')
       .on(table.is_default)
       .where(sql`is_default = true`),
+    /**
+     * r4-api-workspace-isolation — name is unique PER WORKSPACE, not globally,
+     * so two workspaces can each have a collection named the same.
+     */
+    workspaceName: uniqueIndex('collections_workspace_name').on(
+      table.workspace_id,
+      table.name,
+    ),
   }),
 );
 
@@ -64,6 +108,13 @@ export const documents = pgTable(
   'documents',
   {
     id: text('id').primaryKey(),
+    // r4-api-workspace-isolation — denormalized from the parent collection so
+    // document queries can filter by workspace without a join (R2R owner_id
+    // pattern). Default 'default' keeps the migration non-destructive.
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
     collection_id: text('collection_id')
       .notNull()
       .references(() => collections.id, { onDelete: 'cascade' }),
@@ -217,6 +268,12 @@ export const embeddings = pgTable(
 
 export const webhook_endpoints = pgTable('webhook_endpoints', {
   id: text('id').primaryKey(),
+  // r4-api-workspace-isolation — webhook endpoints are workspace-scoped so a
+  // workspace cannot receive events for another workspace's collections.
+  workspace_id: text('workspace_id')
+    .notNull()
+    .default('default')
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   url: text('url').notNull(),
   collection_pattern: text('collection_pattern'),
