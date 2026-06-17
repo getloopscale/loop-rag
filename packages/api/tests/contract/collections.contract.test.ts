@@ -226,7 +226,7 @@ describe('POST/PATCH/DELETE /v1/collections — webhook emission (R4.1.6 T5.1 / 
 
   it('POST /v1/collections emits collection.created to active endpoints', async () => {
     const { queue, webhookRepo, app } = makeQueueAndApp();
-    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    await webhookRepo.create('default', { name: 'receiver', url: 'https://r.test', active: true });
     await app.request('/v1/collections', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -240,7 +240,7 @@ describe('POST/PATCH/DELETE /v1/collections — webhook emission (R4.1.6 T5.1 / 
 
   it('PATCH /v1/collections/:id emits collection.updated', async () => {
     const { queue, webhookRepo, app } = makeQueueAndApp();
-    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    await webhookRepo.create('default', { name: 'receiver', url: 'https://r.test', active: true });
     const created = await postCollection(app, { name: 'old' });
     const sendMock = queue.send as ReturnType<typeof vi.fn>;
     sendMock.mockClear();
@@ -256,7 +256,7 @@ describe('POST/PATCH/DELETE /v1/collections — webhook emission (R4.1.6 T5.1 / 
 
   it('DELETE /v1/collections/:id emits collection.deleted', async () => {
     const { queue, webhookRepo, app } = makeQueueAndApp();
-    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    await webhookRepo.create('default', { name: 'receiver', url: 'https://r.test', active: true });
     const created = await postCollection(app, { name: 'to-delete' });
     const sendMock = queue.send as ReturnType<typeof vi.fn>;
     sendMock.mockClear();
@@ -268,7 +268,7 @@ describe('POST/PATCH/DELETE /v1/collections — webhook emission (R4.1.6 T5.1 / 
 
   it('best-effort: queue.send failure does NOT fail the collection handler', async () => {
     const { queue, webhookRepo, app } = makeQueueAndApp();
-    await webhookRepo.create({ name: 'receiver', url: 'https://r.test', active: true });
+    await webhookRepo.create('default', { name: 'receiver', url: 'https://r.test', active: true });
     (queue.send as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('queue down'));
     const res = await app.request('/v1/collections', {
       method: 'POST',

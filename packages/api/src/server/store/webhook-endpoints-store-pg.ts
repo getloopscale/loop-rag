@@ -56,6 +56,7 @@ function generateSecret(): string {
 function mapToInternal(row: EndpointRow): WebhookEndpointInternal {
   return {
     id: row.id,
+    workspace_id: row.workspace_id,
     name: row.name,
     url: row.url,
     collection_pattern: row.collection_pattern,
@@ -97,13 +98,14 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
   const db = drizzle(pool);
 
   return {
-    async create(input: CreateWebhookEndpointInput): Promise<CreateWebhookEndpointResult> {
+    async create(workspaceId: string, input: CreateWebhookEndpointInput): Promise<CreateWebhookEndpointResult> {
       const id = `${ID_PREFIX}${createId()}`;
       const secret = generateSecret();
       const [row] = await db
         .insert(webhook_endpoints)
         .values({
           id,
+          workspace_id: workspaceId,
           name: input.name,
           url: input.url,
           collection_pattern: input.collection_pattern ?? null,
@@ -126,16 +128,18 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
       };
     },
 
-    async getById(id) {
+    async getById(workspaceId, id) {
       const rows = await db
         .select()
         .from(webhook_endpoints)
-        .where(eq(webhook_endpoints.id, id))
+        .where(and(eq(webhook_endpoints.id, id), eq(webhook_endpoints.workspace_id, workspaceId)))
         .limit(1);
       return rows[0] === undefined ? null : mapToPublic(rows[0]);
     },
 
     async getInternalById(id) {
+      // Worker-internal: resolves a delivery's endpoint (already workspace-
+      // scoped via listActive at enqueue time). Not HTTP-addressable.
       const rows = await db
         .select()
         .from(webhook_endpoints)
@@ -144,10 +148,13 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
       return rows[0] === undefined ? null : mapToInternal(rows[0]);
     },
 
-    async list(opts) {
+    async list(workspaceId, opts) {
       const limit = opts?.limit ?? DEFAULT_PAGE_LIMIT;
       const cursor = opts?.cursor ?? null;
-      const where = cursor === null ? undefined : gt(webhook_endpoints.id, cursor);
+      const where =
+        cursor === null
+          ? eq(webhook_endpoints.workspace_id, workspaceId)
+          : and(eq(webhook_endpoints.workspace_id, workspaceId), gt(webhook_endpoints.id, cursor));
       const rows = await db
         .select()
         .from(webhook_endpoints)
@@ -160,18 +167,19 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
       return { items, next_cursor };
     },
 
-    async listActive(_unusedFilter?: ListActiveFilter): Promise<readonly WebhookEndpointInternal[]> {
+    async listActive(workspaceId: string, _unusedFilter?: ListActiveFilter): Promise<readonly WebhookEndpointInternal[]> {
       void _unusedFilter; // v1: EC-13 — collection_pattern NOT consulted; arg preserved for interface compat
       // v1: collection_pattern persisted but NOT consulted (EC-13 DOCUMENT).
+      // r4-api-workspace-isolation: only same-workspace endpoints receive events.
       const rows = await db
         .select()
         .from(webhook_endpoints)
-        .where(eq(webhook_endpoints.active, true))
+        .where(and(eq(webhook_endpoints.active, true), eq(webhook_endpoints.workspace_id, workspaceId)))
         .orderBy(asc(webhook_endpoints.id));
       return rows.map(mapToInternal);
     },
 
-    async update(id, input: UpdateWebhookEndpointInput) {
+    async update(workspaceId, id, input: UpdateWebhookEndpointInput) {
       const patch: Record<string, unknown> = { updated_at: new Date() };
       if (input.name !== undefined) patch['name'] = input.name;
       if (input.url !== undefined) patch['url'] = input.url;
@@ -182,16 +190,16 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
       const [row] = await db
         .update(webhook_endpoints)
         .set(patch)
-        .where(eq(webhook_endpoints.id, id))
+        .where(and(eq(webhook_endpoints.id, id), eq(webhook_endpoints.workspace_id, workspaceId)))
         .returning();
       return row === undefined ? null : mapToPublic(row);
     },
 
-    async delete(id) {
+    async delete(workspaceId, id) {
       // FK ON DELETE CASCADE in schema R0.2 — deliveries auto-removed.
       const deleted = await db
         .delete(webhook_endpoints)
-        .where(eq(webhook_endpoints.id, id))
+        .where(and(eq(webhook_endpoints.id, id), eq(webhook_endpoints.workspace_id, workspaceId)))
         .returning({ id: webhook_endpoints.id });
       return deleted.length > 0;
     },
@@ -207,21 +215,26 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
       return { id };
     },
 
-    async listDeliveries(opts): Promise<PaginatedList<WebhookDeliveryRecord>> {
+    async listDeliveries(workspaceId, opts): Promise<PaginatedList<WebhookDeliveryRecord>> {
       const limit = opts?.limit ?? DEFAULT_PAGE_LIMIT;
       const cursor = opts?.cursor ?? null;
+      // r4-api-workspace-isolation: scope deliveries to endpoints owned by the
+      // caller's workspace via inner join on the parent endpoint.
       const conditions = [
+        eq(webhook_endpoints.workspace_id, workspaceId),
         opts?.endpoint_id !== undefined ? eq(webhook_deliveries.endpoint_id, opts.endpoint_id) : undefined,
         cursor !== null ? gt(webhook_deliveries.id, cursor) : undefined,
       ].filter((c): c is NonNullable<typeof c> => c !== undefined);
-      const where =
-        conditions.length === 0 ? undefined : conditions.length === 1 ? conditions[0] : and(...conditions);
-      const rows = await db
-        .select()
-        .from(webhook_deliveries)
-        .where(where)
-        .orderBy(asc(webhook_deliveries.id))
-        .limit(limit);
+      const where = conditions.length === 1 ? conditions[0] : and(...conditions);
+      const rows = (
+        await db
+          .select()
+          .from(webhook_deliveries)
+          .innerJoin(webhook_endpoints, eq(webhook_deliveries.endpoint_id, webhook_endpoints.id))
+          .where(where)
+          .orderBy(asc(webhook_deliveries.id))
+          .limit(limit)
+      ).map((r) => r.webhook_deliveries);
       const items = rows.map(mapDeliveryRow);
       const next_cursor =
         items.length === limit ? (items[items.length - 1]?.id ?? null) : null;

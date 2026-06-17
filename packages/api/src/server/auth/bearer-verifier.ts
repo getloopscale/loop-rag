@@ -12,7 +12,8 @@
 import { Buffer } from 'node:buffer';
 import { timingSafeEqual } from 'node:crypto';
 
-import type { AuthVerifier } from './auth-verifier.js';
+import type { AuthVerifier, Principal } from './auth-verifier.js';
+import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID } from './auth-verifier.js';
 
 const THEORAG_API_KEY_ENV = 'THEORAG_API_KEY';
 
@@ -42,5 +43,18 @@ export class BearerAuthVerifier implements AuthVerifier {
     // EC-4: length-check before timingSafeEqual to avoid RangeError.
     if (received.length !== this.#expected.length) return Promise.resolve(false);
     return Promise.resolve(timingSafeEqual(received, this.#expected));
+  }
+
+  /**
+   * r4-api-workspace-isolation: the legacy single `THEORAG_API_KEY` maps to the
+   * `"default"` workspace (compat bridge). A valid token → default workspace;
+   * an invalid token → null (401 upstream).
+   */
+  async resolvePrincipal(token: string): Promise<Principal | null> {
+    // r4-api-workspace-members: the legacy single key acts as the default
+    // workspace's seeded owner, so existing deployments can self-manage.
+    return (await this.verify(token))
+      ? { workspaceId: DEFAULT_WORKSPACE_ID, userId: DEFAULT_OWNER_USER_ID, role: 'owner' }
+      : null;
   }
 }

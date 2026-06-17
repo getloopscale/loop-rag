@@ -72,7 +72,8 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
 
   beforeEach(async () => {
     collectionsRepo = createInMemoryCollectionsRepository();
-    const created = await collectionsRepo.create({ name: 'seed', metadata: {} });
+    // dev-mode contract tests run under the 'default' workspace.
+    const created = await collectionsRepo.create('default', { name: 'seed', metadata: {} });
     seedCollectionId = created.id;
   });
 
