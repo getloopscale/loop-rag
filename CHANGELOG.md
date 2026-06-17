@@ -9,13 +9,15 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- **api** Isolamento multi-tenant por workspace (`r4-api-workspace-isolation`): tabelas `workspaces` + `api_keys` (chave guardada como hash SHA-256), coluna `workspace_id` em `collections`/`documents`/`webhook_endpoints`, e nome de coleção único por-workspace. Autenticação resolve um `Principal { workspaceId }` (`resolvePrincipal`): a chave `LOOPKNOWLEDGE_API_KEY` legada mapeia para o workspace `default`; novo `ApiKeyAuthVerifier` resolve via lookup do hash SHA-256 (chave revogada → 401). Os repositórios de coleções, documentos, chunks (via gate de ownership do documento) e o worker de ingest são escopados por workspace — acesso cross-workspace por ID retorna 404, fechando o IDOR. O worker carrega `workspace_id` no payload do job.
+- **api** Isolamento multi-tenant por workspace (`r4-api-workspace-isolation`): tabelas `workspaces` + `api_keys` (chave guardada como hash SHA-256), coluna `workspace_id` em `collections`/`documents`/`webhook_endpoints`, e nome de coleção único por-workspace. Autenticação resolve um `Principal { workspaceId }` (`resolvePrincipal`): a chave `LOOPKNOWLEDGE_API_KEY` legada mapeia para o workspace `default`; novo `ApiKeyAuthVerifier` resolve via lookup do hash SHA-256 (chave revogada → 401). Todos os recursos `/v1` (coleções, documentos, chunks via gate de ownership, webhook endpoints/deliveries) e o worker de ingest são escopados por workspace — **acesso cross-workspace por ID retorna 404, fechando o IDOR (OWASP A01)**. Eventos de webhook só são entregues a endpoints do mesmo workspace. O worker carrega `workspace_id` no payload do job.
+
+### Removed
+
+- **api** Removido o guard de boot `LOOPKNOWLEDGE_ACK_NO_AUTH` (`server.ts`): existia apenas porque não havia autorização por-tenant; com o isolamento por workspace fechando o IDOR, a condição multitenant-insegura que ele protegia deixou de existir. Deployments com chave única (`LOOPKNOWLEDGE_API_KEY`) continuam funcionando via bridge para o workspace `default`.
 
 ### Changed
 
 ### Deprecated
-
-### Removed
 
 ### Fixed
 
