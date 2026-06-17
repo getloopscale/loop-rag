@@ -10,12 +10,12 @@
  *
  * Rule 9: reuses drizzle + node:crypto; no reinvented lookup.
  */
-import { api_keys } from '@usetheo/rag/vectorstore';
-import { eq } from 'drizzle-orm';
+import { api_keys, workspace_users } from '@usetheo/rag/vectorstore';
+import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
-import type { AuthVerifier, Principal } from './auth-verifier.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 
@@ -34,19 +34,36 @@ export function resolveAuthVerifier(
 
   const db = drizzle(pool);
   const lookup: ApiKeyLookup = async (keyHash) => {
+    // r4-api-workspace-members: left-join workspace_users to resolve the member
+    // role (api_keys.user_id + workspace_id → role). No membership → 'member'.
     const rows = await db
       .select({
         id: api_keys.id,
         workspace_id: api_keys.workspace_id,
+        user_id: api_keys.user_id,
         revoked_at: api_keys.revoked_at,
+        role: workspace_users.role,
       })
       .from(api_keys)
+      .leftJoin(
+        workspace_users,
+        and(
+          eq(workspace_users.workspace_id, api_keys.workspace_id),
+          eq(workspace_users.user_id, api_keys.user_id),
+        ),
+      )
       .where(eq(api_keys.key_hash, keyHash))
       .limit(1);
     const r = rows[0];
     return r === undefined
       ? null
-      : { id: r.id, workspaceId: r.workspace_id, revoked: r.revoked_at !== null };
+      : {
+          id: r.id,
+          workspaceId: r.workspace_id,
+          userId: r.user_id,
+          role: (r.role as WorkspaceRole | null) ?? 'member',
+          revoked: r.revoked_at !== null,
+        };
   };
   const touch = (id: string): void => {
     // Fire-and-forget; never block or fail the request.

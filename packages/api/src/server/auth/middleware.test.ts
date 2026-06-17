@@ -1,0 +1,69 @@
+/**
+ * r4-api-workspace-members P2 — unit tests for the role authorization layer:
+ * `roleSatisfies` (the rank comparison) and `requireRole` (the 403 gate).
+ *
+ * `requireRole` is exercised through a tiny Hono app whose Principal is injected
+ * by a stub middleware, so the test isolates the role gate from token parsing.
+ */
+import { Hono } from 'hono';
+import { describe, expect, it } from 'vitest';
+
+import type { Principal, WorkspaceRole } from './auth-verifier.js';
+import { roleSatisfies } from './auth-verifier.js';
+import { requireRole } from './middleware.js';
+
+describe('roleSatisfies', () => {
+  it('owner satisfies every minimum', () => {
+    expect(roleSatisfies('owner', 'owner')).toBe(true);
+    expect(roleSatisfies('owner', 'admin')).toBe(true);
+    expect(roleSatisfies('owner', 'member')).toBe(true);
+  });
+
+  it('admin satisfies admin and member but not owner', () => {
+    expect(roleSatisfies('admin', 'owner')).toBe(false);
+    expect(roleSatisfies('admin', 'admin')).toBe(true);
+    expect(roleSatisfies('admin', 'member')).toBe(true);
+  });
+
+  it('member satisfies only member', () => {
+    expect(roleSatisfies('member', 'owner')).toBe(false);
+    expect(roleSatisfies('member', 'admin')).toBe(false);
+    expect(roleSatisfies('member', 'member')).toBe(true);
+  });
+});
+
+/** Build a Hono app that injects `role` as the Principal, then gates on `min`. */
+function appWithRole(role: WorkspaceRole, min: WorkspaceRole) {
+  const app = new Hono<{ Variables: { principal: Principal } }>();
+  app.use('*', async (c, next) => {
+    const principal: Principal = { workspaceId: 'ws1', userId: 'u1', role };
+    c.set('principal', principal);
+    await next();
+  });
+  app.get('/guarded', requireRole(min), (c) => c.json({ ok: true }));
+  return app;
+}
+
+describe('requireRole', () => {
+  it('passes through when the role meets the minimum', async () => {
+    const res = await appWithRole('admin', 'admin').request('/guarded');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it('passes through when the role exceeds the minimum', async () => {
+    const res = await appWithRole('owner', 'admin').request('/guarded');
+    expect(res.status).toBe(200);
+  });
+
+  it('returns 403 insufficient_role when the role is below the minimum', async () => {
+    const res = await appWithRole('member', 'admin').request('/guarded');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'insufficient_role', required: 'admin', actual: 'member' });
+  });
+
+  it('owner-gated route rejects an admin (403)', async () => {
+    const res = await appWithRole('admin', 'owner').request('/guarded');
+    expect(res.status).toBe(403);
+  });
+});

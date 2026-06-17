@@ -27,20 +27,20 @@ describe('hashApiKey', () => {
 describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
   it('resolves a Principal with the row workspace_id for a valid, non-revoked key', async () => {
     const v = new ApiKeyAuthVerifier(
-      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', revoked: false }),
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: false }),
     );
-    await expect(v.resolvePrincipal(VALID_KEY)).resolves.toEqual({ workspaceId: 'ws_acme' });
+    await expect(v.resolvePrincipal(VALID_KEY)).resolves.toEqual({ workspaceId: 'ws_acme', userId: 'u1', role: 'admin' });
   });
 
   it('returns null for a revoked key (revoked_at set)', async () => {
     const v = new ApiKeyAuthVerifier(
-      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', revoked: true }),
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: true }),
     );
     await expect(v.resolvePrincipal(VALID_KEY)).resolves.toBeNull();
   });
 
   it('returns null for an unknown key (no matching hash)', async () => {
-    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws_acme', revoked: false }));
+    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: false }));
     await expect(v.resolvePrincipal('sk_unknown')).resolves.toBeNull();
   });
 
@@ -54,7 +54,7 @@ describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
   it('fires the touch callback (last_used_at) on success, but not on failure', async () => {
     const touch = vi.fn();
     const v = new ApiKeyAuthVerifier(
-      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', revoked: false }),
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: false }),
       touch,
     );
     await v.resolvePrincipal(VALID_KEY);
@@ -66,7 +66,7 @@ describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
   });
 
   it('verify() mirrors resolvePrincipal !== null', async () => {
-    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws', revoked: false }));
+    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws', userId: 'u1', role: 'admin', revoked: false }));
     await expect(v.verify(VALID_KEY)).resolves.toBe(true);
     await expect(v.verify('nope')).resolves.toBe(false);
   });
