@@ -56,3 +56,24 @@ describe('BearerAuthVerifier (constant-time compare + EC-4 length guard)', () =>
     expect(await fc.verify('secret')).toBe(false);
   });
 });
+
+describe('BearerAuthVerifier.resolvePrincipal (legacy key → default-workspace owner)', () => {
+  it('resolves the valid legacy key to the seeded default owner (F-test-2)', async () => {
+    const v = new BearerAuthVerifier('my-key');
+    await expect(v.resolvePrincipal('my-key')).resolves.toEqual({
+      workspaceId: 'default',
+      userId: 'default-owner',
+      role: 'owner',
+    });
+  });
+
+  it('resolves a wrong key to null (→ 401 upstream)', async () => {
+    const v = new BearerAuthVerifier('my-key');
+    await expect(v.resolvePrincipal('wrong')).resolves.toBeNull();
+  });
+
+  it('fail-closed key resolves everything to null', async () => {
+    const fc = new BearerAuthVerifier('');
+    await expect(fc.resolvePrincipal('my-key')).resolves.toBeNull();
+  });
+});

@@ -44,6 +44,11 @@ export interface MembersRepository {
   addByEmail(workspaceId: string, email: string, role: WorkspaceRole): Promise<AddMemberResult>;
   setRole(workspaceId: string, userId: string, role: WorkspaceRole): Promise<SetRoleResult>;
   remove(workspaceId: string, userId: string): Promise<RemoveMemberResult>;
+  /**
+   * The role of `userId` in `workspaceId`, or `null` when they are not a member.
+   * Used to validate api-key minting targets a real workspace member (F-auth-3).
+   */
+  getMemberRole(workspaceId: string, userId: string): Promise<WorkspaceRole | null>;
 }
 
 interface UserRow {
@@ -126,6 +131,10 @@ export function createInMemoryMembersRepository(): MembersRepository {
       }
       memberships.splice(idx, 1);
       return Promise.resolve({ ok: true });
+    },
+
+    getMemberRole(workspaceId, userId) {
+      return Promise.resolve(membership(workspaceId, userId)?.role ?? null);
     },
   };
 }

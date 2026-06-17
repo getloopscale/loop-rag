@@ -13,14 +13,20 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
 import { jsonErr } from '../_internal/handler-errors.js';
+import { roleSatisfies } from '../auth/auth-verifier.js';
 import { getPrincipal, requireRole } from '../auth/middleware.js';
 import type { ApiKeysRepository, CreateApiKeyInput } from '../store/api-keys-store.js';
+import type { MembersRepository } from '../store/members-store.js';
 
 import { readJsonBody } from './_internal/helpers.js';
 
 const MAX_NAME_LEN = 200;
 
-export function registerApiKeysRoutes(app: OpenAPIHono, repository: ApiKeysRepository): void {
+export function registerApiKeysRoutes(
+  app: OpenAPIHono,
+  repository: ApiKeysRepository,
+  membersRepository: MembersRepository,
+): void {
   app.post('/v1/api_keys', requireRole('admin'), async (c) => {
     const body = await readJsonBody<Record<string, unknown>>(c);
     const name = body['name'];
@@ -38,8 +44,26 @@ export function registerApiKeysRoutes(app: OpenAPIHono, repository: ApiKeysRepos
       });
     }
     const principal = getPrincipal(c);
-    // Default the key's actor to the caller's own member id. An explicit
-    // cross-member user_id is validated against workspace membership in P4.
+    // When an explicit user_id is given, it MUST be a member of the caller's
+    // workspace (F-auth-3 — never mint a key bound to a non-member), AND the
+    // caller MUST NOT mint a key that outranks themselves (privilege escalation:
+    // an admin minting an owner-bound key would resolve to owner via the role
+    // join). Omitting user_id binds the key to the caller's own member.
+    if (rawUserId !== undefined && rawUserId !== principal.userId) {
+      const targetRole = await membersRepository.getMemberRole(principal.workspaceId, rawUserId);
+      if (targetRole === null) {
+        return jsonErr(c, 422, {
+          error: 'invalid_api_key_params',
+          message: `user_id '${rawUserId}' is not a member of this workspace`,
+        });
+      }
+      if (!roleSatisfies(principal.role, targetRole)) {
+        return jsonErr(c, 403, {
+          error: 'insufficient_role',
+          message: 'cannot mint an api key for a member that outranks you',
+        });
+      }
+    }
     const input: CreateApiKeyInput = {
       name: name.trim(),
       userId: rawUserId ?? principal.userId,
