@@ -31,21 +31,30 @@ import type PgBoss from 'pg-boss';
 
 import { selectEmbedder } from './_internal/embedder-selection.js';
 import { selectLlmProvider } from './_internal/llm-provider-selection.js';
+import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { bearerAuth } from './auth/middleware.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
+import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
+import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import type { DnsResolver } from './lib/url-safety.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
+import type { ApiKeysRepository } from './store/api-keys-store.js';
+import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
 import { createPostgresChunksRepository } from './store/chunks-store-pg.js';
 import type { ChunksRepository } from './store/chunks-store.js';
 import { createInMemoryChunksRepository } from './store/chunks-store.js';
+import { createPostgresMembersRepository } from './store/members-store-pg.js';
+import type { MembersRepository } from './store/members-store.js';
+import { createInMemoryMembersRepository } from './store/members-store.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
@@ -111,6 +120,12 @@ export interface CreateAppOptions {
    */
   readonly collectionsRepository?: CollectionsRepository;
   /**
+   * r4-api-workspace-isolation test seam — override the documents repository
+   * directly (e.g. the chunks contract test seeds documents so the chunk
+   * ownership gate has a parent to resolve).
+   */
+  readonly documentsRepository?: DocumentsRepository;
+  /**
    * R4.1.5 D6 — injectable LlmProvider for the answers handler. When
    * absent, falls back to OpenAI when `OPENAI_API_KEY` is set, stub
    * otherwise (mirrors the selectEmbedder pattern). Tests inject a
@@ -136,6 +151,18 @@ export interface CreateAppOptions {
   readonly webhookEndpointsRepository?: WebhookEndpointsRepository;
   /** R4.1.7 T2.2 test seam — override chunks repository. */
   readonly chunksRepository?: ChunksRepository;
+  /**
+   * r4-api-workspace-members P3 test seam — override the api-keys repository,
+   * bypassing the pool-derived default. Contract tests inject the in-memory
+   * variant to test role-gating + 404 without a real Pool.
+   */
+  readonly apiKeysRepository?: ApiKeysRepository;
+  /**
+   * r4-api-workspace-members P4 test seam — override the members repository.
+   * Contract tests inject the in-memory variant to test role-gating + the
+   * last-owner invariant without a real Pool.
+   */
+  readonly membersRepository?: MembersRepository;
   /** r4-api-rate-limiting: override RPM for rate-limit middleware. */
   readonly rateLimitRpm?: number | undefined;
 }
@@ -147,6 +174,20 @@ function resolveChunksRepository(options: CreateAppOptions): ChunksRepository {
     : createPostgresChunksRepository(options.pool);
 }
 
+function resolveApiKeysRepository(options: CreateAppOptions): ApiKeysRepository {
+  if (options.apiKeysRepository !== undefined) return options.apiKeysRepository;
+  return options.pool === undefined
+    ? createInMemoryApiKeysRepository()
+    : createPostgresApiKeysRepository(options.pool);
+}
+
+function resolveMembersRepository(options: CreateAppOptions): MembersRepository {
+  if (options.membersRepository !== undefined) return options.membersRepository;
+  return options.pool === undefined
+    ? createInMemoryMembersRepository()
+    : createPostgresMembersRepository(options.pool);
+}
+
 function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRepository {
   if (options.collectionsRepository !== undefined) return options.collectionsRepository;
   return options.pool === undefined
@@ -155,6 +196,7 @@ function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRep
 }
 
 function resolveDocumentsRepository(options: CreateAppOptions): DocumentsRepository {
+  if (options.documentsRepository !== undefined) return options.documentsRepository;
   return options.pool === undefined
     ? createInMemoryDocumentsRepository()
     : createPostgresDocumentsRepository(options.pool);
@@ -210,6 +252,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
 
   const webhookEndpointsRepo = resolveWebhookEndpointsRepository(options);
   const chunksRepo = resolveChunksRepository(options);
+  const apiKeysRepo = resolveApiKeysRepository(options);
+  const membersRepo = resolveMembersRepository(options);
 
   registerHealthzRoute(app);
 
@@ -228,15 +272,19 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     },
   });
 
-  // r4-api-auth-baseline T2.1: bearer auth middleware on /v1/*. Mount AFTER
-  // healthz + openapi.json (both auth-exempt) and BEFORE all domain routes.
-  app.use('/v1/*', bearerAuth(options.authVerifier));
+  // r4-api-auth-baseline T2.1 + r4-api-workspace-isolation P5: auth middleware
+  // on /v1/*. Mount AFTER healthz + openapi.json (both auth-exempt) and BEFORE
+  // all domain routes. When a pool is present and no explicit verifier was
+  // injected, wire the ApiKeyAuthVerifier (DB key_hash lookup) composed with
+  // the legacy LOOPRAG_API_KEY → default-workspace bridge.
+  const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.pool);
+  app.use('/v1/*', bearerAuth(authVerifier));
 
   // r4-api-rate-limiting T1.2: per-key rate limiting on /v1/* AFTER auth
   // (so we have the API key to use as rate-limit key).
   app.use('/v1/*', rateLimitMiddleware({ rpm: options.rateLimitRpm }));
 
-  registerChunksRoutes(app, chunksRepo);
+  registerChunksRoutes(app, chunksRepo, documentsRepo);
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
   const collectionsWebhookDeps =
@@ -245,6 +293,10 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       : undefined;
   registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
   registerWebhookRoutes(app, webhookEndpointsRepo);
+  // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
+  // api-keys minting consults membersRepo to validate the target member (F-auth-3).
+  registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
+  registerMembersRoutes(app, membersRepo);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
     chunksRepository: chunksRepo,

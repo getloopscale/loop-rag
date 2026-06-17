@@ -16,6 +16,7 @@ import { _mapRow, _validateStateTransition } from './documents-store-pg.js';
 function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
   const base: DocumentRow = {
     id: 'doc_test123',
+    workspace_id: 'default',
     collection_id: 'col_test',
     status: 'pending',
     current_step: null,

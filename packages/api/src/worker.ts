@@ -75,7 +75,10 @@ const STAGES: readonly IngestStage[] = (() => {
 
 export interface IngestJobPayload {
   readonly id: string;
-  readonly data: { readonly doc_id: string };
+  // r4-api-workspace-isolation: the job carries the owning workspace (stamped
+  // at enqueue time by the handler that holds the Principal) so the worker — a
+  // system actor with no HTTP request — can scope its repository calls.
+  readonly data: { readonly doc_id: string; readonly workspace_id: string };
 }
 
 export interface WebhookDeliveryWriter {
@@ -86,6 +89,9 @@ export interface WebhookDeliveryWriter {
    */
   recordStatusTransition(args: {
     doc_id: string;
+    // r4-api-workspace-isolation — the owning workspace, threaded so webhook
+    // emission only reaches same-workspace endpoints.
+    workspace_id: string;
     from: string;
     to: string;
     at: Date;
@@ -175,6 +181,7 @@ interface IngestJobDeps {
  */
 /** Background status poll — aborts on status='deleting' OR row absence (CC extraction from handler). */
 function createStatusPoll(
+  workspaceId: string,
   docId: string,
   deps: Pick<IngestJobDeps, 'docsRepo' | 'logger'>,
 ): { controller: AbortController; pollTimer: ReturnType<typeof setInterval> } {
@@ -185,7 +192,7 @@ function createStatusPoll(
     polling = true;
     void (async () => {
       try {
-        const fresh = await deps.docsRepo.get(docId);
+        const fresh = await deps.docsRepo.get(workspaceId, docId);
         if (fresh === undefined || fresh.status === 'deleting') {
           controller.abort();
         }
@@ -204,13 +211,14 @@ export function createIngestJobHandler(
 ): (job: IngestJobPayload) => Promise<void> {
   return async (job) => {
     const docId = job.data.doc_id;
-    const initial = await deps.docsRepo.get(docId);
+    const workspaceId = job.data.workspace_id;
+    const initial = await deps.docsRepo.get(workspaceId, docId);
     if (initial === undefined) return; // deleted; idempotent skip
     if (initial.status === 'deleting') return; // EC-3 cancel before work started
     if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
 
     // T3.2 — per-job AbortController + background status poll (extracted for CC).
-    const { controller, pollTimer } = createStatusPoll(docId, deps);
+    const { controller, pollTimer } = createStatusPoll(workspaceId, docId, deps);
 
     try {
       // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): the
@@ -220,10 +228,11 @@ export function createIngestJobHandler(
       // lane (was previously OUTSIDE the try → leaked rows stuck in
       // 'pending' or 'processing' on entry-write failure).
       if (initial.status === 'pending') {
-        await deps.docsRepo.update(docId, { status: 'processing' });
+        await deps.docsRepo.update(workspaceId, docId, { status: 'processing' });
         if (deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,
+            workspace_id: workspaceId,
             from: 'pending',
             to: 'processing',
             at: new Date(),
@@ -234,7 +243,7 @@ export function createIngestJobHandler(
       let ctx: PipelineCtx = {};
 
       for (const stage of STAGES) {
-        const doc = await deps.docsRepo.get(docId);
+        const doc = await deps.docsRepo.get(workspaceId, docId);
         if (doc === undefined) return;
         if (doc.status === 'deleting') return; // EC-3 mid-stage abort
         if (isTerminal(doc.status)) return;
@@ -260,13 +269,14 @@ export function createIngestJobHandler(
       }
 
       // F-db-3 fix: guard terminal transition.
-      const finalDoc = await deps.docsRepo.get(docId);
+      const finalDoc = await deps.docsRepo.get(workspaceId, docId);
       if (finalDoc === undefined) return;
       if (isTerminal(finalDoc.status)) return;
-      await deps.docsRepo.update(docId, { status: 'ready' });
+      await deps.docsRepo.update(workspaceId, docId, { status: 'ready' });
       if (deps.webhookWriter !== undefined) {
         await deps.webhookWriter.recordStatusTransition({
           doc_id: docId,
+            workspace_id: workspaceId,
           from: 'processing',
           to: 'ready',
           at: new Date(),
@@ -289,10 +299,11 @@ export function createIngestJobHandler(
       // are wrapped in try/catch so a transient pg failure during the
       // status write does not mask the original stage error.
       try {
-        await deps.docsRepo.update(docId, { status: 'failed' });
+        await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
         if (deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,
+            workspace_id: workspaceId,
             from: 'processing',
             to: 'failed',
             at: new Date(),
@@ -331,7 +342,7 @@ interface SetupWorkerDeps {
  */
 export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   await deps.queue.start();
-  await deps.queue.work<{ doc_id: string }>(
+  await deps.queue.work<{ doc_id: string; workspace_id: string }>(
     JOB_NAMES.INGEST_DOCUMENT,
     async (jobs) => {
       // F-pipe-2 absorbed: intra-batch execution is intentionally

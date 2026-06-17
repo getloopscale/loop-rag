@@ -59,6 +59,7 @@ export function createWebhookDeliveryWriter(
         await enqueueWebhookDelivery({
           queue: deps.queue,
           repo: deps.repo,
+          workspaceId: args.workspace_id,
           eventType,
           data: {
             document_id: args.doc_id,

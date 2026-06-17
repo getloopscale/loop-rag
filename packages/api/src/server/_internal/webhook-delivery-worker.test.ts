@@ -24,6 +24,7 @@ import type { WebhookEndpointInternal, WebhookEndpointsRepository } from '../sto
 
 const ENDPOINT_INTERNAL: WebhookEndpointInternal = {
   id: 'wh_a',
+  workspace_id: 'default',
   name: 'e',
   url: 'https://r.test/w',
   collection_pattern: null,
