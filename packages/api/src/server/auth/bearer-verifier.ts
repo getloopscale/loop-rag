@@ -12,7 +12,8 @@
 import { Buffer } from 'node:buffer';
 import { timingSafeEqual } from 'node:crypto';
 
-import type { AuthVerifier } from './auth-verifier.js';
+import type { AuthVerifier, Principal } from './auth-verifier.js';
+import { DEFAULT_WORKSPACE_ID } from './auth-verifier.js';
 
 const LOOPRAG_API_KEY_ENV = 'LOOPRAG_API_KEY';
 
@@ -42,5 +43,14 @@ export class BearerAuthVerifier implements AuthVerifier {
     // EC-4: length-check before timingSafeEqual to avoid RangeError.
     if (received.length !== this.#expected.length) return Promise.resolve(false);
     return Promise.resolve(timingSafeEqual(received, this.#expected));
+  }
+
+  /**
+   * r4-api-workspace-isolation: the legacy single `LOOPRAG_API_KEY` maps to the
+   * `"default"` workspace (compat bridge). A valid token → default workspace;
+   * an invalid token → null (401 upstream).
+   */
+  async resolvePrincipal(token: string): Promise<Principal | null> {
+    return (await this.verify(token)) ? { workspaceId: DEFAULT_WORKSPACE_ID } : null;
   }
 }
