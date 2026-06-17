@@ -294,7 +294,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
   registerWebhookRoutes(app, webhookEndpointsRepo);
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
-  registerApiKeysRoutes(app, apiKeysRepo);
+  // api-keys minting consults membersRepo to validate the target member (F-auth-3).
+  registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
   registerMembersRoutes(app, membersRepo);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,

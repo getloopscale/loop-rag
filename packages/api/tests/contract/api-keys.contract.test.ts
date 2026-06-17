@@ -12,6 +12,8 @@ import { createApp } from '../../src/server/app.js';
 import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
 import { createInMemoryApiKeysRepository } from '../../src/server/store/api-keys-store.js';
 import type { ApiKeysRepository } from '../../src/server/store/api-keys-store.js';
+import { createInMemoryMembersRepository } from '../../src/server/store/members-store.js';
+import type { MembersRepository } from '../../src/server/store/members-store.js';
 
 const WS = 'ws_acme';
 const OTHER_WS = 'ws_other';
@@ -41,11 +43,20 @@ function auth(key: string): { headers: Record<string, string> } {
 
 describe('/v1/api_keys — role-gated management', () => {
   let repo: ApiKeysRepository;
+  let members: MembersRepository;
   let app: ReturnType<typeof createApp>;
+  let ownerId: string;
+  let plainId: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     repo = createInMemoryApiKeysRepository();
-    app = createApp({ authVerifier: roleVerifier, apiKeysRepository: repo });
+    members = createInMemoryMembersRepository();
+    // Seed the members whose ids the mint-validation (F-auth-3) looks up.
+    const owner = await members.addByEmail(WS, 'owner@x.test', 'owner');
+    const plain = await members.addByEmail(WS, 'plain@x.test', 'member');
+    ownerId = owner.ok ? owner.member.user_id : '';
+    plainId = plain.ok ? plain.member.user_id : '';
+    app = createApp({ authVerifier: roleVerifier, apiKeysRepository: repo, membersRepository: members });
   });
 
   it('member is 403 on POST /v1/api_keys', async () => {
@@ -82,6 +93,37 @@ describe('/v1/api_keys — role-gated management', () => {
     });
     const body = (await res.json()) as { key: { user_id: string } };
     expect(body.key.user_id).toBe('u_admin');
+  });
+
+  it('admin minting for a lower-ranked member (explicit user_id) → 201 (F-auth-3)', async () => {
+    const res = await app.request('/v1/api_keys', {
+      method: 'POST',
+      headers: { ...auth(KEY_ADMIN).headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'svc', user_id: plainId }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { key: { user_id: string } };
+    expect(body.key.user_id).toBe(plainId);
+  });
+
+  it('admin minting for a NON-member user_id → 422 (F-auth-3)', async () => {
+    const res = await app.request('/v1/api_keys', {
+      method: 'POST',
+      headers: { ...auth(KEY_ADMIN).headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'svc', user_id: 'usr_ghost' }),
+    });
+    expect(res.status).toBe(422);
+    expect((await res.json()) as { error: string }).toMatchObject({ error: 'invalid_api_key_params' });
+  });
+
+  it('admin minting for an owner (outranks the admin) → 403, no privilege escalation (F-auth-3)', async () => {
+    const res = await app.request('/v1/api_keys', {
+      method: 'POST',
+      headers: { ...auth(KEY_ADMIN).headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'escalate', user_id: ownerId }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()) as { error: string }).toMatchObject({ error: 'insufficient_role' });
   });
 
   it('422 on missing name', async () => {

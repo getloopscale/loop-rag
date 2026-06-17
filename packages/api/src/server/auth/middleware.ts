@@ -95,7 +95,18 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
     const token = match[1]!;
     // r4-api-workspace-isolation: resolve the Principal (workspace), not just a
     // boolean. null → 401; success → inject for downstream repository scoping.
-    const principal = await effectiveVerifier.resolvePrincipal(token);
+    // r4-api-workspace-members (F-auth-1): an infra failure in the role-join
+    // lookup (e.g. Postgres down) MUST fail CLOSED with an explicit 503 — never
+    // fall through to a default-owner Principal. The Principal stays unset.
+    let principal: Principal | null;
+    try {
+      principal = await effectiveVerifier.resolvePrincipal(token);
+    } catch {
+      return c.json(
+        { error: 'service_unavailable', message: 'Authentication backend unavailable' },
+        503,
+      );
+    }
     if (principal === null) {
       c.header('WWW-Authenticate', 'Bearer');
       return c.json({ error: 'unauthorized', message: 'Invalid API key' }, 401);
