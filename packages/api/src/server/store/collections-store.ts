@@ -14,6 +14,8 @@ const ID_PREFIX = 'col_';
 
 export interface Collection {
   readonly id: string;
+  /** r4-api-workspace-isolation — owning workspace (tenant boundary). */
+  readonly workspace_id: string;
   readonly name: string | null;
   readonly metadata: Readonly<Record<string, unknown>>;
   readonly created_at: string;
@@ -37,24 +39,42 @@ export interface UpdateCollectionInput {
  * The interface became async in R4.1.2 to admit the Postgres implementation;
  * the contract HTTP shape is unchanged because handler `await`s every call.
  */
+/**
+ * Repository contract — r4-api-workspace-isolation: every method takes the
+ * caller's `workspaceId` as its first parameter (mandatory). A missing argument
+ * is a TS compile error, turning "forgot the tenant filter" into a build failure
+ * instead of a silent cross-tenant leak. `get`/`update`/`delete` resolve to
+ * undefined/false when the id belongs to a different workspace (→ 404 upstream).
+ */
 export interface CollectionsRepository {
-  create(input: CreateCollectionInput): Promise<Collection>;
-  get(id: string): Promise<Collection | undefined>;
-  list(): Promise<Collection[]>;
-  update(id: string, input: UpdateCollectionInput): Promise<Collection | undefined>;
-  delete(id: string): Promise<boolean>;
+  create(workspaceId: string, input: CreateCollectionInput): Promise<Collection>;
+  get(workspaceId: string, id: string): Promise<Collection | undefined>;
+  list(workspaceId: string): Promise<Collection[]>;
+  update(
+    workspaceId: string,
+    id: string,
+    input: UpdateCollectionInput,
+  ): Promise<Collection | undefined>;
+  delete(workspaceId: string, id: string): Promise<boolean>;
 }
 
 export function createInMemoryCollectionsRepository(): CollectionsRepository {
   const store = new Map<string, Collection>();
 
+  /** Return the row only when it belongs to the caller's workspace. */
+  const owned = (workspaceId: string, id: string): Collection | undefined => {
+    const c = store.get(id);
+    return c !== undefined && c.workspace_id === workspaceId ? c : undefined;
+  };
+
   // F-arch-7 absorbed: in-memory impl methods don't `await` because Map ops
   // are sync. We return resolved Promises explicitly to satisfy the async
   // interface contract without faking awaits — honest about the sync nature.
   return {
-    create(input) {
+    create(workspaceId, input) {
       const collection: Collection = {
         id: `${ID_PREFIX}${createId()}`,
+        workspace_id: workspaceId,
         name: typeof input.name === 'string' ? input.name : null,
         metadata: input.metadata ?? {},
         created_at: new Date().toISOString(),
@@ -62,23 +82,22 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       store.set(collection.id, collection);
       return Promise.resolve(collection);
     },
-    get(id) {
-      return Promise.resolve(store.get(id));
+    get(workspaceId, id) {
+      return Promise.resolve(owned(workspaceId, id));
     },
-    list() {
-      // Stable order by created_at ASC for deterministic clients.
-      const sorted = Array.from(store.values()).sort((a, b) =>
-        a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
-      );
+    list(workspaceId) {
+      // Stable order by created_at ASC for deterministic clients; scoped to ws.
+      const sorted = Array.from(store.values())
+        .filter((c) => c.workspace_id === workspaceId)
+        .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
       return Promise.resolve(sorted);
     },
-    update(id, input) {
-      const existing = store.get(id);
+    update(workspaceId, id, input) {
+      const existing = owned(workspaceId, id);
       if (existing === undefined) return Promise.resolve(undefined);
       // Partial update: undefined fields preserve existing values; explicit
       // null on name clears it. Metadata fully REPLACES (not merged) when
-      // provided — keeps slice-mínimo semantics simple; deep-merge can land
-      // when the lib's full schema does in R4.1.2.
+      // provided — keeps slice-mínimo semantics simple.
       const updated: Collection = {
         ...existing,
         name: input.name === undefined ? existing.name : input.name,
@@ -87,7 +106,8 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       store.set(id, updated);
       return Promise.resolve(updated);
     },
-    delete(id) {
+    delete(workspaceId, id) {
+      if (owned(workspaceId, id) === undefined) return Promise.resolve(false);
       return Promise.resolve(store.delete(id));
     },
   };
