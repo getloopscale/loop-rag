@@ -31,6 +31,7 @@ import type { Pipeline } from '@usetheo/rag/pipeline';
 import { z } from 'zod';
 
 import { jsonErr } from '../_internal/handler-errors.js';
+import { getPrincipal } from '../auth/middleware.js';
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
@@ -82,7 +83,7 @@ export function registerAnswersRoutes(
       return jsonErr(c, 400, { error: 'empty_question' });
     }
 
-    const collection = await deps.collectionsRepo.get(req.collection_id);
+    const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
       return jsonErr(c, 404, {
         error: 'collection_not_found',
