@@ -9,7 +9,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- **api** Fundação de isolamento multi-tenant por workspace (em andamento, `r4-api-workspace-isolation`): tabelas `workspaces` + `api_keys` (chave guardada como hash SHA-256), coluna `workspace_id` em `collections`/`documents`/`webhook_endpoints`, e nome de coleção único por-workspace. Autenticação evoluída para resolver um `Principal { workspaceId }` (`resolvePrincipal`): a chave `LOOPRAG_API_KEY` legada mapeia para o workspace `default`; novo `ApiKeyAuthVerifier` resolve via lookup do hash. O enforcement por-handler que fecha o IDOR e remove `LOOPRAG_ACK_NO_AUTH` chega nas fases seguintes do mesmo slice.
+- **api** Isolamento multi-tenant por workspace (`r4-api-workspace-isolation`): tabelas `workspaces` + `api_keys` (chave guardada como hash SHA-256), coluna `workspace_id` em `collections`/`documents`/`webhook_endpoints`, e nome de coleção único por-workspace. Autenticação resolve um `Principal { workspaceId }` (`resolvePrincipal`): a chave `LOOPRAG_API_KEY` legada mapeia para o workspace `default`; novo `ApiKeyAuthVerifier` resolve via lookup do hash SHA-256 (chave revogada → 401). Os repositórios de coleções, documentos, chunks (via gate de ownership do documento) e o worker de ingest são escopados por workspace — acesso cross-workspace por ID retorna 404, fechando o IDOR. O worker carrega `workspace_id` no payload do job.
 
 ### Changed
 

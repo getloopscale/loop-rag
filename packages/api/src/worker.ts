@@ -89,6 +89,9 @@ export interface WebhookDeliveryWriter {
    */
   recordStatusTransition(args: {
     doc_id: string;
+    // r4-api-workspace-isolation — the owning workspace, threaded so webhook
+    // emission only reaches same-workspace endpoints.
+    workspace_id: string;
     from: string;
     to: string;
     at: Date;
@@ -229,6 +232,7 @@ export function createIngestJobHandler(
         if (deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,
+            workspace_id: workspaceId,
             from: 'pending',
             to: 'processing',
             at: new Date(),
@@ -272,6 +276,7 @@ export function createIngestJobHandler(
       if (deps.webhookWriter !== undefined) {
         await deps.webhookWriter.recordStatusTransition({
           doc_id: docId,
+            workspace_id: workspaceId,
           from: 'processing',
           to: 'ready',
           at: new Date(),
@@ -298,6 +303,7 @@ export function createIngestJobHandler(
         if (deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,
+            workspace_id: workspaceId,
             from: 'processing',
             to: 'failed',
             at: new Date(),
