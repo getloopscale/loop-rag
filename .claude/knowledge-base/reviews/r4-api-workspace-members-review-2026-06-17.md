@@ -63,4 +63,35 @@ All 6 phases MET against their Coverage-Matrix claims (verified: default-workspa
 
 ---
 
-_Pass 2 (post-fix) appended below after the HIGH/MEDIUM findings are absorbed._
+## Pass 2 (post-fix) — verdict: READY_TO_MERGE
+
+Fixes landed in commit `ac78411`. Two focused re-review agents (auth/security + tests/cross-validation) re-audited the changed surface.
+
+| Finding | Severity | Status | Resolution |
+|---|---|---|---|
+| F-auth-3 / F-test-1 | HIGH | ✅ RESOLVED | `POST /v1/api_keys` validates an explicit `user_id`: non-member → 422; target outranking the caller → 403 (`!roleSatisfies(caller.role, targetRole)`). `MembersRepository.getMemberRole` added + wired into `registerApiKeysRoutes` at the composition root. Stale "validated in P4" comment removed. 3 new contract tests (422 / 403-escalation / 201-lower-rank). |
+| F-auth-2 | HIGH | ✅ RESOLVED | `members-store-pg` `setRole`/`remove` now run in a `db.transaction` with `SELECT … FOR UPDATE` locking the workspace's membership rows before the owner-count guard + mutation — concurrent owner-demotions serialize; a workspace can never be left ownerless. |
+| F-auth-1 | HIGH | ✅ RESOLVED | `middleware.ts` catches a throwing `resolvePrincipal` → 503 `service_unavailable`, Principal never set (fail-closed, no fail-open to owner). New unit test with a throwing verifier. |
+| F-test-2 | HIGH | ✅ RESOLVED | `bearer-verifier.test.ts` now asserts `resolvePrincipal('my-key')` → `{workspaceId:'default', userId:'default-owner', role:'owner'}` (exact `toEqual`) and `null` for a wrong key. |
+| F-auth-4 | MEDIUM | ✅ RESOLVED | `addByEmail` uses `onConflictDoNothing` for both the user create and the membership insert → duplicate maps to a clean 409 reason, not a raw PK 500. |
+| F-wiring-1 / F-test-3 | MEDIUM | ✅ RESOLVED | New `members-pg.integration.test.ts` (LOOPKNOWLEDGE_PG_URI-gated) covers the atomic last-owner guard, duplicate→409, soft-revoke (with `revoked_at` SQL probe), hash-not-raw, and cross-workspace scoping. |
+| F-arch-6, F-test-4 (pre-existing), pillar (c) observability | MEDIUM/LOW | 📋 LOGGED | Non-blocking; tracked for a future slice (store→auth coupling relocation; audit-log/metrics slice). |
+
+Re-review verdicts: **AUTH_FIXES_CLEAN** + **TESTS_FIXES_CLEAN** — all pass-1 HIGH findings resolved, no new high/blocker defects introduced.
+
+### Quality gates (pass 2)
+
+- api: 456 tests pass / 41 skip (incl. 6 new gated PG integration) / 3 todo · typecheck clean · lint clean
+- core: 501 tests pass · typecheck clean
+- code-quality: PASS
+
+### Non-blocking residuals (carry forward)
+
+- The PG integration suite skips locally (no `LOOPKNOWLEDGE_PG_URI`); confirm it runs green in CI before/at release.
+- The atomicity guarantees (F-auth-2/F-auth-4) rest on `FOR UPDATE` + `onConflictDoNothing` verified by code-reading; the gated integration tests are sequential, not true concurrent-race regressions.
+- Observability pillar (c) — audit log / metrics on key mint/revoke + member role changes — is a consistent codebase-wide gap; track a dedicated observability slice.
+- `members.contract.test.ts:90` has a pre-existing bundled test name (from `afd3112`); split in a future cleanup.
+
+## Verdict: READY_TO_MERGE
+
+0 BLOCKER · 0 unresolved HIGH · remaining MEDIUM/LOW documented and non-blocking. The slice may proceed to `/release`.
