@@ -70,7 +70,8 @@ curl -X POST http://localhost:8787/v1/answers \
 - **Idempotent by content & key** — re-ingesting the same bytes (SHA-256) or the same `Idempotency-Key` is a no-op, not a duplicate.
 - **Webhooks** — HMAC-signed delivery with exponential backoff, retries, and a dead-letter queue.
 - **Hardened ingest from URLs** — SSRF protection with DNS pinning (TOCTOU-safe) on every fetch.
-- **Multi-tenant by collection** — isolated namespaces with cascade delete and per-collection quotas.
+- **Multi-tenant workspaces** — every object is scoped to a workspace; cross-workspace access by ID returns 404 (IDOR-closed, OWASP A01). Collections are namespaces *within* a workspace.
+- **Members & roles (RBAC)** — `owner` / `admin` / `member` per workspace; key and member management is gated to `owner`/`admin`, while RAG endpoints stay open to any member. API keys are stored as SHA-256 hashes and shown once at mint.
 - **Two surfaces, one contract** — the same Zod schemas drive the `looprag` library and the `looprag-api` REST server, so there's no drift between them.
 - **OpenAPI 3.1** — the full spec is auto-generated and served at `/v1/openapi.json`.
 - **Pure TypeScript, no proprietary infra** — runs on any Postgres with the `pgvector` extension (RDS, Supabase, Neon, or a container).
@@ -95,7 +96,9 @@ pnpm --filter looprag run db:push
 
 # 4. Start the API and the ingest worker (two terminals)
 export OPENAI_API_KEY=sk-...        # used for embeddings + answers
-export LOOPKNOWLEDGE_ACK_NO_AUTH=1        # dev-only: boot without an API key (fail-closed by default)
+# (optional) export LOOPKNOWLEDGE_API_KEY=sk-... to require Bearer auth. With no key
+# set, the server boots in single-"default"-workspace dev mode — no cross-tenant
+# surface exists, so there is nothing to fail-closed against.
 pnpm --filter looprag-api start     # → http://localhost:8787
 pnpm --filter looprag-api worker    # async document ingest
 ```
@@ -130,7 +133,7 @@ curl -X POST http://localhost:8787/v1/answers \
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/) spec
-at `GET /v1/openapi.json`. **28 endpoints** across six resources, plus health and spec.
+at `GET /v1/openapi.json`. **35 endpoints** across eight resources, plus health and spec.
 
 <details open>
 <summary><b>Collections</b> — isolated document namespaces</summary>
@@ -204,9 +207,44 @@ with backoff, and dead-lettered after the retry budget.
 
 </details>
 
-**Security** — Bearer-token auth (`LOOPKNOWLEDGE_API_KEY`, fail-closed by default), per-token /
-per-IP sliding-window rate limiting, request-size caps (10 MB raw, 25 MB fetch), and
-SSRF guards on every outbound fetch. `/v1/healthz` and `/v1/openapi.json` are auth-exempt.
+<details>
+<summary><b>API keys</b> — mint and revoke workspace credentials (<code>owner</code>/<code>admin</code>)</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/v1/api_keys` | Mint a key — the raw token is returned **once**; only its SHA-256 hash is stored |
+| `GET` | `/v1/api_keys` | List the workspace's keys (redacted — never the hash) |
+| `DELETE` | `/v1/api_keys/:id` | Revoke a key (soft) |
+
+Minting with an explicit `user_id` requires that user to be a member of the workspace
+(else 422) and forbids minting a key that outranks the caller (else 403). A key id from
+another workspace returns 404.
+
+</details>
+
+<details>
+<summary><b>Members</b> — manage who belongs to a workspace and their role (<code>owner</code>/<code>admin</code>)</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/v1/members` | List workspace members |
+| `POST` | `/v1/members` | Add a member by email + role (creates the user if new; existing → 409) |
+| `PATCH` | `/v1/members/:user_id` | Change a member's role |
+| `DELETE` | `/v1/members/:user_id` | Remove a member |
+
+A workspace always retains **at least one owner** — removing or demoting the last owner
+returns 409. A member from another workspace returns 404.
+
+</details>
+
+**Security** — multi-tenant **workspace isolation**: every `/v1` object is scoped to the
+workspace resolved from the API key, and cross-workspace access by ID returns 404
+(IDOR-closed, OWASP A01). **Role-based access control** (`owner`/`admin`/`member`) gates
+key and member management while leaving RAG open to any member. API keys are stored as
+SHA-256 hashes (`LOOPKNOWLEDGE_API_KEY` legacy single-key still works, bridged to the `default`
+workspace). Plus per-token / per-IP sliding-window rate limiting, request-size caps
+(10 MB raw, 25 MB fetch), and SSRF guards on every outbound fetch. `/v1/healthz` and
+`/v1/openapi.json` are auth-exempt.
 
 ## Use it as a library
 
@@ -337,7 +375,7 @@ pnpm lint                  # ESLint, zero warnings
 
 | Metric | Value |
 |---|---|
-| Tests | **950+** across 126 test files |
+| Tests | **950+** across 135 test files |
 | Integration | run against **real pgvector** (not mocked) |
 | Test layers | contract (Zod) · unit · integration · dogfood (real HTTP scenarios) |
 | Type safety | TypeScript `strict`, end-to-end |
@@ -361,15 +399,18 @@ LoopKnowledge is built milestone-by-milestone toward feature parity with managed
 | Streaming answers (SSE) | **Shipped** |
 | Webhooks (HMAC + retries + DLQ) | **Shipped** |
 | Document content + summary endpoints | **Shipped** |
-| Pluggable auth backends (API key / OIDC) | Planned |
-| Multi-tenant authorization (row-level) | Planned |
+| API-key auth (SHA-256 hashed) + key management endpoints | **Shipped** |
+| Multi-tenant workspace isolation (IDOR-closed, OWASP A01) | **Shipped** |
+| Members + roles (RBAC: owner / admin / member) | **Shipped** |
+| Human login / OIDC / session auth | Planned |
 | Horizontal worker scaling | Planned |
 | Additional embedders & rerankers | Planned |
 
 ## Status
 
-> **Pre-release** (`v0.0.0-rc.24`). The engine is feature-complete for the core
-> ingest → retrieve → answer flow and validated against real Postgres + OpenAI. It is
+> **Pre-release** (`v0.0.0-rc.26`). The engine is feature-complete for the core
+> ingest → retrieve → answer flow — now with multi-tenant workspaces, members, and
+> role-based access control — and validated against real Postgres + OpenAI. It is
 > **not yet published to npm** — run from source or Docker. We don't claim it ready for
 > production yet: that bar stays unchecked until backed by sustained real-world usage evidence.
 
