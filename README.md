@@ -358,11 +358,20 @@ How LoopRag positions against direct alternatives in the RAG-engine space:
 | Hybrid retrieval | ✅ vector + keyword + RRF | ✅ | ✅ | ✅ | ✅ |
 | Streaming (SSE) | ✅ | ✅ | partial | — | ✅ |
 | Webhooks + DLQ | ✅ HMAC | ✅ | — | — | callbacks |
+| Multi-tenant isolation | ✅ workspace · 404 cross-tenant | ✅ partitions | ✅ collections | ✅ per-app DB | ✅ org / project |
+| Role-based access control | ✅ owner / admin / member | ❌ | ✅ owner / member ¹ | partial ² | partial · admin / viewer |
+| API-key auth (hashed at rest) | ✅ SHA-256 | ✅ · n/d ³ | ✅ bcrypt | ✅ JWT-URI | ✅ · n/d ³ |
 | No proprietary infra | ✅ any Postgres | ❌ | ✅ | ✅ | ❌ |
 
 <sub>Best-effort comparison from public documentation as of June 2026. LoopRag is the
 TypeScript-native, self-hosted choice; it tracks API parity with managed services like
-Ragie while keeping your data on infrastructure you control. Spot an error? Open a PR.</sub>
+Ragie while keeping your data — **and your authorization layer** — on infrastructure you
+control. Multi-tenancy and RBAC are table stakes for managed APIs; the differentiator here
+is having a complete `owner`/`admin`/`member` model that runs on **your** Postgres in TypeScript.
+<br>¹ R2R's docs note collection permissioning "will likely evolve" (current roles: owner / member / non-member).
+² Morphik markets RBAC, but the self-hosted OSS role schema is undocumented (Console is an `ee/` feature; source-available under BSL 1.1).
+³ Ragie and LlamaCloud issue API keys, but their at-rest hashing algorithm is not disclosed (`n/d` = not disclosed). LoopRag (SHA-256) and R2R (bcrypt) are confirmed in source.
+Sources: R2R, Morphik repos + LlamaCloud/Ragie docs. Spot an error? Open a PR.</sub>
 
 ## Testing
 
