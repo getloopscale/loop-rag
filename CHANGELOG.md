@@ -11,6 +11,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **api** Reorganização estrutural do `packages/api/src/server` sem mudança de comportamento (`r5-api-server-structure-reorg`): a pasta genérica `lib/` e o `_internal/` da raiz do servidor foram dissolvidos em pastas por responsabilidade (`webhooks/`, `providers/`, `queue/`, `ingest/`, `persistence/`, `shared/`), o middleware de auth foi consolidado sob `middleware/`, e os tipos `PipelineCtx`/`ExecuteStageFn` foram extraídos para `worker-types.ts` (elimina o único ciclo reportado pelo `madge`). Nenhuma mudança de contrato HTTP, schema ou comportamento — apenas relocação de arquivos e reescrita de imports. Implementa os achados M1/M2/L1/L2/L3 da auditoria de arquitetura.
+
 ### Deprecated
 
 ### Removed
