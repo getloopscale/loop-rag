@@ -52,10 +52,13 @@ import {
 } from './server/lib/ingest-state-machine.js';
 import { JOB_NAMES } from './server/lib/queue.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
-import type {
-  Document,
-  DocumentsRepository,
-} from './server/store/documents-store.js';
+import type { DocumentsRepository } from './server/store/documents-store.js';
+// r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
+// type cycle). Re-exported here so existing `from './worker.js'` importers
+// (tests, integration) keep resolving unchanged.
+import type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
+
+export type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
 
 /**
  * F-arch-9 fix: derive STAGES via nextStage() from T2.4 state machine
@@ -97,40 +100,6 @@ export interface WebhookDeliveryWriter {
     at: Date;
   }): Promise<void>;
 }
-
-/**
- * r4-api-worker-pipeline-wiring T3.1 — inter-stage envelope threaded by
- * the worker through STAGES iteration. Each call to `executeStage`
- * receives the previous stage's `ctx` and returns the updated `ctx`.
- *
- * EC-3 propagation: `aborted=true` is the storeStage sentinel the
- * orchestrator reads to skip the final `status='ready'` transition.
- */
-export interface PipelineCtx {
-  parsed?: unknown;
-  chunked?: unknown;
-  embedded?: unknown;
-  stored?: unknown;
-  aborted?: boolean;
-}
-
-/**
- * r4-api-worker-pipeline-wiring T3.1 + T3.3 — executeStage signature
- * extended with `ctx` (inter-stage envelope, threaded by worker) and
- * `opts.signal` (AbortSignal from per-job AbortController per T3.2).
- *
- * Returns `{outputRef, ctx}` so the worker writes checkpoints AND
- * threads the updated ctx into the next stage.
- *
- * EC-5 absorbed: implementations MUST throw on unknown stage names
- * (fail-fast loud vs silent corruption).
- */
-export type ExecuteStageFn = (
-  stage: IngestStage,
-  doc: Document,
-  ctx: PipelineCtx,
-  opts?: { signal?: AbortSignal },
-) => Promise<{ outputRef: string | null; ctx: PipelineCtx }>;
 
 // F-wire-5 absorbed: parameter type for createIngestJobHandler — consumed
 // only in this file. The exported factory IS the public contract; this
