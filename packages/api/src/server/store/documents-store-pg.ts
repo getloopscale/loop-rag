@@ -28,7 +28,7 @@ import { and, asc, eq, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
-import { canTransition, type DocumentStatus } from '../lib/ingest-state-machine.js';
+import { canTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import type {
   CreateDocumentInput,

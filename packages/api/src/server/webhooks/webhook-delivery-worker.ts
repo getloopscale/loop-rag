@@ -19,8 +19,8 @@ import type { WebhookPayload } from '@usetheo/rag/contract/webhook';
 import type PgBoss from 'pg-boss';
 
 
-import { assertPublicUrl, UrlSafetyError } from '../lib/url-safety.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+import { assertPublicUrl, UrlSafetyError } from '../webhooks/url-safety.js';
 
 import type { Clock, WebhookSender } from './webhook-sender.js';
 import type { signWebhookBody} from './webhook-signing.js';

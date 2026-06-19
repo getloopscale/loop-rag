@@ -43,14 +43,14 @@
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import type { DrainLogger, SetupGracefulDrainOptions } from './server/lib/graceful-drain.js';
-import { setupGracefulDrain } from './server/lib/graceful-drain.js';
 import {
   isTerminal,
   nextStage,
   type IngestStage,
-} from './server/lib/ingest-state-machine.js';
-import { JOB_NAMES } from './server/lib/queue.js';
+} from './server/ingest/ingest-state-machine.js';
+import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
+import { setupGracefulDrain } from './server/queue/graceful-drain.js';
+import { JOB_NAMES } from './server/queue/queue.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
 import type { DocumentsRepository } from './server/store/documents-store.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
@@ -420,7 +420,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const loadModules =
     deps.loadModules ??
     (async () => {
-      const { resolveQueue } = await import('./server/lib/queue.js');
+      const { resolveQueue } = await import('./server/queue/queue.js');
       const { resolvePool } = await import('./server.js');
       const { createPostgresDocumentsRepository } = await import(
         './server/store/documents-store-pg.js'

@@ -42,10 +42,12 @@ import {
 import type { Retriever } from '@usetheo/rag/retrievers';
 import { z } from 'zod';
 
-import { jsonErr } from '../_internal/handler-errors.js';
-import { getPrincipal } from '../auth/middleware.js';
-import { mapDomainErrorToResponse } from './_internal/helpers.js';
+import { getPrincipal } from '../middleware/auth.js';
+import { jsonErr } from '../shared/handler-errors.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
+
+import { mapDomainErrorToResponse } from './_internal/helpers.js';
+
 
 /**
  * D3 — 7-operator MVP allow-list. `MetadataFilterSchema` at the lib level

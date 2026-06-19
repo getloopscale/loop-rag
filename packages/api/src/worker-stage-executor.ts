@@ -1,3 +1,7 @@
+import {
+  createRecursiveCharacterChunker,
+  createTiktokenTokenizer,
+} from '@usetheo/rag/chunkers';
 import { DEFAULT_EMBEDDING_DIM } from '@usetheo/rag/contract/_shared';
 /**
  * Composition root helper — wires real lib stage closures (R1.1 loader +
@@ -16,10 +20,6 @@ import { DEFAULT_EMBEDDING_DIM } from '@usetheo/rag/contract/_shared';
  * tuning, alternative embedders) override `loadModules` in
  * `BootWorkerDeps` to supply their own executor.
  */
-import {
-  createRecursiveCharacterChunker,
-  createTiktokenTokenizer,
-} from '@usetheo/rag/chunkers';
 import { createTxtLoader } from '@usetheo/rag/loaders';
 import {
   parseStage,
@@ -32,9 +32,9 @@ import {
 } from '@usetheo/rag/pipeline';
 import type { Pool } from 'pg';
 
-import { selectEmbedder } from './server/_internal/embedder-selection.js';
-import type { DrainLogger } from './server/lib/graceful-drain.js';
-import { createTokenBucket, type TokenBucket } from './server/lib/token-bucket.js';
+import { selectEmbedder } from './server/providers/embedder-selection.js';
+import type { DrainLogger } from './server/queue/graceful-drain.js';
+import { createTokenBucket, type TokenBucket } from './server/shared/token-bucket.js';
 import type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
 
 export interface BuildDefaultStageExecutorDeps {

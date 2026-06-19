@@ -22,9 +22,9 @@ import {
 } from '@usetheo/rag/contract/webhook';
 import type { Context } from 'hono';
 
-import { jsonErr } from '../_internal/handler-errors.js';
-import { getPrincipal } from '../auth/middleware.js';
-import { parseLimit } from '../lib/parse-limit.js';
+import { getPrincipal } from '../middleware/auth.js';
+import { jsonErr } from '../shared/handler-errors.js';
+import { parseLimit } from '../shared/parse-limit.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 import { readJsonBody } from './_internal/helpers.js';

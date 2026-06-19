@@ -9,7 +9,7 @@ import type PgBoss from 'pg-boss';
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { DrainLogger, SetupGracefulDrainOptions } from './server/lib/graceful-drain.js';
+import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
 import {

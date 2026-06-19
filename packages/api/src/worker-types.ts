@@ -7,7 +7,7 @@
  * cycle. Hosting them here breaks that cycle: both `worker.ts` and
  * `worker-stage-executor.ts` now depend on this leaf module, not on each other.
  */
-import type { IngestStage } from './server/lib/ingest-state-machine.js';
+import type { IngestStage } from './server/ingest/ingest-state-machine.js';
 import type { Document } from './server/store/documents-store.js';
 
 /**
