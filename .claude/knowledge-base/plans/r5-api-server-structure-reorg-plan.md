@@ -10,7 +10,7 @@ goal: Dissolve api/server lib/ + _internal/ into named concern folders and break
 
 ## Goal
 
-> Enable api-server maintainers to locate every server-plumbing module by concern so that `api/server/lib/` and `api/server/_internal/` no longer exist and no module imports them, measured by `pnpm --filter looprag-api test` staying green AND `npx madge --circular packages/api/src` returning 0 cycles AND the zero-residual import grep (DoD §10) returning nothing.
+> Enable api-server maintainers to locate every server-plumbing module by concern so that `api/server/lib/` and `api/server/_internal/` no longer exist and no module imports them, measured by `pnpm --filter looprag-api test` staying green AND `npx madge --circular --extensions ts packages/api/src` returning 0 cycles AND the zero-residual import grep (DoD §10) returning nothing.
 
 ## Context
 
@@ -97,7 +97,7 @@ No new runtime or dev dependencies — a pure file-relocation + import-rewrite s
 
 - [ ] `packages/api/src/server/lib/` no longer exists (all 9 files relocated by concern).
 - [ ] `packages/api/src/server/_internal/` no longer exists (all 8 files relocated by concern).
-- [ ] `worker-types.ts` owns `PipelineCtx` + `ExecuteStageFn`; `madge --circular packages/api/src` = 0 cycles.
+- [ ] `worker-types.ts` owns `PipelineCtx` + `ExecuteStageFn`; `madge --circular --extensions ts packages/api/src` = 0 cycles.
 - [ ] Hono auth middleware discoverable under `server/middleware/`.
 - [ ] `checkpoints-store.ts` (`CheckpointsRepository` interface) exists and is implemented by `checkpoints-store-pg.ts` (L3).
 - [ ] Zero-residual grep (DoD §10) returns nothing; `handlers/_internal/helpers.ts` untouched.
@@ -231,7 +231,7 @@ Move the two type declarations out of `worker.ts` into a new `worker-types.ts`, 
 2. **Why it is necessary now** — it is the smallest-blast-radius change (3 files) and must precede the moves so the post-move `madge` gate (Phase 5) starts from a cycle-free graph (audit §9 step 2, finding L2).
 
 #### Evidence
-`worker-stage-executor.ts:38` `import type { ExecuteStageFn, PipelineCtx } from './worker.js'`; `worker.ts:504` dynamic `await import('./worker-stage-executor.js')`. `madge --circular packages/api/src` currently reports exactly this one cycle (verified Phase 1 of audit).
+`worker-stage-executor.ts:38` `import type { ExecuteStageFn, PipelineCtx } from './worker.js'`; `worker.ts:504` dynamic `await import('./worker-stage-executor.js')`. `madge --circular --extensions ts packages/api/src` currently reports exactly this one cycle (verified Phase 1 of audit).
 
 #### Files to edit
 ```
@@ -255,8 +255,8 @@ packages/api/src/worker-stage-executor.ts — change l.38 import source to ./wor
 
 #### TDD
 ```
-RED:     npx madge --circular packages/api/src  → currently reports 1 cycle (the RED state to eliminate)
-GREEN:   after extraction, npx madge --circular packages/api/src → 0 cycles
+RED:     npx madge --circular --extensions ts packages/api/src  → currently reports 1 cycle (the RED state to eliminate)
+GREEN:   after extraction, npx madge --circular --extensions ts packages/api/src → 0 cycles
 REFACTOR: None expected (verbatim type move)
 VERIFY:  pnpm --filter looprag-api typecheck && pnpm --filter looprag-api test
 ```
@@ -265,7 +265,7 @@ VERIFY:  pnpm --filter looprag-api typecheck && pnpm --filter looprag-api test
 **(none — single-threaded)** — pure file relocation / type extraction / verification; no concurrency logic is added or modified, and any relocated file's existing concurrency tests run unchanged.
 
 #### Acceptance Criteria
-- [ ] `npx madge --circular packages/api/src` returns 0 cycles.
+- [ ] `npx madge --circular --extensions ts packages/api/src` returns 0 cycles.
 - [ ] `pnpm --filter looprag-api typecheck` clean.
 - [ ] Worker + stage-executor tests green — `pnpm --filter looprag-api test worker` exits 0.
 - [ ] Pass: size — `worker-types.ts` ≤ 500 lines (will be ~30).
@@ -560,7 +560,7 @@ VERIFY:  pnpm --filter looprag-api typecheck && pnpm --filter looprag-api lint &
 - [ ] `pnpm --filter looprag-api typecheck` clean.
 - [ ] `pnpm --filter looprag-api lint` zero errors.
 - [ ] `pnpm --filter looprag-api test` green (contract suite, in-memory fakes).
-- [ ] `npx madge --circular packages/api/src` = 0 cycles, 0 unresolved.
+- [ ] `npx madge --circular --extensions ts packages/api/src` = 0 cycles, 0 unresolved.
 
 #### DoD (Definition of Done)
 - [ ] All importers rewired; tests + typecheck + lint green.
@@ -719,7 +719,7 @@ VERIFY:  pnpm -r typecheck && pnpm --filter looprag-api lint && pnpm --filter lo
 - [ ] `pnpm --filter looprag-api test` green.
 - [ ] `pnpm --filter looprag-api test:integration` green (or SKIP when no `LOOPKNOWLEDGE_PG_URI`).
 - [ ] Zero-residual grep (DoD §10) returns 0 matches — `grep -rc '...' packages/api ... | awk -F: '{s+=$2} END{exit s}'`.
-- [ ] `npx madge --circular packages/api/src` = 0.
+- [ ] `npx madge --circular --extensions ts packages/api/src` = 0.
 
 #### DoD (Definition of Done)
 - [ ] All gate commands green; CHANGELOG updated.
@@ -756,7 +756,7 @@ VERIFY:  pnpm -r typecheck && pnpm --filter looprag-api lint && pnpm --filter lo
   - [ ] **Zero-residual grep** — `! grep -rn "server/lib/\|server/_internal/webhook\|server/_internal/embedder\|server/_internal/llm-provider\|server/_internal/handler-errors\|auth/middleware.js" packages/api/src packages/api/tests packages/api/scripts packages/api/dogfood --include=*.ts` returns nothing.
   - [ ] `test ! -d packages/api/src/server/lib` and `test ! -d packages/api/src/server/_internal`.
   - [ ] `test -f packages/api/src/server/handlers/_internal/helpers.ts` (D4 untouched).
-  - [ ] `npx madge --circular packages/api/src` = 0 cycles (confirms L2 gone).
+  - [ ] `npx madge --circular --extensions ts packages/api/src` = 0 cycles (confirms L2 gone).
   - [ ] `token-bucket.ts` resides in `server/shared/` (D1), not `middleware/`.
 - [ ] **Runtime-metric proof** — n/a (no new counters; behavior-preserving).
 - [ ] **Plan archived** — after `/review` returns `READY_TO_MERGE` AND merge, move plan to `knowledge-base/plans/completed/`.
@@ -782,7 +782,7 @@ pnpm -r typecheck
 pnpm --filter looprag-api lint
 pnpm --filter looprag-api test
 pnpm --filter looprag-api test:integration
-npx madge --circular packages/api/src
+npx madge --circular --extensions ts packages/api/src
 # zero-residual grep (must return nothing):
 ! grep -rn "server/lib/\|server/_internal/webhook\|server/_internal/embedder\|server/_internal/llm-provider\|server/_internal/handler-errors\|auth/middleware.js" packages/api/src packages/api/tests packages/api/scripts packages/api/dogfood --include=*.ts
 ```
@@ -797,7 +797,7 @@ pnpm --filter looprag-api dogfood-run
 
 - [ ] All test suites green — `pnpm --filter looprag-api test && pnpm --filter looprag-api test:integration` exit 0 (dogfood WARN-but-continue).
 - [ ] Zero type errors and zero lint errors — `pnpm -r typecheck && pnpm --filter looprag-api lint` exit 0.
-- [ ] `madge --circular packages/api/src` = 0 cycles.
+- [ ] `madge --circular --extensions ts packages/api/src` = 0 cycles.
 - [ ] Zero-residual grep empty — the `grep -rn` command in §Execution returns 0 lines.
 - [ ] Runtime-metric proof — n/a; this slice adds 0 new counters (`grep -c 'new Counter\|metric' diff` = 0).
 - [ ] Failure scenarios — `## Failure scenarios` literally declares `(none — no external I/O touched)`.
