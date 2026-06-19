@@ -35,7 +35,7 @@ import type { Pool } from 'pg';
 import { selectEmbedder } from './server/_internal/embedder-selection.js';
 import type { DrainLogger } from './server/lib/graceful-drain.js';
 import { createTokenBucket, type TokenBucket } from './server/lib/token-bucket.js';
-import type { ExecuteStageFn, PipelineCtx } from './worker.js';
+import type { ExecuteStageFn, PipelineCtx } from './worker-types.js';
 
 export interface BuildDefaultStageExecutorDeps {
   readonly pool: Pool;
