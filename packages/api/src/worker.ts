@@ -51,7 +51,7 @@ import {
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES } from './server/queue/queue.js';
-import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
+import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { DocumentsRepository } from './server/store/documents-store.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
 // type cycle). Re-exported here so existing `from './worker.js'` importers
