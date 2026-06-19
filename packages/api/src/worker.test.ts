@@ -10,7 +10,7 @@ import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
-import type { CheckpointsRepository } from './server/store/checkpoints-store-pg.js';
+import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
 import {
   createIngestJobHandler,
