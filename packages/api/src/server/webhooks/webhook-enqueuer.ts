@@ -20,7 +20,7 @@ import { WebhookPayloadSchema, type WebhookPayload } from 'looprag/contract/webh
 import type PgBoss from 'pg-boss';
 
 
-import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../lib/queue.js';
+import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../queue/queue.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 export interface EnqueueWebhookDeliveryDeps {

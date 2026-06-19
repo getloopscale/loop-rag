@@ -25,7 +25,7 @@ import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildDefaultStageExecutor } from './worker-stage-executor.js';
-import type { DrainLogger } from './server/lib/graceful-drain.js';
+import type { DrainLogger } from './server/queue/graceful-drain.js';
 import type { Document } from './server/store/documents-store.js';
 
 interface SpyLogger extends DrainLogger {

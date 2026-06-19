@@ -11,8 +11,8 @@ import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
-import type { DnsResolver } from '../../src/server/lib/url-safety.js';
-import { sha256 } from '../../src/server/lib/sha256-hash.js';
+import type { DnsResolver } from '../../src/server/webhooks/url-safety.js';
+import { sha256 } from '../../src/server/shared/sha256-hash.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 
 describe('DocumentsRepository (in-memory contract)', () => {

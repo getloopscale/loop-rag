@@ -15,8 +15,8 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
-import { getPrincipal } from '../auth/middleware.js';
-import { parseLimit } from '../lib/parse-limit.js';
+import { getPrincipal } from '../middleware/auth.js';
+import { parseLimit } from '../shared/parse-limit.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 

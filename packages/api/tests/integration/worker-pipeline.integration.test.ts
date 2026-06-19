@@ -28,7 +28,7 @@ import {
   type ExecuteStageFn,
 } from '../../src/worker.js';
 import { buildDefaultStageExecutor } from '../../src/worker-stage-executor.js';
-import type { DrainLogger } from '../../src/server/lib/graceful-drain.js';
+import type { DrainLogger } from '../../src/server/queue/graceful-drain.js';
 import { createPostgresCheckpointsRepository } from '../../src/server/store/checkpoints-store-pg.js';
 import { createPostgresDocumentsRepository } from '../../src/server/store/documents-store-pg.js';
 import type { DocumentsRepository } from '../../src/server/store/documents-store.js';
