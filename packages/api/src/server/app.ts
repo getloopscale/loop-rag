@@ -210,11 +210,7 @@ function resolveWebhookEndpointsRepository(options: CreateAppOptions): WebhookEn
 }
 
 /** Build embedder → retriever → pipeline chain (CC extraction from createApp). */
-function buildPipelineDeps(
-  options: CreateAppOptions,
-  collectionsRepo: CollectionsRepository,
-): {
-  embedder: ReturnType<typeof selectEmbedder>;
+function buildPipelineDeps(options: CreateAppOptions): {
   retriever: Retriever | undefined;
   pipeline: Pipeline | undefined;
 } {
@@ -242,7 +238,7 @@ function buildPipelineDeps(
           ),
         })
       : undefined);
-  return { embedder, retriever, pipeline };
+  return { retriever, pipeline };
 }
 
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
@@ -315,7 +311,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M1 content handler registered below, after pipeline construction.
 
   // Pipeline deps construction extracted for CC reduction (T1.3).
-  const { embedder, retriever, pipeline } = buildPipelineDeps(options, collectionsRepo);
+  const { retriever, pipeline } = buildPipelineDeps(options);
   if (retriever !== undefined) {
     registerRetrievalsRoutes(app, { collectionsRepo, retriever });
   }

@@ -169,7 +169,8 @@ describe('fetchWithPinnedDns (T1.8 — DNS-pinned fetch)', () => {
     // Mock global fetch to capture the request
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
-      capturedUrl = typeof input === 'string' ? input : input.toString();
+      capturedUrl =
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       capturedHost = (init?.headers as Record<string, string>)?.['Host'] ?? '';
       return new Response('ok', { status: 200 });
     };
@@ -192,7 +193,8 @@ describe('fetchWithPinnedDns (T1.8 — DNS-pinned fetch)', () => {
     let capturedUrl = '';
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (input: string | URL | Request) => {
-      capturedUrl = typeof input === 'string' ? input : input.toString();
+      capturedUrl =
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       return new Response('ok', { status: 200 });
     };
 
