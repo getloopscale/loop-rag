@@ -55,6 +55,10 @@ htmlcov/
 security-output/
 .claude/security-audit-loop.local.md
 
+# loop-codebase-architect output (generated audit artifacts; not source)
+architect-output/
+.claude/codebase-architect-loop.local.md
+
 # Halt-loop driver prompts
 .claude/halt-loop-prompts/
 
