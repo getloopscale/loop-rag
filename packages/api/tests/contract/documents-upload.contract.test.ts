@@ -83,7 +83,7 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
 
   // EC-4: file field validation — tested via isSupportedMime unit test
   it('isSupportedMime correctly rejects image/png', async () => {
-    const { isSupportedMime } = await import('../../src/server/lib/file-to-text.js');
+    const { isSupportedMime } = await import('../../src/server/ingest/file-to-text.js');
     expect(isSupportedMime('image/png')).toBe(false);
     expect(isSupportedMime('text/plain')).toBe(true);
     expect(isSupportedMime('application/pdf')).toBe(true);

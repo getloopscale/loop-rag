@@ -30,10 +30,12 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from 'looprag/pipeline';
 import { z } from 'zod';
 
-import { jsonErr } from '../_internal/handler-errors.js';
-import { getPrincipal } from '../auth/middleware.js';
-import { mapDomainErrorToResponse } from './_internal/helpers.js';
+import { getPrincipal } from '../middleware/auth.js';
+import { jsonErr } from '../shared/handler-errors.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
+
+import { mapDomainErrorToResponse } from './_internal/helpers.js';
+
 
 const AnswerRequestSchema = z
   .object({

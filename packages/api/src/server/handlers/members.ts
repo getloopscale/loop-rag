@@ -14,9 +14,9 @@
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
-import { jsonErr } from '../_internal/handler-errors.js';
 import type { WorkspaceRole } from '../auth/auth-verifier.js';
-import { getPrincipal, requireRole } from '../auth/middleware.js';
+import { getPrincipal, requireRole } from '../middleware/auth.js';
+import { jsonErr } from '../shared/handler-errors.js';
 import type { MembersRepository } from '../store/members-store.js';
 
 import { readJsonBody } from './_internal/helpers.js';

@@ -9,9 +9,9 @@
  */
 import type { Context, MiddlewareHandler } from 'hono';
 
-import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
-import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from './auth-verifier.js';
-import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
+import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from '../auth/auth-verifier.js';
+import { BearerAuthVerifier, readApiKey } from '../auth/bearer-verifier.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 

@@ -29,11 +29,8 @@ import type { Retriever } from 'looprag/retrievers';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import { selectEmbedder } from './_internal/embedder-selection.js';
-import { selectLlmProvider } from './_internal/llm-provider-selection.js';
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
-import { bearerAuth } from './auth/middleware.js';
 import { registerAnswersRoutes } from './handlers/answers.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
@@ -44,26 +41,29 @@ import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
-import type { DnsResolver } from './lib/url-safety.js';
+import { bearerAuth } from './middleware/auth.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { selectEmbedder } from './providers/embedder-selection.js';
+import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
 import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
 import { createPostgresChunksRepository } from './store/chunks-store-pg.js';
 import type { ChunksRepository } from './store/chunks-store.js';
 import { createInMemoryChunksRepository } from './store/chunks-store.js';
-import { createPostgresMembersRepository } from './store/members-store-pg.js';
-import type { MembersRepository } from './store/members-store.js';
-import { createInMemoryMembersRepository } from './store/members-store.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
 import { createPostgresDocumentsRepository } from './store/documents-store-pg.js';
 import type { DocumentsRepository } from './store/documents-store.js';
 import { createInMemoryDocumentsRepository } from './store/documents-store.js';
+import { createPostgresMembersRepository } from './store/members-store-pg.js';
+import { createInMemoryMembersRepository } from './store/members-store.js';
+import type { MembersRepository } from './store/members-store.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import type { DnsResolver } from './webhooks/url-safety.js';
 
 export interface CreateAppOptions {
   /**
