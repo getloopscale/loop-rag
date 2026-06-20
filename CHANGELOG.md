@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **api/core** Pipeline de elements estruturados (`r4-api-elements`, R4.1.7 — em progresso): extração nativa de elements de documento (título/texto/código/tabela/figura com localização `char_index` para texto ou `bbox` para PDF) via `ElementExtractor` (DIP) em `looprag` core — markdown (mdast `position.offset`), HTML (hast `position.offset`), texto (parágrafos), PDF (`unpdf.extractTextItems` com bbox top-left/y-down). Tabela `elements` + `ElementsRepository`, extração no boundary de criação do documento, e API read-only `GET /v1/documents/{doc_id}/elements` + `GET /v1/elements/{id}` (espelhando chunks: cursor, gate 404 por workspace, OpenAPI register-only). Zero dependência de serviço externo (Unbreakable Rule 9). _Slice em implementação via halt-loop; entrada consolidada no fechamento._
+
 ### Changed
 
 ### Deprecated
