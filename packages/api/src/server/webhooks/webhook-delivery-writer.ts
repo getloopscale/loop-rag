@@ -23,7 +23,7 @@ import { enqueueWebhookDelivery } from './webhook-enqueuer.js';
 
 export interface CreateWebhookDeliveryWriterDeps {
   readonly queue: Pick<PgBoss, 'send'>;
-  readonly repo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery'>;
+  readonly repo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery' | 'stampEnqueued'>;
   readonly logger?: Pick<Console, 'warn'>;
   readonly payloadIdGen?: () => string;
 }

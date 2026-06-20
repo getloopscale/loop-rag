@@ -22,20 +22,15 @@ import { asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
-import type { IngestStage } from '../lib/ingest-state-machine.js';
+import type { IngestStage } from '../ingest/ingest-state-machine.js';
 
-export interface Checkpoint {
-  readonly doc_id: string;
-  readonly stage_name: string;
-  readonly output_ref: string | null;
-  readonly completed_at: string;
-}
+import type { Checkpoint, CheckpointsRepository } from './checkpoints-store.js';
 
-export interface CheckpointsRepository {
-  writeCheckpoint(docId: string, stage: IngestStage, outputRef: string | null): Promise<void>;
-  readCheckpoints(docId: string): Promise<Checkpoint[]>;
-  listCompletedStages(docId: string): Promise<string[]>;
-}
+// r5 L3: the Checkpoint + CheckpointsRepository port now live in
+// checkpoints-store.ts (matching every other store's port/adapter pair).
+// Re-exported here so existing `from './checkpoints-store-pg.js'` type
+// importers keep resolving unchanged.
+export type { Checkpoint, CheckpointsRepository } from './checkpoints-store.js';
 
 /**
  * Convert a Drizzle row to the Checkpoint shape. Pure helper exposed

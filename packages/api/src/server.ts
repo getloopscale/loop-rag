@@ -29,13 +29,14 @@ import { serve } from '@hono/node-server';
 import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import { createWebhookDeliveryHandler } from './server/_internal/webhook-delivery-worker.js';
-import { createHttpWebhookSender, realClock } from './server/_internal/webhook-sender.js';
-import { signWebhookBody, verifyWebhookSignature } from './server/_internal/webhook-signing.js';
 import { createApp } from './server/app.js';
-import { setupGracefulDrain } from './server/lib/graceful-drain.js';
-import { JOB_NAMES, WEBHOOK_DELIVERY_DLQ_QUEUE_NAME, resolveQueue } from './server/lib/queue.js';
+import { setupGracefulDrain } from './server/queue/graceful-drain.js';
+import { JOB_NAMES, WEBHOOK_DELIVERY_DLQ_QUEUE_NAME, resolveQueue } from './server/queue/queue.js';
 import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
+import { createWebhookDeliveryHandler } from './server/webhooks/webhook-delivery-worker.js';
+import { startReconciler, type ReconcilerHandle } from './server/webhooks/webhook-reconciler.js';
+import { createHttpWebhookSender, realClock } from './server/webhooks/webhook-sender.js';
+import { signWebhookBody, verifyWebhookSignature } from './server/webhooks/webhook-signing.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
 
@@ -94,6 +95,11 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
 
+  // r6-api-webhook-outbox: the reconciler handle, set when both a queue and a
+  // pool exist. Stopped FIRST in graceful drain so no re-enqueue races a
+  // stopping queue.
+  let reconciler: ReconcilerHandle | undefined;
+
   // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
   // arriving during pg-boss schema bootstrap calls queue.send on an
   // uninitialised Boss and throws 500. Sequencing the start ensures the
@@ -124,6 +130,22 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
         { pollingIntervalSeconds: 2, includeMetadata: true },
         deliveryHandler,
       );
+
+      // r6-api-webhook-outbox: start the orphan-recovery reconciler. Closes the
+      // H1 crash window — re-enqueues webhook_deliveries rows whose original
+      // send never landed. Interval + orphan-age are env-tunable.
+      const reconcileMs = Number(process.env['LOOPRAG_WEBHOOK_RECONCILE_MS'] ?? 30_000);
+      const orphanAgeMs = Number(process.env['LOOPRAG_WEBHOOK_ORPHAN_AGE_MS'] ?? 60_000);
+      reconciler = startReconciler(
+        {
+          repo: webhookRepo,
+          queue,
+          batchLimit: 100,
+          orphanAgeMs,
+          logger: console,
+        },
+        reconcileMs,
+      );
     }
   }
 
@@ -149,6 +171,15 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
         });
       }),
   ];
+  // r6-api-webhook-outbox: stop the reconciler BEFORE queue.stop so it cannot
+  // enqueue against a stopping queue.
+  if (reconciler !== undefined) {
+    const stop = reconciler.stop;
+    drainables.push(() => {
+      stop();
+      return Promise.resolve();
+    });
+  }
   if (queue !== undefined) {
     drainables.push(async () => {
       try {

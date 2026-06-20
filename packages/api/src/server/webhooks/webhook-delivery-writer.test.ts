@@ -21,6 +21,7 @@ function makeStubDeps() {
         },
       ]),
       recordDelivery: vi.fn().mockResolvedValue({ id: 'whd_a' }),
+      stampEnqueued: vi.fn().mockResolvedValue(undefined),
     },
     logger: { warn: vi.fn() },
     payloadIdGen: () => 'evt_test_1',

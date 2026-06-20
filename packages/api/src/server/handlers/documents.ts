@@ -31,28 +31,27 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
-
 import { z } from 'zod';
 
-import { getPrincipal } from '../auth/middleware.js';
-import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
-import { isCancellable } from '../lib/ingest-state-machine.js';
-import { isForeignKeyViolation, isUniqueViolation } from '../lib/pg-errors.js';
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
-import { sha256 } from '../lib/sha256-hash.js';
-import {
-  assertPublicUrlPinned,
-  fetchWithPinnedDns,
-  UrlSafetyError,
-  type DnsResolver,
-  type PinnedUrl,
-} from '../lib/url-safety.js';
+import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
+import { isCancellable } from '../ingest/ingest-state-machine.js';
+import { getPrincipal } from '../middleware/auth.js';
+import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
+import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
+import { sha256 } from '../shared/sha256-hash.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type {
   CreateDocumentInput,
   DocumentsRepository,
   UpdateDocumentInput,
 } from '../store/documents-store.js';
+import {
+  assertPublicUrlPinned,
+  fetchWithPinnedDns,
+  UrlSafetyError,
+  type DnsResolver,
+  type PinnedUrl,
+} from '../webhooks/url-safety.js';
 
 const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
 const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
