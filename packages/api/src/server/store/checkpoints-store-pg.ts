@@ -23,6 +23,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import type { IngestStage } from '../ingest/ingest-state-machine.js';
+
 import type { Checkpoint, CheckpointsRepository } from './checkpoints-store.js';
 
 // r5 L3: the Checkpoint + CheckpointsRepository port now live in
