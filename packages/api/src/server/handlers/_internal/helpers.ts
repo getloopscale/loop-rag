@@ -2,18 +2,18 @@
  * Shared handler helpers — extracted per DRY (code review finding #78, #79).
  * Used by documents.ts + collections.ts + retrievals.ts + answers.ts.
  */
-import type { Context } from 'hono';
-import type PgBoss from 'pg-boss';
-import type { ZodType } from 'zod';
 
 import { EmbedderError } from '@usetheo/rag/embedders';
 import { LlmProviderError } from '@usetheo/rag/llm-providers';
 import { PipelineError } from '@usetheo/rag/pipeline';
 import { RetrieverError } from '@usetheo/rag/retrievers';
+import type { Context } from 'hono';
+import type PgBoss from 'pg-boss';
+import type { ZodType } from 'zod';
 
-import { isCancellable, type DocumentStatus } from '../../lib/ingest-state-machine.js';
-import { isInfraRetrieverError } from '../../_internal/handler-errors.js';
-import { JOB_NAMES } from '../../lib/queue.js';
+import { isCancellable, type DocumentStatus } from '../../ingest/ingest-state-machine.js';
+import { JOB_NAMES } from '../../queue/queue.js';
+import { isInfraRetrieverError } from '../../shared/handler-errors.js';
 
 /**
  * Parse and return the JSON body from a Hono Context.

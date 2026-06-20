@@ -8,9 +8,9 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 
-import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
-import { roleSatisfies } from './auth-verifier.js';
-import { bearerAuth, requireRole } from './middleware.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
+import { roleSatisfies } from '../auth/auth-verifier.js';
+import { bearerAuth, requireRole } from './auth.js';
 
 describe('roleSatisfies', () => {
   it('owner satisfies every minimum', () => {

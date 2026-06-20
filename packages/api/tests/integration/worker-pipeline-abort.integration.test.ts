@@ -21,7 +21,7 @@ import {
   createIngestJobHandler,
   type ExecuteStageFn,
 } from '../../src/worker.js';
-import type { DrainLogger } from '../../src/server/lib/graceful-drain.js';
+import type { DrainLogger } from '../../src/server/queue/graceful-drain.js';
 import { createPostgresCheckpointsRepository } from '../../src/server/store/checkpoints-store-pg.js';
 import { createPostgresDocumentsRepository } from '../../src/server/store/documents-store-pg.js';
 

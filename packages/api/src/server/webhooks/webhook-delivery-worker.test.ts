@@ -18,7 +18,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createWebhookDeliveryHandler } from './webhook-delivery-worker.js';
 import type { Clock, WebhookSender } from './webhook-sender.js';
-import { UrlSafetyError } from '../lib/url-safety.js';
+import { UrlSafetyError } from '../webhooks/url-safety.js';
 import type { VerifyResult } from './webhook-signing.js';
 import type { WebhookEndpointInternal, WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 

@@ -8,13 +8,13 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import type PgBoss from 'pg-boss';
 
-import { getPrincipal } from '../auth/middleware.js';
-import { FileParseError, fileToText, isSupportedMime } from '../lib/file-to-text.js';
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../lib/queue.js';
-import { tryCancelActiveJob } from './_internal/helpers.js';
+import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
+import { getPrincipal } from '../middleware/auth.js';
+import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
+import { tryCancelActiveJob } from './_internal/helpers.js';
 import { MAX_RAW_CONTENT_BYTES } from './_internal/helpers.js';
 const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
 

@@ -13,17 +13,16 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { createId } from '@paralleldrive/cuid2';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
-
 import { z } from 'zod';
 
-import { enqueueWebhookDelivery } from '../_internal/webhook-enqueuer.js';
-import { getPrincipal } from '../auth/middleware.js';
+import { getPrincipal } from '../middleware/auth.js';
 import type {
   CollectionsRepository,
   CreateCollectionInput,
   UpdateCollectionInput,
 } from '../store/collections-store.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
+import { enqueueWebhookDelivery } from '../webhooks/webhook-enqueuer.js';
 
 /**
  * R4.1.6 T5.1 — optional webhook emission deps. When provided,
@@ -33,7 +32,7 @@ import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-stor
  */
 export interface CollectionsWebhookDeps {
   readonly queue: Pick<PgBoss, 'send'>;
-  readonly webhookRepo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery'>;
+  readonly webhookRepo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery' | 'stampEnqueued'>;
   readonly logger?: Pick<Console, 'warn'>;
 }
 

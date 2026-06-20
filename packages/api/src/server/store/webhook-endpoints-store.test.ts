@@ -157,4 +157,35 @@ describe('createInMemoryWebhookEndpointsRepository — deliveries (R4.1.6 T2.1)'
     expect(list.items).toEqual([]);
     expect(await repo.markDelivered(dId, new Date())).toBe(false);
   });
+
+  // r6-api-webhook-outbox T2.1 — in-memory claim/stamp (orphan-predicate business logic).
+  it('claim_returns_only_orphaned_rows — delivered/failed/enqueued rows are excluded', async () => {
+    const repo = createInMemoryWebhookEndpointsRepository();
+    const { id: epId } = await repo.create('default', { name: 'n', url: 'https://r.test' });
+    const mk = async () =>
+      (await repo.recordDelivery({ endpoint_id: epId, event_type: 'document.created', payload: {} })).id;
+    const delivered = await mk();
+    const failed = await mk();
+    const enqueued = await mk();
+    const orphan = await mk();
+    await repo.markDelivered(delivered, new Date());
+    await repo.markFailed(failed, { at: new Date(), attempt_count: 1 });
+    await repo.stampEnqueued(enqueued, new Date());
+
+    const future = new Date(Date.now() + 60_000);
+    const claimed = await repo.claimOrphanedDeliveries({ limit: 10, olderThan: future });
+    const ids = claimed.map((c) => c.id);
+    expect(ids).toEqual([orphan]); // only the pending, never-enqueued row
+  });
+
+  it('stamp_enqueued_sets_timestamp — a stamped row is no longer claimable', async () => {
+    const repo = createInMemoryWebhookEndpointsRepository();
+    const { id: epId } = await repo.create('default', { name: 'n', url: 'https://r.test' });
+    const { id } = await repo.recordDelivery({ endpoint_id: epId, event_type: 'document.created', payload: {} });
+    const future = new Date(Date.now() + 60_000);
+
+    expect((await repo.claimOrphanedDeliveries({ limit: 10, olderThan: future })).map((c) => c.id)).toEqual([id]);
+    await repo.stampEnqueued(id, new Date());
+    expect(await repo.claimOrphanedDeliveries({ limit: 10, olderThan: future })).toEqual([]); // stamped → excluded
+  });
 });

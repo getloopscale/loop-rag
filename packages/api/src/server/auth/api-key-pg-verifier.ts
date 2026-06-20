@@ -15,8 +15,8 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
-import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
+import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 
 /**
