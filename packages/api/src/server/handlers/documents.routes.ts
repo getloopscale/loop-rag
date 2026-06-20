@@ -1,0 +1,79 @@
+/**
+ * r4-api-openapi-public — OpenAPI route definitions for the `/v1/documents`
+ * domain, co-located out of `documents.ts` to keep each file within the
+ * ≤ 500-line budget (plan T2.1 / Global DoD; rules/architecture.md § 3).
+ *
+ * Documentation-only (ADR D1): these `createRoute` defs are registered with
+ * `app.openAPIRegistry.registerPath(...)` inside `registerDocumentsRoutes`;
+ * the live handlers stay plain `app.get/post/...` with their existing status
+ * codes and error envelopes. Responses are NOT runtime-validated.
+ */
+import { createRoute, z as oz } from '@hono/zod-openapi';
+
+const oDoc = oz.object({
+  id: oz.string(),
+  collection_id: oz.string(),
+  name: oz.string(),
+  status: oz.string(),
+  source_type: oz.string(),
+  sha256_hash: oz.string(),
+  metadata: oz.record(oz.unknown()),
+  created_at: oz.string(),
+}).passthrough();
+const oErr = oz.object({ error: oz.string() }).passthrough();
+const SEC = [{ bearerAuth: [] }];
+const jsonDoc = (description: string) => ({ description, content: { 'application/json': { schema: oDoc } } });
+const jsonErr = (description: string) => ({ description, content: { 'application/json': { schema: oErr } } });
+
+export const documentsRouteDefs = [
+  createRoute({
+    method: 'post', path: '/v1/documents/raw', security: SEC, tags: ['documents'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ collection_id: oz.string(), name: oz.string(), content: oz.string(), mode: oz.string().optional(), idempotency_key: oz.string().nullable().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    responses: { 202: jsonDoc('Accepted for async ingest'), 200: jsonDoc('Idempotent cached document'), 422: jsonErr('Validation error'), 413: jsonErr('Content too large'), 503: jsonErr('Queue unavailable') },
+  }),
+  createRoute({
+    method: 'post', path: '/v1/documents/url', security: SEC, tags: ['documents'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ collection_id: oz.string(), name: oz.string(), url: oz.string(), mode: oz.string().optional(), idempotency_key: oz.string().nullable().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    responses: { 202: jsonDoc('Accepted for async ingest'), 200: jsonDoc('Idempotent cached document'), 422: jsonErr('Validation error / unsafe URL'), 503: jsonErr('Queue unavailable') },
+  }),
+  createRoute({
+    method: 'post', path: '/v1/documents', security: SEC, tags: ['documents'],
+    request: { body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any(), collection_id: oz.string(), name: oz.string().optional(), metadata: oz.string().optional() }) } } } },
+    responses: { 202: jsonDoc('Accepted for async ingest'), 200: jsonDoc('Idempotent cached document'), 422: jsonErr('Validation error'), 413: jsonErr('File too large'), 503: jsonErr('Queue unavailable') },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/documents', security: SEC, tags: ['documents'],
+    request: { query: oz.object({ collection_id: oz.string().optional(), limit: oz.string().optional(), offset: oz.string().optional() }) },
+    responses: { 200: { description: 'List of documents', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc) }) } } } },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: { 200: jsonDoc('Document'), 404: jsonErr('Not found') },
+  }),
+  createRoute({
+    method: 'patch', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    responses: { 200: jsonDoc('Updated document'), 404: jsonErr('Not found'), 422: jsonErr('Validation error') },
+  }),
+  createRoute({
+    method: 'delete', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: { 204: { description: 'Deleted' }, 404: jsonErr('Not found') },
+  }),
+  createRoute({
+    method: 'post', path: '/v1/documents/{id}/retry', security: SEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: { 202: jsonDoc('Re-enqueued'), 404: jsonErr('Not found'), 422: jsonErr('Not retryable'), 503: jsonErr('Queue unavailable') },
+  }),
+  createRoute({
+    method: 'put', path: '/v1/documents/{id}/raw', security: SEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ content: oz.string() }) } } } },
+    responses: { 202: jsonDoc('Re-ingested'), 404: jsonErr('Not found'), 422: jsonErr('Validation error'), 413: jsonErr('Content too large'), 503: jsonErr('Queue unavailable') },
+  }),
+  createRoute({
+    method: 'put', path: '/v1/documents/{id}/url', security: SEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ url: oz.string() }) } } } },
+    responses: { 202: jsonDoc('Re-ingested'), 404: jsonErr('Not found'), 422: jsonErr('Validation error / unsafe URL'), 503: jsonErr('Queue unavailable') },
+  }),
+];
