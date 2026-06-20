@@ -53,6 +53,27 @@ export async function closePool(): Promise<void> {
 }
 
 /**
+ * Idempotently (re)seed the `default` workspace + its owner user + membership —
+ * mirrors migrations 0003/0004 (which `db:push` does NOT run). REQUIRED before
+ * any HTTP integration test: the auth test-helper resolves the Principal to the
+ * `default` workspace, and `members-pg.integration.test.ts` truncates the
+ * `workspaces` table, so the row must be re-established per test (order-
+ * independent) or downstream inserts fail the workspace_id FK.
+ */
+export async function seedDefaultWorkspace(): Promise<void> {
+  const pool = await getPool();
+  await pool.query(
+    "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
+  );
+  await pool.query(
+    "INSERT INTO users (id, email, name) VALUES ('default-owner', 'owner@default.local', 'Default Owner') ON CONFLICT (id) DO NOTHING",
+  );
+  await pool.query(
+    "INSERT INTO workspace_users (workspace_id, user_id, role) VALUES ('default', 'default-owner', 'owner') ON CONFLICT DO NOTHING",
+  );
+}
+
+/**
  * Helper for tests: { Before each test, truncate; after suite, close. }
  * Mirror of packages/rag pattern.
  */
@@ -62,6 +83,10 @@ export function setupCleanDb(hooks: {
 }): void {
   hooks.beforeEach(async () => {
     await truncateAll();
+    // Re-establish the default workspace another suite (members-pg) may have
+    // truncated, so the auth helper's default-workspace Principal has a valid
+    // workspace_id FK target.
+    await seedDefaultWorkspace();
   });
   hooks.afterAll(async () => {
     await closePool();

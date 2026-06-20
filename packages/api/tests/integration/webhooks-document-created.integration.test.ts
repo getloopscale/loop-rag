@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, beforeEach, afterAll } from 'vitest';
 
-import { createApp } from '../../src/server/app.js';
+import { createTestApp as createApp } from './_helpers/auth.js';
 import { getPool, setupCleanDb } from './_helpers/db.js';
 
 const describeIntegration = process.env['LOOPKNOWLEDGE_PG_URI'] ? describe : describe.skip;

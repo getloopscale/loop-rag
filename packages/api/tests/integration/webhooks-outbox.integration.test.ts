@@ -20,7 +20,7 @@ import {
 import { createPostgresWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store-pg.js';
 import { runReconcileOnce } from '../../src/server/webhooks/webhook-reconciler.js';
 
-import { getPool } from './_helpers/db.js';
+import { getPool, seedDefaultWorkspace } from './_helpers/db.js';
 
 const describeIntegration = process.env['LOOPKNOWLEDGE_PG_URI'] ? describe : describe.skip;
 
@@ -31,6 +31,9 @@ describeIntegration('webhook outbox reconciler (r6) — real Postgres + pg-boss'
     const pool = await getPool();
     // CASCADE clears webhook_deliveries (FK ON DELETE CASCADE on endpoint_id).
     await pool.query('TRUNCATE TABLE webhook_endpoints CASCADE');
+    // members-pg may have truncated workspaces; re-establish 'default' for the
+    // endpoint workspace_id FK.
+    await seedDefaultWorkspace();
   });
 
   afterEach(async () => {
