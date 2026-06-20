@@ -15,7 +15,7 @@
  * Per ROADMAP § Princípios: plain `app.post/get/delete` (the `/openapi.json`
  * migration is in backlog slice `r4-api-openapi-public`).
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import {
   CreateWebhookEndpointParamsSchema,
   UpdateWebhookEndpointParamsSchema,
@@ -33,10 +33,50 @@ function notFound(c: Context, id: string): Response {
   return jsonErr(c, 404, { error: 'webhook_endpoint_not_found', id });
 }
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
+const owEndpoint = oz.object({ id: oz.string(), url: oz.string(), events: oz.array(oz.string()), active: oz.boolean() }).passthrough();
+const owErr = oz.object({ error: oz.string() }).passthrough();
+const owSEC = [{ bearerAuth: [] }];
+const owJsonErr = (description: string) => ({ description, content: { 'application/json': { schema: owErr } } });
+const webhookRouteDefs = [
+  createRoute({
+    method: 'post', path: '/v1/webhook_endpoints', security: owSEC, tags: ['webhooks'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ url: oz.string(), events: oz.array(oz.string()).optional() }).passthrough() } } } },
+    responses: { 201: { description: 'Endpoint created (secret returned once)', content: { 'application/json': { schema: owEndpoint } } }, 422: owJsonErr('Validation error') },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/webhook_endpoints', security: owSEC, tags: ['webhooks'],
+    request: { query: oz.object({ limit: oz.string().optional(), cursor: oz.string().optional() }) },
+    responses: { 200: { description: 'Paginated endpoints', content: { 'application/json': { schema: oz.object({ items: oz.array(owEndpoint) }).passthrough() } } } },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: { 200: { description: 'Endpoint', content: { 'application/json': { schema: owEndpoint } } }, 404: owJsonErr('Not found') },
+  }),
+  createRoute({
+    method: 'patch', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({}).passthrough() } } } },
+    responses: { 200: { description: 'Updated endpoint', content: { 'application/json': { schema: owEndpoint } } }, 404: owJsonErr('Not found'), 422: owJsonErr('Validation error') },
+  }),
+  createRoute({
+    method: 'delete', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: { 204: { description: 'Deleted' }, 404: owJsonErr('Not found') },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/webhook_deliveries', security: owSEC, tags: ['webhooks'],
+    request: { query: oz.object({ limit: oz.string().optional(), cursor: oz.string().optional(), endpoint_id: oz.string().optional() }) },
+    responses: { 200: { description: 'Paginated delivery audit log', content: { 'application/json': { schema: oz.object({ items: oz.array(oz.object({}).passthrough()) }).passthrough() } } } },
+  }),
+];
+
 export function registerWebhookRoutes(
   app: OpenAPIHono,
   repository: WebhookEndpointsRepository,
 ): void {
+  for (const def of webhookRouteDefs) app.openAPIRegistry.registerPath(def);
+
   app.post('/v1/webhook_endpoints', async (c) => {
     const body = await readJsonBody<Record<string, unknown>>(c);
     const parsed = CreateWebhookEndpointParamsSchema.safeParse(body);
