@@ -38,12 +38,12 @@ function bearer(role: WorkspaceRole): { Authorization: string } {
 }
 
 /** Each management route, with a body where the verb needs one. */
-const MANAGEMENT_ROUTES: ReadonlyArray<{
+const MANAGEMENT_ROUTES: readonly {
   readonly label: string;
   readonly path: string;
   readonly method: string;
   readonly body?: unknown;
-}> = [
+}[] = [
   { label: 'POST /v1/api_keys', path: '/v1/api_keys', method: 'POST', body: { name: 'ci' } },
   { label: 'GET /v1/api_keys', path: '/v1/api_keys', method: 'GET' },
   { label: 'DELETE /v1/api_keys/:id', path: '/v1/api_keys/akey_whatever', method: 'DELETE' },
