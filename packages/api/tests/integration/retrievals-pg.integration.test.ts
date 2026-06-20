@@ -20,7 +20,7 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import { createStubEmbedder } from '@usetheo/rag/embedders';
 import { createVectorRetriever } from '@usetheo/rag/retrievers';
 
-import { createApp } from '../../src/server/app.js';
+import { createTestApp as createApp } from './_helpers/auth.js';
 
 import { getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';
@@ -28,7 +28,7 @@ import { seedRetrievalCorpus, type SeededCorpus } from './_helpers/seed-corpus.j
 
 interface RetrievalResponse {
   trace_id: string;
-  results: Array<{ text: string; score: number; document_id: string }>;
+  results: { text: string; score: number; document_id: string }[];
 }
 
 describeIntegration('POST /v1/retrievals against real pgvector (R4.1.4 T5.1 — Goal gate)', () => {

@@ -80,7 +80,7 @@ describe('GET /v1/documents/{doc_id}/chunks (R4.1.7 T2.1)', () => {
   it('200 returns chunks for the specified document, sorted by index ASC', async () => {
     const res = await app.request('/v1/documents/doc_1/chunks');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { items: Array<{ id: string; index: number; text: string }> };
+    const body = (await res.json()) as { items: { id: string; index: number; text: string }[] };
     expect(body.items).toHaveLength(3);
     expect(body.items[0]!.index).toBe(0);
     expect(body.items[1]!.index).toBe(1);
@@ -100,11 +100,11 @@ describe('GET /v1/documents/{doc_id}/chunks (R4.1.7 T2.1)', () => {
   it('paginates with ?limit and returns next_cursor (EC-1: cursor = index)', async () => {
     const res1 = await app.request('/v1/documents/doc_1/chunks?limit=2');
     expect(res1.status).toBe(200);
-    const page1 = (await res1.json()) as { items: Array<{ index: number }>; next_cursor: number | null };
+    const page1 = (await res1.json()) as { items: { index: number }[]; next_cursor: number | null };
     expect(page1.items).toHaveLength(2);
     expect(page1.next_cursor).toBe(1); // last item's index
     const res2 = await app.request(`/v1/documents/doc_1/chunks?limit=2&cursor=${page1.next_cursor}`);
-    const page2 = (await res2.json()) as { items: Array<{ index: number }>; next_cursor: number | null };
+    const page2 = (await res2.json()) as { items: { index: number }[]; next_cursor: number | null };
     expect(page2.items).toHaveLength(1);
     expect(page2.items[0]!.index).toBe(2);
     expect(page2.next_cursor).toBeNull();
@@ -112,14 +112,14 @@ describe('GET /v1/documents/{doc_id}/chunks (R4.1.7 T2.1)', () => {
 
   it('does not leak chunks from other documents', async () => {
     const res = await app.request('/v1/documents/doc_2/chunks');
-    const body = (await res.json()) as { items: Array<{ id: string }> };
+    const body = (await res.json()) as { items: { id: string }[] };
     expect(body.items).toHaveLength(1);
     expect(body.items[0]!.id).toBe('chk_d');
   });
 
   it('includes nullable fields (token_count, page_number, section_title) in response', async () => {
     const res = await app.request('/v1/documents/doc_1/chunks');
-    const body = (await res.json()) as { items: Array<{ token_count: number | null; page_number: number | null; section_title: string | null }> };
+    const body = (await res.json()) as { items: { token_count: number | null; page_number: number | null; section_title: string | null }[] };
     expect(body.items[0]).toHaveProperty('token_count');
     expect(body.items[0]).toHaveProperty('page_number');
     expect(body.items[0]).toHaveProperty('section_title');

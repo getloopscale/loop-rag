@@ -68,7 +68,7 @@ describe('createTiktokenTokenizer (T1.2)', () => {
 
   it('EC-7: dispose during in-flight encode loop — pending encodes complete OR throw, no segfault', () => {
     const tok = createTiktokenTokenizer();
-    const results: Array<{ ok: true; len: number } | { ok: false; err: unknown }> =
+    const results: ({ ok: true; len: number } | { ok: false; err: unknown })[] =
       [];
     for (let i = 0; i < 50; i++) {
       try {
