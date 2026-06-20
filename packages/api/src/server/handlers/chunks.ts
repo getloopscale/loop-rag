@@ -36,6 +36,8 @@ const ChunkResponseSchema = z.object({
 const listChunksRoute = createRoute({
   method: 'get',
   path: '/v1/documents/{doc_id}/chunks',
+  // r4-api-openapi-public (D2): protected /v1 route carries the bearerAuth scheme.
+  security: [{ bearerAuth: [] }],
   request: {
     params: z.object({ doc_id: z.string() }),
     query: z.object({ limit: z.string().optional(), cursor: z.string().optional() }),
@@ -59,6 +61,8 @@ const listChunksRoute = createRoute({
 const getChunkRoute = createRoute({
   method: 'get',
   path: '/v1/chunks/{id}',
+  // r4-api-openapi-public (D2): protected /v1 route carries the bearerAuth scheme.
+  security: [{ bearerAuth: [] }],
   request: { params: z.object({ id: z.string() }) },
   responses: {
     200: {
