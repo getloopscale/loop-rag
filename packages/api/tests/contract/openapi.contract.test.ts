@@ -1,10 +1,77 @@
 /**
- * r4-api-openapi-public T2.1 — contract tests for /v1/openapi.json.
+ * r4-api-openapi-public T2.1 + T6.1 — contract tests for /v1/openapi.json.
+ *
+ * T6.1 adds an `it.each` over all 36 v1 routes (3 existing healthz+chunks +
+ * 33 migrated domain routes) asserting each `spec.paths[path][method]` is
+ * present, the `bearerAuth` security scheme is documented, every protected
+ * route carries it, and `/v1/healthz` stays auth-exempt (no security).
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import { BearerAuthVerifier } from '../../src/server/auth/bearer-verifier.js';
+
+/**
+ * The complete public v1 contract: [method, path] for all 36 operations.
+ * Paths use the OpenAPI `{param}` form (NOT Hono's `:param`). This list is
+ * the safety net for the large mechanical createRoute migration — any missing
+ * `registerPath` or `{param}`-form typo fails the matching row.
+ */
+const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
+  // existing (rc.18)
+  ['get', '/v1/healthz'],
+  ['get', '/v1/documents/{doc_id}/chunks'],
+  ['get', '/v1/chunks/{id}'],
+  // collections (5)
+  ['post', '/v1/collections'],
+  ['get', '/v1/collections'],
+  ['get', '/v1/collections/{id}'],
+  ['patch', '/v1/collections/{id}'],
+  ['delete', '/v1/collections/{id}'],
+  // documents (10)
+  ['post', '/v1/documents/raw'],
+  ['post', '/v1/documents/url'],
+  ['post', '/v1/documents'],
+  ['get', '/v1/documents'],
+  ['get', '/v1/documents/{id}'],
+  ['patch', '/v1/documents/{id}'],
+  ['delete', '/v1/documents/{id}'],
+  ['post', '/v1/documents/{id}/retry'],
+  ['put', '/v1/documents/{id}/raw'],
+  ['put', '/v1/documents/{id}/url'],
+  // documents-content (3)
+  ['get', '/v1/documents/{id}/content'],
+  ['get', '/v1/documents/{id}/summary'],
+  ['put', '/v1/documents/{id}/file'],
+  // retrievals (1) + answers (1)
+  ['post', '/v1/retrievals'],
+  ['post', '/v1/answers'],
+  // webhooks (6)
+  ['post', '/v1/webhook_endpoints'],
+  ['get', '/v1/webhook_endpoints'],
+  ['get', '/v1/webhook_endpoints/{id}'],
+  ['patch', '/v1/webhook_endpoints/{id}'],
+  ['delete', '/v1/webhook_endpoints/{id}'],
+  ['get', '/v1/webhook_deliveries'],
+  // api_keys (3)
+  ['post', '/v1/api_keys'],
+  ['get', '/v1/api_keys'],
+  ['delete', '/v1/api_keys/{id}'],
+  // members (4)
+  ['get', '/v1/members'],
+  ['post', '/v1/members'],
+  ['patch', '/v1/members/{user_id}'],
+  ['delete', '/v1/members/{user_id}'],
+];
+
+interface OperationObject {
+  readonly security?: readonly Record<string, unknown>[];
+  readonly responses?: Record<string, unknown>;
+}
+interface SpecDoc {
+  readonly paths: Record<string, Record<string, OperationObject>>;
+  readonly components?: { securitySchemes?: Record<string, unknown> };
+}
 
 describe('GET /v1/openapi.json (r4-api-openapi-public)', () => {
   it('returns valid OpenAPI 3.1 JSON', async () => {
@@ -57,5 +124,45 @@ describe('GET /v1/openapi.json (r4-api-openapi-public)', () => {
     const app = createApp({ authVerifier: new BearerAuthVerifier('secret-key') });
     const res = await app.request('/v1/collections');
     expect(res.status).toBe(401); // auth enforced on non-exempt paths
+  });
+});
+
+describe('GET /v1/openapi.json — complete v1 contract (T6.1)', () => {
+  let spec: SpecDoc;
+
+  beforeAll(async () => {
+    const app = createApp({});
+    spec = (await (await app.request('/v1/openapi.json')).json()) as SpecDoc;
+  });
+
+  it('documents all 36 v1 operations (no more, no fewer)', () => {
+    const total = Object.values(spec.paths).reduce(
+      (acc, ops) => acc + Object.keys(ops).length,
+      0,
+    );
+    expect(total).toBe(ALL_V1_ROUTES.length);
+  });
+
+  it.each(ALL_V1_ROUTES)('documents %s %s in the spec', (method, path) => {
+    expect(spec.paths[path]?.[method]).toBeDefined();
+  });
+
+  it('documents the bearerAuth security scheme', () => {
+    expect(spec.components?.securitySchemes?.['bearerAuth']).toEqual({
+      type: 'http',
+      scheme: 'bearer',
+      description: expect.stringContaining('Bearer'),
+    });
+  });
+
+  it.each(ALL_V1_ROUTES.filter(([, p]) => p !== '/v1/healthz'))(
+    'protects %s %s with bearerAuth',
+    (method, path) => {
+      expect(spec.paths[path]?.[method]?.security).toEqual([{ bearerAuth: [] }]);
+    },
+  );
+
+  it('keeps /v1/healthz auth-exempt (no security in spec)', () => {
+    expect(spec.paths['/v1/healthz']?.['get']?.security).toBeUndefined();
   });
 });

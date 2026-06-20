@@ -10,7 +10,7 @@
  * Every repository call is scoped by `getPrincipal(c).workspaceId`, so a key id
  * from another workspace resolves to 404 (mirrors the IDOR gate from Slice 1).
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 
 import { roleSatisfies } from '../auth/auth-verifier.js';
 import { getPrincipal, requireRole } from '../middleware/auth.js';
@@ -22,11 +22,37 @@ import { readJsonBody } from './_internal/helpers.js';
 
 const MAX_NAME_LEN = 200;
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
+const okErr = oz.object({ error: oz.string() }).passthrough();
+const okSEC = [{ bearerAuth: [] }];
+const apiKeysRouteDefs = [
+  createRoute({
+    method: 'post', path: '/v1/api_keys', security: okSEC, tags: ['api_keys'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ name: oz.string(), user_id: oz.string().optional() }) } } } },
+    responses: {
+      201: { description: 'API key minted (raw token returned once)', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      403: { description: 'Insufficient role', content: { 'application/json': { schema: okErr } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: okErr } } },
+    },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/api_keys', security: okSEC, tags: ['api_keys'],
+    responses: { 200: { description: 'List of API keys (redacted)', content: { 'application/json': { schema: oz.object({ items: oz.array(oz.object({}).passthrough()) }) } } } },
+  }),
+  createRoute({
+    method: 'delete', path: '/v1/api_keys/{id}', security: okSEC, tags: ['api_keys'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: { 204: { description: 'Revoked' }, 404: { description: 'Not found', content: { 'application/json': { schema: okErr } } } },
+  }),
+];
+
 export function registerApiKeysRoutes(
   app: OpenAPIHono,
   repository: ApiKeysRepository,
   membersRepository: MembersRepository,
 ): void {
+  for (const def of apiKeysRouteDefs) app.openAPIRegistry.registerPath(def);
+
   app.post('/v1/api_keys', requireRole('admin'), async (c) => {
     const body = await readJsonBody<Record<string, unknown>>(c);
     const name = body['name'];

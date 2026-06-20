@@ -4,7 +4,7 @@
  * Separate handler from documents.ts (SRP — documents.ts is 642 LoC).
  * Ragie parity roadmap M1 quick wins.
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from 'looprag/pipeline';
 import type PgBoss from 'pg-boss';
 
@@ -25,10 +25,46 @@ export interface DocumentsContentDeps {
   readonly queue?: PgBoss | undefined;
 }
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
+const ocErr = oz.object({ error: oz.string() }).passthrough();
+const ocSEC = [{ bearerAuth: [] }];
+const documentsContentRouteDefs = [
+  createRoute({
+    method: 'get', path: '/v1/documents/{id}/content', security: ocSEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: {
+      200: { description: 'Document text content', content: { 'application/json': { schema: oz.object({ content: oz.string() }) } } },
+      404: { description: 'Not found / no content', content: { 'application/json': { schema: ocErr } } },
+    },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/documents/{id}/summary', security: ocSEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: {
+      200: { description: 'LLM-generated summary', content: { 'application/json': { schema: oz.object({ summary: oz.string(), document_id: oz.string() }) } } },
+      404: { description: 'Not found / no content', content: { 'application/json': { schema: ocErr } } },
+      503: { description: 'Pipeline unavailable', content: { 'application/json': { schema: ocErr } } },
+    },
+  }),
+  createRoute({
+    method: 'put', path: '/v1/documents/{id}/file', security: ocSEC, tags: ['documents'],
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any() }) } } } },
+    responses: {
+      202: { description: 'File replaced; re-ingest enqueued', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      404: { description: 'Not found', content: { 'application/json': { schema: ocErr } } },
+      413: { description: 'File too large', content: { 'application/json': { schema: ocErr } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: ocErr } } },
+      503: { description: 'Queue unavailable', content: { 'application/json': { schema: ocErr } } },
+    },
+  }),
+];
+
 export function registerDocumentsContentRoutes(
   app: OpenAPIHono,
   deps: DocumentsContentDeps,
 ): void {
+  for (const def of documentsContentRouteDefs) app.openAPIRegistry.registerPath(def);
+
   // GET /v1/documents/:id/content — returns metadata.raw_content
   app.get('/v1/documents/:id/content', async (c) => {
     const id = c.req.param('id');
