@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto';
 
 import { createId } from '@paralleldrive/cuid2';
 import { webhook_deliveries, webhook_endpoints } from 'looprag/vectorstore';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -90,6 +90,7 @@ function mapDeliveryRow(row: DeliveryRow): WebhookDeliveryRecord {
     delivered_at: row.delivered_at?.toISOString() ?? null,
     failed_at: row.failed_at?.toISOString() ?? null,
     next_retry_at: row.next_retry_at?.toISOString() ?? null,
+    enqueued_at: row.enqueued_at?.toISOString() ?? null,
     created_at: row.created_at.toISOString(),
   };
 }
@@ -276,6 +277,48 @@ export function createPostgresWebhookEndpointsRepository(pool: Pool): WebhookEnd
         .where(eq(webhook_deliveries.id, deliveryId))
         .returning({ id: webhook_deliveries.id });
       return result.length > 0;
+    },
+
+    async claimOrphanedDeliveries(args: { limit: number; olderThan: Date }) {
+      // r6-api-webhook-outbox (ADR D3): claim orphaned deliveries — no terminal
+      // state, never enqueued, older than the threshold (the original send
+      // never landed). FOR UPDATE SKIP LOCKED lets concurrent reconcilers claim
+      // disjoint batches without blocking. Idempotency of the actual re-enqueue
+      // is guaranteed by pg-boss singletonKey=delivery_id (ADR D2), so the claim
+      // does not stamp inside the lock — the reconciler stamps after a
+      // successful send (a send failure leaves the row claimable next tick).
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .select({
+            id: webhook_deliveries.id,
+            endpoint_id: webhook_deliveries.endpoint_id,
+            payload: webhook_deliveries.payload,
+          })
+          .from(webhook_deliveries)
+          .where(
+            and(
+              isNull(webhook_deliveries.delivered_at),
+              isNull(webhook_deliveries.failed_at),
+              isNull(webhook_deliveries.enqueued_at),
+              lt(webhook_deliveries.created_at, args.olderThan),
+            ),
+          )
+          .orderBy(asc(webhook_deliveries.created_at))
+          .limit(args.limit)
+          .for('update', { skipLocked: true });
+        return rows.map((r) => ({
+          id: r.id,
+          endpoint_id: r.endpoint_id,
+          payload: r.payload as Record<string, unknown>,
+        }));
+      });
+    },
+
+    async stampEnqueued(deliveryId: string, at: Date): Promise<void> {
+      await db
+        .update(webhook_deliveries)
+        .set({ enqueued_at: at })
+        .where(eq(webhook_deliveries.id, deliveryId));
     },
   };
 }

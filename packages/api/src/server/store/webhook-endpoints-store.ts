@@ -90,12 +90,26 @@ export interface WebhookDeliveryRecord {
   readonly delivered_at: string | null;
   readonly failed_at: string | null;
   readonly next_retry_at: string | null;
+  // r6-api-webhook-outbox: stamped after a successful queue.send; NULL means
+  // the original send never landed (the H1 crash window).
+  readonly enqueued_at: string | null;
   readonly created_at: string;
 }
 
 export interface RecordDeliveryInput {
   readonly endpoint_id: string;
   readonly event_type: string;
+  readonly payload: Record<string, unknown>;
+}
+
+/**
+ * r6-api-webhook-outbox: the minimal shape the reconciler needs to re-enqueue
+ * an orphaned delivery (delivery_id as the pg-boss singletonKey, endpoint_id +
+ * payload for the job data).
+ */
+export interface OrphanedDelivery {
+  readonly id: string;
+  readonly endpoint_id: string;
   readonly payload: Record<string, unknown>;
 }
 
@@ -133,6 +147,18 @@ export interface WebhookEndpointsRepository {
   ): Promise<PaginatedList<WebhookDeliveryRecord>>;
   markDelivered(deliveryId: string, at: Date): Promise<boolean>;
   markFailed(deliveryId: string, input: MarkFailedInput): Promise<boolean>;
+  /**
+   * r6-api-webhook-outbox: claim up to `limit` orphaned deliveries — rows with
+   * no terminal state and never enqueued, older than `olderThan` (the original
+   * send never landed). The PG adapter uses `FOR UPDATE SKIP LOCKED` so
+   * concurrent reconcilers claim disjoint batches.
+   */
+  claimOrphanedDeliveries(args: {
+    limit: number;
+    olderThan: Date;
+  }): Promise<readonly OrphanedDelivery[]>;
+  /** r6-api-webhook-outbox: mark a delivery as enqueued (narrows the orphan scan). */
+  stampEnqueued(deliveryId: string, at: Date): Promise<void>;
 }
 
 function generateSecret(): string {
@@ -255,6 +281,7 @@ export function createInMemoryWebhookEndpointsRepository(): WebhookEndpointsRepo
         delivered_at: null,
         failed_at: null,
         next_retry_at: null,
+        enqueued_at: null,
         created_at: new Date().toISOString(),
       };
       deliveries.set(id, record);
@@ -291,6 +318,30 @@ export function createInMemoryWebhookEndpointsRepository(): WebhookEndpointsRepo
         next_retry_at: input.next_retry_at?.toISOString() ?? null,
       });
       return Promise.resolve(true);
+    },
+    claimOrphanedDeliveries(args) {
+      // In-memory: no real row locking (single-threaded test double); filter
+      // for the orphan predicate, oldest-first, capped at `limit`. The PG
+      // adapter provides the real FOR UPDATE SKIP LOCKED concurrency guarantee.
+      const orphans = Array.from(deliveries.values())
+        .filter(
+          (d) =>
+            d.delivered_at === null &&
+            d.failed_at === null &&
+            d.enqueued_at === null &&
+            new Date(d.created_at) < args.olderThan,
+        )
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .slice(0, args.limit)
+        .map((d) => ({ id: d.id, endpoint_id: d.endpoint_id, payload: d.payload }));
+      return Promise.resolve(orphans);
+    },
+    stampEnqueued(deliveryId, at) {
+      const existing = deliveries.get(deliveryId);
+      if (existing !== undefined) {
+        deliveries.set(deliveryId, { ...existing, enqueued_at: at.toISOString() });
+      }
+      return Promise.resolve();
     },
   };
 }
