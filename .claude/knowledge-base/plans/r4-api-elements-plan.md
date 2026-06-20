@@ -257,8 +257,8 @@ function makeExtractElements(impls: Record<ElementFormat, ElementExtractor>):
 
 #### TDD
 ```
-RED:     dispatcher_routes_markdown_to_markdown_impl() — stub impls, assert correct impl called
-RED:     dispatcher_throws_on_unknown_format() — assert UnknownElementFormatError
+RED:     test_dispatcher_routes_markdown_to_markdown_impl() — stub impls, assert correct impl called
+RED:     test_dispatcher_throws_on_unknown_format() — assert UnknownElementFormatError
 GREEN:   implement interface + dispatcher
 REFACTOR: None expected
 VERIFY:  pnpm --filter looprag test -t "element extractor dispatch"
@@ -329,14 +329,14 @@ extract({content, documentId}):
 
 #### TDD
 ```
-RED:     markdown_heading_becomes_title_with_level() — '# Hi' → {kind:'title',level:1,text:'Hi'} and slice(start,end) round-trips
-RED:     markdown_code_fence_becomes_code_with_language() — ```ts block → {kind:'code',language:'ts'}
-RED:     markdown_table_becomes_table_rows() — pipe table → rows string[][], has_header true
-RED:     markdown_image_becomes_figure_with_caption() — ![cap](url) → {kind:'figure',caption:'cap'}
-RED:     markdown_paragraph_becomes_text() — plain para → {kind:'text'}; slice round-trips
-RED:     markdown_node_without_position_is_skipped() — EC-3: synthetic node, position null → skipped, no throw
-RED:     markdown_table_cell_with_bold_renders_plain_text() — EC-5: `**x**` cell → row "x"
-RED:     markdown_offsets_round_trip_with_unicode() — EC-6: content with é/emoji → slice(start,end)===text holds
+RED:     test_markdown_heading_becomes_title_with_level() — '# Hi' → {kind:'title',level:1,text:'Hi'} and slice(start,end) round-trips
+RED:     test_markdown_code_fence_becomes_code_with_language() — ```ts block → {kind:'code',language:'ts'}
+RED:     test_markdown_table_becomes_table_rows() — pipe table → rows string[][], has_header true
+RED:     test_markdown_image_becomes_figure_with_caption() — ![cap](url) → {kind:'figure',caption:'cap'}
+RED:     test_markdown_paragraph_becomes_text() — plain para → {kind:'text'}; slice round-trips
+RED:     test_markdown_node_without_position_is_skipped() — EC-3: synthetic node, position null → skipped, no throw
+RED:     test_markdown_table_cell_with_bold_renders_plain_text() — EC-5: `**x**` cell → row "x"
+RED:     test_markdown_offsets_round_trip_with_unicode() — EC-6: content with é/emoji → slice(start,end)===text holds
 GREEN:   implement extractor
 REFACTOR: extract mapNodeToElement helper if file approaches budget
 VERIFY:  pnpm --filter looprag test -t "markdown element extractor"
@@ -384,13 +384,13 @@ packages/core/src/domain/elements/html-extractor.test.ts (NEW) — RED tests
 
 #### TDD
 ```
-RED:     html_h2_becomes_title_level_2()
-RED:     html_pre_code_becomes_code_with_language()
-RED:     html_table_becomes_table_rows()
-RED:     html_img_becomes_figure_with_caption()
-RED:     html_p_becomes_text() — slice(start,end) round-trips
-RED:     html_node_without_position_is_skipped() — EC-3
-RED:     html_td_with_inline_markup_renders_plain_text() — EC-5: <td><b>x</b></td> → "x"
+RED:     test_html_h2_becomes_title_level_2()
+RED:     test_html_pre_code_becomes_code_with_language()
+RED:     test_html_table_becomes_table_rows()
+RED:     test_html_img_becomes_figure_with_caption()
+RED:     test_html_p_becomes_text() — slice(start,end) round-trips
+RED:     test_html_node_without_position_is_skipped() — EC-3
+RED:     test_html_td_with_inline_markup_renders_plain_text() — EC-5: <td><b>x</b></td> → "x"
 GREEN:   implement
 REFACTOR: share kind-builder helpers with markdown if a clean shared module emerges (else duplicate — DRY is about knowledge, not lines)
 VERIFY:  pnpm --filter looprag test -t "html element extractor"
@@ -439,9 +439,9 @@ packages/core/src/domain/elements/text-extractor.test.ts (NEW) — RED tests
 
 #### TDD
 ```
-RED:     text_two_paragraphs_becomes_two_text_elements() — slice round-trips for both
-RED:     text_empty_input_yields_no_elements()
-RED:     text_single_paragraph_one_element()
+RED:     test_text_two_paragraphs_becomes_two_text_elements() — slice round-trips for both
+RED:     test_text_empty_input_yields_no_elements()
+RED:     test_text_single_paragraph_one_element()
 GREEN:   implement
 REFACTOR: None expected
 VERIFY:  pnpm --filter looprag test -t "text element extractor"
@@ -507,10 +507,10 @@ extract({content /* Uint8Array */, documentId}):
 
 #### TDD
 ```
-RED:     pdf_single_line_bbox_is_top_left_flipped() — fixture with known coords → assert exact x0/y0/x1/y1 per D5 formula
-RED:     pdf_nonzero_mediabox_y0_bbox_correct() — EC-1: fixture page with MediaBox y0≠0 → y-flip uses height=view[3]-view[1]
-RED:     pdf_multipage_assigns_correct_page_numbers() — 2-page fixture → page 1 and 2 present
-RED:     pdf_empty_page_skipped()
+RED:     test_pdf_single_line_bbox_is_top_left_flipped() — fixture with known coords → assert exact x0/y0/x1/y1 per D5 formula
+RED:     test_pdf_nonzero_mediabox_y0_bbox_correct() — EC-1: fixture page with MediaBox y0≠0 → y-flip uses height=view[3]-view[1]
+RED:     test_pdf_multipage_assigns_correct_page_numbers() — 2-page fixture → page 1 and 2 present
+RED:     test_pdf_empty_page_skipped()
 GREEN:   implement
 REFACTOR: extract groupByEOL + unionFlip helpers
 VERIFY:  pnpm --filter looprag test -t "pdf element extractor"
@@ -562,7 +562,7 @@ packages/core/src/infrastructure/db/migrations/meta/_journal.json — append idx
 
 #### TDD
 ```
-RED:     elements_table_shape_test() — import schema; assert columns + unique index exist (drizzle introspection / type test)
+RED:     test_elements_table_shape_test() — import schema; assert columns + unique index exist (drizzle introspection / type test)
 GREEN:   add table + generate migration
 REFACTOR: None expected
 VERIFY:  pnpm --filter looprag exec drizzle-kit generate && pnpm -r typecheck
@@ -607,13 +607,13 @@ packages/api/tests/integration/elements-pg.integration.test.ts (NEW) — RED int
 
 #### TDD
 ```
-RED:     elements_inmemory_list_cursor_pagination_no_dup() — seed 4, page limit 2 twice, assert no overlap
-RED:     elements_inmemory_get_by_id_and_404()
-RED:     elements_inmemory_delete_by_document_id()
-RED:     elements_insertMany_empty_is_noop() — EC-2: insertMany([]) returns 0, no SQL built
-RED (integration): elements_pg_insertMany_then_list_round_trips() — real Postgres
-RED (integration): elements_pg_insertMany_idempotent_on_conflict() — EC-4: same (doc,index) twice → no dup
-RED (integration): elements_pg_cascade_on_document_delete()
+RED:     test_elements_inmemory_list_cursor_pagination_no_dup() — seed 4, page limit 2 twice, assert no overlap
+RED:     test_elements_inmemory_get_by_id_and_404()
+RED:     test_elements_inmemory_delete_by_document_id()
+RED:     test_elements_insertMany_empty_is_noop() — EC-2: insertMany([]) returns 0, no SQL built
+RED: test_elements_pg_insertMany_then_list_round_trips() (integration) — real Postgres
+RED: test_elements_pg_insertMany_idempotent_on_conflict() (integration) — EC-4: same (doc,index) twice → no dup
+RED: test_elements_pg_cascade_on_document_delete() (integration)
 GREEN:   implement both impls
 REFACTOR: None expected
 VERIFY:  LOOPKNOWLEDGE_PG_URI=... pnpm --filter looprag-api test -t "elements"
@@ -669,11 +669,11 @@ packages/api/tests/integration/elements-ingest.integration.test.ts (NEW) — RED
 
 #### TDD
 ```
-RED:     element_ingest_dispatches_markdown_and_persists() — stub repo, assert insertMany called with md elements
-RED:     element_ingest_swallows_extractor_error() — extractor throws → no throw, failedCounter incremented
-RED:     element_ingest_empty_document_no_failure() — EC-2: empty content → [] → insertMany noop, no failedCounter bump
-RED (integration): upload_markdown_document_then_list_elements() — POST then GET /elements returns elements; elements_extracted_total > 0
-RED (integration): element_ingest_idempotent_on_recreate() — EC-4: re-create same doc → same N elements, no dup
+RED:     test_element_ingest_dispatches_markdown_and_persists() — stub repo, assert insertMany called with md elements
+RED:     test_element_ingest_swallows_extractor_error() — extractor throws → no throw, failedCounter incremented
+RED:     test_element_ingest_empty_document_no_failure() — EC-2: empty content → [] → insertMany noop, no failedCounter bump
+RED: test_upload_markdown_document_then_list_elements() (integration) — POST then GET /elements returns elements; elements_extracted_total > 0
+RED: test_element_ingest_idempotent_on_recreate() (integration) — EC-4: re-create same doc → same N elements, no dup
 GREEN:   implement orchestrator + wire call sites
 REFACTOR: None expected
 VERIFY:  LOOPKNOWLEDGE_PG_URI=... pnpm --filter looprag-api test -t "element"
@@ -718,7 +718,7 @@ packages/api/tests/integration/elements-ingest.integration.test.ts — extend: r
 
 #### TDD
 ```
-RED (integration): reupload_document_replaces_elements() — upload md, re-PUT different md, assert old elements gone + new present
+RED: test_reupload_document_replaces_elements() (integration) — upload md, re-PUT different md, assert old elements gone + new present
 GREEN:   wire delete+reextract
 REFACTOR: None expected
 VERIFY:  LOOPKNOWLEDGE_PG_URI=... pnpm --filter looprag-api test -t "element"
@@ -769,11 +769,11 @@ packages/api/tests/integration/elements-api.integration.test.ts (NEW) — RED li
 
 #### TDD
 ```
-RED (integration): list_elements_by_document_paginated_no_dup()
-RED (integration): get_element_by_id_and_404()
-RED (integration): list_elements_unknown_document_404()
-RED (integration): cross_workspace_element_access_404()
-RED (integration): cursor_non_integer_422()
+RED: test_list_elements_by_document_paginated_no_dup() (integration)
+RED: test_get_element_by_id_and_404() (integration)
+RED: test_list_elements_unknown_document_404() (integration)
+RED: test_cross_workspace_element_access_404() (integration)
+RED: test_cursor_non_integer_422() (integration)
 GREEN:   implement handler + routes + wiring
 REFACTOR: None expected
 VERIFY:  LOOPKNOWLEDGE_PG_URI=... pnpm --filter looprag-api test -t "elements api"
@@ -811,8 +811,8 @@ packages/api/tests/contract/openapi.contract.test.ts — add 2 routes; count 36�
 
 #### TDD
 ```
-RED:     it.each asserts the 2 element routes present → fails before T5.1 registers them
-RED:     count test expects 38 → fails until both registered
+RED:     test_it.each asserts the 2 element routes present → fails before T5.1 registers them
+RED:     test_count test expects 38 → fails until both registered
 GREEN:   (already registered in T5.1) — this task makes the assertion explicit
 REFACTOR: None expected
 VERIFY:  pnpm --filter looprag-api test -t openapi
