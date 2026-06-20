@@ -11,7 +11,7 @@
 - **R4.1.5** Answers (full RAG via `pipeline.answer` + `createApp({llmProvider})`) **DONE** (rc.14);
 - **R4.1.6** Webhooks (HMAC-SHA256 + retry/backoff + DLQ + delivery audit) **DONE** (rc.15);
 - **`r4-api-auth-baseline`** (Bearer `AuthVerifier` middleware) **DONE** (rc.17);
-- **`r4-api-openapi-public`** (`GET /v1/openapi.json` 3.1) **PARCIAL** (rc.18 — só healthz + 2 chunks no spec; demais `/v1` ainda usam `app.get/post` plano);
+- **`r4-api-openapi-public`** (`GET /v1/openapi.json` 3.1) **DONE** (rc.29 — 36 operações no spec: todos os 8 domínios registrados via `createRoute`+`registerPath` (register-only, ADR D1/0004) + esquema `bearerAuth`; healthz auth-exempt);
 - **`r4-api-rate-limiting`** (sliding-window in-memory + 429/Retry-After) **DONE** (rc.19);
 - **`r4-api-workspace-isolation`** (`workspaces`/`api_keys`, `workspace_id` scoping, IDOR fechado) **DONE** (rc.26);
 - **`r4-api-workspace-members`** (membros + papéis owner/admin/member, `requireRole`, endpoints api_keys/members) **DONE** (rc.26);
@@ -20,12 +20,12 @@
 - test/dev-tooling hygiene (suíte de integração 44/44, migration journal `idx:2`, lint cobrindo `tests/`) **DONE** (rc.28);
 - **R4.1.7 chunks** (`GET /v1/documents/{id}/chunks` + `/v1/chunks/{id}`) **DONE** (incluídos no spec em rc.18).
 
-Versão `@usetheo/rag-api` (`packages/api/package.json`): `0.0.0-rc.0` (não versionada por-package; segue a tag macro). Tag git mais recente: **`v0.0.0-rc.28`**. **Próximos candidatos (não-shippados, ver § Backlog ativo):** completar `r4-api-openapi-public` (migrar todos `/v1` para `app.openapi(createRoute)`), **R4.1.7 elements**, `r4-api-error-handling` (global `app.onError`), `r4-api-observability` (OTel), `r4-api-worker-horizontal-scale`. Ver [release record rc.28](../../.claude/knowledge-base/releases/v0.0.0-rc.28-release.md).
+Versão `@usetheo/rag-api` (`packages/api/package.json`): `0.0.0-rc.0` (não versionada por-package; segue a tag macro). Tag git mais recente: **`v0.0.0-rc.29`**. **Próximos candidatos (não-shippados, ver § Backlog ativo):** **R4.1.7 elements** (próximo elegível, sem bloqueador), `r4-api-error-handling` (global `app.onError`, Rule-of-3 atingida), `r4-api-observability` (OTel, bloqueado por R2.4), `r4-api-worker-horizontal-scale`. Ver [release record rc.29](../../.claude/knowledge-base/releases/v0.0.0-rc.29-release.md).
 
 ## Princípios
 
 - **Um endpoint por contrato Zod.** Toda rota REST reusa o schema da lib (`@usetheo/rag/contract/*`) como source of truth para request/response. Sem definir tipos paralelos.
-- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. **Estado atual (2026-06-20, rc.28)**: `GET /v1/openapi.json` (OpenAPI 3.1) é publicado desde rc.18, mas o spec só inclui `healthz` + os 2 endpoints de `chunks` (que migraram para `createRoute`). Os demais handlers v1 (collections / documents / retrievals / answers / webhooks / api_keys / members) ainda usam `app.post()`/`app.get()` plano e **NÃO aparecem no spec**. Completar a migração para `app.openapi(createRoute(...), handler)` em todos os endpoints é o remanescente do slice `r4-api-openapi-public` (ver § Backlog ativo) — honestidade Inquebrável Rule 3.
+- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. **Estado atual (2026-06-20, rc.29)**: `GET /v1/openapi.json` (OpenAPI 3.1) documenta **todas as 36 operações `/v1`** — os 8 domínios (collections / documents / documents-content / retrievals / answers / webhooks / api_keys / members) foram registrados via `createRoute(...)` + `app.openAPIRegistry.registerPath(...)` (**register-only**, ADR D1/0004: handlers permanecem `app.get/post`, zero mudança de comportamento — `app.openapi` não é usado pois montaria validadores de request que quebrariam os 422 bespoke). Esquema de segurança `bearerAuth` declarado; rotas protegidas marcam `security`; `healthz` + `openapi.json` auth-exempt. Slice `r4-api-openapi-public` **COMPLETO (rc.29)**.
 - **Fatias por domínio, não por endpoint.** Uma fatia entrega TODOS os endpoints de UM domínio (CRUD + webhooks relacionados), em vez de salpicar POST aqui, GET ali. Reduz orphans + force-revisita do domínio.
 - **Pipeline reuse.** `/documents` POST consome `@usetheo/rag/pipeline.ingest`; `/retrievals` POST consome `pipeline.query`; `/answers` POST consome `pipeline.answer`. Zero re-implementação.
 - **DIP nas integrações.** Pool Postgres, embedder, LLM provider são injetados em `createApp(options)`, não hard-coded. Stub providers para CI/teste.
@@ -146,7 +146,7 @@ Estas fatias não pertencem a um domínio; vivem horizontalmente. Slugs descriti
 |---|---|---|
 | `r4-api-dogfood-run` | `cycle-dogfood-run` + golden rule + `/dogfood-run` skill + runner + ADR 0002 | ✅ **DONE (rc.9)** |
 | `r4-api-auth-baseline` | Bearer `AuthVerifier` middleware (`THEORAG_API_KEY`), DIP em `createApp` | ✅ **DONE (rc.17)**; estendido por workspace-isolation (rc.26) |
-| `r4-api-openapi-public` | Publicar OpenAPI 3.1 em `GET /v1/openapi.json` + migrar endpoints | 🟡 **PARCIAL (rc.18)** — infra + healthz + chunks no spec; **falta** migrar collections/documents/retrievals/answers/webhooks/api_keys/members |
+| `r4-api-openapi-public` | Publicar OpenAPI 3.1 em `GET /v1/openapi.json` + migrar endpoints | ✅ **DONE (rc.29)** — 36 operações no spec (8 domínios via `createRoute`+`registerPath`, register-only ADR D1/0004) + esquema `bearerAuth`; healthz auth-exempt |
 | `r4-api-rate-limiting` | Rate limit por chave (sliding-window in-memory, `THEORAG_RATE_LIMIT_RPM`, 429 + Retry-After) | ✅ **DONE (rc.19)** |
 | `r4-api-observability` | OTel tracing per request + structured logs + request id | ❌ **PENDENTE** (bloqueador: R2.4 lib spans) |
 | `r4-api-deploy` | Dockerfile prod + CI release pipeline + healthz 2-tier | 🟡 **PARCIAL** — `packages/api/Dockerfile` existe; release pipeline via `/release` (manual); healthz 2-tier pendente |
@@ -190,7 +190,7 @@ R4.1.7 chunks/elements (read-only)
 r4-api-observability  +  r4-api-rate-limiting  (tail)
 ```
 
-**Estado (rc.28):** toda a cadeia linear acima — collections → documents → worker → retrievals → answers → openapi/auth/rate-limit/deploy → R4.1.7 chunks — está **shippada** (rc.9–rc.28), mais a camada de multi-tenancy/RBAC (rc.26) e a hardening da auditoria (rc.27). Remanescentes: R4.1.7 **elements**, completar `r4-api-openapi-public`, `r4-api-error-handling`, `r4-api-observability` (tail).
+**Estado (rc.29):** toda a cadeia linear acima — collections → documents → worker → retrievals → answers → openapi/auth/rate-limit/deploy → R4.1.7 chunks — está **shippada** (rc.9–rc.29), mais a camada de multi-tenancy/RBAC (rc.26), a hardening da auditoria (rc.27) e o contrato OpenAPI público completo (rc.29). Remanescentes: R4.1.7 **elements** (próximo elegível), `r4-api-error-handling`, `r4-api-observability` (tail).
 
 R2.1 (hybrid retrieval na lib) destrava `strategy: 'keyword'|'hybrid'` no R4.1.4 — sem R2.1, endpoint retorna 501. R3.3 (streaming SSE na lib) destrava streaming no R4.1.5.
 
