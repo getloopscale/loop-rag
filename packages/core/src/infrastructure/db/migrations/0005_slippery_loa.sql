@@ -1,0 +1,2 @@
+ALTER TABLE "webhook_deliveries" ADD COLUMN "enqueued_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "webhook_deliveries_orphan_scan" ON "webhook_deliveries" USING btree ("created_at") WHERE "webhook_deliveries"."delivered_at" IS NULL AND "webhook_deliveries"."failed_at" IS NULL AND "webhook_deliveries"."enqueued_at" IS NULL;

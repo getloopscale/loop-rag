@@ -14,7 +14,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 
-import type { DocumentStatus } from '../lib/ingest-state-machine.js';
+import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 const ID_PREFIX = 'doc_';
 

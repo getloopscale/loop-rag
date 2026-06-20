@@ -30,8 +30,8 @@
  */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
-import type { DrainLogger, SetupGracefulDrainOptions } from '../../src/server/lib/graceful-drain.js';
-import { resolveQueue } from '../../src/server/lib/queue.js';
+import type { DrainLogger, SetupGracefulDrainOptions } from '../../src/server/queue/graceful-drain.js';
+import { resolveQueue } from '../../src/server/queue/queue.js';
 import {
   createIngestJobHandler,
   setupWorker,

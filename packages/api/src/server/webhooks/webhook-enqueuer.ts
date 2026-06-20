@@ -20,18 +20,24 @@ import { WebhookPayloadSchema, type WebhookPayload } from 'looprag/contract/webh
 import type PgBoss from 'pg-boss';
 
 
-import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../lib/queue.js';
+import {
+  JOB_NAMES,
+  WEBHOOK_DELIVERY_SEND_OPTIONS,
+  WEBHOOK_DELIVERY_SINGLETON_SECONDS,
+} from '../queue/queue.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 export interface EnqueueWebhookDeliveryDeps {
   readonly queue: Pick<PgBoss, 'send'>;
-  readonly repo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery'>;
+  readonly repo: Pick<WebhookEndpointsRepository, 'listActive' | 'recordDelivery' | 'stampEnqueued'>;
   /** r4-api-workspace-isolation — only same-workspace endpoints receive events. */
   readonly workspaceId: string;
   readonly eventType: WebhookPayload['event_type'];
   readonly data: WebhookPayload['data'];
   readonly payloadIdGen: () => string;
   readonly logger?: Pick<Console, 'warn'> | undefined;
+  /** r6-api-webhook-outbox — injectable clock for deterministic stamp tests. */
+  readonly now?: () => Date;
 }
 
 export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): Promise<void> {
@@ -67,16 +73,36 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
       continue;
     }
     try {
+      // r6-api-webhook-outbox (ADR D2): singletonKey=delivery_id makes the
+      // enqueue idempotent — if the reconciler races this send for the same
+      // delivery, pg-boss dedups to one active job.
       await deps.queue.send(
         JOB_NAMES.WEBHOOK_DELIVERY,
         { delivery_id: deliveryId, endpoint_id: endpoint.id, payload },
-        WEBHOOK_DELIVERY_SEND_OPTIONS,
+        {
+          ...WEBHOOK_DELIVERY_SEND_OPTIONS,
+          singletonKey: deliveryId,
+          singletonSeconds: WEBHOOK_DELIVERY_SINGLETON_SECONDS,
+        },
       );
+      // r6-api-webhook-outbox: stamp enqueued_at ONLY after a successful send so
+      // the reconciler scan skips this row. A send failure (caught below) leaves
+      // enqueued_at NULL → the reconciler recovers it next tick (closes H1).
+      try {
+        await deps.repo.stampEnqueued(deliveryId, (deps.now ?? (() => new Date()))());
+      } catch (stampErr) {
+        // Best-effort: an un-stamped-but-sent row is at worst re-enqueued once
+        // by the reconciler; singletonKey dedups, at-least-once is preserved.
+        logger.warn(
+          `[webhook-enqueuer] stampEnqueued failed for delivery=${deliveryId}: ${(stampErr as Error).message}`,
+        );
+      }
     } catch (err) {
       logger.warn(
         `[webhook-enqueuer] boss.send failed for endpoint=${endpoint.id} event=${payload.event_type}: ${(err as Error).message}`,
       );
-      // Best-effort — continue to next endpoint.
+      // Best-effort — continue to next endpoint. Row stays orphan (enqueued_at
+      // NULL) for the reconciler to recover.
     }
   }
 }
