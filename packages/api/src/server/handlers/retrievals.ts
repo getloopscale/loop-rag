@@ -33,7 +33,7 @@
  * constructed inside the retriever via createVectorRetriever DI. NO SQL
  * reimpl (D4); NO duplicate embedder call in handler.
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import { createId } from '@paralleldrive/cuid2';
 import {
   MetadataFilterSchema,
@@ -120,12 +120,34 @@ function findUnsupportedOperator(filter: Record<string, unknown>): string | null
   return null;
 }
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
+// Exported + registered UNCONDITIONALLY in app.ts so the public spec documents
+// /v1/retrievals even when the embedder/retriever is not configured at runtime
+// (the live handler below is mounted conditionally; the contract is not).
+const orErr = oz.object({ error: oz.string() }).passthrough();
+export const retrievalsRouteDefs = [
+  createRoute({
+    method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.string().optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string() }) } } } },
+    responses: {
+      200: { description: 'Retrieval results', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
+      400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
+      404: { description: 'Collection not found', content: { 'application/json': { schema: orErr } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: orErr } } },
+      501: { description: 'Strategy not implemented', content: { 'application/json': { schema: orErr } } },
+      503: { description: 'Embedder / retrieval infra unavailable', content: { 'application/json': { schema: orErr } } },
+    },
+  }),
+];
+
 export function registerRetrievalsRoutes(
   app: OpenAPIHono,
   deps: RetrievalsRoutesDeps,
 ): void {
   const { retriever } = deps;
 
+  // OpenAPI registration happens unconditionally in app.ts (see retrievalsRouteDefs
+  // export) — here we only mount the live handler.
   app.post('/v1/retrievals', async (c) => {
     let body: unknown;
     try {

@@ -2,20 +2,30 @@
 
 > REST API server para `looprag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro em [`../../CLAUDE.md`](../../CLAUDE.md).
 
-**Status (2026-06-07):** Em construção. Pipeline async de documentos end-to-end real + retrieval vetorial + RAG answers shipped em `develop`. Estado consolidado:
-- **R4.1.1** Collections in-memory baseline **DONE**;
-- **R4.1.2** Collections + Postgres (DIP swap via `createApp({pool})`) **DONE** (rc.10);
+**Status (2026-06-20, `v0.0.0-rc.28`):** Núcleo RAG completo + cross-cutting de auth/tenancy + hardening da auditoria de arquitetura, shippado em `main`. Estado consolidado (rc onde cada um cortou):
+- **R4.1.1** Collections in-memory baseline **DONE** (rc.9);
+- **R4.1.2** Collections + Postgres (DIP via `createApp({pool})`) **DONE** (rc.10);
 - **R4.1.3** Documents async ingest (6 endpoints + pg-boss + state-machine + SHA256 idempotency) **DONE** (rc.11);
-- **`r4-api-worker-pipeline-wiring`** (R4.1.3-followup) **DONE (rc.12)**;
-- **R4.1.4** Retrievals (POST `/v1/retrievals` vector MVP + 7-op filter + DI seam) **DONE (rc.13)**;
-- **R4.1.5** Answers (POST `/v1/answers` full RAG via `pipeline.answer` + `createApp({llmProvider})` DI seam `_internal/llm-provider-selection.ts`) **DONE (2026-06-07, halt-loop r4-api-answers)** — Goal SMART met at integration level (`citations[0].chunk_id === retrieved_chunks[0].id` via stub LlmProvider + EC-1 prompt-format pin); `pnpm --filter looprag-api test:integration` 7 files / 33 tests GREEN; aguardando rc.14 cut.
+- **`r4-api-worker-pipeline-wiring`** (pipeline real) **DONE** (rc.12);
+- **R4.1.4** Retrievals (vector MVP + 7-op filter + DI seam) **DONE** (rc.13);
+- **R4.1.5** Answers (full RAG via `pipeline.answer` + `createApp({llmProvider})`) **DONE** (rc.14);
+- **R4.1.6** Webhooks (HMAC-SHA256 + retry/backoff + DLQ + delivery audit) **DONE** (rc.15);
+- **`r4-api-auth-baseline`** (Bearer `AuthVerifier` middleware) **DONE** (rc.17);
+- **`r4-api-openapi-public`** (`GET /v1/openapi.json` 3.1) **PARCIAL** (rc.18 — só healthz + 2 chunks no spec; demais `/v1` ainda usam `app.get/post` plano);
+- **`r4-api-rate-limiting`** (sliding-window in-memory + 429/Retry-After) **DONE** (rc.19);
+- **`r4-api-workspace-isolation`** (`workspaces`/`api_keys`, `workspace_id` scoping, IDOR fechado) **DONE** (rc.26);
+- **`r4-api-workspace-members`** (membros + papéis owner/admin/member, `requireRole`, endpoints api_keys/members) **DONE** (rc.26);
+- **`r5-api-server-structure-reorg`** (reorg behavior-preserving — M1/M2/L1/L2/L3 da auditoria) **DONE** (rc.27);
+- **`r6-api-webhook-outbox`** (reconciler idempotente; fecha a janela de crash H1) **DONE** (rc.27);
+- test/dev-tooling hygiene (suíte de integração 44/44, migration journal `idx:2`, lint cobrindo `tests/`) **DONE** (rc.28);
+- **R4.1.7 chunks** (`GET /v1/documents/{id}/chunks` + `/v1/chunks/{id}`) **DONE** (incluídos no spec em rc.18).
 
-Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0`. Versão do projeto / lib (tag git mais recente): `v0.0.0-rc.13` — cortou após R4.1.4 retrievals. **Próximo corte: `v0.0.0-rc.14`** capturando R4.1.5 answers. **Próximo slice após release**: R4.1.6 Webhooks (delivery system + HMAC + DLQ via `webhook_deliveries`). Ver [release record rc.13](../../.claude/knowledge-base/releases/v0.0.0-rc.13-release.md).
+Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0` (não versionada por-package; segue a tag macro). Tag git mais recente: **`v0.0.0-rc.28`**. **Próximos candidatos (não-shippados, ver § Backlog ativo):** completar `r4-api-openapi-public` (migrar todos `/v1` para `app.openapi(createRoute)`), **R4.1.7 elements**, `r4-api-error-handling` (global `app.onError`), `r4-api-observability` (OTel), `r4-api-worker-horizontal-scale`. Ver [release record rc.28](../../.claude/knowledge-base/releases/v0.0.0-rc.28-release.md).
 
 ## Princípios
 
 - **Um endpoint por contrato Zod.** Toda rota REST reusa o schema da lib (`looprag/contract/*`) como source of truth para request/response. Sem definir tipos paralelos.
-- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. Sem doc drift. **Estado atual (2026-06-07)**: os handlers v1 (collections / documents / retrievals / answers) atualmente usam `app.post()`/`app.get()` plain — a migração para `app.openapi(createRoute(...), handler)` em todos os endpoints está escopada na fatia backlog `r4-api-openapi-public` (R4.1.6+); até essa fatia shippar, `/openapi.json` será vazio para os endpoints v1. Fix-iteration r4-api-retrievals 2026-06-07 absorveu a honestidade desta divergência (Inquebrável Rule 3); fix-iteration r4-api-answers 2026-06-07 estende a enumeração a "answers" pelo mesmo motivo — a fatia dedicada existe e está priorizada.
+- **OpenAPI auto-gerado.** `@hono/zod-openapi` produz `/openapi.json` automaticamente. **Estado atual (2026-06-20, rc.28)**: `GET /v1/openapi.json` (OpenAPI 3.1) é publicado desde rc.18, mas o spec só inclui `healthz` + os 2 endpoints de `chunks` (que migraram para `createRoute`). Os demais handlers v1 (collections / documents / retrievals / answers / webhooks / api_keys / members) ainda usam `app.post()`/`app.get()` plano e **NÃO aparecem no spec**. Completar a migração para `app.openapi(createRoute(...), handler)` em todos os endpoints é o remanescente do slice `r4-api-openapi-public` (ver § Backlog ativo) — honestidade Inquebrável Rule 3.
 - **Fatias por domínio, não por endpoint.** Uma fatia entrega TODOS os endpoints de UM domínio (CRUD + webhooks relacionados), em vez de salpicar POST aqui, GET ali. Reduz orphans + force-revisita do domínio.
 - **Pipeline reuse.** `/documents` POST consome `looprag/pipeline.ingest`; `/retrievals` POST consome `pipeline.query`; `/answers` POST consome `pipeline.answer`. Zero re-implementação.
 - **DIP nas integrações.** Pool Postgres, embedder, LLM provider são injetados em `createApp(options)`, não hard-coded. Stub providers para CI/teste.
@@ -94,7 +104,7 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - 7 ADRs absorvidos (D1 flat single-Zod body / D2 reuse `pipeline.answer` zero RAG reimpl / D3 error classification mirrors rc.13 + LlmProviderError + PipelineError / D4 reuse lib `AnswerSchema` + `CitationSchema` / D5 integration test stub LLM + real pgvector / D6 `selectLlmProvider` _internal extraction / D7 worker asymmetry). 1 MUST-FIX absorbed (EC-1 stub-LLM prompt-format pin).
 - Slug: `r4-api-answers`. Plan: `.claude/knowledge-base/plans/r4-api-answers-plan.md` v1.2 (SHIPPABLE_WITH_CAVEATS 70).
 
-### R4.1.6 — Webhooks (DONE — pending rc.15 cut)
+### R4.1.6 — Webhooks · **DONE (rc.15)** · hardened rc.27 (r6 outbox reconciler)
 
 - POST/GET/PATCH/DELETE `/v1/webhook_endpoints`; GET `/v1/webhook_deliveries` (read-only audit).
 - Delivery system: background worker (`boss.work('webhook_delivery', ...)`) assinando payload com HMAC-SHA256 (`x-loopscale-webhook-signature: t=<unix>&s=<hex>`, ADR D1); retry exponential via pg-boss `retryBackoff: true, retryLimit: 5, retryDelay: 2, expireInSeconds: 60`; DLQ first-class via `deadLetter: 'webhook_delivery_dlq'` (ADR D2).
@@ -105,28 +115,44 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - Slug: `r4-api-webhooks`. Plan: `.claude/knowledge-base/plans/r4-api-webhooks-plan.md` v1.1.
 - **28 test files / 279 tests (+73 from this slice) + 315 rag tests GREEN. Typecheck + lint clean.**
 
-### R4.1.7 — Chunks + Elements (read-only)
+### R4.1.7 — Chunks + Elements (read-only) · **chunks DONE; elements PENDENTE**
 
-- GET `/v1/documents/{id}/chunks` (paginated); GET `/v1/chunks/{id}`; GET `/v1/documents/{id}/elements` (figures/tables/sections com coords).
-- Gate proposto: documento fixture com elements estruturados → GET retorna chunks com `element_id` + GET element devolve location coords.
-- Bloqueador: R4.1.3.
-- Slug: `r4-api-chunks-elements`.
+- **DONE**: GET `/v1/documents/{id}/chunks` (paginated) + GET `/v1/chunks/{id}` — `packages/api/src/server/handlers/chunks.ts`, registrado em `app.ts`, com `createRoute` no `/v1/openapi.json` (rc.18).
+- **PENDENTE**: GET `/v1/documents/{id}/elements` (figures/tables/sections com coords) — sem handler ainda. Próximo slice elegível.
+- Gate proposto (elements): documento fixture com elements estruturados → GET retorna chunks com `element_id` + GET element devolve location coords.
+- Bloqueador: R4.1.3 (satisfeito).
+- Slug: `r4-api-elements` (chunks já shippado sob `r4-api-chunks-elements`).
+
+### R4.1.8 — Multi-tenancy + RBAC · **DONE (rc.26)**
+
+Não estava no slicing original; emergiu como pré-requisito de exposição pública (resolve A1 + A2). Dois slices:
+
+- **`r4-api-workspace-isolation`** (rc.26): tabelas `workspaces` + `api_keys` (chave guardada como hash SHA-256), coluna `workspace_id` em `collections`/`documents`/`webhook_endpoints`, nome de coleção único por-workspace. Auth resolve um `Principal { workspaceId }`; `LOOPRAG_API_KEY` legada → workspace `default`. Acesso cross-workspace por ID → **404 (IDOR fechado, OWASP A01)**. Removido o guard de boot `LOOPRAG_ACK_NO_AUTH`.
+- **`r4-api-workspace-members`** (rc.26): tabelas `users` + `workspace_users` (papel `owner`/`admin`/`member`), `api_keys.user_id`. `Principal` carrega `{ workspaceId, userId, role }`; middleware `requireRole(min)` → `403 insufficient_role`. Endpoints gated a `admin`+: `POST/GET/DELETE /v1/api_keys`, `GET/POST/PATCH/DELETE /v1/members` (invariante: workspace sempre mantém ≥ 1 owner). RAG endpoints permanecem abertos a qualquer membro.
+
+### Architecture-audit follow-ups · **DONE (rc.27)**
+
+Auditoria de arquitetura (`architect-output/codebase-architect-report.md`, 87/100, KEEP) — todos os pontos resolvidos:
+
+- **`r5-api-server-structure-reorg`** (rc.27): reorg behavior-preserving — dissolve `lib/` + `_internal/` em pastas por responsabilidade (`webhooks/ providers/ queue/ ingest/ persistence/ shared/`), consolida middleware, extrai `worker-types.ts` (madge 0 ciclos), adiciona port `CheckpointsRepository`. Resolve M1/M2/L1/L2/L3.
+- **`r6-api-webhook-outbox`** (rc.27): reconciler idempotente que recupera entregas órfãs (coluna `enqueued_at` + índice parcial, `FOR UPDATE SKIP LOCKED`, `singletonKey`). Fecha a janela de crash H1.
+- **I1** (duplicação `pg-errors`): deferido deliberadamente via ADR 0003 (YAGNI/Rule-of-3; DIP-forçado).
 
 ## Cross-cutting (paralelo às fatias por domínio)
 
 Estas fatias não pertencem a um domínio; vivem horizontalmente. Slugs descritivos.
 
-| Slice | Escopo | Bloqueador | Quando rodar |
-|---|---|---|---|
-| `r4-api-auth-baseline` | API key middleware + `AuthVerifier` injetado em `createApp` (espelha `loopmem/server/app.ts`) | Decisão A1 abaixo | Antes de exposição pública; depois de R4.1.5 |
-| `r4-api-openapi-public` | Publicar OpenAPI spec auto-gerado em `/openapi.json` + docs site (Stoplight/Swagger UI/Scalar) | R4.1.5 (todos endpoints baseline) | Após R4.1.5 |
-| `r4-api-observability` | OTel tracing per request + structured logs + request id | R2.4 (lib spans) | Após R2.4 |
-| `r4-api-rate-limiting` | Rate limit por API key + multi-tenant quotas | `r4-api-auth-baseline` | Após auth |
-| `r4-api-deploy` | Dockerfile prod + CI release pipeline + healthz 2-tier (warming-up + DB probe) | — | Paralelo a qualquer fatia de domínio |
-| `r4-api-ci-workspaces` | GitHub Actions: cache pnpm + matrix per package + integration job com pgvector service | — | Logo após R4.1.2 |
-| `r4-api-dogfood-run` | `cycle-dogfood-run` SoT + golden rule (WARN-only LOCKED § 4) + `/dogfood-run` skill + runner em `packages/api/dogfood/runner.ts` + scenario `s001-collection-crud` + `check_dogfood_run()` wired ANTES de `check_code_quality()` em `run_validation.py` + ADR 0002 (`cq-gate-in-validate`) materializado | — | **Done v0.0.0-rc.9 (2026-06-05)** — base de cycle para todas as fatias de domínio abaixo |
-| `r4-api-error-handling` | Handler-side typed-error mapping + global `app.onError` para classes Postgres (23505 unique → 409 Conflict; 23503 FK → 422; 40001/40P01 serialization → 503 Retry-After). Inclui H3 LSP divergence em-memory vs Postgres (in-memory aceita duplicates name; PG 23505 vira 500 atual sem mapping) — fix elimina divergence. | R4.1.2 (Postgres collections é first consumer) | Após R4.1.3 documents (segundo consumer; aplica Rule of 3) |
-| `r4-api-worker-horizontal-scale` | Replace in-process token-bucket (R4.1.3 ADR D5 single-worker MVP) with Postgres-backed `rate_buckets(provider, model, tokens, last_refill)` table + SELECT FOR UPDATE on bucket row. Enables `docker compose deploy.replicas: N` for worker service without breaking OpenAI rate-limit math. Includes integration test that runs 3 worker replicas in parallel + asserts collective embedding RPM ≤ tier-1 ceiling. | R4.1.3 (single-worker MVP shipped first; r4-api-worker-horizontal-scale only triggers when sustained throughput proves single-worker insufficient — measure first, scale second). | After R4.1.3 measures actual sustained throughput; ship when demand justifies multi-worker complexity budget. Per EC-4 absorbed in R4.1.3 plan v1.1. |
+| Slice | Escopo | Estado |
+|---|---|---|
+| `r4-api-dogfood-run` | `cycle-dogfood-run` + golden rule + `/dogfood-run` skill + runner + ADR 0002 | ✅ **DONE (rc.9)** |
+| `r4-api-auth-baseline` | Bearer `AuthVerifier` middleware (`LOOPRAG_API_KEY`), DIP em `createApp` | ✅ **DONE (rc.17)**; estendido por workspace-isolation (rc.26) |
+| `r4-api-openapi-public` | Publicar OpenAPI 3.1 em `GET /v1/openapi.json` + migrar endpoints | 🟡 **PARCIAL (rc.18)** — infra + healthz + chunks no spec; **falta** migrar collections/documents/retrievals/answers/webhooks/api_keys/members |
+| `r4-api-rate-limiting` | Rate limit por chave (sliding-window in-memory, `LOOPRAG_RATE_LIMIT_RPM`, 429 + Retry-After) | ✅ **DONE (rc.19)** |
+| `r4-api-observability` | OTel tracing per request + structured logs + request id | ❌ **PENDENTE** (bloqueador: R2.4 lib spans) |
+| `r4-api-deploy` | Dockerfile prod + CI release pipeline + healthz 2-tier | 🟡 **PARCIAL** — `packages/api/Dockerfile` existe; release pipeline via `/release` (manual); healthz 2-tier pendente |
+| `r4-api-ci-workspaces` | GitHub Actions: cache pnpm + matrix per package + integration job com pgvector | 🟡 **PARCIAL** — `.github/workflows/security-sast.yml` existe; matrix de testes/integração pendente |
+| `r4-api-error-handling` | Global `app.onError` p/ classes Postgres (23505→409, 23503→422, 40001/40P01→503) | ❌ **PENDENTE** — mapeamento por-handler existe (`shared/handler-errors.ts`); falta o `app.onError` global (Rule-of-3 atingida) |
+| `r4-api-worker-horizontal-scale` | Postgres-backed `rate_buckets` + SELECT FOR UPDATE (multi-worker) | ⏸️ **DEFERIDO** (measure-first; só quando throughput sustentado provar insuficiência do single-worker) |
 
 ## Sequência sugerida (dependências)
 
@@ -164,6 +190,8 @@ R4.1.7 chunks/elements (read-only)
 r4-api-observability  +  r4-api-rate-limiting  (tail)
 ```
 
+**Estado (rc.28):** toda a cadeia linear acima — collections → documents → worker → retrievals → answers → openapi/auth/rate-limit/deploy → R4.1.7 chunks — está **shippada** (rc.9–rc.28), mais a camada de multi-tenancy/RBAC (rc.26) e a hardening da auditoria (rc.27). Remanescentes: R4.1.7 **elements**, completar `r4-api-openapi-public`, `r4-api-error-handling`, `r4-api-observability` (tail).
+
 R2.1 (hybrid retrieval na lib) destrava `strategy: 'keyword'|'hybrid'` no R4.1.4 — sem R2.1, endpoint retorna 501. R3.3 (streaming SSE na lib) destrava streaming no R4.1.5.
 
 ## Open questions específicas da API
@@ -172,9 +200,9 @@ Distintas das perguntas em aberto do CLAUDE.md (que são sobre a lib).
 
 | # | Tema | Impacto | Estado |
 |---|---|---|---|
-| A1 | Auth backend: API key simples vs OAuth2/OIDC vs JWT | `r4-api-auth-baseline` | sem decisão |
-| A2 | Multi-tenancy: header `X-Tenant-Id`? Row-level isolation por tenant? | R4.1.6 (delivery por tenant) | sem decisão |
-| A3 | Rate-limiting backend: in-memory token bucket vs Redis vs Postgres | `r4-api-rate-limiting` | sem decisão |
+| A1 | Auth backend: API key simples vs OAuth2/OIDC vs JWT | `r4-api-auth-baseline` | ✅ **RESOLVIDO (rc.17/26)** — API key Bearer (hash SHA-256), `Principal { workspaceId, userId, role }`. OAuth2/OIDC fora de escopo por ora. |
+| A2 | Multi-tenancy: header `X-Tenant-Id`? Row-level isolation por tenant? | R4.1.8 | ✅ **RESOLVIDO (rc.26)** — row-level isolation por `workspace_id` (derivado da API key, não de header), com membros + RBAC. |
+| A3 | Rate-limiting backend: in-memory token bucket vs Redis vs Postgres | `r4-api-rate-limiting` | ✅ **RESOLVIDO (rc.19)** — sliding-window in-memory (MVP). Backend distribuído (Postgres `rate_buckets`) deferido a `r4-api-worker-horizontal-scale`. |
 | A4 | Versionamento: paths `/v1/*` (atual) vs content-negotiation | breaking changes futuras | path adotado por simplicidade |
 | A5 | Storage de arquivos para POST documents raw upload: S3-compatible vs filesystem | R4.1.3 mode=hi_res | espera CLAUDE.md #9 |
 | A6 | Deployment target: container genérico + helm? cloud-run? LoopScaleCloud? | `r4-api-deploy` | espera CLAUDE.md #7 |
@@ -192,12 +220,13 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 | `r4-api-worker-pipeline-wiring` | Goal renegotiated v1.2 → integration-test level: `store-stage.integration.test.ts` (4 tests against real pgvector) + `worker-pipeline-abort.integration.test.ts` (slow-embedder + mid-flight DELETE proves AbortController chain) GREEN. DOGFOOD-level closure (`worker_pipeline_full_loop_observed == true` + `openai_cost_usd > 0`) **deferred** to backlog `r4-api-dogfood-worker-subprocess` (fake queue injection by runner). | ✓ Sim (integration-level — `pnpm --filter looprag test:integration` 32 files / 235 + 4 skipped; `pnpm --filter looprag-api test:integration` 5 files / 29 GREEN contra real pgvector) | Pass-3 /review report `r4-api-worker-pipeline-wiring-review-2026-06-07-pass3.md` — verdict READY_TO_MERGE (0 BLOCKER / 0 HIGH / 0 MEDIUM / 2 LOW / 16 INFO) |
 | `r4-api-retrievals` | Integration-level Goal SMART **ATINGIDO** (`retrievals-pg.integration.test.ts`: `results.length === 5` + `results[0].score > 0.7` + identical-text match via stub embedder cosine = 1.0). DOGFOOD-level (`s003-vector-retrieval-top1` + `latency_p95_ms < 500`) deferido (placeholder presente; scenario.ts em follow-up). | ✓ Sim (integration-level — 2 tests Goal + EC-7 concurrent contra real pgvector; `pnpm --filter looprag-api test:integration` 6 files / 31 GREEN) | Plano: `r4-api-retrievals-plan.md` (SHIPPABLE 91.2). Integration evidência: `packages/api/tests/integration/retrievals-pg.integration.test.ts`. Dogfood placeholder: `packages/api/dogfood/scenarios/s003-vector-retrieval-top1/`. |
 | `r4-api-answers` | Integration-level Goal SMART **ATINGIDO** (`answers-pg.integration.test.ts`: `body.status === 'completed'` + `body.citations.length >= 1` + `body.citations[0].chunk_id === body.retrieved_chunks[0].id` via stub LlmProvider injecting top-1 [shortId] marker + EC-1 prompt-format pin absorbed). DOGFOOD-level (`s004-answer-with-citations` real-OpenAI smoke + `latency_p95 < 500ms` + real corpus from POST /v1/documents/raw) deferido a follow-up (placeholder presente; scenario.ts em `r4-api-dogfood-answer-with-citations`). | ✓ Sim (integration-level — 2 tests Goal + EC-7 concurrent contra real pgvector; `pnpm --filter looprag-api test:integration` 7 files / 33 GREEN) | Plano: `r4-api-answers-plan.md` v1.2 (SHIPPABLE_WITH_CAVEATS 70; attestation `5eb54183...`). Integration evidência: `packages/api/tests/integration/answers-pg.integration.test.ts`. Dogfood placeholder: `packages/api/dogfood/scenarios/s004-answer-with-citations/`. |
-| `r4-api-webhooks` | `DOGFOOD_PASS` via `s006-webhook-document-created` (NEW) AND `delivered_within_5s_hmac_valid == true` AND `delivery_row_present == true` | ✗ Não (slice futuro — R4.1.6) | — |
-| `r4-api-chunks-elements` | `DOGFOOD_PASS` via `s007-chunks-elements-read` (NEW) AND `paginated_chunks_returned == true` AND `element_locations_present == true` | ✗ Não (slice futuro — R4.1.7) | — |
+| `r4-api-webhooks` | HMAC + DLQ + delivery audit; integração `webhooks-document-created.integration.test.ts` GREEN; r6 adiciona `webhooks-outbox.integration.test.ts` (crash-window) | ✓ Sim (rc.15; integração 44/44 com r6) | rc.15 + rc.27 release records |
+| `r4-api-chunks-elements` (chunks) | `GET /v1/documents/{id}/chunks` + `/v1/chunks/{id}` no spec + contract tests | ✓ chunks shippado (rc.18) | `chunks.ts` + `/v1/openapi.json` |
+| `r4-api-elements` (pendente) | `DOGFOOD_PASS` via `s007-...` AND `element_locations_present == true` | ✗ Não (próximo slice elegível) | — |
 
 **Convention para futuros scenarios:** cada slice de domínio adiciona UMA pasta `packages/api/dogfood/scenarios/sN-{slug}/` (lexicographic ordering via `globby` per `runner.ts:90`). Após o slice mergear, `pnpm --filter looprag-api dogfood-run` exercita TODOS os scenarios acumulados em sequência (regressão automática per `regression.ts` — comparação same-`slice_invoked_from` only via EC-3).
 
-**Threshold para mover dogfood manifest Status de `planned` → `running`** (per `.claude/rules/dogfood-golden-rule.md § 2` + `.claude/knowledge-base/dogfood/manifest.md`): ≥ 3 R4.1.x slices consecutivos com green dogfood evidence. Estado atual (2026-06-07): R4.1.1 (full CRUD) + R4.1.2 (Postgres) + R4.1.3 (documents async) DONE com green dogfood. **Threshold atingido em rc.11.** Slice `r4-api-worker-pipeline-wiring` adiciona integration-level closure (dogfood-level deferido a `r4-api-dogfood-worker-subprocess`). Próximos: R4.1.4 (retrievals) consolida o claim; só então `v1.0.0` é defensável (precisa de produção real + métricas sustentadas per `dogfood-golden-rule.md § 1`).
+**Threshold para mover dogfood manifest Status de `planned` → `running`** (per `.claude/rules/dogfood-golden-rule.md § 2`): ≥ 3 R4.1.x slices consecutivos com green dogfood. **Atingido desde rc.11.** Estado (2026-06-20, rc.28): todos os domínios baseline + auth/tenancy/RBAC + webhooks (com reconciler r6) shippados; suíte de integração 44/44 GREEN. Ainda assim, `v1.0.0` continua NÃO defensável sem **uso real em produção + métricas sustentadas** (per `dogfood-golden-rule.md § 1`) — o manifest segue `planned`/`running` conforme evidência real, não conforme features prontas. Não fazer claim `production-ready` sem isso (Inquebrável Rule 3 + `public-copy.md § 3`).
 
 ## Cross-references
 
