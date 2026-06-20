@@ -98,6 +98,19 @@ export const WEBHOOK_DELIVERY_SEND_OPTIONS: Readonly<
 });
 
 /**
+ * r6-api-webhook-outbox (ADR D2): pg-boss v10 deduplicates same-`singletonKey`
+ * sends ONLY within a `singletonSeconds` throttle window — a plain singletonKey
+ * does NOT dedup sequential sends (verified against pg-boss@10.4.2). The
+ * enqueuer + the reconciler both send with `singletonKey=delivery_id` + this
+ * window so a race between the original send and a reconciler re-enqueue
+ * collapses to one job. The window comfortably exceeds the default orphan age
+ * (60s) so a recovering re-enqueue dedups against a recent original send.
+ * Delivery is at-least-once regardless (consumers dedup on `event_id`); this is
+ * an efficiency guard, not the correctness guarantee.
+ */
+export const WEBHOOK_DELIVERY_SINGLETON_SECONDS = 120;
+
+/**
  * Resolver deps — mirrors `ResolvePoolDeps` shape. `buildQueue` is the test
  * seam (unit tests inject a fake `PgBoss` stub so the `resolveQueue` contract
  * is verifiable without opening a real Postgres connection).

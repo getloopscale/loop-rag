@@ -20,7 +20,11 @@ import { WebhookPayloadSchema, type WebhookPayload } from '@usetheo/rag/contract
 import type PgBoss from 'pg-boss';
 
 
-import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../queue/queue.js';
+import {
+  JOB_NAMES,
+  WEBHOOK_DELIVERY_SEND_OPTIONS,
+  WEBHOOK_DELIVERY_SINGLETON_SECONDS,
+} from '../queue/queue.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 export interface EnqueueWebhookDeliveryDeps {
@@ -75,7 +79,11 @@ export async function enqueueWebhookDelivery(deps: EnqueueWebhookDeliveryDeps): 
       await deps.queue.send(
         JOB_NAMES.WEBHOOK_DELIVERY,
         { delivery_id: deliveryId, endpoint_id: endpoint.id, payload },
-        { ...WEBHOOK_DELIVERY_SEND_OPTIONS, singletonKey: deliveryId },
+        {
+          ...WEBHOOK_DELIVERY_SEND_OPTIONS,
+          singletonKey: deliveryId,
+          singletonSeconds: WEBHOOK_DELIVERY_SINGLETON_SECONDS,
+        },
       );
       // r6-api-webhook-outbox: stamp enqueued_at ONLY after a successful send so
       // the reconciler scan skips this row. A send failure (caught below) leaves

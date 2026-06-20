@@ -19,7 +19,11 @@
  */
 import type PgBoss from 'pg-boss';
 
-import { JOB_NAMES, WEBHOOK_DELIVERY_SEND_OPTIONS } from '../queue/queue.js';
+import {
+  JOB_NAMES,
+  WEBHOOK_DELIVERY_SEND_OPTIONS,
+  WEBHOOK_DELIVERY_SINGLETON_SECONDS,
+} from '../queue/queue.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
 
 export interface ReconcileDeps {
@@ -61,7 +65,11 @@ export async function runReconcileOnce(deps: ReconcileDeps): Promise<ReconcileRe
       await deps.queue.send(
         JOB_NAMES.WEBHOOK_DELIVERY,
         { delivery_id: orphan.id, endpoint_id: orphan.endpoint_id, payload: orphan.payload },
-        { ...WEBHOOK_DELIVERY_SEND_OPTIONS, singletonKey: orphan.id },
+        {
+          ...WEBHOOK_DELIVERY_SEND_OPTIONS,
+          singletonKey: orphan.id,
+          singletonSeconds: WEBHOOK_DELIVERY_SINGLETON_SECONDS,
+        },
       );
       await deps.repo.stampEnqueued(orphan.id, now());
       reEnqueued += 1;
