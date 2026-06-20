@@ -32,7 +32,7 @@ import { createStubEmbedder } from '@usetheo/rag/embedders';
 import type { LlmProvider, Message } from '@usetheo/rag/llm-providers';
 import { createVectorRetriever } from '@usetheo/rag/retrievers';
 
-import { createApp } from '../../src/server/app.js';
+import { createTestApp as createApp } from './_helpers/auth.js';
 
 import { getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';
@@ -42,8 +42,8 @@ interface AnswerResponse {
   id: string;
   status: 'completed' | 'pending' | 'in_progress' | 'failed';
   answer: string | null;
-  citations: Array<{ chunk_id: string; document_id: string }>;
-  retrieved_chunks?: Array<{ id: string; text: string }>;
+  citations: { chunk_id: string; document_id: string }[];
+  retrieved_chunks?: { id: string; text: string }[];
   trace_id: string;
 }
 

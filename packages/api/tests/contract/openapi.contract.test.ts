@@ -38,7 +38,7 @@ describe('GET /v1/openapi.json (r4-api-openapi-public)', () => {
   it('chunks list route has query params (limit, cursor) in spec', async () => {
     const app = createApp({});
     const spec = (await (await app.request('/v1/openapi.json')).json()) as {
-      paths: Record<string, { get?: { parameters?: Array<{ name: string }> } }>;
+      paths: Record<string, { get?: { parameters?: { name: string }[] } }>;
     };
     const params = spec.paths['/v1/documents/{doc_id}/chunks']?.get?.parameters ?? [];
     const paramNames = params.map((p) => p.name);

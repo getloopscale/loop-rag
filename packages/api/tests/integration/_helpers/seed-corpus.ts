@@ -24,11 +24,11 @@ import { createVectorRetriever } from '@usetheo/rag/retrievers';
 
 export interface SeededCorpus {
   readonly collection_id: string;
-  readonly doc_ids: ReadonlyArray<string>;
-  readonly texts: ReadonlyArray<string>;
+  readonly doc_ids: readonly string[];
+  readonly texts: readonly string[];
 }
 
-const SEED_TEXTS: ReadonlyArray<string> = [
+const SEED_TEXTS: readonly string[] = [
   'carbon emission ratio Q1 2025 report',
   'water usage benchmark for Q2 2025',
   'solar capacity expansion in Q3 2025',
