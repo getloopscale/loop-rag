@@ -19,7 +19,7 @@
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { createApp } from '../../src/server/app.js';
+import { createTestApp as createApp } from './_helpers/auth.js';
 
 import { closePool, getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';

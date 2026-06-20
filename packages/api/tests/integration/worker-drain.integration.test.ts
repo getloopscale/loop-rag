@@ -57,7 +57,7 @@ describeIntegration('worker-drain integration', () => {
     expect(queue, 'resolveQueue must produce a pg-boss instance when LOOPKNOWLEDGE_PG_URI is set').toBeDefined();
     if (queue === undefined) return;
 
-    const captured: { drainables?: ReadonlyArray<() => Promise<void>>; timeoutMs?: number } = {};
+    const captured: { drainables?: readonly (() => Promise<void>)[]; timeoutMs?: number } = {};
     const captureDrain = (opts: SetupGracefulDrainOptions): void => {
       captured.drainables = opts.drainables;
       captured.timeoutMs = opts.timeoutMs;

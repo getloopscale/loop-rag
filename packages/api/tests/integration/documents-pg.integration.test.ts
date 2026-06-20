@@ -27,7 +27,7 @@
 import type PgBoss from 'pg-boss';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { createApp } from '../../src/server/app.js';
+import { createTestApp as createApp } from './_helpers/auth.js';
 import { createPostgresDocumentsRepository } from '../../src/server/store/documents-store-pg.js';
 
 import { getPool, setupCleanDb } from './_helpers/db.js';

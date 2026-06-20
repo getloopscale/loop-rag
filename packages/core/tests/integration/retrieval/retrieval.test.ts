@@ -14,7 +14,7 @@ import { stubEmbed } from '../_helpers/stub-embedder.js';
 
 const setupCorpus = async (
   collectionName: string,
-  items: Array<{ text: string; metadata?: Record<string, unknown> }>,
+  items: { text: string; metadata?: Record<string, unknown> }[],
 ): Promise<{ cid: string; did: string }> => {
   const pool = await getPool();
   const c = makeCollectionRow({ name: collectionName });
