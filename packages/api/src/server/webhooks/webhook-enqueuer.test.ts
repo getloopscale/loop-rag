@@ -33,6 +33,8 @@ function makeStubRepo(opts: {
       if (opts.recordError) return Promise.reject(opts.recordError);
       return Promise.resolve({ id: `whd_${input.endpoint_id}` });
     }),
+    // r6-api-webhook-outbox: stamp enqueued_at after a successful send.
+    stampEnqueued: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -156,6 +158,7 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
         .fn()
         .mockRejectedValueOnce(new Error('db hiccup'))
         .mockResolvedValueOnce({ id: 'whd_b' }),
+      stampEnqueued: vi.fn().mockResolvedValue(undefined),
     };
     await expect(
       enqueueWebhookDelivery({
@@ -203,5 +206,51 @@ describe('enqueueWebhookDelivery (R4.1.6 T1.4 / ADR D3)', () => {
         payloadIdGen: () => 'evt_1',
       }),
     ).rejects.toThrow();
+  });
+
+  // r6-api-webhook-outbox T3.1 — stamp + singletonKey.
+  it('enqueuer_stamps_enqueued_on_success — stampEnqueued called with delivery id after send', async () => {
+    const queue = makeStubQueue();
+    const repo = makeStubRepo({ endpoints: [{ id: 'wh_a', secret: 's', active: true }] });
+    await enqueueWebhookDelivery({
+      queue,
+      repo,
+      workspaceId: 'default',
+      eventType: 'document.created',
+      data: SAMPLE_DATA,
+      payloadIdGen: () => 'evt_1',
+      now: () => new Date('2026-06-19T00:00:00.000Z'),
+    });
+    expect(repo.stampEnqueued).toHaveBeenCalledWith('whd_wh_a', new Date('2026-06-19T00:00:00.000Z'));
+  });
+
+  it('enqueuer_does_not_stamp_on_send_failure — send throws → row stays orphan (stampEnqueued not called)', async () => {
+    const queue = makeStubQueue({ sendError: new Error('boss down') });
+    const repo = makeStubRepo({ endpoints: [{ id: 'wh_a', secret: 's', active: true }] });
+    await enqueueWebhookDelivery({
+      queue,
+      repo,
+      workspaceId: 'default',
+      eventType: 'document.created',
+      data: SAMPLE_DATA,
+      payloadIdGen: () => 'evt_1',
+    });
+    expect(repo.recordDelivery).toHaveBeenCalledTimes(1); // row written
+    expect(repo.stampEnqueued).not.toHaveBeenCalled(); // but NOT stamped → reconciler recovers
+  });
+
+  it('enqueuer_sends_with_singletonkey — send options carry singletonKey=delivery_id', async () => {
+    const queue = makeStubQueue();
+    const repo = makeStubRepo({ endpoints: [{ id: 'wh_a', secret: 's', active: true }] });
+    await enqueueWebhookDelivery({
+      queue,
+      repo,
+      workspaceId: 'default',
+      eventType: 'document.created',
+      data: SAMPLE_DATA,
+      payloadIdGen: () => 'evt_1',
+    });
+    expect(queue.send).toHaveBeenCalledTimes(1);
+    expect(queue.send.mock.calls[0]?.[2]).toMatchObject({ singletonKey: 'whd_wh_a' });
   });
 });

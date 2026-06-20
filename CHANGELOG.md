@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **api** Reconciler de entrega de webhooks (`r6-api-webhook-outbox`): um loop periódico recupera entregas órfãs — linhas `webhook_deliveries` sem estado terminal e nunca enfileiradas (`enqueued_at IS NULL`) mais antigas que um limiar — reclamando-as via `FOR UPDATE SKIP LOCKED` e re-enfileirando-as de forma idempotente (`singletonKey = delivery_id` do pg-boss). Nova coluna `webhook_deliveries.enqueued_at` + índice parcial sobre o predicado de órfã. Intervalo e idade-de-órfã configuráveis via `LOOPKNOWLEDGE_WEBHOOK_RECONCILE_MS` / `LOOPKNOWLEDGE_WEBHOOK_ORPHAN_AGE_MS`. Entrega permanece at-least-once (consumidores deduplicam por `event_id`).
+
 ### Changed
 
 - **api** Reorganização estrutural do `packages/api/src/server` sem mudança de comportamento (`r5-api-server-structure-reorg`): a pasta genérica `lib/` e o `_internal/` da raiz do servidor foram dissolvidos em pastas por responsabilidade (`webhooks/`, `providers/`, `queue/`, `ingest/`, `persistence/`, `shared/`), o middleware de auth foi consolidado sob `middleware/`, e os tipos `PipelineCtx`/`ExecuteStageFn` foram extraídos para `worker-types.ts` (elimina o único ciclo reportado pelo `madge`). Nenhuma mudança de contrato HTTP, schema ou comportamento — apenas relocação de arquivos e reescrita de imports. Implementa os achados M1/M2/L1/L2/L3 da auditoria de arquitetura.
@@ -18,6 +20,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+
+- **api** Janela de crash na entrega de webhooks (H1 da auditoria de arquitetura, `r6-api-webhook-outbox`): `recordDelivery` (insert no Postgres) e `queue.send` (enfileiramento) eram duas operações não-atômicas — um crash entre elas deixava a entrega registrada mas nunca enfileirada (evento silenciosamente perdido, sem reconciliação). O novo reconciler fecha a janela re-enfileirando entregas órfãs; o enqueuer agora carimba `enqueued_at` após o envio e usa `singletonKey` para idempotência.
 
 ### Security
 

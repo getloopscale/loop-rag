@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   customType,
+  index,
   integer,
   jsonb,
   numeric,
@@ -338,8 +339,20 @@ export const webhook_deliveries = pgTable('webhook_deliveries', {
   delivered_at: timestamp('delivered_at', { withTimezone: true }),
   failed_at: timestamp('failed_at', { withTimezone: true }),
   next_retry_at: timestamp('next_retry_at', { withTimezone: true }),
+  // r6-api-webhook-outbox: stamped after a successful queue.send so the
+  // reconciler scan can skip already-enqueued rows. NULL = the original send
+  // never landed (the H1 crash window) → an orphan to re-enqueue.
+  enqueued_at: timestamp('enqueued_at', { withTimezone: true }),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  // r6-api-webhook-outbox: partial index over the orphan predicate keeps the
+  // reconciler's periodic scan cheap (only un-enqueued, undelivered rows).
+  index('webhook_deliveries_orphan_scan')
+    .on(table.created_at)
+    .where(
+      sql`${table.delivered_at} IS NULL AND ${table.failed_at} IS NULL AND ${table.enqueued_at} IS NULL`,
+    ),
+]);
 
 export type CollectionRow = typeof collections.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
