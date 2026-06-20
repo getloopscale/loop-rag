@@ -12,7 +12,7 @@
  * removing/demoting the last owner returns 409; re-adding an existing member
  * returns 409.
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 
 import type { WorkspaceRole } from '../auth/auth-verifier.js';
 import { getPrincipal, requireRole } from '../middleware/auth.js';
@@ -30,7 +30,36 @@ function isRole(v: unknown): v is WorkspaceRole {
   return typeof v === 'string' && (ROLES as readonly string[]).includes(v);
 }
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
+const omMember = oz.object({ user_id: oz.string(), email: oz.string(), role: oz.string() }).passthrough();
+const omErr = oz.object({ error: oz.string() }).passthrough();
+const omSEC = [{ bearerAuth: [] }];
+const omJsonErr = (description: string) => ({ description, content: { 'application/json': { schema: omErr } } });
+const membersRouteDefs = [
+  createRoute({
+    method: 'get', path: '/v1/members', security: omSEC, tags: ['members'],
+    responses: { 200: { description: 'List of members', content: { 'application/json': { schema: oz.object({ items: oz.array(omMember) }) } } } },
+  }),
+  createRoute({
+    method: 'post', path: '/v1/members', security: omSEC, tags: ['members'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ email: oz.string(), role: oz.string() }) } } } },
+    responses: { 201: { description: 'Member added', content: { 'application/json': { schema: omMember } } }, 409: omJsonErr('Member already exists'), 422: omJsonErr('Validation error') },
+  }),
+  createRoute({
+    method: 'patch', path: '/v1/members/{user_id}', security: omSEC, tags: ['members'],
+    request: { params: oz.object({ user_id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ role: oz.string() }) } } } },
+    responses: { 200: { description: 'Role changed', content: { 'application/json': { schema: omMember } } }, 404: omJsonErr('Not found'), 409: omJsonErr('Last owner'), 422: omJsonErr('Validation error') },
+  }),
+  createRoute({
+    method: 'delete', path: '/v1/members/{user_id}', security: omSEC, tags: ['members'],
+    request: { params: oz.object({ user_id: oz.string() }) },
+    responses: { 204: { description: 'Removed' }, 404: omJsonErr('Not found'), 409: omJsonErr('Last owner') },
+  }),
+];
+
 export function registerMembersRoutes(app: OpenAPIHono, repository: MembersRepository): void {
+  for (const def of membersRouteDefs) app.openAPIRegistry.registerPath(def);
+
   app.get('/v1/members', requireRole('admin'), async (c) => {
     const items = await repository.list(getPrincipal(c).workspaceId);
     return c.json({ items }, 200);

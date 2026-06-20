@@ -19,6 +19,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.29] - 2026-06-20
+
+### Added
+
+- **api** Contrato OpenAPI público completo em `GET /v1/openapi.json` (`r4-api-openapi-public`): as 33 rotas dos 8 handlers de domínio (collections, documents, documents-content, retrievals, answers, webhook_endpoints/deliveries, api_keys, members) — antes ausentes porque usavam `app.get/post` puro — agora são registradas no registry OpenAPI via `createRoute(...)` + `app.openAPIRegistry.registerPath(...)` (mesmo idioma já provado por `chunks.ts`). O documento passa a listar 36 operações `/v1` e declara o esquema de segurança `bearerAuth` (HTTP Bearer = workspace API key), com todas as rotas protegidas marcando `security: [{ bearerAuth: [] }]` e `/v1/healthz` mantido auth-exempt. Os handlers permanecem `app.get/post` (registro apenas-documentação, ADR D1): nenhuma mudança de comportamento, status code ou shape de erro — `app.openapi` runtime-validation não é usado pois colidiria com os 422 + envelopes de erro bespoke existentes. As rotas de `retrievals`/`answers` são documentadas incondicionalmente (mesmo sem embedder/pipeline configurado), pois o contrato público não depende de deps de runtime. Os route defs de `documents` foram co-locados em `documents.routes.ts` para manter o conteúdo novo dentro do orçamento de tamanho de arquivo (o excedente residual de `documents.ts` é dívida pré-existente — ADR 0004). Novo `it.each` em `openapi.contract.test.ts` cobre as 36 rotas (método + path) + asserções de security. Fecha o gap de maior valor para exposição pública apontado na sync de roadmap rc.28 (codegen/clients agora enxergam toda a API).
+
 ## [0.0.0-rc.28] - 2026-06-20
 
 ### Changed

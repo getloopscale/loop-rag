@@ -31,7 +31,7 @@ import type PgBoss from 'pg-boss';
 
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
-import { registerAnswersRoutes } from './handlers/answers.js';
+import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
@@ -39,7 +39,7 @@ import { registerDocumentsContentRoutes } from './handlers/documents-content.js'
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
-import { registerRetrievalsRoutes } from './handlers/retrievals.js';
+import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
@@ -268,6 +268,15 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     },
   });
 
+  // r4-api-openapi-public (D2): document the workspace-API-key auth as an
+  // OpenAPI security scheme. Protected /v1/* routes tag `security: [{ bearerAuth: [] }]`
+  // in their createRoute defs; healthz + openapi.json stay untagged (auth-exempt).
+  app.openAPIRegistry.registerComponent('securitySchemes', 'bearerAuth', {
+    type: 'http',
+    scheme: 'bearer',
+    description: 'Workspace API key sent as an `Authorization: Bearer <token>` header.',
+  });
+
   // r4-api-auth-baseline T2.1 + r4-api-workspace-isolation P5: auth middleware
   // on /v1/*. Mount AFTER healthz + openapi.json (both auth-exempt) and BEFORE
   // all domain routes. When a pool is present and no explicit verifier was
@@ -309,6 +318,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerDocumentsRoutes(app, docsDeps);
 
   // M1 content handler registered below, after pipeline construction.
+
+  // r4-api-openapi-public (D1): register the OpenAPI route defs for retrievals +
+  // answers UNCONDITIONALLY so the public spec at /v1/openapi.json documents them
+  // even when the embedder/pipeline is not configured. The live handlers below
+  // are still mounted conditionally on their runtime deps.
+  for (const def of retrievalsRouteDefs) app.openAPIRegistry.registerPath(def);
+  for (const def of answersRouteDefs) app.openAPIRegistry.registerPath(def);
 
   // Pipeline deps construction extracted for CC reduction (T1.3).
   const { retriever, pipeline } = buildPipelineDeps(options);

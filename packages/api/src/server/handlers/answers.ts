@@ -26,7 +26,7 @@
  *   503 — llm_unavailable | embedder_unavailable | retrieval_infra_error
  *         (all with Retry-After: 5)
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import { z } from 'zod';
 
@@ -52,12 +52,33 @@ export interface AnswersRoutesDeps {
   readonly pipeline: Pipeline;
 }
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
+// Exported + registered UNCONDITIONALLY in app.ts so the public spec documents
+// /v1/answers even when the pipeline is not configured at runtime (the live
+// handler below is mounted conditionally; the contract is not).
+const oaErr = oz.object({ error: oz.string() }).passthrough();
+export const answersRouteDefs = [
+  createRoute({
+    method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional() }) } } } },
+    responses: {
+      200: { description: 'RAG answer', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
+      404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
+      503: { description: 'LLM / embedder / retrieval infra unavailable', content: { 'application/json': { schema: oaErr } } },
+    },
+  }),
+];
+
 export function registerAnswersRoutes(
   app: OpenAPIHono,
   deps: AnswersRoutesDeps,
 ): void {
   const { pipeline } = deps;
 
+  // OpenAPI registration happens unconditionally in app.ts (see answersRouteDefs
+  // export) — here we only mount the live handler.
   app.post('/v1/answers', async (c) => {
     let body: unknown;
     try {

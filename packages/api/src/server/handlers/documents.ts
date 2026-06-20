@@ -112,6 +112,8 @@ interface DocumentsRoutesDeps {
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
 import { MAX_RAW_CONTENT_BYTES, parseOffsetPagination, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
+// r4-api-openapi-public: OpenAPI route defs co-located to keep documents.ts within budget.
+import { documentsRouteDefs } from './documents.routes.js';
 
 /** Zod schema for PATCH /v1/documents/:id — strict rejects unknown fields (T1.4). */
 const PatchDocumentSchema = z.object({
@@ -329,6 +331,8 @@ async function createOrReturnCached(
 }
 
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
+  for (const def of documentsRouteDefs) app.openAPIRegistry.registerPath(def);
+
   app.post('/v1/documents/raw', async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<PostRawBody>(c);
