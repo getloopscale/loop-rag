@@ -9,7 +9,7 @@
  *
  * @see packages/api/ROADMAP.md § R4.1.1
  */
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import { createId } from '@paralleldrive/cuid2';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
@@ -83,6 +83,58 @@ function notFound(c: Context, id: string): Response {
   return c.json({ error: 'collection_not_found', id }, 404);
 }
 
+// r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
+// Documentation-only — responses are NOT runtime-validated; handlers below are
+// unchanged plain app.* routes. `{id}` form here; `:id` in the live handlers.
+const oCollection = oz.object({
+  id: oz.string(),
+  name: oz.string().nullable(),
+  metadata: oz.record(oz.unknown()),
+  created_at: oz.string(),
+}).passthrough();
+const oErr = oz.object({ error: oz.string() }).passthrough();
+const SEC = [{ bearerAuth: [] }];
+const collectionsRouteDefs = [
+  createRoute({
+    method: 'post', path: '/v1/collections', security: SEC, tags: ['collections'],
+    request: { body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    responses: {
+      201: { description: 'Collection created', content: { 'application/json': { schema: oCollection } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: oErr } } },
+    },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/collections', security: SEC, tags: ['collections'],
+    request: { query: oz.object({ limit: oz.string().optional(), offset: oz.string().optional() }) },
+    responses: { 200: { description: 'List of collections', content: { 'application/json': { schema: oz.object({ items: oz.array(oCollection) }) } } } },
+  }),
+  createRoute({
+    method: 'get', path: '/v1/collections/{id}', security: SEC, tags: ['collections'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: {
+      200: { description: 'Collection', content: { 'application/json': { schema: oCollection } } },
+      404: { description: 'Not found', content: { 'application/json': { schema: oErr } } },
+    },
+  }),
+  createRoute({
+    method: 'patch', path: '/v1/collections/{id}', security: SEC, tags: ['collections'],
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().nullable().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    responses: {
+      200: { description: 'Updated collection', content: { 'application/json': { schema: oCollection } } },
+      404: { description: 'Not found', content: { 'application/json': { schema: oErr } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: oErr } } },
+    },
+  }),
+  createRoute({
+    method: 'delete', path: '/v1/collections/{id}', security: SEC, tags: ['collections'],
+    request: { params: oz.object({ id: oz.string() }) },
+    responses: {
+      204: { description: 'Deleted' },
+      404: { description: 'Not found', content: { 'application/json': { schema: oErr } } },
+    },
+  }),
+];
+
 /**
  * F-arch-5 absorbed: repository is now REQUIRED — no default. The
  * composition root (createApp in app.ts) is the single place that
@@ -97,6 +149,8 @@ export function registerCollectionsRoutes(
   repository: CollectionsRepository,
   webhookDeps?: CollectionsWebhookDeps,
 ): void {
+  for (const def of collectionsRouteDefs) app.openAPIRegistry.registerPath(def);
+
   app.post('/v1/collections', async (c) => {
     let body: CreateCollectionInput;
     try {
