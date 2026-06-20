@@ -326,11 +326,11 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     const params = RetrieveParamsSchema.parse({ query: 'chunk_0', top_k: 3 });
     await expect(r.retrieve(params)).resolves.toBeDefined();
 
-    type PlanNode = {
+    interface PlanNode {
       'Node Type': string;
       'Index Name'?: string;
       Plans?: PlanNode[];
-    };
+    }
     const walkPlan = (node: PlanNode, pred: (n: PlanNode) => boolean): boolean => {
       if (pred(node)) return true;
       return (node.Plans ?? []).some((child) => walkPlan(child, pred));
@@ -370,7 +370,7 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
 
         const probe = `[${stubEmbed('chunk_0').join(',')}]`;
         const explain = await client.query<{
-          'QUERY PLAN': Array<{ Plan: PlanNode }>;
+          'QUERY PLAN': { Plan: PlanNode }[];
         }>(HNSW_REACH_SQL, [probe, 3]);
         hasHnswScan = detectHnsw(explain.rows[0]!['QUERY PLAN'][0]!.Plan);
 
@@ -381,7 +381,7 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
         if (!hasHnswScan) {
           await client.query('ANALYZE embeddings');
           const explainRetry = await client.query<{
-            'QUERY PLAN': Array<{ Plan: PlanNode }>;
+            'QUERY PLAN': { Plan: PlanNode }[];
           }>(HNSW_REACH_SQL, [probe, 3]);
           hasHnswScan = detectHnsw(
             explainRetry.rows[0]!['QUERY PLAN'][0]!.Plan,

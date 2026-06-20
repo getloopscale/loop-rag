@@ -97,12 +97,12 @@ describe('GET /v1/webhook_endpoints (list + by_id) — secret hidden (sub-goal 1
     }
     const res1 = await app.request('/v1/webhook_endpoints?limit=2');
     expect(res1.status).toBe(200);
-    const page1 = (await res1.json()) as { items: Array<{ id: string; secret: null }>; next_cursor: string | null };
+    const page1 = (await res1.json()) as { items: { id: string; secret: null }[]; next_cursor: string | null };
     expect(page1.items.length).toBe(2);
     expect(page1.next_cursor).not.toBeNull();
     expect(page1.items[0]!.secret).toBeNull();
     const res2 = await app.request(`/v1/webhook_endpoints?limit=2&cursor=${page1.next_cursor}`);
-    const page2 = (await res2.json()) as { items: Array<{ id: string }> };
+    const page2 = (await res2.json()) as { items: { id: string }[] };
     expect(page2.items.length).toBe(2);
     expect(page2.items[0]!.id > page1.items[1]!.id).toBe(true);
   });
@@ -176,7 +176,7 @@ describe('GET /v1/webhook_deliveries (T4.2 audit endpoint — sub-goal 3 + EC-8)
     });
     const res = await app.request(`/v1/webhook_deliveries?endpoint_id=${epId}`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { items: Array<{ endpoint_id: string }> };
+    const body = (await res.json()) as { items: { endpoint_id: string }[] };
     expect(body.items.length).toBe(1);
     expect(body.items[0]!.endpoint_id).toBe(epId);
   });
