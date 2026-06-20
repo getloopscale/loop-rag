@@ -11,8 +11,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
-- **dev-tooling** Suíte de integração HTTP volta a passar (44/44): desde o isolamento por workspace (r4) as rotas `/v1/*` exigem auth, mas os testes de integração pré-r4 nunca foram atualizados — agora um helper `createTestApp` injeta um verifier de teste (resolve o owner do workspace `default`) e o `setupCleanDb` re-semeia idempotentemente o workspace `default` que o suite de members truncava. Também: reparada a entrada ausente `idx:2` (`0002_add_text_search`) no `_journal.json` das migrations (sem ela `drizzle-kit migrate` pulava a migration de full-text-search); e o lint passou a cobrir `tests/` (config dedicada `eslint.tests.config.ts` com regras não-type-aware, pois o resolver type-aware não alcança `tests/` sob `pnpm --filter`). Nenhuma mudança de runtime/contrato.
-
 ### Deprecated
 
 ### Removed
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.28] - 2026-06-20
+
+### Changed
+
+- **dev-tooling** Suíte de integração HTTP volta a passar (44/44): desde o isolamento por workspace (r4) as rotas `/v1/*` exigem auth, mas os testes de integração pré-r4 nunca foram atualizados — agora um helper `createTestApp` injeta um verifier de teste (resolve o owner do workspace `default`) e o `setupCleanDb` re-semeia idempotentemente o workspace `default` que o suite de members truncava. Também: reparada a entrada ausente `idx:2` (`0002_add_text_search`) no `_journal.json` das migrations (sem ela `drizzle-kit migrate` pulava a migration de full-text-search); e o lint passou a cobrir `tests/` (config dedicada `eslint.tests.config.ts` com regras não-type-aware, pois o resolver type-aware não alcança `tests/` sob `pnpm --filter`). Nenhuma mudança de runtime/contrato.
 
 ## [0.0.0-rc.27] - 2026-06-20
 
