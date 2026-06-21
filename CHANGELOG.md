@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **api** Tratamento global de erros Postgres (`r4-api-error-handling`): novo `app.onError` no composition root mapeia classes SQLSTATE não-tratadas para HTTP correto — `23505` (unique_violation) → **409** `conflict`, `23503` (foreign_key_violation) → **422** `foreign_key_violation`, `40001`/`40P01` (serialization_failure/deadlock) → **503** `transient_db_error` + `Retry-After: 1`. É um **complemento**, não substituto: os catches por-handler (ex.: `documents` 23505→200 recuperação idempotente, 23503→404) retornam cedo e nunca chegam ao handler global; erros não-PG ou códigos não-mapeados mantêm o 500 padrão (comportamento inalterado). Reusa o cause-walk existente (`unwrapPgError`) via novo extrator `pgErrorCode` + função pura `mapPgError`. Zero dependência nova (`app.onError` é nativo do Hono).
+
 ### Changed
 
 ### Deprecated
