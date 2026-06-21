@@ -33,6 +33,8 @@ import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 import { z } from 'zod';
 
+import type { formatFromMime} from '../ingest/element-ingest.js';
+import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import { getPrincipal } from '../middleware/auth.js';
@@ -87,6 +89,8 @@ interface PostRawBody {
   readonly mode?: IngestMode;
   readonly idempotency_key?: string | null;
   readonly metadata?: Record<string, unknown>;
+  /** r4-api-elements (D6): opt into structured element extraction (markdown/html). */
+  readonly content_format?: 'markdown' | 'html' | 'text';
 }
 
 interface PostUrlBody {
@@ -108,12 +112,15 @@ interface DocumentsRoutesDeps {
   readonly fetcher?: (url: string) => Promise<string>;
   /** Test seam — passed through to assertPublicUrl. */
   readonly dnsResolver?: DnsResolver;
+  /** r4-api-elements (D4): when present, elements are extracted + persisted on create. */
+  readonly elementIngest?: ElementIngestDeps;
 }
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
 import { MAX_RAW_CONTENT_BYTES, parseOffsetPagination, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
 // r4-api-openapi-public: OpenAPI route defs co-located to keep documents.ts within budget.
 import { documentsRouteDefs } from './documents.routes.js';
+// r4-api-elements (D4): element extraction at the document-creation boundary.
 
 /** Zod schema for PATCH /v1/documents/:id — strict rejects unknown fields (T1.4). */
 const PatchDocumentSchema = z.object({
@@ -260,6 +267,9 @@ async function createOrReturnCached(
   repository: DocumentsRepository,
   input: CreateDocumentInput,
   queue: PgBoss | undefined,
+  // r4-api-elements (D4): invoked ONLY on a fresh create (not cached) so element
+  // extraction runs once per document at the boundary where content is in hand.
+  afterCreate?: (documentId: string) => Promise<void>,
 ): Promise<Response> {
   // EC-2 happy path: check for existing content-hash match BEFORE INSERT
   const existing = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
@@ -288,6 +298,7 @@ async function createOrReturnCached(
     if (queue !== undefined) {
       await enqueueIngestJob(workspaceId, queue, repository, created);
     }
+    if (afterCreate !== undefined) await afterCreate(created.id);
     return c.json(created, 202);
   } catch (err) {
     // EC-2 race recovery: 23505 on the load-bearing sha256 idx means
@@ -328,6 +339,48 @@ async function createOrReturnCached(
     }
     throw err;
   }
+}
+
+/**
+ * r4-api-elements (D4): build the `afterCreate` hook that extracts + persists
+ * elements for a freshly-created document. Returns undefined when element ingest
+ * is not wired (backward compat — existing tests pass no elementIngest).
+ */
+function elementAfterCreate(
+  deps: DocumentsRoutesDeps,
+  collectionId: string,
+  content: string | Uint8Array,
+  format: ReturnType<typeof formatFromMime>,
+): ((documentId: string) => Promise<void>) | undefined {
+  const ei = deps.elementIngest;
+  if (ei === undefined) return undefined;
+  return async (documentId: string): Promise<void> => {
+    await ingestElements(ei, { documentId, collectionId, content, format });
+  };
+}
+
+/**
+ * r4-api-elements T4.2: on content replacement, delete stale elements then
+ * re-extract (mirrors the chunk re-ingest already in the PUT paths). Best-effort.
+ */
+async function reextractElements(
+  deps: DocumentsRoutesDeps,
+  documentId: string,
+  collectionId: string,
+  content: string | Uint8Array,
+  format: ReturnType<typeof formatFromMime>,
+): Promise<void> {
+  const ei = deps.elementIngest;
+  if (ei === undefined) return;
+  // D4 best-effort: a delete/re-extract hiccup must NEVER turn the 202 into a
+  // 500 (ingestElements is already guarded; the delete is guarded here too).
+  try {
+    await ei.repository.deleteByDocumentId(documentId);
+  } catch (err) {
+    (ei.logger ?? console).warn?.(`[element-ingest] reextract delete failed for ${documentId}: ${String(err)}`);
+    return;
+  }
+  await ingestElements(ei, { documentId, collectionId, content, format });
 }
 
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
@@ -406,7 +459,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       idempotency_key: body.idempotency_key ?? null,
       metadata: { ...callerMetadata, raw_content: body.content },
     };
-    return createOrReturnCached(c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue);
+    // r4-api-elements (D6): POST /raw defaults to 'text'; opt into structure via content_format.
+    const rawFormat = body.content_format ?? 'text';
+    return createOrReturnCached(
+      c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
+      elementAfterCreate(deps, body.collection_id, body.content, rawFormat),
+    );
   });
 
   app.post('/v1/documents/url', async (c) => {
@@ -466,7 +524,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       idempotency_key: body.idempotency_key ?? null,
       metadata: { ...callerMetadata, raw_content: content },
     };
-    return createOrReturnCached(c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue);
+    // r4-api-elements (D4/D6): URL content is fetched as text → char_index elements.
+    return createOrReturnCached(
+      c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
+      elementAfterCreate(deps, body.collection_id, content, 'text'),
+    );
   });
 
   app.get('/v1/documents', async (c) => {
@@ -580,7 +642,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: parsed.hash,
       metadata: { ...parsed.metadata, raw_content: parsed.content },
     };
-    return createOrReturnCached(c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue);
+    // r4-api-elements (D4): multipart content is already flattened to text by
+    // fileToText (above), and unpdf's extractText (used there for PDF) cannot
+    // coexist with getDocumentProxy in the same request (pdfjs worker
+    // DataCloneError) — so multipart extracts char_index over the parsed text.
+    // PDF bbox is delivered by the PdfElementExtractor used standalone
+    // (getDocumentProxy only); bbox-via-multipart-ingest is deferred — backlog
+    // r4-api-elements-pdf-bbox-ingest-unpdf-worker.
+    return createOrReturnCached(
+      c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
+      elementAfterCreate(deps, parsed.collectionId, parsed.content, 'text'),
+    );
   });
 
   // ── r4-api-documents-file-upload T2.1: PUT /v1/documents/:id/raw ──
@@ -591,7 +663,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
 
-    const body = await readJsonBody<{ content?: string }>(c);
+    const body = await readJsonBody<{ content?: string; content_format?: 'markdown' | 'html' | 'text' }>(c);
     if (typeof body.content !== 'string' || body.content.trim().length === 0) {
       return c.json({ error: 'invalid_content', detail: 'content must be a non-empty string' }, 422);
     }
@@ -624,6 +696,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
       }
     }
+    // T4.2: replace stale elements with a fresh extraction over the new content.
+    await reextractElements(deps, id, doc.collection_id, body.content, body.content_format ?? 'text');
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
@@ -679,6 +753,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
       }
     }
+    // T4.2: re-extract elements over the freshly-fetched content.
+    await reextractElements(deps, id, doc.collection_id, content, 'text');
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
