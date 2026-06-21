@@ -9,8 +9,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- **api/core** Pipeline de elements estruturados (`r4-api-elements`, R4.1.7): extração nativa de elements de documento (título/texto/código/tabela/figura com localização `char_index` para texto ou `bbox` para PDF) via `ElementExtractor` (DIP) em `looprag` core — markdown (mdast `position.offset` + `remark-gfm` para tabelas), HTML (hast `position.offset`), texto (parágrafos), PDF (`unpdf.extractTextItems` com bbox top-left/y-down). Nova tabela `elements` (migration 0006) + `ElementsRepository` (in-memory + pg, cursor por `index`, ON CONFLICT idempotente). A extração roda no **boundary de criação do documento** (POST `/v1/documents` multipart/raw/url; re-extração em PUT raw/url) — best-effort, nunca falha o create. Nova API read-only `GET /v1/documents/{doc_id}/elements` (paginada por cursor) + `GET /v1/elements/{id}`, espelhando chunks (gate 404 por workspace via documento pai, OpenAPI register-only com `bearerAuth`); spec passa a 38 operações `/v1`. **Zero dependência de serviço externo** (Unbreakable Rule 9) — `remark-gfm` é plugin de parser nativo/determinístico, não serviço de layout. PDF bbox via buffer cobre uploads multipart; URLs PDF (texto buscado) extraem `char_index`. Adiciona dep `remark-gfm@^4`.
-
 ### Changed
 
 ### Deprecated
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.30] - 2026-06-21
+
+### Added
+
+- **api/core** Pipeline de elements estruturados (`r4-api-elements`, R4.1.7): extração nativa de elements de documento (título/texto/código/tabela/figura com localização `char_index` para texto ou `bbox` para PDF) via `ElementExtractor` (DIP) em `looprag` core — markdown (mdast `position.offset` + `remark-gfm` para tabelas), HTML (hast `position.offset`), texto (parágrafos), PDF (`unpdf.extractTextItems` com bbox top-left/y-down). Nova tabela `elements` (migration 0006) + `ElementsRepository` (in-memory + pg, cursor por `index`, ON CONFLICT idempotente). A extração roda no **boundary de criação do documento** (POST `/v1/documents` multipart/raw/url; re-extração em PUT raw/url) — best-effort, nunca falha o create. Nova API read-only `GET /v1/documents/{doc_id}/elements` (paginada por cursor) + `GET /v1/elements/{id}`, espelhando chunks (gate 404 por workspace via documento pai, OpenAPI register-only com `bearerAuth`); spec passa a 38 operações `/v1`. **Zero dependência de serviço externo** (Unbreakable Rule 9) — `remark-gfm` é plugin de parser nativo/determinístico, não serviço de layout. A extração nativa de **bbox de PDF** (via `getDocumentProxy`) é capacidade provada e testada isoladamente; no path de ingest, uploads extraem `char_index` sobre o texto parseado (bbox-via-ingest deferido — `extractText` e `getDocumentProxy` do unpdf não coexistem no mesmo request; backlog `r4-api-elements-pdf-bbox-ingest-unpdf-worker`). Adiciona dep `remark-gfm@^4`.
 
 ## [0.0.0-rc.29] - 2026-06-20
 
