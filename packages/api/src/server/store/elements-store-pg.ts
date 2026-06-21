@@ -6,6 +6,7 @@
  * with ON CONFLICT (document_id, index) DO NOTHING (EC-4 idempotency), guarded
  * against the empty array (EC-2).
  */
+import type { Element, ElementLocation } from '@usetheo/rag/contract/element';
 import { elements } from '@usetheo/rag/vectorstore';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -20,7 +21,6 @@ import {
   type PaginatedElementList,
 } from './elements-store.js';
 
-import type { Element, ElementLocation } from '@usetheo/rag/contract/element';
 
 const DEFAULT_LIMIT = 50;
 
