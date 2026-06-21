@@ -49,6 +49,10 @@
       "types": "./src/domain/loaders/index.ts",
       "default": "./src/domain/loaders/index.ts"
     },
+    "./elements": {
+      "types": "./src/domain/elements/index.ts",
+      "default": "./src/domain/elements/index.ts"
+    },
     "./chunkers": {
       "types": "./src/domain/chunkers/index.ts",
       "default": "./src/domain/chunkers/index.ts"
