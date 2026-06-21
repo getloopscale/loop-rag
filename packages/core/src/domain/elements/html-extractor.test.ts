@@ -1,6 +1,7 @@
+import type { Nodes } from 'hast';
 import { describe, expect, it } from 'vitest';
 
-import { HtmlElementExtractor } from './html-extractor.js';
+import { HtmlElementExtractor, nodeSpan } from './html-extractor.js';
 
 const extractor = new HtmlElementExtractor();
 
@@ -64,5 +65,13 @@ describe('HtmlElementExtractor (T1.2)', () => {
 
   it('test_html_empty_input_yields_no_elements', async () => {
     expect(await extract('')).toEqual([]);
+  });
+
+  it('test_html_node_without_position_is_skipped', () => {
+    // EC-3: a hast node lacking position.offset → nodeSpan returns null.
+    const noPos = { type: 'element', tagName: 'p', children: [] } as unknown as Nodes;
+    expect(nodeSpan(noPos)).toBeNull();
+    const ok = { type: 'element', tagName: 'p', children: [], position: { start: { offset: 0 }, end: { offset: 7 } } } as unknown as Nodes;
+    expect(nodeSpan(ok)).toEqual({ kind: 'char_index', start: 0, end: 7 });
   });
 });
