@@ -64,6 +64,7 @@ import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
+import { mapPgError } from './persistence/pg-error-http.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
@@ -256,6 +257,26 @@ function buildPipelineDeps(options: CreateAppOptions): {
 
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const app = new OpenAPIHono();
+
+  // r4-api-error-handling (D1): global safety net mapping UNHANDLED Postgres
+  // error classes to correct HTTP statuses (23505→409, 23503→422,
+  // 40001/40P01→503+Retry-After). Per-handler PG catches (e.g. documents.ts
+  // 23505→200 idempotent recovery, 23503→404) return early and never reach here
+  // — this is a complement, not a replacement. Non-PG / unmapped errors are
+  // re-thrown to Hono's default 500 (behavior unchanged for them).
+  app.onError((err, c) => {
+    const mapped = mapPgError(err);
+    if (mapped === null) {
+      // Non-PG / unmapped error: preserve Hono's default 500 (text body) but log
+      // loud for observability (Unbreakable Rule 8) — the error is unexpected.
+      console.error('[app.onError] unhandled error:', err);
+      return c.text('Internal Server Error', 500);
+    }
+    const res = c.json(mapped.body, mapped.status);
+    for (const [k, v] of Object.entries(mapped.headers ?? {})) res.headers.set(k, v);
+    return res;
+  });
+
   const collectionsRepo = resolveCollectionsRepository(options);
   const documentsRepo = resolveDocumentsRepository(options);
 
