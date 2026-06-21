@@ -360,6 +360,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     chunksRepository: chunksRepo,
     pipeline,
     queue: options.queue,
+    // r4-api-elements T4.2: re-extract elements on PUT /file content replacement.
+    elementIngest: { repository: elementsRepo },
   });
 
   return app;

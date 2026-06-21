@@ -32,8 +32,8 @@ function getText(node: HNode): string {
   return '';
 }
 
-/** offset span of a node's source (whole node, incl. tags). */
-function nodeSpan(node: HNode): ElementLocation | null {
+/** offset span of a node's source (whole node, incl. tags), or null (EC-3). */
+export function nodeSpan(node: HNode): ElementLocation | null {
   const start = node.position?.start?.offset;
   const end = node.position?.end?.offset;
   if (start == null || end == null) return null;

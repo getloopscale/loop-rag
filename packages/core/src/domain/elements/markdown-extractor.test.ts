@@ -1,6 +1,7 @@
+import type { Node } from 'mdast';
 import { describe, expect, it } from 'vitest';
 
-import { MarkdownElementExtractor } from './markdown-extractor.js';
+import { charIndexOf, MarkdownElementExtractor } from './markdown-extractor.js';
 
 const extractor = new MarkdownElementExtractor();
 
@@ -85,5 +86,16 @@ describe('MarkdownElementExtractor (T1.1)', () => {
 
   it('test_markdown_empty_input_yields_no_elements', async () => {
     expect(await extract('')).toEqual([]);
+  });
+
+  it('test_markdown_node_without_position_is_skipped', () => {
+    // EC-3: a node lacking position.offset → charIndexOf returns null (the
+    // extractor `continue`s past it instead of throwing on undefined offsets).
+    const noPos = { type: 'paragraph' } as unknown as Node;
+    expect(charIndexOf(noPos)).toBeNull();
+    const partial = { type: 'paragraph', position: { start: {}, end: {} } } as unknown as Node;
+    expect(charIndexOf(partial)).toBeNull();
+    const ok = { type: 'paragraph', position: { start: { offset: 0 }, end: { offset: 4 } } } as unknown as Node;
+    expect(charIndexOf(ok)).toEqual({ kind: 'char_index', start: 0, end: 4 });
   });
 });

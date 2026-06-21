@@ -2,15 +2,18 @@
  * Native PDF → `Element[]` extractor (r4-api-elements T2.2, ADR D2 + D5).
  *
  * Reads text items + per-page height through a `PdfReader` seam (DIP — the
- * default impl wires `unpdf.extractTextItems` + `getDocumentProxy`; tests inject
- * a stub so we test OUR clustering + bbox math, not the library — testing.md §4).
+ * default impl uses `unpdf.getDocumentProxy` + `page.getTextContent()` + `page.view`;
+ * tests inject a stub so we test OUR clustering + bbox math, not the library —
+ * testing.md §4). NOTE: a single pdfjs document is used (getDocumentProxy only);
+ * mixing `extractTextItems` + `getDocumentProxy` in one process triggers a
+ * pdfjs worker `DataCloneError`, so text items come from `page.getTextContent()`.
  * Items are grouped into lines by `hasEOL`; each line becomes a `text` element
  * whose `bbox` is the union of its items' boxes, flipped from pdfjs bottom-left
  * to top-left / y-down using the page height (ADR D5 / EC-1):
  *   x0 = item.x, y0 = pageHeight - (item.y + item.height),
  *   x1 = item.x + item.width, y1 = pageHeight - item.y, page 1-indexed.
  */
-import { extractTextItems, getDocumentProxy } from 'unpdf';
+import { getDocumentProxy } from 'unpdf';
 
 import { makeId } from '../../contract/_shared/index.js';
 import type { BoundingBoxLocation, Element } from '../../contract/element/index.js';
@@ -50,41 +53,52 @@ function flipItem(item: PdfTextItem, pageHeight: number): { x0: number; y0: numb
 
 // Minimal shapes we consume from unpdf/pdfjs, declared locally because the
 // pdfjs `PDFDocumentProxy` types are transitive and do not resolve under
-// type-aware lint. Verified against unpdf@1.6.2 `dist/index.d.mts:103-126,168`.
-interface RawExtract {
-  readonly totalPages: number;
-  readonly items: readonly (readonly PdfTextItem[])[];
+// type-aware lint. Verified against unpdf@1.6.2 + pdfjs getTextContent shape.
+interface RawTextItem {
+  readonly str?: string;
+  readonly transform?: readonly number[];
+  readonly width?: number;
+  readonly height?: number;
+  readonly hasEOL?: boolean;
 }
 interface PdfPageProxy {
-  getViewport(opts: { scale: number }): { height: number };
+  readonly view: readonly number[]; // [x0, y0, x1, y1] MediaBox
+  getTextContent(): Promise<{ items: readonly RawTextItem[] }>;
 }
 interface PdfDocProxy {
+  readonly numPages: number;
   getPage(n: number): Promise<PdfPageProxy>;
 }
 
-/** The default unpdf-backed reader (the third-party boundary adapter). */
+/**
+ * The default unpdf-backed reader (the third-party boundary adapter). Uses a
+ * single `getDocumentProxy` document: per page, `view` gives the MediaBox (EC-1
+ * height = view[3]-view[1]) and `getTextContent()` gives positioned items
+ * (`transform[4]`=x, `transform[5]`=y in pdfjs bottom-left space).
+ */
 export function createUnpdfReader(): PdfReader {
   return {
     async read(bytes: Uint8Array): Promise<PdfPage[]> {
-      const { totalPages, items } = (await extractTextItems(bytes)) as unknown as RawExtract;
       const pdf = (await getDocumentProxy(bytes)) as unknown as PdfDocProxy;
       const pages: PdfPage[] = [];
-      for (let p = 1; p <= totalPages; p++) {
+      for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
-        // EC-1: full MediaBox height (getViewport == view[3]-view[1]).
-        const height = page.getViewport({ scale: 1 }).height;
-        const raw = items[p - 1] ?? [];
-        pages.push({
-          height,
-          items: raw.map((it) => ({
+        const view = page.view;
+        const height = (view[3] ?? 0) - (view[1] ?? 0); // EC-1
+        const content = await page.getTextContent();
+        const items: PdfTextItem[] = [];
+        for (const it of content.items) {
+          if (typeof it.str !== 'string' || it.transform === undefined) continue;
+          items.push({
             str: it.str,
-            x: it.x,
-            y: it.y,
-            width: it.width,
-            height: it.height,
-            hasEOL: it.hasEOL,
-          })),
-        });
+            x: it.transform[4] ?? 0,
+            y: it.transform[5] ?? 0,
+            width: it.width ?? 0,
+            height: it.height ?? 0,
+            hasEOL: it.hasEOL ?? false,
+          });
+        }
+        pages.push({ height, items });
       }
       return pages;
     },
