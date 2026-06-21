@@ -15,6 +15,7 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
+import { HTTPException } from 'hono/http-exception';
 import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
@@ -267,11 +268,18 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   app.onError((err, c) => {
     const mapped = mapPgError(err);
     if (mapped === null) {
-      // Non-PG / unmapped error: preserve Hono's default 500 (text body) but log
-      // loud for observability (Unbreakable Rule 8) — the error is unexpected.
+      // Preserve Hono's built-in HTTPException handling (its own getResponse),
+      // so a thrown HTTPException keeps its intended status/body instead of being
+      // forced to 500. Only genuinely-unexpected errors fall through to 500.
+      if (err instanceof HTTPException) return err.getResponse();
+      // Non-PG / unmapped error: stable opaque 500 (no leak) + loud server log
+      // for observability (Unbreakable Rule 8) — the error is unexpected.
       console.error('[app.onError] unhandled error:', err);
       return c.text('Internal Server Error', 500);
     }
+    // A safety-net hit means a handler lacked a local catch for this PG class —
+    // log it so ops can spot the gap (observability, Unbreakable Rule 8).
+    console.warn(`[app.onError] mapped unhandled PG error → ${mapped.status} (${mapped.body.error})`);
     const res = c.json(mapped.body, mapped.status);
     for (const [k, v] of Object.entries(mapped.headers ?? {})) res.headers.set(k, v);
     return res;

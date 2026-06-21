@@ -11,8 +11,10 @@
  * real Postgres needed, so it runs in the contract config too; gated here under
  * integration for consistency with the suite.
  */
-import type { Collection, CollectionsRepository } from '../../src/server/store/collections-store.js';
+import { HTTPException } from 'hono/http-exception';
 import { describe, expect, it } from 'vitest';
+
+import type { Collection, CollectionsRepository } from '../../src/server/store/collections-store.js';
 
 import { createTestApp } from './_helpers/auth.js';
 import { describeIntegration } from './_helpers/env.js';
@@ -48,7 +50,7 @@ async function postCollection(err: unknown): Promise<Response> {
   });
 }
 
-describeIntegration('Global app.onError PG mapping (T1.1)', () => {
+describeIntegration('error handling — global app.onError PG mapping (T1.1)', () => {
   it('test_unhandled_23505_maps_to_409', async () => {
     const res = await postCollection(pgError('23505'));
     expect(res.status).toBe(409);
@@ -87,5 +89,11 @@ describeIntegration('Global app.onError PG mapping (T1.1)', () => {
   it('test_unmapped_pg_code_still_500', async () => {
     const res = await postCollection(pgError('22P02')); // invalid_text_representation — not mapped
     expect(res.status).toBe(500);
+  });
+
+  it('test_http_exception_passes_through', async () => {
+    // F-arch-5: a thrown HTTPException keeps its own status/body (not forced 500).
+    const res = await postCollection(new HTTPException(418, { message: 'teapot' }));
+    expect(res.status).toBe(418);
   });
 });
