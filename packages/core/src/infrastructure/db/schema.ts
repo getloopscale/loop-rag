@@ -311,6 +311,29 @@ export const embeddings = pgTable(
   }),
 );
 
+// r4-api-elements (R4.1.7): structural document elements (title/text/code/
+// table/figure/caption) with a char_index or bbox location. Sole writer is the
+// element-ingest orchestrator at the document-creation boundary; read-only API.
+export const elements = pgTable(
+  'elements',
+  {
+    id: text('id').primaryKey(),
+    document_id: text('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    index: integer('index').notNull(),
+    kind: text('kind').notNull(),
+    text: text('text'),
+    location: jsonb('location').notNull(),
+    extra: jsonb('extra').notNull().default(sql`'{}'::jsonb`),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perDocIndex: uniqueIndex('elements_document_id_index').on(table.document_id, table.index),
+  }),
+);
+
 export const webhook_endpoints = pgTable('webhook_endpoints', {
   id: text('id').primaryKey(),
   // r4-api-workspace-isolation — webhook endpoints are workspace-scoped so a
@@ -358,6 +381,7 @@ export type CollectionRow = typeof collections.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
 export type ChunkRow = typeof chunks.$inferSelect;
 export type EmbeddingRow = typeof embeddings.$inferSelect;
+export type ElementRow = typeof elements.$inferSelect;
 export type WebhookEndpointRow = typeof webhook_endpoints.$inferSelect;
 export type WebhookDeliveryRow = typeof webhook_deliveries.$inferSelect;
 export type DocumentCheckpointRow = typeof document_checkpoints.$inferSelect;

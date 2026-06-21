@@ -49,6 +49,10 @@
       "types": "./src/domain/loaders/index.ts",
       "default": "./src/domain/loaders/index.ts"
     },
+    "./elements": {
+      "types": "./src/domain/elements/index.ts",
+      "default": "./src/domain/elements/index.ts"
+    },
     "./chunkers": {
       "types": "./src/domain/chunkers/index.ts",
       "default": "./src/domain/chunkers/index.ts"
@@ -106,6 +110,7 @@
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",
+    "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "tiktoken": "^1.0.22",
     "unified": "^11.0.0",

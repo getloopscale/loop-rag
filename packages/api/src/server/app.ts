@@ -37,6 +37,7 @@ import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
+import { registerElementsRoutes } from './handlers/elements.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
@@ -57,6 +58,9 @@ import { createInMemoryCollectionsRepository } from './store/collections-store.j
 import { createPostgresDocumentsRepository } from './store/documents-store-pg.js';
 import type { DocumentsRepository } from './store/documents-store.js';
 import { createInMemoryDocumentsRepository } from './store/documents-store.js';
+import { createPostgresElementsRepository } from './store/elements-store-pg.js';
+import { createInMemoryElementsRepository } from './store/elements-store.js';
+import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
@@ -151,6 +155,8 @@ export interface CreateAppOptions {
   readonly webhookEndpointsRepository?: WebhookEndpointsRepository;
   /** R4.1.7 T2.2 test seam — override chunks repository. */
   readonly chunksRepository?: ChunksRepository;
+  /** r4-api-elements: override the ElementsRepository (tests / custom wiring). */
+  readonly elementsRepository?: ElementsRepository;
   /**
    * r4-api-workspace-members P3 test seam — override the api-keys repository,
    * bypassing the pool-derived default. Contract tests inject the in-memory
@@ -172,6 +178,13 @@ function resolveChunksRepository(options: CreateAppOptions): ChunksRepository {
   return options.pool === undefined
     ? createInMemoryChunksRepository()
     : createPostgresChunksRepository(options.pool);
+}
+
+function resolveElementsRepository(options: CreateAppOptions): ElementsRepository {
+  if (options.elementsRepository !== undefined) return options.elementsRepository;
+  return options.pool === undefined
+    ? createInMemoryElementsRepository()
+    : createPostgresElementsRepository(options.pool);
 }
 
 function resolveApiKeysRepository(options: CreateAppOptions): ApiKeysRepository {
@@ -302,9 +315,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
   registerMembersRoutes(app, membersRepo);
+  const elementsRepo = resolveElementsRepository(options);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
     chunksRepository: chunksRepo,
+    // r4-api-elements (D4): extract + persist elements on document create.
+    elementIngest: { repository: elementsRepo },
   };
   if (options.queue !== undefined) {
     Object.assign(docsDeps, { queue: options.queue });
@@ -316,6 +332,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
   registerDocumentsRoutes(app, docsDeps);
+
+  // r4-api-elements T5.1: read-only elements API (cursor + workspace 404 gate).
+  registerElementsRoutes(app, elementsRepo, documentsRepo);
 
   // M1 content handler registered below, after pipeline construction.
 
@@ -341,6 +360,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     chunksRepository: chunksRepo,
     pipeline,
     queue: options.queue,
+    // r4-api-elements T4.2: re-extract elements on PUT /file content replacement.
+    elementIngest: { repository: elementsRepo },
   });
 
   return app;
