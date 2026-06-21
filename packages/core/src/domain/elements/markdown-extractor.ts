@@ -30,7 +30,7 @@ function nodeToText(node: Node): string {
 }
 
 /** char_index location from a node's source span, or null when unavailable (EC-3). */
-function charIndexOf(node: Node): ElementLocation | null {
+export function charIndexOf(node: Node): ElementLocation | null {
   const start = node.position?.start?.offset;
   const end = node.position?.end?.offset;
   if (start == null || end == null) return null;

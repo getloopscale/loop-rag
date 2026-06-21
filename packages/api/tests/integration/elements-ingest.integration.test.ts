@@ -4,6 +4,9 @@
  * elements were extracted + persisted, the runtime counter fired (pillar c),
  * and re-upload replaces elements (T4.2). Skips when THEORAG_PG_URI absent.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import type PgBoss from 'pg-boss';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
@@ -84,5 +87,33 @@ describeIntegration('Element ingest at create boundary (T4.1/T4.2 integration)',
     const after = (await repo.listByDocumentId(doc.id)).items;
     // new content has 3 titles; old single-title element must be gone (no stale rows).
     expect(after.filter((e) => e.kind === 'title').length).toBe(3);
+  });
+
+  it('test_multipart_pdf_upload_yields_char_index_elements', async () => {
+    // A multipart PDF upload extracts char_index text elements over the parsed
+    // text (PDF bbox-via-ingest is deferred — fileToText's unpdf extractText
+    // cannot coexist with getDocumentProxy in one request; backlog
+    // r4-api-elements-pdf-bbox-ingest-unpdf-worker). The bbox capability itself
+    // is proven in packages/core elements/pdf-extractor.integration.test.ts.
+    await seedCollection('col_ei3');
+    const app = createApp({ pool: await getPool(), queue: makeFakeQueue() });
+    const pdfPath = fileURLToPath(
+      new URL('../../../core/tests/integration/loaders/fixtures/pdf/sample.pdf', import.meta.url),
+    );
+    const pdfBytes = readFileSync(pdfPath);
+
+    const form = new FormData();
+    form.append('collection_id', 'col_ei3');
+    form.append('name', 'sample.pdf');
+    form.append('file', new File([pdfBytes], 'sample.pdf', { type: 'application/pdf' }));
+
+    const res = await app.request('/v1/documents', { method: 'POST', body: form });
+    expect(res.status).toBe(202);
+    const doc = (await res.json()) as DocBody;
+
+    const repo = createPostgresElementsRepository(await getPool());
+    const { items } = await repo.listByDocumentId(doc.id);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((e) => e.location.kind === 'char_index')).toBe(true);
   });
 });

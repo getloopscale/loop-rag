@@ -33,7 +33,8 @@ import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 import { z } from 'zod';
 
-import { type ElementIngestDeps, formatFromMime, ingestElements } from '../ingest/element-ingest.js';
+import type { formatFromMime} from '../ingest/element-ingest.js';
+import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import { getPrincipal } from '../middleware/auth.js';
@@ -131,7 +132,7 @@ const PatchDocumentSchema = z.object({
 async function parseMultipartUpload(
   c: Context,
   body: Record<string, unknown>,
-): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; buf: Buffer; mime: string }> {
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown> }> {
   const file = body['file'];
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
@@ -167,7 +168,7 @@ async function parseMultipartUpload(
       return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
     }
   }
-  return { collectionId, name, content, hash, metadata, buf, mime };
+  return { collectionId, name, content, hash, metadata };
 }
 
 function notFound(c: Context, id: string): Response {
@@ -371,7 +372,14 @@ async function reextractElements(
 ): Promise<void> {
   const ei = deps.elementIngest;
   if (ei === undefined) return;
-  await ei.repository.deleteByDocumentId(documentId);
+  // D4 best-effort: a delete/re-extract hiccup must NEVER turn the 202 into a
+  // 500 (ingestElements is already guarded; the delete is guarded here too).
+  try {
+    await ei.repository.deleteByDocumentId(documentId);
+  } catch (err) {
+    (ei.logger ?? console).warn?.(`[element-ingest] reextract delete failed for ${documentId}: ${String(err)}`);
+    return;
+  }
   await ingestElements(ei, { documentId, collectionId, content, format });
 }
 
@@ -634,13 +642,16 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: parsed.hash,
       metadata: { ...parsed.metadata, raw_content: parsed.content },
     };
-    // r4-api-elements (D4/D6): PDF uploads extract bbox from the original buffer;
-    // other formats extract char_index from the parsed text.
-    const upFormat = formatFromMime(parsed.mime);
-    const upContent: string | Uint8Array = upFormat === 'pdf' ? parsed.buf : parsed.content;
+    // r4-api-elements (D4): multipart content is already flattened to text by
+    // fileToText (above), and unpdf's extractText (used there for PDF) cannot
+    // coexist with getDocumentProxy in the same request (pdfjs worker
+    // DataCloneError) — so multipart extracts char_index over the parsed text.
+    // PDF bbox is delivered by the PdfElementExtractor used standalone
+    // (getDocumentProxy only); bbox-via-multipart-ingest is deferred — backlog
+    // r4-api-elements-pdf-bbox-ingest-unpdf-worker.
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
-      elementAfterCreate(deps, parsed.collectionId, upContent, upFormat),
+      elementAfterCreate(deps, parsed.collectionId, parsed.content, 'text'),
     );
   });
 
