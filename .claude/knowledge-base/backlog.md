@@ -14,3 +14,5 @@ Tracked future work that was deliberately deferred (YAGNI / out-of-scope / pre-e
 ## Audit-rotation tooling
 
 - **`/audit-rotate`** — promotion trigger for `.claude/rules/audit-trail-rotation.md` (not yet implemented; rotation is manual until then).
+
+- **`r4-api-elements-put-file-reextract`** — wire element re-extraction into PUT `/v1/documents/{id}/file` (documents-content.ts), mirroring the PUT /raw+/url re-extract (T4.2). Deferred in r4-api-elements (documents-content.ts has its own deps surface). Chunk re-ingest on /file is unaffected.
