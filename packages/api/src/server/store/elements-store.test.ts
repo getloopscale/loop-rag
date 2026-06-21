@@ -55,8 +55,8 @@ describe('ElementsRepository in-memory (T3.2)', () => {
   it('test_elements_get_by_id_and_404', async () => {
     const repo = createInMemoryElementsRepository();
     const [only] = [el(0)];
-    await repo.insertMany('col_1', [only!]);
-    expect(await repo.getById(only!.id)).toMatchObject({ index: 0 });
+    await repo.insertMany('col_1', [only]);
+    expect(await repo.getById(only.id)).toMatchObject({ index: 0 });
     expect(await repo.getById('elt_missing')).toBeNull();
   });
 
