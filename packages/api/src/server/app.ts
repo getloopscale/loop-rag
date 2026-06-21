@@ -37,6 +37,7 @@ import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
+import { registerElementsRoutes } from './handlers/elements.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
@@ -331,6 +332,9 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
   registerDocumentsRoutes(app, docsDeps);
+
+  // r4-api-elements T5.1: read-only elements API (cursor + workspace 404 gate).
+  registerElementsRoutes(app, elementsRepo, documentsRepo);
 
   // M1 content handler registered below, after pipeline construction.
 
