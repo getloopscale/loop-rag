@@ -62,6 +62,9 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['post', '/v1/members'],
   ['patch', '/v1/members/{user_id}'],
   ['delete', '/v1/members/{user_id}'],
+  // elements (2) — r4-api-elements
+  ['get', '/v1/documents/{doc_id}/elements'],
+  ['get', '/v1/elements/{id}'],
 ];
 
 interface OperationObject {

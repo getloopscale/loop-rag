@@ -8,6 +8,7 @@ import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import type PgBoss from 'pg-boss';
 
+import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
 import { getPrincipal } from '../middleware/auth.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
@@ -23,6 +24,8 @@ export interface DocumentsContentDeps {
   readonly chunksRepository?: ChunksRepository | undefined;
   readonly pipeline?: Pipeline | undefined;
   readonly queue?: PgBoss | undefined;
+  /** r4-api-elements T4.2: re-extract elements on PUT /file content replacement. */
+  readonly elementIngest?: ElementIngestDeps | undefined;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
@@ -177,6 +180,26 @@ export function registerDocumentsContentRoutes(
       const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: id, workspace_id: getPrincipal(c).workspaceId }, INGEST_SEND_OPTIONS);
       if (jobId !== null) {
         await deps.repository.update(getPrincipal(c).workspaceId, id, { metadata: { ...pending.metadata, job_id: jobId } });
+      }
+    }
+    // r4-api-elements T4.2: replace stale elements with a fresh extraction over
+    // the new file (PDF → bbox from the buffer; other formats → char_index text).
+    // Best-effort (D4): never turn the 202 into a 500.
+    const ei = deps.elementIngest;
+    if (ei !== undefined) {
+      try {
+        await ei.repository.deleteByDocumentId(id);
+        // multipart content is flattened to text by fileToText above; extract
+        // char_index over it (PDF bbox-via-ingest deferred — same unpdf worker
+        // conflict as the create path; backlog r4-api-elements-pdf-bbox-ingest-unpdf-worker).
+        await ingestElements(ei, {
+          documentId: id,
+          collectionId: doc.collection_id,
+          content,
+          format: 'text',
+        });
+      } catch (err) {
+        (ei.logger ?? console).warn?.(`[element-ingest] PUT /file reextract failed for ${id}: ${String(err)}`);
       }
     }
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);

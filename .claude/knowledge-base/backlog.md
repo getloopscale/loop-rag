@@ -14,3 +14,7 @@ Tracked future work that was deliberately deferred (YAGNI / out-of-scope / pre-e
 ## Audit-rotation tooling
 
 - **`/audit-rotate`** — promotion trigger for `.claude/rules/audit-trail-rotation.md` (not yet implemented; rotation is manual until then).
+
+- ~~**`r4-api-elements-put-file-reextract`**~~ — RESOLVED in r4-api-elements /review (commit bd782dc): PUT `/v1/documents/{id}/file` now deletes + re-extracts elements (documents-content.ts + app.ts wiring).
+
+- **`r4-api-elements-pdf-bbox-ingest-unpdf-worker`** — wire PDF **bbox** element extraction into the ingest path. Blocked: unpdf's `extractText` (used by `fileToText` for `raw_content`) and `getDocumentProxy` (used by the bbox `createUnpdfReader`) cannot coexist in one process (pdfjs worker `DataCloneError`); `fileToText` also flattens md/html. Multipart uploads currently extract `char_index` over the parsed text. The bbox capability ships + is integration-tested standalone (getDocumentProxy alone). Fix needs either a single-pass PDF read (text for raw_content + bbox from the same getDocumentProxy document) or an unpdf worker-isolation config.
