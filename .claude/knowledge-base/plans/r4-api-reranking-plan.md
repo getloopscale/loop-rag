@@ -266,10 +266,11 @@ AnswerRequestSchema = z.object({ question, collection_id, top_k,
 
 #### TDD
 ```
-RED:     test_answers_rerank_reorders_results() — stub reordering reranker + rerank:true → citations/chunks reflect reranked order
-RED:     test_answers_rerank_false_unchanged() — rerank:false → reranker NOT invoked (order unchanged)
-RED:     test_answers_stream_rerank_threads_to_answerstream() — stream with rerank:true → reranker invoked (captured)
-RED:     test_answers_reranker_error_maps_503() — reranker throws RerankerError → 503 rerank_infra_error (sync)
+RED:     test_answers_rerank_threads_to_pipeline() — rerank:true + rerank_top_n → stub pipeline.answer receives {rerank:true, rerank_top_n} (captured opts)
+RED:     test_answers_rerank_false_not_threaded() — rerank omitted → pipeline.answer receives rerank:false
+RED:     test_answers_stream_rerank_threads_to_answerstream() — stream rerank:true → stub answerStream receives rerank:true (captured opts)
+RED:     test_answers_reranker_error_maps_503() — stub pipeline.answer throws RerankerError → 503 rerank_infra_error (sync)
+NOTE:    actual reordering proven end-to-end in reranking.integration.test.ts (real pipeline + reordering reranker)
 GREEN:   Add schema fields + thread opts + RerankerError mapping
 REFACTOR: None expected
 VERIFY:  pnpm --filter looprag-api test -- answers-rerank
@@ -373,8 +374,8 @@ VERIFY:  pnpm --filter looprag-api test -- retrievals-rerank
 |---|---|---|---|
 | 1 | selectReranker explicit > env-local > stub | T1.1 | 3 unit tests |
 | 2 | reranker injected into pipeline + handler deps | T1.1 | app.ts wiring (verified via downstream tests) |
-| 3 | /v1/answers reranks when rerank=true | T1.2 | `test_answers_rerank_reorders_results` |
-| 4 | /v1/answers rerank=false unchanged | T1.2 | `test_answers_rerank_false_unchanged` |
+| 3 | /v1/answers threads rerank to pipeline when rerank=true | T1.2 | `test_answers_rerank_threads_to_pipeline` (+ integration reordering) |
+| 4 | /v1/answers rerank=false not threaded | T1.2 | `test_answers_rerank_false_not_threaded` |
 | 5 | /v1/answers/stream threads rerank | T1.2 | `test_answers_stream_rerank_threads_to_answerstream` |
 | 6 | RerankerError → 503 | T1.2 | `test_answers_reranker_error_maps_503` |
 | 7 | /v1/retrievals reranks when rerank=true | T1.3 | `test_retrievals_rerank_reorders_results` |
