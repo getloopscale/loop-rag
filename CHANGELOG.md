@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **sdk** Novo pacote `@usetheo/rag-sdk` (R4.2) — cliente TypeScript tipado, **escrito à mão e com zero dependências de runtime**, sobre as 39 rotas `/v1`. Em vez de montar `fetch` na mão, o desenvolvedor usa `new RagClient({ apiKey }).collections.create(...)`, `.documents.list()` (auto-paginação `for await`), `.retrievals.create(...)`, `.answers.create(...)` e `.answers.stream(...)` (SSE `AsyncIterable<AnswerDelta>` com cancelamento via `AbortController`). Hierarquia de erros `instanceof`-checável (`NotFoundError`, `RateLimitError`, …) alinhada aos status do servidor (rc.31); retry com backoff+jitter honrando `Retry-After`; transporte `fetch` injetável (DIP). Um teste de contrato reconcilia o cliente contra o `GET /v1/openapi.json` ao vivo, garantindo 100% de cobertura das rotas não-exemptas. Construído sobre o blueprint `r4-sdk-typescript` (openai-node/stripe-node/inngest-js). (r4-sdk-typescript)
 
 ### Changed
 
