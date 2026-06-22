@@ -16,8 +16,8 @@ describe('createJsonLogger (T0.1)', () => {
     const log = createJsonLogger((l) => lines.push(l));
     log.warn({}, 'w');
     log.error({}, 'e');
-    expect(JSON.parse(lines[0]!).level).toBe('warn');
-    expect(JSON.parse(lines[1]!).level).toBe('error');
+    expect((JSON.parse(lines[0]!) as { level: string }).level).toBe('warn');
+    expect((JSON.parse(lines[1]!) as { level: string }).level).toBe('error');
   });
 
   it('test_logger_handles_unserializable_obj', () => {

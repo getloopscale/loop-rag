@@ -15,7 +15,7 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { HTTPException } from 'hono/http-exception';
+import { trace, type Tracer } from '@opentelemetry/api';
 import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
@@ -27,6 +27,8 @@ import { createAnswerPipeline } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
 import { createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -44,9 +46,12 @@ import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
+import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { createJsonLogger, type Logger } from './shared/logger.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
 import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
@@ -65,7 +70,6 @@ import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
-import { mapPgError } from './persistence/pg-error-http.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
@@ -79,8 +83,14 @@ export interface CreateAppOptions {
    * When absent + `LOOPKNOWLEDGE_API_KEY` set → BearerAuthVerifier auto-constructed.
    */
   readonly authVerifier?: AuthVerifier;
-  /** Reserved for future OTel `Tracer` injection. */
-  readonly tracer?: never;
+  /**
+   * r4-api-observability: OTel `Tracer` for the API boundary span. When absent,
+   * defaults to `trace.getTracer('looprag-api')` (a no-op tracer until an
+   * OTel SDK is registered at deploy). Tests inject an in-memory tracer.
+   */
+  readonly tracer?: Tracer;
+  /** r4-api-observability: injectable structured logger (test seam). Default JSON→stdout. */
+  readonly logger?: Logger;
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
   /**
@@ -292,6 +302,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const chunksRepo = resolveChunksRepository(options);
   const apiKeysRepo = resolveApiKeysRepository(options);
   const membersRepo = resolveMembersRepository(options);
+
+  // r4-api-observability (D2): request-id + boundary span/log OUTERMOST, on `*`,
+  // so healthz / openapi.json / 401 / 429 are all correlated + traced. Observe-
+  // only; the tracer defaults to a no-op until an OTel SDK is registered at deploy.
+  const tracer: Tracer = options.tracer ?? trace.getTracer('looprag-api');
+  app.use('*', requestId());
+  app.use('*', observability({ logger: options.logger ?? createJsonLogger(), tracer }));
 
   registerHealthzRoute(app);
 
