@@ -19,14 +19,17 @@
  *   - Response shape: `{trace_id, results}` per lib `RetrievalResponseSchema`.
  *
  * Body shape (D1 — flat, NOT nested search_settings):
- *   { query, strategy: 'vector', top_k?, filter?, collection_id }
+ *   { query, strategy: 'vector'|'keyword'|'hybrid', top_k?, filter?, collection_id }
+ *
+ * Strategy dispatch (r4-api-hybrid-retrieval): the injected `retriever` is the
+ * strategy-dispatching retriever (providers/retriever-selection.ts) — it routes
+ * to the lib vector/keyword/hybrid retriever by `req.strategy`. No 501 gate.
  *
  * Status codes:
  *   200 — success → { trace_id, results: ScoredChunk[] }
  *   400 — empty/whitespace query | invalid_json
  *   404 — collection_not_found
  *   422 — invalid_collection_id | invalid_request | unsupported_operator
- *   501 — strategy_not_implemented (keyword/hybrid until R2.1)
  *   503 — embedder_unavailable | retrieval_infra_error (with Retry-After)
  *
  * Reuses R1.4 Retriever interface (text-shaped retrieve) — embedder is
@@ -128,13 +131,12 @@ const orErr = oz.object({ error: oz.string() }).passthrough();
 export const retrievalsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.string().optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string() }) } } } },
     responses: {
-      200: { description: 'Retrieval results', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
+      200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: orErr } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: orErr } } },
-      501: { description: 'Strategy not implemented', content: { 'application/json': { schema: orErr } } },
       503: { description: 'Embedder / retrieval infra unavailable', content: { 'application/json': { schema: orErr } } },
     },
   }),
@@ -177,15 +179,6 @@ export function registerRetrievalsRoutes(
       return jsonErr(c, 400, { error: 'empty_query' });
     }
 
-    // D1 — strategy gate: keyword/hybrid return 501 until R2.1 ships
-    if (req.strategy !== 'vector') {
-      return jsonErr(c, 501, {
-        error: 'strategy_not_implemented',
-        strategy: req.strategy,
-        available: ['vector'],
-      });
-    }
-
     // D3 — narrow lib's 10-op surface to slice's 7-op MVP allow-list.
     // (Value shapes already validated by MetadataFilterSchema at parse.)
     if (req.filter !== undefined) {
@@ -208,7 +201,7 @@ export function registerRetrievalsRoutes(
       const scored = await retriever.retrieve({
         query: req.query,
         top_k: req.top_k,
-        strategy: 'vector',
+        strategy: req.strategy,
         rerank: false,
         recency_bias: false,
         collection: req.collection_id,
