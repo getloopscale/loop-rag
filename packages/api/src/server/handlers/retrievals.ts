@@ -42,6 +42,7 @@ import {
   MetadataFilterSchema,
   RetrievalStrategySchema,
 } from '@usetheo/rag/contract/retrieval';
+import type { Reranker } from '@usetheo/rag/rerankers';
 import type { Retriever } from '@usetheo/rag/retrievers';
 import { z } from 'zod';
 
@@ -87,6 +88,11 @@ const RetrievalRequestSchema = z
     top_k: z.number().int().min(1).max(50).default(5),
     filter: MetadataFilterSchema.optional(),
     collection_id: z.string().min(1),
+    // r4-api-reranking: opt-in cross-encoder reranking (R2.2). Default false →
+    // existing callers unchanged. When true, the handler applies the injected
+    // reranker AFTER retrieve (the retriever itself stays rerank:false).
+    rerank: z.boolean().default(false),
+    rerank_top_n: z.number().int().min(1).max(50).optional(),
   })
   .strict();
 
@@ -95,6 +101,8 @@ type RetrievalRequest = z.infer<typeof RetrievalRequestSchema>;
 export interface RetrievalsRoutesDeps {
   readonly collectionsRepo: CollectionsRepository;
   readonly retriever: Retriever;
+  /** r4-api-reranking: post-retrieve reranker (R2.2). When absent, rerank is skipped. */
+  readonly reranker?: Reranker;
 }
 
 /**
@@ -131,9 +139,9 @@ const orErr = oz.object({ error: oz.string() }).passthrough();
 export const retrievalsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
     responses: {
-      200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
+      200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order, `rerank_score = score`); a real cross-encoder reorders only when the server is started with `THEORAG_RERANKER=local`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: orErr } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: orErr } } },
@@ -198,7 +206,9 @@ export function registerRetrievalsRoutes(
     }
 
     try {
-      const scored = await retriever.retrieve({
+      // The retriever stays rerank:false (vector/keyword/hybrid reject rerank:true
+      // — retriever-level rerank is deferred); reranking is a post-retrieve step.
+      let scored = await retriever.retrieve({
         query: req.query,
         top_k: req.top_k,
         strategy: req.strategy,
@@ -207,6 +217,13 @@ export function registerRetrievalsRoutes(
         collection: req.collection_id,
         ...(req.filter !== undefined ? { filter: req.filter } : {}),
       });
+      // r4-api-reranking (ADR D3): re-score + reorder the candidates with the
+      // injected cross-encoder when rerank=true. Composes with any strategy.
+      if (req.rerank && deps.reranker !== undefined) {
+        scored = await deps.reranker.rerank(req.query, scored, {
+          ...(req.rerank_top_n !== undefined ? { top_n: req.rerank_top_n } : {}),
+        });
+      }
       return c.json({ trace_id: `trc_${createId()}`, results: scored });
     } catch (err) {
       const mapped = mapDomainErrorToResponse(c, err);
