@@ -69,7 +69,7 @@ export const answersRouteDefs = [
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
     request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
     responses: {
-      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by a cross-encoder (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score.', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `THEORAG_RERANKER=local`.', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },

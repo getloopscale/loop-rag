@@ -112,4 +112,26 @@ describe('rerank threading on /v1/answers (+ stream) (r4-api-reranking T1.2)', (
     expect(res.status).toBe(503);
     expect((await res.json()) as { error: string }).toMatchObject({ error: 'rerank_infra_error' });
   });
+
+  it('test_answers_stream_reranker_error_emits_rerank_infra_error_event', async () => {
+    const { RerankerError } = await import('@usetheo/rag/rerankers');
+    const pipeline = {
+      ingest: vi.fn(),
+      query: vi.fn(),
+      answer: vi.fn(),
+       
+      async *answerStream() {
+        throw new RerankerError('model load failed', null, {});
+      },
+    } as unknown as Pipeline;
+    const app = createApp({ collectionsRepository: collectionsRepo, pipeline });
+    const res = await app.request('/v1/answers/stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'q', collection_id: seedCollectionId, rerank: true }),
+    });
+    const body = await res.text();
+    expect(body).toContain('event: error');
+    expect(body).toContain('rerank_infra_error');
+  });
 });
