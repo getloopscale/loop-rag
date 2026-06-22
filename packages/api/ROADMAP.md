@@ -146,10 +146,10 @@ Estas fatias não pertencem a um domínio; vivem horizontalmente. Slugs descriti
 | `r4-api-auth-baseline` | Bearer `AuthVerifier` middleware (`LOOPRAG_API_KEY`), DIP em `createApp` | ✅ **DONE (rc.17)**; estendido por workspace-isolation (rc.26) |
 | `r4-api-openapi-public` | Publicar OpenAPI 3.1 em `GET /v1/openapi.json` + migrar endpoints | ✅ **DONE (rc.29)** — 36 operações no spec (8 domínios via `createRoute`+`registerPath`, register-only ADR D1/0004) + esquema `bearerAuth`; healthz auth-exempt |
 | `r4-api-rate-limiting` | Rate limit por chave (sliding-window in-memory, `LOOPRAG_RATE_LIMIT_RPM`, 429 + Retry-After) | ✅ **DONE (rc.19)** |
-| `r4-api-observability` | OTel tracing per request + structured logs + request id | ❌ **PENDENTE** (bloqueador: R2.4 lib spans) |
+| `r4-api-observability` | OTel tracing per request + structured logs + request id | ✅ **DONE (rc.31)** — boundary API: `x-request-id` + span OTel (`SpanKind.SERVER`, `http.route` = template) + log estruturado JSON, registrado outermost em `*`. R2.4 lib spans (≥7/invocação) seguem pendentes como **nesting boundary** sob o span de boundary (gate de completude da LIB, não da API) |
 | `r4-api-deploy` | Dockerfile prod + CI release pipeline + healthz 2-tier | 🟡 **PARCIAL** — `packages/api/Dockerfile` existe; release pipeline via `/release` (manual); healthz 2-tier pendente |
 | `r4-api-ci-workspaces` | GitHub Actions: cache pnpm + matrix per package + integration job com pgvector | 🟡 **PARCIAL** — `.github/workflows/security-sast.yml` existe; matrix de testes/integração pendente |
-| `r4-api-error-handling` | Global `app.onError` p/ classes Postgres (23505→409, 23503→422, 40001/40P01→503) | ❌ **PENDENTE** — mapeamento por-handler existe (`shared/handler-errors.ts`); falta o `app.onError` global (Rule-of-3 atingida) |
+| `r4-api-error-handling` | Global `app.onError` p/ classes Postgres (23505→409, 23503→422, 40001/40P01→503) | ✅ **DONE (rc.31)** — `app.onError` global no composition root (`23505→409`, `23503→422`, `40001`/`40P01→503`+`Retry-After`); complementa os catches por-handler, preserva HTTPException + 500 padrão |
 | `r4-api-worker-horizontal-scale` | Postgres-backed `rate_buckets` + SELECT FOR UPDATE (multi-worker) | ⏸️ **DEFERIDO** (measure-first; só quando throughput sustentado provar insuficiência do single-worker) |
 
 ## Sequência sugerida (dependências)

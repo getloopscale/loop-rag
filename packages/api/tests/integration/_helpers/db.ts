@@ -25,6 +25,16 @@ export async function getPool(): Promise<Pool> {
           'OR re-run `pnpm --filter looprag run db:push` which does it automatically.',
       );
     }
+    // Mirror migration 0002_add_text_search (FTS tsvector + GIN) which
+    // `db:push` does NOT run (raw-SQL generated column). The keyword + hybrid
+    // retrievers REQUIRE `chunks.text_search`; idempotent so re-runs are safe.
+    await _pool.query(
+      "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS text_search tsvector " +
+        "GENERATED ALWAYS AS (to_tsvector('english', text)) STORED",
+    );
+    await _pool.query(
+      'CREATE INDEX IF NOT EXISTS chunks_text_search_idx ON chunks USING GIN (text_search)',
+    );
     _verified = true;
   }
   return _pool;
