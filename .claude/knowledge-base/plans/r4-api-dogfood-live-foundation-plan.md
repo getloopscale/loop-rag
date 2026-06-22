@@ -325,12 +325,11 @@ CHANGELOG.md — [Unreleased] § Added entry
 
 #### TDD
 ```
-RED:     test_runner_evidence_has_real_token_cost_when_meters_report() — stub meters report fixed usage → evidence openai_tokens_in/out + openai_cost_usd reflect them (not 0)
-RED:     test_runner_evidence_has_latency_percentiles() — injected durations → latency_p50_ms/p95_ms populated
-RED:     test_evidence_render_includes_latency_lines() — writeEvidence md/json include latency fields
-GREEN:   Wire meters + latency sink + evidence fields + s002 poll
-REFACTOR: None expected
-VERIFY:  pnpm --filter looprag-api test -- dogfood/runner
+RED:     test_evidence_render_includes_latency_lines() — buildFrontmatter includes latency_p50_ms/p95_ms + openai_cost_usd (dogfood/runner-foundation.test.ts)
+RED:     test_runner_bounded_boss_stop_does_not_hang() — (EC-1) boundedStop on a never-resolving stop returns via the timeout (runner-foundation.test.ts)
+GREEN:   Wire meters + latency sink + evidence fields + s002 poll + auth seed/authed-fetch
+NOTE:    the end-to-end metrics POPULATION (openai_tokens/cost > 0 from real usage) is proven by the LIVE dogfood-run (Final Phase Goal gate), not a stubbed unit — the runner builds meters internally (no injection seam, by design); the cost/percentile MATH is unit-tested in T1.1.
+VERIFY:  pnpm --filter looprag-api test:dogfood
 ```
 
 #### Concurrency tests (only when applicable)
@@ -362,8 +361,8 @@ VERIFY:  pnpm --filter looprag-api test -- dogfood/runner
 | 5 | Executor accepts injected embedder | T1.2 | `test_executor_uses_injected_embedder_when_provided` |
 | 6 | Executor back-compat (no embedder) | T1.2 | `test_executor_falls_back_to_selectEmbedder_when_absent` |
 | 7 | Runner boots real in-process worker (real ingest) | T1.2 + Final | live run — s002 ingests for real |
-| 8 | Evidence has real token/cost when meters report | T1.3 | `test_runner_evidence_has_real_token_cost_when_meters_report` |
-| 9 | Evidence has latency p50/p95 | T1.3 | `test_runner_evidence_has_latency_percentiles` |
+| 8 | Evidence has real token/cost (end-to-end) | T1.3 + Final | LIVE run evidence `openai_cost_usd > 0` + `openai_tokens_in > 0`; cost MATH unit-tested by `test_costusd_sums_by_model` (T1.1) |
+| 9 | Evidence has latency p50/p95 | T1.3 + Final | LIVE run evidence `latency_p50_ms`/`latency_p95_ms` non-zero; percentile MATH unit-tested by `test_percentile_edges` (T1.1) |
 | 10 | Evidence render includes latency | T1.3 | `test_evidence_render_includes_latency_lines` |
 | 11 | s002 polls ingest to ready | T1.3 + Final | live run — s002 outcome=pass |
 | 12 | LIVE: openai_cost_usd > 0 + s002 pass | T1.2, T1.3 | the Final-Phase live `dogfood-run` validates the T1.2 real-ingest + T1.3 metrics-ledger paths against real OpenAI (evidence `openai_cost_usd > 0`) |

@@ -20,6 +20,7 @@ import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
  * tuning, alternative embedders) override `loadModules` in
  * `BootWorkerDeps` to supply their own executor.
  */
+import type { Embedder } from 'looprag/embedders';
 import { createTxtLoader } from 'looprag/loaders';
 import {
   parseStage,
@@ -41,6 +42,14 @@ export interface BuildDefaultStageExecutorDeps {
   readonly pool: Pool;
   readonly env: NodeJS.ProcessEnv;
   readonly logger: DrainLogger;
+  /**
+   * r4-api-dogfood-live-foundation: optional explicit embedder (DIP seam). When
+   * provided, used instead of `selectEmbedder({env})` — lets the dogfood runner
+   * inject a metering embedder so ingest + query token usage flow through one
+   * meter. When absent (production worker), falls back to `selectEmbedder` so the
+   * `OPENAI_API_KEY`-based rule is unchanged (back-compat).
+   */
+  readonly embedder?: Embedder;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -87,7 +96,7 @@ export function buildDefaultStageExecutor(
   // absorption — selectEmbedder honors the same `OPENAI_API_KEY`-based rule
   // used by `createApp`, guaranteeing ingest + query use the SAME embedder
   // so schema R0.2 unique idx `(chunk_id, provider, model)` semantics hold.
-  const embedder = selectEmbedder({ env: deps.env });
+  const embedder = deps.embedder ?? selectEmbedder({ env: deps.env });
   const embedKey = `${embedder.provider}:${embedder.model}`;
   deps.logger.info(
     { provider: embedder.provider, model: embedder.model, embedKey },
