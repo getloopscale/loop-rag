@@ -25,7 +25,6 @@ import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
 import { createAnswerPipeline } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
-import { createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
@@ -51,6 +50,7 @@ import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { createDispatchingRetriever } from './providers/retriever-selection.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
@@ -126,7 +126,8 @@ export interface CreateAppOptions {
   readonly embedder?: Embedder;
   /**
    * R4.1.4 D4 — direct retriever injection (test seam). When absent +
-   * `pool` is set, createVectorRetriever({pool}) is wired automatically.
+   * `pool` is set, the strategy-dispatching retriever (vector/keyword/hybrid,
+   * r4-api-hybrid-retrieval) is wired automatically via createDispatchingRetriever.
    */
   readonly retriever?: Retriever;
   /**
@@ -242,10 +243,13 @@ function buildPipelineDeps(options: CreateAppOptions): {
   const embedder = selectEmbedder(
     options.embedder !== undefined ? { explicit: options.embedder } : {},
   );
+  // r4-api-hybrid-retrieval: pool-derived default is the strategy-dispatching
+  // retriever (vector/keyword/hybrid). `options.retriever` explicit override is
+  // preserved (back-compat for existing single-retriever test seams).
   const retriever =
     options.retriever ??
     (options.pool !== undefined
-      ? createVectorRetriever({ pool: options.pool, embedder })
+      ? createDispatchingRetriever({ pool: options.pool, embedder })
       : undefined);
   const pipeline =
     options.pipeline ??
