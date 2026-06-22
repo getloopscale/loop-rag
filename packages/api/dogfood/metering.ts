@@ -46,7 +46,17 @@ export interface LlmUsage {
   readonly completionTokens: number;
 }
 
-/** Wrap an LlmProvider, accumulating usage from generate + generateStream. */
+/**
+ * Wrap an LlmProvider, accumulating usage from generate + generateStream.
+ *
+ * KNOWN LIMITATION (F-dom-1, forward-flag for the future answers/stream scenarios):
+ * `generateStream` accumulates `LlmDelta.usage`, but OpenAI only emits a usage
+ * chunk when the request sets `stream_options:{include_usage:true}` — which the
+ * lib's OpenAI provider does NOT currently do. So streaming LLM completion tokens
+ * read 0 against real OpenAI until that lib provider is updated. Non-streaming
+ * `generate` (and this foundation slice's ingest-only path, which uses NO LLM) are
+ * unaffected. Tracked for the s004 answers-streaming dogfood scenario.
+ */
 export function meteringLlmProvider(
   real: LlmProvider,
 ): { llmProvider: LlmProvider; usage: () => LlmUsage } {

@@ -6,12 +6,14 @@
  * These are ESTIMATES for the dogfood cost ledger — refresh when OpenAI prices
  * change. An unknown/stub model returns 0 cost (EC-2 — never NaN/throw).
  */
-export interface ModelPricing {
+interface ModelPricing {
   readonly inPer1k: number;
   readonly outPer1k: number;
 }
 
-export const PRICING: Readonly<Record<string, ModelPricing>> = Object.freeze({
+// Intra-module (F-wire-1): consumed only by `costUsd` below; not part of the
+// public surface (drop-export keeps the module's API minimal).
+const PRICING: Readonly<Record<string, ModelPricing>> = Object.freeze({
   'text-embedding-3-small': { inPer1k: 0.00002, outPer1k: 0 },
   'text-embedding-3-large': { inPer1k: 0.00013, outPer1k: 0 },
   'gpt-4o-mini': { inPer1k: 0.00015, outPer1k: 0.0006 },

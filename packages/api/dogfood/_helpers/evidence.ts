@@ -90,7 +90,12 @@ export function buildFrontmatter(payload: EvidencePayload, dirName: string): str
     `duration_ms: ${payload.duration_ms}`,
     `openai_tokens_in: ${payload.openai_tokens_in}`,
     `openai_tokens_out: ${payload.openai_tokens_out}`,
-    `openai_cost_usd: ${payload.openai_cost_usd.toFixed(4)}`,
+    // F-dom-3: 8-dp so sub-cent real costs (e.g. $0.00000132) are visibly non-zero
+    // — distinguishable from the old dishonest hardcoded-zero placeholder.
+    `openai_cost_usd: ${payload.openai_cost_usd.toFixed(8)}`,
+    // F-dom-4: percentiles are over HTTP-request duration_ms (server-internal,
+    // from the observability middleware) — they EXCLUDE worker-internal ingest/
+    // embedding time (the in-process worker uses a separate logger).
     `latency_p50_ms: ${payload.latency_p50_ms ?? 0}`,
     `latency_p95_ms: ${payload.latency_p95_ms ?? 0}`,
     `scenarios:`,
