@@ -15,6 +15,7 @@
  * @see knowledge-base/plans/r4-api-collections-pg-plan.md § ADRs D2, D4
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
+import { trace, type Tracer } from '@opentelemetry/api';
 import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
@@ -26,6 +27,8 @@ import { createAnswerPipeline } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
 import { createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -43,9 +46,12 @@ import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
+import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { createJsonLogger, type Logger } from './shared/logger.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
 import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
@@ -77,8 +83,14 @@ export interface CreateAppOptions {
    * When absent + `LOOPKNOWLEDGE_API_KEY` set → BearerAuthVerifier auto-constructed.
    */
   readonly authVerifier?: AuthVerifier;
-  /** Reserved for future OTel `Tracer` injection. */
-  readonly tracer?: never;
+  /**
+   * r4-api-observability: OTel `Tracer` for the API boundary span. When absent,
+   * defaults to `trace.getTracer('looprag-api')` (a no-op tracer until an
+   * OTel SDK is registered at deploy). Tests inject an in-memory tracer.
+   */
+  readonly tracer?: Tracer;
+  /** r4-api-observability: injectable structured logger (test seam). Default JSON→stdout. */
+  readonly logger?: Logger;
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
   /**
@@ -256,6 +268,33 @@ function buildPipelineDeps(options: CreateAppOptions): {
 
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const app = new OpenAPIHono();
+
+  // r4-api-error-handling (D1): global safety net mapping UNHANDLED Postgres
+  // error classes to correct HTTP statuses (23505→409, 23503→422,
+  // 40001/40P01→503+Retry-After). Per-handler PG catches (e.g. documents.ts
+  // 23505→200 idempotent recovery, 23503→404) return early and never reach here
+  // — this is a complement, not a replacement. Non-PG / unmapped errors are
+  // re-thrown to Hono's default 500 (behavior unchanged for them).
+  app.onError((err, c) => {
+    const mapped = mapPgError(err);
+    if (mapped === null) {
+      // Preserve Hono's built-in HTTPException handling (its own getResponse),
+      // so a thrown HTTPException keeps its intended status/body instead of being
+      // forced to 500. Only genuinely-unexpected errors fall through to 500.
+      if (err instanceof HTTPException) return err.getResponse();
+      // Non-PG / unmapped error: stable opaque 500 (no leak) + loud server log
+      // for observability (Unbreakable Rule 8) — the error is unexpected.
+      console.error('[app.onError] unhandled error:', err);
+      return c.text('Internal Server Error', 500);
+    }
+    // A safety-net hit means a handler lacked a local catch for this PG class —
+    // log it so ops can spot the gap (observability, Unbreakable Rule 8).
+    console.warn(`[app.onError] mapped unhandled PG error → ${mapped.status} (${mapped.body.error})`);
+    const res = c.json(mapped.body, mapped.status);
+    for (const [k, v] of Object.entries(mapped.headers ?? {})) res.headers.set(k, v);
+    return res;
+  });
+
   const collectionsRepo = resolveCollectionsRepository(options);
   const documentsRepo = resolveDocumentsRepository(options);
 
@@ -263,6 +302,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const chunksRepo = resolveChunksRepository(options);
   const apiKeysRepo = resolveApiKeysRepository(options);
   const membersRepo = resolveMembersRepository(options);
+
+  // r4-api-observability (D2): request-id + boundary span/log OUTERMOST, on `*`,
+  // so healthz / openapi.json / 401 / 429 are all correlated + traced. Observe-
+  // only; the tracer defaults to a no-op until an OTel SDK is registered at deploy.
+  const tracer: Tracer = options.tracer ?? trace.getTracer('looprag-api');
+  app.use('*', requestId());
+  app.use('*', observability({ logger: options.logger ?? createJsonLogger(), tracer }));
 
   registerHealthzRoute(app);
 
