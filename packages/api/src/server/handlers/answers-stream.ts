@@ -87,9 +87,13 @@ export const answersStreamRouteDefs = [
           '`event: citations` (1) → `event: done` (1, success terminator). A failure AFTER the ' +
           'stream opens is sent as `event: error` (the HTTP status is already 200, so infra failures ' +
           'are NOT returned as a 5xx for this route) — clients MUST treat a stream that ends without ' +
-          '`event: done` as a failure. The `event: error` `data` is `{"error": <code>}` where `<code>` ' +
-          'is one of: `streaming_failed` (provider lacks streaming), `llm_unavailable`, ' +
-          '`embedder_unavailable`, `retrieval_infra_error`, `retrieval_failed`, `internal_error`.',
+          '`event: done` as a failure. When `rerank=true`, retrieved chunks are reordered by the ' +
+          'configured reranker (`rerank_score` populated in the `citations` event) before answer ' +
+          'synthesis — the deployment-default reranker is a passthrough stub (identity order); a real ' +
+          'cross-encoder reorders only when the server runs with `LOOPKNOWLEDGE_RERANKER=local`. The ' +
+          '`event: error` `data` is `{"error": <code>}` where `<code>` is one of: `streaming_failed` ' +
+          '(provider lacks streaming), `llm_unavailable`, `embedder_unavailable`, `retrieval_infra_error`, ' +
+          '`retrieval_failed`, `rerank_infra_error`, `internal_error`.',
         content: { 'text/event-stream': { schema: oz.string() } },
       },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
