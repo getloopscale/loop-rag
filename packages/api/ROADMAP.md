@@ -39,7 +39,7 @@ Cada linha corresponde a um diretório de contract Zod em [`packages/rag/src/cor
 | `collection` | POST `/v1/collections` · GET (list+by_id) · PATCH · DELETE | `collections` | — | `Collection`, `CreateCollectionParams` |
 | `document` | POST `/v1/documents` (raw + from_url) · GET (list+by_id, status polling) · PATCH (raw/from_url/metadata) · DELETE (cascade) | `documents`, `chunks`, `embeddings` | `pipeline.ingest` | `Document`, `CreateDocumentRawParams`, `CreateDocumentFromUrlParams`, `UpdateDocument*`, `PatchDocumentMetadataParams`, `DocumentStatus` (4-state: pending/processing/ready/failed), `Mode` (TextualMode + VideoMode + MediaModeParam) |
 | `chunk` | GET `/v1/documents/{id}/chunks` (paginated) · GET `/v1/chunks/{id}` | `chunks` | — | `Chunk`, `ChunkMetadata` |
-| `retrieval` | POST `/v1/retrievals` (`strategy: vector\|keyword\|hybrid` — vector MVP; keyword/hybrid retornam 501 enquanto R2.1 não shippar) | `chunks`, `embeddings` | `pipeline.query` (vector) | `RetrieveParams`, `RetrievalResponse`, `RetrievalStrategy`, `MetadataFilter`, `ScoredChunk` |
+| `retrieval` | POST `/v1/retrievals` (`strategy: vector\|keyword\|hybrid` — **todas as 3 shippadas** rc.32 via retriever despachante; `r4-api-hybrid-retrieval`) | `chunks`, `embeddings` | `pipeline.query` (vector/keyword/hybrid) | `RetrieveParams`, `RetrievalResponse`, `RetrievalStrategy`, `MetadataFilter`, `ScoredChunk` |
 | `answer` | POST `/v1/answers` (non-streaming MVP; streaming SSE adiado para R3.3) | — | `pipeline.answer` | `Answer`, `Citation`, `CreateAnswerParams` |
 | `element` | GET `/v1/documents/{id}/elements` ou nested em chunks | (FK em `chunks`) | — | `Element`, `Location` |
 | `webhook` | POST/GET/DELETE `/v1/webhook_endpoints` · GET `/v1/webhook_deliveries` (audit) | `webhook_endpoints`, `webhook_deliveries` | Listener pattern em `pipeline.ingest` + lifecycle de documents/collections | `Endpoint`, `Payload`, `EventType` (8: `document.created/status_changed/deleted`, `collection.created/updated/deleted/limit_exceeded`, `reserved`) |
@@ -87,8 +87,8 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 
 ### R4.1.4 — Retrievals · **DONE (2026-06-07)**
 
-- POST `/v1/retrievals` com `strategy: 'vector'` (MVP), `top_k`, `filter` (MetadataFilter JSONB), `collection_id`.
-- Schema aceita `keyword`/`hybrid` mas retorna 501 enquanto R2.1 não shippar (CLAUDE.md pergunta #4).
+- POST `/v1/retrievals` com `strategy: 'vector'|'keyword'|'hybrid'`, `top_k`, `filter` (MetadataFilter JSONB), `collection_id`.
+- **keyword + hybrid shippados (rc.32, `r4-api-hybrid-retrieval`)** — retriever despachante (`providers/retriever-selection.ts`) roteia para os retrievers vector/keyword(FTS)/hybrid(RRF) da lib; gate 501 removido. Scores são por-estratégia (cosseno / ts_rank / RRF).
 - Gate Goal SMART **ATINGIDO** (integration-test): `packages/api/tests/integration/retrievals-pg.integration.test.ts` — 5 chunks seeded via `pipeline.ingest` + POST retrieval com query idêntica → `results.length === 5` AND `results[0].score > 0.7` AND `results[0].text === seededQuery` (EC-6: stub embedder + identical text ⇒ cosine = 1.0).
 - Sub-gate `latency_p95 < 500ms` + corpus real DEFERIDOS para s003 dogfood (placeholder `packages/api/dogfood/scenarios/s003-vector-retrieval-top1/` declara o slot; scenario.ts ship em follow-up).
 - 7 ADRs absorvidos (D1 flat body / D2 top_k 5..50 / D3 7-op filter MVP / D4 reuse `createVectorRetriever` zero SQL reimpl / D5 ZERO net-new deps / D6 `createApp({embedder, retriever, collectionsRepository})` DI seam / D7 integration test pattern designed not borrowed). 5 MUST-FIX absorvidos (EC-1 empty `$in` throw; EC-2 whitespace query → 400; EC-3 embedder failure recovery; EC-4 empty `collection_id` → 422; EC-5 `$and` depth cap).
@@ -190,7 +190,7 @@ r4-api-observability  +  r4-api-rate-limiting  (tail)
 
 **Estado (rc.29):** toda a cadeia linear acima — collections → documents → worker → retrievals → answers → openapi/auth/rate-limit/deploy → R4.1.7 chunks — está **shippada** (rc.9–rc.29), mais a camada de multi-tenancy/RBAC (rc.26), a hardening da auditoria (rc.27) e o contrato OpenAPI público completo (rc.29). Remanescentes: R4.1.7 **elements** (próximo elegível), `r4-api-error-handling`, `r4-api-observability` (tail).
 
-R2.1 (hybrid retrieval na lib) destrava `strategy: 'keyword'|'hybrid'` no R4.1.4 — sem R2.1, endpoint retorna 501. R3.3 (streaming SSE na lib) destrava streaming no R4.1.5.
+R2.1 (hybrid retrieval na lib) **shippado**; `strategy: 'keyword'|'hybrid'` exposto no endpoint via `r4-api-hybrid-retrieval` (rc.32) — 501 removido. R3.3 (streaming SSE na lib) destrava streaming no R4.1.5.
 
 ## Open questions específicas da API
 
