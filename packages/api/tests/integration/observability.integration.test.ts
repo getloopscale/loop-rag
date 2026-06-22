@@ -106,6 +106,79 @@ describeIntegration('observability — API boundary span + request-id + structur
     expect(spans).toHaveLength(1);
   });
 
+  it('test_http_route_uses_template_not_concrete_path', async () => {
+    // OTel cardinality: http.route MUST be the matched template (low-cardinality),
+    // never the concrete path with ids. GET an id that the in-memory repo misses
+    // → 404, but the boundary span still records the route TEMPLATE.
+    const { tracer, spans } = recordingTracer();
+    const app = createTestApp({ tracer });
+    const res = await app.request('/v1/collections/col_does_not_exist');
+    expect(res.status).toBe(404);
+    expect(spans).toHaveLength(1);
+    expect(spans[0]!.attributes['http.route']).toBe('/v1/collections/:id');
+    // the concrete (high-cardinality) path lives only on the response, not the span attr
+    expect(spans[0]!.attributes['http.route']).not.toContain('col_does_not_exist');
+  });
+
+  it('test_4xx_does_not_set_error_span_status', async () => {
+    // OTel SERVER-span convention: a 4xx is a client problem, not a server fault.
+    const { tracer, spans } = recordingTracer();
+    const app = createTestApp({ tracer });
+    const res = await app.request('/v1/collections/col_missing');
+    expect(res.status).toBe(404);
+    expect(spans[0]!.statusCode).toBeUndefined(); // ERROR NOT set on 4xx
+  });
+
+  it('test_throwing_log_sink_does_not_crash_request', async () => {
+    // Observe-only invariant: a failing logger sink MUST NOT break the request.
+    const throwingLogger: Logger = {
+      info: () => {
+        throw new Error('sink down');
+      },
+      warn: () => undefined,
+      error: () => undefined,
+    };
+    const app = createTestApp({ logger: throwingLogger });
+    const res = await app.request('/v1/healthz');
+    expect(res.status).toBe(200); // request still succeeds despite sink failure
+  });
+
+  it('test_noop_default_tracer_does_not_crash', async () => {
+    // No injected tracer → trace.getTracer() no-op tracer (zero cost, no SDK).
+    const app = createTestApp({}); // no tracer option at all
+    const res = await app.request('/v1/healthz');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-request-id')).toBeTruthy();
+  });
+
+  it('test_handler_throw_still_ends_span_and_logs', async () => {
+    // The span is ended + the completion log emitted in `finally`, even when the
+    // downstream handler throws (mapped to 500 by app.onError).
+    const { tracer, spans } = recordingTracer();
+    const { logger, logs } = capturingLogger();
+    const app = createTestApp({
+      tracer,
+      logger,
+      collectionsRepository: {
+        create: () => Promise.reject(new Error('boom')),
+        get: () => Promise.resolve(undefined),
+        list: () => Promise.resolve([]),
+        update: () => Promise.resolve(undefined),
+        delete: () => Promise.resolve(false),
+      },
+    });
+    const res = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'x' }),
+    });
+    expect(res.status).toBe(500);
+    const s = spans.find((sp) => sp.attributes['http.route'] === '/v1/collections');
+    expect(s?.ended).toBe(true); // span ended despite the throw
+    const reqLog = logs.find((l) => l.msg === 'request' && l.obj['status'] === 500);
+    expect(reqLog).toBeDefined(); // completion log still emitted
+  });
+
   it('test_span_status_error_on_5xx', async () => {
     // a collections POST whose repo throws a non-PG error → 500 (via onError);
     // the boundary span records ERROR status.
