@@ -68,6 +68,17 @@ function unwrapPgError(err: unknown): PgError | undefined {
   return undefined;
 }
 
+/**
+ * r4-api-error-handling T0.1 — constraint-agnostic Postgres error code
+ * extractor. Reuses the cause-walk so the global `app.onError` safety net can
+ * classify ANY unhandled PG error (not tied to a specific constraint name like
+ * `isUniqueViolation`). Returns the SQLSTATE `.code` (e.g. '23505') or undefined
+ * when the error is not a (wrapped) Postgres error.
+ */
+export function pgErrorCode(err: unknown): string | undefined {
+  return unwrapPgError(err)?.code;
+}
+
 export function isUniqueViolation(err: unknown, constraintName: string): boolean {
   const pg = unwrapPgError(err);
   if (pg === undefined) return false;
