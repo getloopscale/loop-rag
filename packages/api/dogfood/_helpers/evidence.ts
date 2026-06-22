@@ -43,6 +43,10 @@ export interface EvidencePayload {
   readonly openai_tokens_in: number;
   readonly openai_tokens_out: number;
   readonly openai_cost_usd: number;
+  /** r4-api-dogfood-live-foundation: whole-run request latency percentiles (ms).
+   * Optional — older evidence files predate these fields. */
+  readonly latency_p50_ms?: number;
+  readonly latency_p95_ms?: number;
   readonly summary: string;
 }
 
@@ -87,6 +91,8 @@ export function buildFrontmatter(payload: EvidencePayload, dirName: string): str
     `openai_tokens_in: ${payload.openai_tokens_in}`,
     `openai_tokens_out: ${payload.openai_tokens_out}`,
     `openai_cost_usd: ${payload.openai_cost_usd.toFixed(4)}`,
+    `latency_p50_ms: ${payload.latency_p50_ms ?? 0}`,
+    `latency_p95_ms: ${payload.latency_p95_ms ?? 0}`,
     `scenarios:`,
     ...payload.results.map((r) => [
       `  - id: ${r.id}`,

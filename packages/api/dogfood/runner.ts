@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- CLI harness: verdict markers + diagnostics go to stdout/stderr by design */
 /**
  * /dogfood-run runner entrypoint.
  *
@@ -17,16 +18,49 @@
  *               EC-5 (DOGFOOD_WRITE_EVIDENCE env, not CLI flag)
  */
 import { serve } from '@hono/node-server';
+import { createTiktokenTokenizer } from '@usetheo/rag/chunkers';
 import { globby } from 'globby';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
+import type PgBoss from 'pg-boss';
 
 import { createApp } from '../src/server/app.js';
+import { selectEmbedder } from '../src/server/providers/embedder-selection.js';
+import { selectLlmProvider } from '../src/server/providers/llm-provider-selection.js';
+import { JOB_NAMES, resolveQueue } from '../src/server/queue/queue.js';
+import { createPostgresCheckpointsRepository } from '../src/server/store/checkpoints-store-pg.js';
+import { createPostgresDocumentsRepository } from '../src/server/store/documents-store-pg.js';
+import { createJsonLogger } from '../src/server/shared/logger.js';
+import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
+import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
-import { isPgBoundSlug, requiresFakeQueue } from './_helpers/pg-bound-slugs.js';
+import { isPgBoundSlug } from './_helpers/pg-bound-slugs.js';
 import { detectRegressions } from './_helpers/regression.js';
+import { meteringEmbedder, meteringLlmProvider } from './metering.js';
+import { costUsd, percentile } from './pricing.js';
+
+/** Default LLM model name for cost pricing (matches selectLlmProvider's OpenAI default). */
+const DEFAULT_LLM_MODEL = 'gpt-4o-mini';
+/** Bounded teardown for pg-boss stop (EC-1) — never let a wedged stop hang the runner. */
+const BOSS_STOP_TIMEOUT_MS = 5000;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Stop a pg-boss instance with a bounded race (EC-1): a wedged graceful stop must
+ * never hang the runner (protects the WARN-only always-exit-0 invariant). Returns
+ * after `stop()` resolves OR `timeoutMs` elapses, whichever first; never throws.
+ */
+export async function boundedStop(
+  boss: { stop: (opts: { graceful: boolean }) => Promise<unknown> },
+  timeoutMs: number,
+): Promise<void> {
+  await Promise.race([
+    Promise.resolve(boss.stop({ graceful: false })).catch(() => undefined),
+    sleep(timeoutMs),
+  ]);
+}
 
 const VERDICT_BEGIN = '=== DOGFOOD-RUN VERDICT ===';
 const VERDICT_END = '=== END VERDICT ===';
@@ -137,22 +171,113 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // AFTER closeServer drains).
   const pool = pgUri === undefined || pgUri === '' ? undefined : new Pool({ connectionString: pgUri });
 
-  // R4.1.3 T5.2: when slice is in PG_BOUND_SLUGS AND requires the queue
-  // (currently r4-api-documents — extended via the predicate function),
-  // inject a NO-OP fake queue. Drives /v1/documents POSTs to 202 instead
-  // of 503. Full worker subprocess + real pg-boss roundtrip is deferred
-  // to backlog `r4-api-dogfood-worker-subprocess`.
-  // F-arch-7 fix: replaces hard-coded `slice === 'r4-api-documents'`
-  // (OCP violation that PG_BOUND_SLUGS extraction was meant to prevent).
-  const fakeQueueForDocs = isPgBoundSlug(slice) && requiresFakeQueue(slice) && pool !== undefined ? {
-    send: () => Promise.resolve('fake-job-id'),
-    stop: () => Promise.resolve(),
-    cancel: () => Promise.resolve(),
-  } as unknown as import('pg-boss').default : undefined;
+  // r4-api-dogfood-live-foundation: with a real pool, createApp wires REAL auth
+  // (resolveAuthVerifier → api-key DB lookup + legacy THEORAG_API_KEY bridge).
+  // Ensure a known API key (legacy bridge → 'default' workspace) + seed the
+  // default workspace/owner so authenticated scenarios AND the workspace_id FK
+  // both resolve. Scenarios receive a pre-authenticated `fetch` (real Bearer auth
+  // exercised end-to-end — honest, not bypassed). Mirrors the integration harness
+  // `seedDefaultWorkspace` but over real HTTP with a real key.
+  const dogfoodApiKey = process.env['THEORAG_API_KEY'] ?? 'dogfood-live-key';
+  process.env['THEORAG_API_KEY'] = dogfoodApiKey;
+  if (pool !== undefined) {
+    await pool.query(
+      "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
+    );
+    await pool.query(
+      "INSERT INTO users (id, email, name) VALUES ('default-owner', 'owner@default.local', 'Default Owner') ON CONFLICT (id) DO NOTHING",
+    );
+    await pool.query(
+      "INSERT INTO workspace_users (workspace_id, user_id, role) VALUES ('default', 'default-owner', 'owner') ON CONFLICT DO NOTHING",
+    );
+  }
+  const authedFetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const headers = new Headers(init?.headers);
+    if (!headers.has('authorization')) headers.set('authorization', `Bearer ${dogfoodApiKey}`);
+    return fetch(input, { ...init, headers });
+  }) as typeof fetch;
 
-  const appOpts: Parameters<typeof createApp>[0] = {};
+  // r4-api-dogfood-live-foundation: metering wrappers (ADR D2) — one shared
+  // metering embedder across ingest (worker) + query (createApp), one metering
+  // LLM for query/answer. They forward to the real OpenAI providers + accumulate
+  // token usage read after the run for the cost ledger.
+  const tokenizer = createTiktokenTokenizer();
+  const meteredEmbedder = meteringEmbedder(selectEmbedder({ env: process.env }), tokenizer);
+  const meteredLlm = meteringLlmProvider(selectLlmProvider({ env: process.env }));
+
+  // Latency ledger (ADR D3/D4): capture each request's duration_ms from the
+  // rc.31 observability log via an injected JSON logger sink.
+  const latencies: number[] = [];
+  const latencyLogger = createJsonLogger((line) => {
+    try {
+      const rec = JSON.parse(line) as { duration_ms?: number };
+      if (typeof rec.duration_ms === 'number') latencies.push(rec.duration_ms);
+    } catch {
+      /* non-JSON log line — ignore */
+    }
+  });
+
+  // Real IN-PROCESS pg-boss worker (ADR D1) — replaces the NO-OP fake queue.
+  // POST /v1/documents/raw → 202 → worker ingests with REAL OpenAI embeddings.
+  let boss: PgBoss | undefined;
+  if (pool !== undefined) {
+    boss = resolveQueue({ env: process.env, warn: () => undefined });
+    if (boss !== undefined) {
+      const workerLogger = {
+        info: () => undefined,
+        error: (obj: object, msg: string) => console.error(`[dogfood-worker] ${msg}`, obj),
+      };
+      try {
+        await boss.start();
+        await boss.createQueue(JOB_NAMES.INGEST_DOCUMENT);
+        const handler = createIngestJobHandler({
+          docsRepo: createPostgresDocumentsRepository(pool),
+          checkpointsRepo: createPostgresCheckpointsRepository(pool),
+          executeStage: buildDefaultStageExecutor({
+            pool,
+            env: process.env,
+            logger: workerLogger,
+            embedder: meteredEmbedder.embedder,
+          }),
+          logger: workerLogger,
+        });
+        await boss.work<{ doc_id: string; workspace_id: string }>(
+          JOB_NAMES.INGEST_DOCUMENT,
+          async (jobs) => {
+            for (const job of jobs) {
+              try {
+                await handler({ id: job.id, data: job.data } as IngestJobPayload);
+              } catch (err) {
+                console.error('[dogfood-worker] ingest job failed:', err instanceof Error ? err.stack ?? err.message : String(err));
+                throw err;
+              }
+            }
+          },
+        );
+      } catch (err) {
+        await boss.stop({ graceful: false }).catch(() => undefined);
+        if (pool !== undefined) await pool.end();
+        const v: VerdictJson = {
+          verdict: 'DOGFOOD_BLOCKED',
+          score_cap: 0,
+          hard_caps_triggered: ['dogfood_run_queue_boot_failed'],
+          scenarios_run: 0,
+          regression_count: 0,
+          reason: `pg-boss queue/worker boot failed: ${err instanceof Error ? err.message : String(err)}`,
+        };
+        _emitVerdict(v);
+        return v;
+      }
+    }
+  }
+
+  const appOpts: Parameters<typeof createApp>[0] = {
+    embedder: meteredEmbedder.embedder,
+    llmProvider: meteredLlm.llmProvider,
+    logger: latencyLogger,
+  };
   if (pool !== undefined) appOpts.pool = pool;
-  if (fakeQueueForDocs !== undefined) appOpts.queue = fakeQueueForDocs;
+  if (boss !== undefined) appOpts.queue = boss;
   const app = createApp(appOpts);
   const startedAt = Date.now();
 
@@ -172,10 +297,20 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     });
   };
 
-  // Pool teardown: AFTER closeServer drains (so no in-flight handler tries
-  // to query an ended pool). Wrapped to ensure we always attempt it, even
-  // when scenario.ts execution throws.
+  // pg-boss teardown: BOUNDED (EC-1) — a wedged graceful stop must never hang
+  // the runner (protects the WARN-only always-exit-0 invariant). Race the stop
+  // against a timeout; the auto-run `process.exit(0)` is the final backstop.
+  const stopBoss = async (): Promise<void> => {
+    if (boss !== undefined) {
+      await boundedStop(boss, BOSS_STOP_TIMEOUT_MS);
+    }
+  };
+
+  // Pool teardown: AFTER closeServer drains + boss stops (so no in-flight
+  // handler/worker tries to query an ended pool). Wrapped to ensure we always
+  // attempt it, even when scenario.ts execution throws.
   const closePool = async (): Promise<void> => {
+    await stopBoss();
     if (pool !== undefined) {
       await pool.end();
     }
@@ -206,7 +341,9 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       try {
         const mod: { default: (ctx: { baseUrl: string; fetch: typeof fetch }) => Promise<ScenarioResult> }
           = await import(absScenario);
-        const result = await mod.default({ baseUrl, fetch });
+        // r4-api-dogfood-live-foundation: pass the pre-authenticated fetch so
+        // scenarios exercise real Bearer auth end-to-end.
+        const result = await mod.default({ baseUrl, fetch: authedFetch });
         results.push(result);
       } catch (err) {
         results.push({
@@ -231,16 +368,28 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   if (shouldWriteEvidence) {
     const passed = results.reduce((a, r) => a + r.passed, 0);
     const failed = results.reduce((a, r) => a + r.failed, 0);
+    // r4-api-dogfood-live-foundation: REAL metrics ledger (ADR D3) — replaces
+    // the placeholder zeros. Embedding tokens from the metering embedder (priced
+    // by its model); LLM tokens from the metering LLM (priced by the default model).
+    const embedUsage = meteredEmbedder.usage();
+    const llmUsage = meteredLlm.usage();
+    const tokensIn = embedUsage.tokensIn + llmUsage.promptTokens;
+    const tokensOut = llmUsage.completionTokens;
+    const cost =
+      costUsd(embedUsage.tokensIn, 0, meteredEmbedder.embedder.model) +
+      costUsd(llmUsage.promptTokens, llmUsage.completionTokens, DEFAULT_LLM_MODEL);
     const payload: EvidencePayload = {
       verdict,
       slice,
       results,
       regression,
       duration_ms: Date.now() - startedAt,
-      openai_tokens_in: 0,
-      openai_tokens_out: 0,
-      openai_cost_usd: 0,
-      summary: `${results.length} scenario(s); ${passed} sub-case(s) passed, ${failed} failed; regression=${regression.new_failures.length}`,
+      openai_tokens_in: tokensIn,
+      openai_tokens_out: tokensOut,
+      openai_cost_usd: cost,
+      latency_p50_ms: percentile(latencies, 50),
+      latency_p95_ms: percentile(latencies, 95),
+      summary: `${results.length} scenario(s); ${passed} sub-case(s) passed, ${failed} failed; regression=${regression.new_failures.length}; openai=$${cost.toFixed(4)} (${tokensIn}in/${tokensOut}out); p95=${percentile(latencies, 95)}ms`,
     };
     await writeEvidence(payload, { projectRoot: opts.projectRoot });
   }
