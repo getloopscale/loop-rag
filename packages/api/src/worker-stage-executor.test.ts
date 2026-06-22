@@ -24,6 +24,8 @@
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Embedder } from '@usetheo/rag/embedders';
+
 import { buildDefaultStageExecutor } from './worker-stage-executor.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
 import type { Document } from './server/store/documents-store.js';
@@ -343,5 +345,29 @@ describe('worker-stage-executor — EC-5 default branch', () => {
     await expect(
       executor('pending', doc, {}, undefined),
     ).rejects.toThrow(/unexpected stage='pending'/);
+  });
+});
+
+describe('worker-stage-executor — injectable embedder (r4-api-dogfood-live-foundation T1.2)', () => {
+  it('test_executor_uses_injected_embedder_when_provided', () => {
+    const injected: Embedder = {
+      provider: 'stub',
+      model: 'injected-marker',
+      embed: () => Promise.resolve([0.1]),
+      embedBatch: (texts: string[]) => Promise.resolve(texts.map(() => [0.1])),
+    };
+    const logger = silentLogger();
+    buildDefaultStageExecutor({ pool: fakePool(), env: {}, logger, embedder: injected });
+    // The executor logs the resolved embedder identity on build.
+    const logged = logger.info.mock.calls.find((c) => (c[0] as { model?: string }).model === 'injected-marker');
+    expect(logged).toBeDefined();
+  });
+
+  it('test_executor_falls_back_to_selectEmbedder_when_absent', () => {
+    const logger = silentLogger();
+    // No embedder + no OPENAI_API_KEY → selectEmbedder returns the stub (model 'stub').
+    buildDefaultStageExecutor({ pool: fakePool(), env: {}, logger });
+    const logged = logger.info.mock.calls.find((c) => (c[0] as { model?: string }).model === 'stub');
+    expect(logged).toBeDefined();
   });
 });
