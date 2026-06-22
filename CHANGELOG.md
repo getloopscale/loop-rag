@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **api** Streaming de respostas via SSE em `POST /v1/answers/stream` (`r4-api-answers-streaming`): respostas RAG agora podem ser consumidas token-a-token (UX estilo chat) em vez de esperar a geração completa. Novo endpoint Server-Sent Events que faz a ponte do `pipeline.answerStream` da lib (R3.3 — já implementado + testado: `delta`* → `citations` → `done`, sobre `LlmProvider.generateStream`) para o helper `streamSSE` do Hono, mapeando cada `AnswerDelta` para um evento SSE tipado (`event: delta|citations|done`, `data: <JSON>`). O endpoint **non-streaming `/v1/answers` permanece intacto** (slice aditivo). Erros determinísticos de request (JSON inválido → 400, validação → 422, coleção inexistente → 404) são retornados como **JSON normal ANTES** de abrir o stream; uma falha **após** o stream abrir (LLM 5xx, retriever) é emitida in-band como `event: error` e o stream fecha (padrão da indústria — o status HTTP já é 200; clientes devem tratar "stream sem `event: done`" como falha). Desconexão do cliente é ligada a um `AbortSignal` (controle de custo: a chamada ao LLM é cancelada) e nenhum frame é escrito após o abort. Header `X-Accel-Buffering: no` desabilita buffering de proxy. O core do bridge foi extraído como `pumpAnswerStream` (seam testável: abort/cancellation testados deterministicamente com fake stream). Spec OpenAPI passa a documentar a rota (39 operações `/v1`). **Zero dependência nova** (`hono/streaming` faz parte do `hono` já instalado; `pipeline.answerStream` já existia na lib — Unbreakable Rule 9).
+
 ### Changed
 
 ### Deprecated
