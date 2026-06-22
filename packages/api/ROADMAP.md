@@ -40,7 +40,7 @@ Cada linha corresponde a um diretório de contract Zod em [`packages/rag/src/cor
 | `document` | POST `/v1/documents` (raw + from_url) · GET (list+by_id, status polling) · PATCH (raw/from_url/metadata) · DELETE (cascade) | `documents`, `chunks`, `embeddings` | `pipeline.ingest` | `Document`, `CreateDocumentRawParams`, `CreateDocumentFromUrlParams`, `UpdateDocument*`, `PatchDocumentMetadataParams`, `DocumentStatus` (4-state: pending/processing/ready/failed), `Mode` (TextualMode + VideoMode + MediaModeParam) |
 | `chunk` | GET `/v1/documents/{id}/chunks` (paginated) · GET `/v1/chunks/{id}` | `chunks` | — | `Chunk`, `ChunkMetadata` |
 | `retrieval` | POST `/v1/retrievals` (`strategy: vector\|keyword\|hybrid` — **todas as 3 shippadas** rc.32 via retriever despachante; `r4-api-hybrid-retrieval`) | `chunks`, `embeddings` | `pipeline.query` (vector/keyword/hybrid) | `RetrieveParams`, `RetrievalResponse`, `RetrievalStrategy`, `MetadataFilter`, `ScoredChunk` |
-| `answer` | POST `/v1/answers` (non-streaming MVP; streaming SSE adiado para R3.3) | — | `pipeline.answer` | `Answer`, `Citation`, `CreateAnswerParams` |
+| `answer` | POST `/v1/answers` (sync) + **POST `/v1/answers/stream` (SSE, shippado rc.33, `r4-api-answers-streaming`)** | — | `pipeline.answer` + `pipeline.answerStream` | `Answer`, `Citation`, `CreateAnswerParams`, `AnswerDelta` |
 | `element` | GET `/v1/documents/{id}/elements` ou nested em chunks | (FK em `chunks`) | — | `Element`, `Location` |
 | `webhook` | POST/GET/DELETE `/v1/webhook_endpoints` · GET `/v1/webhook_deliveries` (audit) | `webhook_endpoints`, `webhook_deliveries` | Listener pattern em `pipeline.ingest` + lifecycle de documents/collections | `Endpoint`, `Payload`, `EventType` (8: `document.created/status_changed/deleted`, `collection.created/updated/deleted/limit_exceeded`, `reserved`) |
 
@@ -98,7 +98,7 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 
 - POST `/v1/answers` (full RAG; `pipeline.answer`). Non-streaming.
 - LLM provider injetado em `createApp({llmProvider})` — default OpenAI via env, stub para CI. DI seam helper `_internal/llm-provider-selection.ts` (≤30 LoC) mirrors rc.13 `_internal/embedder-selection.ts` (ADR D6). Worker NÃO consome (D7 asymmetry — ingest path-only).
-- Streaming SSE DEFERRED para R4.1.5.x (depende de R3.3 na lib).
+- **Streaming SSE shippado (rc.33, `r4-api-answers-streaming`)**: `POST /v1/answers/stream` faz a ponte `pipeline.answerStream` → `streamSSE` (eventos `delta`*→`citations`→`done`; erro pós-abertura como `event: error`; abort→AbortSignal; `X-Accel-Buffering: no`). Endpoint sync intacto.
 - Gate Goal SMART **ATINGIDO** (integration-test): `packages/api/tests/integration/answers-pg.integration.test.ts` — 5 chunks seeded via `pipeline.ingest` + stub LlmProvider injects top-1 `[shortId]` marker → `body.answer` non-empty AND `body.citations.length >= 1` AND `body.citations[0].chunk_id === body.retrieved_chunks[0].id`. EC-1 prompt-format pin absorbed (silent-flakiness guard against lib prompt drift).
 - Sub-gate `latency_p95 < 500ms` + real-OpenAI smoke DEFERIDOS para s004 dogfood (placeholder `packages/api/dogfood/scenarios/s004-answer-with-citations/` declara o slot; scenario.ts ship em follow-up).
 - 7 ADRs absorvidos (D1 flat single-Zod body / D2 reuse `pipeline.answer` zero RAG reimpl / D3 error classification mirrors rc.13 + LlmProviderError + PipelineError / D4 reuse lib `AnswerSchema` + `CitationSchema` / D5 integration test stub LLM + real pgvector / D6 `selectLlmProvider` _internal extraction / D7 worker asymmetry). 1 MUST-FIX absorbed (EC-1 stub-LLM prompt-format pin).
@@ -190,7 +190,7 @@ r4-api-observability  +  r4-api-rate-limiting  (tail)
 
 **Estado (rc.29):** toda a cadeia linear acima — collections → documents → worker → retrievals → answers → openapi/auth/rate-limit/deploy → R4.1.7 chunks — está **shippada** (rc.9–rc.29), mais a camada de multi-tenancy/RBAC (rc.26), a hardening da auditoria (rc.27) e o contrato OpenAPI público completo (rc.29). Remanescentes: R4.1.7 **elements** (próximo elegível), `r4-api-error-handling`, `r4-api-observability` (tail).
 
-R2.1 (hybrid retrieval na lib) **shippado**; `strategy: 'keyword'|'hybrid'` exposto no endpoint via `r4-api-hybrid-retrieval` (rc.32) — 501 removido. R3.3 (streaming SSE na lib) destrava streaming no R4.1.5.
+R2.1 (hybrid retrieval na lib) **shippado**; `strategy: 'keyword'|'hybrid'` exposto no endpoint via `r4-api-hybrid-retrieval` (rc.32) — 501 removido. R3.3 (streaming SSE na lib) **shippado**; streaming exposto via `POST /v1/answers/stream` (`r4-api-answers-streaming`, rc.33).
 
 ## Open questions específicas da API
 
