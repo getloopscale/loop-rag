@@ -9,8 +9,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- **dev-tooling/dogfood** Live-test foundation — real ingest + real metrics no `/dogfood-run` (`r4-api-dogfood-live-foundation`): o runner agora exercita a **jornada RAG real** ponta-a-ponta. (1) Sobe um **worker pg-boss in-process** (reusa `resolveQueue` + `createIngestJobHandler` + `buildDefaultStageExecutor`) quando há `LOOPKNOWLEDGE_PG_URI` → `POST /v1/documents/raw` → 202 → ingest com **embeddings OpenAI reais** → `status: ready` (antes: 503 `queue_unavailable` com fake-queue NO-OP). (2) **Ledger de métricas reais**: decorators de metering (`Embedder`/`LlmProvider`) capturam tokens (embeddings via tiktoken; LLM via `LlmResponse.usage`) + tabela de pricing → `openai_cost_usd` real; latência **p50/p95** via sink do log de observabilidade (rc.31) — substitui os placeholders `0` hardcoded. (3) **Auth real** wired: seed do workspace `default` + bridge `LOOPKNOWLEDGE_API_KEY` + `fetch` autenticado para os scenarios (Bearer real exercitado, não bypassed). `buildDefaultStageExecutor` ganhou seam `embedder?` injetável (pacote API, back-compat). EC-1: `boundedStop` garante que um `boss.stop()` travado nunca pendura o runner (invariante WARN-only exit-0 preservado). s002 faz **poll-to-ready** (prova ingest completo). **Validado por um LIVE run real**: `DOGFOOD_PASS`, s001 9/9 + s002 5/5, `openai_cost_usd > 0` (OpenAI real), p50/p95 reais. **Zero dependência nova**.
-
 ### Changed
 
 ### Deprecated
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.35] - 2026-06-22
+
+### Added
+
+- **dev-tooling/dogfood** Live-test foundation — real ingest + real metrics no `/dogfood-run` (`r4-api-dogfood-live-foundation`): o runner agora exercita a **jornada RAG real** ponta-a-ponta. (1) Sobe um **worker pg-boss in-process** (reusa `resolveQueue` + `createIngestJobHandler` + `buildDefaultStageExecutor`) quando há `LOOPKNOWLEDGE_PG_URI` → `POST /v1/documents/raw` → 202 → ingest com **embeddings OpenAI reais** → `status: ready` (antes: 503 `queue_unavailable` com fake-queue NO-OP). (2) **Ledger de métricas reais**: decorators de metering (`Embedder`/`LlmProvider`) capturam tokens (embeddings via tiktoken; LLM via `LlmResponse.usage`) + tabela de pricing → `openai_cost_usd` real; latência **p50/p95** via sink do log de observabilidade (rc.31) — substitui os placeholders `0` hardcoded. (3) **Auth real** wired: seed do workspace `default` + bridge `LOOPKNOWLEDGE_API_KEY` + `fetch` autenticado para os scenarios (Bearer real exercitado, não bypassed). `buildDefaultStageExecutor` ganhou seam `embedder?` injetável (pacote API, back-compat). EC-1: `boundedStop` garante que um `boss.stop()` travado nunca pendura o runner (invariante WARN-only exit-0 preservado). s002 faz **poll-to-ready** (prova ingest completo). **Validado por um LIVE run real**: `DOGFOOD_PASS`, s001 9/9 + s002 5/5, `openai_cost_usd > 0` (OpenAI real), p50/p95 reais. **Zero dependência nova**.
 
 ## [0.0.0-rc.34] - 2026-06-22
 
