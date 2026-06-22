@@ -26,6 +26,7 @@ import { EmbedderError } from '@usetheo/rag/embedders';
 import { LlmProviderError } from '@usetheo/rag/llm-providers';
 import { PipelineError } from '@usetheo/rag/pipeline';
 import type { Pipeline } from '@usetheo/rag/pipeline';
+import { RerankerError } from '@usetheo/rag/rerankers';
 import { RetrieverError } from '@usetheo/rag/retrievers';
 import { streamSSE } from 'hono/streaming';
 
@@ -48,6 +49,9 @@ export interface AnswerStreamRequest {
   readonly question: string;
   readonly top_k: number;
   readonly collection_id: string;
+  /** r4-api-reranking: opt-in rerank threaded to answerStream → queryImpl. */
+  readonly rerank?: boolean;
+  readonly rerank_top_n?: number;
 }
 
 const oaErr = oz.object({ error: oz.string() }).passthrough();
@@ -69,6 +73,8 @@ export const answersStreamRouteDefs = [
               question: oz.string(),
               collection_id: oz.string(),
               top_k: oz.number().optional(),
+              rerank: oz.boolean().optional(),
+              rerank_top_n: oz.number().optional(),
             }),
           },
         },
@@ -104,6 +110,7 @@ function classifyStreamError(err: unknown): string {
   }
   if (err instanceof LlmProviderError) return 'llm_unavailable';
   if (err instanceof EmbedderError) return 'embedder_unavailable';
+  if (err instanceof RerankerError) return 'rerank_infra_error';
   return 'internal_error';
 }
 
@@ -125,6 +132,8 @@ export async function pumpAnswerStream(
       top_k: req.top_k,
       collection: req.collection_id,
       signal: ac.signal,
+      rerank: req.rerank ?? false,
+      ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
     })) {
       if (stream.aborted) break; // EC-1: never write after client disconnect
       await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
@@ -182,6 +191,8 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
         question: req.question,
         top_k: req.top_k,
         collection_id: req.collection_id,
+        rerank: req.rerank,
+        ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
       }),
     );
   });

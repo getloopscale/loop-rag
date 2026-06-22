@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **api** Reranking por cross-encoder (`r4-api-reranking`): `rerank=true` reordena os resultados por relevância real query↔chunk (a maior alavanca de qualidade RAG depois de hybrid) em `POST /v1/answers`, `POST /v1/answers/stream` e `POST /v1/retrievals`. A lib (`@usetheo/rag/rerankers`, R2.2) já entregava o `Reranker` (cross-encoder `ms-marco-MiniLM-L-6-v2` via `@huggingface/transformers` opt-in + stub passthrough); este slice **conecta-o à API** via um provider de seleção (`providers/reranker-selection.ts`, espelhando `embedder-selection.ts`): explícito > `THEORAG_RERANKER=local` > stub default (CI/dev sem custo). O reranker é injetado no answer pipeline (answers + stream reranqueiam nativamente via `queryImpl`) e no handler de retrievals (passo pós-retrieve — o retriever continua `rerank:false`, pois rerank é re-scoring posterior; compõe com qualquer `strategy`). Novos campos opcionais `rerank` (default false → callers existentes inalterados) + `rerank_top_n`; respostas populam `rerank_score`. Quando `rerank=true`, a **ordem do array é autoritativa** (por `rerank_score`); o campo `score` mantém o score de retrieval pré-rerank (documentado no OpenAPI). `RerankerError` mapeia para **503** `rerank_infra_error` (sync) / `event: error` (stream). **Zero dependência nova** (`@huggingface/transformers` já é optionalDependency; stub default não baixa modelo — Unbreakable Rule 9).
+
 ### Changed
 
 ### Deprecated
