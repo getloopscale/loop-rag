@@ -25,6 +25,7 @@ import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
 import { createAnswerPipeline } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
+import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
@@ -51,6 +52,7 @@ import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
@@ -131,6 +133,13 @@ export interface CreateAppOptions {
    * r4-api-hybrid-retrieval) is wired automatically via createDispatchingRetriever.
    */
   readonly retriever?: Retriever;
+  /**
+   * r4-api-reranking — injectable Reranker (R2.2 cross-encoder). When absent,
+   * `selectReranker` resolves a stub by default (or local via LOOPKNOWLEDGE_RERANKER=local).
+   * Injected into the answer pipeline (rerank via queryImpl) + the retrievals
+   * handler (post-retrieve rerank step). Tests inject a reordering stub.
+   */
+  readonly reranker?: Reranker;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -240,6 +249,7 @@ function resolveWebhookEndpointsRepository(options: CreateAppOptions): WebhookEn
 function buildPipelineDeps(options: CreateAppOptions): {
   retriever: Retriever | undefined;
   pipeline: Pipeline | undefined;
+  reranker: Reranker;
 } {
   const embedder = selectEmbedder(
     options.embedder !== undefined ? { explicit: options.embedder } : {},
@@ -252,6 +262,12 @@ function buildPipelineDeps(options: CreateAppOptions): {
     (options.pool !== undefined
       ? createDispatchingRetriever({ pool: options.pool, embedder })
       : undefined);
+  // r4-api-reranking: reranker is ALWAYS resolved (stub default) — injected into
+  // the answer pipeline (queryImpl reranks when rerank=true) AND threaded into the
+  // retrievals handler deps (post-retrieve rerank step).
+  const reranker = selectReranker(
+    options.reranker !== undefined ? { explicit: options.reranker } : {},
+  );
   const pipeline =
     options.pipeline ??
     (options.pool !== undefined && retriever !== undefined
@@ -263,12 +279,13 @@ function buildPipelineDeps(options: CreateAppOptions): {
           }),
           embedder,
           retriever,
+          reranker,
           llmProvider: selectLlmProvider(
             options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
           ),
         })
       : undefined);
-  return { retriever, pipeline };
+  return { retriever, pipeline, reranker };
 }
 
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
@@ -398,9 +415,10 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   for (const def of answersStreamRouteDefs) app.openAPIRegistry.registerPath(def);
 
   // Pipeline deps construction extracted for CC reduction (T1.3).
-  const { retriever, pipeline } = buildPipelineDeps(options);
+  const { retriever, pipeline, reranker } = buildPipelineDeps(options);
   if (retriever !== undefined) {
-    registerRetrievalsRoutes(app, { collectionsRepo, retriever });
+    // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.
+    registerRetrievalsRoutes(app, { collectionsRepo, retriever, reranker });
   }
   if (pipeline !== undefined) {
     registerAnswersRoutes(app, { collectionsRepo, pipeline });
