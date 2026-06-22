@@ -6,6 +6,7 @@
 import { EmbedderError } from 'looprag/embedders';
 import { LlmProviderError } from 'looprag/llm-providers';
 import { PipelineError } from 'looprag/pipeline';
+import { RerankerError } from 'looprag/rerankers';
 import { RetrieverError } from 'looprag/retrievers';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
@@ -137,6 +138,14 @@ export function mapDomainErrorToResponse(
   }
   if (err instanceof PipelineError) {
     return c.json({ error: 'answer_failed', detail: (err as Error).message }, 422);
+  }
+  // r4-api-reranking (ADR D4): a reranker model-load/inference failure is infra,
+  // retryable — surface as a typed 503 (Unbreakable Rule 8).
+  if (err instanceof RerankerError) {
+    return c.json(
+      { error: 'rerank_infra_error', detail: (err as Error).message },
+      { status: 503, headers: { 'Retry-After': '5' } },
+    );
   }
   return undefined;
 }
