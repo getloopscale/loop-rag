@@ -115,13 +115,11 @@ Cada fatia abaixo é uma futura invocação de `/auto-plan {slug}`. Slugs prefix
 - Slug: `r4-api-webhooks`. Plan: `.claude/knowledge-base/plans/r4-api-webhooks-plan.md` v1.1.
 - **28 test files / 279 tests (+73 from this slice) + 315 rag tests GREEN. Typecheck + lint clean.**
 
-### R4.1.7 — Chunks + Elements (read-only) · **chunks DONE; elements PENDENTE**
+### R4.1.7 — Chunks + Elements (read-only) · **DONE (chunks rc.18; elements rc.30)**
 
 - **DONE**: GET `/v1/documents/{id}/chunks` (paginated) + GET `/v1/chunks/{id}` — `packages/api/src/server/handlers/chunks.ts`, registrado em `app.ts`, com `createRoute` no `/v1/openapi.json` (rc.18).
-- **PENDENTE**: GET `/v1/documents/{id}/elements` (figures/tables/sections com coords) — sem handler ainda. Próximo slice elegível.
-- Gate proposto (elements): documento fixture com elements estruturados → GET retorna chunks com `element_id` + GET element devolve location coords.
+- **DONE (rc.30)**: GET `/v1/documents/{doc_id}/elements` (paginado por cursor) + GET `/v1/elements/{id}` — pipeline nativo de extração de elements estruturados (title/text/code/table/figure) com localização `char_index` (texto) ou `bbox` (PDF). `ElementExtractor` (DIP) + 4 extractors nativos (mdast/hast/text/unpdf), tabela `elements` (migration 0006) + `ElementsRepository`, extração no boundary de criação do documento (best-effort), API read-only espelhando chunks. Zero serviço externo (`remark-gfm` é parser nativo). bbox de PDF provado isoladamente; bbox-via-ingest deferido (conflito de worker unpdf — backlog `r4-api-elements-pdf-bbox-ingest-unpdf-worker`). Slug: `r4-api-elements`.
 - Bloqueador: R4.1.3 (satisfeito).
-- Slug: `r4-api-elements` (chunks já shippado sob `r4-api-chunks-elements`).
 
 ### R4.1.8 — Multi-tenancy + RBAC · **DONE (rc.26)**
 
