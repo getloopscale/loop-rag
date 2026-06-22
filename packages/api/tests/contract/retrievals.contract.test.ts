@@ -6,8 +6,8 @@
  * tests to 16, closing F-api-5 (5 untested error paths) + F-xval-3 (EC-3
  * embedder failure → 503) + F-api-2 (response shape includes trace_id):
  *   1.  200 happy path with stub retriever (+ trace_id presence)
- *   2.  501 strategy=keyword
- *   3.  501 strategy=hybrid
+ *   2.  strategy=keyword dispatches 200 (501 gate removed — r4-api-hybrid-retrieval)
+ *   3.  strategy=hybrid dispatches 200 (501 gate removed — r4-api-hybrid-retrieval)
  *   4.  400 empty query
  *   4b. EC-2: 400 whitespace-only query
  *   5.  422 unsupported operator ($nin narrowed by 7-op MVP)
@@ -103,7 +103,7 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
     expect(body.trace_id).toMatch(/^trc_[a-z0-9]+$/);
   });
 
-  it('2) 501 strategy=keyword', async () => {
+  it('2) strategy=keyword dispatches (200, no longer 501) — r4-api-hybrid-retrieval', async () => {
     const app = makeApp();
     const res = await app.request('/v1/retrievals', {
       method: 'POST',
@@ -114,14 +114,14 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
         collection_id: seedCollectionId,
       }),
     });
-    expect(res.status).toBe(501);
-    const body = (await res.json()) as { error: string; strategy: string; available: string[] };
-    expect(body.error).toBe('strategy_not_implemented');
-    expect(body.strategy).toBe('keyword');
-    expect(body.available).toEqual(['vector']);
+    // The 501 strategy gate is removed; the handler now routes keyword to the
+    // injected retriever (the dispatching retriever in production).
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { trace_id: string; results: unknown[] };
+    expect(Array.isArray(body.results)).toBe(true);
   });
 
-  it('3) 501 strategy=hybrid', async () => {
+  it('3) strategy=hybrid dispatches (200, no longer 501) — r4-api-hybrid-retrieval', async () => {
     const app = makeApp();
     const res = await app.request('/v1/retrievals', {
       method: 'POST',
@@ -132,11 +132,9 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
         collection_id: seedCollectionId,
       }),
     });
-    expect(res.status).toBe(501);
-    const body = (await res.json()) as { error: string; strategy: string; available: string[] };
-    expect(body.error).toBe('strategy_not_implemented');
-    expect(body.strategy).toBe('hybrid');
-    expect(body.available).toEqual(['vector']);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { trace_id: string; results: unknown[] };
+    expect(Array.isArray(body.results)).toBe(true);
   });
 
   it('4) 400 empty query', async () => {

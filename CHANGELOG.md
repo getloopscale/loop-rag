@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- **api** Busca por `keyword` e `hybrid` em `POST /v1/retrievals` (`r4-api-hybrid-retrieval`): o endpoint passa a despachar as três estratégias `vector` / `keyword` / `hybrid` em vez de retornar **501** `strategy_not_implemented` para tudo que não fosse `vector`. A lib (`looprag`) já implementava + testava os retrievers `createKeywordRetriever` (Postgres FTS via `websearch_to_tsquery` + `ts_rank`) e `createHybridRetriever` (Reciprocal Rank Fusion, k=60, vetor+keyword em paralelo, migration `0002` tsvector+GIN); este slice **conecta-os à API** via um provider de seleção (`providers/retriever-selection.ts`, espelhando `embedder-selection.ts`) que constrói um `Retriever` despachante roteando `.retrieve(params)` pela `params.strategy`. O `keyword` faz match exato por termo (sem match → `200` com `results: []`); o `hybrid` funde vetor+keyword por RRF (scores são frações ~1/60, **não** cosseno) e degrada para vetor-só se o sub-query keyword falhar (invariante `catch(()=>[])` da lib). Isolamento por collection/workspace preservado (o filtro `collection_id` validado por workspace é aplicado uniformemente às três estratégias — guard de regressão por teste de integração). O pipeline de answers passa a receber o retriever despachante (capaz de hybrid; a superfície `strategy` em `/v1/answers` fica para um slice futuro de lib). Removida a resposta `501` da spec OpenAPI do endpoint. **Zero dependência nova** (Unbreakable Rule 9 — lib já existente, nada reinventado).
+
 ### Changed
 
 ### Deprecated

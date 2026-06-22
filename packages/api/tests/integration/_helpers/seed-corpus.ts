@@ -39,13 +39,20 @@ const SEED_TEXTS: readonly string[] = [
 /**
  * Seed a fresh `collection` + 5 documents via `pipeline.ingest`.
  * Returns ids + the seeded texts so the test can query by exact match.
+ *
+ * `name` is parameterized (default `'seed-corpus'`) so a test can seed TWO
+ * corpora in the same workspace without colliding on the unique
+ * `(workspace_id, name)` constraint (e.g. the collection-scoping guard).
  */
-export async function seedRetrievalCorpus(pool: Pool): Promise<SeededCorpus> {
+export async function seedRetrievalCorpus(
+  pool: Pool,
+  opts: { name?: string } = {},
+): Promise<SeededCorpus> {
   const collection_id = `col_${createId()}`;
-  await pool.query(
-    "INSERT INTO collections (id, name) VALUES ($1, 'seed-corpus')",
-    [collection_id],
-  );
+  await pool.query('INSERT INTO collections (id, name) VALUES ($1, $2)', [
+    collection_id,
+    opts.name ?? 'seed-corpus',
+  ]);
 
   const embedder = createStubEmbedder({ dimensions: 1536 });
   const loader = createTxtLoader();
