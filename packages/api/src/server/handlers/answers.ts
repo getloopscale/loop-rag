@@ -37,7 +37,9 @@ import type { CollectionsRepository } from '../store/collections-store.js';
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 
 
-const AnswerRequestSchema = z
+// Exported for reuse by the streaming sibling handler (answers-stream.ts) so
+// both endpoints validate request bodies identically (DRY).
+export const AnswerRequestSchema = z
   .object({
     question: z.string().max(8192),
     collection_id: z.string().min(1),
