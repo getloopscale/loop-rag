@@ -50,6 +50,7 @@ describe('evidence render — latency fields (T1.3)', () => {
     const md = buildFrontmatter(base, '2026-06-22-000000-unscoped');
     expect(md).toContain('latency_p50_ms: 9.32');
     expect(md).toContain('latency_p95_ms: 38.86');
-    expect(md).toContain('openai_cost_usd: 0.0000');
+    // F-dom-3: sub-cent cost rendered at 8 dp → visibly non-zero (0.0000008 → 0.00000080)
+    expect(md).toContain('openai_cost_usd: 0.00000080');
   });
 });

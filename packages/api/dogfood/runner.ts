@@ -41,7 +41,13 @@ import { detectRegressions } from './_helpers/regression.js';
 import { meteringEmbedder, meteringLlmProvider } from './metering.js';
 import { costUsd, percentile } from './pricing.js';
 
-/** Default LLM model name for cost pricing (matches selectLlmProvider's OpenAI default). */
+/** Default LLM model name for cost pricing (matches selectLlmProvider's OpenAI default).
+ * KNOWN LIMITATION (F-dom-2): the `LlmProvider` port has no `model` field (unlike
+ * `Embedder`), so LLM cost is priced against this default regardless of a per-request
+ * `GenerateOptions.model` override. Dormant for this ingest-only foundation (LLM
+ * tokens = 0); a cost-attribution gap to close for the s004 answers scenario (expose
+ * the model on the port OR thread it through). Embedding cost IS priced by the real
+ * embedder's `.model`. */
 const DEFAULT_LLM_MODEL = 'gpt-4o-mini';
 /** Bounded teardown for pg-boss stop (EC-1) — never let a wedged stop hang the runner. */
 const BOSS_STOP_TIMEOUT_MS = 5000;
@@ -389,7 +395,7 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       openai_cost_usd: cost,
       latency_p50_ms: percentile(latencies, 50),
       latency_p95_ms: percentile(latencies, 95),
-      summary: `${results.length} scenario(s); ${passed} sub-case(s) passed, ${failed} failed; regression=${regression.new_failures.length}; openai=$${cost.toFixed(4)} (${tokensIn}in/${tokensOut}out); p95=${percentile(latencies, 95)}ms`,
+      summary: `${results.length} scenario(s); ${passed} sub-case(s) passed, ${failed} failed; regression=${regression.new_failures.length}; openai=$${cost.toFixed(8)} (${tokensIn}in/${tokensOut}out); p95=${percentile(latencies, 95)}ms`,
     };
     await writeEvidence(payload, { projectRoot: opts.projectRoot });
   }
