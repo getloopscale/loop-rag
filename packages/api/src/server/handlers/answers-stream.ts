@@ -79,14 +79,18 @@ export const answersStreamRouteDefs = [
         description:
           'SSE stream (text/event-stream). Frames: `event: delta` (0+, incremental text) → ' +
           '`event: citations` (1) → `event: done` (1, success terminator). A failure AFTER the ' +
-          'stream opens is sent as `event: error` (the HTTP status is already 200) — clients MUST ' +
-          'treat a stream that ends without `event: done` as a failure.',
+          'stream opens is sent as `event: error` (the HTTP status is already 200, so infra failures ' +
+          'are NOT returned as a 5xx for this route) — clients MUST treat a stream that ends without ' +
+          '`event: done` as a failure. The `event: error` `data` is `{"error": <code>}` where `<code>` ' +
+          'is one of: `streaming_failed` (provider lacks streaming), `llm_unavailable`, ' +
+          '`embedder_unavailable`, `retrieval_infra_error`, `retrieval_failed`, `internal_error`.',
         content: { 'text/event-stream': { schema: oz.string() } },
       },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
-      503: { description: 'LLM / embedder / retrieval infra unavailable', content: { 'application/json': { schema: oaErr } } },
+      // NOTE: no 503 — for this SSE route, infra failures occur AFTER the 200 commit
+      // and surface as `event: error` (see the 200 description), never as an HTTP 5xx.
     },
   }),
 ];

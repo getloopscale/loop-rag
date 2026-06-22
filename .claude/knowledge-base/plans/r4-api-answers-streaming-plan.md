@@ -112,7 +112,7 @@ goal: Expose the lib's pipeline.answerStream over Server-Sent Events at POST /v1
 
 ## Unresolved Questions
 
-- Q1 — Should the stream emit periodic heartbeat/keepalive comments (`: ping`) to survive idle-connection timeouts on long LLM generations? Deferred: the LLM emits deltas continuously once generation starts, and `queryImpl` precedes generation by <1s; a heartbeat adds complexity without a demonstrated idle gap. Flagged for `/edge-case-plan`; revisit if a real idle-timeout is observed in production.
+- Q1 — Should the stream emit periodic heartbeat/keepalive comments (`: ping`) to survive idle-connection timeouts? Deferred (YAGNI — no measured idle gap yet). **Corrected risk model (review F-dom-3):** the real exposure is **time-to-first-delta**, not inter-delta cadence — `answer-stream.ts` runs `queryImpl` (embed + pgvector ANN) + `buildMessages` to completion BEFORE the first `delta` byte, so a slow retrieval/embed could delay the first frame. Inter-delta cadence is continuous once the LLM starts. Production watch-item: if time-to-first-delta exceeds proxy idle timeouts, emit an initial `: keep-alive` comment immediately after opening the stream (1-line fix). No code change now.
 - Q2 — Should `/v1/answers/stream` accept the same `strategy` field discussion as `/v1/answers` (currently neither exposes strategy)? Out of scope — strategy-on-answers is a separate deferred item (`r4-api-hybrid-retrieval` Q1); this slice only adds the streaming transport over the existing answer path.
 
 ## Dependencies
