@@ -43,9 +43,10 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   ['get', '/v1/documents/{id}/content'],
   ['get', '/v1/documents/{id}/summary'],
   ['put', '/v1/documents/{id}/file'],
-  // retrievals (1) + answers (1)
+  // retrievals (1) + answers (2: sync + SSE stream)
   ['post', '/v1/retrievals'],
   ['post', '/v1/answers'],
+  ['post', '/v1/answers/stream'],
   // webhooks (6)
   ['post', '/v1/webhook_endpoints'],
   ['get', '/v1/webhook_endpoints'],
@@ -138,7 +139,7 @@ describe('GET /v1/openapi.json — complete v1 contract (T6.1)', () => {
     spec = (await (await app.request('/v1/openapi.json')).json()) as SpecDoc;
   });
 
-  it('documents all 36 v1 operations (no more, no fewer)', () => {
+  it('documents exactly the declared v1 operations (no more, no fewer)', () => {
     const total = Object.values(spec.paths).reduce(
       (acc, ops) => acc + Object.keys(ops).length,
       0,

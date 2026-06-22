@@ -1,0 +1,188 @@
+/**
+ * POST /v1/answers/stream — Server-Sent Events streaming RAG answers
+ * (r4-api-answers-streaming T1.1).
+ *
+ * Bridges the lib's `pipeline.answerStream` (R3.3 — yields `delta`* → `citations`
+ * → `done`) to Hono's `streamSSE`, mapping each `AnswerDelta` to a typed SSE event
+ * (`event: <delta.type>`, `data: <JSON>` — ADR D2). The non-streaming `/v1/answers`
+ * sibling is untouched; both reuse `AnswerRequestSchema` for identical validation.
+ *
+ * Error model (ADR D3): deterministic request errors (invalid JSON, validation,
+ * collection-not-found) are returned as normal JSON BEFORE the stream opens. Once
+ * `streamSSE` commits 200 + headers, the HTTP status is frozen, so a failure during
+ * generation is surfaced in-band as an `event: error` frame and the stream closes
+ * (industry standard — OpenAI's streaming API does the same). `classifyStreamError`
+ * always returns a code (default `internal_error`) so building the error frame never
+ * throws (EC-2).
+ *
+ * Client disconnect (ADR D4 / EC-1): `stream.onAbort` aborts an `AbortController`
+ * whose signal is passed to `answerStream` (LLM cost control — the lib honors
+ * `opts.signal`); the write loop is guarded by `stream.aborted` so no `writeSSE` is
+ * attempted after the client is gone. `X-Accel-Buffering: no` disables proxy
+ * buffering so deltas reach the client immediately.
+ */
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
+import { EmbedderError } from '@usetheo/rag/embedders';
+import { LlmProviderError } from '@usetheo/rag/llm-providers';
+import { PipelineError } from '@usetheo/rag/pipeline';
+import type { Pipeline } from '@usetheo/rag/pipeline';
+import { RetrieverError } from '@usetheo/rag/retrievers';
+import { streamSSE } from 'hono/streaming';
+
+import { getPrincipal } from '../middleware/auth.js';
+import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
+
+import { AnswerRequestSchema, type AnswersRoutesDeps } from './answers.js';
+
+/** The minimal SSE-writer surface `pumpAnswerStream` needs — a testable subset
+ * of Hono's `SSEStreamingApi` so the bridge core can be unit-tested with a fake
+ * stream (deterministic abort + write assertions) without a real connection. */
+export interface SSEWriter {
+  readonly aborted: boolean;
+  onAbort(listener: () => void): void;
+  writeSSE(message: { event?: string; data: string }): Promise<void>;
+}
+
+/** Validated streaming request shape (subset of AnswerRequest used by the pump). */
+export interface AnswerStreamRequest {
+  readonly question: string;
+  readonly top_k: number;
+  readonly collection_id: string;
+}
+
+const oaErr = oz.object({ error: oz.string() }).passthrough();
+
+// r4-api-openapi-public (register-only / security): OpenAPI def for the SSE route.
+// Registered UNCONDITIONALLY in app.ts so the public spec documents it even when
+// the pipeline is not configured at runtime (the live handler is pipeline-gated).
+export const answersStreamRouteDefs = [
+  createRoute({
+    method: 'post',
+    path: '/v1/answers/stream',
+    security: [{ bearerAuth: [] }],
+    tags: ['answers'],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: oz.object({
+              question: oz.string(),
+              collection_id: oz.string(),
+              top_k: oz.number().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description:
+          'SSE stream (text/event-stream). Frames: `event: delta` (0+, incremental text) → ' +
+          '`event: citations` (1) → `event: done` (1, success terminator). A failure AFTER the ' +
+          'stream opens is sent as `event: error` (the HTTP status is already 200, so infra failures ' +
+          'are NOT returned as a 5xx for this route) — clients MUST treat a stream that ends without ' +
+          '`event: done` as a failure. The `event: error` `data` is `{"error": <code>}` where `<code>` ' +
+          'is one of: `streaming_failed` (provider lacks streaming), `llm_unavailable`, ' +
+          '`embedder_unavailable`, `retrieval_infra_error`, `retrieval_failed`, `internal_error`.',
+        content: { 'text/event-stream': { schema: oz.string() } },
+      },
+      400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
+      404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
+      422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
+      // NOTE: no 503 — for this SSE route, infra failures occur AFTER the 200 commit
+      // and surface as `event: error` (see the 200 description), never as an HTTP 5xx.
+    },
+  }),
+];
+
+/** Map a mid-stream domain error to a stable SSE `error` code. Default arm
+ * (`internal_error`) guarantees the error frame is always well-formed (EC-2). */
+function classifyStreamError(err: unknown): string {
+  if (err instanceof PipelineError) return 'streaming_failed';
+  if (err instanceof RetrieverError) {
+    return isInfraRetrieverError(err) ? 'retrieval_infra_error' : 'retrieval_failed';
+  }
+  if (err instanceof LlmProviderError) return 'llm_unavailable';
+  if (err instanceof EmbedderError) return 'embedder_unavailable';
+  return 'internal_error';
+}
+
+/**
+ * Bridge `pipeline.answerStream` to an SSE writer. Extracted from the route
+ * handler as a testable seam (ADR D3/D4 + EC-1/EC-2): wires client-disconnect →
+ * AbortSignal, guards every write with `aborted`, and turns a mid-stream failure
+ * into a single `event: error` frame. Never throws — observe-only.
+ */
+export async function pumpAnswerStream(
+  stream: SSEWriter,
+  pipeline: Pick<Pipeline, 'answerStream'>,
+  req: AnswerStreamRequest,
+): Promise<void> {
+  const ac = new AbortController();
+  stream.onAbort(() => ac.abort());
+  try {
+    for await (const delta of pipeline.answerStream(req.question, {
+      top_k: req.top_k,
+      collection: req.collection_id,
+      signal: ac.signal,
+    })) {
+      if (stream.aborted) break; // EC-1: never write after client disconnect
+      await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
+    }
+  } catch (err) {
+    if (!stream.aborted) {
+      await stream.writeSSE({
+        event: 'error',
+        data: JSON.stringify({ error: classifyStreamError(err) }),
+      });
+    }
+  }
+}
+
+export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutesDeps): void {
+  const { pipeline } = deps;
+
+  app.post('/v1/answers/stream', async (c) => {
+    // --- pre-stream validation: deterministic errors as normal JSON (ADR D3) ---
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return jsonErr(c, 400, { error: 'invalid_json' });
+    }
+
+    const parsed = AnswerRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      const path = firstIssue?.path.join('.') ?? '';
+      if (path === 'collection_id') {
+        return jsonErr(c, 422, { error: 'invalid_collection_id' });
+      }
+      return jsonErr(c, 422, {
+        error: 'invalid_request',
+        detail: firstIssue?.message ?? 'validation failed',
+        path,
+      });
+    }
+    const req = parsed.data;
+
+    if (req.question.trim().length === 0) {
+      return jsonErr(c, 400, { error: 'empty_question' });
+    }
+
+    const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
+    if (collection === undefined) {
+      return jsonErr(c, 404, { error: 'collection_not_found', id: req.collection_id });
+    }
+
+    // --- open SSE: status + headers commit here; failures become event:error ---
+    c.header('X-Accel-Buffering', 'no');
+    return streamSSE(c, (stream) =>
+      pumpAnswerStream(stream, pipeline, {
+        question: req.question,
+        top_k: req.top_k,
+        collection_id: req.collection_id,
+      }),
+    );
+  });
+}
