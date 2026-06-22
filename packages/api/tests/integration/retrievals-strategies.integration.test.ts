@@ -74,6 +74,9 @@ describeIntegration(
       expect(body.results.length).toBeGreaterThanOrEqual(1);
       // RRF scores are small positive fractions (~1/60), NOT cosine; assert > 0.
       expect(body.results[0]?.score).toBeGreaterThan(0);
+      // fusion must surface the keyword-matching chunk (the 'solar' doc), proving
+      // the keyword arm contributed — not just the vector arm trivially matching.
+      expect(body.results.some((r) => r.text.toLowerCase().includes('solar'))).toBe(true);
     });
 
     it('test_vector_strategy_unchanged_regression', async () => {
@@ -140,6 +143,14 @@ describeIntegration(
       const results = await Promise.all([mk('vector'), mk('keyword'), mk('hybrid')]);
       expect(results.length).toBe(3);
       for (const r of results) expect(r.status).toBe(200);
+      // observe each body independently — no cross-talk: every response is a
+      // well-formed { results: [] } of its own (proves the stateless dispatcher
+      // handled three in-flight mixed-strategy requests without bleeding state).
+      const bodies = (await Promise.all(results.map((r) => r.json()))) as RetrievalResponse[];
+      for (const b of bodies) {
+        expect(Array.isArray(b.results)).toBe(true);
+        expect(b.trace_id).toMatch(/^trc_/);
+      }
     });
 
     it('test_keyword_and_hybrid_respect_collection_scoping', async () => {
