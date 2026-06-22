@@ -33,6 +33,7 @@ import type PgBoss from 'pg-boss';
 
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
+import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
 import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
@@ -394,6 +395,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // are still mounted conditionally on their runtime deps.
   for (const def of retrievalsRouteDefs) app.openAPIRegistry.registerPath(def);
   for (const def of answersRouteDefs) app.openAPIRegistry.registerPath(def);
+  for (const def of answersStreamRouteDefs) app.openAPIRegistry.registerPath(def);
 
   // Pipeline deps construction extracted for CC reduction (T1.3).
   const { retriever, pipeline } = buildPipelineDeps(options);
@@ -402,6 +404,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   }
   if (pipeline !== undefined) {
     registerAnswersRoutes(app, { collectionsRepo, pipeline });
+    // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
+    registerAnswersStreamRoute(app, { collectionsRepo, pipeline });
   }
 
   // M1: document content endpoints (after pipeline construction)
