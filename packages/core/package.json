@@ -105,7 +105,6 @@
     "publish:check": "npm publish --dry-run --tag next"
   },
   "dependencies": {
-    "@opentelemetry/api": "^1.9.1",
     "@paralleldrive/cuid2": "^2.3.1",
     "drizzle-orm": "^0.45.0",
     "pg": "^8.13.0",

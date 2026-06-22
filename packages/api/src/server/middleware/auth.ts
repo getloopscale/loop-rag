@@ -32,6 +32,17 @@ export function getPrincipal(c: Context): Principal {
 }
 
 /**
+ * Non-defaulting Principal accessor — returns `undefined` when no Principal was
+ * set (auth-exempt paths like healthz, or unauthenticated 401s). Unlike
+ * {@link getPrincipal}, it does NOT synthesize a default owner. Used by the
+ * observability middleware, which must distinguish "no principal" (omit
+ * workspace.id from the span/log) from an authenticated request.
+ */
+export function peekPrincipal(c: Context): Principal | undefined {
+  return c.get(PRINCIPAL_KEY) as Principal | undefined;
+}
+
+/**
  * r4-api-workspace-members — authz middleware. Returns 403 `insufficient_role`
  * when the request's Principal role is below `min`. Mount on management routes
  * (api_keys, members) AFTER the auth middleware. RAG routes do NOT use this —

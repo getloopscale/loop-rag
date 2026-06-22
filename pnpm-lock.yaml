@@ -74,9 +74,6 @@ importers:
 
   packages/core:
     dependencies:
-      '@opentelemetry/api':
-        specifier: ^1.9.1
-        version: 1.9.1
       '@paralleldrive/cuid2':
         specifier: ^2.3.1
         version: 2.3.1

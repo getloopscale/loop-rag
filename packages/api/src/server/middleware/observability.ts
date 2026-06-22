@@ -9,15 +9,12 @@
  * (zero cost). Request id comes from Hono's native `requestId` middleware
  * (`c.get('requestId')` + `X-Request-Id`).
  */
-import { SpanStatusCode, type Tracer } from '@opentelemetry/api';
+import { SpanKind, SpanStatusCode, type Tracer } from '@opentelemetry/api';
 import type { MiddlewareHandler } from 'hono';
 
 import type { Logger } from '../shared/logger.js';
 
-interface PrincipalLike {
-  readonly workspaceId?: string;
-  readonly userId?: string;
-}
+import { peekPrincipal } from './auth.js';
 
 export interface ObservabilityDeps {
   readonly logger: Logger;
@@ -31,7 +28,9 @@ export interface ObservabilityDeps {
  */
 export function observability(deps: ObservabilityDeps): MiddlewareHandler {
   return async (c, next): Promise<void> => {
-    const span = deps.tracer.startSpan(`HTTP ${c.req.method}`);
+    // SpanKind.SERVER: this is the root span for an inbound HTTP request (drives
+    // RED metrics / service-graph classification once an SDK exporter is wired).
+    const span = deps.tracer.startSpan(`HTTP ${c.req.method}`, { kind: SpanKind.SERVER });
     const startedAt = performance.now();
     try {
       await next();
@@ -39,13 +38,20 @@ export function observability(deps: ObservabilityDeps): MiddlewareHandler {
       const durationMs = Math.round((performance.now() - startedAt) * 1000) / 1000;
       const status = c.res.status;
       const requestId = (c.get('requestId') as string | undefined) ?? '';
-      const principal = c.get('principal') as PrincipalLike | undefined;
+      // `routePath` is the matched route TEMPLATE (e.g. `/v1/collections/:id`),
+      // read after `next()` so the handler route is resolved. Using it for
+      // `http.route` keeps cardinality bounded per OTel HTTP semconv (the
+      // concrete path with ids belongs on the log's `path` field, not the span).
+      const route = c.req.routePath;
+      const principal = peekPrincipal(c);
 
       span.setAttribute('http.request.method', c.req.method);
-      span.setAttribute('http.route', c.req.path);
+      span.setAttribute('http.route', route);
       span.setAttribute('http.response.status_code', status);
       if (requestId !== '') span.setAttribute('request.id', requestId);
-      if (principal?.workspaceId !== undefined) span.setAttribute('workspace.id', principal.workspaceId);
+      if (principal !== undefined) span.setAttribute('workspace.id', principal.workspaceId);
+      // OTel SERVER-span convention: only 5xx is an error; 4xx is a client
+      // problem, not a server fault, so it leaves the status UNSET.
       if (status >= 500) span.setStatus({ code: SpanStatusCode.ERROR });
       span.end();
 
@@ -54,11 +60,12 @@ export function observability(deps: ObservabilityDeps): MiddlewareHandler {
           {
             request_id: requestId,
             method: c.req.method,
+            route,
             path: c.req.path,
             status,
             duration_ms: durationMs,
-            ...(principal?.workspaceId !== undefined ? { workspace_id: principal.workspaceId } : {}),
-            ...(principal?.userId !== undefined ? { user_id: principal.userId } : {}),
+            ...(principal !== undefined ? { workspace_id: principal.workspaceId } : {}),
+            ...(principal?.userId != null ? { user_id: principal.userId } : {}),
           },
           'request',
         );
