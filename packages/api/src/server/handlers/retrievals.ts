@@ -29,7 +29,7 @@
  *   200 — success → { trace_id, results: ScoredChunk[] }
  *   400 — empty/whitespace query | invalid_json
  *   404 — collection_not_found
- *   422 — invalid_collection_id | invalid_request | unsupported_operator
+ *   422 — invalid_collection_id | invalid_request (incl. unknown filter operator)
  *   503 — embedder_unavailable | retrieval_infra_error (with Retry-After)
  *
  * Reuses R1.4 Retriever interface (text-shaped retrieve) — embedder is
@@ -52,24 +52,6 @@ import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 
-
-/**
- * D3 — 7-operator MVP allow-list. `MetadataFilterSchema` at the lib level
- * recognizes the full Mongo-style surface (10 ops including `$ne`, `$nin`,
- * `$or`) AND validates value shapes. We narrow the operator surface here
- * to the slice's contractual subset; ops outside the set return 422
- * `unsupported_operator`. Future R2.1 keyword/hybrid extends this list
- * explicitly (EC-10 accepted-risk).
- */
-const ALLOWED_OPERATORS = new Set<string>([
-  '$eq',
-  '$gt',
-  '$gte',
-  '$lt',
-  '$lte',
-  '$in',
-  '$and',
-]);
 
 /**
  * HTTP request schema = slice-specific wrapper REUSING lib building blocks:
@@ -103,32 +85,6 @@ export interface RetrievalsRoutesDeps {
   readonly retriever: Retriever;
   /** r4-api-reranking: post-retrieve reranker (R2.2). When absent, rerank is skipped. */
   readonly reranker?: Reranker;
-}
-
-/**
- * Walk filter recursively rejecting operators outside the 7-op allow-list.
- * Lib's `MetadataFilterSchema` already accepted the input as well-formed —
- * here we only narrow surface, not validate shape. Returns the first
- * offending operator OR null when clean.
- */
-function findUnsupportedOperator(filter: Record<string, unknown>): string | null {
-  for (const [k, v] of Object.entries(filter)) {
-    if (k.startsWith('$')) {
-      if (!ALLOWED_OPERATORS.has(k)) return k;
-      if (Array.isArray(v)) {
-        for (const child of v) {
-          if (child !== null && typeof child === 'object') {
-            const inner = findUnsupportedOperator(child as Record<string, unknown>);
-            if (inner !== null) return inner;
-          }
-        }
-      }
-    } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      const inner = findUnsupportedOperator(v as Record<string, unknown>);
-      if (inner !== null) return inner;
-    }
-  }
-  return null;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
@@ -187,14 +143,11 @@ export function registerRetrievalsRoutes(
       return jsonErr(c, 400, { error: 'empty_query' });
     }
 
-    // D3 — narrow lib's 10-op surface to slice's 7-op MVP allow-list.
-    // (Value shapes already validated by MetadataFilterSchema at parse.)
-    if (req.filter !== undefined) {
-      const bad = findUnsupportedOperator(req.filter);
-      if (bad !== null) {
-        return jsonErr(c, 422, { error: 'unsupported_operator', operator: bad });
-      }
-    }
+    // M4: operator validation is the schema's job — `MetadataFilterSchema`
+    // (the lib contract, reused at parse above) accepts exactly the operators
+    // the composer supports and rejects unknown ops via `.strict()` +
+    // `validateKeys` → 422 `invalid_request`. No separate allow-list: a single
+    // shared gate is the structural guarantee that HTTP == lib (no drift).
 
     // 404 collection_id existence check (scoped to the caller's workspace)
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
