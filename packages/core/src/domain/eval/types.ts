@@ -33,14 +33,30 @@ export interface EvalConfig {
   readonly answer?: (question: string) => Promise<{ answer: string; chunks: readonly ScoredChunk[] }>;
 }
 
-/** Per-config aggregate scores. */
+/** Per-config aggregate scores.
+ *
+ * IMPORTANT (honesty): `recall_at_k` / `mrr` / `faithfulness` are means over the
+ * `evaluated` cases ONLY — cases whose `retrieve`/`answer` threw are excluded
+ * (counted in `errored`, NOT imputed as 0, since an infra failure is "no
+ * measurement", not "score zero"). A high `errored` therefore INVALIDATES the
+ * means: e.g. a config that errors on 4 hard cases and succeeds on 1 easy one
+ * reports `recall_at_k: 1.0` with `evaluated: 1, errored: 4`. Always read
+ * `evaluated`/`errored` alongside the means; `error_samples` carries up to 3
+ * diagnostics so live-mode failures are not silently invisible (Unbreakable
+ * Rule 8 — fail with context). */
 export interface ConfigReport {
   readonly recall_at_k: number;
   readonly mrr: number;
   /** null when the config has no `answer` fn or no grader was injected. */
   readonly faithfulness: number | null;
+  /** Total cases in the dataset. */
   readonly cases: number;
+  /** Cases that produced a measurement (`cases - errored`); denominator of the means. */
+  readonly evaluated: number;
+  /** Cases excluded because `retrieve`/`answer` threw. */
   readonly errored: number;
+  /** Up to 3 error messages from errored cases, for diagnosis (empty when none). */
+  readonly error_samples: readonly string[];
   readonly latency_ms: number;
 }
 

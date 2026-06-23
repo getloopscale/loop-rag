@@ -65,24 +65,47 @@ describe('runEvaluation (M2)', () => {
     expect(report.configs['answered']!.faithfulness).toBe(1);
   });
 
-  it('test_per_case_failsoft_excludes_errored_from_means (EC-1)', async () => {
+  it('test_per_case_failsoft_excludes_errored_from_means (D3 fail-soft)', async () => {
     const flaky: EvalConfig = {
       name: 'flaky',
       retrieve: (q) => (q === 'q1' ? Promise.resolve([chunk('a')]) : Promise.reject(new Error('boom'))),
     };
     const report = await runEvaluation(dataset, [flaky], { now: fakeClock() });
-    expect(report.configs['flaky']!.errored).toBe(1);
-    expect(report.configs['flaky']!.cases).toBe(2);
-    expect(report.configs['flaky']!.recall_at_k).toBe(1); // only the surviving c1 counted
+    const r = report.configs['flaky']!;
+    expect(r.errored).toBe(1);
+    expect(r.cases).toBe(2);
+    expect(r.evaluated).toBe(1); // means' denominator excludes the errored case
+    expect(r.recall_at_k).toBe(1); // only the surviving c1 counted
+    // Rule 8: the failure is captured with context, not swallowed silently.
+    expect(r.error_samples).toEqual(['c2: boom']);
   });
 
   it('test_all_errored_reports_zero_not_nan (EC-1)', async () => {
     const dead: EvalConfig = { name: 'dead', retrieve: () => Promise.reject(new Error('boom')) };
     const report = await runEvaluation(dataset, [dead], { now: fakeClock() });
-    expect(report.configs['dead']!.errored).toBe(2);
-    expect(report.configs['dead']!.recall_at_k).toBe(0);
-    expect(Number.isNaN(report.configs['dead']!.recall_at_k)).toBe(false);
-    expect(report.configs['dead']!.mrr).toBe(0);
+    const r = report.configs['dead']!;
+    expect(r.errored).toBe(2);
+    expect(r.evaluated).toBe(0);
+    expect(r.recall_at_k).toBe(0);
+    expect(Number.isNaN(r.recall_at_k)).toBe(false);
+    expect(r.mrr).toBe(0);
+    expect(r.error_samples).toEqual(['c1: boom', 'c2: boom']);
+  });
+
+  it('test_error_samples_capped_at_three', async () => {
+    const bigDs: EvalDataset = {
+      k: 3,
+      cases: Array.from({ length: 5 }, (_v, i) => ({
+        id: `e${i}`,
+        question: `q${i}`,
+        gold_chunk_ids: ['a'],
+      })),
+    };
+    const dead: EvalConfig = { name: 'dead', retrieve: () => Promise.reject(new Error('boom')) };
+    const report = await runEvaluation(bigDs, [dead], { now: fakeClock() });
+    const r = report.configs['dead']!;
+    expect(r.errored).toBe(5);
+    expect(r.error_samples).toHaveLength(3); // capped — does not flood the report
   });
 
   it('test_matchOn_document_id', async () => {
@@ -96,6 +119,8 @@ describe('runEvaluation (M2)', () => {
     const cfg: EvalConfig = { name: 'timed', retrieve: () => Promise.resolve([chunk('a')]) };
     const r1 = await runEvaluation(dataset, [cfg], { now: fakeClock() });
     const r2 = await runEvaluation(dataset, [cfg], { now: fakeClock() });
+    // fakeClock ticks +10 per call: start + end = exactly one 10ms span per config.
+    expect(r1.configs['timed']!.latency_ms).toBe(10);
     expect(r1.configs['timed']!.latency_ms).toBe(r2.configs['timed']!.latency_ms);
   });
 });
