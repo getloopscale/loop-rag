@@ -13,13 +13,15 @@
 
 import type { Pool } from 'pg';
 
-import type { Chunker } from '../chunkers/types.js';
-import type { Answer } from '../../contract/answer/answer.js';
+import type { Answer, Confidence } from '../../contract/answer/answer.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
+import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
+import type { Grader } from '../graders/types.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
+import type { QueryRewriter } from '../query-rewriter/types.js';
 import type { Reranker } from '../rerankers/types.js';
 import type { Retriever } from '../retrievers/types.js';
 
@@ -41,6 +43,15 @@ export interface PipelineDeps {
    * runs post-retrieval reranking. When absent, reranking is skipped. */
   reranker?: Reranker;
   llmProvider: LlmProvider;
+  /** M0 self-rag-self-check: optional groundedness grader. When present AND
+   * AnswerOptions.self_check is true, answer()/answerStream() grade groundedness
+   * and populate Answer.confidence. When absent, self_check is a no-op.
+   * M1 crag-corrective also uses it for the relevance gate. */
+  grader?: Grader;
+  /** M1 crag-corrective: optional query rewriter. When present (with a grader) AND
+   * AnswerOptions.corrective is true, an irrelevant retrieval triggers one
+   * rewrite + re-retrieve. When absent, corrective is a no-op. */
+  rewriter?: QueryRewriter;
 }
 
 /** Input shape for `pipeline.ingest`. Source can be raw bytes, a path, or
@@ -92,13 +103,22 @@ export interface AnswerOptions extends QueryOptions {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** M0 self-rag-self-check (EC-2: answer-level, NOT QueryOptions): when true
+   * AND deps.grader is present, grade answer groundedness and populate
+   * Answer.confidence; the sync path regenerates once when ungrounded. Default
+   * false → existing callers unchanged. */
+  self_check?: boolean;
+  /** M1 crag-corrective: when true AND deps.grader + deps.rewriter are present,
+   * grade retrieval relevance before generation and, if not relevant, rewrite the
+   * query + re-retrieve once. Default false → existing callers unchanged. */
+  corrective?: boolean;
 }
 
 /** R3.3: SSE delta event emitted by answerStream(). */
 export type AnswerDelta =
   | { type: 'delta'; text: string }
   | { type: 'citations'; citations: Answer['citations']; retrieved_chunks: ScoredChunk[] }
-  | { type: 'done'; id: string; trace_id: string; created_at: string };
+  | { type: 'done'; id: string; trace_id: string; created_at: string; confidence?: Confidence };
 
 export interface Pipeline {
   ingest(input: IngestInput): Promise<IngestResult>;

@@ -21,10 +21,12 @@ import {
   createTiktokenTokenizer,
 } from '@usetheo/rag/chunkers';
 import type { Embedder } from '@usetheo/rag/embedders';
+import type { Grader } from '@usetheo/rag/graders';
 import type { LlmProvider } from '@usetheo/rag/llm-providers';
 import { createTxtLoader } from '@usetheo/rag/loaders';
 import { createAnswerPipeline } from '@usetheo/rag/pipeline';
 import type { Pipeline } from '@usetheo/rag/pipeline';
+import type { QueryRewriter } from '@usetheo/rag/query-rewriter';
 import type { Reranker } from '@usetheo/rag/rerankers';
 import type { Retriever } from '@usetheo/rag/retrievers';
 import { HTTPException } from 'hono/http-exception';
@@ -51,7 +53,9 @@ import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
+import { selectGrader } from './providers/grader-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
@@ -140,6 +144,19 @@ export interface CreateAppOptions {
    * handler (post-retrieve rerank step). Tests inject a reordering stub.
    */
   readonly reranker?: Reranker;
+  /**
+   * M0 self-rag-self-check — injectable groundedness Grader. When absent, an
+   * LLM-backed grader reusing the selected `llmProvider` is built. Invoked only
+   * when a request sets `self_check=true`; tests inject a deterministic stub
+   * grader (the stub LLM provider fail-softs since it won't emit yes/no).
+   */
+  readonly grader?: Grader;
+  /**
+   * M1 crag-corrective — injectable query rewriter. When absent, an LLM-backed
+   * rewriter reusing the selected `llmProvider` is built. Invoked only when a
+   * request sets `corrective=true`; tests inject a deterministic stub.
+   */
+  readonly rewriter?: QueryRewriter;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -268,6 +285,17 @@ function buildPipelineDeps(options: CreateAppOptions): {
   const reranker = selectReranker(
     options.reranker !== undefined ? { explicit: options.reranker } : {},
   );
+  // M0: hoist the LlmProvider so the answer pipeline AND the groundedness grader
+  // reuse the SAME instance (zero new deps).
+  const llmProvider = selectLlmProvider(
+    options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
+  );
+  const grader = selectGrader(
+    options.grader !== undefined ? { explicit: options.grader } : { llmProvider },
+  );
+  const rewriter = selectQueryRewriter(
+    options.rewriter !== undefined ? { explicit: options.rewriter } : { llmProvider },
+  );
   const pipeline =
     options.pipeline ??
     (options.pool !== undefined && retriever !== undefined
@@ -280,9 +308,9 @@ function buildPipelineDeps(options: CreateAppOptions): {
           embedder,
           retriever,
           reranker,
-          llmProvider: selectLlmProvider(
-            options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
-          ),
+          llmProvider,
+          ...(grader !== undefined ? { grader } : {}),
+          ...(rewriter !== undefined ? { rewriter } : {}),
         })
       : undefined);
   return { retriever, pipeline, reranker };

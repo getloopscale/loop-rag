@@ -43,3 +43,41 @@ describe('Answers resource (T2.2 + T3.1)', () => {
     expect(out.map((d) => d.type)).toEqual(['delta', 'done']);
   });
 });
+
+describe('Answers self_check (M0)', () => {
+  it('create sends self_check in the body', async () => {
+    let body: unknown;
+    const fetch: FetchLike = async (_u, init) => {
+      body = init?.body;
+      return new Response(JSON.stringify({ id: 'a1', confidence: 'high' }), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    const out = await c.answers.create({ question: 'q', collection_id: 'c1', self_check: true });
+    expect(JSON.parse(body as string)).toMatchObject({ self_check: true });
+    expect((out as { confidence?: string }).confidence).toBe('high');
+  });
+
+  it('stream done delta exposes confidence', async () => {
+    const DONE_CONF =
+      'event: done\ndata: {"type":"done","id":"a1","trace_id":"t1","created_at":"2026-06-23","confidence":"high"}\n\n';
+    const fetch: FetchLike = async () => new Response(sseBody([DELTA, DONE_CONF]), { status: 200 });
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    const out: AnswerDelta[] = [];
+    for await (const d of c.answers.stream({ question: 'q', collection_id: 'c1', self_check: true })) out.push(d);
+    const done = out.find((d) => d.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
+    expect(done.confidence).toBe('high');
+  });
+});
+
+describe('Answers corrective (M1)', () => {
+  it('create sends corrective in the body', async () => {
+    let body: unknown;
+    const fetch: FetchLike = async (_u, init) => {
+      body = init?.body;
+      return new Response(JSON.stringify({ id: 'a1' }), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    await c.answers.create({ question: 'q', collection_id: 'c1', corrective: true });
+    expect(JSON.parse(body as string)).toMatchObject({ corrective: true });
+  });
+});
