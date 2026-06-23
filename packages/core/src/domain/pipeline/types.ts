@@ -21,6 +21,7 @@ import type { Embedder } from '../embedders/types.js';
 import type { Grader } from '../graders/types.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
+import type { QueryRewriter } from '../query-rewriter/types.js';
 import type { Reranker } from '../rerankers/types.js';
 import type { Retriever } from '../retrievers/types.js';
 
@@ -44,8 +45,13 @@ export interface PipelineDeps {
   llmProvider: LlmProvider;
   /** M0 self-rag-self-check: optional groundedness grader. When present AND
    * AnswerOptions.self_check is true, answer()/answerStream() grade groundedness
-   * and populate Answer.confidence. When absent, self_check is a no-op. */
+   * and populate Answer.confidence. When absent, self_check is a no-op.
+   * M1 crag-corrective also uses it for the relevance gate. */
   grader?: Grader;
+  /** M1 crag-corrective: optional query rewriter. When present (with a grader) AND
+   * AnswerOptions.corrective is true, an irrelevant retrieval triggers one
+   * rewrite + re-retrieve. When absent, corrective is a no-op. */
+  rewriter?: QueryRewriter;
 }
 
 /** Input shape for `pipeline.ingest`. Source can be raw bytes, a path, or
@@ -102,6 +108,10 @@ export interface AnswerOptions extends QueryOptions {
    * Answer.confidence; the sync path regenerates once when ungrounded. Default
    * false → existing callers unchanged. */
   self_check?: boolean;
+  /** M1 crag-corrective: when true AND deps.grader + deps.rewriter are present,
+   * grade retrieval relevance before generation and, if not relevant, rewrite the
+   * query + re-retrieve once. Default false → existing callers unchanged. */
+  corrective?: boolean;
 }
 
 /** R3.3: SSE delta event emitted by answerStream(). */

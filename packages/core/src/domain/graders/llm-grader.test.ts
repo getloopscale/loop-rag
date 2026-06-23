@@ -101,3 +101,52 @@ describe('createStubGrader (M0)', () => {
     expect(await g.gradeGroundedness('a', [chunk('b')])).toBe(true);
   });
 });
+
+describe('createLlmGrader.gradeRelevance (M1, ADR D1)', () => {
+  it('test_grade_relevance_true_on_yes', async () => {
+    const { provider } = fakeLlm('yes');
+    const g = createLlmGrader(provider);
+    expect(await g.gradeRelevance('capital of France', [chunk("France's capital is Paris")])).toBe(true);
+  });
+
+  it('test_grade_relevance_false_on_no', async () => {
+    const { provider } = fakeLlm('no');
+    const g = createLlmGrader(provider);
+    expect(await g.gradeRelevance('capital of France', [chunk('the moon is made of cheese')])).toBe(false);
+  });
+
+  it('test_grade_relevance_empty_chunks_false', async () => {
+    let called = false;
+    const provider = {
+      generate: () => {
+        called = true;
+        return Promise.resolve({ text: 'yes', finishReason: 'stop' as const });
+      },
+    };
+    const g = createLlmGrader(provider);
+    expect(await g.gradeRelevance('q', [])).toBe(false);
+    expect(called).toBe(false);
+  });
+
+  it('test_grade_relevance_anchored_parse', async () => {
+    const { provider } = fakeLlm('no, although one doc mentions yes in passing');
+    const g = createLlmGrader(provider);
+    expect(await g.gradeRelevance('q', [chunk('y')])).toBe(false);
+  });
+
+  it('test_grade_relevance_throws_on_ungradeable', async () => {
+    const { provider } = fakeLlm('hard to say');
+    const g = createLlmGrader(provider);
+    await expect(g.gradeRelevance('q', [chunk('y')])).rejects.toBeInstanceOf(GraderError);
+  });
+});
+
+describe('createStubGrader.gradeRelevance (M1)', () => {
+  it('test_stub_grade_relevance_configurable', async () => {
+    expect(await createStubGrader({ relevant: false }).gradeRelevance('q', [chunk('y')])).toBe(false);
+    expect(await createStubGrader({ relevant: true }).gradeRelevance('q', [chunk('y')])).toBe(true);
+  });
+  it('empty chunks → false', async () => {
+    expect(await createStubGrader({ relevant: true }).gradeRelevance('q', [])).toBe(false);
+  });
+});

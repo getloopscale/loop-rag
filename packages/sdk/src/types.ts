@@ -52,6 +52,9 @@ export interface AnswerParams {
   /** M0 self-rag-self-check: opt-in groundedness self-check; populates
    * `Answer.confidence` (sync) / the `done` delta's `confidence` (stream). */
   readonly self_check?: boolean;
+  /** M1 crag-corrective: opt-in corrective retrieval (relevance-gate + query
+   * rewrite + one re-retrieve when the retrieval is judged irrelevant). */
+  readonly corrective?: boolean;
 }
 
 /** `POST /v1/retrievals` response — `{ trace_id, results }` (reused from core). */
