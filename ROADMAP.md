@@ -19,8 +19,12 @@ Lowest-risk / highest-ROI first; each milestone is independently shippable behin
 ```
 M0 (self-check) ──▶ M1 (corrective) ──▶ M3 (web fallback, Tavily)
        │                  │
-       └──────────────────┴──▶ M2 (eval harness — measures M0 + M1)
+       └──────────────────┴──▶ M2 (eval harness — measures M0 + M1) ──▶ M5 (live RAG analytics)
+
+M4 (filter parity + $not) ── independent quick win, no deps
 ```
+
+*Added 2026-06-23 (Meilisearch feature cross-check): M4 (filter parity — independent) and M5 (live analytics — extends M2's measure→improve loop).*
 
 ---
 
@@ -65,7 +69,7 @@ M0 (self-check) ──▶ M1 (corrective) ──▶ M3 (web fallback, Tavily)
 
 ---
 
-## M2 — [ ] Evaluation harness (R2.3) — faithfulness / groundedness / recall@k
+## M2 — [x] Evaluation harness (R2.3) — faithfulness / groundedness / recall@k
 
 **Objective:** Build an offline evaluation harness that scores the pipeline on a fixed question/answer set: retrieval **recall@k** + **MRR**, and answer **faithfulness/groundedness**. Run it with `self_check`/`corrective` off vs on to **prove** the quality features raise grounded-answer rate at a documented latency/cost.
 
@@ -100,6 +104,46 @@ M0 (self-check) ──▶ M1 (corrective) ──▶ M3 (web fallback, Tavily)
 **Dependencies:** M1 (extends the corrective flow), M2 (evidence to justify the new dep).
 **milestone_id:** `M3`
 **Blueprint refs:** ADR D5 (deferred web fallback); Q4 (Tavily dep); Recommendation #7.
+
+---
+
+## M4 — [ ] Metadata-filter parity (`$ne` / `$nin` / `$or`) + `$not` negation
+
+**Objective:** Close the library↔API filter gap. The library composer already implements `$ne`, `$nin`, and `$or` (`packages/core/src/domain/retrievers/filter-composer.ts:178-226`), but the HTTP handler rejects them with `422 unsupported_operator` (`packages/api/src/server/handlers/retrievals.ts:64-72`). Expose those three over `POST /v1/retrievals` (and `/v1/answers` filter blocks) + the SDK + the OpenAPI spec, and add a new `$not` negation operator to the composer. **Zero new runtime dependencies.**
+
+**Why now:** Filtering precision is the floor of RAG quality — a query that can't express "category is X **or** Y", "status is **not** archived", or "tag **not in** [draft, deprecated]" silently over-retrieves, and over-retrieval is exactly what M1 (corrective) and M0 (self_check) then pay LLM cost to clean up. This is a cheap, bug-shaped win: most of the surface already exists in the lib and is merely walled off at the HTTP boundary. Surfaced by the Meilisearch feature cross-check (2026-06-23).
+
+**Definition of Done:**
+- [ ] HTTP handler accepts `$ne`, `$nin`, `$or` (remove them from the `422` allow-list rejection) with the same validation + depth cap (8) the library enforces.
+- [ ] New `$not` operator in `filter-composer.ts` (negation wrapper) + Zod schema in `contract/retrieval/metadata-filter.ts`, with depth-cap parity.
+- [ ] Parity test asserting the HTTP operator set == the library operator set (a guard so the two never drift again).
+- [ ] SDK `RetrievalParams`/filter types accept the new operators; OpenAPI spec regenerated and the contract test passes.
+- [ ] Unit + integration tests for each operator against real pgvector (incl. `$or` branching, `$not` negation, `$nin` empty-array rejection).
+- [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** none — independent of the answer-quality chain (M0/M1/M2). Can ship anytime.
+**milestone_id:** `M4`
+**New risks:** (1) operator-set drift between lib and HTTP recurs — mitigated by the parity test that fails if they diverge. (2) `$not`/`$or` enable more expensive JSONB predicates — mitigated by keeping the existing depth cap (8) and the number-typed guards already in the composer.
+
+---
+
+## M5 — [ ] RAG query analytics (aggregate, privacy-first) — closes the measure→improve loop
+
+**Objective:** Persist per-retrieval/per-answer **aggregate** analytics — **never the raw query text** — so operators can see what the system is actually doing: query volume, latency, token cost, empty-retrieval rate, and the distribution of `confidence`/faithfulness over time. Store to a Postgres table (DIP — an injectable sink, like the rest of the engine) and expose a read surface (`GET /v1/analytics` summary). Extends the M2 eval harness from an offline batch tool into a live, always-on feedback signal.
+
+**Why now:** M2 made quality *measurable* offline; today the live system emits only generic HTTP OTel spans (`packages/api/src/server/middleware/observability.ts:48-71`) — no query-level, retrieval-quality, or faithfulness telemetry. Without it, regressions in grounded-answer rate or a spike in empty retrievals are invisible until a user complains. This is the operational half of the M2 thesis (Unbreakable Rule 1 — measure, don't guess). Surfaced by the Meilisearch feature cross-check (2026-06-23).
+
+**Definition of Done:**
+- [ ] Analytics event captured per retrieval/answer with **no raw query text** (privacy-first): timestamp, workspace_id, collection_id, strategy, top_k, result_count, `empty_retrieval` bool, latency_ms, token/cost ledger, and (when `self_check`/`corrective` on) the `confidence`/grounded verdict.
+- [ ] Injectable `AnalyticsSink` port (DIP) with a Postgres impl + a no-op/stub for tests; wired at the composition root, default-on but disableable via config (`THEORAG_ANALYTICS=off`).
+- [ ] `GET /v1/analytics` summary endpoint (workspace-scoped, RBAC-gated like other management endpoints) returning aggregates over a time window (counts, p50/p95 latency, empty-retrieval rate, confidence distribution).
+- [ ] Retention/rollup story documented (raw events pruned/rolled-up after N days) so the table does not grow unbounded.
+- [ ] Analytics writes are fail-soft — an analytics failure NEVER fails a retrieval/answer (same discipline as the dogfood-run WARN-only invariant).
+- [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** M2 (reuses the faithfulness/confidence concepts + Grader signal it aggregates over time).
+**milestone_id:** `M5`
+**New risks:** (1) PII leakage via analytics — mitigated by the hard "no raw query text" rule (only structural/numeric fields persisted; enforced in the event schema + a review check). (2) Unbounded table growth + write-path latency — mitigated by the fail-soft async write, the disable flag, and the documented retention/rollup.
 
 ---
 

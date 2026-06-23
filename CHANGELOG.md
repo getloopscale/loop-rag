@@ -19,6 +19,19 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.39] - 2026-06-23
+
+### Added
+- Metadata-filter operators `$ne`, `$nin`, `$or` are now accepted on `POST /v1/retrievals` (and `/v1/answers` filter blocks), plus a new `$not` negation operator — the HTTP API now exposes the full operator surface the engine already supported (M4) (#roadmap-M4). **Note:** `$not` is a **group-level** wrapper (`{"$not": {<filter>}}`, e.g. `{"$not": {"status": "archived"}}`), a deliberate divergence from MongoDB's field-level `$not` (`{field: {$not: {...}}}`); the field-level form is not supported and returns `422 invalid_request`.
+- Roadmap amended: added M4 Metadata-filter parity (`$ne`/`$nin`/`$or` over HTTP + SDK + OpenAPI) + `$not` negation (`/roadmap-feature filter-parity`)
+- Roadmap amended: added M5 RAG query analytics — aggregate, privacy-first (no raw query text), extends the M2 measure→improve loop (`/roadmap-feature rag-analytics`)
+
+
+### Changed
+- Metadata-filter negation (`$ne`/`$nin`/single-field `$not`) is now **NULL-safe**: a document whose metadata lacks the filtered key now correctly matches a negation (Mongo semantics), instead of being silently dropped (M4) (#roadmap-M4). Multi-field `$not` (`{"$not": {"a": "x", "b": "y"}}`) keeps plain `NOT(...)` three-valued semantics where an absent key may drop the row.
+- Empty `$or: []` now correctly matches nothing (was: matched everything) (M4) (#roadmap-M4)
+- **BREAKING (error contract):** an unknown/unsupported filter operator on `POST /v1/retrievals` now returns `422 {"error": "invalid_request"}` (validated by the shared filter schema) instead of the former `422 {"error": "unsupported_operator", "operator": "$x"}`. The dedicated `unsupported_operator` token and its `operator` field are removed; the single schema gate eliminates lib↔HTTP operator drift (M4) (#roadmap-M4)
+
 ## [0.0.0-rc.38] - 2026-06-23
 
 ### Added

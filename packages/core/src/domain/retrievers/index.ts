@@ -29,5 +29,6 @@ export type { ComposedFilter } from './filter-composer.js';
 export {
   composeFilter,
   FILTER_DEPTH_CAP,
+  SUPPORTED_OPERATORS,
 } from './filter-composer.js';
 export { ParamBuilder } from './_internal/param-builder.js';
