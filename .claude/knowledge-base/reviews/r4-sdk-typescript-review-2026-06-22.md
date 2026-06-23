@@ -54,4 +54,4 @@ Every BLOCKER, HIGH, and actionable MEDIUM was **fixed** (FAANG / no-workaround)
 - `run_validation.py r4-sdk-typescript` → **exit 0** (pass 4 / warn 1 / fail 0 / skip 2); `code_quality` PASS
 - Contract test: **100%** of non-exempt `/v1` spec routes covered, 0 stale.
 
-**Verdict: READY_TO_MERGE** — all BLOCKER/HIGH/actionable-MEDIUM resolved; remaining items are accepted publish-time checks or deferred backlog with documented rationale. The SDK's request/response types now match the verified live handler schemas.
+**Verdict:** READY_TO_MERGE — all BLOCKER/HIGH/actionable-MEDIUM resolved; remaining items are accepted publish-time checks or deferred backlog with documented rationale. The SDK's request/response types now match the verified live handler schemas.
