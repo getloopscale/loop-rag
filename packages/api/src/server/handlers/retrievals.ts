@@ -95,12 +95,12 @@ const orErr = oz.object({ error: oz.string() }).passthrough();
 export const retrievalsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
     responses: {
       200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order, `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPRAG_RERANKER=local`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: orErr } } },
-      422: { description: 'Validation error', content: { 'application/json': { schema: orErr } } },
+      422: { description: 'Validation error (`invalid_request`) — malformed body, out-of-range top_k, filter depth > 8, or an unknown/unsupported filter operator (e.g. `$regex`, or a field-level `$not`).', content: { 'application/json': { schema: orErr } } },
       503: { description: 'Embedder / retrieval infra unavailable', content: { 'application/json': { schema: orErr } } },
     },
   }),
