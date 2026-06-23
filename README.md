@@ -393,6 +393,30 @@ Integration tests exercise the engine against a real Postgres + pgvector contain
 dogfood scenarios drive the live HTTP server — because passing unit tests prove logic,
 not a working system.
 
+## Evaluation harness
+
+Answer-quality features (`self_check`, `corrective`) earn their latency/cost only if they
+measurably raise grounded-answer rate. The eval harness turns "feels better" into numbers:
+
+```bash
+pnpm --filter looprag eval     # scores baseline vs self_check vs corrective
+```
+
+It scores any set of pipeline configs over a gold-labeled question set, reporting:
+
+| Metric | What it measures | Deterministic |
+|---|---|---|
+| **recall@k** | fraction of gold chunks retrieved in the top-k | yes |
+| **MRR** | reciprocal rank of the first gold chunk | yes |
+| **faithfulness** | grounded-answer rate via the `Grader` port (M0) | no (LLM-graded) |
+
+The `runEvaluation(dataset, configs, deps)` API (`looprag/eval`) injects each config's
+`retrieve` (and optional `answer`) fn — so the same harness runs deterministic stubs in CI
+and live retrieve/answer fns against a real corpus. The bundled `pnpm eval` run uses **rigged
+demonstration fixtures** that prove the harness detects + reports a recall difference and the
+metric math is correct — it is **not** a production quality measurement (that needs the live
+mode against a labeled corpus).
+
 ## Roadmap
 
 LoopRag is built milestone-by-milestone toward feature parity with managed RAG APIs.
@@ -406,6 +430,9 @@ LoopRag is built milestone-by-milestone toward feature parity with managed RAG A
 | Reranking interface | **Shipped** |
 | Full RAG answers + citations | **Shipped** |
 | Streaming answers (SSE) | **Shipped** |
+| Self-RAG groundedness self-check (`self_check` → confidence) | **Shipped** |
+| CRAG corrective retrieval (relevance-gate + query-rewrite) | **Shipped** |
+| Evaluation harness (recall@k · MRR · faithfulness) | **Shipped** |
 | Webhooks (HMAC + retries + DLQ) | **Shipped** |
 | Document content + summary endpoints | **Shipped** |
 | API-key auth (SHA-256 hashed) + key management endpoints | **Shipped** |

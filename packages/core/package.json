@@ -77,6 +77,10 @@
       "types": "./src/domain/query-rewriter/index.ts",
       "default": "./src/domain/query-rewriter/index.ts"
     },
+    "./eval": {
+      "types": "./src/domain/eval/index.ts",
+      "default": "./src/domain/eval/index.ts"
+    },
     "./llm-providers": {
       "types": "./src/domain/llm-providers/index.ts",
       "default": "./src/domain/llm-providers/index.ts"
@@ -103,8 +107,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.contract.json",
     "build": "tsc -p tsconfig.build.json",
     "test:type": "tsc --noEmit -p tsconfig.contract.json --strict",
-    "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
+    "lint": "eslint 'src/**/*.ts' 'eval/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
     "test": "vitest run --config vitest.contract.config.ts",
+    "eval": "node --import tsx eval/run-fixtures.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "pretest:e2e": "pnpm run build",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
@@ -134,6 +139,7 @@
     "eslint": "^9.0.0",
     "eslint-plugin-import": "^2.30.0",
     "jiti": "^2.7.0",
+    "tsx": "^4.19.0",
     "typescript": "^5.4.0",
     "typescript-eslint": "^8.0.0",
     "vitest": "^4.0.0"
