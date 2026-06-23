@@ -46,4 +46,4 @@ The convergent actionable finding (arch MEDIUM + tests HIGH): the re-retrieve `R
 - `run_validation.py crag-corrective` → 0 fail (4 pass / 1 warn dogfood / 2 skip); `code_quality` PASS
 - Zero new runtime deps (no Tavily — web fallback is the deferred M3); default off → existing callers byte-identical.
 
-**Verdict: READY_TO_MERGE** — 0 BLOCKER; the 1 HIGH (re-retrieve error propagation) + 1 MEDIUM (stream integration test) + 3 LOWs all fixed; no data-isolation escape; reuses the M0 `Grader` keystone + new `QueryRewriter` port; bounded one rewrite+re-retrieve; fail-soft; composes with `self_check`. CRAG corrective is fully wired end-to-end.
+**Verdict:** READY_TO_MERGE — 0 BLOCKER; the 1 HIGH (re-retrieve error propagation) + 1 MEDIUM (stream integration test) + 3 LOWs all fixed; no data-isolation escape; reuses the M0 `Grader` keystone + new `QueryRewriter` port; bounded one rewrite+re-retrieve; fail-soft; composes with `self_check`. CRAG corrective is fully wired end-to-end.
