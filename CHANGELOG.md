@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: added M6 MCP server (`looprag-mcp`) — a stdio MCP server (official `@modelcontextprotocol/sdk`) exposing the RAG journeys (`create_collection`, `ingest_document`, `retrieve`, `ask` with citations + `confidence`) as Claude tools over the zero-dep SDK, enabling real end-to-end validation via Claude/MCP (`/roadmap-feature mcp-server`)
 
 ### Changed
 
