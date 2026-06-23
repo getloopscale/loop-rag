@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Evaluation harness (`looprag/eval`) measuring retrieval **recall@k** + **MRR** and answer **faithfulness** (via the M0 `Grader`) across pipeline configs, exposed as `pnpm --filter looprag eval`; injectable `retrieve`/`answer` fns run deterministic stubs in CI or live fns against a real corpus (M2) (#roadmap-M2)
 
 ### Changed
 
