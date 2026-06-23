@@ -377,6 +377,47 @@ export const webhook_deliveries = pgTable('webhook_deliveries', {
     ),
 ]);
 
+/**
+ * query_events — M5 privacy-first RAG query analytics (aggregate, NO raw query
+ * text). One row per retrieval/answer request. The privacy invariant is
+ * STRUCTURAL: there is deliberately NO column that can hold the user's query or
+ * the generated answer — only typed, aggregate-able fields. Workspace-scoped
+ * (tenancy cascade root). Token columns populate only for answer ops when the
+ * LLM provider returned usage. Live-aggregated by GET /v1/analytics (no rollup
+ * table — blueprint rag-analytics ADR D1/D3).
+ */
+export const query_events = pgTable(
+  'query_events',
+  {
+    id: text('id').primaryKey(),
+    occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id'),
+    // 'retrieval' | 'answer'
+    operation: text('operation').notNull(),
+    // request knobs (no PII)
+    strategy: text('strategy'),
+    top_k: integer('top_k'),
+    rerank: boolean('rerank'),
+    self_check: boolean('self_check'),
+    corrective: boolean('corrective'),
+    // outcome (no PII)
+    result_count: integer('result_count').notNull(),
+    empty_retrieval: boolean('empty_retrieval').notNull(),
+    latency_ms: integer('latency_ms').notNull(),
+    // 'high' | 'medium' | 'low' (answer + self_check only)
+    confidence: text('confidence'),
+    // token ledger (answer ops with usage only)
+    prompt_tokens: integer('prompt_tokens'),
+    completion_tokens: integer('completion_tokens'),
+    total_tokens: integer('total_tokens'),
+  },
+  (table) => [index('query_events_ws_time').on(table.workspace_id, table.occurred_at)],
+);
+
 export type CollectionRow = typeof collections.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
 export type ChunkRow = typeof chunks.$inferSelect;
@@ -386,3 +427,4 @@ export type WebhookEndpointRow = typeof webhook_endpoints.$inferSelect;
 export type WebhookDeliveryRow = typeof webhook_deliveries.$inferSelect;
 export type DocumentCheckpointRow = typeof document_checkpoints.$inferSelect;
 export type CollectionQuotaRow = typeof collection_quotas.$inferSelect;
+export type QueryEventRow = typeof query_events.$inferSelect;
