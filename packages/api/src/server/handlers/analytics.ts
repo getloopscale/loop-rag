@@ -1,0 +1,80 @@
+/**
+ * GET /v1/analytics — M5 privacy-first RAG query analytics (read).
+ *
+ * Admin-gated (`requireRole('admin')`, like /v1/members + /v1/api_keys) and
+ * workspace-scoped (`getPrincipal(c).workspaceId`). Computes LIVE windowed
+ * aggregates from `query_events` (no rollup table — blueprint ADR D3): volume,
+ * empty-retrieval rate, p50/p95 latency, and confidence distribution. Returns
+ * zeros (never nulls) for an empty window (EC-3). `?since=` is validated at the
+ * boundary — a malformed value returns 422 invalid_request (EC-1), never a
+ * silent wrong window.
+ */
+import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
+
+import { getPrincipal, requireRole } from '../middleware/auth.js';
+import { jsonErr } from '../shared/handler-errors.js';
+import type { AnalyticsSink } from '../store/analytics-sink.js';
+
+const DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+const summarySchema = oz
+  .object({
+    window: oz.object({ since: oz.string() }),
+    totals: oz.object({
+      retrievals: oz.number(),
+      answers: oz.number(),
+      empty_retrieval_rate: oz.number(),
+    }),
+    latency: oz.object({ p50_ms: oz.number(), p95_ms: oz.number() }),
+    confidence: oz.object({ high: oz.number(), medium: oz.number(), low: oz.number() }),
+  })
+  .openapi('AnalyticsSummary');
+
+const orErr = oz.object({ error: oz.string() }).passthrough();
+
+export const analyticsRouteDefs = [
+  createRoute({
+    method: 'get',
+    path: '/v1/analytics',
+    security: [{ bearerAuth: [] }],
+    tags: ['analytics'],
+    request: {
+      query: oz.object({
+        since: oz
+          .string()
+          .datetime()
+          .optional()
+          .openapi({ description: 'ISO-8601 window start. Defaults to now − 7 days. Aggregates are computed live over [since, now]. Privacy: query_events stores NO raw query text.' }),
+      }),
+    },
+    responses: {
+      200: { description: 'Live aggregate analytics for the caller workspace.', content: { 'application/json': { schema: summarySchema } } },
+      403: { description: 'insufficient_role (admin required)', content: { 'application/json': { schema: orErr } } },
+      422: { description: 'invalid_request — malformed `since`', content: { 'application/json': { schema: orErr } } },
+    },
+  }),
+];
+
+export interface AnalyticsRoutesDeps {
+  readonly analyticsSink: AnalyticsSink;
+}
+
+export function registerAnalyticsRoutes(app: OpenAPIHono, deps: AnalyticsRoutesDeps): void {
+  for (const def of analyticsRouteDefs) app.openAPIRegistry.registerPath(def);
+
+  app.get('/v1/analytics', requireRole('admin'), async (c) => {
+    const sinceParam = c.req.query('since');
+    let since: Date;
+    if (sinceParam === undefined) {
+      since = new Date(Date.now() - DEFAULT_WINDOW_MS);
+    } else if (Number.isNaN(Date.parse(sinceParam))) {
+      // EC-1: never default-on-invalid — a malformed window is a 422, not a silent empty result.
+      return jsonErr(c, 422, { error: 'invalid_request', detail: 'since must be an ISO-8601 datetime', path: 'since' });
+    } else {
+      since = new Date(sinceParam);
+    }
+
+    const summary = await deps.analyticsSink.aggregate(getPrincipal(c).workspaceId, since);
+    return c.json(summary);
+  });
+}

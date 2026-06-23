@@ -362,3 +362,25 @@ describe('answerImpl corrective (M1 crag-corrective)', () => {
     expect(r.confidence).toBe('high'); // self_check graded the corrected answer
   });
 });
+
+describe('answerImpl M5 — token usage ledger', () => {
+  it('test_answer_carries_usage_when_provider_returns_it', async () => {
+    const llm: LlmProvider = {
+      generate: (): Promise<LlmResponse> =>
+        Promise.resolve({
+          text: 'grounded answer',
+          finishReason: 'stop' as const,
+          usage: { promptTokens: 12, completionTokens: 7, totalTokens: 19 },
+        }),
+    };
+    const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), llm);
+    const answer = await answerImpl(deps, 'q');
+    expect(answer.usage).toEqual({ prompt_tokens: 12, completion_tokens: 7, total_tokens: 19 });
+  });
+
+  it('test_answer_usage_absent_with_stub_provider', async () => {
+    const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), makeLlm('answer'));
+    const answer = await answerImpl(deps, 'q');
+    expect(answer.usage).toBeUndefined();
+  });
+});

@@ -226,7 +226,7 @@ Surface token usage on the `Answer` so answer events carry a token ledger (D4).
 ```
 packages/core/src/contract/answer/answer.ts — add optional usage {prompt_tokens, completion_tokens, total_tokens}
 packages/core/src/domain/pipeline/answer.ts — thread llmResult.usage onto the returned Answer
-packages/core/src/domain/pipeline/answer-stream.ts — include usage on the done delta (optional)
+packages/core/src/domain/pipeline/answer-stream.ts — (no change: `generateStream` does not surface usage; streamed answers record null tokens — documented)
 packages/core/src/domain/pipeline/answer.test.ts — RED: answer carries usage when the provider returns it
 ```
 

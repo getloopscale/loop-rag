@@ -1,0 +1,100 @@
+/**
+ * GET /v1/analytics — M5 read endpoint contract (T4.1).
+ * Admin-gated (member → 403); returns live aggregates; empty window → zeros;
+ * malformed ?since= → 422 (EC-1); workspace-scoped (aggregate called with the
+ * caller's workspace).
+ */
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AuthVerifier, Principal, WorkspaceRole } from '../../src/server/auth/auth-verifier.js';
+import { createApp } from '../../src/server/app.js';
+import type { AnalyticsSink, AnalyticsSummary } from '../../src/server/store/analytics-sink.js';
+
+const WS = 'ws_acme';
+const KEYS: Record<WorkspaceRole, string> = { owner: 'k-owner', admin: 'k-admin', member: 'k-member' };
+
+const roleVerifier: AuthVerifier = {
+  resolvePrincipal(token: string): Promise<Principal | null> {
+    const entry = (Object.entries(KEYS) as [WorkspaceRole, string][]).find(([, k]) => k === token);
+    return Promise.resolve(entry === undefined ? null : { workspaceId: WS, userId: `u_${entry[0]}`, role: entry[0] });
+  },
+  verify(token: string): Promise<boolean> {
+    return Promise.resolve(Object.values(KEYS).includes(token));
+  },
+};
+
+function bearer(role: WorkspaceRole): Record<string, string> {
+  return { Authorization: `Bearer ${KEYS[role]}` };
+}
+
+function makeSink(summary: AnalyticsSummary): { sink: AnalyticsSink; calls: { ws: string; since: Date }[] } {
+  const calls: { ws: string; since: Date }[] = [];
+  const sink: AnalyticsSink = {
+    record: vi.fn(() => Promise.resolve()),
+    aggregate: vi.fn((ws: string, since: Date) => {
+      calls.push({ ws, since });
+      return Promise.resolve(summary);
+    }),
+  };
+  return { sink, calls };
+}
+
+const sampleSummary: AnalyticsSummary = {
+  window: { since: '2026-06-16T00:00:00.000Z' },
+  totals: { retrievals: 42, answers: 17, empty_retrieval_rate: 0.1 },
+  latency: { p50_ms: 30, p95_ms: 120 },
+  confidence: { high: 10, medium: 5, low: 2 },
+};
+
+describe('GET /v1/analytics (M5 T4.1)', () => {
+  it('test_analytics_requires_admin — member → 403', async () => {
+    const { sink } = makeSink(sampleSummary);
+    const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
+    const res = await app.request('/v1/analytics', { headers: bearer('member') });
+    expect(res.status).toBe(403);
+  });
+
+  it('test_analytics_returns_aggregates — admin gets the summary', async () => {
+    const { sink } = makeSink(sampleSummary);
+    const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
+    const res = await app.request('/v1/analytics', { headers: bearer('admin') });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as AnalyticsSummary;
+    expect(body.totals.retrievals).toBe(42);
+    expect(body.latency.p95_ms).toBe(120);
+    expect(body.confidence.high).toBe(10);
+  });
+
+  it('test_analytics_empty_returns_zeros', async () => {
+    const zeros: AnalyticsSummary = {
+      window: { since: '2026-06-16T00:00:00.000Z' },
+      totals: { retrievals: 0, answers: 0, empty_retrieval_rate: 0 },
+      latency: { p50_ms: 0, p95_ms: 0 },
+      confidence: { high: 0, medium: 0, low: 0 },
+    };
+    const { sink } = makeSink(zeros);
+    const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
+    const res = await app.request('/v1/analytics', { headers: bearer('owner') });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as AnalyticsSummary;
+    expect(body.totals.retrievals).toBe(0);
+    expect(body.latency.p50_ms).toBe(0);
+  });
+
+  it('test_analytics_malformed_since_returns_422 (EC-1)', async () => {
+    const { sink } = makeSink(sampleSummary);
+    const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
+    const res = await app.request('/v1/analytics?since=garbage', { headers: bearer('admin') });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_request');
+  });
+
+  it('test_analytics_workspace_scoped — aggregate called with caller workspace', async () => {
+    const { sink, calls } = makeSink(sampleSummary);
+    const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
+    await app.request('/v1/analytics', { headers: bearer('admin') });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.ws).toBe(WS);
+  });
+});

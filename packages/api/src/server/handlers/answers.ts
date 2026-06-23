@@ -32,6 +32,7 @@ import { z } from 'zod';
 
 import { getPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
+import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
@@ -65,6 +66,8 @@ type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
 export interface AnswersRoutesDeps {
   readonly collectionsRepo: CollectionsRepository;
   readonly pipeline: Pipeline;
+  /** M5 rag-analytics: fail-soft event sink. When absent, no analytics recorded. */
+  readonly analyticsSink?: AnalyticsSink;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
@@ -95,6 +98,7 @@ export function registerAnswersRoutes(
   // OpenAPI registration happens unconditionally in app.ts (see answersRouteDefs
   // export) — here we only mount the live handler.
   app.post('/v1/answers', async (c) => {
+    const startedAt = Date.now(); // M5: in-handler latency
     let body: unknown;
     try {
       body = await c.req.json();
@@ -137,6 +141,24 @@ export function registerAnswersRoutes(
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
         self_check: req.self_check,
         corrective: req.corrective,
+      });
+      // M5 rag-analytics: fail-soft, privacy-clean event (NO question text).
+      const resultCount = answer.retrieved_chunks?.length ?? 0;
+      await recordAnalyticsSafe(deps.analyticsSink, {
+        workspace_id: getPrincipal(c).workspaceId,
+        collection_id: req.collection_id,
+        operation: 'answer',
+        top_k: req.top_k,
+        rerank: req.rerank,
+        self_check: req.self_check,
+        corrective: req.corrective,
+        result_count: resultCount,
+        empty_retrieval: resultCount === 0,
+        latency_ms: Date.now() - startedAt,
+        confidence: answer.confidence,
+        prompt_tokens: answer.usage?.prompt_tokens,
+        completion_tokens: answer.usage?.completion_tokens,
+        total_tokens: answer.usage?.total_tokens,
       });
       return c.json(answer);
     } catch (err) {
