@@ -8,8 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- **core/api/sdk** CRAG corrective retrieval (M1) — opt-in `corrective` flag on `POST /v1/answers` + `/v1/answers/stream` (and the SDK `answers.create`/`answers.stream`). Before generation, an LLM relevance gate judges whether the retrieved chunks are relevant to the question; if not, a new `QueryRewriter` (LLM-backed, reusing the existing provider — **zero new runtime deps**) rewrites the query and the pipeline re-retrieves **once**, then generates from the improved chunks. Bounded (one rewrite + one re-retrieve, no loop); fail-soft (a grader/rewriter failure keeps the original chunks — corrective never fails the answer); keeps the original chunks if the rewrite finds nothing (the corpus-miss web fallback is the deferred M3). Reuses the M0 `Grader` port (extended with `gradeRelevance`); new `@usetheo/rag/query-rewriter` port. Composes with `self_check`. Default off → existing callers unchanged. (M1 crag-corrective)
-- **core/api/sdk** Self-RAG groundedness self-check (M0) — opt-in `self_check` flag on `POST /v1/answers` + `/v1/answers/stream` (and the SDK `answers.create`/`answers.stream`). After generation, an injectable `Grader` (LLM-backed, reusing the existing provider — **zero new runtime deps**) checks whether the answer is grounded in the retrieved chunks and populates the previously-unused `Answer.confidence` (`high|medium|low`). The sync path regenerates **once** with a corrective faithfulness instruction when the first answer is ungrounded (→ `medium` if it recovers, `low` otherwise); streaming reports `confidence` in the `done` SSE event (no regen). Fail-soft: a grader failure never turns a successful answer into an error. New `@usetheo/rag/graders` port (keystone for the upcoming CRAG corrective milestone). Default off → existing callers unchanged. (M0 self-rag-self-check)
 
 ### Changed
 
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.37] - 2026-06-23
+
+### Added
+- **core/api/sdk** CRAG corrective retrieval (M1) — opt-in `corrective` flag on `POST /v1/answers` + `/v1/answers/stream` (and the SDK `answers.create`/`answers.stream`). Before generation, an LLM relevance gate judges whether the retrieved chunks are relevant to the question; if not, a new `QueryRewriter` (LLM-backed, reusing the existing provider — **zero new runtime deps**) rewrites the query and the pipeline re-retrieves **once**, then generates from the improved chunks. Bounded (one rewrite + one re-retrieve, no loop); fail-soft (a grader/rewriter failure keeps the original chunks — corrective never fails the answer); keeps the original chunks if the rewrite finds nothing (the corpus-miss web fallback is the deferred M3). Reuses the M0 `Grader` port (extended with `gradeRelevance`); new `@usetheo/rag/query-rewriter` port. Composes with `self_check`. Default off → existing callers unchanged. (M1 crag-corrective)
+- **core/api/sdk** Self-RAG groundedness self-check (M0) — opt-in `self_check` flag on `POST /v1/answers` + `/v1/answers/stream` (and the SDK `answers.create`/`answers.stream`). After generation, an injectable `Grader` (LLM-backed, reusing the existing provider — **zero new runtime deps**) checks whether the answer is grounded in the retrieved chunks and populates the previously-unused `Answer.confidence` (`high|medium|low`). The sync path regenerates **once** with a corrective faithfulness instruction when the first answer is ungrounded (→ `medium` if it recovers, `low` otherwise); streaming reports `confidence` in the `done` SSE event (no regen). Fail-soft: a grader failure never turns a successful answer into an error. New `@usetheo/rag/graders` port (keystone for the upcoming CRAG corrective milestone). Default off → existing callers unchanged. (M0 self-rag-self-check)
 
 ## [0.0.0-rc.36] - 2026-06-23
 
