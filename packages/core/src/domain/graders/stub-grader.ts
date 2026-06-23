@@ -10,25 +10,41 @@ import type { Grader } from './types.js';
 export interface StubGraderOptions {
   /** Verdict returned by `gradeGroundedness` (when chunks present). Default true. */
   readonly grounded?: boolean;
-  /** When set, the Nth call returns this verdict instead of `grounded`
-   * (lets a test model "ungrounded then grounded after regen"). */
+  /** When set, the Nth `gradeGroundedness` call returns this verdict instead of
+   * `grounded` (models "ungrounded then grounded after regen"). */
   readonly sequence?: readonly boolean[];
+  /** M1: verdict returned by `gradeRelevance` (when chunks present). Default true. */
+  readonly relevant?: boolean;
+  /** M1: per-call sequence for `gradeRelevance`. */
+  readonly relevanceSequence?: readonly boolean[];
 }
 
 /** Build a deterministic stub grader. */
 export function createStubGrader(opts: StubGraderOptions = {}): Grader {
   const grounded = opts.grounded ?? true;
   const sequence = opts.sequence;
-  let call = 0;
+  const relevant = opts.relevant ?? true;
+  const relevanceSequence = opts.relevanceSequence;
+  let groundCall = 0;
+  let relCall = 0;
   return {
     gradeGroundedness(_answer: string, chunks: readonly ScoredChunk[]): Promise<boolean> {
-      const idx = call;
-      call += 1;
+      const idx = groundCall;
+      groundCall += 1;
       if (chunks.length === 0) return Promise.resolve(false);
       if (sequence !== undefined && idx < sequence.length) {
         return Promise.resolve(sequence[idx]!);
       }
       return Promise.resolve(grounded);
+    },
+    gradeRelevance(_question: string, chunks: readonly ScoredChunk[]): Promise<boolean> {
+      const idx = relCall;
+      relCall += 1;
+      if (chunks.length === 0) return Promise.resolve(false);
+      if (relevanceSequence !== undefined && idx < relevanceSequence.length) {
+        return Promise.resolve(relevanceSequence[idx]!);
+      }
+      return Promise.resolve(relevant);
     },
   };
 }

@@ -68,3 +68,16 @@ describe('Answers self_check (M0)', () => {
     expect(done.confidence).toBe('high');
   });
 });
+
+describe('Answers corrective (M1)', () => {
+  it('create sends corrective in the body', async () => {
+    let body: unknown;
+    const fetch: FetchLike = async (_u, init) => {
+      body = init?.body;
+      return new Response(JSON.stringify({ id: 'a1' }), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    await c.answers.create({ question: 'q', collection_id: 'c1', corrective: true });
+    expect(JSON.parse(body as string)).toMatchObject({ corrective: true });
+  });
+});

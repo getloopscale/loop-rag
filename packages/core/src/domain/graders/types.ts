@@ -24,6 +24,16 @@ export interface Grader {
     chunks: readonly ScoredChunk[],
     opts?: GradeOptions,
   ): Promise<boolean>;
+
+  /**
+   * M1 CRAG relevance gate (set-level): are `chunks` relevant enough to answer
+   * `question`? Empty `chunks` → `false` (nothing relevant). One LLM call.
+   */
+  gradeRelevance(
+    question: string,
+    chunks: readonly ScoredChunk[],
+    opts?: GradeOptions,
+  ): Promise<boolean>;
 }
 
 /** Raised when the grader cannot produce a verdict (e.g. ungradeable LLM reply).

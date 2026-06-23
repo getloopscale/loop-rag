@@ -11,7 +11,10 @@ const fakeLlm: LlmProvider = {
 
 describe('selectGrader (M0)', () => {
   it('test_select_grader_explicit_wins', () => {
-    const explicit: Grader = { gradeGroundedness: () => Promise.resolve(true) };
+    const explicit: Grader = {
+      gradeGroundedness: () => Promise.resolve(true),
+      gradeRelevance: () => Promise.resolve(true),
+    };
     expect(selectGrader({ explicit, llmProvider: fakeLlm })).toBe(explicit);
   });
 

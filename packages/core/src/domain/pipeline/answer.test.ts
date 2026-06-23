@@ -314,3 +314,51 @@ describe('answerImpl self-check failure scenarios (M0)', () => {
     ).rejects.toBeDefined();
   });
 });
+
+describe('answerImpl corrective (M1 crag-corrective)', () => {
+  function queryAwareRetriever(map: Record<string, ScoredChunk[]>): Retriever {
+    return { retrieve: (p: { query: string }) => Promise.resolve(map[p.query] ?? []) };
+  }
+  function depsCorrective(
+    retriever: Retriever,
+    grader: { gradeGroundedness: (...a: never[]) => Promise<boolean>; gradeRelevance: (...a: never[]) => Promise<boolean> },
+    rewriter: { rewrite: (...a: never[]) => Promise<string> },
+  ) {
+    return { ...makeDeps(retriever, makeLlm('answer [1234567]')), grader, rewriter } as Parameters<typeof answerImpl>[0];
+  }
+
+  it('test_answer_corrective_rewrites_when_irrelevant', async () => {
+    const better = makeChunk('7654321', 'better fact');
+    const retriever = queryAwareRetriever({ q: [makeChunk('1234567', 'irrelevant')], 'better q': [better] });
+    const grader = { gradeGroundedness: () => Promise.resolve(true), gradeRelevance: () => Promise.resolve(false) };
+    const rewriter = { rewrite: () => Promise.resolve('better q') };
+    const r = await answerImpl(depsCorrective(retriever, grader, rewriter), 'q', { corrective: true });
+    expect(r.retrieved_chunks).toEqual([better]); // answer built from re-retrieved chunks
+  });
+
+  it('test_answer_corrective_off_unchanged', async () => {
+    const orig = makeChunk('1234567', 'fact');
+    const retriever = queryAwareRetriever({ q: [orig] });
+    let graded = false;
+    const grader = {
+      gradeGroundedness: () => Promise.resolve(true),
+      gradeRelevance: () => { graded = true; return Promise.resolve(false); },
+    };
+    const r = await answerImpl(depsCorrective(retriever, grader, { rewrite: () => Promise.resolve('x') }), 'q');
+    expect(r.retrieved_chunks).toEqual([orig]);
+    expect(graded).toBe(false); // corrective off → no grading
+  });
+
+  it('test_answer_corrective_composes_with_self_check', async () => {
+    const better = makeChunk('7654321', 'better');
+    const retriever = queryAwareRetriever({ q: [makeChunk('1234567', 'bad')], 'better q': [better] });
+    const grader = { gradeGroundedness: () => Promise.resolve(true), gradeRelevance: () => Promise.resolve(false) };
+    const rewriter = { rewrite: () => Promise.resolve('better q') };
+    const r = await answerImpl(depsCorrective(retriever, grader, rewriter), 'q', {
+      corrective: true,
+      self_check: true,
+    });
+    expect(r.retrieved_chunks).toEqual([better]); // corrective fixed retrieval
+    expect(r.confidence).toBe('high'); // self_check graded the corrected answer
+  });
+});
