@@ -5,9 +5,13 @@
  * reporting retrieval recall@k / MRR (deterministic) and — when the config has
  * an `answer` fn and a `Grader` is injected — answer faithfulness (the one
  * non-deterministic axis). Per-case fail-soft: a case whose `retrieve`/`answer`
- * throws is excluded from the means and counted in `errored` (EC-1: means over
- * an empty set are 0, never NaN). Latency uses an injectable clock for
- * deterministic tests.
+ * throws is excluded from the means and counted in `errored` (with up to 3
+ * `error_samples` for diagnosis — Rule 8) while `evaluated` exposes the means'
+ * denominator so a high error rate cannot masquerade as a perfect score (EC-1:
+ * means over an empty set are 0, never NaN). Latency uses an injectable clock
+ * for deterministic tests. Cost is intentionally NOT reported here: deterministic
+ * fixtures incur no LLM cost; a real cost-delta belongs to live-mode wiring
+ * (deferred, see the eval-harness plan Drawbacks).
  */
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 
@@ -15,6 +19,7 @@ import { mean, meanFaithfulness, mrr, recallAtK } from './metrics.js';
 import type { ConfigReport, EvalConfig, EvalDataset, EvalDeps, EvalReport } from './types.js';
 
 const DEFAULT_K = 5;
+const MAX_ERROR_SAMPLES = 3;
 
 function idsOf(chunks: readonly ScoredChunk[], matchOn: 'id' | 'document_id'): string[] {
   return chunks.map((c) => (matchOn === 'document_id' ? c.document_id : c.id));
@@ -31,6 +36,7 @@ async function scoreConfig(
   const recalls: number[] = [];
   const mrrs: number[] = [];
   const faithfulnesses: boolean[] = [];
+  const errorSamples: string[] = [];
   let errored = 0;
 
   const start = now();
@@ -46,9 +52,14 @@ async function scoreConfig(
         const grounded = await deps.grader.gradeGroundedness(answer, chunks);
         faithfulnesses.push(grounded);
       }
-    } catch {
+    } catch (err) {
       // Per-case fail-soft: one bad case must not abort the whole config run.
+      // Capture the diagnostic (Unbreakable Rule 8 — fail with context, not
+      // silently); cap samples so a fully-broken config does not flood the report.
       errored += 1;
+      if (errorSamples.length < MAX_ERROR_SAMPLES) {
+        errorSamples.push(`${evalCase.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
   const latency_ms = now() - start;
@@ -59,7 +70,9 @@ async function scoreConfig(
     mrr: mean(mrrs),
     faithfulness: measuresFaithfulness ? meanFaithfulness(faithfulnesses) : null,
     cases: dataset.cases.length,
+    evaluated: dataset.cases.length - errored,
     errored,
+    error_samples: errorSamples,
     latency_ms,
   };
 }
