@@ -266,8 +266,16 @@ returns 409. A member from another workspace returns 404.
 
 Every retrieval/answer records an **aggregate, PII-free** event — **no raw query text is
 ever stored** (privacy by schema shape). The endpoint returns volume, p50/p95 latency,
-empty-retrieval rate, and the `confidence` distribution. Writes are fail-soft (analytics
-never breaks a request); set `LOOPRAG_ANALYTICS=off` to disable persistence entirely.
+empty-retrieval rate, and the `confidence` distribution. Writes are fire-and-forget +
+fail-soft (analytics never breaks or slows a request); set `LOOPRAG_ANALYTICS=off` to
+disable persistence entirely.
+
+**Retention.** Aggregates are computed live (no rollup table). The `query_events` table
+grows one row per request; prune it on a schedule to bound growth, e.g.:
+
+```sql
+DELETE FROM query_events WHERE occurred_at < now() - interval '90 days';
+```
 
 </details>
 
