@@ -137,8 +137,8 @@ curl -X POST http://localhost:8787/v1/answers \
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/) spec
-at `GET /v1/openapi.json`. **38 endpoints** across collections, documents, chunks, elements,
-retrieval, answers, webhooks, API keys, and members — plus health and spec.
+at `GET /v1/openapi.json`. **39 endpoints** across collections, documents, chunks, elements,
+retrieval, answers, webhooks, API keys, members, and analytics — plus health and spec.
 
 <details open>
 <summary><b>Collections</b> — isolated document namespaces</summary>
@@ -254,6 +254,28 @@ another workspace returns 404.
 
 A workspace always retains **at least one owner** — removing or demoting the last owner
 returns 409. A member from another workspace returns 404.
+
+</details>
+
+<details>
+<summary><b>Analytics</b> — privacy-first live query metrics (<code>owner</code>/<code>admin</code>)</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/v1/analytics` | Live aggregate query metrics for the workspace (`?since=` ISO window, default 7d) |
+
+Every retrieval/answer records an **aggregate, PII-free** event — **no raw query text is
+ever stored** (privacy by schema shape). The endpoint returns volume, p50/p95 latency,
+empty-retrieval rate, and the `confidence` distribution. Writes are fire-and-forget +
+fail-soft (analytics never breaks or slows a request); set `THEORAG_ANALYTICS=off` to
+disable persistence entirely.
+
+**Retention.** Aggregates are computed live (no rollup table). The `query_events` table
+grows one row per request; prune it on a schedule to bound growth, e.g.:
+
+```sql
+DELETE FROM query_events WHERE occurred_at < now() - interval '90 days';
+```
 
 </details>
 
@@ -533,6 +555,8 @@ Theo RAG is built milestone-by-milestone toward feature parity with managed RAG 
 | Self-RAG groundedness self-check (`self_check` → confidence) | **Shipped** |
 | CRAG corrective retrieval (relevance-gate + query-rewrite) | **Shipped** |
 | Evaluation harness (recall@k · MRR · faithfulness) | **Shipped** |
+| Metadata-filter parity (`$ne`/`$nin`/`$or`/`$not`, NULL-safe) | **Shipped** |
+| Privacy-first query analytics (`GET /v1/analytics`) | **Shipped** |
 | Webhooks (HMAC + retries + DLQ) | **Shipped** |
 | Document content + summary endpoints | **Shipped** |
 | API-key auth (SHA-256 hashed) + key management endpoints | **Shipped** |

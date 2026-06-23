@@ -56,6 +56,8 @@ export async function answerImpl(
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
     let finalText = llmResult.text;
     let citations = extractCitations(finalText, shortIdMap);
+    // M5: token ledger — track usage from the LAST generate call (initial or regen).
+    let usage = llmResult.usage;
 
     // M0 self-rag-self-check: grade groundedness → set confidence; regen once
     // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):
@@ -75,6 +77,7 @@ export async function answerImpl(
           ];
           const regen = await deps.llmProvider.generate(regenMessages, generateOpts);
           finalText = regen.text;
+          usage = regen.usage ?? usage; // M5: prefer the regen's usage when present
           citations = extractCitations(finalText, shortIdMap); // EC-3: re-extract
           confidence = (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts))
             ? 'medium'
@@ -96,6 +99,15 @@ export async function answerImpl(
       citations,
       retrieved_chunks: chunks,
       ...(confidence !== undefined ? { confidence } : {}),
+      ...(usage !== undefined
+        ? {
+            usage: {
+              prompt_tokens: usage.promptTokens,
+              completion_tokens: usage.completionTokens,
+              total_tokens: usage.totalTokens,
+            },
+          }
+        : {}),
       trace_id: traceId,
       created_at: createdAt,
       updated_at: createdAt,

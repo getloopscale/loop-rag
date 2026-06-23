@@ -12,6 +12,7 @@ import { CursorPage, type PageResponse } from './pagination.js';
 import { Answers } from './resources/answers.js';
 import { ApiKeys } from './resources/api-keys.js';
 import { Chunks } from './resources/chunks.js';
+import { Analytics } from './resources/analytics.js';
 import { Collections } from './resources/collections.js';
 import { Documents } from './resources/documents.js';
 import { Elements } from './resources/elements.js';
@@ -99,6 +100,7 @@ export class RagClient {
   readonly webhookEndpoints: WebhookEndpoints;
   readonly apiKeys: ApiKeys;
   readonly members: Members;
+  readonly analytics: Analytics;
 
   constructor(opts: RagClientOptions) {
     this.apiKey = opts.apiKey;
@@ -116,6 +118,7 @@ export class RagClient {
     this.webhookEndpoints = new WebhookEndpoints(this);
     this.apiKeys = new ApiKeys(this);
     this.members = new Members(this);
+    this.analytics = new Analytics(this);
   }
 
   /** Build the `[url, init]` for a call — exposed for testing the request shape. */

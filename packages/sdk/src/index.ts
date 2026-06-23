@@ -49,4 +49,6 @@ export type {
   CreateApiKeyParams,
   CreatedApiKey,
   WebhookDelivery,
+  AnalyticsQuery,
+  AnalyticsSummary,
 } from './types.js';
