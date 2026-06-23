@@ -107,7 +107,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M4 — [ ] Metadata-filter parity (`$ne` / `$nin` / `$or`) + `$not` negation
+## M4 — [x] Metadata-filter parity (`$ne` / `$nin` / `$or`) + `$not` negation
 
 **Objective:** Close the library↔API filter gap. The library composer already implements `$ne`, `$nin`, and `$or` (`packages/core/src/domain/retrievers/filter-composer.ts:178-226`), but the HTTP handler rejects them with `422 unsupported_operator` (`packages/api/src/server/handlers/retrievals.ts:64-72`). Expose those three over `POST /v1/retrievals` (and `/v1/answers` filter blocks) + the SDK + the OpenAPI spec, and add a new `$not` negation operator to the composer. **Zero new runtime dependencies.**
 

@@ -37,6 +37,7 @@ import type PgBoss from 'pg-boss';
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
+import { registerAnalyticsRoutes } from './handlers/analytics.js';
 import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
@@ -56,8 +57,10 @@ import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectGrader } from './providers/grader-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
+import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
+import type { AnalyticsSink } from './store/analytics-sink.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
@@ -144,6 +147,12 @@ export interface CreateAppOptions {
    * handler (post-retrieve rerank step). Tests inject a reordering stub.
    */
   readonly reranker?: Reranker;
+  /**
+   * M5 rag-analytics — injectable AnalyticsSink (test seam). When absent,
+   * `resolveAnalyticsSink` returns a Postgres sink (when a pool exists AND
+   * `LOOPRAG_ANALYTICS !== 'off'`) or a no-op. Analytics writes are fail-soft.
+   */
+  readonly analyticsSink?: AnalyticsSink;
   /**
    * M0 self-rag-self-check — injectable groundedness Grader. When absent, an
    * LLM-backed grader reusing the selected `llmProvider` is built. Invoked only
@@ -444,15 +453,24 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
 
   // Pipeline deps construction extracted for CC reduction (T1.3).
   const { retriever, pipeline, reranker } = buildPipelineDeps(options);
+  // M5 rag-analytics: fail-soft sink (no-op when LOOPRAG_ANALYTICS=off or no pool).
+  const analyticsSink = resolveAnalyticsSink({
+    explicit: options.analyticsSink,
+    pool: options.pool,
+    logger: options.logger,
+  });
   if (retriever !== undefined) {
     // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.
-    registerRetrievalsRoutes(app, { collectionsRepo, retriever, reranker });
+    registerRetrievalsRoutes(app, { collectionsRepo, retriever, reranker, analyticsSink });
   }
   if (pipeline !== undefined) {
-    registerAnswersRoutes(app, { collectionsRepo, pipeline });
+    registerAnswersRoutes(app, { collectionsRepo, pipeline, analyticsSink });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
-    registerAnswersStreamRoute(app, { collectionsRepo, pipeline });
+    registerAnswersStreamRoute(app, { collectionsRepo, pipeline, analyticsSink });
   }
+  // M5 rag-analytics: admin-gated live aggregates read endpoint (always mounted —
+  // the sink is always resolved; no-op sink returns zeros when disabled).
+  registerAnalyticsRoutes(app, { analyticsSink });
 
   // M1: document content endpoints (after pipeline construction)
   registerDocumentsContentRoutes(app, {

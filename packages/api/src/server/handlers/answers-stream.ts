@@ -32,6 +32,7 @@ import { streamSSE } from 'hono/streaming';
 
 import { getPrincipal } from '../middleware/auth.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
+import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
 import { AnswerRequestSchema, type AnswersRoutesDeps } from './answers.js';
 
@@ -134,13 +135,25 @@ function classifyStreamError(err: unknown): string {
  * AbortSignal, guards every write with `aborted`, and turns a mid-stream failure
  * into a single `event: error` frame. Never throws — observe-only.
  */
+/** M5: optional analytics context for the stream pump. Emission is fail-soft and
+ * happens EXACTLY ONCE at stream end (EC-2), even on abort/error. */
+export interface StreamAnalyticsContext {
+  readonly sink?: AnalyticsSink | undefined;
+  readonly workspaceId: string;
+  readonly startedAt: number;
+}
+
 export async function pumpAnswerStream(
   stream: SSEWriter,
   pipeline: Pick<Pipeline, 'answerStream'>,
   req: AnswerStreamRequest,
+  analytics?: StreamAnalyticsContext,
 ): Promise<void> {
   const ac = new AbortController();
   stream.onAbort(() => ac.abort());
+  // M5: track privacy-clean outcome fields during the stream (NO question text).
+  let resultCount = 0;
+  let confidence: 'high' | 'medium' | 'low' | undefined;
   try {
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
@@ -151,6 +164,8 @@ export async function pumpAnswerStream(
       self_check: req.self_check ?? false,
       corrective: req.corrective ?? false,
     })) {
+      if (delta.type === 'citations') resultCount = delta.retrieved_chunks.length;
+      else if (delta.type === 'done') confidence = delta.confidence;
       if (stream.aborted) break; // EC-1: never write after client disconnect
       await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
     }
@@ -159,6 +174,24 @@ export async function pumpAnswerStream(
       await stream.writeSSE({
         event: 'error',
         data: JSON.stringify({ error: classifyStreamError(err) }),
+      });
+    }
+  } finally {
+    // M5 rag-analytics (EC-2): emit ONCE, fail-soft. `generateStream` does not
+    // surface token usage → streamed answers record null tokens (documented).
+    if (analytics !== undefined) {
+      await recordAnalyticsSafe(analytics.sink, {
+        workspace_id: analytics.workspaceId,
+        collection_id: req.collection_id,
+        operation: 'answer',
+        top_k: req.top_k,
+        rerank: req.rerank,
+        self_check: req.self_check,
+        corrective: req.corrective,
+        result_count: resultCount,
+        empty_retrieval: resultCount === 0,
+        latency_ms: Date.now() - analytics.startedAt,
+        confidence,
       });
     }
   }
@@ -201,17 +234,24 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
     }
 
     // --- open SSE: status + headers commit here; failures become event:error ---
+    const startedAt = Date.now(); // M5: in-handler latency
+    const workspaceId = getPrincipal(c).workspaceId;
     c.header('X-Accel-Buffering', 'no');
     return streamSSE(c, (stream) =>
-      pumpAnswerStream(stream, pipeline, {
-        question: req.question,
-        top_k: req.top_k,
-        collection_id: req.collection_id,
-        rerank: req.rerank,
-        ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
-        self_check: req.self_check,
-        corrective: req.corrective,
-      }),
+      pumpAnswerStream(
+        stream,
+        pipeline,
+        {
+          question: req.question,
+          top_k: req.top_k,
+          collection_id: req.collection_id,
+          rerank: req.rerank,
+          ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+          self_check: req.self_check,
+          corrective: req.corrective,
+        },
+        { sink: deps.analyticsSink, workspaceId, startedAt },
+      ),
     );
   });
 }

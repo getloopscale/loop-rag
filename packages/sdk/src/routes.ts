@@ -65,6 +65,8 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'post', path: '/v1/members', handler: 'members.add' },
   { method: 'patch', path: '/v1/members/{user_id}', handler: 'members.update' },
   { method: 'delete', path: '/v1/members/{user_id}', handler: 'members.remove' },
+  // analytics (1) — M5
+  { method: 'get', path: '/v1/analytics', handler: 'analytics.summary' },
 ];
 
 /** Routes excluded from SDK coverage (auth-exempt infra). */
