@@ -36,6 +36,23 @@ export interface ComposedFilter {
 
 export const FILTER_DEPTH_CAP = 8;
 
+/** The full operator surface the composer supports. Single source of truth for
+ * the HTTP-handler parity test (M4) — the API allow-list MUST equal this set so
+ * the lib↔HTTP operator surface can never silently drift again. */
+export const SUPPORTED_OPERATORS = [
+  '$eq',
+  '$ne',
+  '$gt',
+  '$gte',
+  '$lt',
+  '$lte',
+  '$in',
+  '$nin',
+  '$and',
+  '$or',
+  '$not',
+] as const;
+
 const NUMERIC_OPERATORS = new Set(['$gt', '$gte', '$lt', '$lte']);
 const NUMERIC_SQL_OPS: Record<string, string> = {
   $gt: '>',
@@ -97,6 +114,13 @@ function composeNode(
       fragments.push(composeLogical(k, v, builder, depth));
       continue;
     }
+    if (k === '$not') {
+      // M4 (ADR D1): `$not` is a group-level condition-wrapper (llama-index
+      // FilterCondition.NOT shape), a deliberate divergence from MongoDB's
+      // field-level `$not`. Value is a single nested filter object (not array).
+      fragments.push(composeNot(v, builder, depth));
+      continue;
+    }
     if (k.startsWith('$')) {
       throw new RetrieverError('unsupported top-level operator', null, {
         operator: k,
@@ -123,9 +147,48 @@ function composeLogical(
   }
   const parts = raw.map((child) => composeNode(child, builder, depth + 1));
   const nonEmpty = parts.filter((p) => p.length > 0);
-  if (nonEmpty.length === 0) return '';
+  if (nonEmpty.length === 0) {
+    // M4 (EC-1): vacuous truth — empty `$and` is TRUE (no constraint → '');
+    // empty `$or` is FALSE (match none). Returning '' for `$or` would mean
+    // "match ALL", a silent over-retrieval bug (mirrors r2r filters.py:107/132).
+    return op === '$or' ? 'FALSE' : '';
+  }
   const join = op === '$and' ? ' AND ' : ' OR ';
   return `(${nonEmpty.join(join)})`;
+}
+
+/** Compose a `$not` group-wrapper (ADR D1). The value is a single nested filter
+ * object. For a single bare-field-eq inner, the negation is NULL-safe so an
+ * absent-key row matches (Mongo `$not` semantics); for operator-object or
+ * multi-field inner, emit plain `NOT (inner)` (EC-2 — three-valued SQL logic). */
+function composeNot(raw: unknown, builder: ParamBuilder, depth: number): string {
+  if (Array.isArray(raw)) {
+    throw new RetrieverError('$not expects a filter object, not an array', null, {
+      received: 'array',
+    });
+  }
+  if (raw === null || typeof raw !== 'object') {
+    throw new RetrieverError('$not expects a filter object', null, {
+      received: typeof raw,
+    });
+  }
+  const obj = raw as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  // Single bare-field-eq inner → NULL-safe single-field negation.
+  if (keys.length === 1) {
+    const key = keys[0]!;
+    const v = obj[key];
+    if (!key.startsWith('$') && (v === null || typeof v !== 'object' || Array.isArray(v))) {
+      const keyPh = builder.bind(key);
+      const valPh = builder.bind(v);
+      return negateNullSafe(keyPh, `c.metadata->>${keyPh}::text = ${valPh}::text`);
+    }
+  }
+  const inner = composeNode(raw, builder, depth + 1);
+  if (inner === '') {
+    throw new RetrieverError('$not requires a non-empty filter', null, {});
+  }
+  return `NOT (${inner})`;
 }
 
 function composeField(
@@ -180,8 +243,11 @@ function composeOperator(
     return `c.metadata->>${keyPh}::text = ${vPh}::text`;
   }
   if (op === '$ne') {
+    // M4 (ADR D2): NULL-safe negation — an absent-key row (extract IS NULL)
+    // MUST match `$ne` per Mongo semantics. Bare `<>` would yield NULL → drop
+    // the row (the r2r footgun, filters.py:372). Reuse the SAME key placeholder.
     const vPh = builder.bind(val);
-    return `c.metadata->>${keyPh}::text <> ${vPh}::text`;
+    return negateNullSafe(keyPh, `c.metadata->>${keyPh}::text = ${vPh}::text`);
   }
   if (NUMERIC_OPERATORS.has(op)) {
     if (typeof val !== 'number') {
@@ -222,10 +288,18 @@ function composeOperator(
     }
     const vPh = builder.bind(val as MetadataValue[]);
     const inExpr = `c.metadata->>${keyPh}::text = ANY(${vPh}::text[])`;
-    return op === '$in' ? inExpr : `NOT (${inExpr})`;
+    // M4 (ADR D2): `$nin` is a negation → NULL-safe so absent-key rows match.
+    return op === '$in' ? inExpr : negateNullSafe(keyPh, inExpr);
   }
   throw new RetrieverError('unknown value-level operator', null, {
     key,
     operator: op,
   });
+}
+
+/** Wrap a positive predicate as a NULL-safe negation: an absent-key row
+ * (extract IS NULL) matches the negation, per Mongo `$ne`/`$nin`/`$not`
+ * semantics (ADR D2). `keyPh` is the already-bound key placeholder. */
+function negateNullSafe(keyPh: string, predicate: string): string {
+  return `(c.metadata->>${keyPh}::text IS NULL OR NOT (${predicate}))`;
 }

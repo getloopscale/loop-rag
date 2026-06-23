@@ -60,3 +60,26 @@ describe('MetadataFilterSchema', () => {
     expect(MetadataFilterSchema.safeParse(f).success).toBe(true);
   });
 });
+
+describe('MetadataFilterSchema M4 — $not operator', () => {
+  it('test_schema_accepts_not', () => {
+    expect(() => MetadataFilterSchema.parse({ $not: { a: 'x' } })).not.toThrow();
+  });
+
+  it('test_schema_accepts_not_over_operator_object', () => {
+    expect(() => MetadataFilterSchema.parse({ $not: { score: { $gt: 5 } } })).not.toThrow();
+  });
+
+  it('test_schema_not_depth_counted', () => {
+    // 9 nested $not levels exceed MAX_FILTER_DEPTH (8)
+    let f: Record<string, unknown> = { a: 'x' };
+    for (let i = 0; i < 9; i++) f = { $not: f };
+    const r = MetadataFilterSchema.safeParse(f);
+    expect(r.success).toBe(false);
+  });
+
+  it('test_schema_still_rejects_unknown_top_level_op', () => {
+    const r = MetadataFilterSchema.safeParse({ $nor: [{ a: 'x' }] });
+    expect(r.success).toBe(false);
+  });
+});
