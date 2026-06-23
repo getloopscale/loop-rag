@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "theo-rag": {
+      "command": "node",
+      "args": ["packages/mcp/dist/index.js"],
+      "env": {
+        "THEORAG_API_URL": "http://localhost:8787",
+        "THEORAG_API_KEY": "REPLACE_WITH_YOUR_API_KEY"
+      }
+    }
+  }
+}
