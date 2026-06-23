@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { createStubGrader } from '../graders/stub-grader.js';
 import { createStubLlmProvider } from '../llm-providers/stub-llm-provider.js';
 import type { AnswerDelta, PipelineDeps } from './types.js';
 
@@ -103,5 +104,77 @@ describe('answerStreamImpl (R3.3)', () => {
   it('throws PipelineError for empty question', async () => {
     const deps = makeDeps();
     await expect(collectDeltas(answerStreamImpl(deps, ''))).rejects.toThrow(/non-empty/i);
+  });
+});
+
+describe('answerStreamImpl self-check (M0)', () => {
+  it('test_stream_self_check_grounded_done_confidence_high', async () => {
+    const deps = makeDeps({ grader: createStubGrader({ grounded: true }) });
+    const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
+    const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
+    expect(done.confidence).toBe('high');
+  });
+
+  it('test_stream_self_check_ungrounded_done_confidence_low', async () => {
+    const deps = makeDeps({ grader: createStubGrader({ grounded: false }) });
+    const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
+    const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
+    expect(done.confidence).toBe('low'); // no regen in streaming
+  });
+
+  it('test_stream_self_check_off_done_has_no_confidence', async () => {
+    const deps = makeDeps({ grader: createStubGrader({ grounded: true }) });
+    const events = await collectDeltas(answerStreamImpl(deps, 'q'));
+    const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
+    expect(done.confidence).toBeUndefined();
+  });
+
+  it('test_stream_self_check_grader_throws_is_failsoft', async () => {
+    const deps = makeDeps({
+      grader: {
+        gradeGroundedness: () => Promise.reject(new Error('grader down')),
+        gradeRelevance: () => Promise.resolve(true),
+      },
+    });
+    const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
+    const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
+    expect(done).toBeDefined(); // stream completes
+    expect(done.confidence).toBeUndefined(); // fail-soft
+  });
+});
+
+describe('answerStreamImpl corrective (M1)', () => {
+  function chunkOf(id: string, text: string) {
+    return {
+      id: `chk_${id.padStart(7, '0')}`,
+      text,
+      score: 0.9,
+      index: 0,
+      metadata: {},
+      document_id: 'doc_1',
+      document_name: 't',
+      document_metadata: {},
+      links: {},
+    };
+  }
+
+  it('stream_corrective_rewrites_when_irrelevant', async () => {
+    const better = chunkOf('7654321', 'better');
+    const retriever = {
+      retrieve: (p: { query: string }) =>
+        Promise.resolve(
+          (({ q: [chunkOf('1234567', 'bad')], 'better q': [better] }) as Record<string, ReturnType<typeof chunkOf>[]>)[
+            p.query
+          ] ?? [],
+        ),
+    };
+    const deps = makeDeps({
+      retriever,
+      grader: { gradeGroundedness: () => Promise.resolve(true), gradeRelevance: () => Promise.resolve(false) },
+      rewriter: { rewrite: () => Promise.resolve('better q') },
+    });
+    const events = await collectDeltas(answerStreamImpl(deps, 'q', { corrective: true }));
+    const citations = events.find((e) => e.type === 'citations') as Extract<AnswerDelta, { type: 'citations' }>;
+    expect(citations.retrieved_chunks).toEqual([better]); // stream generated from re-retrieved chunks
   });
 });

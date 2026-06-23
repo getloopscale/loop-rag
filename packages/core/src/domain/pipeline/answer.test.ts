@@ -166,3 +166,199 @@ describe('answerImpl (R1.5 T3.4)', () => {
     expect(r.trace_id).toMatch(/^trc_[a-z0-9]{20,}$/);
   });
 });
+
+describe('answerImpl self-check (M0 self-rag-self-check)', () => {
+  function makeSeqLlm(texts: string[]): { llm: LlmProvider; calls: () => Message[][] } {
+    const calls: Message[][] = [];
+    let i = 0;
+    const llm: LlmProvider = {
+      generate: (messages: Message[]): Promise<LlmResponse> => {
+        calls.push(messages);
+        const text = texts[Math.min(i, texts.length - 1)]!;
+        i += 1;
+        return Promise.resolve({ text, finishReason: 'stop' as const });
+      },
+    };
+    return { llm, calls: () => calls };
+  }
+  function depsWithGrader(
+    retriever: Retriever,
+    llm: LlmProvider,
+    grader: { gradeGroundedness: (...a: never[]) => Promise<boolean> },
+  ) {
+    return { ...makeDeps(retriever, llm), grader } as Parameters<typeof answerImpl>[0];
+  }
+
+  it('test_self_check_grounded_sets_confidence_high', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const { llm, calls } = makeSeqLlm(['See [1234567].']);
+    const grader = { gradeGroundedness: () => Promise.resolve(true) };
+    const r = await answerImpl(depsWithGrader(makeRetriever([chunk]), llm, grader), 'q', {
+      self_check: true,
+    });
+    expect(r.confidence).toBe('high');
+    expect(calls().length).toBe(1); // no regen
+  });
+
+  it('test_self_check_ungrounded_then_grounded_sets_medium', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const { llm, calls } = makeSeqLlm(['first ungrounded', 'regen grounded [1234567]']);
+    let n = 0;
+    const grader = { gradeGroundedness: () => Promise.resolve(n++ === 1) }; // no, then yes
+    const r = await answerImpl(depsWithGrader(makeRetriever([chunk]), llm, grader), 'q', {
+      self_check: true,
+    });
+    expect(r.confidence).toBe('medium');
+    expect(r.answer).toBe('regen grounded [1234567]'); // regenerated text used
+    expect(calls().length).toBe(2); // exactly one regen
+  });
+
+  it('test_self_check_regen_uses_corrective_instruction', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const { llm, calls } = makeSeqLlm(['ungrounded', 'regen']);
+    let n = 0;
+    const grader = { gradeGroundedness: () => Promise.resolve(n++ === 1) };
+    await answerImpl(depsWithGrader(makeRetriever([chunk]), llm, grader), 'q', { self_check: true });
+    const regenMessages = calls()[1]!;
+    expect(regenMessages.some((m) => m.content.includes('omit anything unsupported'))).toBe(true);
+  });
+
+  it('test_self_check_regen_reextracts_citations', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    // first gen cites nothing; regen cites the chunk → citations must reflect regen
+    const { llm } = makeSeqLlm(['no markers here', 'now grounded [1234567]']);
+    let n = 0;
+    const grader = { gradeGroundedness: () => Promise.resolve(n++ === 1) };
+    const r = await answerImpl(depsWithGrader(makeRetriever([chunk]), llm, grader), 'q', {
+      self_check: true,
+    });
+    expect(r.answer).toBe('now grounded [1234567]');
+    expect(r.citations.length).toBe(1); // re-extracted from regen text
+  });
+
+  it('test_self_check_ungrounded_at_limit_sets_low', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const { llm, calls } = makeSeqLlm(['bad', 'still bad']);
+    const grader = { gradeGroundedness: () => Promise.resolve(false) }; // always no
+    const r = await answerImpl(depsWithGrader(makeRetriever([chunk]), llm, grader), 'q', {
+      self_check: true,
+    });
+    expect(r.confidence).toBe('low');
+    expect(calls().length).toBe(2); // exactly one regen, then give up
+  });
+
+  it('test_self_check_grader_throws_is_failsoft', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const grader = { gradeGroundedness: () => Promise.reject(new Error('grader down')) };
+    const r = await answerImpl(
+      depsWithGrader(makeRetriever([chunk]), makeLlm('See [1234567].'), grader),
+      'q',
+      { self_check: true },
+    );
+    expect(r.confidence).toBeUndefined(); // fail-soft: no confidence, no throw
+    expect(r.status).toBe('completed');
+  });
+
+  it('test_self_check_off_is_unchanged', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    let graderCalled = false;
+    const grader = {
+      gradeGroundedness: () => {
+        graderCalled = true;
+        return Promise.resolve(true);
+      },
+    };
+    const r = await answerImpl(
+      depsWithGrader(makeRetriever([chunk]), makeLlm('See [1234567].'), grader),
+      'q',
+    );
+    expect(r.confidence).toBeUndefined();
+    expect(graderCalled).toBe(false); // grader never called when self_check off
+  });
+});
+
+describe('answerImpl self-check failure scenarios (M0)', () => {
+  function depsG(
+    retriever: Retriever,
+    llm: LlmProvider,
+    grader: { gradeGroundedness: (...a: never[]) => Promise<boolean> },
+  ) {
+    return { ...makeDeps(retriever, llm), grader } as Parameters<typeof answerImpl>[0];
+  }
+
+  it('test_self_check_regen_generate_throws_is_failsoft', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    let n = 0;
+    const llm: LlmProvider = {
+      generate: () =>
+        n++ === 0
+          ? Promise.resolve({ text: 'first ungrounded', finishReason: 'stop' as const })
+          : Promise.reject(new Error('regen LLM down')),
+    };
+    const grader = { gradeGroundedness: () => Promise.resolve(false) }; // ungrounded → triggers regen
+    const r = await answerImpl(depsG(makeRetriever([chunk]), llm, grader), 'q', { self_check: true });
+    expect(r.status).toBe('completed'); // no crash
+    expect(r.answer).toBe('first ungrounded'); // first answer kept
+    expect(r.confidence).toBeUndefined(); // fail-soft
+  });
+
+  it('test_self_check_abort_rejects_not_swallowed', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const abortErr = Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const grader = { gradeGroundedness: () => Promise.reject(abortErr) };
+    // Abort during the grader call must REJECT (not return a confidence-less answer).
+    await expect(
+      answerImpl(depsG(makeRetriever([chunk]), makeLlm('[1234567]'), grader), 'q', {
+        self_check: true,
+      }),
+    ).rejects.toBeDefined();
+  });
+});
+
+describe('answerImpl corrective (M1 crag-corrective)', () => {
+  function queryAwareRetriever(map: Record<string, ScoredChunk[]>): Retriever {
+    return { retrieve: (p: { query: string }) => Promise.resolve(map[p.query] ?? []) };
+  }
+  function depsCorrective(
+    retriever: Retriever,
+    grader: { gradeGroundedness: (...a: never[]) => Promise<boolean>; gradeRelevance: (...a: never[]) => Promise<boolean> },
+    rewriter: { rewrite: (...a: never[]) => Promise<string> },
+  ) {
+    return { ...makeDeps(retriever, makeLlm('answer [1234567]')), grader, rewriter } as Parameters<typeof answerImpl>[0];
+  }
+
+  it('test_answer_corrective_rewrites_when_irrelevant', async () => {
+    const better = makeChunk('7654321', 'better fact');
+    const retriever = queryAwareRetriever({ q: [makeChunk('1234567', 'irrelevant')], 'better q': [better] });
+    const grader = { gradeGroundedness: () => Promise.resolve(true), gradeRelevance: () => Promise.resolve(false) };
+    const rewriter = { rewrite: () => Promise.resolve('better q') };
+    const r = await answerImpl(depsCorrective(retriever, grader, rewriter), 'q', { corrective: true });
+    expect(r.retrieved_chunks).toEqual([better]); // answer built from re-retrieved chunks
+  });
+
+  it('test_answer_corrective_off_unchanged', async () => {
+    const orig = makeChunk('1234567', 'fact');
+    const retriever = queryAwareRetriever({ q: [orig] });
+    let graded = false;
+    const grader = {
+      gradeGroundedness: () => Promise.resolve(true),
+      gradeRelevance: () => { graded = true; return Promise.resolve(false); },
+    };
+    const r = await answerImpl(depsCorrective(retriever, grader, { rewrite: () => Promise.resolve('x') }), 'q');
+    expect(r.retrieved_chunks).toEqual([orig]);
+    expect(graded).toBe(false); // corrective off → no grading
+  });
+
+  it('test_answer_corrective_composes_with_self_check', async () => {
+    const better = makeChunk('7654321', 'better');
+    const retriever = queryAwareRetriever({ q: [makeChunk('1234567', 'bad')], 'better q': [better] });
+    const grader = { gradeGroundedness: () => Promise.resolve(true), gradeRelevance: () => Promise.resolve(false) };
+    const rewriter = { rewrite: () => Promise.resolve('better q') };
+    const r = await answerImpl(depsCorrective(retriever, grader, rewriter), 'q', {
+      corrective: true,
+      self_check: true,
+    });
+    expect(r.retrieved_chunks).toEqual([better]); // corrective fixed retrieval
+    expect(r.confidence).toBe('high'); // self_check graded the corrected answer
+  });
+});

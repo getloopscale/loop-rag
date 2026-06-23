@@ -17,15 +17,21 @@
  */
 
 import { makeId } from '../../contract/_shared/id.js';
-import type { Answer } from '../../contract/answer/answer.js';
+import type { Answer, Confidence } from '../../contract/answer/answer.js';
 import { AnswerSchema } from '../../contract/answer/answer.js';
-import type { GenerateOptions } from '../llm-providers/types.js';
+import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
+import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { buildMessages } from './_internal/prompt.js';
-import { queryImpl } from './query.js';
 import { PipelineError } from './types.js';
 import type { AnswerOptions, PipelineDeps } from './types.js';
+
+/** EC-1: corrective instruction appended on the self-check regenerate pass so the
+ * second attempt is meaningfully different from the (ungrounded) first. */
+export const REGEN_CORRECTIVE_INSTRUCTION =
+  'Your previous answer included claims not supported by the provided facts. ' +
+  'Answer ONLY using the provided facts; omit anything unsupported.';
 
 export async function answerImpl(
   deps: PipelineDeps,
@@ -37,7 +43,7 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    const chunks = await queryImpl(deps, question, opts);
+    const chunks = await correctiveRetrieve(deps, question, opts);
     const { messages, shortIdMap } = buildMessages(question, chunks);
 
     const generateOpts: GenerateOptions = {};
@@ -48,14 +54,48 @@ export async function answerImpl(
 
     const llmResult = await deps.llmProvider.generate(messages, generateOpts);
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
-    const citations = extractCitations(llmResult.text, shortIdMap);
+    let finalText = llmResult.text;
+    let citations = extractCitations(finalText, shortIdMap);
+
+    // M0 self-rag-self-check: grade groundedness → set confidence; regen once
+    // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):
+    // a grader/regen failure leaves confidence unset and never fails the answer.
+    let confidence: Confidence | undefined;
+    if (opts.self_check === true && deps.grader !== undefined && chunks.length > 0) {
+      const gradeOpts = opts.signal !== undefined ? { signal: opts.signal } : {};
+      try {
+        if (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts)) {
+          confidence = 'high';
+        } else {
+          // EC-1: regenerate with a corrective faithfulness instruction so the
+          // second attempt differs meaningfully from the first.
+          const regenMessages: Message[] = [
+            ...messages,
+            { role: 'system', content: REGEN_CORRECTIVE_INSTRUCTION },
+          ];
+          const regen = await deps.llmProvider.generate(regenMessages, generateOpts);
+          finalText = regen.text;
+          citations = extractCitations(finalText, shortIdMap); // EC-3: re-extract
+          confidence = (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts))
+            ? 'medium'
+            : 'low';
+        }
+      } catch (graderErr) {
+        // An aborted request must REJECT, not silently return a confidence-less
+        // answer (plan failure-scenario row 3) — re-throw abort; fail-soft only
+        // on genuine grader/regen failures (ADR D3).
+        if (graderErr instanceof Error && graderErr.name === 'AbortError') throw graderErr;
+        // fail-soft: keep the first answer, leave confidence unset.
+      }
+    }
 
     const answer: Answer = {
       id: ansId,
       status: 'completed',
-      answer: llmResult.text,
+      answer: finalText,
       citations,
       retrieved_chunks: chunks,
+      ...(confidence !== undefined ? { confidence } : {}),
       trace_id: traceId,
       created_at: createdAt,
       updated_at: createdAt,
