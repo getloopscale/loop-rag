@@ -89,15 +89,17 @@ function render(report: EvalReport): string {
   const lines: string[] = [];
   lines.push('=== eval-harness DEMONSTRATION (rigged fixtures — NOT a production quality result) ===');
   lines.push(`k = ${report.k}`);
-  lines.push('config       recall@k   mrr      faithfulness   cases  errored');
+  lines.push('config       recall@k   mrr      faithfulness   evaluated/cases  errored');
   for (const [name, r] of Object.entries(report.configs)) {
     const faith = r.faithfulness === null ? 'n/a' : r.faithfulness.toFixed(3);
+    const coverage = `${r.evaluated}/${r.cases}`;
     lines.push(
-      `${name.padEnd(12)} ${r.recall_at_k.toFixed(3).padEnd(10)} ${r.mrr.toFixed(3).padEnd(8)} ${faith.padEnd(14)} ${String(r.cases).padEnd(6)} ${r.errored}`,
+      `${name.padEnd(12)} ${r.recall_at_k.toFixed(3).padEnd(10)} ${r.mrr.toFixed(3).padEnd(8)} ${faith.padEnd(14)} ${coverage.padEnd(16)} ${r.errored}`,
     );
   }
   lines.push('Note: corrective/self_check beat baseline BY CONSTRUCTION (rigged retrieve).');
   lines.push('This validates the harness + metric math, not real pipeline quality.');
+  lines.push('Means are over `evaluated` cases only; cost is not measured (no LLM cost on fixtures).');
   return lines.join('\n');
 }
 
