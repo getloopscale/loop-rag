@@ -8,6 +8,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: added M4 Metadata-filter parity (`$ne`/`$nin`/`$or` over HTTP + SDK + OpenAPI) + `$not` negation (`/roadmap-feature filter-parity`)
+- Roadmap amended: added M5 RAG query analytics — aggregate, privacy-first (no raw query text), extends the M2 measure→improve loop (`/roadmap-feature rag-analytics`)
 
 ### Changed
 
