@@ -65,7 +65,7 @@ M0 (self-check) ──▶ M1 (corrective) ──▶ M3 (web fallback, Tavily)
 
 ---
 
-## M2 — [ ] Evaluation harness (R2.3) — faithfulness / groundedness / recall@k
+## M2 — [x] Evaluation harness (R2.3) — faithfulness / groundedness / recall@k
 
 **Objective:** Build an offline evaluation harness that scores the pipeline on a fixed question/answer set: retrieval **recall@k** + **MRR**, and answer **faithfulness/groundedness**. Run it with `self_check`/`corrective` off vs on to **prove** the quality features raise grounded-answer rate at a documented latency/cost.
 
