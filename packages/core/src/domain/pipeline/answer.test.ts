@@ -276,3 +276,41 @@ describe('answerImpl self-check (M0 self-rag-self-check)', () => {
     expect(graderCalled).toBe(false); // grader never called when self_check off
   });
 });
+
+describe('answerImpl self-check failure scenarios (M0)', () => {
+  function depsG(
+    retriever: Retriever,
+    llm: LlmProvider,
+    grader: { gradeGroundedness: (...a: never[]) => Promise<boolean> },
+  ) {
+    return { ...makeDeps(retriever, llm), grader } as Parameters<typeof answerImpl>[0];
+  }
+
+  it('test_self_check_regen_generate_throws_is_failsoft', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    let n = 0;
+    const llm: LlmProvider = {
+      generate: () =>
+        n++ === 0
+          ? Promise.resolve({ text: 'first ungrounded', finishReason: 'stop' as const })
+          : Promise.reject(new Error('regen LLM down')),
+    };
+    const grader = { gradeGroundedness: () => Promise.resolve(false) }; // ungrounded → triggers regen
+    const r = await answerImpl(depsG(makeRetriever([chunk]), llm, grader), 'q', { self_check: true });
+    expect(r.status).toBe('completed'); // no crash
+    expect(r.answer).toBe('first ungrounded'); // first answer kept
+    expect(r.confidence).toBeUndefined(); // fail-soft
+  });
+
+  it('test_self_check_abort_rejects_not_swallowed', async () => {
+    const chunk = makeChunk('1234567', 'fact');
+    const abortErr = Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const grader = { gradeGroundedness: () => Promise.reject(abortErr) };
+    // Abort during the grader call must REJECT (not return a confidence-less answer).
+    await expect(
+      answerImpl(depsG(makeRetriever([chunk]), makeLlm('[1234567]'), grader), 'q', {
+        self_check: true,
+      }),
+    ).rejects.toBeDefined();
+  });
+});

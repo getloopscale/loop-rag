@@ -24,9 +24,13 @@ function facts(chunks: readonly ScoredChunk[]): string {
   return chunks.map((c) => c.text).join('\n\n');
 }
 
-/** Parse the first standalone yes/no token (case-insensitive). */
+/** Parse a binary yes/no verdict. Prefers a verdict anchored at the START of the
+ * reply (the prompt asks for "only the single word yes or no"); falls back to the
+ * first standalone token only if there is no leading verdict — this avoids a
+ * mis-parse when a verbose reply buries the real verdict after other yes/no words
+ * (e.g. "the answer says yes but is not grounded: no"). */
 function parseBinary(text: string): boolean | null {
-  const m = /\b(yes|no)\b/i.exec(text);
+  const m = /^\W*(yes|no)\b/i.exec(text) ?? /\b(yes|no)\b/i.exec(text);
   if (m === null) return null;
   return m[1]!.toLowerCase() === 'yes';
 }

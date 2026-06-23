@@ -61,7 +61,9 @@ export async function* answerStreamImpl(
       confidence = (await deps.grader.gradeGroundedness(fullText, chunks, gradeOpts))
         ? 'high'
         : 'low';
-    } catch {
+    } catch (graderErr) {
+      // Re-throw abort (the caller cancelled); fail-soft only on grader failure.
+      if (graderErr instanceof Error && graderErr.name === 'AbortError') throw graderErr;
       // fail-soft: omit confidence.
     }
   }
