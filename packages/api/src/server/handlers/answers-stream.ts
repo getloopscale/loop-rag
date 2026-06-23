@@ -52,6 +52,11 @@ export interface AnswerStreamRequest {
   /** r4-api-reranking: opt-in rerank threaded to answerStream → queryImpl. */
   readonly rerank?: boolean;
   readonly rerank_top_n?: number;
+  /** M0 self-rag-self-check: opt-in groundedness self-check; populates the
+   * `confidence` field of the `done` SSE event. */
+  readonly self_check?: boolean;
+  /** M1 crag-corrective: opt-in corrective retrieval (relevance-gate + rewrite). */
+  readonly corrective?: boolean;
 }
 
 const oaErr = oz.object({ error: oz.string() }).passthrough();
@@ -75,6 +80,8 @@ export const answersStreamRouteDefs = [
               top_k: oz.number().optional(),
               rerank: oz.boolean().optional(),
               rerank_top_n: oz.number().optional(),
+              self_check: oz.boolean().optional(),
+              corrective: oz.boolean().optional(),
             }),
           },
         },
@@ -93,7 +100,10 @@ export const answersStreamRouteDefs = [
           'cross-encoder reorders only when the server runs with `LOOPKNOWLEDGE_RERANKER=local`. The ' +
           '`event: error` `data` is `{"error": <code>}` where `<code>` is one of: `streaming_failed` ' +
           '(provider lacks streaming), `llm_unavailable`, `embedder_unavailable`, `retrieval_infra_error`, ' +
-          '`retrieval_failed`, `rerank_infra_error`, `internal_error`.',
+          '`retrieval_failed`, `rerank_infra_error`, `internal_error`. When `self_check=true`, the `done` ' +
+          'frame `data` carries an optional `confidence` (`high` | `low`) — unlike the sync `/v1/answers` ' +
+          'endpoint, the stream never returns `medium` because it does not regenerate (the answer is ' +
+          'already delivered); a grader failure omits `confidence` (fail-soft).',
         content: { 'text/event-stream': { schema: oz.string() } },
       },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
@@ -138,6 +148,8 @@ export async function pumpAnswerStream(
       signal: ac.signal,
       rerank: req.rerank ?? false,
       ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+      self_check: req.self_check ?? false,
+      corrective: req.corrective ?? false,
     })) {
       if (stream.aborted) break; // EC-1: never write after client disconnect
       await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
@@ -197,6 +209,8 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
         collection_id: req.collection_id,
         rerank: req.rerank,
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+        self_check: req.self_check,
+        corrective: req.corrective,
       }),
     );
   });

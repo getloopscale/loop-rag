@@ -49,6 +49,14 @@ export const AnswerRequestSchema = z
     // post-retrieval (queryImpl) via the injected reranker.
     rerank: z.boolean().default(false),
     rerank_top_n: z.number().int().min(1).max(50).optional(),
+    // M0 self-rag-self-check: opt-in groundedness self-check. Default false →
+    // existing callers unchanged. When true, the answer is graded for
+    // groundedness and `confidence` is populated (regenerated once if ungrounded).
+    self_check: z.boolean().default(false),
+    // M1 crag-corrective: opt-in corrective retrieval. Default false. When true,
+    // an irrelevant retrieval triggers one query-rewrite + re-retrieve before
+    // generation.
+    corrective: z.boolean().default(false),
   })
   .strict();
 
@@ -67,9 +75,9 @@ const oaErr = oz.object({ error: oz.string() }).passthrough();
 export const answersRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional() }) } } } },
     responses: {
-      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`.', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
@@ -127,6 +135,8 @@ export function registerAnswersRoutes(
         collection: req.collection_id,
         rerank: req.rerank,
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+        self_check: req.self_check,
+        corrective: req.corrective,
       });
       return c.json(answer);
     } catch (err) {
