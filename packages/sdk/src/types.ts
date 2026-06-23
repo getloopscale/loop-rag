@@ -1,0 +1,126 @@
+/**
+ * SDK-facing types for `looprag-sdk`. Shapes mirror the LIVE `packages/api`
+ * HTTP handlers (NOT the core library/pipeline contracts — those differ from the
+ * wire format). Core contract types that DO match the wire are re-exported via
+ * `import type` (erased at build → zero runtime deps).
+ *
+ * Reconciled against the handlers during /review (api-design findings B1/B2/H1-H4/M1).
+ */
+import type { Citation } from 'looprag/contract/answer';
+import type { ScoredChunk } from 'looprag/contract/chunk';
+import type { RetrievalResponse } from 'looprag/contract/retrieval';
+
+/**
+ * Common pagination query for list endpoints.
+ * MUST be a `type` (not `interface`): a type-alias object literal carries an
+ * implicit index signature, making it assignable to the client's `QueryParams`.
+ * Cursor endpoints (chunks, webhooks) use `cursor`; offset endpoints
+ * (collections, documents, members, api-keys) use `offset` (the server ignores
+ * `cursor` there — see `CursorPage` notes).
+ */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type ListQuery = {
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly offset?: number;
+};
+
+/** Retrieval strategy (rc.32: vector / keyword / hybrid). */
+export type RetrievalStrategy = 'vector' | 'keyword' | 'hybrid';
+
+/** `POST /v1/retrievals` request body (handler `RetrievalRequestSchema`, strict). */
+export interface RetrievalParams {
+  readonly query: string;
+  /** Required by the API (`collection_id`, min length 1). */
+  readonly collection_id: string;
+  readonly strategy?: RetrievalStrategy;
+  readonly top_k?: number;
+  /** rc.34: cross-encoder reranking, opt-in. */
+  readonly rerank?: boolean;
+  readonly rerank_top_n?: number;
+  readonly filter?: Record<string, unknown>;
+}
+
+/** `POST /v1/answers` and `/v1/answers/stream` request body (handler `AnswerRequestSchema`, strict). */
+export interface AnswerParams {
+  readonly question: string;
+  /** Required by the API (`collection_id`, min length 1). */
+  readonly collection_id: string;
+  readonly top_k?: number;
+  readonly rerank?: boolean;
+  readonly rerank_top_n?: number;
+}
+
+/** `POST /v1/retrievals` response — `{ trace_id, results }` (reused from core). */
+export type { RetrievalResponse, ScoredChunk };
+
+/** `GET /v1/documents/:id/content` response — `{ content }` only. */
+export interface DocumentContent {
+  readonly content: string;
+}
+
+/** `GET /v1/documents/:id/summary` response — LLM summary + id. */
+export interface DocumentSummary {
+  readonly summary: string;
+  readonly document_id: string;
+}
+
+/** Citation re-exported for SDK consumers. */
+export type { Citation };
+
+/**
+ * Streaming answer delta — the discriminated union emitted by `answers.stream()`
+ * over SSE. Mirrors `looprag`'s `AnswerDelta` (defined locally to keep the
+ * SDK self-contained; the `event:` name equals `type`).
+ */
+export type AnswerDelta =
+  | { readonly type: 'delta'; readonly text: string }
+  | {
+      readonly type: 'citations';
+      readonly citations: readonly Citation[];
+      readonly retrieved_chunks: readonly ScoredChunk[];
+    }
+  | { readonly type: 'done'; readonly id: string; readonly trace_id: string; readonly created_at: string };
+
+/** Workspace member (`/v1/members`) — `{ user_id, email, role }`. */
+export interface Member {
+  readonly user_id: string;
+  readonly email: string;
+  readonly role: string;
+}
+/** `POST /v1/members` body — `{ email, role }` (NOT user_id). */
+export interface AddMemberParams {
+  readonly email: string;
+  readonly role: string;
+}
+export interface UpdateMemberParams {
+  readonly role: string;
+}
+
+/** API key public view (`/v1/api_keys` list item) — never includes the secret. */
+export interface ApiKey {
+  readonly id: string;
+  readonly name: string;
+  readonly user_id: string | null;
+  readonly created_at: string;
+  readonly last_used_at: string | null;
+  readonly revoked_at: string | null;
+}
+export interface CreateApiKeyParams {
+  readonly name: string;
+}
+/** `POST /v1/api_keys` response — nested `{ key, raw_key }`; `raw_key` is the
+ * plaintext secret shown EXACTLY ONCE (never retrievable again). */
+export interface CreatedApiKey {
+  readonly key: ApiKey;
+  readonly raw_key: string;
+}
+
+/** Webhook delivery audit record (`/v1/webhook_deliveries`). */
+export interface WebhookDelivery {
+  readonly id: string;
+  readonly endpoint_id: string;
+  readonly event: string;
+  readonly status: string;
+  readonly created_at: string;
+}
