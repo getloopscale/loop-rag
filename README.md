@@ -12,13 +12,13 @@ No proprietary vector database. No vendor lock-in. Apache-2.0.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-7C3AED?style=flat-square)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tests](https://img.shields.io/badge/tests-950%2B%20passing-brightgreen?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-1080%2B%20passing-brightgreen?style=flat-square)](#testing)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![Postgres](https://img.shields.io/badge/Postgres-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
 [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api)
 [![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
 
-[Quickstart](#quickstart) · [Why](#why-looprag) · [REST API](#rest-api) · [Library](#use-it-as-a-library) · [Pipeline](#the-rag-pipeline) · [Architecture](#architecture) · [Comparison](#comparison) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Quickstart](#quickstart) · [Why](#why-looprag) · [REST API](#rest-api) · [SDK](#typescript-sdk) · [Library](#use-it-as-a-library) · [Architecture](#architecture) · [Comparison](#comparison) · [Answer quality](#answer-quality) · [Eval](#evaluation-harness) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 **Part of [LoopScale](https://getloopscale.com) — the open platform for AI agents.** [Learn more →](https://getloopscale.com)
 
@@ -65,7 +65,11 @@ curl -X POST http://localhost:8787/v1/answers \
 - **Three retrieval strategies** — dense **vector** (pgvector HNSW cosine), lexical **keyword** (Postgres full-text search), and **hybrid** (Reciprocal Rank Fusion).
 - **Citations by default** — every answer maps back to the exact chunks it used. No black-box generation.
 - **Streaming answers** — token-by-token via Server-Sent Events for responsive UIs.
+- **Self-reflective answers (Self-RAG)** — opt-in `self_check` grades each answer's groundedness against its sources, populates `confidence` (`high`/`medium`/`low`), and regenerates once when ungrounded. Zero new dependencies.
+- **Corrective retrieval (CRAG)** — opt-in `corrective` gates retrieved-chunk relevance and, when it's too thin, rewrites the query and re-retrieves once before generating. Bounded, fail-soft, no external search.
+- **Evaluation harness** — `recall@k` / `MRR` / `faithfulness` over a gold-labeled set, comparing baseline vs `self_check` vs `corrective` so quality features earn their cost with numbers, not vibes.
 - **Reranking** — pluggable cross-encoder interface (local Hugging Face transformers, opt-in).
+- **Typed TypeScript SDK** — `looprag-sdk`, a hand-written, **zero-runtime-dependency** client over the full `/v1` surface: resource namespaces, a typed error hierarchy, retries with backoff, cursor auto-pagination, and `answers.stream()` as an `AsyncIterable`.
 - **Async ingest that survives failure** — a Postgres-backed worker queue (pg-boss) with a 5-state machine and per-stage checkpoints, so a crashed ingest resumes instead of restarting.
 - **Idempotent by content & key** — re-ingesting the same bytes (SHA-256) or the same `Idempotency-Key` is a no-op, not a duplicate.
 - **Webhooks** — HMAC-signed delivery with exponential backoff, retries, and a dead-letter queue.
@@ -133,7 +137,8 @@ curl -X POST http://localhost:8787/v1/answers \
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/) spec
-at `GET /v1/openapi.json`. **35 endpoints** across eight resources, plus health and spec.
+at `GET /v1/openapi.json`. **38 endpoints** across collections, documents, chunks, elements,
+retrieval, answers, webhooks, API keys, and members — plus health and spec.
 
 <details open>
 <summary><b>Collections</b> — isolated document namespaces</summary>
@@ -185,7 +190,22 @@ at `GET /v1/openapi.json`. **35 endpoints** across eight resources, plus health 
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/v1/retrievals` | Search: `vector` / `keyword` / `hybrid` + metadata filters |
-| `POST` | `/v1/answers` | Full RAG — retrieve + LLM generation with citations (streamable) |
+| `POST` | `/v1/answers` | Full RAG — retrieve + LLM generation with citations |
+| `POST` | `/v1/answers/stream` | Same, streamed token-by-token over Server-Sent Events |
+
+Both answer endpoints accept three opt-in quality flags (all default off): `rerank`
+(cross-encoder rerank), `self_check` (Self-RAG groundedness → `confidence`), and
+`corrective` (CRAG relevance-gate + query-rewrite). They compose.
+
+</details>
+
+<details>
+<summary><b>Elements</b> — structured blocks extracted from documents</summary>
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/v1/documents/:doc_id/elements` | List a document's extracted elements (cursor pagination) |
+| `GET` | `/v1/elements/:id` | Get a single element |
 
 </details>
 
@@ -246,6 +266,42 @@ workspace). Plus per-token / per-IP sliding-window rate limiting, request-size c
 (10 MB raw, 25 MB fetch), and SSRF guards on every outbound fetch. `/v1/healthz` and
 `/v1/openapi.json` are auth-exempt.
 
+## TypeScript SDK
+
+`looprag-sdk` is a hand-written, **zero-runtime-dependency** client for the `/v1` API.
+Resource namespaces mirror the REST surface, errors map to a typed hierarchy, list endpoints
+auto-paginate, and `answers.stream()` is an `AsyncIterable` you can `for await` over.
+
+```ts
+import { RagClient } from 'looprag-sdk';
+
+const loopscale = new RagClient({ apiKey: process.env.LOOPKNOWLEDGE_API_KEY, baseURL: 'http://localhost:8787' });
+
+// Cited answer — opt into the quality flags as needed.
+const answer = await loopscale.answers.create({
+  collection_id: 'col_abc',
+  question: 'How long do refunds take?',
+  self_check: true,   // populate `confidence`
+  corrective: true,   // relevance-gate + query-rewrite
+});
+console.log(answer.answer, answer.confidence, answer.citations);
+
+// Stream tokens as they arrive.
+for await (const delta of loopscale.answers.stream({ collection_id: 'col_abc', question: 'Refund window?' })) {
+  if (delta.type === 'delta') process.stdout.write(delta.text);
+}
+
+// Auto-paginate — the cursor is handled for you.
+for await (const doc of await loopscale.documents.list({ collection_id: 'col_abc' })) {
+  console.log(doc.id, doc.name);
+}
+```
+
+Typed errors let you branch on failure precisely — `AuthenticationError`, `NotFoundError`,
+`RateLimitError`, `UnprocessableEntityError`, … all extend `RagError`. The transport is
+injectable (`fetch`), retries honor `Retry-After` with backoff + jitter, and nothing but the
+standard library ships in `dependencies`.
+
 ## Use it as a library
 
 Prefer to embed RAG primitives directly in your app instead of running a server?
@@ -284,8 +340,9 @@ const answer = await pipeline.answer('What is our refund window?');
 ```
 
 Each subpath is importable on its own — `looprag/loaders`, `/chunkers`,
-`/embedders`, `/retrievers`, `/rerankers`, `/llm-providers`, `/pipeline`,
-`/vectorstore`, and the Zod `/contract/*` schemas shared with the REST API.
+`/embedders`, `/retrievers`, `/rerankers`, `/graders`, `/query-rewriter`,
+`/llm-providers`, `/pipeline`, `/eval`, `/vectorstore`, and the Zod `/contract/*`
+schemas shared with the REST API.
 
 > The library exposes the building blocks; the REST API wires them into a managed,
 > async, multi-tenant service. Pick the altitude that fits your app.
@@ -301,6 +358,8 @@ Every stage has multiple implementations and a stub for fast, deterministic test
 | **Embedders** | OpenAI (`text-embedding-3-small` / `-large`) · deterministic stub |
 | **Retrievers** | Vector (pgvector HNSW) · Keyword (Postgres FTS) · Hybrid (RRF) + Mongo-style metadata filters (`$eq $gt $gte $lt $lte $in $and`) |
 | **Rerankers** | Local cross-encoder (Hugging Face transformers, opt-in) · passthrough stub |
+| **Graders** | LLM groundedness + relevance grader (Self-RAG / CRAG) · deterministic stub |
+| **Query rewriters** | LLM query transform for corrective re-retrieval · deterministic stub |
 | **LLM providers** | OpenAI chat (streaming + non-streaming) · deterministic stub |
 
 The stub providers mean you can run the **entire pipeline with zero external calls** in
@@ -309,7 +368,8 @@ unit tests — real OpenAI and real pgvector are reserved for integration tests.
 ## Architecture
 
 A pnpm monorepo with a clean dependency direction: the API depends on the library;
-the library depends on nothing outward-facing.
+the library depends on nothing outward-facing; the SDK is a standalone client that
+talks to the API only over HTTP (zero runtime dependencies).
 
 ```
 packages/
@@ -322,16 +382,26 @@ packages/
 │       │   ├── embedders/    openai · stub
 │       │   ├── retrievers/   vector · keyword · hybrid · filter-composer
 │       │   ├── rerankers/    local cross-encoder · stub
+│       │   ├── graders/      groundedness + relevance grader (Self-RAG/CRAG) · stub
+│       │   ├── query-rewriter/ corrective query transform · stub
 │       │   ├── llm-providers/ openai · stub
-│       │   └── pipeline/     ingest · query · answer · answerStream (4 stages)
+│       │   ├── pipeline/     ingest · query · answer · answerStream (+ self_check/corrective)
+│       │   └── eval/         recall@k · MRR · faithfulness Evaluator
 │       └── infrastructure/
 │           └── db/           Drizzle schema + migrations (pgvector)
 │
-└── api/    looprag-api  — the REST server
+├── api/    looprag-api  — the REST server
+│   └── src/
+│       ├── server/           Hono app · handlers · auth · rate-limit · stores
+│       ├── server.ts         HTTP entrypoint (port 8787)
+│       └── worker.ts         async ingest worker (pg-boss, 4-stage executor)
+│
+└── sdk/    looprag-sdk  — typed client (zero runtime deps)
     └── src/
-        ├── server/           Hono app · handlers · auth · rate-limit · stores
-        ├── server.ts         HTTP entrypoint (port 8787)
-        └── worker.ts         async ingest worker (pg-boss, 4-stage executor)
+        ├── client.ts         RagClient + injectable fetch transport
+        ├── resources/        collections · documents · chunks · elements · …
+        ├── streaming.ts      SSE → AsyncIterable<AnswerDelta>
+        └── pagination.ts     CursorPage auto-pagination
 ```
 
 **Design principles** — Dependency Inversion at every boundary (`createApp({ pool,
@@ -384,7 +454,7 @@ pnpm lint                  # ESLint, zero warnings
 
 | Metric | Value |
 |---|---|
-| Tests | **950+** across 135 test files |
+| Tests | **1080+** across 180+ test files (core 433 · api 598 · sdk 52) |
 | Integration | run against **real pgvector** (not mocked) |
 | Test layers | contract (Zod) · unit · integration · dogfood (real HTTP scenarios) |
 | Type safety | TypeScript `strict`, end-to-end |
@@ -392,6 +462,36 @@ pnpm lint                  # ESLint, zero warnings
 Integration tests exercise the engine against a real Postgres + pgvector container, and
 dogfood scenarios drive the live HTTP server — because passing unit tests prove logic,
 not a working system.
+
+## Answer quality
+
+The biggest failure mode of production RAG is a confident answer built on thin or irrelevant
+retrievals. LoopKnowledge ships two opt-in defenses as injectable pipeline stages (no graph
+framework, **zero new runtime dependencies**) that compose on both `/v1/answers` and
+`/v1/answers/stream`:
+
+- **`self_check` (Self-RAG)** — after generation, an LLM grader judges whether the answer is
+  *grounded* in the retrieved chunks. The verdict populates `Answer.confidence`
+  (`high` grounded · `medium` after one regeneration · `low` still ungrounded), and an
+  ungrounded answer is regenerated **once** before being flagged. You get a trust signal you
+  can act on, not a silent hallucination.
+- **`corrective` (CRAG)** — *before* generation, a relevance gate judges whether the retrieved
+  chunks actually answer the question. If they don't, an LLM rewrites the query and the
+  pipeline re-retrieves **once**, then generates from the improved set. Bounded (one rewrite),
+  fail-soft (a grader/rewriter error keeps the original chunks — corrective never fails the
+  answer), and entirely in-corpus (the web-search fallback is a deliberately deferred next step).
+
+```bash
+curl -X POST http://localhost:8787/v1/answers \
+  -H "Content-Type: application/json" \
+  -d '{"collection_id":"col_abc","question":"How long do refunds take?","self_check":true,"corrective":true}'
+```
+```json
+{ "answer": "Refunds are issued within 14 days.", "confidence": "high", "citations": [ ... ] }
+```
+
+Both default off, so existing callers are byte-identical. Whether they're *worth* their added
+latency and token cost is not a matter of faith — it's measured by the evaluation harness below.
 
 ## Evaluation harness
 
@@ -438,15 +538,19 @@ LoopKnowledge is built milestone-by-milestone toward feature parity with managed
 | API-key auth (SHA-256 hashed) + key management endpoints | **Shipped** |
 | Multi-tenant workspace isolation (IDOR-closed, OWASP A01) | **Shipped** |
 | Members + roles (RBAC: owner / admin / member) | **Shipped** |
+| Typed TypeScript SDK (`looprag-sdk`) | **Shipped** |
+| CRAG web-search fallback (Tavily) | Planned (deferred until eval evidence justifies it) |
 | Human login / OIDC / session auth | Planned |
 | Horizontal worker scaling | Planned |
 | Additional embedders & rerankers | Planned |
 
 ## Status
 
-> **Pre-release** (`v0.0.0-rc.26`). The engine is feature-complete for the core
-> ingest → retrieve → answer flow — now with multi-tenant workspaces, members, and
-> role-based access control — and validated against real Postgres + OpenAI. It is
+> **Pre-release** (`v0.0.0-rc.38`). The engine is feature-complete for the core
+> ingest → retrieve → answer flow — with multi-tenant workspaces, members, and
+> role-based access control, a self-reflective + corrective answer-quality layer
+> (`self_check` / `corrective`), a built-in evaluation harness, and a typed
+> zero-dependency SDK — and validated against real Postgres + OpenAI. It is
 > **not yet published to npm** — run from source or Docker. We don't claim it ready for
 > production yet: that bar stays unchecked until backed by sustained real-world usage evidence.
 

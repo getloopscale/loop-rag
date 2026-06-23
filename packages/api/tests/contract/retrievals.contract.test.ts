@@ -30,7 +30,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createStubEmbedder } from 'looprag/embedders';
 import { EmbedderError } from 'looprag/embedders';
-import { RetrieverError } from 'looprag/retrievers';
+import { RetrieverError, SUPPORTED_OPERATORS } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
 import type { ScoredChunk } from 'looprag/contract/chunk';
 import type { RetrieveParams } from 'looprag/contract/retrieval';
@@ -167,7 +167,10 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
     expect(body.error).toBe('empty_query');
   });
 
-  it('5) 422 unsupported operator', async () => {
+  it('5) 422 invalid_request for an unknown filter operator ($regex)', async () => {
+    // M4: $nin is now accepted; the operator surface is gated solely by
+    // MetadataFilterSchema (the shared lib contract), so an unknown op like
+    // $regex is rejected at parse as invalid_request (no separate allow-list).
     const app = makeApp();
     const res = await app.request('/v1/retrievals', {
       method: 'POST',
@@ -175,13 +178,12 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
       body: JSON.stringify({
         query: 'hello',
         collection_id: seedCollectionId,
-        filter: { meta: { $nin: ['x'] } },
+        filter: { meta: { $regex: 'x' } },
       }),
     });
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: string; operator: string };
-    expect(body.error).toBe('unsupported_operator');
-    expect(body.operator).toBe('$nin');
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_request');
   });
 
   it('6) 404 collection_not_found', async () => {
@@ -354,5 +356,66 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
     expect(res.headers.get('Retry-After')).toBeNull();
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe('retrieval_failed');
+  });
+
+  // ---- M4 filter parity ($ne/$nin/$or/$not) — nested to share makeApp/seedCollectionId ----
+  async function post(filter: unknown): Promise<Response> {
+    const app = makeApp();
+    return app.request('/v1/retrievals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'hello', collection_id: seedCollectionId, filter }),
+    });
+  }
+
+  it('accepts $ne (no longer 422)', async () => {
+    expect((await post({ color: { $ne: 'red' } })).status).toBe(200);
+  });
+
+  it('accepts $nin', async () => {
+    expect((await post({ color: { $nin: ['red', 'blue'] } })).status).toBe(200);
+  });
+
+  it('accepts $or', async () => {
+    expect((await post({ $or: [{ color: 'red' }, { color: 'blue' }] })).status).toBe(200);
+  });
+
+  it('accepts $not (condition-wrapper)', async () => {
+    expect((await post({ $not: { color: 'archived' } })).status).toBe(200);
+  });
+
+  it('behavioral parity: every SUPPORTED_OPERATORS value is accepted over HTTP', async () => {
+    // Parity is structural: the HTTP filter reuses the lib's MetadataFilterSchema
+    // (single gate), so a representative filter using each lib-supported operator
+    // must be accepted (200) over HTTP — proving HTTP surface == lib surface.
+    const samples: Record<string, unknown> = {
+      $eq: { a: { $eq: 'x' } },
+      $ne: { a: { $ne: 'x' } },
+      $gt: { a: { $gt: 1 } },
+      $gte: { a: { $gte: 1 } },
+      $lt: { a: { $lt: 1 } },
+      $lte: { a: { $lte: 1 } },
+      $in: { a: { $in: ['x'] } },
+      $nin: { a: { $nin: ['x'] } },
+      $and: { $and: [{ a: 'x' }] },
+      $or: { $or: [{ a: 'x' }] },
+      $not: { $not: { a: 'x' } },
+    };
+    for (const op of SUPPORTED_OPERATORS) {
+      const res = await post(samples[op]);
+      expect(res.status, `operator ${op} should be accepted`).toBe(200);
+    }
+  });
+
+  it('still rejects a genuinely unsupported operator ($regex) with 422', async () => {
+    expect((await post({ color: { $regex: 'x' } })).status).toBe(422);
+  });
+
+  it('rejects an unsupported op nested inside $not with 422 (EC-3)', async () => {
+    expect((await post({ $not: { color: { $regex: 'x' } } })).status).toBe(422);
+  });
+
+  it('rejects an unsupported op nested inside $or with 422 (EC-3)', async () => {
+    expect((await post({ $or: [{ color: { $regex: 'x' } }] })).status).toBe(422);
   });
 });
