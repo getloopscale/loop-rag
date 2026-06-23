@@ -160,6 +160,47 @@ describe('correctiveRetrieve (M1)', () => {
     };
     await expect(
       correctiveRetrieve(deps(retriever, grader, createStubQueryRewriter()), 'q', { corrective: true }),
-    ).rejects.toBeDefined();
+    ).rejects.toBe(abortErr); // unwrapped abort
+  });
+
+  it('test_corrective_reretrieve_retriever_error_propagates', async () => {
+    const retrieverErr = Object.assign(new Error('db down'), { name: 'RetrieverError' });
+    let n = 0;
+    const retriever: Retriever = {
+      retrieve: (p: { query: string }) => {
+        n += 1;
+        if (n === 1) return Promise.resolve([chunk('1', 'x')]); // first retrieve OK
+        return Promise.reject(retrieverErr); // re-retrieve outage
+      },
+    };
+    const grader = createStubGrader({ relevant: false });
+    const rewriter = createStubQueryRewriter({ rewritten: 'better q' });
+    // A genuine retrieval outage on the re-retrieve is an ERROR, not a best-effort
+    // miss — it must propagate unwrapped (NOT fail-soft to original chunks).
+    await expect(
+      correctiveRetrieve(deps(retriever, grader, rewriter), 'q', { corrective: true }),
+    ).rejects.toBe(retrieverErr);
+  });
+
+  it('test_corrective_reretrieve_preserves_collection_and_filter', async () => {
+    // Data-isolation: the rewritten re-retrieve MUST run against the SAME
+    // collection + filter as the original (no cross-collection escape).
+    const calls: { collection: string | undefined; filter: unknown }[] = [];
+    const retriever: Retriever = {
+      retrieve: (params) => {
+        calls.push({ collection: params.collection, filter: params.filter });
+        return Promise.resolve([chunk('1', params.query)]);
+      },
+    };
+    const grader = createStubGrader({ relevant: false });
+    const rewriter = createStubQueryRewriter({ rewritten: 'better q' });
+    await correctiveRetrieve(deps(retriever, grader, rewriter), 'q', {
+      corrective: true,
+      collection: 'col_secret',
+      filter: { tenant: 'acme' },
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]); // re-retrieve same collection + filter
+    expect(calls[1]!.collection).toBe('col_secret');
   });
 });
