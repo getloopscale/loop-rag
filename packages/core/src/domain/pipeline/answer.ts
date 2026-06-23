@@ -80,7 +80,11 @@ export async function answerImpl(
             ? 'medium'
             : 'low';
         }
-      } catch {
+      } catch (graderErr) {
+        // An aborted request must REJECT, not silently return a confidence-less
+        // answer (plan failure-scenario row 3) — re-throw abort; fail-soft only
+        // on genuine grader/regen failures (ADR D3).
+        if (graderErr instanceof Error && graderErr.name === 'AbortError') throw graderErr;
         // fail-soft: keep the first answer, leave confidence unset.
       }
     }
