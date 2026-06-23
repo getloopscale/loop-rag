@@ -1,0 +1,182 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { RagClient } from 'looprag-sdk';
+import { z } from 'zod';
+
+import { type AnswerLike, formatAnswer, formatRetrieval } from './format.js';
+
+/**
+ * Canonical tool set (single source of truth — imported by both the registrar
+ * and the parity contract test, plan T5.1 drift guard).
+ */
+export const TOOL_NAMES = [
+  'create_collection',
+  'ingest_document',
+  'retrieve',
+  'ask',
+  'list_collections',
+] as const;
+export type ToolName = (typeof TOOL_NAMES)[number];
+
+/** MCP text-content tool result (ADR D4) — the SDK's CallToolResult shape. */
+function ok(text: string): CallToolResult {
+  return { content: [{ type: 'text', text }] };
+}
+
+function fail(text: string): CallToolResult {
+  return { content: [{ type: 'text', text }], isError: true };
+}
+
+/**
+ * Secret-safe error summary (plan ADR D3 / EC): NEVER echo the raw error
+ * message (it may contain request bodies / echoed config). Use only the HTTP
+ * status (safe) or the error class name. The full error is logged to STDERR
+ * (never stdout — EC-1) for the operator.
+ */
+function safeMessage(toolName: string, err: unknown): string {
+  // eslint-disable-next-line no-console -- stderr is the operator channel; stdout is the JSON-RPC stream (EC-1)
+  console.error(`[looprag-mcp] tool ${toolName} failed:`, err);
+  const status = (err as { status?: unknown }).status;
+  if (typeof status === 'number') {
+    return `${toolName} failed: API returned HTTP ${status}.`;
+  }
+  const name = err instanceof Error ? err.name : 'Error';
+  return `${toolName} failed: ${name}.`;
+}
+
+/** Wrap an SDK call, mapping any failure to a secret-safe `isError` result. */
+async function safeToolCall(toolName: string, fn: () => Promise<string>): Promise<CallToolResult> {
+  try {
+    return ok(await fn());
+  } catch (err) {
+    return fail(safeMessage(toolName, err));
+  }
+}
+
+/**
+ * Register the LoopScaleRag RAG tools on an MCP server, delegating to the injected
+ * SDK client (DIP — plan ADR D2). The client is NEVER constructed here.
+ */
+export function registerTools(server: McpServer, client: RagClient): void {
+  server.registerTool(
+    'create_collection',
+    {
+      description: 'Create a new LoopScaleRag collection (a container for documents).',
+      inputSchema: {
+        name: z.string().min(1).describe('Collection name (non-empty).'),
+        description: z.string().optional().describe('Optional human description.'),
+      },
+    },
+    async ({ name, description }) =>
+      safeToolCall('create_collection', async () => {
+        // context_aware is required by the SDK param type (schema default false).
+        const c = await client.collections.create(
+          description !== undefined
+            ? { name, description, context_aware: false }
+            : { name, context_aware: false },
+        );
+        return `Created collection ${c.id} (${c.name}).`;
+      }),
+  );
+
+  server.registerTool(
+    'ingest_document',
+    {
+      description:
+        'Ingest a document into a collection. Provide EXACTLY ONE of `content` (raw text) or `url` (fetched by the server).',
+      inputSchema: {
+        collection: z.string().min(1).describe('Target collection id or slug.'),
+        content: z.string().min(1).optional().describe('Raw text to ingest.'),
+        url: z.string().url().optional().describe('URL to fetch and ingest.'),
+        name: z.string().min(1).optional().describe('Optional document name.'),
+      },
+    },
+    async ({ collection, content, url, name }) => {
+      // EC-2: exactly one of content / url, validated BEFORE any SDK call.
+      const provided = [content, url].filter((v) => v !== undefined).length;
+      if (provided !== 1) {
+        return fail('ingest_document: provide exactly one of `content` or `url`.');
+      }
+      return safeToolCall('ingest_document', async () => {
+        // metadata is required by the SDK param type (schema default); pass empty.
+        const base = name !== undefined ? { collection, name, metadata: {} } : { collection, metadata: {} };
+        const doc =
+          content !== undefined
+            ? await client.documents.createRaw({ ...base, content })
+            : await client.documents.createFromUrl({ ...base, url: url as string });
+        return `Ingested document ${doc.id} into collection ${collection}.`;
+      });
+    },
+  );
+
+  server.registerTool(
+    'retrieve',
+    {
+      description: 'Retrieve relevant chunks from a collection (vector / keyword / hybrid).',
+      inputSchema: {
+        collection_id: z.string().min(1).describe('Collection id to search.'),
+        query: z.string().min(1).describe('Search query.'),
+        strategy: z.enum(['vector', 'keyword', 'hybrid']).optional(),
+        top_k: z.number().int().positive().optional(),
+        filter: z.record(z.string(), z.unknown()).optional().describe('Metadata filter.'),
+      },
+    },
+    async ({ collection_id, query, strategy, top_k, filter }) =>
+      safeToolCall('retrieve', async () => {
+        const resp = await client.retrievals.create({
+          collection_id,
+          query,
+          ...(strategy !== undefined ? { strategy } : {}),
+          ...(top_k !== undefined ? { top_k } : {}),
+          ...(filter !== undefined ? { filter } : {}),
+        });
+        return formatRetrieval(resp);
+      }),
+  );
+
+  server.registerTool(
+    'ask',
+    {
+      description:
+        'Ask a question over a collection — returns a grounded answer with citations and a confidence verdict (when self_check / corrective are enabled).',
+      inputSchema: {
+        collection_id: z.string().min(1).describe('Collection id to answer from.'),
+        question: z.string().min(1).describe('The question to answer.'),
+        self_check: z.boolean().optional().describe('M0: groundedness self-check → confidence.'),
+        corrective: z.boolean().optional().describe('M1: corrective retrieval (relevance-gate + rewrite).'),
+        top_k: z.number().int().positive().optional(),
+      },
+    },
+    async ({ collection_id, question, self_check, corrective, top_k }) =>
+      safeToolCall('ask', async () => {
+        const answer = (await client.answers.create({
+          collection_id,
+          question,
+          ...(self_check !== undefined ? { self_check } : {}),
+          ...(corrective !== undefined ? { corrective } : {}),
+          ...(top_k !== undefined ? { top_k } : {}),
+        })) as AnswerLike;
+        return formatAnswer(answer);
+      }),
+  );
+
+  server.registerTool(
+    'list_collections',
+    {
+      description: 'List collections in the workspace.',
+      inputSchema: {
+        limit: z.number().int().positive().optional(),
+        cursor: z.string().optional(),
+      },
+    },
+    async ({ limit, cursor }) =>
+      safeToolCall('list_collections', async () => {
+        const page = await client.collections.list({
+          ...(limit !== undefined ? { limit } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
+        });
+        const items = page.items.map((c) => `- ${c.id} (${c.name})`).join('\n');
+        return page.items.length > 0 ? `Collections:\n${items}` : 'No collections.';
+      }),
+  );
+}
