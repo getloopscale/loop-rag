@@ -25,11 +25,30 @@ describe('Collections resource (T2.2)', () => {
   });
 
   it('test_collections_list_returns_cursorpage', async () => {
-    const { fetch } = recordingFetch({ data: [{ id: 'c1' }], has_more: false, next: null });
+    const { fetch } = recordingFetch({ items: [{ id: 'c1' }] });
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
     const page = await c.collections.list();
     expect(page).toBeInstanceOf(CursorPage);
     expect(await page.toArray()).toEqual([{ id: 'c1' }]);
+  });
+
+  it('test_getpage_threads_cursor_across_pages', async () => {
+    // Cursor-paginated: page 1 has next_cursor, page 2 ends. Assert the 2nd
+    // fetch carries ?cursor=c2 (getPage threads next_cursor into the query).
+    const urls: string[] = [];
+    let call = 0;
+    const fetch: FetchLike = async (url) => {
+      urls.push(url);
+      const body =
+        call++ === 0
+          ? { items: [{ id: 'w1' }], next_cursor: 'c2' }
+          : { items: [{ id: 'w2' }], next_cursor: null };
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    const all = await (await c.webhookEndpoints.list()).toArray();
+    expect(all).toEqual([{ id: 'w1' }, { id: 'w2' }]);
+    expect(urls[1]).toContain('cursor=c2');
   });
 
   it('test_resource_methods_attached_to_client', () => {
