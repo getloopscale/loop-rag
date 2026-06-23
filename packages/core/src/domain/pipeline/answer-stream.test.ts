@@ -3,6 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import { createStubGrader } from '../graders/stub-grader.js';
 import { createStubLlmProvider } from '../llm-providers/stub-llm-provider.js';
 import type { AnswerDelta, PipelineDeps } from './types.js';
 
@@ -108,21 +109,21 @@ describe('answerStreamImpl (R3.3)', () => {
 
 describe('answerStreamImpl self-check (M0)', () => {
   it('test_stream_self_check_grounded_done_confidence_high', async () => {
-    const deps = makeDeps({ grader: { gradeGroundedness: () => Promise.resolve(true) } });
+    const deps = makeDeps({ grader: createStubGrader({ grounded: true }) });
     const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
     const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
     expect(done.confidence).toBe('high');
   });
 
   it('test_stream_self_check_ungrounded_done_confidence_low', async () => {
-    const deps = makeDeps({ grader: { gradeGroundedness: () => Promise.resolve(false) } });
+    const deps = makeDeps({ grader: createStubGrader({ grounded: false }) });
     const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
     const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
     expect(done.confidence).toBe('low'); // no regen in streaming
   });
 
   it('test_stream_self_check_off_done_has_no_confidence', async () => {
-    const deps = makeDeps({ grader: { gradeGroundedness: () => Promise.resolve(true) } });
+    const deps = makeDeps({ grader: createStubGrader({ grounded: true }) });
     const events = await collectDeltas(answerStreamImpl(deps, 'q'));
     const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
     expect(done.confidence).toBeUndefined();
@@ -130,7 +131,10 @@ describe('answerStreamImpl self-check (M0)', () => {
 
   it('test_stream_self_check_grader_throws_is_failsoft', async () => {
     const deps = makeDeps({
-      grader: { gradeGroundedness: () => Promise.reject(new Error('grader down')) },
+      grader: {
+        gradeGroundedness: () => Promise.reject(new Error('grader down')),
+        gradeRelevance: () => Promise.resolve(true),
+      },
     });
     const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
     const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;

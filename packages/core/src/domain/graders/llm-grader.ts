@@ -20,6 +20,13 @@ export const GROUNDEDNESS_SYSTEM_PROMPT =
   "Give a binary score 'yes' or 'no'. 'Yes' means that the answer is grounded in / supported by the set of facts. " +
   "Respond with only the single word 'yes' or 'no'.";
 
+/** Verbatim CRAG relevance grader prompt (blueprint § T3-a) + an output directive. */
+export const RELEVANCE_SYSTEM_PROMPT =
+  'You are a grader assessing relevance of retrieved documents to a user question. ' +
+  'If the documents contain keyword(s) or semantic meaning related to the question, grade them as relevant. ' +
+  "Give a binary score 'yes' or 'no' to indicate whether the documents are relevant to the question. " +
+  "Respond with only the single word 'yes' or 'no'.";
+
 function facts(chunks: readonly ScoredChunk[]): string {
   return chunks.map((c) => c.text).join('\n\n');
 }
@@ -60,6 +67,32 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
       const verdict = parseBinary(result.text);
       if (verdict === null) {
         throw new GraderError(`ungradeable grader reply: ${result.text.slice(0, 80)}`);
+      }
+      return verdict;
+    },
+
+    async gradeRelevance(
+      question: string,
+      chunks: readonly ScoredChunk[],
+      opts: GradeOptions = {},
+    ): Promise<boolean> {
+      // EC: empty retrieval cannot be relevant — no LLM call.
+      if (chunks.length === 0) return false;
+
+      const messages: Message[] = [
+        { role: 'system', content: RELEVANCE_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: `Question: ${question}\n\nRetrieved documents:\n\n${facts(chunks)}`,
+        },
+      ];
+      const result = await llmProvider.generate(
+        messages,
+        opts.signal !== undefined ? { signal: opts.signal } : {},
+      );
+      const verdict = parseBinary(result.text);
+      if (verdict === null) {
+        throw new GraderError(`ungradeable relevance reply: ${result.text.slice(0, 80)}`);
       }
       return verdict;
     },

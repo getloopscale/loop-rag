@@ -22,8 +22,8 @@ import { AnswerSchema } from '../../contract/answer/answer.js';
 import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
+import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { buildMessages } from './_internal/prompt.js';
-import { queryImpl } from './query.js';
 import { PipelineError } from './types.js';
 import type { AnswerOptions, PipelineDeps } from './types.js';
 
@@ -43,7 +43,7 @@ export async function answerImpl(
   const createdAt = new Date().toISOString();
 
   try {
-    const chunks = await queryImpl(deps, question, opts);
+    const chunks = await correctiveRetrieve(deps, question, opts);
     const { messages, shortIdMap } = buildMessages(question, chunks);
 
     const generateOpts: GenerateOptions = {};

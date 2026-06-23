@@ -10,7 +10,7 @@ import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
 import { buildMessages } from './_internal/prompt.js';
-import { queryImpl } from './query.js';
+import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { PipelineError } from './types.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
@@ -29,7 +29,7 @@ export async function* answerStreamImpl(
     });
   }
 
-  const chunks = await queryImpl(deps, question, opts);
+  const chunks = await correctiveRetrieve(deps, question, opts);
   const { messages, shortIdMap } = buildMessages(question, chunks);
 
   const generateOpts: GenerateOptions = {};

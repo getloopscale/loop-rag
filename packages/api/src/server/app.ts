@@ -26,6 +26,7 @@ import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
 import { createAnswerPipeline } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
+import type { QueryRewriter } from 'looprag/query-rewriter';
 import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
 import { HTTPException } from 'hono/http-exception';
@@ -54,6 +55,7 @@ import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectGrader } from './providers/grader-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
+import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
@@ -149,6 +151,12 @@ export interface CreateAppOptions {
    * grader (the stub LLM provider fail-softs since it won't emit yes/no).
    */
   readonly grader?: Grader;
+  /**
+   * M1 crag-corrective — injectable query rewriter. When absent, an LLM-backed
+   * rewriter reusing the selected `llmProvider` is built. Invoked only when a
+   * request sets `corrective=true`; tests inject a deterministic stub.
+   */
+  readonly rewriter?: QueryRewriter;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -285,6 +293,9 @@ function buildPipelineDeps(options: CreateAppOptions): {
   const grader = selectGrader(
     options.grader !== undefined ? { explicit: options.grader } : { llmProvider },
   );
+  const rewriter = selectQueryRewriter(
+    options.rewriter !== undefined ? { explicit: options.rewriter } : { llmProvider },
+  );
   const pipeline =
     options.pipeline ??
     (options.pool !== undefined && retriever !== undefined
@@ -299,6 +310,7 @@ function buildPipelineDeps(options: CreateAppOptions): {
           reranker,
           llmProvider,
           ...(grader !== undefined ? { grader } : {}),
+          ...(rewriter !== undefined ? { rewriter } : {}),
         })
       : undefined);
   return { retriever, pipeline, reranker };
