@@ -25,7 +25,7 @@ describe('Answers resource (T2.2 + T3.1)', () => {
       return new Response(JSON.stringify({ id: 'a1' }), { status: 200 });
     };
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
-    const out = await c.answers.create({ question: 'q' } as never);
+    const out = await c.answers.create({ question: 'q', collection_id: 'c1' });
     expect(out).toEqual({ id: 'a1' });
     expect(url).toBe('http://h/v1/answers');
   });
@@ -39,7 +39,7 @@ describe('Answers resource (T2.2 + T3.1)', () => {
     };
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
     const out: AnswerDelta[] = [];
-    for await (const d of c.answers.stream({ question: 'q' } as never)) out.push(d);
+    for await (const d of c.answers.stream({ question: 'q', collection_id: 'c1' })) out.push(d);
     expect(out.map((d) => d.type)).toEqual(['delta', 'done']);
   });
 });

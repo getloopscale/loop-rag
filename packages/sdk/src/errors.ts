@@ -21,6 +21,8 @@ export class RagError extends Error {
 export interface ApiErrorBody {
   readonly error?: string;
   readonly message?: string;
+  /** Human-readable context some handlers return instead of `message`. */
+  readonly detail?: string;
   readonly [key: string]: unknown;
 }
 
@@ -40,7 +42,8 @@ export class RagAPIError extends RagError {
 
   constructor(status: number, body: ApiErrorBody | undefined, headers: Headers | undefined) {
     const code = body?.error;
-    const detail = body?.message ?? code ?? 'unknown error';
+    // M3: handlers put context in `message` OR `detail` — surface either.
+    const detail = body?.message ?? body?.detail ?? code ?? 'unknown error';
     super(`HTTP ${status}: ${detail}`);
     this.status = status;
     this.headers = headers;
@@ -92,14 +95,6 @@ export class RagConnectionError extends RagError {
   constructor(message = 'Connection error', cause?: unknown) {
     super(message);
     this.cause = cause;
-  }
-}
-
-/** A connection that exceeded the configured/observed timeout. */
-export class RagConnectionTimeoutError extends RagConnectionError {
-  override readonly name = 'RagConnectionTimeoutError';
-  constructor(cause?: unknown) {
-    super('Connection timed out', cause);
   }
 }
 

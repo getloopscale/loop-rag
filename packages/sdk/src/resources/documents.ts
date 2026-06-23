@@ -10,7 +10,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { DocumentContent, ListQuery } from '../types.js';
+import type { DocumentContent, DocumentSummary, ListQuery } from '../types.js';
 
 
 export class Documents extends APIResource {
@@ -54,7 +54,7 @@ export class Documents extends APIResource {
   content(id: string): Promise<DocumentContent> {
     return this.client.get<DocumentContent>(`/v1/documents/${id}/content`);
   }
-  summary(id: string): Promise<DocumentContent> {
-    return this.client.get<DocumentContent>(`/v1/documents/${id}/summary`);
+  summary(id: string): Promise<DocumentSummary> {
+    return this.client.get<DocumentSummary>(`/v1/documents/${id}/summary`);
   }
 }
