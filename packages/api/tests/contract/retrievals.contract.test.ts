@@ -385,8 +385,9 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
   });
 
   it('behavioral parity: every SUPPORTED_OPERATORS value is accepted over HTTP', async () => {
-    // The handler's allow-list is derived from the lib's SUPPORTED_OPERATORS, so
-    // a representative filter using each operator must NOT return unsupported_operator.
+    // Parity is structural: the HTTP filter reuses the lib's MetadataFilterSchema
+    // (single gate), so a representative filter using each lib-supported operator
+    // must be accepted (200) over HTTP — proving HTTP surface == lib surface.
     const samples: Record<string, unknown> = {
       $eq: { a: { $eq: 'x' } },
       $ne: { a: { $ne: 'x' } },

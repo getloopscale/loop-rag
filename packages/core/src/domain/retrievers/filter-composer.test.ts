@@ -45,10 +45,19 @@ describe('filter-composer M4 — $not condition-wrapper', () => {
     expect(where).toContain('IS NULL OR NOT');
   });
 
-  it('test_not_over_operator_object_emits_plain_not', () => {
-    // operator-object inner → plain NOT(inner) (EC-2 pinned behavior)
+  it('test_not_over_single_field_operator_object_is_null_safe', () => {
+    // single-field operator-object inner → NULL-safe so absent-key rows match
+    // (Mongo $not semantics), e.g. {$not:{score:{$gt:5}}} (EC-2 absorbed).
     const { where } = composeFilter({ $not: { score: { $gt: 5 } } }, b());
-    expect(where).toContain('NOT (');
+    expect(where).toContain('IS NULL OR NOT');
+    expect(where).toContain('jsonb_typeof');
+  });
+
+  it('test_not_over_multi_field_emits_plain_not', () => {
+    // multi-field inner → plain NOT(inner); absent-key semantics ambiguous.
+    const { where } = composeFilter({ $not: { a: 'x', b: 'y' } }, b());
+    expect(where).toMatch(/^NOT \(/);
+    expect(where).not.toContain('IS NULL OR');
   });
 
   it('test_not_rejects_array', () => {
