@@ -71,6 +71,14 @@ describe('createLlmGrader (M0, ADR D1)', () => {
     await expect(g.gradeGroundedness('x', [chunk('y')])).rejects.toBeInstanceOf(GraderError);
   });
 
+  it('test_llm_grader_anchors_verdict_avoids_buried_mismatch', async () => {
+    // First-match-win would wrongly read the leading "yes"; the real verdict is the
+    // anchored leading token. Anchored parse → "no, ..." → false.
+    const { provider } = fakeLlm('no, the answer says yes but it is not grounded');
+    const g = createLlmGrader(provider);
+    expect(await g.gradeGroundedness('x', [chunk('y')])).toBe(false);
+  });
+
   it('uses the verbatim groundedness system prompt + threads the signal', async () => {
     const { provider, last } = fakeLlm('yes');
     const g = createLlmGrader(provider);

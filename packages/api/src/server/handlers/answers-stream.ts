@@ -97,7 +97,10 @@ export const answersStreamRouteDefs = [
           'cross-encoder reorders only when the server runs with `LOOPRAG_RERANKER=local`. The ' +
           '`event: error` `data` is `{"error": <code>}` where `<code>` is one of: `streaming_failed` ' +
           '(provider lacks streaming), `llm_unavailable`, `embedder_unavailable`, `retrieval_infra_error`, ' +
-          '`retrieval_failed`, `rerank_infra_error`, `internal_error`.',
+          '`retrieval_failed`, `rerank_infra_error`, `internal_error`. When `self_check=true`, the `done` ' +
+          'frame `data` carries an optional `confidence` (`high` | `low`) — unlike the sync `/v1/answers` ' +
+          'endpoint, the stream never returns `medium` because it does not regenerate (the answer is ' +
+          'already delivered); a grader failure omits `confidence` (fail-soft).',
         content: { 'text/event-stream': { schema: oz.string() } },
       },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
