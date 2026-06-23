@@ -24,7 +24,7 @@ M0 (self-check) ──▶ M1 (corrective) ──▶ M3 (web fallback, Tavily)
 
 ---
 
-## M0 — [ ] Self-RAG groundedness self-check (`self_check` flag → `Answer.confidence`)
+## M0 — [x] Self-RAG groundedness self-check (`self_check` flag → `Answer.confidence`)
 
 **Objective:** Add an opt-in `self_check` flag to `POST /v1/answers` (+ `/v1/answers/stream`) that, after generation, runs an LLM groundedness grader over (answer, retrieved chunks) and maps the verdict to the existing `Answer.confidence` (`high|medium|low`); on a "not grounded" verdict, regenerate once, then flag `confidence: low` if still ungrounded. Introduces the `Grader` port (DIP, stubbable). **Zero new runtime dependencies.**
 
@@ -45,7 +45,7 @@ M0 (self-check) ──▶ M1 (corrective) ──▶ M3 (web fallback, Tavily)
 
 ---
 
-## M1 — [ ] CRAG relevance-gate + query-rewrite (`corrective` flag)
+## M1 — [x] CRAG relevance-gate + query-rewrite (`corrective` flag)
 
 **Objective:** Add an opt-in `corrective` flag that, before generation, grades retrieved-chunk relevance (default: threshold on the existing cross-encoder `rerank_score`; optional strict LLM relevance grader) and, when too few chunks pass, rewrites the query (LLM) and re-retrieves once internally (NO web). Proceeds with the relevant subset. **Zero new runtime dependencies.**
 
