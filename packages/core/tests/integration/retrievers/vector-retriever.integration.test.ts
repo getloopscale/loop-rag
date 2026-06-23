@@ -437,6 +437,29 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     const params = RetrieveParamsSchema.parse({ query: 'alpha', top_k: 10, filter: { $not: { color: 'red' } } });
     const out = await r.retrieve(params);
     expect(out).toHaveLength(2);
+    const colors = out.map((c) => (c.metadata as { color?: string }).color ?? '(absent)').sort();
+    expect(colors).toEqual(['(absent)', 'blue']);
+  });
+
+  it('integration_filter_not_operator_object_absent_key_matches — $not over {$gt} matches absent-key rows', async () => {
+    const pool = await getPool();
+    const collection = makeCollectionRow();
+    const doc = makeDocumentRow(collection.id as string);
+    const chunks = [
+      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { score: 9 } }),
+      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: { score: 1 } }),
+      makeChunkRow(doc.id as string, collection.id as string, 2, 'alpha', { metadata: {} }), // absent score
+    ];
+    await seedCorpus(pool, collection, [doc], chunks);
+
+    const r = createVectorRetriever({ pool, embedder: stubEmbedder });
+    // {$not:{score:{$gt:5}}} = NOT(score>5) → score<=5 OR score absent (Mongo semantics).
+    const params = RetrieveParamsSchema.parse({ query: 'alpha', top_k: 10, filter: { $not: { score: { $gt: 5 } } } });
+    const out = await r.retrieve(params);
+    // score:1 (<=5) + the absent-score row match; score:9 (>5) is excluded.
+    expect(out).toHaveLength(2);
+    const scores = out.map((c) => (c.metadata as { score?: number }).score ?? -1).sort((a, z) => a - z);
+    expect(scores).toEqual([-1, 1]); // -1 = absent
   });
 
   it('integration_filter_eq_no_regression_real_pgvector — $eq still excludes absent-key rows', async () => {
