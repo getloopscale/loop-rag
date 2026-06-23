@@ -142,9 +142,11 @@ export function registerAnswersRoutes(
         self_check: req.self_check,
         corrective: req.corrective,
       });
-      // M5 rag-analytics: fail-soft, privacy-clean event (NO question text).
+      // M5 rag-analytics: fire-and-forget, fail-soft, privacy-clean event (NO
+      // question text). `void` keeps the INSERT off the response hot path;
+      // `recordAnalyticsSafe` swallows errors (no unhandled rejection). ADR D2 refined.
       const resultCount = answer.retrieved_chunks?.length ?? 0;
-      await recordAnalyticsSafe(deps.analyticsSink, {
+      void recordAnalyticsSafe(deps.analyticsSink, {
         workspace_id: getPrincipal(c).workspaceId,
         collection_id: req.collection_id,
         operation: 'answer',

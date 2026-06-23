@@ -11,8 +11,9 @@ import type { Answer } from '@usetheo/rag/contract/answer';
 import type { Retriever } from '@usetheo/rag/retrievers';
 
 import { createApp } from '../../src/server/app.js';
+import { pumpAnswerStream, type AnswerStreamRequest, type SSEWriter } from '../../src/server/handlers/answers-stream.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
-import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';
+import { recordAnalyticsSafe, type AnalyticsSink, type QueryEvent } from '../../src/server/store/analytics-sink.js';
 
 function makeRecordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
   const events: QueryEvent[] = [];
@@ -159,11 +160,135 @@ describe('M5 analytics emission (T3.1)', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ query: 'q', collection_id: cid, strategy: 'vector', top_k: 5 }),
     });
-    // The retrieval handler's own try/catch maps a thrown analytics error; the
-    // sink contract is fail-soft, so a compliant sink never throws. Here we use a
-    // deliberately NON-compliant sink to prove the handler is not broken by it:
-    // the response must still be 200 (the sink rejection is awaited but the
-    // handler treats analytics as best-effort). NOTE: real sinks never throw.
+    // Even a deliberately NON-compliant (throwing) sink must not break the
+    // response: `void recordAnalyticsSafe(...)` fire-and-forgets + swallows. 200.
     expect(res.status).toBe(200);
+  });
+
+  it('test_throwing_sink_does_not_fail_answer', async () => {
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: makeStubPipeline(),
+      analyticsSink: throwingSink,
+    });
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'q', collection_id: cid }),
+    });
+    expect(res.status).toBe(200);
+  });
+});
+
+// ---- Stream emission (EC-2) + recordAnalyticsSafe unit, via the pump seam ----
+
+function fakeWriter(): { writer: SSEWriter; fireAbort: () => void; setAborted: (v: boolean) => void } {
+  let aborted = false;
+  let abortListener: (() => void) | undefined;
+  const writer: SSEWriter = {
+    get aborted() {
+      return aborted;
+    },
+    onAbort(listener) {
+      abortListener = listener;
+    },
+    writeSSE() {
+      return Promise.resolve();
+    },
+  };
+  return { writer, fireAbort: () => abortListener?.(), setAborted: (v) => { aborted = v; } };
+}
+
+function streamPipeline() {
+  return {
+    ingest: vi.fn(),
+    query: vi.fn(),
+    answer: vi.fn(),
+    async *answerStream() {
+      yield {
+        type: 'citations' as const,
+        citations: [],
+        retrieved_chunks: [
+          {
+            id: 'chk_0xxxxxxxxxxxxxxxxxxxxxxx',
+            text: 'c',
+            score: 0.9,
+            index: 0,
+            metadata: {},
+            document_id: 'doc_0xxxxxxxxxxxxxxxxxxxxxxx',
+            document_name: 'd.txt',
+            document_metadata: {},
+            links: {},
+          },
+        ],
+      };
+      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '', confidence: 'high' as const };
+    },
+  };
+}
+
+const STREAM_REQ: AnswerStreamRequest = { question: 'SECRET STREAM QUESTION', top_k: 5, collection_id: 'col_x' };
+
+describe('M5 stream analytics emission (EC-2)', () => {
+  it('test_stream_emits_once_without_question_text', async () => {
+    const { sink, events } = makeRecordingSink();
+    const { writer } = fakeWriter();
+    await pumpAnswerStream(writer, streamPipeline(), STREAM_REQ, {
+      sink,
+      workspaceId: 'ws_1',
+      startedAt: Date.now(),
+    });
+    expect(events).toHaveLength(1); // exactly once
+    const e = events[0]!;
+    expect(e.operation).toBe('answer');
+    expect(e.result_count).toBe(1);
+    expect(e.empty_retrieval).toBe(false);
+    expect(e.confidence).toBe('high');
+    expect(e.total_tokens).toBeUndefined(); // stream does not surface usage (documented)
+    expect(JSON.stringify(e)).not.toContain('SECRET STREAM QUESTION');
+  });
+
+  it('test_stream_abort_emits_at_most_once_failsoft', async () => {
+    const { sink, events } = makeRecordingSink();
+    const fw = fakeWriter();
+    fw.setAborted(true); // client already disconnected before any write
+    fw.fireAbort();
+    await expect(
+      pumpAnswerStream(fw.writer, streamPipeline(), STREAM_REQ, { sink, workspaceId: 'ws_1', startedAt: Date.now() }),
+    ).resolves.toBeUndefined();
+    expect(events.length).toBeLessThanOrEqual(1); // never double-emits
+  });
+
+  it('test_stream_throwing_sink_never_breaks_the_pump', async () => {
+    const { writer } = fakeWriter();
+    await expect(
+      pumpAnswerStream(writer, streamPipeline(), STREAM_REQ, { sink: throwingSink, workspaceId: 'ws_1', startedAt: Date.now() }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('recordAnalyticsSafe (M5 belt-and-suspenders)', () => {
+  it('test_swallows_a_rejecting_sink', async () => {
+    await expect(
+      recordAnalyticsSafe(throwingSink, {
+        workspace_id: 'ws_1',
+        operation: 'retrieval',
+        result_count: 0,
+        empty_retrieval: true,
+        latency_ms: 1,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('test_noop_when_sink_undefined', async () => {
+    await expect(
+      recordAnalyticsSafe(undefined, {
+        workspace_id: 'ws_1',
+        operation: 'retrieval',
+        result_count: 0,
+        empty_retrieval: true,
+        latency_ms: 1,
+      }),
+    ).resolves.toBeUndefined();
   });
 });

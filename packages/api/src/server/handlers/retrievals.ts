@@ -181,8 +181,12 @@ export function registerRetrievalsRoutes(
           ...(req.rerank_top_n !== undefined ? { top_n: req.rerank_top_n } : {}),
         });
       }
-      // M5 rag-analytics: fail-soft, privacy-clean event (NO query text).
-      await recordAnalyticsSafe(deps.analyticsSink, {
+      // M5 rag-analytics: fire-and-forget, fail-soft, privacy-clean event (NO
+      // query text). `void` keeps the analytics INSERT OFF the response hot path
+      // (latency); `recordAnalyticsSafe` swallows all errors so there is no
+      // unhandled rejection. The recording sink pushes synchronously, so tests
+      // observe the event deterministically (ADR D2 refined).
+      void recordAnalyticsSafe(deps.analyticsSink, {
         workspace_id: getPrincipal(c).workspaceId,
         collection_id: req.collection_id,
         operation: 'retrieval',

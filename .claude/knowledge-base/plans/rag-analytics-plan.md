@@ -110,8 +110,8 @@ Per `rules/architecture.md`: the `query_events` table lives in `packages/core` i
 
 - **Decision:** Injectable `AnalyticsSink` (DIP) with `record(event): Promise<void>` that NEVER throws (catch + log), a no-op impl, and a pg impl. `resolveAnalyticsSink({explicit, pool, env})` returns no-op when `env.THEORAG_ANALYTICS === 'off'` OR no pool — mirroring `reranker-selection.ts`.
 - **Rationale:** analytics is observability, never a request-breaker (same discipline as the dogfood-run WARN-only invariant); the opt-out MUST gate persistence (closing anythingllm's gap where `DISABLE_TELEMETRY` skips only the client).
-- **Alternatives considered:** (a) throw-on-error — rejected: breaks the request. (b) env gates client only — rejected: anythingllm's documented gap. (c) async fire-and-forget without await — rejected: unhandled-rejection risk + non-deterministic tests; awaited-fail-soft is simpler.
-- **Consequences:** handler awaits the sink but a failure is swallowed; no-op sink in tests + when disabled.
+- **Alternatives considered:** (a) throw-on-error — rejected: breaks the request. (b) env gates client only — rejected: anythingllm's documented gap. (c) awaited-fail-soft on the hot path — rejected during /review (architecture + domain MEDIUM): awaiting the INSERT adds DB round-trip latency to every retrieval/answer response. **Refined decision: fire-and-forget (`void recordAnalyticsSafe(...)`) for the non-stream emits** — `recordAnalyticsSafe` swallows all errors so there is NO unhandled rejection, and the recording sink pushes synchronously so contract tests stay deterministic. The stream emit stays awaited (it runs in `finally` AFTER the SSE flush, so it is off the user's critical path anyway).
+- **Consequences:** non-stream handlers do NOT block the response on the analytics INSERT (latency off the hot path); a failure is swallowed; no-op sink in tests + when disabled.
 
 ### D3 — Live aggregation + documented retention, no rollup table
 
