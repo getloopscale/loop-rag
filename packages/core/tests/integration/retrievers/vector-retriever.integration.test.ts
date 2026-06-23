@@ -399,6 +399,63 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
       client.release();
     }
   });
+
+  // ---- M4: NULL-safe negation against real pgvector (the gap r2r never tested) ----
+
+  it('integration_filter_ne_absent_key_matches_real_pgvector — $ne matches rows lacking the key', async () => {
+    const pool = await getPool();
+    const collection = makeCollectionRow();
+    const doc = makeDocumentRow(collection.id as string);
+    const chunks = [
+      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { color: 'red' } }),
+      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: { color: 'blue' } }),
+      makeChunkRow(doc.id as string, collection.id as string, 2, 'alpha', { metadata: {} }), // absent key
+    ];
+    await seedCorpus(pool, collection, [doc], chunks);
+
+    const r = createVectorRetriever({ pool, embedder: stubEmbedder });
+    const params = RetrieveParamsSchema.parse({ query: 'alpha', top_k: 10, filter: { color: { $ne: 'red' } } });
+    const out = await r.retrieve(params);
+    // blue + the absent-key row match $ne:'red'; the red row is excluded.
+    expect(out).toHaveLength(2);
+    const colors = out.map((c) => (c.metadata as { color?: string }).color ?? '(absent)').sort();
+    expect(colors).toEqual(['(absent)', 'blue']);
+  });
+
+  it('integration_filter_not_absent_key_matches_real_pgvector — $not matches rows lacking the key', async () => {
+    const pool = await getPool();
+    const collection = makeCollectionRow();
+    const doc = makeDocumentRow(collection.id as string);
+    const chunks = [
+      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { color: 'red' } }),
+      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: { color: 'blue' } }),
+      makeChunkRow(doc.id as string, collection.id as string, 2, 'alpha', { metadata: {} }),
+    ];
+    await seedCorpus(pool, collection, [doc], chunks);
+
+    const r = createVectorRetriever({ pool, embedder: stubEmbedder });
+    const params = RetrieveParamsSchema.parse({ query: 'alpha', top_k: 10, filter: { $not: { color: 'red' } } });
+    const out = await r.retrieve(params);
+    expect(out).toHaveLength(2);
+  });
+
+  it('integration_filter_eq_no_regression_real_pgvector — $eq still excludes absent-key rows', async () => {
+    const pool = await getPool();
+    const collection = makeCollectionRow();
+    const doc = makeDocumentRow(collection.id as string);
+    const chunks = [
+      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { color: 'red' } }),
+      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: {} }),
+    ];
+    await seedCorpus(pool, collection, [doc], chunks);
+
+    const r = createVectorRetriever({ pool, embedder: stubEmbedder });
+    const params = RetrieveParamsSchema.parse({ query: 'alpha', top_k: 10, filter: { color: 'red' } });
+    const out = await r.retrieve(params);
+    // $eq is NOT NULL-safe: only the red row matches; the absent-key row is excluded.
+    expect(out).toHaveLength(1);
+    expect((out[0]?.metadata as { color?: string }).color).toBe('red');
+  });
 });
 
 /* ============================================================ */

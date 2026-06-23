@@ -43,10 +43,12 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     expect(b.getParams()).toEqual(['dept', 'sales']);
   });
 
-  it('$ne emits SQL <> operator', () => {
+  it('$ne emits NULL-safe negation (M4 ADR D2 — absent-key row matches)', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: { $ne: 'mkt' } }, b);
-    expect(r.where).toBe('c.metadata->>$1::text <> $2::text');
+    expect(r.where).toBe(
+      '(c.metadata->>$1::text IS NULL OR NOT (c.metadata->>$1::text = $2::text))',
+    );
     expect(b.getParams()).toEqual(['dept', 'mkt']);
   });
 
@@ -85,10 +87,12 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     expect(b.getParams()).toEqual(['tier', ['gold', 'plat']]);
   });
 
-  it('$nin negates the ANY array expression', () => {
+  it('$nin emits NULL-safe negation of the ANY array (M4 ADR D2)', () => {
     const b = freshBuilder();
     const r = composeFilter({ tier: { $nin: ['gold'] } }, b);
-    expect(r.where).toBe('NOT (c.metadata->>$1::text = ANY($2::text[]))');
+    expect(r.where).toBe(
+      '(c.metadata->>$1::text IS NULL OR NOT (c.metadata->>$1::text = ANY($2::text[])))',
+    );
     expect(b.getParams()).toEqual(['tier', ['gold']]);
   });
 

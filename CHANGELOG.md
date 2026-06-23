@@ -8,10 +8,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Metadata-filter operators `$ne`, `$nin`, `$or` are now accepted on `POST /v1/retrievals` (and `/v1/answers` filter blocks), plus a new `$not` negation operator — the HTTP API now exposes the full operator surface the engine already supported (M4) (#roadmap-M4)
 - Roadmap amended: added M4 Metadata-filter parity (`$ne`/`$nin`/`$or` over HTTP + SDK + OpenAPI) + `$not` negation (`/roadmap-feature filter-parity`)
 - Roadmap amended: added M5 RAG query analytics — aggregate, privacy-first (no raw query text), extends the M2 measure→improve loop (`/roadmap-feature rag-analytics`)
 
 ### Changed
+- Metadata-filter negation (`$ne`/`$nin`/`$not`) is now **NULL-safe**: a document whose metadata lacks the filtered key now correctly matches a negation (Mongo semantics), instead of being silently dropped (M4) (#roadmap-M4)
+- Empty `$or: []` now correctly matches nothing (was: matched everything) (M4) (#roadmap-M4)
 
 ### Deprecated
 

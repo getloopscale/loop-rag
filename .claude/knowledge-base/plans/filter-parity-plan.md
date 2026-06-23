@@ -309,7 +309,9 @@ VERIFY:  pnpm --filter looprag test -- "filter-composer|metadata-filter"
 ### T2.1 — Expand HTTP allow-list + parity test
 
 #### Objective
-Add the four operators to `ALLOWED_OPERATORS`, recurse into `$not` in `findUnsupportedOperator`, and assert the HTTP set equals the library set.
+Accept the four operators over HTTP and guarantee HTTP==lib parity.
+
+> **Implementation refinement (TDD-discovered):** the original mechanism (keep an `ALLOWED_OPERATORS` allow-list derived from `SUPPORTED_OPERATORS` + `findUnsupportedOperator`) turned out REDUNDANT — `MetadataFilterSchema` (the shared lib contract, already reused at parse) rejects unknown operators via `.strict()` + `validateKeys`. Keeping a second gate would be dead/duplicate code (violates KISS + risks a code-quality dead-code finding). **Final design: remove the allow-list entirely; `MetadataFilterSchema` is the single operator gate.** Parity becomes STRUCTURAL (HTTP reuses the lib schema, so drift is impossible) and is proven BEHAVIORALLY (a contract test asserts every `SUPPORTED_OPERATORS` value is accepted over HTTP). Unknown ops (`$regex`) now return `422 invalid_request` (from the schema) instead of `unsupported_operator`.
 
 #### Why this step (action + reasoning)
 
