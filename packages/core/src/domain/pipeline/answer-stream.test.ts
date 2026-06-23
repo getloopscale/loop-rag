@@ -142,3 +142,39 @@ describe('answerStreamImpl self-check (M0)', () => {
     expect(done.confidence).toBeUndefined(); // fail-soft
   });
 });
+
+describe('answerStreamImpl corrective (M1)', () => {
+  function chunkOf(id: string, text: string) {
+    return {
+      id: `chk_${id.padStart(7, '0')}`,
+      text,
+      score: 0.9,
+      index: 0,
+      metadata: {},
+      document_id: 'doc_1',
+      document_name: 't',
+      document_metadata: {},
+      links: {},
+    };
+  }
+
+  it('stream_corrective_rewrites_when_irrelevant', async () => {
+    const better = chunkOf('7654321', 'better');
+    const retriever = {
+      retrieve: (p: { query: string }) =>
+        Promise.resolve(
+          (({ q: [chunkOf('1234567', 'bad')], 'better q': [better] }) as Record<string, ReturnType<typeof chunkOf>[]>)[
+            p.query
+          ] ?? [],
+        ),
+    };
+    const deps = makeDeps({
+      retriever,
+      grader: { gradeGroundedness: () => Promise.resolve(true), gradeRelevance: () => Promise.resolve(false) },
+      rewriter: { rewrite: () => Promise.resolve('better q') },
+    });
+    const events = await collectDeltas(answerStreamImpl(deps, 'q', { corrective: true }));
+    const citations = events.find((e) => e.type === 'citations') as Extract<AnswerDelta, { type: 'citations' }>;
+    expect(citations.retrieved_chunks).toEqual([better]); // stream generated from re-retrieved chunks
+  });
+});

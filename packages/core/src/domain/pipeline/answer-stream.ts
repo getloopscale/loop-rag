@@ -9,8 +9,8 @@ import type { Confidence } from '../../contract/answer/answer.js';
 import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';
-import { buildMessages } from './_internal/prompt.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
+import { buildMessages } from './_internal/prompt.js';
 import { PipelineError } from './types.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
