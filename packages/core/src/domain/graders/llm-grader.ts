@@ -1,0 +1,63 @@
+/**
+ * LLM-backed groundedness grader (M0, ADR D1).
+ *
+ * Reuses the existing `LlmProvider.generate()` (no port expansion, zero new
+ * deps): asks the LLM the verbatim Self-RAG groundedness question and parses a
+ * binary yes/no from the reply. An ungradeable reply raises `GraderError` (the
+ * caller fail-softs per ADR D3).
+ *
+ * Prompt adopted verbatim from the discovery blueprint § T3-b
+ * (.claude/knowledge-base/references/langgraph/examples/rag/langgraph_self_rag.ipynb).
+ */
+import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { LlmProvider, Message } from '../llm-providers/types.js';
+
+import { GraderError, type GradeOptions, type Grader } from './types.js';
+
+/** Verbatim groundedness grader prompt (blueprint § T3-b) + an output directive. */
+export const GROUNDEDNESS_SYSTEM_PROMPT =
+  'You are a grader assessing whether an LLM generation is grounded in / supported by a set of retrieved facts. ' +
+  "Give a binary score 'yes' or 'no'. 'Yes' means that the answer is grounded in / supported by the set of facts. " +
+  "Respond with only the single word 'yes' or 'no'.";
+
+function facts(chunks: readonly ScoredChunk[]): string {
+  return chunks.map((c) => c.text).join('\n\n');
+}
+
+/** Parse the first standalone yes/no token (case-insensitive). */
+function parseBinary(text: string): boolean | null {
+  const m = /\b(yes|no)\b/i.exec(text);
+  if (m === null) return null;
+  return m[1]!.toLowerCase() === 'yes';
+}
+
+/** Build a groundedness grader backed by an `LlmProvider`. */
+export function createLlmGrader(llmProvider: LlmProvider): Grader {
+  return {
+    async gradeGroundedness(
+      answer: string,
+      chunks: readonly ScoredChunk[],
+      opts: GradeOptions = {},
+    ): Promise<boolean> {
+      // EC: an answer cannot be grounded in an empty fact set — no LLM call.
+      if (chunks.length === 0) return false;
+
+      const messages: Message[] = [
+        { role: 'system', content: GROUNDEDNESS_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: `Set of facts:\n\n${facts(chunks)}\n\nLLM generation: ${answer}`,
+        },
+      ];
+      const result = await llmProvider.generate(
+        messages,
+        opts.signal !== undefined ? { signal: opts.signal } : {},
+      );
+      const verdict = parseBinary(result.text);
+      if (verdict === null) {
+        throw new GraderError(`ungradeable grader reply: ${result.text.slice(0, 80)}`);
+      }
+      return verdict;
+    },
+  };
+}
