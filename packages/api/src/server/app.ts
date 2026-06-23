@@ -21,6 +21,7 @@ import {
   createTiktokenTokenizer,
 } from 'looprag/chunkers';
 import type { Embedder } from 'looprag/embedders';
+import type { Grader } from 'looprag/graders';
 import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
 import { createAnswerPipeline } from 'looprag/pipeline';
@@ -51,6 +52,7 @@ import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
+import { selectGrader } from './providers/grader-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
@@ -140,6 +142,13 @@ export interface CreateAppOptions {
    * handler (post-retrieve rerank step). Tests inject a reordering stub.
    */
   readonly reranker?: Reranker;
+  /**
+   * M0 self-rag-self-check — injectable groundedness Grader. When absent, an
+   * LLM-backed grader reusing the selected `llmProvider` is built. Invoked only
+   * when a request sets `self_check=true`; tests inject a deterministic stub
+   * grader (the stub LLM provider fail-softs since it won't emit yes/no).
+   */
+  readonly grader?: Grader;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -268,6 +277,14 @@ function buildPipelineDeps(options: CreateAppOptions): {
   const reranker = selectReranker(
     options.reranker !== undefined ? { explicit: options.reranker } : {},
   );
+  // M0: hoist the LlmProvider so the answer pipeline AND the groundedness grader
+  // reuse the SAME instance (zero new deps).
+  const llmProvider = selectLlmProvider(
+    options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
+  );
+  const grader = selectGrader(
+    options.grader !== undefined ? { explicit: options.grader } : { llmProvider },
+  );
   const pipeline =
     options.pipeline ??
     (options.pool !== undefined && retriever !== undefined
@@ -280,9 +297,8 @@ function buildPipelineDeps(options: CreateAppOptions): {
           embedder,
           retriever,
           reranker,
-          llmProvider: selectLlmProvider(
-            options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
-          ),
+          llmProvider,
+          ...(grader !== undefined ? { grader } : {}),
         })
       : undefined);
   return { retriever, pipeline, reranker };

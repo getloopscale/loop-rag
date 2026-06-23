@@ -69,6 +69,10 @@
       "types": "./src/domain/rerankers/index.ts",
       "default": "./src/domain/rerankers/index.ts"
     },
+    "./graders": {
+      "types": "./src/domain/graders/index.ts",
+      "default": "./src/domain/graders/index.ts"
+    },
     "./llm-providers": {
       "types": "./src/domain/llm-providers/index.ts",
       "default": "./src/domain/llm-providers/index.ts"

@@ -52,6 +52,9 @@ export interface AnswerStreamRequest {
   /** r4-api-reranking: opt-in rerank threaded to answerStream → queryImpl. */
   readonly rerank?: boolean;
   readonly rerank_top_n?: number;
+  /** M0 self-rag-self-check: opt-in groundedness self-check; populates the
+   * `confidence` field of the `done` SSE event. */
+  readonly self_check?: boolean;
 }
 
 const oaErr = oz.object({ error: oz.string() }).passthrough();
@@ -75,6 +78,7 @@ export const answersStreamRouteDefs = [
               top_k: oz.number().optional(),
               rerank: oz.boolean().optional(),
               rerank_top_n: oz.number().optional(),
+              self_check: oz.boolean().optional(),
             }),
           },
         },
@@ -138,6 +142,7 @@ export async function pumpAnswerStream(
       signal: ac.signal,
       rerank: req.rerank ?? false,
       ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+      self_check: req.self_check ?? false,
     })) {
       if (stream.aborted) break; // EC-1: never write after client disconnect
       await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
@@ -197,6 +202,7 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
         collection_id: req.collection_id,
         rerank: req.rerank,
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+        self_check: req.self_check,
       }),
     );
   });

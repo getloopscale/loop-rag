@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- **core/api/sdk** Self-RAG groundedness self-check (M0) — opt-in `self_check` flag on `POST /v1/answers` + `/v1/answers/stream` (and the SDK `answers.create`/`answers.stream`). After generation, an injectable `Grader` (LLM-backed, reusing the existing provider — **zero new runtime deps**) checks whether the answer is grounded in the retrieved chunks and populates the previously-unused `Answer.confidence` (`high|medium|low`). The sync path regenerates **once** with a corrective faithfulness instruction when the first answer is ungrounded (→ `medium` if it recovers, `low` otherwise); streaming reports `confidence` in the `done` SSE event (no regen). Fail-soft: a grader failure never turns a successful answer into an error. New `looprag/graders` port (keystone for the upcoming CRAG corrective milestone). Default off → existing callers unchanged. (M0 self-rag-self-check)
 
 ### Changed
 
