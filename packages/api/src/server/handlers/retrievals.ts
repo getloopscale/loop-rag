@@ -48,6 +48,7 @@ import { z } from 'zod';
 
 import { getPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
+import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
@@ -85,6 +86,8 @@ export interface RetrievalsRoutesDeps {
   readonly retriever: Retriever;
   /** r4-api-reranking: post-retrieve reranker (R2.2). When absent, rerank is skipped. */
   readonly reranker?: Reranker;
+  /** M5 rag-analytics: fail-soft event sink. When absent, no analytics recorded. */
+  readonly analyticsSink?: AnalyticsSink;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
@@ -115,6 +118,7 @@ export function registerRetrievalsRoutes(
   // OpenAPI registration happens unconditionally in app.ts (see retrievalsRouteDefs
   // export) — here we only mount the live handler.
   app.post('/v1/retrievals', async (c) => {
+    const startedAt = Date.now(); // M5: in-handler latency (boundary OTel is HTTP-level)
     let body: unknown;
     try {
       body = await c.req.json();
@@ -177,6 +181,22 @@ export function registerRetrievalsRoutes(
           ...(req.rerank_top_n !== undefined ? { top_n: req.rerank_top_n } : {}),
         });
       }
+      // M5 rag-analytics: fire-and-forget, fail-soft, privacy-clean event (NO
+      // query text). `void` keeps the analytics INSERT OFF the response hot path
+      // (latency); `recordAnalyticsSafe` swallows all errors so there is no
+      // unhandled rejection. The recording sink pushes synchronously, so tests
+      // observe the event deterministically (ADR D2 refined).
+      void recordAnalyticsSafe(deps.analyticsSink, {
+        workspace_id: getPrincipal(c).workspaceId,
+        collection_id: req.collection_id,
+        operation: 'retrieval',
+        strategy: req.strategy,
+        top_k: req.top_k,
+        rerank: req.rerank,
+        result_count: scored.length,
+        empty_retrieval: scored.length === 0,
+        latency_ms: Date.now() - startedAt,
+      });
       return c.json({ trace_id: `trc_${createId()}`, results: scored });
     } catch (err) {
       const mapped = mapDomainErrorToResponse(c, err);
