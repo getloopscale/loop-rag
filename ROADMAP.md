@@ -127,7 +127,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M5 — [ ] RAG query analytics (aggregate, privacy-first) — closes the measure→improve loop
+## M5 — [x] RAG query analytics (aggregate, privacy-first) — closes the measure→improve loop
 
 **Objective:** Persist per-retrieval/per-answer **aggregate** analytics — **never the raw query text** — so operators can see what the system is actually doing: query volume, latency, token cost, empty-retrieval rate, and the distribution of `confidence`/faithfulness over time. Store to a Postgres table (DIP — an injectable sink, like the rest of the engine) and expose a read surface (`GET /v1/analytics` summary). Extends the M2 eval harness from an offline batch tool into a live, always-on feedback signal.
 
