@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Privacy-first RAG query analytics (M5): every retrieval/answer now records an aggregate, **PII-free** `query_events` row (NO raw query text — privacy by schema shape) with strategy, result count, empty-retrieval flag, latency, `confidence`, and a token ledger (answer ops). Writes are **fail-soft** (analytics never breaks a request) and gated by `LOOPKNOWLEDGE_ANALYTICS=off` (which disables the DB write itself). New admin-gated, workspace-scoped `GET /v1/analytics?since=` returns live aggregates (volume, p50/p95 latency, empty-retrieval rate, confidence distribution). `Answer.usage` (token counts) is now surfaced from the LLM provider. Zero new runtime dependencies (#roadmap-M5)
 
 ### Changed
 

@@ -12,7 +12,7 @@ import { createApp } from '../../src/server/app.js';
 import { BearerAuthVerifier } from '../../src/server/auth/bearer-verifier.js';
 
 /**
- * The complete public v1 contract: [method, path] for all 36 operations.
+ * The complete public v1 contract: [method, path] for all 37 operations.
  * Paths use the OpenAPI `{param}` form (NOT Hono's `:param`). This list is
  * the safety net for the large mechanical createRoute migration — any missing
  * `registerPath` or `{param}`-form typo fails the matching row.
@@ -66,6 +66,8 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   // elements (2) — r4-api-elements
   ['get', '/v1/documents/{doc_id}/elements'],
   ['get', '/v1/elements/{id}'],
+  // analytics (1) — M5 rag-analytics
+  ['get', '/v1/analytics'],
 ];
 
 interface OperationObject {

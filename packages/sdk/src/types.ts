@@ -137,3 +137,19 @@ export interface WebhookDelivery {
   readonly status: string;
   readonly created_at: string;
 }
+
+/** M5 analytics — GET /v1/analytics query + response. */
+export interface AnalyticsQuery {
+  /** ISO-8601 window start. Defaults server-side to now − 7 days. */
+  readonly since?: string;
+}
+export interface AnalyticsSummary {
+  readonly window: { readonly since: string };
+  readonly totals: {
+    readonly retrievals: number;
+    readonly answers: number;
+    readonly empty_retrieval_rate: number;
+  };
+  readonly latency: { readonly p50_ms: number; readonly p95_ms: number };
+  readonly confidence: { readonly high: number; readonly medium: number; readonly low: number };
+}
