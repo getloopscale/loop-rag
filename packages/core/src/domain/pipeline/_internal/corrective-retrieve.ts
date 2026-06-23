@@ -13,8 +13,14 @@ import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
 import { queryImpl } from '../query.js';
 import type { AnswerOptions, PipelineDeps } from '../types.js';
 
-function isAbort(e: unknown): boolean {
-  return e instanceof Error && e.name === 'AbortError';
+/** Errors that must NOT be fail-softed: an abort (caller cancelled) and a genuine
+ * retrieval/rerank infra outage on the re-retrieve (an outage IS an error, not a
+ * best-effort miss — plan Failure-scenarios row 3). These propagate unwrapped. */
+function mustPropagate(e: unknown): boolean {
+  return (
+    e instanceof Error &&
+    (e.name === 'AbortError' || e.name === 'RetrieverError' || e.name === 'RerankerError')
+  );
 }
 
 /**
@@ -46,8 +52,9 @@ export async function correctiveRetrieve(
       return reRetrieved.length > 0 ? reRetrieved : chunks;
     }
   } catch (e) {
-    // Abort must reject (the caller cancelled); fail-soft only on grader/rewriter failure.
-    if (isAbort(e)) throw e;
+    // Abort + genuine retrieval/rerank outage on the re-retrieve must reject;
+    // fail-soft only on a grader/rewriter (best-effort) failure.
+    if (mustPropagate(e)) throw e;
     // fail-soft → original chunks
   }
   return chunks;
