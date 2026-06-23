@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Evaluation harness (`@usetheo/rag/eval`) measuring retrieval **recall@k** + **MRR** and answer **faithfulness** (via the M0 `Grader`) across pipeline configs, exposed as `pnpm --filter @usetheo/rag eval`; injectable `retrieve`/`answer` fns run deterministic stubs in CI or live fns against a real corpus (M2) (#roadmap-M2)
 
 ### Changed
 
