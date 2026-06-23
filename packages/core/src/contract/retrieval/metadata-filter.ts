@@ -7,7 +7,7 @@ import { MetadataValueSchema } from '../_shared/metadata-value.js';
  */
 export const MAX_FILTER_DEPTH = 8;
 
-const TOP_LEVEL_OPERATORS = new Set(['$and', '$or']);
+const TOP_LEVEL_OPERATORS = new Set(['$and', '$or', '$not']);
 // Value-position operators ($eq/$ne/$gt/$gte/$lt/$lte/$in/$nin) are
 // enforced via ValueOperatorObjectSchema.strict() below.
 
@@ -34,7 +34,12 @@ const FilterValueSchema = z.union([MetadataValueSchema, ValueOperatorObjectSchem
  *   - $and / $or → array of MetadataFilter (recursive)
  * Other $-keys are rejected (EC-5).
  */
-export type MetadataFilter = Record<string, z.infer<typeof FilterValueSchema> | MetadataFilter[] | undefined>;
+// Interface (not a type alias) so the `$not` single-nested-filter self-reference
+// is legal — a bare `| MetadataFilter` in a type alias union is a circular
+// reference (TS2456); an interface index signature permits the recursion.
+export interface MetadataFilter {
+  [key: string]: z.infer<typeof FilterValueSchema> | MetadataFilter[] | MetadataFilter | undefined;
+}
 
 function measureDepth(node: unknown, current = 0): number {
   if (node === null || typeof node !== 'object' || Array.isArray(node)) return current;
@@ -45,6 +50,10 @@ function measureDepth(node: unknown, current = 0): number {
         const d = measureDepth(item, current + 1);
         if (d > maxChild) maxChild = d;
       }
+    } else if (k === '$not' && typeof v === 'object' && v !== null && !Array.isArray(v)) {
+      // M4: `$not` is a nesting level — count it like $and/$or (depth + 1).
+      const d = measureDepth(v, current + 1);
+      if (d > maxChild) maxChild = d;
     } else if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
       const d = measureDepth(v, current);
       if (d > maxChild) maxChild = d;
@@ -72,6 +81,7 @@ const RawMetadataFilterSchema: z.ZodType<MetadataFilter> = z.lazy(() =>
       z.union([
         FilterValueSchema,
         z.array(RawMetadataFilterSchema), // for $and / $or
+        RawMetadataFilterSchema, // for $not (single nested filter object)
       ]),
     )
     .superRefine((val, ctx) => {

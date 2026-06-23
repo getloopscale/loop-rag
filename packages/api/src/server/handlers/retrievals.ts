@@ -29,7 +29,7 @@
  *   200 — success → { trace_id, results: ScoredChunk[] }
  *   400 — empty/whitespace query | invalid_json
  *   404 — collection_not_found
- *   422 — invalid_collection_id | invalid_request | unsupported_operator
+ *   422 — invalid_collection_id | invalid_request (incl. unknown filter operator)
  *   503 — embedder_unavailable | retrieval_infra_error (with Retry-After)
  *
  * Reuses R1.4 Retriever interface (text-shaped retrieve) — embedder is
@@ -52,24 +52,6 @@ import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 
-
-/**
- * D3 — 7-operator MVP allow-list. `MetadataFilterSchema` at the lib level
- * recognizes the full Mongo-style surface (10 ops including `$ne`, `$nin`,
- * `$or`) AND validates value shapes. We narrow the operator surface here
- * to the slice's contractual subset; ops outside the set return 422
- * `unsupported_operator`. Future R2.1 keyword/hybrid extends this list
- * explicitly (EC-10 accepted-risk).
- */
-const ALLOWED_OPERATORS = new Set<string>([
-  '$eq',
-  '$gt',
-  '$gte',
-  '$lt',
-  '$lte',
-  '$in',
-  '$and',
-]);
 
 /**
  * HTTP request schema = slice-specific wrapper REUSING lib building blocks:
@@ -105,32 +87,6 @@ export interface RetrievalsRoutesDeps {
   readonly reranker?: Reranker;
 }
 
-/**
- * Walk filter recursively rejecting operators outside the 7-op allow-list.
- * Lib's `MetadataFilterSchema` already accepted the input as well-formed —
- * here we only narrow surface, not validate shape. Returns the first
- * offending operator OR null when clean.
- */
-function findUnsupportedOperator(filter: Record<string, unknown>): string | null {
-  for (const [k, v] of Object.entries(filter)) {
-    if (k.startsWith('$')) {
-      if (!ALLOWED_OPERATORS.has(k)) return k;
-      if (Array.isArray(v)) {
-        for (const child of v) {
-          if (child !== null && typeof child === 'object') {
-            const inner = findUnsupportedOperator(child as Record<string, unknown>);
-            if (inner !== null) return inner;
-          }
-        }
-      }
-    } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      const inner = findUnsupportedOperator(v as Record<string, unknown>);
-      if (inner !== null) return inner;
-    }
-  }
-  return null;
-}
-
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
 // Exported + registered UNCONDITIONALLY in app.ts so the public spec documents
 // /v1/retrievals even when the embedder/retriever is not configured at runtime
@@ -139,12 +95,12 @@ const orErr = oz.object({ error: oz.string() }).passthrough();
 export const retrievalsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional(), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
     responses: {
       200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order, `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPRAG_RERANKER=local`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: orErr } } },
-      422: { description: 'Validation error', content: { 'application/json': { schema: orErr } } },
+      422: { description: 'Validation error (`invalid_request`) — malformed body, out-of-range top_k, filter depth > 8, or an unknown/unsupported filter operator (e.g. `$regex`, or a field-level `$not`).', content: { 'application/json': { schema: orErr } } },
       503: { description: 'Embedder / retrieval infra unavailable', content: { 'application/json': { schema: orErr } } },
     },
   }),
@@ -187,14 +143,11 @@ export function registerRetrievalsRoutes(
       return jsonErr(c, 400, { error: 'empty_query' });
     }
 
-    // D3 — narrow lib's 10-op surface to slice's 7-op MVP allow-list.
-    // (Value shapes already validated by MetadataFilterSchema at parse.)
-    if (req.filter !== undefined) {
-      const bad = findUnsupportedOperator(req.filter);
-      if (bad !== null) {
-        return jsonErr(c, 422, { error: 'unsupported_operator', operator: bad });
-      }
-    }
+    // M4: operator validation is the schema's job — `MetadataFilterSchema`
+    // (the lib contract, reused at parse above) accepts exactly the operators
+    // the composer supports and rejects unknown ops via `.strict()` +
+    // `validateKeys` → 422 `invalid_request`. No separate allow-list: a single
+    // shared gate is the structural guarantee that HTTP == lib (no drift).
 
     // 404 collection_id existence check (scoped to the caller's workspace)
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
