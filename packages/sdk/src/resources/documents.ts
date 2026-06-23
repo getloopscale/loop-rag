@@ -1,0 +1,60 @@
+/** Documents resource (`/v1/documents*`) — plan r4-sdk-typescript T2.2. */
+import type {
+  CreateDocumentFromUrlParams,
+  CreateDocumentRawParams,
+  Document,
+  PatchDocumentMetadataParams,
+  UpdateDocumentFromUrlParams,
+  UpdateDocumentRawParams,
+} from '@usetheo/rag/contract/document';
+
+import type { CursorPage } from '../pagination.js';
+import { APIResource } from '../resource.js';
+import type { DocumentContent, DocumentSummary, ListQuery } from '../types.js';
+
+
+export class Documents extends APIResource {
+  /** Ingest raw inline content. Async (202) — retryable (idempotent create). */
+  createRaw(params: CreateDocumentRawParams): Promise<Document> {
+    return this.client.post<Document>('/v1/documents/raw', { body: params, idempotent: true });
+  }
+  /** Ingest from a URL. Async (202) — retryable. */
+  createFromUrl(params: CreateDocumentFromUrlParams): Promise<Document> {
+    return this.client.post<Document>('/v1/documents/url', { body: params, idempotent: true });
+  }
+  /** Ingest from a file upload (multipart). Async (202) — retryable. */
+  createFromFile(form: FormData): Promise<Document> {
+    return this.client.post<Document>('/v1/documents', { body: form, idempotent: true });
+  }
+  list(query?: ListQuery): Promise<CursorPage<Document>> {
+    return this.client.getPage<Document>('/v1/documents', query);
+  }
+  retrieve(id: string): Promise<Document> {
+    return this.client.get<Document>(`/v1/documents/${id}`);
+  }
+  updateMetadata(id: string, params: PatchDocumentMetadataParams): Promise<Document> {
+    return this.client.patch<Document>(`/v1/documents/${id}`, { body: params });
+  }
+  del(id: string): Promise<void> {
+    return this.client.delete<void>(`/v1/documents/${id}`);
+  }
+  /** Re-run ingest for a failed document. */
+  retry(id: string): Promise<Document> {
+    return this.client.post<Document>(`/v1/documents/${id}/retry`, { idempotent: true });
+  }
+  updateRaw(id: string, params: UpdateDocumentRawParams): Promise<Document> {
+    return this.client.request<Document>('PUT', `/v1/documents/${id}/raw`, { body: params, idempotent: true });
+  }
+  updateFromUrl(id: string, params: UpdateDocumentFromUrlParams): Promise<Document> {
+    return this.client.request<Document>('PUT', `/v1/documents/${id}/url`, { body: params, idempotent: true });
+  }
+  updateFile(id: string, form: FormData): Promise<Document> {
+    return this.client.request<Document>('PUT', `/v1/documents/${id}/file`, { body: form, idempotent: true });
+  }
+  content(id: string): Promise<DocumentContent> {
+    return this.client.get<DocumentContent>(`/v1/documents/${id}/content`);
+  }
+  summary(id: string): Promise<DocumentSummary> {
+    return this.client.get<DocumentSummary>(`/v1/documents/${id}/summary`);
+  }
+}

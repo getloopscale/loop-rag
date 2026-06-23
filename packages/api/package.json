@@ -8,6 +8,12 @@
   "engines": {
     "node": ">=20.6.0"
   },
+  "exports": {
+    "./app": {
+      "types": "./src/server/app.ts",
+      "default": "./src/server/app.ts"
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",

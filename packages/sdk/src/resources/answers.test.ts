@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+
+import { RagClient, type FetchLike } from '../client.js';
+import type { AnswerDelta } from '../types.js';
+
+const DELTA = 'event: delta\ndata: {"type":"delta","text":"hi"}\n\n';
+const DONE = 'event: done\ndata: {"type":"done","id":"a1","trace_id":"t1","created_at":"2026-06-22"}\n\n';
+
+function sseBody(chunks: string[]): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const ch of chunks) controller.enqueue(enc.encode(ch));
+      controller.close();
+    },
+  });
+}
+
+describe('Answers resource (T2.2 + T3.1)', () => {
+  it('create posts body to /v1/answers', async () => {
+    let url = '';
+    const fetch: FetchLike = async (u, init) => {
+      url = u;
+      void init;
+      return new Response(JSON.stringify({ id: 'a1' }), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    const out = await c.answers.create({ question: 'q', collection_id: 'c1' });
+    expect(out).toEqual({ id: 'a1' });
+    expect(url).toBe('http://h/v1/answers');
+  });
+
+  it('stream yields delta then done over SSE', async () => {
+    const fetch: FetchLike = async (u, init) => {
+      expect(u).toBe('http://h/v1/answers/stream');
+      const headers = init?.headers as Record<string, string>;
+      expect(headers['Accept']).toBe('text/event-stream');
+      return new Response(sseBody([DELTA, DONE]), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    const out: AnswerDelta[] = [];
+    for await (const d of c.answers.stream({ question: 'q', collection_id: 'c1' })) out.push(d);
+    expect(out.map((d) => d.type)).toEqual(['delta', 'done']);
+  });
+});
