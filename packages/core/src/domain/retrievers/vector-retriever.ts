@@ -23,6 +23,7 @@
 
 import { toSql as pgvectorToSql } from 'pgvector';
 
+import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
@@ -36,7 +37,6 @@ import type { Retriever, VectorRetrieverOptions } from './types.js';
 /** R0.2 schema vector width. EC-3 absorbed: embedder output dimensions
  * MUST equal this value or the factory throws RetrieverError before
  * issuing SQL (avoids raw pg `expected 1536 dimensions, not N` leak). */
-import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
 export const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
 
 interface RawRetrievalRow {

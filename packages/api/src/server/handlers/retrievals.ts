@@ -38,6 +38,8 @@
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import { createId } from '@paralleldrive/cuid2';
+import { type Cache, retrievalCacheKey } from '@usetheo/rag/caches';
+import type { ScoredChunk } from '@usetheo/rag/contract/chunk';
 import {
   MetadataFilterSchema,
   RetrievalStrategySchema,
@@ -88,7 +90,13 @@ export interface RetrievalsRoutesDeps {
   readonly reranker?: Reranker;
   /** M5 rag-analytics: fail-soft event sink. When absent, no analytics recorded. */
   readonly analyticsSink?: AnalyticsSink;
+  /** M9 caching layer: exact retrieval cache. When absent OR a no-op cache,
+   * every request runs the retriever (today's behavior). */
+  readonly cache?: Cache;
 }
+
+/** Retrieval-cache TTL (ms). Invalidated structurally by the collection epoch. */
+const RETRIEVAL_CACHE_TTL_MS = 3_600_000; // 1h
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
 // Exported + registered UNCONDITIONALLY in app.ts so the public spec documents
@@ -163,6 +171,45 @@ export function registerRetrievalsRoutes(
     }
 
     try {
+      // M9 exact retrieval cache: key includes the collection epoch (D2). The
+      // trace_id is per-request, so we cache only the `ScoredChunk[]` results
+      // and mint a fresh trace_id on a hit. Fail-open throughout.
+      const ck =
+        deps.cache !== undefined
+          ? retrievalCacheKey({
+              workspaceId: getPrincipal(c).workspaceId,
+              collectionId: req.collection_id,
+              epoch: collection.cache_epoch,
+              query: req.query,
+              top_k: req.top_k,
+              strategy: req.strategy,
+              rerank: req.rerank,
+              ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+              ...(req.filter !== undefined ? { filter: req.filter } : {}),
+            })
+          : undefined;
+
+      if (deps.cache !== undefined && ck !== undefined) {
+        const cached = await deps.cache.get<ScoredChunk[]>(ck.ns, ck.key).catch(() => undefined);
+        // EC-2: re-validate the shape; a non-array is treated as a MISS.
+        if (Array.isArray(cached)) {
+          const hitLatency = Date.now() - startedAt;
+          void recordAnalyticsSafe(deps.analyticsSink, {
+            workspace_id: getPrincipal(c).workspaceId,
+            collection_id: req.collection_id,
+            operation: 'retrieval',
+            strategy: req.strategy,
+            top_k: req.top_k,
+            rerank: req.rerank,
+            result_count: cached.length,
+            empty_retrieval: cached.length === 0,
+            latency_ms: hitLatency,
+            cache_hit: true,
+          });
+          return c.json({ trace_id: `trc_${createId()}`, results: cached });
+        }
+      }
+
       // The retriever stays rerank:false (vector/keyword/hybrid reject rerank:true
       // — retriever-level rerank is deferred); reranking is a post-retrieve step.
       let scored = await retriever.retrieve({
@@ -181,6 +228,10 @@ export function registerRetrievalsRoutes(
           ...(req.rerank_top_n !== undefined ? { top_n: req.rerank_top_n } : {}),
         });
       }
+      // Store on miss (fail-open).
+      if (deps.cache !== undefined && ck !== undefined) {
+        void deps.cache.set(ck.ns, ck.key, scored, RETRIEVAL_CACHE_TTL_MS).catch(() => undefined);
+      }
       // M5 rag-analytics: fire-and-forget, fail-soft, privacy-clean event (NO
       // query text). `void` keeps the analytics INSERT OFF the response hot path
       // (latency); `recordAnalyticsSafe` swallows all errors so there is no
@@ -196,6 +247,7 @@ export function registerRetrievalsRoutes(
         result_count: scored.length,
         empty_retrieval: scored.length === 0,
         latency_ms: Date.now() - startedAt,
+        cache_hit: false,
       });
       return c.json({ trace_id: `trc_${createId()}`, results: scored });
     } catch (err) {

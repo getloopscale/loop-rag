@@ -61,6 +61,10 @@
       "types": "./src/domain/embedders/index.ts",
       "default": "./src/domain/embedders/index.ts"
     },
+    "./caches": {
+      "types": "./src/domain/caches/index.ts",
+      "default": "./src/domain/caches/index.ts"
+    },
     "./retrievers": {
       "types": "./src/domain/retrievers/index.ts",
       "default": "./src/domain/retrievers/index.ts"

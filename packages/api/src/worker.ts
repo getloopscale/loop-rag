@@ -52,6 +52,7 @@ import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/grac
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES } from './server/queue/queue.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
+import type { CollectionsRepository } from './server/store/collections-store.js';
 import type { DocumentsRepository } from './server/store/documents-store.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
 // type cycle). Re-exported here so existing `from './worker.js'` importers
@@ -121,6 +122,14 @@ interface IngestJobDeps {
    * etc.). Optional — when undefined, the worker just doesn't emit.
    */
   readonly webhookWriter?: WebhookDeliveryWriter;
+  /**
+   * M9 caching layer — when present, the worker bumps the document's
+   * collection `cache_epoch` on ingest COMPLETION (the authoritative
+   * invalidation point, EC-1: the new content is only queryable once the
+   * worker has persisted chunks/embeddings). Fail-soft: a bump failure logs
+   * but never fails the ingest.
+   */
+  readonly collectionsRepo?: CollectionsRepository;
 }
 
 // Q3/T3.3 — tokenBucket consume moved INTO embedStage (lib closure
@@ -235,6 +244,24 @@ export function createIngestJobHandler(
         // T3.4: listCompletedStages skip-on-retry REMOVED. writeCheckpoint
         // kept for audit (readCheckpoints still exists as public API).
         await deps.checkpointsRepo.writeCheckpoint(docId, stage, result.outputRef);
+      }
+
+      // M9 EC-1 (review DC-HIGH-1): the storing stage already committed the
+      // chunks/embeddings, so the new content is queryable NOW (the retriever
+      // does not filter by status). Bump the collection epoch as the FIRST
+      // post-store action — before the `ready` transition's get/update — to
+      // minimise the window in which a pre-ingest cached answer could be served
+      // against the new corpus. Uses `initial.collection_id` (the same doc).
+      // Fail-soft (Rule 8): a bump failure never fails a successful ingest.
+      if (deps.collectionsRepo !== undefined) {
+        try {
+          await deps.collectionsRepo.bumpCacheEpoch(workspaceId, initial.collection_id);
+        } catch (bumpErr) {
+          deps.logger.info(
+            { doc_id: docId, collection_id: initial.collection_id, err: String(bumpErr) },
+            'cache_epoch_bump_failed',
+          );
+        }
       }
 
       // F-db-3 fix: guard terminal transition.
@@ -391,6 +418,10 @@ export interface BootWorkerDeps {
     }) => Pool | undefined;
     createPostgresDocumentsRepository: (pool: Pool) => DocumentsRepository;
     createPostgresCheckpointsRepository: (pool: Pool) => CheckpointsRepository;
+    /** M9 — optional; when present, the worker bumps the collection cache
+     * epoch on ingest completion. Older injected loaders that omit it simply
+     * skip the bump (TTL still expires stale entries). */
+    createPostgresCollectionsRepository?: (pool: Pool) => CollectionsRepository;
   }>;
 }
 
@@ -428,11 +459,15 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       const { createPostgresCheckpointsRepository } = await import(
         './server/store/checkpoints-store-pg.js'
       );
+      const { createPostgresCollectionsRepository } = await import(
+        './server/store/collections-store-pg.js'
+      );
       return {
         resolveQueue,
         resolvePool,
         createPostgresDocumentsRepository,
         createPostgresCheckpointsRepository,
+        createPostgresCollectionsRepository,
       };
     });
 
@@ -462,6 +497,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 
   const docsRepo = modules.createPostgresDocumentsRepository(pool);
   const checkpointsRepo = modules.createPostgresCheckpointsRepository(pool);
+  // M9 — optional collections repo for the authoritative cache-epoch bump on
+  // ingest completion (EC-1). Absent when an injected loader omits it.
+  const collectionsRepo = modules.createPostgresCollectionsRepository?.(pool);
 
   // T3.1 + T4.1 — composition root wires real lib stage closures into
   // executeStage. Defaults: TXT loader (R1.1) + recursive character
@@ -482,6 +520,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     checkpointsRepo,
     executeStage,
     logger,
+    ...(collectionsRepo !== undefined ? { collectionsRepo } : {}),
   });
 
   await setupWorker({ pool, queue, handler, logger });
