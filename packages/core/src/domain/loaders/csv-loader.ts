@@ -4,7 +4,7 @@
  * csv; readable rows retrieve better than a comma blob.
  */
 
-import Papa from 'papaparse';
+import type { ParseResult } from 'papaparse';
 
 import { LoaderError } from './types.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
@@ -16,10 +16,12 @@ function renderRow(row: readonly string[]): string {
 
 export function createCsvLoader(): Loader<Buffer> {
   return {
-    // eslint-disable-next-line @typescript-eslint/require-await -- Loader contract is AsyncIterable; papaparse is sync.
     async *load(input: Buffer, loadOpts?: LoadOptions): AsyncIterable<LoadedChunk> {
+      // Lazy-import papaparse (optionalDependency — install only what you use),
+      // consistent with the office/ocr loaders + the M7 provider seams.
+      const Papa = (await import('papaparse')).default;
       const csv = input.toString('utf-8');
-      const parsed = Papa.parse<string[]>(csv, { skipEmptyLines: true });
+      const parsed: ParseResult<string[]> = Papa.parse<string[]>(csv, { skipEmptyLines: true });
       if (parsed.errors.length > 0 && parsed.data.length === 0) {
         throw new LoaderError(`Failed to parse CSV: ${parsed.errors[0]?.message ?? 'unknown'}`, parsed.errors, {
           sourceUri: loadOpts?.sourceUri,
