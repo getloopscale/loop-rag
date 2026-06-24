@@ -19,6 +19,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.41] - 2026-06-23
+
+### Added
+- Roadmap amended: added M6 MCP server (`looprag-mcp`) — a stdio MCP server (official `@modelcontextprotocol/sdk`) exposing the RAG journeys (`create_collection`, `ingest_document`, `retrieve`, `ask` with citations + `confidence`) as Claude tools over the zero-dep SDK, enabling real end-to-end validation via Claude/MCP (`/roadmap-feature mcp-server`)
+- **MCP server `looprag-mcp` (M6):** a new `packages/mcp` stdio Model Context Protocol server that lets an MCP host (Claude Code / Desktop) drive LoopScaleRag as tools — `create_collection`, `ingest_document` (raw text or URL), `retrieve` (vector/keyword/hybrid + metadata filter), `ask` (grounded answer **with citations and the M0/M1 `confidence` verdict**), and `list_collections`. Tools delegate to an injected `looprag-sdk` client (DIP); configuration is env-only (`LOOPKNOWLEDGE_API_URL`, `LOOPKNOWLEDGE_API_KEY`) and never logged; SDK/API failures map to secret-safe `isError` results (HTTP status / error class only — never the raw message or key). Ships a `looprag-mcp` bin, a `.mcp.json.example`, and a README quickstart. One new runtime dependency: `@modelcontextprotocol/sdk@^1.29.0` (0 CVEs across its 92-package tree per `/deps-audit`). (#roadmap-M6)
+
 ## [0.0.0-rc.40] - 2026-06-23
 
 ### Added

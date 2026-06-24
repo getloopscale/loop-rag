@@ -127,7 +127,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M5 — [ ] RAG query analytics (aggregate, privacy-first) — closes the measure→improve loop
+## M5 — [x] RAG query analytics (aggregate, privacy-first) — closes the measure→improve loop
 
 **Objective:** Persist per-retrieval/per-answer **aggregate** analytics — **never the raw query text** — so operators can see what the system is actually doing: query volume, latency, token cost, empty-retrieval rate, and the distribution of `confidence`/faithfulness over time. Store to a Postgres table (DIP — an injectable sink, like the rest of the engine) and expose a read surface (`GET /v1/analytics` summary). Extends the M2 eval harness from an offline batch tool into a live, always-on feedback signal.
 
@@ -144,6 +144,26 @@ M4 (filter parity + $not) ── independent quick win, no deps
 **Dependencies:** M2 (reuses the faithfulness/confidence concepts + Grader signal it aggregates over time).
 **milestone_id:** `M5`
 **New risks:** (1) PII leakage via analytics — mitigated by the hard "no raw query text" rule (only structural/numeric fields persisted; enforced in the event schema + a review check). (2) Unbounded table growth + write-path latency — mitigated by the fail-soft async write, the disable flag, and the documented retention/rollup.
+
+---
+
+## M6 — [ ] MCP server (`looprag-mcp`) — Claude-drivable RAG over the SDK
+
+**Objective:** Ship a thin **MCP server** (stdio transport, official `@modelcontextprotocol/sdk`) that exposes the looprag journeys as Claude tools — `create_collection`, `ingest_document` (raw text / URL), `retrieve` (vector/keyword/hybrid + metadata filters), and `ask` (grounded answer with citations + `self_check`/`corrective` → `confidence`) — implemented **over the zero-dep `looprag-sdk`** (HTTP → the REST API), so Claude (Code/Desktop) can upload real documents and answer questions about their content end-to-end. **One new runtime dependency:** `@modelcontextprotocol/sdk` (Rule 9 — audited via `/deps-audit`).
+
+**Why now:** Every milestone so far (M0 self_check, M1 corrective, M2 eval, M4 filters, M5 analytics) hardened the engine, but the system has **no MCP surface** — the one interface that lets an LLM agent actually *use* it as a tool. Without it, "validate the whole system with real content" can only be done with hand-rolled curl/SDK scripts; with it, the product is exercised exactly the way its primary consumer (an LLM) will exercise it in production. This is the enabler for the real live end-to-end validation (upload docs → ask → citations + confidence + analytics), and the natural front door for looprag adoption.
+
+**Definition of Done:**
+- [ ] New package `looprag-mcp` (`packages/mcp`) — stdio MCP server built on the official `@modelcontextprotocol/sdk`, registering tools `create_collection`, `ingest_document`, `retrieve`, `ask` (+ `list_collections` if cheap), each with a Zod input schema and a typed result.
+- [ ] Tools delegate to the existing `looprag-sdk` client (DIP — the SDK client is injected, not hard-wired); base URL + API key read from env (`LOOPKNOWLEDGE_API_URL`, `LOOPKNOWLEDGE_API_KEY`), never logged.
+- [ ] `ask` returns the answer **with citations and the M0/M1 `confidence` verdict**; errors from the API map to typed MCP tool errors (no secret leakage, no raw stack dumps).
+- [ ] `.mcp.json` example + README quickstart so Claude Code/Desktop can connect the server in one step.
+- [ ] Unit tests (tool registration + invocation against a fake/stub SDK client asserting the right SDK call + error mapping) and a contract test that the registered tool set matches the documented set.
+- [ ] `/deps-audit` PASS on `@modelcontextprotocol/sdk` (no CRITICAL/HIGH CVE); `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** M0 + M1 (the `ask` tool surfaces `confidence` from `self_check`/`corrective`) and the API/SDK surface they ride on (all `[x]`). Independent of M3 (web fallback, deferred).
+**milestone_id:** `M6`
+**New risks:** (1) New external runtime dep `@modelcontextprotocol/sdk` — CVE/maintenance/breaking-change exposure — mitigated by `/deps-audit` + a pinned version + the thin adapter surface (DIP keeps the blast radius to one package). (2) The MCP server needs the API base URL + key to reach the REST API — credential-handling/secret-leak risk — mitigated by env-only config, never logging the key, and mapping API errors to typed tool errors that omit secrets.
 
 ---
 
