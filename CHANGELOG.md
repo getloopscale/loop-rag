@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 - Roadmap amended: added M7 Multi-provider (Embeddings + LLM — Anthropic/Claude + Cohere/Voyage behind the existing DIP ports; removes single-vendor OpenAI lock-in) (`/roadmap-feature multi-provider`)
 - Roadmap amended: added M8 Document format breadth (docx / pptx / xlsx / csv / images-OCR loaders behind the existing `Loader` port) (`/roadmap-feature doc-formats`)
+- Roadmap amended: added M9 Caching layer (embedding / answer-with-invalidation / opt-in measured semantic cache; injectable Cache port, per-tenant, fail-open) — cost + latency for RAG-as-a-Service (`/roadmap-feature rag-cache`)
 
 ### Changed
 
