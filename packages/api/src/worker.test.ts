@@ -213,6 +213,46 @@ describe('createIngestJobHandler', () => {
     expect(docsRepo.update).toHaveBeenLastCalledWith('default', 'doc_abc', { status: 'ready' });
   });
 
+  it('M9 EC-1: bumps the collection cache epoch on ingest completion', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'pending';
+    vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(makeDoc({ status })));
+    vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
+      if (input.status !== undefined) status = input.status;
+      return Promise.resolve(makeDoc({ status }));
+    });
+    const bumpCacheEpoch = vi.fn(async () => undefined);
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage: vi.fn(async (stage: string) => ({ outputRef: `ref/${stage}`, ctx: {} })),
+      logger: makeLogger(),
+      collectionsRepo: { bumpCacheEpoch } as never,
+    });
+    await handler({ id: 'jobE', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
+    expect(bumpCacheEpoch).toHaveBeenCalledWith('default', 'col_x'); // doc's collection
+  });
+
+  it('M9 EC-1: a bump failure is fail-soft — ingest still completes (status: ready)', async () => {
+    const { docsRepo, checkpointsRepo } = makeRepos();
+    let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'pending';
+    vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(makeDoc({ status })));
+    vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
+      if (input.status !== undefined) status = input.status;
+      return Promise.resolve(makeDoc({ status }));
+    });
+    const handler = createIngestJobHandler({
+      docsRepo,
+      checkpointsRepo,
+      executeStage: vi.fn(async (stage: string) => ({ outputRef: `ref/${stage}`, ctx: {} })),
+      logger: makeLogger(),
+      collectionsRepo: { bumpCacheEpoch: vi.fn(async () => { throw new Error('db down'); }) } as never,
+    });
+    await handler({ id: 'jobF', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
+    // The ingest still reached ready despite the bump throwing.
+    expect(docsRepo.update).toHaveBeenLastCalledWith('default', 'doc_abc', { status: 'ready' });
+  });
+
   // ─────────────────────────────────────────────────────────────────────
   // T3.2 — AbortController + setInterval(500) status poll lifecycle
   // (F-tests-1 / F-xval-3 / F-dom-pipe-2 BLOCKER cluster absorbed)

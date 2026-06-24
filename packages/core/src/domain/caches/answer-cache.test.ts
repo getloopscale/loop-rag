@@ -44,6 +44,14 @@ describe('answer-cache key builder (M9 T4.1)', () => {
     );
   });
 
+  it('changes the key when the model/prompt tag changes (DC-HIGH-2 — no stale-model serve)', () => {
+    const a = answerCacheKey({ ...base, modelTag: 'openai:v1' }).key;
+    const b = answerCacheKey({ ...base, modelTag: 'anthropic:v1' }).key;
+    const c = answerCacheKey({ ...base, modelTag: 'openai:v2' }).key; // prompt bump
+    expect(a).not.toBe(b); // provider change
+    expect(a).not.toBe(c); // prompt-version change
+  });
+
   it('answer and retrieval caches use distinct namespaces', () => {
     expect(answerCacheKey(base).ns).toContain(':ans:');
     expect(retrievalCacheKey(base).ns).toContain(':ret:');

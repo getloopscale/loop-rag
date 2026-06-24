@@ -422,6 +422,9 @@ export const query_events = pgTable(
     prompt_tokens: integer('prompt_tokens'),
     completion_tokens: integer('completion_tokens'),
     total_tokens: integer('total_tokens'),
+    // M9 caching layer — cache observability (privacy-clean booleans/ints).
+    cache_hit: boolean('cache_hit'),
+    saved_latency_ms: integer('saved_latency_ms'),
   },
   (table) => [index('query_events_ws_time').on(table.workspace_id, table.occurred_at)],
 );
