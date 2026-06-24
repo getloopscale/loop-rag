@@ -56,8 +56,9 @@ export function formatRetrieval(resp: RetrievalResponse): string {
   }
   const lines: string[] = [`${resp.results.length} result(s) (trace ${resp.trace_id}):`];
   resp.results.forEach((r, i) => {
+    const score = typeof r.score === 'number' ? r.score.toFixed(3) : 'n/a';
     lines.push('');
-    lines.push(`[${i + 1}] ${r.document_name} (document ${r.document_id}) — score ${r.score.toFixed(3)}`);
+    lines.push(`[${i + 1}] ${r.document_name} (document ${r.document_id}) — score ${score}`);
     lines.push(`    ${excerpt(r.text)}`);
   });
   return lines.join('\n');

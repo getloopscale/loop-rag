@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { RagClient } from 'looprag-sdk';
+import { RagAPIError, type RagClient } from 'looprag-sdk';
 import { z } from 'zod';
 
 import { type AnswerLike, formatAnswer, formatRetrieval } from './format.js';
@@ -36,11 +36,14 @@ function fail(text: string): CallToolResult {
 function safeMessage(toolName: string, err: unknown): string {
   // eslint-disable-next-line no-console -- stderr is the operator channel; stdout is the JSON-RPC stream (EC-1)
   console.error(`[looprag-mcp] tool ${toolName} failed:`, err);
-  const status = (err as { status?: unknown }).status;
-  if (typeof status === 'number') {
-    return `${toolName} failed: API returned HTTP ${status}.`;
+  // Status comes ONLY from a typed SDK API error (a number) — never from a
+  // data-derived field (review domain LOW-2 / architecture #1).
+  if (err instanceof RagAPIError) {
+    return `${toolName} failed: API returned HTTP ${err.status}.`;
   }
-  const name = err instanceof Error ? err.name : 'Error';
+  // Allowlist the class name shape so a future data-derived `name` can't leak
+  // (review domain LOW-1). Fall back to a generic label otherwise.
+  const name = err instanceof Error && /^[A-Za-z]+Error$/.test(err.name) ? err.name : 'Error';
   return `${toolName} failed: ${name}.`;
 }
 
@@ -63,7 +66,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
     {
       description: 'Create a new LoopScaleRag collection (a container for documents).',
       inputSchema: {
-        name: z.string().min(1).describe('Collection name (non-empty).'),
+        name: z.string().trim().min(1).describe('Collection name (non-empty).'),
         description: z.string().optional().describe('Optional human description.'),
       },
     },
@@ -85,7 +88,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
       description:
         'Ingest a document into a collection. Provide EXACTLY ONE of `content` (raw text) or `url` (fetched by the server).',
       inputSchema: {
-        collection: z.string().min(1).describe('Target collection id or slug.'),
+        collection: z.string().trim().min(1).describe('Target collection id or slug.'),
         content: z.string().min(1).optional().describe('Raw text to ingest.'),
         url: z.string().url().optional().describe('URL to fetch and ingest.'),
         name: z.string().min(1).optional().describe('Optional document name.'),
@@ -114,8 +117,8 @@ export function registerTools(server: McpServer, client: RagClient): void {
     {
       description: 'Retrieve relevant chunks from a collection (vector / keyword / hybrid).',
       inputSchema: {
-        collection_id: z.string().min(1).describe('Collection id to search.'),
-        query: z.string().min(1).describe('Search query.'),
+        collection_id: z.string().trim().min(1).describe('Collection id to search.'),
+        query: z.string().trim().min(1).describe('Search query.'),
         strategy: z.enum(['vector', 'keyword', 'hybrid']).optional(),
         top_k: z.number().int().positive().optional(),
         filter: z.record(z.string(), z.unknown()).optional().describe('Metadata filter.'),
@@ -140,8 +143,8 @@ export function registerTools(server: McpServer, client: RagClient): void {
       description:
         'Ask a question over a collection — returns a grounded answer with citations and a confidence verdict (when self_check / corrective are enabled).',
       inputSchema: {
-        collection_id: z.string().min(1).describe('Collection id to answer from.'),
-        question: z.string().min(1).describe('The question to answer.'),
+        collection_id: z.string().trim().min(1).describe('Collection id to answer from.'),
+        question: z.string().trim().min(1).describe('The question to answer.'),
         self_check: z.boolean().optional().describe('M0: groundedness self-check → confidence.'),
         corrective: z.boolean().optional().describe('M1: corrective retrieval (relevance-gate + rewrite).'),
         top_k: z.number().int().positive().optional(),
