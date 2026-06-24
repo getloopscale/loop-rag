@@ -186,7 +186,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M8 — [ ] Document format breadth — docx / pptx / xlsx / csv / images (OCR)
+## M8 — [x] Document format breadth — docx / pptx / xlsx / csv / images (OCR)
 
 **Objective:** Add loaders behind the existing `Loader` port (`packages/core/src/domain/loaders/types.ts:37`) for **docx, pptx, xlsx, csv, and images (OCR)**, so enterprise content beyond the current txt/md/html/pdf set can be ingested → chunked → embedded → retrieved end-to-end, reusing mature parsing libraries (Rule 9 — never hand-roll a document format).
 
