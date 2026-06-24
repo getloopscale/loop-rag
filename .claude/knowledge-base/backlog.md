@@ -2,6 +2,10 @@
 
 Tracked future work that was deliberately deferred (YAGNI / out-of-scope / pre-existing debt). Each item names the slice or ADR that deferred it.
 
+## Correctness / multi-provider
+
+- **`m7-embedder-identity-consistency-guard`** — fail-fast guard so a collection ingested with one embedder identity `(provider, model)` cannot be queried with a different one (cross-model vectors are incomparable → silent garbage retrieval). M7 blueprint ADR D3 / EC-2. **Deferred** during M7 implementation per the plan's EC-1 honest-wiring contract: the retrieval path does NOT read a collection's stored embedder identity today, so wiring requires a new retriever-contract method + a per-retrieval read (`SELECT DISTINCT provider, model FROM embeddings WHERE collection…`) — disproportionate to M7's adapter+selection scope. A pure `assertEmbedderMatchesCollection` helper was prototyped + tested then removed (no orphan/dead export shipped). **Operational constraint until shipped (documented in `selectEmbedder`):** do NOT change `LOOPKNOWLEDGE_EMBEDDER_PROVIDER`/model on a populated collection. Follow-up milestone wires the guard at the answer/retrieval boundary.
+
 ## Architecture / SRP
 
 - **`r-api-documents-ts-srp-split`** — `packages/api/src/server/handlers/documents.ts` is 685 LoC (pre-existing overflow; >500 budget). Extract the pure helpers (`parseMultipartUpload`, `fetchPinned`, `createOrReturnCached`, validation helpers) and/or split the ingest handlers into co-located modules to bring it within the architecture.md §3 file-size budget. Deferred by ADR 0004 (r4-api-openapi-public) — out of scope for an additive OpenAPI-documentation slice + the slice's "handlers unchanged" / "sem re-trabalho" constraint. Already flagged by the 2026-06-19 architecture audit (documents.ts SRP).

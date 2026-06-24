@@ -24,6 +24,10 @@ export { STUB_DIM, createStubEmbedder, stubEmbed } from './stub-embedder.js';
 export type { OpenAIEmbedderOptions } from './openai-embedder.js';
 export { createOpenAIEmbedder } from './openai-embedder.js';
 
+// Cohere provider (production) — M7 multi-provider
+export type { CohereEmbedderOptions, CohereEmbedClient } from './cohere-embedder.js';
+export { createCohereEmbedder } from './cohere-embedder.js';
+
 // Advanced — surface model-specific constants for consumers that need
 // to validate dimensions or pick a model at runtime without hitting the
 // _internal path.
