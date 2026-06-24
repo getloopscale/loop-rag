@@ -147,7 +147,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M6 — [ ] MCP server (`looprag-mcp`) — Claude-drivable RAG over the SDK
+## M6 — [x] MCP server (`looprag-mcp`) — Claude-drivable RAG over the SDK
 
 **Objective:** Ship a thin **MCP server** (stdio transport, official `@modelcontextprotocol/sdk`) that exposes the looprag journeys as Claude tools — `create_collection`, `ingest_document` (raw text / URL), `retrieve` (vector/keyword/hybrid + metadata filters), and `ask` (grounded answer with citations + `self_check`/`corrective` → `confidence`) — implemented **over the zero-dep `looprag-sdk`** (HTTP → the REST API), so Claude (Code/Desktop) can upload real documents and answer questions about their content end-to-end. **One new runtime dependency:** `@modelcontextprotocol/sdk` (Rule 9 — audited via `/deps-audit`).
 
@@ -167,6 +167,64 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M7 — [ ] Multi-provider (Embeddings + LLM) — remove single-vendor lock-in
+
+**Objective:** Add a second **LLM provider (Anthropic / Claude)** behind the existing `LlmProvider` port (`packages/core/src/domain/llm-providers/types.ts:69`) and a second **embedder provider (Cohere `embed-v3` or Voyage, hosted)** behind the existing `Embedder` port (`packages/core/src/domain/embedders/types.ts:34`), with provider-agnostic selection + config at the composition root, so grounding self-check (M0), query-rewrite (M1), answer generation, and embeddings can all run on a non-OpenAI provider. **OpenAI stays the proven baseline.**
+
+**Why now:** Single-vendor (OpenAI) lock-in is the #1 strategic weakness — flagged in the 2026 competitiveness review and a recurring enterprise adoption blocker. Today the engine has only `openai-llm-provider` + `openai-embedder` (the rest are stubs). The DIP **ports already exist** for all six capability families, so this is *adding adapters*, not re-architecting. There is also an ironic gap: the family is Claude-adjacent, yet the RAG engine cannot use Claude to generate answers. Removing the lock-in unblocks air-gapped-adjacent / enterprise deployments and provider choice-by-domain.
+
+**Definition of Done:**
+- [ ] Anthropic (Claude) adapter behind the `LlmProvider` port; selectable via config; M0 grader, M1 query-rewriter, and answer generation all run on it (token-usage ledger mapped per provider).
+- [ ] Cohere (or Voyage) hosted embedder adapter behind the `Embedder` port; selectable via config; model/dimension handled per provider (parity with the OpenAI Matryoshka-dimension behavior).
+- [ ] Provider-agnostic selection helper + env config at the composition root (mirrors the existing `reranker-selection` / `analytics-selection` pattern); OpenAI remains the default when unset.
+- [ ] Parity proof: the M2 eval harness (faithfulness/recall@k/MRR) runs green on each LLM provider; a provider-swap integration test proves the port abstraction holds without touching the pipeline.
+- [ ] `/deps-audit` PASS on the new SDKs (`@anthropic-ai/sdk`, Cohere/Voyage client); `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** M0 + M1 + M2 (the providers feed the grader, the rewriter, and the eval harness that proves parity) — all `[x]`. Independent of M8.
+**milestone_id:** `M7`
+**New risks:** (1) Provider capability/shape drift (token-usage fields, embedding dimensions, rate-limit semantics differ across OpenAI/Anthropic/Cohere) — mitigated by the per-provider adapter behind the port + per-provider adapter tests + keeping OpenAI as the baseline the eval is calibrated on. (2) New external runtime deps (CVE / maintenance / breaking changes) — mitigated by `/deps-audit` + pinned versions + thin adapter surface (blast radius = one file per provider).
+
+---
+
+## M8 — [ ] Document format breadth — docx / pptx / xlsx / csv / images (OCR)
+
+**Objective:** Add loaders behind the existing `Loader` port (`packages/core/src/domain/loaders/types.ts:37`) for **docx, pptx, xlsx, csv, and images (OCR)**, so enterprise content beyond the current txt/md/html/pdf set can be ingested → chunked → embedded → retrieved end-to-end, reusing mature parsing libraries (Rule 9 — never hand-roll a document format).
+
+**Why now:** Ingestion is limited to txt/md/html/pdf (`packages/core/src/domain/loaders/`), but real enterprise content is heavily Office (Word/PowerPoint/Excel/CSV) and scanned images. This is a direct adoption blocker, and the `Loader` interface already exists, so it is additive adapters that flow through the existing chunk/embed/retrieve pipeline + element/table extraction.
+
+**Definition of Done:**
+- [ ] docx, pptx, xlsx, csv loaders behind the `Loader` port via battle-tested libs (e.g. `mammoth` for docx, a maintained xlsx/csv parser) — no hand-rolled format parsing.
+- [ ] Image/OCR loader (Tesseract or an equivalent maintained engine) extracting text from images/scans; documented as best-effort (quality varies with scan quality).
+- [ ] Each format flows ingest → chunk → embed → retrieve end-to-end; table-bearing formats (xlsx, docx tables) feed the existing element/table extraction.
+- [ ] Multipart upload + content-type detection routes each format to the correct loader; unknown/unsupported type → typed `4xx` (not a silent failure).
+- [ ] Integration tests per format against real fixtures; `/deps-audit` PASS on the new deps; `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** builds on the existing ingest path (most recent `[x]` = M6); independent of M7. Related: the deferred `r4-api-elements-pdf-bbox-ingest-unpdf-worker` backlog item (PDF bbox in ingest) may be revisited alongside this milestone.
+**milestone_id:** `M8`
+**New risks:** (1) OCR adds a heavy runtime dependency (Tesseract/model) + latency/quality variance — mitigated by isolating OCR behind the `Loader` port, running ingest async on the existing pg-boss worker, and documenting OCR as best-effort. (2) Format-parsing libs pull deep transitive dependency trees (CVE surface) — mitigated by `/deps-audit` + pinned versions + reusing maintained parsers, never hand-rolling (Rule 9).
+
+---
+
+## M9 — [ ] Caching layer (embedding / answer / semantic) — cost + latency for RAG-as-a-Service
+
+**Objective:** Add a multi-layer, multi-tenant **caching layer** to cut cost and latency: (1) an **embedding cache** (content-hash keyed), (2) an **exact answer/retrieval cache** keyed on the full request and **invalidated on collection mutation**, and (3) an **opt-in semantic cache** (similarity-threshold) that the M2 eval harness proves does NOT regress faithfulness. Delivered behind an injectable `Cache` port (DIP) with an in-memory impl + a shared (Redis/Postgres) impl; per-tenant isolation; **fail-open** (a cache error never breaks a request).
+
+**Why now:** For a **RAG-as-a-Service** product, repeated and similar queries across tenants are the norm, and the dominant per-`ask` cost is the LLM calls (generation + M0 grader + M1 rewriter), with latency measured in seconds. A correctness-safe cache directly improves unit economics and p95 — core RaaS value. M5 analytics already records `latency_ms` + token cost, so the win can be both targeted and verified. Surfaced by the 2026-06-24 RAG gap analysis (Tier 4) and **promoted to a milestone by product decision** (RaaS importance). **Honest caveat:** the value is real but the hazard is correctness — this milestone's guardrails (invalidation + opt-in/measured semantic cache) are non-negotiable, not nice-to-haves.
+
+**Definition of Done:**
+- [ ] Injectable `Cache` port (DIP) + in-memory impl + a shared impl (Redis or Postgres) selectable via config (mirrors the store-triad / selection-helper pattern used by rerankers/analytics); **per-tenant (workspace) key isolation**; **fail-open** — any cache miss/error falls back to the normal path and never fails the request.
+- [ ] **Embedding cache** (content-hash keyed) for query + document embeddings, with TTL + size bound.
+- [ ] **Exact answer/retrieval cache** keyed on `(workspace_id, collection_id, normalized query, strategy/top_k/filter/flags)`, with **invalidation on collection mutation** — ingest/update/delete bumps a collection cache-epoch so a changed corpus NEVER serves a stale answer.
+- [ ] **Opt-in semantic cache** (embedding-similarity threshold, per-tenant), **OFF by default**; the M2 eval harness proves that enabling it does NOT regress faithfulness/groundedness beyond a documented threshold — this is the correctness guardrail that gates shipping it enabled.
+- [ ] M5 analytics extended with cache hit/miss + saved-cost/saved-latency signals so the win is measurable; before/after cost + p50/p95 latency documented.
+- [ ] `LOOPKNOWLEDGE_CACHE=off` disables the whole layer; `/deps-audit` PASS on any new dependency (e.g. a Redis client); `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** M5 (analytics — to target the win and to carry the new hit/miss + savings signals) + M2 (eval) + M0 (faithfulness signal) for the semantic-cache guardrail. All `[x]`. Independent of M7 and M8.
+**milestone_id:** `M9`
+**New risks:** (1) **Stale answers from bad invalidation** (the #1 hazard — a changed corpus serving an old answer breaks the M0/M2 correctness thesis) — mitigated by the collection cache-epoch bumped on every mutation + exact-key matching by default. (2) **Semantic cache serving a subtly-wrong answer** (similarity ≠ same question) — mitigated by OFF-by-default + a tunable threshold + an M2 faithfulness-regression gate that must pass before it ships enabled. (3) **Multi-tenant key leakage** (one tenant's cached answer served to another) — mitigated by workspace-scoped keys + an isolation test. (4) New infra dependency (Redis) — mitigated by `/deps-audit` + the in-memory impl keeping single-node deployments dependency-free.
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
@@ -177,5 +235,5 @@ M4 (filter parity + $not) ── independent quick win, no deps
 ## Out of scope (explicit)
 
 - Adopting LangGraph or any graph-orchestration framework (Rule 9 — we implement the technique as pipeline stages).
-- Agentic multi-tool RAG beyond the corrective/reflective loop (YAGNI until these land + are measured).
+- **Agentic / multi-hop / multi-tool orchestration — by design, NOT YAGNI.** Adaptive retrieval, query decomposition, multi-hop reasoning, and tool selection are the responsibility of the **Agent that consumes** looprag, not of looprag itself. We deliberately stay a high-quality RAG **primitive**: the best possible single-call `retrieve`/`ask` (with citations + `confidence` + measurable faithfulness), and stop there. An internal RAG agent (a loop inside `ask` before responding to the host) is explicitly rejected — it would (a) duplicate orchestration the host already owns (SRP), and (b) break the M2 thesis that quality must be measurable (a bounded primitive is testable; a non-deterministic internal agent is not). M0/M1's corrective loop is a fixed-policy quality step, NOT an open-ended agent — and it stays that way. Decision recorded 2026-06-24.
 - Self-RAG "retrieve-on-demand" router as a separate feature (the adaptive router is folded into M1's relevance gate; a standalone router is deferred).
