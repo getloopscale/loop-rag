@@ -167,7 +167,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M7 — [ ] Multi-provider (Embeddings + LLM) — remove single-vendor lock-in
+## M7 — [x] Multi-provider (Embeddings + LLM) — remove single-vendor lock-in
 
 **Objective:** Add a second **LLM provider (Anthropic / Claude)** behind the existing `LlmProvider` port (`packages/core/src/domain/llm-providers/types.ts:69`) and a second **embedder provider (Cohere `embed-v3` or Voyage, hosted)** behind the existing `Embedder` port (`packages/core/src/domain/embedders/types.ts:34`), with provider-agnostic selection + config at the composition root, so grounding self-check (M0), query-rewrite (M1), answer generation, and embeddings can all run on a non-OpenAI provider. **OpenAI stays the proven baseline.**
 
