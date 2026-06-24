@@ -189,6 +189,10 @@ export function registerCollectionsRoutes(
     }
     const updated = await repository.update(getPrincipal(c).workspaceId, id, body);
     if (updated === undefined) return notFound(c, id);
+    // M9 (review HIGH): a collection update can change the metadata schema that
+    // filters validate against → bump the epoch so filter-keyed cached answers
+    // are invalidated. Fail-soft: a bump failure never blocks the update.
+    await repository.bumpCacheEpoch(getPrincipal(c).workspaceId, id).catch(() => undefined);
     await emitCollectionEvent(webhookDeps, getPrincipal(c).workspaceId, 'collection.updated', updated.name ?? id);
     return c.json(updated, 200);
   });

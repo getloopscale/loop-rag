@@ -28,6 +28,7 @@ function throwingCollectionsRepo(err: unknown): CollectionsRepository {
     list: () => Promise.resolve([] as Collection[]),
     update: () => Promise.resolve(undefined),
     delete: () => Promise.resolve(false),
+    bumpCacheEpoch: () => Promise.resolve(),
   };
 }
 

@@ -15,6 +15,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import type { Logger } from '../shared/logger.js';
+
 import {
   type AnalyticsSink,
   type AnalyticsSummary,
@@ -59,6 +60,8 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
           prompt_tokens: event.prompt_tokens ?? null,
           completion_tokens: event.completion_tokens ?? null,
           total_tokens: event.total_tokens ?? null,
+          cache_hit: event.cache_hit ?? null,
+          saved_latency_ms: event.saved_latency_ms ?? null,
         });
       } catch (err) {
         // FAIL-SOFT (ADR D2): never throw — analytics must not break the request.
