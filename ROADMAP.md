@@ -177,5 +177,5 @@ M4 (filter parity + $not) ── independent quick win, no deps
 ## Out of scope (explicit)
 
 - Adopting LangGraph or any graph-orchestration framework (Rule 9 — we implement the technique as pipeline stages).
-- Agentic multi-tool RAG beyond the corrective/reflective loop (YAGNI until these land + are measured).
+- **Agentic / multi-hop / multi-tool orchestration — by design, NOT YAGNI.** Adaptive retrieval, query decomposition, multi-hop reasoning, and tool selection are the responsibility of the **Agent that consumes** theo-rag, not of theo-rag itself. We deliberately stay a high-quality RAG **primitive**: the best possible single-call `retrieve`/`ask` (with citations + `confidence` + measurable faithfulness), and stop there. An internal RAG agent (a loop inside `ask` before responding to the host) is explicitly rejected — it would (a) duplicate orchestration the host already owns (SRP), and (b) break the M2 thesis that quality must be measurable (a bounded primitive is testable; a non-deterministic internal agent is not). M0/M1's corrective loop is a fixed-policy quality step, NOT an open-ended agent — and it stays that way. Decision recorded 2026-06-24.
 - Self-RAG "retrieve-on-demand" router as a separate feature (the adaptive router is folded into M1's relevance gate; a standalone router is deferred).
