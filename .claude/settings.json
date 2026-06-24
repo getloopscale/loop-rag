@@ -40,16 +40,19 @@
       "Bash(git show *)",
       "Bash(git remote -v)",
       "Bash(git ls-files *)",
-      "Bash(git switch *)"
-    ],
-    "ask": [
-      "Bash(curl *)",
-      "Bash(wget *)",
+      "Bash(git switch *)",
       "Bash(npm *)",
+      "Bash(npm:*)",
       "Bash(npx *)",
+      "Bash(npx:*)",
       "Bash(pnpm *)",
-      "Bash(node *)"
+      "Bash(pnpm:*)",
+      "Bash(node *)",
+      "Bash(node:*)",
+      "Bash(curl *)",
+      "Bash(wget *)"
     ],
+    "ask": [],
     "deny": [
       "Bash(rm -rf /)",
       "Bash(rm -rf ~)",
