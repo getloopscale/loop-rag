@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { FileParseError, fileToText, isSupportedMime } from './file-to-text.js';
+import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from './file-to-text.js';
 
 describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
   it('converts text/plain to string', async () => {
@@ -27,7 +27,7 @@ describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
 
   it('throws FileParseError for unsupported MIME', async () => {
     await expect(
-      fileToText(Buffer.from('x'), 'image/png', 'img.png'),
+      fileToText(Buffer.from('x'), 'application/zip', 'a.zip'),
     ).rejects.toThrow(FileParseError);
   });
 
@@ -48,6 +48,35 @@ describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
     expect(isSupportedMime('text/markdown')).toBe(true);
     expect(isSupportedMime('text/html')).toBe(true);
     expect(isSupportedMime('application/pdf')).toBe(true);
-    expect(isSupportedMime('image/png')).toBe(false);
+    expect(isSupportedMime('application/zip')).toBe(false);
+  });
+
+  // M8 — document format breadth dispatch
+  it('isSupportedMime returns true for the new M8 formats', () => {
+    for (const mime of [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // docx
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation', // pptx
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // xlsx
+      'text/csv',
+      'image/png',
+      'image/jpeg',
+    ]) {
+      expect(isSupportedMime(mime), mime).toBe(true);
+    }
+  });
+
+  it('dispatches text/csv to the csv loader (real extraction)', async () => {
+    const text = await fileToText(Buffer.from('name,city\nAlice,Paris'), 'text/csv', 'd.csv');
+    expect(text).toContain('Alice');
+    expect(text).toContain('Paris');
+  });
+
+  it('SUPPORTED_MIMES is the single source of truth (no drift — EC-2)', () => {
+    // every supported mime is dispatchable; the list mirrors the dispatch map.
+    expect(SUPPORTED_MIMES).toContain('text/csv');
+    expect(SUPPORTED_MIMES).toContain('image/png');
+    for (const mime of SUPPORTED_MIMES) {
+      expect(isSupportedMime(mime), mime).toBe(true);
+    }
   });
 });

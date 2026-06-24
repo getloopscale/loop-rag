@@ -82,9 +82,10 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
   });
 
   // EC-4: file field validation — tested via isSupportedMime unit test
-  it('isSupportedMime correctly rejects image/png', async () => {
+  // M8: image/png is now SUPPORTED (OCR loader); assert a still-unsupported type.
+  it('isSupportedMime correctly rejects an unsupported type', async () => {
     const { isSupportedMime } = await import('../../src/server/ingest/file-to-text.js');
-    expect(isSupportedMime('image/png')).toBe(false);
+    expect(isSupportedMime('application/zip')).toBe(false);
     expect(isSupportedMime('text/plain')).toBe(true);
     expect(isSupportedMime('application/pdf')).toBe(true);
   });

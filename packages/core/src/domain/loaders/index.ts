@@ -2,6 +2,12 @@ export { createRehypeHtmlLoader } from './rehype-html-loader.js';
 export { createRemarkMdLoader } from './remark-md-loader.js';
 export { createTxtLoader } from './txt-loader.js';
 export { createUnpdfLoader } from './unpdf-loader.js';
+// M8 document format breadth
+export { createOfficeLoader } from './office-loader.js';
+export type { OfficeLoaderOptions } from './office-loader.js';
+export { createCsvLoader } from './csv-loader.js';
+export { createOcrLoader } from './ocr-loader.js';
+export type { OcrLoaderOptions } from './ocr-loader.js';
 export type {
   LoadOptions,
   LoadedChunk,
