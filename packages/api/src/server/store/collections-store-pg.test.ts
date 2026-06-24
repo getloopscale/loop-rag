@@ -31,6 +31,7 @@ const baseRow = (overrides: Partial<Row>): Row => ({
   pages_hosted_limit_max: null,
   pages_processed_limit_max: null,
   limit_exceeded_at: null,
+  cache_epoch: 0,
   created_at: new Date('2026-06-05T12:00:00Z'),
   updated_at: new Date('2026-06-05T12:00:00Z'),
   ...overrides,

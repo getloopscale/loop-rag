@@ -29,6 +29,12 @@ export interface QueryEvent {
   readonly prompt_tokens?: number | undefined;
   readonly completion_tokens?: number | undefined;
   readonly total_tokens?: number | undefined;
+  /** M9 caching layer — true when this response was served from the answer/
+   * retrieval cache (a cache hit). Privacy-clean (boolean). */
+  readonly cache_hit?: boolean | undefined;
+  /** M9 — estimated latency saved by a cache hit (ms): the stored live-path
+   * baseline minus the hit latency, clamped to ≥ 0 (EC-4). Absent on a miss. */
+  readonly saved_latency_ms?: number | undefined;
 }
 
 /** Live aggregate summary returned by `GET /v1/analytics`. */

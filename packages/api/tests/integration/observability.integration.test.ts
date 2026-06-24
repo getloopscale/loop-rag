@@ -165,6 +165,7 @@ describeIntegration('observability — API boundary span + request-id + structur
         list: () => Promise.resolve([]),
         update: () => Promise.resolve(undefined),
         delete: () => Promise.resolve(false),
+        bumpCacheEpoch: () => Promise.resolve(),
       },
     });
     const res = await app.request('/v1/collections', {
@@ -191,6 +192,7 @@ describeIntegration('observability — API boundary span + request-id + structur
         list: () => Promise.resolve([]),
         update: () => Promise.resolve(undefined),
         delete: () => Promise.resolve(false),
+        bumpCacheEpoch: () => Promise.resolve(),
       },
     });
     const res = await app.request('/v1/collections', {

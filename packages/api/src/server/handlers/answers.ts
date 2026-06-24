@@ -27,6 +27,16 @@
  *         (all with Retry-After: 5)
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
+import {
+  type Cache,
+  answerCacheKey,
+  semanticLookup,
+  semanticNamespace,
+  semanticStore,
+} from 'looprag/caches';
+import { type Answer, AnswerSchema } from 'looprag/contract/answer';
+import { makeId } from 'looprag/contract/_shared';
+import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import { z } from 'zod';
 
@@ -68,6 +78,33 @@ export interface AnswersRoutesDeps {
   readonly pipeline: Pipeline;
   /** M5 rag-analytics: fail-soft event sink. When absent, no analytics recorded. */
   readonly analyticsSink?: AnalyticsSink;
+  /** M9 caching layer: exact answer cache. When absent OR a no-op cache,
+   * every request runs the pipeline (today's behavior). */
+  readonly cache?: Cache;
+  /** M9 semantic cache (ADR D3): present ONLY when LOOPRAG_SEMANTIC_CACHE=on.
+   * When set, an exact-cache miss falls through to a cosine-similarity lookup
+   * over prior cached answers in the same (workspace, collection, epoch)
+   * namespace. OFF by default (absent). */
+  readonly semanticEmbedder?: Embedder;
+  /** M9 review DC-HIGH-2: deployment tag (LLM provider/model + answer prompt
+   * version) folded into the answer-cache key so a model/prompt change never
+   * serves a stale-model answer. Defaults to a provider+version tag in app.ts. */
+  readonly answerModelTag?: string;
+}
+
+/** Answer-cache TTL (ms). Answers are invalidated structurally by the
+ * collection epoch (D2), so the TTL is just a memory/staleness backstop. */
+const ANSWER_CACHE_TTL_MS = 3_600_000; // 1h
+
+/** Semantic-cache cosine threshold. High by default (D3) — only near-identical
+ * queries reuse, protecting faithfulness (the M2 gate validates this). */
+const SEMANTIC_THRESHOLD = 0.97;
+
+/** What the answer cache stores: the Answer + the live-path baseline latency
+ * (for EC-4 saved_latency_ms on a hit). */
+interface CachedAnswer {
+  readonly answer: Answer;
+  readonly baseline_ms: number;
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route def.
@@ -134,6 +171,121 @@ export function registerAnswersRoutes(
     }
 
     try {
+      // M9 exact answer cache: key includes the collection epoch, so a corpus
+      // mutation (which bumps the epoch) makes prior answers unreachable. The
+      // cache is fail-open (a get/set error falls through to the live path).
+      const ck =
+        deps.cache !== undefined
+          ? answerCacheKey({
+              workspaceId: getPrincipal(c).workspaceId,
+              collectionId: req.collection_id,
+              epoch: collection.cache_epoch,
+              query: req.question,
+              top_k: req.top_k,
+              rerank: req.rerank,
+              ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+              self_check: req.self_check,
+              corrective: req.corrective,
+              ...(deps.answerModelTag !== undefined ? { modelTag: deps.answerModelTag } : {}),
+            })
+          : undefined;
+
+      if (deps.cache !== undefined && ck !== undefined) {
+        const cached = await deps.cache.get<CachedAnswer>(ck.ns, ck.key).catch(() => undefined);
+        if (cached !== undefined) {
+          // EC-2: re-validate the cached value; a shape mismatch is treated as a
+          // MISS (fall through), never a throw on a hit.
+          const valid = AnswerSchema.safeParse(cached.answer);
+          if (valid.success) {
+            const hitLatency = Date.now() - startedAt;
+            const resultCount = valid.data.retrieved_chunks?.length ?? 0;
+            // EC-4 + review INFO: clamp ≥ 0 and guard a missing/NaN baseline.
+            const baseline = typeof cached.baseline_ms === 'number' ? cached.baseline_ms : hitLatency;
+            void recordAnalyticsSafe(deps.analyticsSink, {
+              workspace_id: getPrincipal(c).workspaceId,
+              collection_id: req.collection_id,
+              operation: 'answer',
+              top_k: req.top_k,
+              rerank: req.rerank,
+              self_check: req.self_check,
+              corrective: req.corrective,
+              result_count: resultCount,
+              empty_retrieval: resultCount === 0,
+              latency_ms: hitLatency,
+              confidence: valid.data.confidence,
+              cache_hit: true,
+              saved_latency_ms: Math.max(0, baseline - hitLatency),
+            });
+            // Review LOW: mint a FRESH trace_id + timestamps on a hit so distinct
+            // requests don't share one trace_id (matches the retrievals handler).
+            return c.json({
+              ...valid.data,
+              trace_id: makeId('trc'),
+              updated_at: new Date().toISOString(),
+            });
+          }
+          // invalid shape → fall through to live (treat as miss).
+        }
+      }
+
+      // M9 semantic cache (D3, OFF unless LOOPRAG_SEMANTIC_CACHE=on): after an
+      // exact miss, embed the normalized query and reuse a cosine-similar cached
+      // answer in the SAME (workspace, collection, epoch) namespace (EC-6).
+      // Review DC-MEDIUM: the namespace ALSO discriminates the answer-affecting
+      // params (top_k/rerank/self_check/corrective/model) so a semantic hit never
+      // reuses an answer generated under different generation parameters.
+      const semParamsTag =
+        deps.cache !== undefined && deps.semanticEmbedder !== undefined
+          ? answerCacheKey({
+              workspaceId: getPrincipal(c).workspaceId,
+              collectionId: req.collection_id,
+              epoch: collection.cache_epoch,
+              query: '', // param-only discriminator (query handled by similarity)
+              top_k: req.top_k,
+              rerank: req.rerank,
+              ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+              self_check: req.self_check,
+              corrective: req.corrective,
+              ...(deps.answerModelTag !== undefined ? { modelTag: deps.answerModelTag } : {}),
+            }).key.slice(0, 16)
+          : undefined;
+      const semNs =
+        deps.cache !== undefined && deps.semanticEmbedder !== undefined && semParamsTag !== undefined
+          ? `${semanticNamespace(getPrincipal(c).workspaceId, req.collection_id, collection.cache_epoch)}:${semParamsTag}`
+          : undefined;
+      let queryVec: number[] | undefined;
+      if (deps.cache !== undefined && deps.semanticEmbedder !== undefined && semNs !== undefined) {
+        // Fail-open: a semantic-embed failure (provider down) skips the optional
+        // lookup and falls through to the live pipeline — which surfaces the
+        // provider error properly if it is genuinely down (no wrong answer served).
+        queryVec = await deps.semanticEmbedder.embed(req.question.trim().replace(/\s+/g, ' ')).catch(() => undefined);
+        if (queryVec !== undefined) {
+          const semHit = await semanticLookup<Answer>(deps.cache, semNs, queryVec, SEMANTIC_THRESHOLD);
+          if (semHit !== undefined) {
+            const valid = AnswerSchema.safeParse(semHit);
+            if (valid.success) {
+              const hitLatency = Date.now() - startedAt;
+              const resultCount = valid.data.retrieved_chunks?.length ?? 0;
+              void recordAnalyticsSafe(deps.analyticsSink, {
+                workspace_id: getPrincipal(c).workspaceId,
+                collection_id: req.collection_id,
+                operation: 'answer',
+                top_k: req.top_k,
+                rerank: req.rerank,
+                self_check: req.self_check,
+                corrective: req.corrective,
+                result_count: resultCount,
+                empty_retrieval: resultCount === 0,
+                latency_ms: hitLatency,
+                confidence: valid.data.confidence,
+                cache_hit: true,
+              });
+              return c.json(valid.data);
+            }
+          }
+        }
+      }
+
       const answer = await pipeline.answer(req.question, {
         top_k: req.top_k,
         collection: req.collection_id,
@@ -142,6 +294,18 @@ export function registerAnswersRoutes(
         self_check: req.self_check,
         corrective: req.corrective,
       });
+      const liveLatency = Date.now() - startedAt;
+      // Store on miss (fail-open). Persist the baseline latency for EC-4.
+      if (deps.cache !== undefined && ck !== undefined) {
+        void deps.cache
+          .set(ck.ns, ck.key, { answer, baseline_ms: liveLatency } satisfies CachedAnswer, ANSWER_CACHE_TTL_MS)
+          .catch(() => undefined);
+      }
+      // M9 semantic store: index this (queryVec → answer) for future similarity
+      // reuse (only when the semantic cache is enabled + the query embedded).
+      if (deps.cache !== undefined && semNs !== undefined && queryVec !== undefined) {
+        void semanticStore(deps.cache, semNs, queryVec, answer, ANSWER_CACHE_TTL_MS);
+      }
       // M5 rag-analytics: fire-and-forget, fail-soft, privacy-clean event (NO
       // question text). `void` keeps the INSERT off the response hot path;
       // `recordAnalyticsSafe` swallows errors (no unhandled rejection). ADR D2 refined.
@@ -156,11 +320,12 @@ export function registerAnswersRoutes(
         corrective: req.corrective,
         result_count: resultCount,
         empty_retrieval: resultCount === 0,
-        latency_ms: Date.now() - startedAt,
+        latency_ms: liveLatency,
         confidence: answer.confidence,
         prompt_tokens: answer.usage?.prompt_tokens,
         completion_tokens: answer.usage?.completion_tokens,
         total_tokens: answer.usage?.total_tokens,
+        cache_hit: false,
       });
       return c.json(answer);
     } catch (err) {

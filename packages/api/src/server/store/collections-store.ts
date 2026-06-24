@@ -19,6 +19,9 @@ export interface Collection {
   readonly name: string | null;
   readonly metadata: Readonly<Record<string, unknown>>;
   readonly created_at: string;
+  /** M9 caching layer — monotonic cache invalidation epoch (default 0). Part
+   * of the answer/retrieval cache key; bumped on every corpus mutation. */
+  readonly cache_epoch: number;
 }
 
 export interface CreateCollectionInput {
@@ -56,6 +59,11 @@ export interface CollectionsRepository {
     input: UpdateCollectionInput,
   ): Promise<Collection | undefined>;
   delete(workspaceId: string, id: string): Promise<boolean>;
+  /** M9 — atomically increment the collection's `cache_epoch` (invalidates all
+   * prior cached answers/retrievals for it). Fail-soft at call sites: a bump
+   * failure must never break the mutation that triggered it. No-op when the id
+   * is not owned by the workspace. */
+  bumpCacheEpoch(workspaceId: string, id: string): Promise<void>;
 }
 
 export function createInMemoryCollectionsRepository(): CollectionsRepository {
@@ -78,6 +86,7 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
         name: typeof input.name === 'string' ? input.name : null,
         metadata: input.metadata ?? {},
         created_at: new Date().toISOString(),
+        cache_epoch: 0,
       };
       store.set(collection.id, collection);
       return Promise.resolve(collection);
@@ -109,6 +118,13 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
     delete(workspaceId, id) {
       if (owned(workspaceId, id) === undefined) return Promise.resolve(false);
       return Promise.resolve(store.delete(id));
+    },
+    bumpCacheEpoch(workspaceId, id) {
+      const existing = owned(workspaceId, id);
+      if (existing !== undefined) {
+        store.set(id, { ...existing, cache_epoch: existing.cache_epoch + 1 });
+      }
+      return Promise.resolve();
     },
   };
 }
