@@ -16,6 +16,7 @@
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { trace, type Tracer } from '@opentelemetry/api';
+import { type Cache, createCachingEmbedder } from 'looprag/caches';
 import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
@@ -36,8 +37,8 @@ import type PgBoss from 'pg-boss';
 
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
-import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
 import { registerAnalyticsRoutes } from './handlers/analytics.js';
+import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
 import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
@@ -53,15 +54,16 @@ import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { mapPgError } from './persistence/pg-error-http.js';
+import { resolveAnalyticsSink } from './providers/analytics-selection.js';
+import { resolveCache } from './providers/cache-selection.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
 import { selectGrader } from './providers/grader-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
-import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
-import type { AnalyticsSink } from './store/analytics-sink.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
+import type { AnalyticsSink } from './store/analytics-sink.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
 import type { ApiKeysRepository } from './store/api-keys-store.js';
 import { createInMemoryApiKeysRepository } from './store/api-keys-store.js';
@@ -153,6 +155,13 @@ export interface CreateAppOptions {
    * `LOOPRAG_ANALYTICS !== 'off'`) or a no-op. Analytics writes are fail-soft.
    */
   readonly analyticsSink?: AnalyticsSink;
+  /**
+   * M9 caching layer — injectable `Cache` (test seam). When absent, resolved
+   * from `LOOPRAG_CACHE` (off → no-op; postgres + pool → PG; default in-memory).
+   * Wraps the embedder (transparent embedding cache) and backs the answer/
+   * retrieval caches in the handlers.
+   */
+  readonly cache?: Cache;
   /**
    * M0 self-rag-self-check — injectable groundedness Grader. When absent, an
    * LLM-backed grader reusing the selected `llmProvider` is built. Invoked only
@@ -272,13 +281,18 @@ function resolveWebhookEndpointsRepository(options: CreateAppOptions): WebhookEn
 }
 
 /** Build embedder → retriever → pipeline chain (CC extraction from createApp). */
-function buildPipelineDeps(options: CreateAppOptions): {
+function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
   retriever: Retriever | undefined;
   pipeline: Pipeline | undefined;
   reranker: Reranker;
+  embedder: Embedder;
 } {
-  const embedder = selectEmbedder(
-    options.embedder !== undefined ? { explicit: options.embedder } : {},
+  // M9 T2.2: wrap the selected embedder with the transparent caching decorator.
+  // When LOOPRAG_CACHE=off the cache is a no-op → every get misses → the
+  // decorator is a pass-through (today's behavior preserved).
+  const embedder = createCachingEmbedder(
+    selectEmbedder(options.embedder !== undefined ? { explicit: options.embedder } : {}),
+    cache,
   );
   // r4-api-hybrid-retrieval: pool-derived default is the strategy-dispatching
   // retriever (vector/keyword/hybrid). `options.retriever` explicit override is
@@ -322,7 +336,7 @@ function buildPipelineDeps(options: CreateAppOptions): {
           ...(rewriter !== undefined ? { rewriter } : {}),
         })
       : undefined);
-  return { retriever, pipeline, reranker };
+  return { retriever, pipeline, reranker, embedder };
 }
 
 export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
@@ -426,6 +440,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     chunksRepository: chunksRepo,
     // r4-api-elements (D4): extract + persist elements on document create.
     elementIngest: { repository: elementsRepo },
+    // M9: bump the collection epoch on document delete (corpus shrink).
+    collectionsRepo,
   };
   if (options.queue !== undefined) {
     Object.assign(docsDeps, { queue: options.queue });
@@ -451,8 +467,18 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   for (const def of answersRouteDefs) app.openAPIRegistry.registerPath(def);
   for (const def of answersStreamRouteDefs) app.openAPIRegistry.registerPath(def);
 
+  // M9 caching layer: resolve the Cache ONCE (off → no-op; postgres+pool → PG;
+  // default in-memory). Wraps the embedder AND backs the answer/retrieval caches.
+  const cache = resolveCache({
+    ...(options.cache !== undefined ? { explicit: options.cache } : {}),
+    ...(options.pool !== undefined ? { pool: options.pool } : {}),
+    ...(options.logger !== undefined ? { logger: options.logger } : {}),
+  });
   // Pipeline deps construction extracted for CC reduction (T1.3).
-  const { retriever, pipeline, reranker } = buildPipelineDeps(options);
+  const { retriever, pipeline, reranker, embedder } = buildPipelineDeps(options, cache);
+  // M9 semantic cache (ADR D3) — OFF by default. When LOOPRAG_SEMANTIC_CACHE=on,
+  // the answers handler embeds the query + reuses a cosine-similar cached answer.
+  const semanticCacheEnabled = process.env['LOOPRAG_SEMANTIC_CACHE'] === 'on';
   // M5 rag-analytics: fail-soft sink (no-op when LOOPRAG_ANALYTICS=off or no pool).
   const analyticsSink = resolveAnalyticsSink({
     explicit: options.analyticsSink,
@@ -461,10 +487,17 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   });
   if (retriever !== undefined) {
     // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.
-    registerRetrievalsRoutes(app, { collectionsRepo, retriever, reranker, analyticsSink });
+    registerRetrievalsRoutes(app, { collectionsRepo, retriever, reranker, analyticsSink, cache });
   }
   if (pipeline !== undefined) {
-    registerAnswersRoutes(app, { collectionsRepo, pipeline, analyticsSink });
+    registerAnswersRoutes(app, {
+      collectionsRepo,
+      pipeline,
+      analyticsSink,
+      cache,
+      // M9 semantic cache: pass the embedder only when enabled (presence = on).
+      ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
+    });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
     registerAnswersStreamRoute(app, { collectionsRepo, pipeline, analyticsSink });
   }

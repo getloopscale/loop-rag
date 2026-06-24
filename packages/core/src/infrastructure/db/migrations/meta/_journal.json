@@ -57,6 +57,13 @@
       "when": 1782245351668,
       "tag": "0007_loud_madripoor",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1782309662089,
+      "tag": "0008_thankful_captain_universe",
+      "breakpoints": true
     }
   ]
 }

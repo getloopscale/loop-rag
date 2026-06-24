@@ -15,6 +15,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import type { Logger } from '../shared/logger.js';
+
 import {
   type AnalyticsSink,
   type AnalyticsSummary,

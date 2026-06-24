@@ -130,6 +130,14 @@ export const collections = pgTable(
     pages_hosted_limit_max: integer('pages_hosted_limit_max'),
     pages_processed_limit_max: integer('pages_processed_limit_max'),
     limit_exceeded_at: timestamp('limit_exceeded_at', { withTimezone: true }),
+    /**
+     * M9 caching layer — monotonic cache invalidation epoch. Included in the
+     * answer/retrieval cache key; bumped on every corpus mutation (document
+     * ingest/delete/re-ingest, collection update/delete) so a changed corpus
+     * never serves a stale cached answer. Default 0 keeps the migration
+     * non-destructive (existing rows start at epoch 0).
+     */
+    cache_epoch: integer('cache_epoch').notNull().default(0),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -418,7 +426,33 @@ export const query_events = pgTable(
   (table) => [index('query_events_ws_time').on(table.workspace_id, table.occurred_at)],
 );
 
+/**
+ * M9 caching layer — shared (Postgres-backed) cache entries. The composite PK
+ * `(workspace_id, namespace, key)` enforces multi-tenant isolation at the row
+ * level (mirrors anythingllm `cache_data.belongsTo`). `value` is the cached
+ * payload (JSON-serialized Answer / ScoredChunk[] / embedding vector);
+ * `expires_at` drives lazy TTL expiry on read. The Postgres `Cache` impl
+ * (`cache-store-pg.ts`) reads/writes this table via raw SQL; this Drizzle
+ * definition exists so the table ships in a generated migration.
+ */
+export const cache_entries = pgTable(
+  'cache_entries',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    namespace: text('namespace').notNull(),
+    key: text('key').notNull(),
+    value: jsonb('value').notNull(),
+    expires_at: timestamp('expires_at', { withTimezone: true }),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspace_id, table.namespace, table.key] }),
+    index('cache_entries_expires').on(table.expires_at),
+  ],
+);
+
 export type CollectionRow = typeof collections.$inferSelect;
+export type CacheEntryRow = typeof cache_entries.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
 export type ChunkRow = typeof chunks.$inferSelect;
 export type EmbeddingRow = typeof embeddings.$inferSelect;
