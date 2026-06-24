@@ -19,6 +19,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.43] - 2026-06-24
+
+### Added
+- **Document format breadth (M8):** uploads now support **docx, pptx, xlsx, csv, and images (PNG/JPEG via OCR)** in addition to txt/md/html/pdf — new loaders behind the existing `Loader` port, registered in the upload dispatch. docx/pptx/xlsx use `officeparser` (one lib, buffer-direct); csv uses `papaparse` (rows rendered readable); images use `tesseract.js` OCR (best-effort — a bad scan never fails a multi-file ingest; the worker is always terminated). The `422 unsupported_file_type` error now derives its `supported` list from the dispatch map (no drift). New optional dependencies: `officeparser`, `papaparse`, `tesseract.js` — all **lazy-loaded** (each is imported only when a file of that type is ingested), so an install that doesn't opt into a format never loads its parser; 0 CVEs per `/deps-audit`. Real-extraction verified against committed OOXML fixtures (docx/xlsx/pptx). (#roadmap-M8)
+
 ## [0.0.0-rc.42] - 2026-06-24
 
 ### Added

@@ -35,7 +35,7 @@ import { z } from 'zod';
 
 import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
+import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import { getPrincipal } from '../middleware/auth.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
@@ -142,7 +142,7 @@ async function parseMultipartUpload(
 
   const mime = file.type || 'application/octet-stream';
   if (!isSupportedMime(mime)) {
-    return c.json({ error: 'unsupported_file_type', mime, supported: ['text/plain', 'text/markdown', 'text/html', 'application/pdf'] }, 422);
+    return c.json({ error: 'unsupported_file_type', mime, supported: SUPPORTED_MIMES }, 422);
   }
   const buf = Buffer.from(await file.arrayBuffer());
   if (buf.length > MAX_RAW_CONTENT_BYTES) {

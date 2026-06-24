@@ -7,6 +7,9 @@
  */
 import type { Loader } from '@usetheo/rag/loaders';
 import {
+  createCsvLoader,
+  createOcrLoader,
+  createOfficeLoader,
   createRehypeHtmlLoader,
   createRemarkMdLoader,
   createTxtLoader,
@@ -32,12 +35,23 @@ const MIME_TO_LOADER: Record<string, () => AnyLoader> = {
   'text/markdown': createRemarkMdLoader,
   'text/html': createRehypeHtmlLoader,
   'application/pdf': createUnpdfLoader,
+  // M8 document format breadth — one officeparser loader serves the 3 OOXML mimes.
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': createOfficeLoader, // docx
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': createOfficeLoader, // pptx
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': createOfficeLoader, // xlsx
+  'text/csv': createCsvLoader,
+  'image/png': createOcrLoader,
+  'image/jpeg': createOcrLoader,
 };
 
-const SUPPORTED_MIMES = new Set(Object.keys(MIME_TO_LOADER));
+const SUPPORTED_MIME_SET = new Set(Object.keys(MIME_TO_LOADER));
+
+/** Single source of truth for the supported-mime list (EC-1: the 422 error
+ * body in documents.ts MUST derive from this, never a hardcoded list). */
+export const SUPPORTED_MIMES: readonly string[] = Object.keys(MIME_TO_LOADER);
 
 export function isSupportedMime(mime: string): boolean {
-  return SUPPORTED_MIMES.has(mime);
+  return SUPPORTED_MIME_SET.has(mime);
 }
 
 export async function fileToText(buf: Buffer, mime: string, filename: string): Promise<string> {
