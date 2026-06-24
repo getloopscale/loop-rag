@@ -8,7 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- **Caching layer (M9):** a correctness-safe, multi-tenant cache cuts RaaS cost + latency across three layers, behind an injectable `Cache` port (DIP, `looprag/caches`) with **fail-open** (a cache error never breaks a request). (1) An **embedding cache** (content-hash keyed, transparent `Embedder` decorator) skips repeat embeds with zero correctness risk. (2) An **exact answer + retrieval cache** keyed on `(workspace, collection, cache_epoch, normalized query, params)` — **invalidated by a per-collection `cache_epoch`** bumped on every corpus mutation (the ingest worker bumps on completion; document delete bumps on delete), so a changed corpus NEVER serves a stale answer. (3) An **opt-in semantic cache** (`LOOPRAG_SEMANTIC_CACHE=on`, **OFF by default**) reuses a cosine-similar cached answer, gated by an M2 faithfulness-no-regression test. Backends: in-memory (default, zero new dep) + **Postgres** (`LOOPRAG_CACHE=postgres`, reuses the existing `pg` pool — zero new runtime dependency); `LOOPRAG_CACHE=off` disables the whole layer. Per-tenant key isolation (workspace-prefixed namespaces); M5 analytics gained `cache_hit` + `saved_latency_ms` signals so the win is measurable. (#roadmap-M9)
 
 ### Changed
 
@@ -19,6 +18,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.44] - 2026-06-24
+
+### Added
+- **Caching layer (M9):** a correctness-safe, multi-tenant cache cuts RaaS cost + latency across three layers, behind an injectable `Cache` port (DIP, `looprag/caches`) with **fail-open** (a cache error never breaks a request). (1) An **embedding cache** (content-hash keyed, transparent `Embedder` decorator) skips repeat embeds with zero correctness risk. (2) An **exact answer + retrieval cache** keyed on `(workspace, collection, cache_epoch, normalized query, params)` — **invalidated by a per-collection `cache_epoch`** bumped on every corpus mutation (the ingest worker bumps on completion; document delete bumps on delete), so a changed corpus NEVER serves a stale answer. (3) An **opt-in semantic cache** (`LOOPRAG_SEMANTIC_CACHE=on`, **OFF by default**) reuses a cosine-similar cached answer, gated by an M2 faithfulness-no-regression test. Backends: in-memory (default, zero new dep) + **Postgres** (`LOOPRAG_CACHE=postgres`, reuses the existing `pg` pool — zero new runtime dependency); `LOOPRAG_CACHE=off` disables the whole layer. Per-tenant key isolation (workspace-prefixed namespaces); M5 analytics gained `cache_hit` + `saved_latency_ms` signals so the win is measurable. (#roadmap-M9)
 
 ## [0.0.0-rc.43] - 2026-06-24
 
