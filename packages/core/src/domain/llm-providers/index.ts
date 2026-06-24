@@ -1,10 +1,10 @@
 /**
  * Public barrel for `@usetheo/rag/llm-providers`.
  *
- * Per plan r1-5-pipeline-orchestrator v1.1 T1.4 + blueprint D2. Ships R1.5
- * MVP: `LlmProvider` DIP interface + 2 factories (`createStubLlmProvider`
- * for CI/deterministic testing + `createOpenAILlmProvider` for production).
- * `createAnthropicLlmProvider` DEFERRED to R1.5.x per Rule 11 YAGNI.
+ * Per plan r1-5-pipeline-orchestrator v1.1 T1.4 + blueprint D2. Ships the
+ * `LlmProvider` DIP interface + factories: `createStubLlmProvider`
+ * (CI/deterministic testing), `createOpenAILlmProvider`, and (M7
+ * multi-provider) `createAnthropicLlmProvider` — all for production use.
  */
 
 // Core contract

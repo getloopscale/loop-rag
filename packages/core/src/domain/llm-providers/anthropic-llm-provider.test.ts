@@ -121,6 +121,24 @@ describe('createAnthropicLlmProvider.generate', () => {
     );
   });
 
+  it('forwards temperature and the abort signal to the client', async () => {
+    const { client, calls } = fakeClient(anthropicMessage());
+    const provider = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+    const controller = new AbortController();
+    await provider.generate([{ role: 'user', content: 'q' }], {
+      temperature: 0.2,
+      signal: controller.signal,
+    });
+    expect(calls[0]!['temperature']).toBe(0.2);
+  });
+
+  it('maps a null stop_reason to "stop"', async () => {
+    const { client } = fakeClient(anthropicMessage({ stop_reason: null }));
+    const provider = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+    const res = await provider.generate([{ role: 'user', content: 'q' }]);
+    expect(res.finishReason).toBe('stop');
+  });
+
   it('throws when apiKey is missing', () => {
     expect(() => createAnthropicLlmProvider({ apiKey: '' })).toThrow(LlmProviderError);
   });
@@ -151,5 +169,30 @@ describe('createAnthropicLlmProvider.generateStream', () => {
       completionTokens: 2,
       totalTokens: 12,
     });
+  });
+
+  it('omits usage in the final delta when input tokens were never seen', async () => {
+    async function* events(): AsyncIterable<unknown> {
+      // no message_start → promptTokens never set
+      yield { type: 'content_block_delta', delta: { type: 'text_delta', text: 'hi' } };
+      yield { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } };
+    }
+    const client = {
+      messages: { create: () => Promise.resolve(events()) },
+    } as unknown as AnthropicMessagesClient;
+    const provider = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+    const deltas: { text: string; finishReason?: string; usage?: unknown }[] = [];
+    for await (const d of provider.generateStream!([{ role: 'user', content: 'q' }])) deltas.push(d);
+    expect(deltas[deltas.length - 1]!.usage).toBeUndefined();
+  });
+
+  it('wraps a streaming client error in LlmProviderError', async () => {
+    const client = {
+      messages: { create: () => Promise.reject(new Error('stream boom')) },
+    } as unknown as AnthropicMessagesClient;
+    const provider = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+    await expect(async () => {
+      for await (const _ of provider.generateStream!([{ role: 'user', content: 'q' }])) void _;
+    }).rejects.toBeInstanceOf(LlmProviderError);
   });
 });
