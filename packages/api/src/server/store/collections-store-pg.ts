@@ -41,7 +41,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { collections } from '@usetheo/rag/vectorstore';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -76,6 +76,8 @@ export function _mapRow(row: CollectionRow): Collection {
     name: row.name === syntheticForId ? null : row.name,
     metadata: (row.metadata_schema as Record<string, unknown> | null) ?? {},
     created_at: row.created_at.toISOString(),
+    // M9 — surfaced so the answer/retrieval cache key can include it.
+    cache_epoch: row.cache_epoch,
   };
 }
 
@@ -173,6 +175,15 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
         .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)))
         .returning({ id: collections.id });
       return deleted.length > 0;
+    },
+
+    async bumpCacheEpoch(workspaceId: string, id: string): Promise<void> {
+      // DB-side atomic increment (race-safe — two concurrent bumps both land,
+      // no read-modify-write in app code). EC: scoped to the owning workspace.
+      await db
+        .update(collections)
+        .set({ cache_epoch: sql`${collections.cache_epoch} + 1` })
+        .where(and(eq(collections.id, id), eq(collections.workspace_id, workspaceId)));
     },
   };
 }

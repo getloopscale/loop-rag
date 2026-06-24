@@ -23,6 +23,8 @@
  *      schema column dimension)
  */
 
+import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
+
 import { chunkStage } from './stages/chunk-stage.js';
 import { embedStage } from './stages/embed-stage.js';
 import { parseStage } from './stages/parse-stage.js';
@@ -34,7 +36,6 @@ import { PipelineError } from './types.js';
  * of this length; otherwise the INSERT would fail at the DB layer. We
  * guard at the orchestrator boundary so callers see PipelineError not
  * pg constraint violation. */
-import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
 const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
 
 function validateDocId(doc_id: unknown): string {
