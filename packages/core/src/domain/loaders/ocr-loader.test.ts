@@ -1,0 +1,39 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createOcrLoader } from './ocr-loader.js';
+
+async function collect(loader: { load: (b: Buffer) => AsyncIterable<{ text: string }> }, buf: Buffer) {
+  const out: { text: string }[] = [];
+  for await (const c of loader.load(buf)) out.push(c);
+  return out;
+}
+
+describe('createOcrLoader', () => {
+  let errSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('yields one chunk with the OCR text (injected recognize seam)', async () => {
+    const loader = createOcrLoader({ recognize: () => Promise.resolve('LOOPRAG_FIXTURE_OK scanned') });
+    const chunks = await collect(loader, Buffer.from('png-bytes'));
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]!.text).toContain('LOOPRAG_FIXTURE_OK');
+  });
+
+  it('is best-effort: a recognize failure yields no chunk and does NOT throw', async () => {
+    const loader = createOcrLoader({ recognize: () => Promise.reject(new Error('unreadable image')) });
+    const chunks = await collect(loader, Buffer.from('bad'));
+    expect(chunks).toHaveLength(0);
+    expect(errSpy).toHaveBeenCalled(); // stderr warning emitted (best-effort)
+  });
+
+  it('yields no chunk for empty OCR text', async () => {
+    const loader = createOcrLoader({ recognize: () => Promise.resolve('   ') });
+    const chunks = await collect(loader, Buffer.from('blank'));
+    expect(chunks).toHaveLength(0);
+  });
+});
