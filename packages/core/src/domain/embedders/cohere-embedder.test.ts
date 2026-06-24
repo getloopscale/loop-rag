@@ -51,6 +51,28 @@ describe('createCohereEmbedder', () => {
     expect(calls[0]!['embeddingTypes']).toEqual(['float']);
   });
 
+  it('defaults to embed-v4.0 and sends outputDimension 1536 to match the schema (F-arch HIGH)', async () => {
+    const { client, calls } = fakeClient();
+    const e = createCohereEmbedder({ apiKey: 'k', client });
+    expect(e.model).toBe('embed-v4.0');
+    await e.embed('q');
+    expect(calls[0]!['outputDimension']).toBe(1536);
+  });
+
+  it('honors a custom dimensions option', async () => {
+    const { client, calls } = fakeClient();
+    const e = createCohereEmbedder({ apiKey: 'k', client, dimensions: 1024 });
+    await e.embed('q');
+    expect(calls[0]!['outputDimension']).toBe(1024);
+  });
+
+  it('throws EmbedderError when a batch exceeds the 96-text limit', async () => {
+    const { client } = fakeClient();
+    const e = createCohereEmbedder({ apiKey: 'k', client });
+    const tooMany = Array.from({ length: 97 }, (_, i) => `t${i}`);
+    await expect(e.embedBatch(tooMany)).rejects.toBeInstanceOf(EmbedderError);
+  });
+
   it('returns [] for an empty batch without calling the client', async () => {
     const { client, calls } = fakeClient();
     const e = createCohereEmbedder({ apiKey: 'k', client });

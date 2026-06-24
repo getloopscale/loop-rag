@@ -28,8 +28,14 @@ export interface CohereEmbedClient {
 export interface CohereEmbedderOptions {
   /** Cohere API key. Required unless a `client` is injected. */
   apiKey?: string;
-  /** Embedding model. Default `embed-english-v3.0` (1024-dim). */
+  /** Embedding model. Default `embed-v4.0` (supports configurable
+   * `outputDimension`, so it can match the schema's `vector(1536)` column). */
   model?: string;
+  /** Output vector dimension. Default 1536 to match the `embeddings`
+   * schema column (`vector(1536)`). Only honored by `embed-v4`+ models.
+   * Review F-arch HIGH: the prior default `embed-english-v3.0` is fixed at
+   * 1024-dim, which pgvector would reject at INSERT against `vector(1536)`. */
+  dimensions?: number;
   /** Pre-constructed Cohere v2 client — DI for tests / custom config. */
   client?: CohereEmbedClient;
   /** Retry tuning (mirrors the OpenAI embedder). */
@@ -38,7 +44,9 @@ export interface CohereEmbedderOptions {
   maxBackoff?: number;
 }
 
-const MODEL_DEFAULT = 'embed-english-v3.0';
+const MODEL_DEFAULT = 'embed-v4.0';
+/** Match the `embeddings` schema column `vector(1536)` (see schema.ts). */
+const DIM_DEFAULT = 1536;
 /** Cohere caps texts per embed call at 96 (V2EmbedRequest doc). */
 const MAX_TEXTS_PER_CALL = 96;
 
@@ -50,6 +58,7 @@ export function createCohereEmbedder(opts: CohereEmbedderOptions = {}): Embedder
   }
 
   const model = opts.model ?? MODEL_DEFAULT;
+  const dimensions = opts.dimensions ?? DIM_DEFAULT;
   const retryOpts = {
     maxRetries: opts.maxRetries ?? 3,
     initialBackoff: opts.initialBackoff ?? 1000,
@@ -87,6 +96,7 @@ export function createCohereEmbedder(opts: CohereEmbedderOptions = {}): Embedder
           model,
           inputType,
           embeddingTypes: ['float'],
+          outputDimension: dimensions,
         };
         const response = await c.embed(
           params,
