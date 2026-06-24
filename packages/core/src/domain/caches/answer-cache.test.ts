@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  answerCacheKey,
+  normalizeQuery,
+  retrievalCacheKey,
+  stableStringify,
+} from './answer-cache.js';
+
+const base = {
+  workspaceId: 'wsA',
+  collectionId: 'c1',
+  epoch: 0,
+  query: 'what is loopscale?',
+  top_k: 5,
+};
+
+describe('answer-cache key builder (M9 T4.1)', () => {
+  it('is deterministic — same inputs produce the same key', () => {
+    expect(answerCacheKey(base)).toEqual(answerCacheKey({ ...base }));
+  });
+
+  it('changes the key when the epoch changes (invalidation)', () => {
+    const k0 = answerCacheKey({ ...base, epoch: 0 }).key;
+    const k1 = answerCacheKey({ ...base, epoch: 1 }).key;
+    expect(k0).not.toBe(k1);
+  });
+
+  it('is tenant-scoped — a different workspace yields a different ns', () => {
+    expect(answerCacheKey({ ...base, workspaceId: 'wsA' }).ns).not.toBe(
+      answerCacheKey({ ...base, workspaceId: 'wsB' }).ns,
+    );
+  });
+
+  it('is filter key-order independent (EC-3)', () => {
+    const k1 = answerCacheKey({ ...base, filter: { a: 1, b: 2 } }).key;
+    const k2 = answerCacheKey({ ...base, filter: { b: 2, a: 1 } }).key;
+    expect(k1).toBe(k2);
+  });
+
+  it('top_k=0 keys deterministically', () => {
+    expect(answerCacheKey({ ...base, top_k: 0 }).key).toBe(
+      answerCacheKey({ ...base, top_k: 0 }).key,
+    );
+  });
+
+  it('answer and retrieval caches use distinct namespaces', () => {
+    expect(answerCacheKey(base).ns).toContain(':ans:');
+    expect(retrievalCacheKey(base).ns).toContain(':ret:');
+  });
+});
+
+describe('normalizeQuery (M9 EC-5)', () => {
+  it('trims and collapses whitespace but does NOT lowercase', () => {
+    expect(normalizeQuery('  A   B ')).toBe('A B');
+    expect(normalizeQuery('API key')).toBe('API key'); // stays upper
+  });
+
+  it('keys ignore equivalent whitespace differences', () => {
+    expect(answerCacheKey({ ...base, query: 'what  is   loopscale?' }).key).toBe(
+      answerCacheKey({ ...base, query: 'what is loopscale?' }).key,
+    );
+  });
+});
+
+describe('stableStringify (M9 EC-3)', () => {
+  it('sorts object keys recursively', () => {
+    expect(stableStringify({ b: { d: 1, c: 2 }, a: 3 })).toBe('{"a":3,"b":{"c":2,"d":1}}');
+  });
+  it('preserves array order', () => {
+    expect(stableStringify([3, 1, 2])).toBe('[3,1,2]');
+  });
+});

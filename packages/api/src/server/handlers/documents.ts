@@ -42,6 +42,7 @@ import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-erro
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
+import type { CollectionsRepository } from '../store/collections-store.js';
 import type {
   CreateDocumentInput,
   DocumentsRepository,
@@ -114,6 +115,10 @@ interface DocumentsRoutesDeps {
   readonly dnsResolver?: DnsResolver;
   /** r4-api-elements (D4): when present, elements are extracted + persisted on create. */
   readonly elementIngest?: ElementIngestDeps;
+  /** M9 caching layer — when present, deleting a document bumps its collection
+   * cache epoch (the corpus shrank → prior cached answers may be stale).
+   * Fail-soft: a bump failure never blocks the delete. */
+  readonly collectionsRepo?: CollectionsRepository;
 }
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
@@ -592,6 +597,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // EC-3 + F-db-2 fix: atomic transition + delete via deleteAtomic.
     const ok = await deps.repository.deleteAtomic(getPrincipal(c).workspaceId, id, cancellable);
     if (!ok) return notFound(c, id);
+    // M9: the corpus shrank → bump the collection epoch so cached answers that
+    // may reference the deleted document are invalidated. Fail-soft.
+    if (deps.collectionsRepo !== undefined) {
+      await deps.collectionsRepo
+        .bumpCacheEpoch(getPrincipal(c).workspaceId, doc.collection_id)
+        .catch(() => undefined);
+    }
     return c.body(null, 204);
   });
 
