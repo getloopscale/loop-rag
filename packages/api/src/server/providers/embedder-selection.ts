@@ -11,7 +11,9 @@ import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
  * ingest + query → cosine compares like-vectors only):
  *
  *   1. Explicit injection via `opts.explicit` wins.
- *   2. Else (M7): `LOOPRAG_EMBEDDER_PROVIDER=cohere` + `COHERE_API_KEY` set → Cohere.
+ *   2. Else (M7): `LOOPRAG_EMBEDDER_PROVIDER=cohere` + `COHERE_API_KEY` set → Cohere
+ *      (default `embed-v4.0` @ `outputDimension: 1536` — matches the schema
+ *      `vector(1536)` column so ingest persists; review F-arch HIGH fix).
  *   3. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
  *   4. Else: stub with 1536 dimensions (matches OpenAI
  *      text-embedding-3-small width AND the schema `vector(1536)` cap).
