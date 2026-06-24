@@ -81,6 +81,33 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
     expect([200, 201, 202, 503]).toContain(res.status);
   });
 
+  // M8 EC-2: the 422 body's `supported` list MUST derive from the dispatch map
+  // (SUPPORTED_MIMES) — drift guard at the HTTP boundary, not just module level.
+  it('returns 422 unsupported_file_type whose supported list == SUPPORTED_MIMES', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+    const { SUPPORTED_MIMES } = await import('../../src/server/ingest/file-to-text.js');
+
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'unsupported-mime-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+
+    const form = new FormData();
+    form.append('file', new Blob(['PK...'], { type: 'application/zip' }), 'a.zip');
+    form.append('collection_id', col.id);
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; supported: string[] };
+    expect(body.error).toBe('unsupported_file_type');
+    expect([...body.supported].sort()).toEqual([...SUPPORTED_MIMES].sort());
+    // the new M8 formats are advertised as supported
+    expect(body.supported).toContain('text/csv');
+    expect(body.supported).toContain('image/png');
+  });
+
   // EC-4: file field validation — tested via isSupportedMime unit test
   // M8: image/png is now SUPPORTED (OCR loader); assert a still-unsupported type.
   it('isSupportedMime correctly rejects an unsupported type', async () => {

@@ -13,7 +13,7 @@ describe('createCsvLoader', () => {
   it('renders rows as readable text', async () => {
     const csv = 'name,city\nAlice,Paris\nBob,Berlin';
     const text = await loadText(Buffer.from(csv));
-    expect(text).toContain('LOOPRAG'.slice(0, 0) + 'Alice');
+    expect(text).toContain('Alice');
     expect(text).toContain('Paris');
     expect(text).toContain('Bob | Berlin');
   });
@@ -29,5 +29,14 @@ describe('createCsvLoader', () => {
   it('yields no chunk for an empty csv', async () => {
     const text = await loadText(Buffer.from('   \n  \n'));
     expect(text).toBe('');
+  });
+
+  it('tolerates ragged rows best-effort (no crash)', async () => {
+    // inconsistent column counts — papaparse yields field-mismatch warnings but data;
+    // the loader must render best-effort, never throw.
+    const csv = 'a,b,c\n1,2\n3,4,5,6';
+    const text = await loadText(Buffer.from(csv));
+    expect(text).toContain('1 | 2');
+    expect(text).toContain('3 | 4 | 5 | 6');
   });
 });

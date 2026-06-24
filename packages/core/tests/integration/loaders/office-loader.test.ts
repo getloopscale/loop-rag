@@ -33,4 +33,9 @@ describe('office loader (real officeparser)', () => {
     const text = await extract(fixture('sample.xlsx'));
     expect(text).toContain('LOOPRAG_FIXTURE_OK');
   });
+
+  it('extracts the sentinel from a real .pptx', async () => {
+    const text = await extract(fixture('sample.pptx'));
+    expect(text).toContain('LOOPRAG_FIXTURE_OK');
+  });
 });
