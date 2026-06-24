@@ -56,8 +56,8 @@ describe('Embedder types (T1.1)', () => {
     };
     // Compile-time: TS would reject if provider were absent. Runtime: assert literal narrowed value.
     expect(fake.provider).toBe('stub');
-    // provider is 'stub' | 'openai' union; literal narrowing works
-    const _typed: 'stub' | 'openai' = fake.provider;
+    // provider is 'stub' | 'openai' | 'cohere' union (M7); literal narrowing works
+    const _typed: 'stub' | 'openai' | 'cohere' = fake.provider;
     void _typed;
   });
 
