@@ -123,6 +123,63 @@ describe('registerTools', () => {
     expect(calls['documents.createFromUrl']).toBeUndefined();
   });
 
+  it('create_collection forwards the optional description to the SDK', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    await tools.get('create_collection')!({ name: 'docs', description: 'my docs' });
+    expect((calls['collections.create'] as unknown[])[0]).toMatchObject({
+      name: 'docs',
+      description: 'my docs',
+    });
+  });
+
+  it('ingest_document forwards the optional name to the SDK payload', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    await tools.get('ingest_document')!({ collection: 'col_1', content: 'hi', name: 'note.txt' });
+    expect((calls['documents.createRaw'] as unknown[])[0]).toMatchObject({
+      collection: 'col_1',
+      content: 'hi',
+      name: 'note.txt',
+    });
+  });
+
+  it('retrieve passes strategy, top_k and filter through to retrievals.create', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    await tools.get('retrieve')!({
+      collection_id: 'col_1',
+      query: 'paris',
+      strategy: 'hybrid',
+      top_k: 5,
+      filter: { status: { $ne: 'archived' } },
+    });
+    expect((calls['retrievals.create'] as unknown[])[0]).toMatchObject({
+      collection_id: 'col_1',
+      query: 'paris',
+      strategy: 'hybrid',
+      top_k: 5,
+      filter: { status: { $ne: 'archived' } },
+    });
+  });
+
+  it('list_collections renders the empty case as "No collections."', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client } = makeFakeClient({
+      collections: {
+        create: () => Promise.resolve({ id: 'x', name: 'x' }),
+        list: () => Promise.resolve({ items: [] }),
+      },
+    });
+    registerTools(server, client);
+    const res = await tools.get('list_collections')!({});
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]!.text).toContain('No collections');
+  });
+
   it('retrieve formats results', async () => {
     const { server, tools } = makeFakeServer();
     const { client, calls } = makeFakeClient();
