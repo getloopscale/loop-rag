@@ -167,6 +167,44 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M7 — [ ] Multi-provider (Embeddings + LLM) — remove single-vendor lock-in
+
+**Objective:** Add a second **LLM provider (Anthropic / Claude)** behind the existing `LlmProvider` port (`packages/core/src/domain/llm-providers/types.ts:69`) and a second **embedder provider (Cohere `embed-v3` or Voyage, hosted)** behind the existing `Embedder` port (`packages/core/src/domain/embedders/types.ts:34`), with provider-agnostic selection + config at the composition root, so grounding self-check (M0), query-rewrite (M1), answer generation, and embeddings can all run on a non-OpenAI provider. **OpenAI stays the proven baseline.**
+
+**Why now:** Single-vendor (OpenAI) lock-in is the #1 strategic weakness — flagged in the 2026 competitiveness review and a recurring enterprise adoption blocker. Today the engine has only `openai-llm-provider` + `openai-embedder` (the rest are stubs). The DIP **ports already exist** for all six capability families, so this is *adding adapters*, not re-architecting. There is also an ironic gap: the family is Claude-adjacent, yet the RAG engine cannot use Claude to generate answers. Removing the lock-in unblocks air-gapped-adjacent / enterprise deployments and provider choice-by-domain.
+
+**Definition of Done:**
+- [ ] Anthropic (Claude) adapter behind the `LlmProvider` port; selectable via config; M0 grader, M1 query-rewriter, and answer generation all run on it (token-usage ledger mapped per provider).
+- [ ] Cohere (or Voyage) hosted embedder adapter behind the `Embedder` port; selectable via config; model/dimension handled per provider (parity with the OpenAI Matryoshka-dimension behavior).
+- [ ] Provider-agnostic selection helper + env config at the composition root (mirrors the existing `reranker-selection` / `analytics-selection` pattern); OpenAI remains the default when unset.
+- [ ] Parity proof: the M2 eval harness (faithfulness/recall@k/MRR) runs green on each LLM provider; a provider-swap integration test proves the port abstraction holds without touching the pipeline.
+- [ ] `/deps-audit` PASS on the new SDKs (`@anthropic-ai/sdk`, Cohere/Voyage client); `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** M0 + M1 + M2 (the providers feed the grader, the rewriter, and the eval harness that proves parity) — all `[x]`. Independent of M8.
+**milestone_id:** `M7`
+**New risks:** (1) Provider capability/shape drift (token-usage fields, embedding dimensions, rate-limit semantics differ across OpenAI/Anthropic/Cohere) — mitigated by the per-provider adapter behind the port + per-provider adapter tests + keeping OpenAI as the baseline the eval is calibrated on. (2) New external runtime deps (CVE / maintenance / breaking changes) — mitigated by `/deps-audit` + pinned versions + thin adapter surface (blast radius = one file per provider).
+
+---
+
+## M8 — [ ] Document format breadth — docx / pptx / xlsx / csv / images (OCR)
+
+**Objective:** Add loaders behind the existing `Loader` port (`packages/core/src/domain/loaders/types.ts:37`) for **docx, pptx, xlsx, csv, and images (OCR)**, so enterprise content beyond the current txt/md/html/pdf set can be ingested → chunked → embedded → retrieved end-to-end, reusing mature parsing libraries (Rule 9 — never hand-roll a document format).
+
+**Why now:** Ingestion is limited to txt/md/html/pdf (`packages/core/src/domain/loaders/`), but real enterprise content is heavily Office (Word/PowerPoint/Excel/CSV) and scanned images. This is a direct adoption blocker, and the `Loader` interface already exists, so it is additive adapters that flow through the existing chunk/embed/retrieve pipeline + element/table extraction.
+
+**Definition of Done:**
+- [ ] docx, pptx, xlsx, csv loaders behind the `Loader` port via battle-tested libs (e.g. `mammoth` for docx, a maintained xlsx/csv parser) — no hand-rolled format parsing.
+- [ ] Image/OCR loader (Tesseract or an equivalent maintained engine) extracting text from images/scans; documented as best-effort (quality varies with scan quality).
+- [ ] Each format flows ingest → chunk → embed → retrieve end-to-end; table-bearing formats (xlsx, docx tables) feed the existing element/table extraction.
+- [ ] Multipart upload + content-type detection routes each format to the correct loader; unknown/unsupported type → typed `4xx` (not a silent failure).
+- [ ] Integration tests per format against real fixtures; `/deps-audit` PASS on the new deps; `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** builds on the existing ingest path (most recent `[x]` = M6); independent of M7. Related: the deferred `r4-api-elements-pdf-bbox-ingest-unpdf-worker` backlog item (PDF bbox in ingest) may be revisited alongside this milestone.
+**milestone_id:** `M8`
+**New risks:** (1) OCR adds a heavy runtime dependency (Tesseract/model) + latency/quality variance — mitigated by isolating OCR behind the `Loader` port, running ingest async on the existing pg-boss worker, and documenting OCR as best-effort. (2) Format-parsing libs pull deep transitive dependency trees (CVE surface) — mitigated by `/deps-audit` + pinned versions + reusing maintained parsers, never hand-rolling (Rule 9).
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
