@@ -63,6 +63,34 @@ describe('MCP server e2e (in-memory transport)', () => {
     await client.close();
   });
 
+  it('rejects an empty/whitespace question on ask (EC-3) without calling the SDK', async () => {
+    let sdkCalled = false;
+    const client = await connectedClient(
+      fakeRagClient(() => {
+        sdkCalled = true;
+        return Promise.resolve({ answer: 'x', citations: [] });
+      }),
+    );
+    // whitespace-only is rejected by the trim().min(1) schema at the transport boundary,
+    // surfaced as an isError validation result BEFORE the handler/SDK runs.
+    const res = await client.callTool({
+      name: 'ask',
+      arguments: { collection_id: 'col_1', question: '   ' },
+    });
+    expect(res.isError).toBe(true);
+    const content = res.content as { type: string; text: string }[];
+    expect(content[0]!.text.toLowerCase()).toContain('validation');
+    expect(sdkCalled).toBe(false);
+    await client.close();
+  });
+
+  it('rejects an empty name on create_collection (EC-3)', async () => {
+    const client = await connectedClient(fakeRagClient());
+    const res = await client.callTool({ name: 'create_collection', arguments: { name: '' } });
+    expect(res.isError).toBe(true);
+    await client.close();
+  });
+
   it('an SDK failure maps to an isError result without leaking a secret', async () => {
     const sentinel = 'SECRET-zzz';
     const client = await connectedClient(
