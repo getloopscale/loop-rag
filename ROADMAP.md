@@ -147,7 +147,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M6 — [ ] MCP server (`looprag-mcp`) — Claude-drivable RAG over the SDK
+## M6 — [x] MCP server (`looprag-mcp`) — Claude-drivable RAG over the SDK
 
 **Objective:** Ship a thin **MCP server** (stdio transport, official `@modelcontextprotocol/sdk`) that exposes the looprag journeys as Claude tools — `create_collection`, `ingest_document` (raw text / URL), `retrieve` (vector/keyword/hybrid + metadata filters), and `ask` (grounded answer with citations + `self_check`/`corrective` → `confidence`) — implemented **over the zero-dep `looprag-sdk`** (HTTP → the REST API), so Claude (Code/Desktop) can upload real documents and answer questions about their content end-to-end. **One new runtime dependency:** `@modelcontextprotocol/sdk` (Rule 9 — audited via `/deps-audit`).
 
