@@ -246,27 +246,29 @@ export function createIngestJobHandler(
         await deps.checkpointsRepo.writeCheckpoint(docId, stage, result.outputRef);
       }
 
+      // M9 EC-1 (review DC-HIGH-1): the storing stage already committed the
+      // chunks/embeddings, so the new content is queryable NOW (the retriever
+      // does not filter by status). Bump the collection epoch as the FIRST
+      // post-store action — before the `ready` transition's get/update — to
+      // minimise the window in which a pre-ingest cached answer could be served
+      // against the new corpus. Uses `initial.collection_id` (the same doc).
+      // Fail-soft (Rule 8): a bump failure never fails a successful ingest.
+      if (deps.collectionsRepo !== undefined) {
+        try {
+          await deps.collectionsRepo.bumpCacheEpoch(workspaceId, initial.collection_id);
+        } catch (bumpErr) {
+          deps.logger.info(
+            { doc_id: docId, collection_id: initial.collection_id, err: String(bumpErr) },
+            'cache_epoch_bump_failed',
+          );
+        }
+      }
+
       // F-db-3 fix: guard terminal transition.
       const finalDoc = await deps.docsRepo.get(workspaceId, docId);
       if (finalDoc === undefined) return;
       if (isTerminal(finalDoc.status)) return;
       await deps.docsRepo.update(workspaceId, docId, { status: 'ready' });
-      // M9 EC-1: authoritative cache invalidation — the new content is now
-      // queryable, so bump the collection epoch. Fail-soft (Rule 8): a bump
-      // failure must never turn a successful ingest into a failure.
-      if (deps.collectionsRepo !== undefined) {
-        try {
-          await deps.collectionsRepo.bumpCacheEpoch(workspaceId, finalDoc.collection_id);
-        } catch (bumpErr) {
-          // Fail-soft (Rule 8): the ingest succeeded; a stale cache window until
-          // the next mutation is acceptable. Logged at info (not error) since the
-          // job itself did not fail.
-          deps.logger.info(
-            { doc_id: docId, collection_id: finalDoc.collection_id, err: String(bumpErr) },
-            'cache_epoch_bump_failed',
-          );
-        }
-      }
       if (deps.webhookWriter !== undefined) {
         await deps.webhookWriter.recordStatusTransition({
           doc_id: docId,

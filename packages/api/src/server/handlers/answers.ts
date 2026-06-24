@@ -35,6 +35,7 @@ import {
   semanticStore,
 } from '@usetheo/rag/caches';
 import { type Answer, AnswerSchema } from '@usetheo/rag/contract/answer';
+import { makeId } from '@usetheo/rag/contract/_shared';
 import type { Embedder } from '@usetheo/rag/embedders';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import { z } from 'zod';
@@ -85,6 +86,10 @@ export interface AnswersRoutesDeps {
    * over prior cached answers in the same (workspace, collection, epoch)
    * namespace. OFF by default (absent). */
   readonly semanticEmbedder?: Embedder;
+  /** M9 review DC-HIGH-2: deployment tag (LLM provider/model + answer prompt
+   * version) folded into the answer-cache key so a model/prompt change never
+   * serves a stale-model answer. Defaults to a provider+version tag in app.ts. */
+  readonly answerModelTag?: string;
 }
 
 /** Answer-cache TTL (ms). Answers are invalidated structurally by the
@@ -181,6 +186,7 @@ export function registerAnswersRoutes(
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
               self_check: req.self_check,
               corrective: req.corrective,
+              ...(deps.answerModelTag !== undefined ? { modelTag: deps.answerModelTag } : {}),
             })
           : undefined;
 
@@ -193,6 +199,8 @@ export function registerAnswersRoutes(
           if (valid.success) {
             const hitLatency = Date.now() - startedAt;
             const resultCount = valid.data.retrieved_chunks?.length ?? 0;
+            // EC-4 + review INFO: clamp ≥ 0 and guard a missing/NaN baseline.
+            const baseline = typeof cached.baseline_ms === 'number' ? cached.baseline_ms : hitLatency;
             void recordAnalyticsSafe(deps.analyticsSink, {
               workspace_id: getPrincipal(c).workspaceId,
               collection_id: req.collection_id,
@@ -206,10 +214,15 @@ export function registerAnswersRoutes(
               latency_ms: hitLatency,
               confidence: valid.data.confidence,
               cache_hit: true,
-              // EC-4: never negative.
-              saved_latency_ms: Math.max(0, cached.baseline_ms - hitLatency),
+              saved_latency_ms: Math.max(0, baseline - hitLatency),
             });
-            return c.json(valid.data);
+            // Review LOW: mint a FRESH trace_id + timestamps on a hit so distinct
+            // requests don't share one trace_id (matches the retrievals handler).
+            return c.json({
+              ...valid.data,
+              trace_id: makeId('trc'),
+              updated_at: new Date().toISOString(),
+            });
           }
           // invalid shape → fall through to live (treat as miss).
         }
@@ -218,12 +231,33 @@ export function registerAnswersRoutes(
       // M9 semantic cache (D3, OFF unless THEORAG_SEMANTIC_CACHE=on): after an
       // exact miss, embed the normalized query and reuse a cosine-similar cached
       // answer in the SAME (workspace, collection, epoch) namespace (EC-6).
-      const semNs =
+      // Review DC-MEDIUM: the namespace ALSO discriminates the answer-affecting
+      // params (top_k/rerank/self_check/corrective/model) so a semantic hit never
+      // reuses an answer generated under different generation parameters.
+      const semParamsTag =
         deps.cache !== undefined && deps.semanticEmbedder !== undefined
-          ? semanticNamespace(getPrincipal(c).workspaceId, req.collection_id, collection.cache_epoch)
+          ? answerCacheKey({
+              workspaceId: getPrincipal(c).workspaceId,
+              collectionId: req.collection_id,
+              epoch: collection.cache_epoch,
+              query: '', // param-only discriminator (query handled by similarity)
+              top_k: req.top_k,
+              rerank: req.rerank,
+              ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+              self_check: req.self_check,
+              corrective: req.corrective,
+              ...(deps.answerModelTag !== undefined ? { modelTag: deps.answerModelTag } : {}),
+            }).key.slice(0, 16)
+          : undefined;
+      const semNs =
+        deps.cache !== undefined && deps.semanticEmbedder !== undefined && semParamsTag !== undefined
+          ? `${semanticNamespace(getPrincipal(c).workspaceId, req.collection_id, collection.cache_epoch)}:${semParamsTag}`
           : undefined;
       let queryVec: number[] | undefined;
       if (deps.cache !== undefined && deps.semanticEmbedder !== undefined && semNs !== undefined) {
+        // Fail-open: a semantic-embed failure (provider down) skips the optional
+        // lookup and falls through to the live pipeline — which surfaces the
+        // provider error properly if it is genuinely down (no wrong answer served).
         queryVec = await deps.semanticEmbedder.embed(req.question.trim().replace(/\s+/g, ' ')).catch(() => undefined);
         if (queryVec !== undefined) {
           const semHit = await semanticLookup<Answer>(deps.cache, semNs, queryVec, SEMANTIC_THRESHOLD);
