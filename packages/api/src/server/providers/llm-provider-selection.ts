@@ -4,8 +4,14 @@
  *
  * Selection rule:
  *   1. Explicit injection via `opts.explicit` wins (test seam).
- *   2. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
- *   3. Else: stub LlmProvider (deterministic — per R1.5 EC-4).
+ *   2. Else (M7): `THEORAG_LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` set → Anthropic.
+ *   3. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
+ *   4. Else: stub LlmProvider (deterministic — per R1.5 EC-4).
+ *
+ * M7 (multi-provider): the Anthropic branch removes single-vendor lock-in;
+ * the grader (M0) + query-rewriter (M1) consume this helper, so they inherit
+ * the selected provider automatically. OpenAI stays the default when
+ * `THEORAG_LLM_PROVIDER` is unset.
  *
  * ADR D7 ASYMMETRY (locked): only `createApp` consumes this helper.
  * Worker (`buildDefaultStageExecutor`) is ingest-only — never invokes
@@ -16,6 +22,7 @@
  * no side-effects. Callers add observability at their own layer.
  */
 import {
+  createAnthropicLlmProvider,
   createOpenAILlmProvider,
   createStubLlmProvider,
 } from '@usetheo/rag/llm-providers';
@@ -31,6 +38,14 @@ export interface SelectLlmProviderOptions {
 export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvider {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
+
+  // M7: explicit Anthropic selection (env-keyed) before the OpenAI default.
+  const provider = (env['THEORAG_LLM_PROVIDER'] ?? '').toLowerCase();
+  const anthropicKey = env['ANTHROPIC_API_KEY'] ?? '';
+  if (provider === 'anthropic' && anthropicKey.length > 0) {
+    return createAnthropicLlmProvider({ apiKey: anthropicKey });
+  }
+
   const apiKey = env['OPENAI_API_KEY'] ?? '';
   return apiKey.length > 0
     ? createOpenAILlmProvider({ apiKey })

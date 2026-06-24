@@ -11,14 +11,24 @@ import { DEFAULT_EMBEDDING_DIM } from '@usetheo/rag/contract/_shared';
  * ingest + query → cosine compares like-vectors only):
  *
  *   1. Explicit injection via `opts.explicit` wins.
- *   2. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
- *   3. Else: stub with 1536 dimensions (matches OpenAI
+ *   2. Else (M7): `THEORAG_EMBEDDER_PROVIDER=cohere` + `COHERE_API_KEY` set → Cohere.
+ *   3. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
+ *   4. Else: stub with 1536 dimensions (matches OpenAI
  *      text-embedding-3-small width AND the schema `vector(1536)` cap).
+ *
+ * M7 OPERATIONAL CONSTRAINT (consistency guard deferred — see backlog
+ * `m7-embedder-identity-consistency-guard`): the LOCKED rule keeps ingest +
+ * query on the SAME env-selected embedder, so vectors stay comparable WITHIN
+ * a deployment. But changing `THEORAG_EMBEDDER_PROVIDER` (or the model) AFTER
+ * a collection is populated makes new query vectors incomparable to the stored
+ * document vectors → silent garbage retrieval. Until the fail-fast guard is
+ * wired at the retrieval boundary, do NOT switch the embedder on a populated
+ * collection.
  *
  * Per plan ADR D6 the helper is ≤ 30 LoC pure selection — no logging,
  * no side-effects. Callers add observability at their own layer.
  */
-import { createOpenAIEmbedder, createStubEmbedder } from '@usetheo/rag/embedders';
+import { createCohereEmbedder, createOpenAIEmbedder, createStubEmbedder } from '@usetheo/rag/embedders';
 import type { Embedder } from '@usetheo/rag/embedders';
 
 export interface SelectEmbedderOptions {
@@ -31,6 +41,14 @@ export interface SelectEmbedderOptions {
 export function selectEmbedder(opts: SelectEmbedderOptions = {}): Embedder {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
+
+  // M7: explicit Cohere selection (env-keyed) before the OpenAI default.
+  const provider = (env['THEORAG_EMBEDDER_PROVIDER'] ?? '').toLowerCase();
+  const cohereKey = env['COHERE_API_KEY'] ?? '';
+  if (provider === 'cohere' && cohereKey.length > 0) {
+    return createCohereEmbedder({ apiKey: cohereKey });
+  }
+
   const hasOpenAI = (env['OPENAI_API_KEY'] ?? '').length > 0;
   return hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({ dimensions: DEFAULT_EMBEDDING_DIM });
 }
