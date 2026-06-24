@@ -479,6 +479,11 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M9 semantic cache (ADR D3) — OFF by default. When LOOPKNOWLEDGE_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
   const semanticCacheEnabled = process.env['LOOPKNOWLEDGE_SEMANTIC_CACHE'] === 'on';
+  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer-prompt
+  // version. Switching the provider (M7) or bumping the prompt version changes
+  // the tag → no stale-model answer is served for an unchanged corpus.
+  const ANSWER_PROMPT_VERSION = 'v1';
+  const answerModelTag = `${process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai'}:${ANSWER_PROMPT_VERSION}`;
   // M5 rag-analytics: fail-soft sink (no-op when LOOPKNOWLEDGE_ANALYTICS=off or no pool).
   const analyticsSink = resolveAnalyticsSink({
     explicit: options.analyticsSink,
@@ -495,6 +500,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       pipeline,
       analyticsSink,
       cache,
+      answerModelTag,
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
     });
