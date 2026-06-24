@@ -34,8 +34,8 @@ export interface EmbedOptions {
 export interface Embedder {
   /** Provider tag mapping 1-to-1 to the R0.2 `embeddings.provider` column.
    * Future R1.3.x `createLocalEmbedder` (EC-6 absorbed) will extend the
-   * union to `'stub' | 'openai' | 'local'`. */
-  readonly provider: 'stub' | 'openai';
+   * union to add `'local'`. M7 added `'cohere'`. */
+  readonly provider: 'stub' | 'openai' | 'cohere';
   /** Provider-specific model identifier mapping to `embeddings.model`. For
    * the stub embedder the value is `'stub'` (no underlying model). For
    * OpenAI the value is the resolved model name (e.g. `'text-embedding-3-small'`). */
@@ -66,8 +66,8 @@ export interface ChunkedEmbeddingMeta {
   /** Optional 0-based chunk index propagated from upstream `ChunkedFragment.meta.chunkIndex`. */
   chunkIndex?: number;
   /** Provider tag — kept narrow at the type level so downstream consumers
-   * (R1.5 pipeline, R0.2 schema write) get exhaustiveness checks. */
-  provider: 'stub' | 'openai';
+   * (R1.5 pipeline, R0.2 schema write) get exhaustiveness checks. M7 added `'cohere'`. */
+  provider: 'stub' | 'openai' | 'cohere';
   /** Provider-specific model identifier (e.g., `text-embedding-3-small`). */
   model: string;
   /** Vector dimensionality. Mirrors R0.2 `embeddings.dimensions integer NOT NULL`. */

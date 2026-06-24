@@ -27,3 +27,10 @@ export type {
   OpenAILlmProviderOptions,
   OpenAIChatClient,
 } from './openai-llm-provider.js';
+
+// Anthropic provider (production) — M7 multi-provider
+export { createAnthropicLlmProvider } from './anthropic-llm-provider.js';
+export type {
+  AnthropicLlmProviderOptions,
+  AnthropicMessagesClient,
+} from './anthropic-llm-provider.js';
