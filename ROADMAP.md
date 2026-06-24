@@ -205,6 +205,26 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M9 — [ ] Caching layer (embedding / answer / semantic) — cost + latency for RAG-as-a-Service
+
+**Objective:** Add a multi-layer, multi-tenant **caching layer** to cut cost and latency: (1) an **embedding cache** (content-hash keyed), (2) an **exact answer/retrieval cache** keyed on the full request and **invalidated on collection mutation**, and (3) an **opt-in semantic cache** (similarity-threshold) that the M2 eval harness proves does NOT regress faithfulness. Delivered behind an injectable `Cache` port (DIP) with an in-memory impl + a shared (Redis/Postgres) impl; per-tenant isolation; **fail-open** (a cache error never breaks a request).
+
+**Why now:** For a **RAG-as-a-Service** product, repeated and similar queries across tenants are the norm, and the dominant per-`ask` cost is the LLM calls (generation + M0 grader + M1 rewriter), with latency measured in seconds. A correctness-safe cache directly improves unit economics and p95 — core RaaS value. M5 analytics already records `latency_ms` + token cost, so the win can be both targeted and verified. Surfaced by the 2026-06-24 RAG gap analysis (Tier 4) and **promoted to a milestone by product decision** (RaaS importance). **Honest caveat:** the value is real but the hazard is correctness — this milestone's guardrails (invalidation + opt-in/measured semantic cache) are non-negotiable, not nice-to-haves.
+
+**Definition of Done:**
+- [ ] Injectable `Cache` port (DIP) + in-memory impl + a shared impl (Redis or Postgres) selectable via config (mirrors the store-triad / selection-helper pattern used by rerankers/analytics); **per-tenant (workspace) key isolation**; **fail-open** — any cache miss/error falls back to the normal path and never fails the request.
+- [ ] **Embedding cache** (content-hash keyed) for query + document embeddings, with TTL + size bound.
+- [ ] **Exact answer/retrieval cache** keyed on `(workspace_id, collection_id, normalized query, strategy/top_k/filter/flags)`, with **invalidation on collection mutation** — ingest/update/delete bumps a collection cache-epoch so a changed corpus NEVER serves a stale answer.
+- [ ] **Opt-in semantic cache** (embedding-similarity threshold, per-tenant), **OFF by default**; the M2 eval harness proves that enabling it does NOT regress faithfulness/groundedness beyond a documented threshold — this is the correctness guardrail that gates shipping it enabled.
+- [ ] M5 analytics extended with cache hit/miss + saved-cost/saved-latency signals so the win is measurable; before/after cost + p50/p95 latency documented.
+- [ ] `THEORAG_CACHE=off` disables the whole layer; `/deps-audit` PASS on any new dependency (e.g. a Redis client); `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Dependencies:** M5 (analytics — to target the win and to carry the new hit/miss + savings signals) + M2 (eval) + M0 (faithfulness signal) for the semantic-cache guardrail. All `[x]`. Independent of M7 and M8.
+**milestone_id:** `M9`
+**New risks:** (1) **Stale answers from bad invalidation** (the #1 hazard — a changed corpus serving an old answer breaks the M0/M2 correctness thesis) — mitigated by the collection cache-epoch bumped on every mutation + exact-key matching by default. (2) **Semantic cache serving a subtly-wrong answer** (similarity ≠ same question) — mitigated by OFF-by-default + a tunable threshold + an M2 faithfulness-regression gate that must pass before it ships enabled. (3) **Multi-tenant key leakage** (one tenant's cached answer served to another) — mitigated by workspace-scoped keys + an isolation test. (4) New infra dependency (Redis) — mitigated by `/deps-audit` + the in-memory impl keeping single-node deployments dependency-free.
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
