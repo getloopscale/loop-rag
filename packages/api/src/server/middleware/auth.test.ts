@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { roleSatisfies } from '../auth/auth-verifier.js';
-import { bearerAuth, requireRole } from './auth.js';
+import { RAG_DATA_SCOPES } from '../auth/scope-hierarchy.js';
+import { bearerAuth, getPrincipal, requireRole } from './auth.js';
 
 describe('roleSatisfies', () => {
   it('owner satisfies every minimum', () => {
@@ -81,5 +82,41 @@ describe('bearerAuth — infra failure fails closed (F-auth-1)', () => {
     const res = await app.request('/v1/ping', { headers: { Authorization: 'Bearer anything' } });
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ error: 'service_unavailable' });
+  });
+});
+
+describe('default-site scopes (M10 T3.2 — two-axis, least privilege)', () => {
+  it('getPrincipal default (no principal set) resolves RAG_DATA_SCOPES, no admin on the scope axis', async () => {
+    const app = new Hono();
+    let captured: Principal | undefined;
+    app.get('/x', (c) => {
+      captured = getPrincipal(c);
+      return c.json({ ok: true });
+    });
+    await app.request('/x');
+    expect(captured?.scopes).toEqual([...RAG_DATA_SCOPES]);
+    expect(captured?.scopes).not.toContain('rag:admin');
+    expect(captured?.scopes).not.toContain('rag:platform-admin');
+  });
+
+  it('dev-mode default Principal (auth disabled — THEORAG_API_KEY unset) carries RAG_DATA_SCOPES, no admin', async () => {
+    const saved = process.env.THEORAG_API_KEY;
+    delete process.env.THEORAG_API_KEY; // force the auth-disabled dev-mode branch
+    try {
+      const app = new Hono();
+      let captured: Principal | undefined;
+      app.use('/v1/*', bearerAuth());
+      app.get('/v1/x', (c) => {
+        captured = getPrincipal(c);
+        return c.json({ ok: true });
+      });
+      await app.request('/v1/x');
+      expect(captured?.scopes).toEqual([...RAG_DATA_SCOPES]);
+      expect(captured?.scopes).not.toContain('rag:admin');
+      expect(captured?.scopes).not.toContain('rag:platform-admin');
+    } finally {
+      if (saved === undefined) delete process.env.THEORAG_API_KEY;
+      else process.env.THEORAG_API_KEY = saved;
+    }
   });
 });
