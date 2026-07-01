@@ -1,382 +1,363 @@
 # ROADMAP — theo-rag → Theo platform edge (Level 2, Model B per-tenant)
 
-> **Second roadmap for theo-rag.** The first (`ROADMAP.md`) delivered RAG answer
-> quality (M0–M9, complete). This one delivers **platform integration**: graduating
-> theo-rag into a tenant-isolated data-plane capability behind the Theo unified edge,
-> exactly like `theo-memory` (the reference implementation). Milestones are prefixed
-> **`E`** (Edge) — NOT `M` — so the two roadmaps never collide on `milestone_id`
-> (single-flip traceability invariant, `cycle-roadmap § Hard gates`). Drive with
-> `/auto-plan E<N>` (or the cycle skills manually) + `--roadmap ROADMAP-edge-integration.md`
-> for the post-release checkbox flip.
+> **v1.1** (2026-07-01) — absorbs the multi-agent `/review` (pattern-fidelity, security/invariants,
+> sequencing, DoD/cross-repo). Key fixes: E1 now enumerates ALL 12 data routes incl. the
+> previously-omitted webhooks/answers-stream/documents-content (BLOCKER); minted-key role pinned to
+> `member` + role×scope axes reconciled (HIGH); E3 promoted to a dependency of E5/E8 (HIGH); E6/E7
+> depend on E1 (HIGH); cross-repo milestones reframed as sibling-native, tracked here as external
+> deps (HIGH); E6 corrected to the MCP-gateway path; E8 corrected to a hermetic container + a
+> per-verb e2e case + a pinned build ref; edge priority/port/trustForwardHeader pinned. See per-
+> milestone notes.
+>
+> **v1.0** — Second roadmap for theo-rag. The first (`ROADMAP.md`) delivered RAG answer quality
+> (M0–M9, complete). This one delivers **platform integration**: graduating theo-rag into a
+> tenant-isolated data-plane capability behind the Theo unified edge, exactly like `theo-memory`
+> (the reference implementation).
+
+Milestones are prefixed **`E`** (Edge) — NOT `M` — so the two theo-rag roadmaps never collide on
+`milestone_id`. **Flip note (review HIGH):** `flip_milestone_checkbox.py` currently rejects an
+`E`-prefix + only matches `###` headers (a pre-existing latent bug — the quality `ROADMAP.md`
+`## M<N>` headers were also flipped by **manual Edit**, not the script). So `E`-milestone
+checkboxes are flipped by **literal Edit** on release (same as M8/M9 were), OR the tooling is
+patched first (id-regex `^[EM]\d+$`, header-regex `#{2,3}`, thread `--roadmap
+ROADMAP-edge-integration.md` through release SKILL Step 7.5). Until patched, drive the flip
+manually.
 
 ## Vision
 
-Any Theo customer can call theo-rag's `retrieve`/`ask` (and drive it via the platform
-MCP) through the **same unified edge** as theo-memory — with a single `theo_live_*`
-key, per-tenant isolation enforced end-to-end, and **zero trust of the request body
-for identity**. theo-rag stays a bounded, measurable RAG primitive; the edge + a
-Model-B broker in theo-cloud transparently swap the customer key for a per-tenant
-`rag_live_*` key, and theo-rag enforces scope per verb.
+Any Theo customer can call theo-rag's `retrieve`/`ask` (and drive it via the platform MCP) through
+the **same unified edge** as theo-memory — with a single `theo_live_*` key, per-tenant isolation
+enforced end-to-end, and **zero trust of the request body for identity**. theo-rag stays a bounded,
+measurable RAG primitive; the edge + a Model-B broker in theo-cloud transparently swap the customer
+key for a per-tenant `rag_live_*` key, and theo-rag enforces scope per verb.
 
 ## North-star metric
 
-A hermetic ForwardAuth e2e (`make e2e-edge`) is **green**: through the real Traefik
-edge, tenant B writes a document, tenant A **cannot** read it, tenant B **can**, and a
-no-credential request is denied **at the edge** (401). Until that job passes, the
-integration is not done.
+A hermetic ForwardAuth e2e (`make e2e-edge`) is **green**: through the real Traefik edge, tenant B
+writes a document, tenant A **cannot** read it, tenant B **can**, a minted `rag:read` key gets
+**403 on a write verb**, and a no-credential request is denied **at the edge** (401). Until that job
+passes, the integration is not done.
+
+## Repo ownership (review HIGH — cross-repo execution model)
+
+This roadmap is **authored + tracked in theo-rag** because theo-rag is the capability being
+integrated. But each sibling repo has its **own** `.claude` methodology + git + `cycle-release`
+(single-repo). So milestones are labelled by their **native repo** — the repo whose methodology
+actually drives them:
+
+| Native repo | Milestones | How driven |
+|---|---|---|
+| **theo-rag** (here) | E0, E1, E2, E3, E10 | `/auto-plan E<N>` in this repo; full cycle here |
+| **theo-cloud** | E4, E6, E7, E8 | theo-cloud's own `.claude` cycle; tracked HERE as an external dep (the themory integration was likewise built inside theo-cloud, not driven from theo-memory) |
+| **theo-workspace** | E5, E9 | theo-workspace's own `.claude` cycle; tracked HERE as an external dep |
+
+theo-rag's roadmap **tracks** the sibling milestones (checkbox + dep) but does not claim to run
+their release cycle. A sibling milestone's DoD names the **sibling's** green command + review token.
 
 ## The contract (source of truth — do not re-derive)
 
-- Pattern + 9-step checklist: `theo-data/README.md § 5` (this repo's parent workspace).
+- Pattern + 9-step checklist: `theo-data/README.md § 5`.
 - Edge-wiring guide: `theo-cloud/theo-workspace/docs/adding-a-microservice.md` (Level 1 → Level 2).
-- Reference implementation to COPY: `theo-memory/packages/api/src/server/auth/**` + `app.ts`; broker at `theo-cloud/internal/themory/{broker,admin_client}.go`; ForwardAuth at `theo-cloud/internal/routes/forward_auth.go`; edge at `theo-workspace/dev/traefik/dynamic.yml` + `dev/memory-up.sh`.
+- Reference to COPY: `theo-memory/packages/api/src/server/auth/**` + `app.ts`; broker at
+  `theo-cloud/theo-cloud/internal/themory/{broker,admin_client}.go`; ForwardAuth at
+  `theo-cloud/theo-cloud/internal/routes/forward_auth.go`; MCP at
+  `theo-cloud/theo-cloud/internal/routes/mcp_resolve.go`; edge at
+  `theo-cloud/theo-workspace/dev/traefik/dynamic.yml` + `dev/memory-up.sh`; hermetic e2e at
+  `theo-cloud/theo-cloud/tests/e2e/edge_forward_auth_e2e_test.go`.
 
-The **6 inviolable invariants** (`theo-data/CLAUDE.md`) are the review checklist for
-every milestone: (1) CWE-441 both halves; (2) `workspace_id == tenant_id`; (3) resolve
-a Principal, never trust the body; (4) per-verb scope enforcement; (5) fail-closed; (6)
-prove isolation through the REAL edge.
+The **6 inviolable invariants** (`theo-data/CLAUDE.md`) are the review checklist for every milestone.
 
 ## Current state (gap, 2026-07-01)
 
-theo-rag already satisfies **invariant 2** (workspace_id tenancy, from `ROADMAP.md` M4)
-and **invariant 5** (fail-closed `bearerAuth` → 401). What is missing: a **scopes
-model** (invariant 3 is partial — Principal has `workspaceId`/`role` but no `scopes`),
-**per-verb enforcement** (invariant 4 — data routes are ungated post-auth), the
-**admin mint surface** the broker calls, the **theo-cloud Model-B broker + edge
-wiring**, and the **hermetic proof** (invariant 6). Model B means theo-rag does NOT
-trust `X-Remote-*` headers — the edge injects a minted `Authorization` and theo-rag
-resolves it like any bearer key (this is why the module-side change is scopes + guards,
-not an edge-header trust path).
+theo-rag satisfies **invariant 2** (workspace_id tenancy, from `ROADMAP.md` M4) and a **baseline of
+invariant 5** (fail-closed `bearerAuth` → 401). Missing: a **scopes model** (invariant 3 partial —
+`Principal` is `{workspaceId, userId, role}` with no `scopes`, `auth-verifier.ts:40-44`), **per-verb
+enforcement** (invariant 4 — data routes ungated post-auth; **webhooks currently have zero authz**),
+the **admin mint surface** the broker calls, the **theo-cloud Model-B broker + edge wiring**, and
+the **hermetic proof** (invariant 6). Model B means theo-rag does NOT trust `X-Remote-*` headers —
+the edge injects a minted `Authorization` and theo-rag resolves it like any bearer key.
 
 ## Sequencing rationale
 
-The theo-rag foundation (scopes → per-verb → mint) unblocks the theo-cloud broker,
-which unblocks the edge wiring, which (with per-verb) unblocks the hermetic proof. The
-proof is the keystone. MCP-proxy + BFF + dogfood are value-adds gated on the broker/edge
-being live. A capability is **NOT done** until E1 (CWE-441 data half) + E2/E4 (mint) +
-E8 (proof) exist — shipping the edge without per-verb + proof is the `theo-memory #77`
-gap; do not repeat it.
+theo-rag foundation (scopes → per-verb → mint) unblocks the theo-cloud broker, which unblocks the
+edge wiring, which (with per-verb + fail-closed) unblocks the hermetic proof. **Critical path (review
+LOW-corrected):** `E0 → E2 → E4 → E5 → E8 → {E9 → E10}` (E1 and E3 run **in parallel** with the
+E2→E4→E5 chain and rejoin at E8; E6/E7 are off-path children of E4). A capability is **NOT done**
+until E1 (CWE-441 data half) + E2/E4 (mint) + E8 (proof, incl. the per-verb case) exist — shipping
+the edge without per-verb + proof is the `theo-memory #77` gap; do not repeat it.
 
 ---
 
-## E0 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy)
+## E0 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [theo-rag]
 
-**Objective:** Give theo-rag a first-class scopes model. Add a `scopes` column (JSONB
-array) to the `api_keys` table; add `scopes: string[]` to the `Principal` type; resolve
-scopes in the api-key verifier; define the scope hierarchy `scope-hierarchy.ts` with
-`SCOPE_IMPLIES = { 'rag:platform-admin': ['rag:admin'] }` (platform-admin implies ONLY
-admin — never a data scope) and a `scopeSatisfies(granted, required)` helper. Closes
-invariant 3 (Principal now carries scopes).
-
-**Why now:** Every downstream milestone (per-verb guards, mint, broker) depends on a
-scope on the Principal. Today `Principal` is `{workspaceId, userId, role}` with no
-scopes (`packages/api/src/server/auth/auth-verifier.ts`), so there is nothing to enforce.
-Mirrors `theo-memory/packages/api/src/server/auth/scope-hierarchy.ts`.
+**Objective:** Add a `scopes` column (JSONB `string[]`) to `api_keys`; add `scopes: string[]` to
+`Principal`; resolve scopes in the api-key verifier; define `scope-hierarchy.ts` with
+`SCOPE_IMPLIES = { 'rag:platform-admin': ['rag:admin'] }` (platform-admin implies ONLY admin — never
+a data scope) + `scopeSatisfies(granted, required)`. Closes invariant 3. Mirrors
+`theo-memory/packages/api/src/server/auth/scope-hierarchy.ts:17,26`.
 
 **Definition of Done:**
-- [ ] `api_keys.scopes` column (JSONB `string[]`, non-destructive migration: nullable → backfill legacy keys to full data scopes → keep nullable-tolerant read).
+- [ ] `api_keys.scopes` column (JSONB `string[]`, non-destructive: nullable → backfill → nullable-tolerant read).
 - [ ] `Principal.scopes: string[]` populated by the api-key verifier from the resolved key.
-- [ ] `scope-hierarchy.ts`: `scopeSatisfies` + `SCOPE_IMPLIES` (`rag:platform-admin ⊇ rag:admin` ONLY). Unit test: `platform-admin` does NOT satisfy `rag:read|write|delete`.
-- [ ] Legacy/env-key path (`THEORAG_API_KEY`) resolves to a full-scope Principal (backward-compatible single-tenant dev).
+- [ ] `scope-hierarchy.ts`: `scopeSatisfies` + `SCOPE_IMPLIES` (`rag:platform-admin ⊇ rag:admin` ONLY). Unit test: `rag:platform-admin` does NOT satisfy `rag:read|write|delete`.
+- [ ] **Backfill const named + asserted (review LOW):** legacy/absent-scope keys backfill to exactly `RAG_DATA_SCOPES = ['rag:read','rag:write','rag:delete']` — which **excludes `rag:admin` + `rag:platform-admin`** (so a legacy key gains NO minting/admin power once E2 scope-gates `/v1/admin/keys`). A test asserts the const excludes admin scopes.
+- [ ] Legacy env-key path (`THEORAG_API_KEY`) resolves to `RAG_DATA_SCOPES` (backward-compatible single-tenant dev).
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** none (builds on the existing `api_keys` + `Principal` from ROADMAP.md M4).
-**milestone_id:** `E0`
-**New risks:** (1) Backfill leaving existing keys scope-less → 403 everywhere — mitigated by backfilling legacy keys to the full data-scope set + a nullable-tolerant reader that treats absent scopes as full-data (never platform-admin). (2) Scope-string typos — mitigated by a central `RAG_SCOPES` const + the scope×verb test in E1.
+**Dependencies:** none. **milestone_id:** `E0`
+**New risks:** (1) Backfill leaving keys scope-less → 403 everywhere — mitigated by the named `RAG_DATA_SCOPES` backfill + nullable-tolerant reader. (2) Backfill over-granting `rag:admin` — mitigated by the exclusion assertion above.
 
 ---
 
-## E1 — [ ] Per-verb scope enforcement (CWE-441 data half)
+## E1 — [ ] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [theo-rag]
 
-**Objective:** Mount `requireScopeOnPrincipal('rag:read'|'rag:write'|'rag:delete')` on
-**every** data route — collections, documents, retrievals, answers, chunks, elements,
-analytics — reads gate on `:read`, writes on `:write`, deletes on `:delete`. Add a
-scope×verb contract test proving a read-only key cannot write and a `rag:platform-admin`
-key is 403 on every data verb. This is the **data-plane half of CWE-441** and the
-non-negotiable core of the integration.
+**Objective:** Mount `requireScopeOnPrincipal('rag:read'|'rag:write'|'rag:delete')` on **every** data
+route, and prove completeness with a router-enumerating test. This is the non-negotiable data-plane
+half of CWE-441. Mirrors `theo-memory` `middleware.ts:80-97` + per-route mount in `app.ts`.
 
-**Why now:** Today any authenticated member with a workspace key can read/write/delete
-any resource in their workspace — data routes have zero scope gates
-(`handlers/{collections,documents,retrievals,answers,chunks,elements}.ts`). Without this,
-the minted per-tenant key's scopes are meaningless. Mirrors `theo-memory`
-`requireScopeOnPrincipal` + the per-route mount in `app.ts`.
+**The complete data-route inventory (review BLOCKER — all 12 registrations in `app.ts`, not 7):**
+- `registerCollectionsRoutes` — GET→`rag:read`, POST/PATCH→`rag:write`, DELETE→`rag:delete`
+- `registerDocumentsRoutes` — GET→`rag:read`, POST→`rag:write`, DELETE→`rag:delete`
+- `registerDocumentsContentRoutes` — GET `/content|/summary`→`rag:read`, **PUT `/file`→`rag:write`** (a write — was omitted in v1.0)
+- `registerRetrievalsRoutes` — POST `/v1/retrievals`→`rag:read` (read-like)
+- `registerAnswersRoutes` — POST `/v1/answers`→`rag:read`
+- `registerAnswersStreamRoute` — POST `/v1/answers/stream`→`rag:read` (distinct registration — was omitted)
+- `registerChunksRoutes` — GET→`rag:read`
+- `registerElementsRoutes` — GET→`rag:read`
+- `registerWebhookRoutes` — **POST/GET/PATCH/DELETE `/v1/webhook_endpoints`, GET `/v1/webhook_deliveries`** — **currently ZERO authz** (bearerAuth only); an SSRF/exfil surface (webhook URLs). Gate per verb (`rag:read`/`rag:write`/`rag:delete`) — this closes a real open hole (was omitted).
+- Role-gated admin surfaces (`registerMembersRoutes`, `registerApiKeysRoutes`, `registerAnalyticsRoutes`) — see the guard-composition rule below.
+
+**Guard composition (review MEDIUM/HIGH — role×scope axes):** the admin surfaces `/v1/members`,
+`/v1/api_keys`, `/v1/analytics` stay `requireRole('admin')` and are **NOT downgraded** to a data
+scope. Analytics stays admin-only (do NOT make it `rag:read`-readable). A minted per-tenant data key
+(role `member`, see E2) MUST NOT satisfy `requireRole('admin')` — asserted in the matrix test.
 
 **Definition of Done:**
-- [ ] `requireScopeOnPrincipal(required)` middleware (403 `INSUFFICIENT_SCOPE` when `!scopeSatisfies`).
-- [ ] EVERY data route gated per verb: GET → `rag:read`, POST/PATCH → `rag:write`, DELETE → `rag:delete`; retrievals/answers (read-like) → `rag:read`; ingest/upload → `rag:write`.
-- [ ] Scope×verb contract test: read-key → 403 on write/delete; write-key → 200 on write, 403 on delete; `rag:platform-admin` → 403 on ALL data verbs; full-scope key → 200 everywhere.
-- [ ] Never blanket-deny — a `rag:read` key still reads. Per-verb, not all-or-nothing.
+- [ ] `requireScopeOnPrincipal(required)` middleware (403 `INSUFFICIENT_SCOPE {required, actual}`).
+- [ ] EVERY data route in the 12-registration inventory above gated per verb; webhooks gated (closes the current open hole).
+- [ ] **Completeness DoD (review BLOCKER):** a test enumerates the live Hono router (`app.routes`) and FAILS if any mounted `/v1/*` path lacks either a `requireScopeOnPrincipal` guard OR an explicit role-gate allowlist entry (members/api_keys/analytics). This is a DoD checkbox, not a risk note.
+- [ ] Scope×verb matrix test: `rag:read` key → 403 on write/delete; `rag:write` → 200 write / 403 delete; `rag:platform-admin` → 403 on ALL data verbs; a `member`-role data key → 403 on every `requireRole('admin')` surface.
+- [ ] Never blanket-deny — a `rag:read` key still reads.
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E0 (needs `Principal.scopes` + `scopeSatisfies`).
-**milestone_id:** `E1`
-**New risks:** (1) Missing a route → a gap in the CWE-441 wall — mitigated by an enumerating test that asserts every mounted data path has a scope guard (fail if a new route is added ungated). (2) Over-gating a read as write → breaks read-only keys — mitigated by the scope×verb matrix test.
+**Dependencies:** E0. **milestone_id:** `E1`
+**New risks:** (1) A new route added later ungated → the enumerating completeness test fails the build. (2) Analytics silently downgraded → prevented by the "no downgrade" composition rule + the member-key-403-on-admin test.
 
 ---
 
-## E2 — [ ] Admin mint surface (`POST /v1/admin/keys` for the broker)
+## E2 — [ ] Admin mint surface (`POST /v1/admin/keys`) with role pinned to `member` [theo-rag]
 
-**Objective:** Provide the per-tenant key-mint endpoint the theo-cloud broker calls:
-`POST /v1/admin/keys` (gated `rag:admin`) that mints a `rag_live_*` key bound to a
-given `workspace_id` with a given scope set, plus rotate/revoke, plus a one-time
-bootstrap-token path for provisioning the first `rag:platform-admin` key. Enforce
-anti-escalation: a caller may NOT mint `rag:platform-admin` unless it already holds it.
-
-**Why now:** Model B's broker (E4) mints a per-tenant key by calling this endpoint with
-its `rag:platform-admin` credential. theo-rag has an api-keys handler but not this
-mint contract (workspace-targeted, scope-parameterized, anti-escalation). Mirrors
+**Objective:** The per-tenant key-mint endpoint the theo-cloud broker calls: `POST /v1/admin/keys`
+(gated `rag:admin`) minting a `rag_live_*` bound to `{workspace_id, scopes}` **and pinned to role
+`member`**, plus rotate/revoke + a single-use bootstrap-token path for the first `rag:platform-admin`
+key. Anti-escalation: a caller may NOT mint `rag:platform-admin` unless it holds it. Mirrors
 `theo-memory` `/v1/admin/keys` + `admin-keys-platform.test.ts`.
 
 **Definition of Done:**
-- [ ] `POST /v1/admin/keys` (auth `rag:admin`) → mints `rag_live_*` for `{workspace_id, scopes}`; returns the key once (hash stored).
-- [ ] Anti-escalation: minting `rag:platform-admin` requires the caller to hold `rag:platform-admin` (else 403).
-- [ ] `POST /v1/admin/keys/:id/rotate` + `/revoke`; `GET /v1/admin/keys` (tenant-scoped list).
-- [ ] Bootstrap-token path (`THEORAG_ADMIN_BOOTSTRAP_TOKEN`) mints the first platform-admin key, single-use/documented.
-- [ ] Contract test: platform-admin key mints a per-tenant `rag:read,write,delete` key bound to workspace X; that key resolves to Principal{workspaceId: X, scopes:[…]}; cross-tenant mint isolation.
+- [ ] `POST /v1/admin/keys` (auth `rag:admin`) → mints `rag_live_*` for `{workspace_id, scopes}`; returns once (hash stored).
+- [ ] **Minted key role = `member` (review HIGH):** the minted key's `user_id`/membership resolves to role `member` (no `workspace_users` admin row) so it can NEVER satisfy `requireRole('admin')` (no in-tenant escalation to member-management or further key-minting). Test asserts a minted data key → 403 on `/v1/api_keys` + `/v1/members`.
+- [ ] Anti-escalation: minting `rag:platform-admin` requires the caller to hold it (else 403). Test: a `rag:admin` (non-platform) key CANNOT mint `rag:platform-admin`.
+- [ ] `POST /v1/admin/keys/:id/rotate` + `/revoke`; `GET /v1/admin/keys` (tenant-scoped).
+- [ ] Bootstrap-token path (`THEORAG_ADMIN_BOOTSTRAP_TOKEN`) mints the first platform-admin key, single-use/documented rotation.
+- [ ] Contract test: platform-admin mints a per-tenant `rag:read,write,delete` key bound to workspace X → resolves to `Principal{workspaceId: X, role: member, scopes:[…]}`; cross-tenant mint isolation.
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E0 (scopes model).
-**milestone_id:** `E2`
-**New risks:** (1) Privilege escalation via mint — mitigated by the anti-escalation guard + a test that a `rag:admin` (non-platform) key CANNOT mint `rag:platform-admin`. (2) Bootstrap token left enabled — mitigated by single-use/documented-rotation + a review check.
+**Dependencies:** E0. **milestone_id:** `E2`
+**New risks:** (1) Minted key inheriting an admin membership → escalation — mitigated by the role=`member` pin + the 403-on-admin-surface test. (2) Bootstrap token left enabled — single-use + documented rotation + review check.
 
 ---
 
-## E3 — [ ] Fail-closed multi-tenant hardening (`THEORAG_REQUIRE_CREDENTIAL`)
+## E3 — [ ] Fail-closed multi-tenant mode (`THEORAG_REQUIRE_CREDENTIAL`) — add + prove [theo-rag]
 
-**Objective:** Verify + harden the fail-closed multi-tenant mode: with
-`THEORAG_REQUIRE_CREDENTIAL=true`, a missing/unresolvable/revoked credential returns
-`401` (never a privileged default Principal), and an auth-backend outage returns `503`
-(never a silent fallthrough). Add the fail-closed test matrix mirroring theo-memory.
-
-**Why now:** theo-rag's `bearerAuth` is already mostly fail-closed (401 on missing/invalid
-when auth configured), but the explicit multi-tenant `REQUIRE_CREDENTIAL` env + the
-503-on-backend-unavailable path + the env truthiness parsing need to be verified against
-the theo-memory contract (`middleware-fail-closed.test.ts`) so the edge deployment is
-provably safe. Closes invariant 5 to the reference bar.
+**Objective:** **Add** (net-new — the env var does not exist yet, review LOW) the fail-closed
+multi-tenant mode and **prove** it: with `THEORAG_REQUIRE_CREDENTIAL=true`, a missing/unresolvable/
+revoked credential → `401` (never a privileged default Principal), and an auth-backend outage → `503`
+(never a silent fallthrough). Mirrors `theo-memory` `parseRequireCredentialEnv` + `middleware.ts:116,125,154` + `middleware-fail-closed.test.ts`.
 
 **Definition of Done:**
-- [ ] `THEORAG_REQUIRE_CREDENTIAL` (truthy = `true`/`1`) → missing credential = 401 `CREDENTIAL_REQUIRED` + `WWW-Authenticate: Bearer`.
+- [ ] `THEORAG_REQUIRE_CREDENTIAL` (truthy = `true`/`1` only) → missing credential = 401 `CREDENTIAL_REQUIRED` + `WWW-Authenticate: Bearer`.
 - [ ] Auth-backend (pg) unavailable during `resolvePrincipal` → 503 `SERVICE_UNAVAILABLE`, never a default Principal.
-- [ ] Dev mode (no pool + no key) default-Principal path is UNREACHABLE when `REQUIRE_CREDENTIAL=true`.
+- [ ] The dev default-Principal path is UNREACHABLE when `REQUIRE_CREDENTIAL=true` (asserted, not assumed).
 - [ ] Fail-closed test matrix: no-verifier+require → 401; verify-only verifier+require → 401; env parsing (`true`/`1` only).
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E0.
-**milestone_id:** `E3`
-**New risks:** (1) A code path that collapses to the dev default Principal under `REQUIRE_CREDENTIAL` — mitigated by an explicit test asserting 401 (not a default) on every unresolvable path.
+**Dependencies:** E0. **milestone_id:** `E3`
+**New risks:** (1) A path collapsing to the dev default under `REQUIRE_CREDENTIAL` — mitigated by an explicit 401-not-default test on every unresolvable path.
 
 ---
 
-## E4 — [ ] Model-B broker + ForwardAuth wiring (theo-cloud)
+## E4 — [ ] Model-B broker + ForwardAuth wiring [theo-cloud — native]
 
-**Objective (repo: theo-cloud):** Add `internal/rag/{admin_client,broker}.go` (copy of
-`internal/themory/*`): an `AdminClient` holding `rag:platform-admin` that mints per-tenant
-keys via theo-rag's `POST /v1/admin/keys` (E2), and a `Broker` with an LRU cache +
-singleflight + fail-closed (no fallback to the master key on error). Add config
-`RAG_BASE_URL` + `RAG_PLATFORM_ADMIN_KEY`. Wire `routes.NewForwardAuthHandler(resolve,
-ragBroker, AccountOwnsTenant, "rag:read", logger)` at a DISTINCT path
-`/internal/authz/forward-rag`. The broker mints with the **consumer's own scopes**
-(least-privilege intersection), never a superset.
-
-**Why now:** This is the cloud half of CWE-441(a): the edge's forward-auth middleware
-calls this handler, which validates the customer `theo_live_*`, mints a per-tenant
-`rag_live_*` (via E2), and returns it as the `Authorization` header — so theo-rag never
-sees the customer key. Mirrors `theo-cloud/cmd/main.go` themory wiring +
-`internal/themory/broker.go`.
+**Objective (native repo: theo-cloud):** Add `internal/rag/{admin_client,broker}.go` (copy of
+`internal/themory/*`): an `AdminClient` holding `rag:platform-admin` that mints per-tenant keys via
+theo-rag's `POST /v1/admin/keys` (E2), and a `Broker` (LRU + singleflight + fail-closed, no master
+fallback), minting the **consumer's own scopes** (`intersect(want, allowed)`, never a superset).
+Config `RAG_BASE_URL` + `RAG_PLATFORM_ADMIN_KEY`. Wire `NewForwardAuthHandler(resolve, ragBroker,
+AccountOwnsTenant, "rag:read", logger)` (the real **5-arg** signature, `forward_auth.go:64` — the
+adding-a-microservice.md doc shows a stale 4-arg form; follow the code) at a DISTINCT path
+`/internal/authz/forward-rag`.
 
 **Definition of Done:**
-- [ ] `internal/rag/admin_client.go` (`MintKey(ctx, workspaceID, name, scopes)` → `POST /v1/admin/keys`); platform key never on the data path.
-- [ ] `internal/rag/broker.go` (`KeyForTenantScoped` with LRU + singleflight + fail-closed, scopes = `intersect(want, allowed)`).
-- [ ] `config.go`: `RAG_BASE_URL` + `RAG_PLATFORM_ADMIN_KEY` (validate: base-url set ⇒ admin-key required in prod).
-- [ ] `cmd/main.go`: construct broker + register `NewForwardAuthHandler` at `/internal/authz/forward-rag`; refuse to start on broker construction error.
-- [ ] Go unit tests: mint least-privilege (read-key → mints `[rag:read]` only), singleflight coalescing, fail-closed on mint error.
-- [ ] theo-cloud CHANGELOG; theo-cloud review green.
+- [ ] `internal/rag/admin_client.go` (`MintKey(ctx, workspaceID, name, scopes)` → `POST /v1/admin/keys`); platform key never on the data path (structural AdminClient/Client split, NIST AC-5/6).
+- [ ] `internal/rag/broker.go` (`KeyForTenantScoped` with LRU + singleflight + fail-closed; scopes = `intersect(want, allowed)`).
+- [ ] `internal/config/config.go`: `RAG_BASE_URL` + `RAG_PLATFORM_ADMIN_KEY` (validate: base-url set ⇒ admin-key required in prod).
+- [ ] `cmd/main.go`: construct broker + register `NewForwardAuthHandler` at `/internal/authz/forward-rag`; **refuse to start on broker construction error — with a boot-failure test asserting exit-on-`brErr` (review LOW)**.
+- [ ] Go tests: `go test ./...` + `go vet` green — mint least-privilege (read-key → `[rag:read]` only), singleflight coalescing, fail-closed on mint error, minted-key ≠ platform-key, refuse-to-start on broker error.
+- [ ] theo-cloud CHANGELOG; theo-cloud `/review` = READY_TO_MERGE.
 
-**Dependencies:** E2 (theo-rag mint endpoint must exist for the broker to call).
-**milestone_id:** `E4`
-**New risks:** (1) Broker leaking the platform-admin key onto the data path — mitigated by the structural AdminClient/Client separation (copy themory's NIST AC-5/6 split) + a test the minted key ≠ platform key. (2) Minting a scope superset — mitigated by the `intersect(want, allowed)` + a least-privilege test.
+**Dependencies:** E2 (theo-rag mint endpoint deployed). **milestone_id:** `E4`
+**New risks:** (1) Platform-admin key on the data path — mitigated by the structural split + minted≠platform test. (2) Scope superset mint — mitigated by `intersect` + least-privilege test.
 
 ---
 
-## E5 — [ ] Edge wiring (theo-workspace)
+## E5 — [ ] Edge wiring (Level 1 → 2) [theo-workspace — native]
 
-**Objective (repo: theo-workspace):** Graduate theo-rag's edge route from Level 1 to
-Level 2. In `dev/traefik/dynamic.yml`: `rag-edge` router (rule `/v1/rag`) with TWO
-middlewares — `forward-auth-rag` (forwardAuth → `http://theo-cloud:13002/internal/authz/forward-rag`,
-`authResponseHeaders: ["Authorization"]`) + `rag-rewrite` (`/v1/rag/(.*)` → `/v1/$1`) —
-and a `theo-rag-host` service (→ `host.docker.internal:<port>`). Add `RAG_BASE_URL` +
-`RAG_PLATFORM_ADMIN_KEY` to the theo-cloud service env in `compose.yaml`. Add
-`dev/rag-up.sh` (copy of `dev/memory-up.sh`) to provision the `rag:platform-admin` key.
-Add the `check-compose.sh` drift-guard.
-
-**Why now:** This is where the customer key is actually stripped + swapped for the minted
-key at the real edge. Without it, the broker (E4) is unreachable. Mirrors
-`theo-workspace/dev/traefik/dynamic.yml` (memory-edge) + `dev/memory-up.sh`.
+**Objective (native repo: theo-workspace):** In `dev/traefik/dynamic.yml`: `rag-edge` router (rule
+`/v1/rag`, **priority 92 — non-colliding: memory=100, mcp-gateway=95, promptly=90, bff=10**, review
+MEDIUM) with TWO middlewares — `forward-auth-rag` (forwardAuth → `http://theo-cloud:13002/internal/authz/forward-rag`,
+`authResponseHeaders: ["Authorization"]`, **`trustForwardHeader: false`** review LOW) + `rag-rewrite`
+(`/v1/rag/(.*)` → `/v1/$1`) — and a `theo-rag-host` service (→ **`host.docker.internal:18082`**, a
+pinned non-colliding port: memory=18081, promptly=18083, review LOW). Add `RAG_BASE_URL` +
+`RAG_PLATFORM_ADMIN_KEY` to the theo-cloud service env in `compose.yaml`. Add `dev/rag-up.sh` (copy
+of `dev/memory-up.sh`) + the `check-compose.sh` drift-guard.
 
 **Definition of Done:**
-- [ ] `dynamic.yml`: `rag-edge` router + `forward-auth-rag` + `rag-rewrite` + `theo-rag-host` service.
+- [ ] `dynamic.yml`: `rag-edge` (priority 92) + `forward-auth-rag` (`trustForwardHeader: false`) + `rag-rewrite` + `theo-rag-host` (`host.docker.internal:18082`).
 - [ ] `compose.yaml`: theo-cloud service gets `RAG_BASE_URL` + `RAG_PLATFORM_ADMIN_KEY`.
-- [ ] `dev/rag-up.sh`: mints/exports `RAG_PLATFORM_ADMIN_KEY` against theo-rag's bootstrap token; recreates traefik (single-file bind-mount + `watch:true` misses inode changes — documented caveat).
-- [ ] `dev/check-compose.sh`: drift-guard asserting the `rag-edge` router + `forward-auth-rag` + `host.docker.internal:<port>`.
-- [ ] Manual smoke (documented): no key → 401 at edge; `theo_live_*` → 200 with a minted key differing from the client key.
-- [ ] theo-workspace CHANGELOG; review green.
+- [ ] `dev/rag-up.sh`: mints/exports `RAG_PLATFORM_ADMIN_KEY` against theo-rag's bootstrap token; recreates traefik (single-file bind-mount + `watch:true` misses inode changes — documented).
+- [ ] `dev/check-compose.sh`: drift-guard asserting `rag-edge` + `forward-auth-rag` + `host.docker.internal:18082`.
+- [ ] Manual smoke: no key → 401 at edge; `theo_live_*` → 200 with a minted key differing from the client key.
+- [ ] theo-workspace CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E4 (the forward-rag handler must exist for the middleware to target).
-**milestone_id:** `E5`
-**New risks:** (1) Traefik not picking up the new middleware (inode bind-mount caveat) — mitigated by the documented recreate-traefik step in `rag-up.sh`. (2) Wrong forward-auth path → silent open route — mitigated by the drift-guard + the E8 hermetic test.
+**Dependencies:** E4, **E3** (harden the service before exposing it — review HIGH: theo-rag is directly reachable at `host.docker.internal:18082`, so fail-closed must be live before the edge goes up). **milestone_id:** `E5`
+**New risks:** (1) Traefik missing the middleware (inode caveat) — documented recreate step. (2) Wrong forward-auth path → open route — drift-guard + E8 proof.
 
 ---
 
-## E6 — [ ] MCP proxy end-to-end via the unified edge (theo-cloud gateway)
+## E6 — [ ] MCP proxy end-to-end via the MCP gateway [theo-cloud — native]
 
-**Objective (repo: theo-cloud):** Expose theo-rag's MCP tools (from `ROADMAP.md` M6,
-`@usetheo/rag-mcp`) through the platform's unified MCP gateway with per-tenant scoping.
-Add the `rag` MCP capability binding in `cmd/main.go` (`Minter: ragBroker`,
-`RequiredScope: "rag:read"`, `ScopeTools: {rag:read → [retrieve, ask, list_collections,
-…], rag:write → [ingest_document, create_collection, …], rag:delete → [delete_document,
-…]}`) so a customer's `theo_live_*` scope maps to the exact allowlist of rag tools, driven
-by the same minted per-tenant key.
-
-**Why now:** This is the "proxy/mcp" half of the ask: the platform MCP should drive
-theo-rag's tools the way it drives memory's (`theo-cloud` `mcp_resolve.go` maps
-`memory:read → [recall, …]`). Reuses the generic MCP resolve handler — just a binding +
-scope→tool map. Delivers Claude-drivable, per-tenant, edge-scoped RAG.
+**Objective (native repo: theo-cloud):** Expose theo-rag's MCP tools (`@usetheo/rag-mcp`, ROADMAP.md
+M6) per-tenant. **Correction (review MEDIUM): MCP is NOT fronted by the REST forward-auth edge —
+it goes through the separate Theo MCP Gateway (`theo-traefik-mcp`) at `/mcp/*`, which calls
+`/internal/authz/mcp-resolve` (`mcp_resolve.go:22`).** So E6 delivers THREE things: (a) the theo-cloud
+`MCPCapabilityBinding["rag"]` (`Minter: ragBroker`, `RequiredScope: "rag:read"`, `ScopeTools` map);
+(b) the MCP-gateway upstream config pointing `/mcp/rag` at theo-rag's MCP listener; (c) the
+`@usetheo/rag-mcp` **streamable-HTTP + dev-TLS listener** (today it is stdio — README §4.1/§7 needs
+the HTTP transport for gateway reachability).
 
 **Definition of Done:**
-- [ ] `MCPCapabilityBinding["rag"]` in `cmd/main.go`: `Minter`, `RequiredScope`, `ScopeTools` map covering every @usetheo/rag-mcp tool, each under the correct data scope.
-- [ ] A `rag:read`-scoped key exposes ONLY read tools via MCP; `rag:write` adds write tools; platform-admin exposes none (data-scope-gated).
-- [ ] Go test: scope→tool allowlist correctness (read scope → no write tool leaks).
-- [ ] The MCP call path uses the minted per-tenant key (workspace-scoped) — no cross-tenant tool execution.
-- [ ] theo-cloud CHANGELOG; review green.
+- [ ] `MCPCapabilityBinding["rag"]` in `cmd/main.go`: `ScopeTools` covering every `@usetheo/rag-mcp` tool under the correct data scope (`rag:read` → retrieve/ask/list; `rag:write` → ingest/create; `rag:delete` → delete).
+- [ ] `@usetheo/rag-mcp` gains a streamable-HTTP transport + dev-TLS listener (net-new; tracked as a theo-rag sub-task consumed here).
+- [ ] MCP-gateway upstream routes `/mcp/rag` → the theo-rag MCP listener, per-tenant key via the broker.
+- [ ] Go test: scope→tool allowlist (a `rag:read` key exposes NO write tool); every advertised tool appears in exactly one scope bucket.
+- [ ] theo-cloud CHANGELOG; `/review` = READY_TO_MERGE (+ theo-rag CHANGELOG for the HTTP-transport sub-task).
 
-**Dependencies:** E4 (needs the broker/minter).
-**milestone_id:** `E6`
-**New risks:** (1) A write tool exposed under `rag:read` → privilege leak — mitigated by the scope→tool allowlist test. (2) Tool drift when @usetheo/rag-mcp adds a tool — mitigated by a test that every advertised MCP tool appears in exactly one scope bucket.
+**Dependencies:** E4, **E1** (review HIGH — the MCP path exposes write/delete tools; without theo-rag's per-verb enforcement a minted read key reaching a write path is not rejected → the #77 single-layer gap). **milestone_id:** `E6`
+**New risks:** (1) A write tool under `rag:read` → the allowlist test fails. (2) Tool drift — the "every tool in exactly one bucket" test catches a new unmapped tool.
 
 ---
 
-## E7 — [ ] BFF dashboard read routes (theo-cloud)
+## E7 — [ ] BFF dashboard read routes [theo-cloud — native]
 
-**Objective (repo: theo-cloud):** Add `/v1/dashboard/rag/*` BFF read routes so the Theo
-dashboard can render aggregated, workspace-scoped rag data (collections, recent
-retrievals/answers volume, the M5 analytics summary) using the minted per-tenant key —
-mirroring memory's dashboard BFF surface.
-
-**Why now:** theo-memory ships a dashboard BFF; parity lets operators/customers see rag
-usage in the same console. It reuses the M5 `GET /v1/analytics` summary behind the BFF +
-the broker's per-tenant minting. Value-add, gated on the broker being live.
+**Objective (native repo: theo-cloud):** `/v1/dashboard/rag/*` read-only BFF routes so the dashboard
+renders workspace-scoped rag data (collections list + the M5 `/v1/analytics` summary) via the minted
+per-tenant key. Mirrors memory's dashboard BFF.
 
 **Definition of Done:**
-- [ ] `/v1/dashboard/rag/*` read-only routes (e.g. collections list + analytics summary), workspace-scoped via the minted key.
-- [ ] Auth: dashboard session → per-tenant mint → `rag:read` only (no write path via the BFF).
-- [ ] Go test: BFF cannot mutate; cross-tenant read isolation.
-- [ ] theo-cloud CHANGELOG; review green.
+- [ ] `/v1/dashboard/rag/*` read-only routes, workspace-scoped via the minted key (`rag:read` only, no write path).
+- [ ] Go test: no mutating verb mounted under `/v1/dashboard/rag`; cross-tenant read isolation.
+- [ ] theo-cloud CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E4.
-**milestone_id:** `E7`
-**New risks:** (1) BFF exposing a write path — mitigated by read-only route set + a test asserting no mutating verb is mounted under `/v1/dashboard/rag`.
+**Dependencies:** E4, **E1** (review MEDIUM — read exposure is only safe if theo-rag enforces the read scope). **milestone_id:** `E7`
+**New risks:** (1) BFF exposing a write path — prevented by the read-only route-set test.
 
 ---
 
-## E8 — [ ] Hermetic ForwardAuth e2e — the proof (theo-cloud) [KEYSTONE]
+## E8 — [ ] Hermetic ForwardAuth e2e — the proof [theo-cloud — native] [KEYSTONE]
 
-**Objective (repo: theo-cloud):** The non-negotiable proof of invariant 6. Add the rag
-case to `tests/e2e`: a hermetic (no real network) harness with real Traefik + real
-ForwardAuth + real theo-rag. Two tenants; write as B through the edge; assert A CANNOT
-read B's document; assert B CAN read its own; assert a no-credential request is denied at
-the edge (401). Wire `make e2e-edge` to run it.
-
-**Why now:** A green unit suite is not enough (`theo-data/CLAUDE.md` invariant 6). This
-job is the North-star metric — the capability is not "integrated" until it passes.
-Mirrors `theo-cloud/tests/e2e/edge_forward_auth_e2e_test.go` (the #113 pattern) with a
-rag router added to `docker-compose.edge.e2e.yaml` + `traefik/dynamic.e2e.yml`.
+**Objective (native repo: theo-cloud):** The non-negotiable proof of invariant 6. Add the rag case
+to `tests/e2e` with **real Traefik + real ForwardAuth + a real theo-rag CONTAINER** (review MEDIUM:
+the hermetic stack routes to **container** upstreams — `dynamic.e2e.yml` uses `http://themory:8080`
+backed by a `themory` service; a `theo-rag-host`/`host.docker.internal` service would break the
+hermetic property). Two tenants; write as B through the edge; A cannot read; B can; **a minted
+`rag:read` key → 403 on a write verb through Traefik (review MEDIUM — proves the per-verb wall e2e,
+not just at unit level)**; no-credential → 401 at edge; **a direct-to-service no-credential request →
+401 (proves E3 fail-closed under the edge, review MEDIUM)**.
 
 **Definition of Done:**
-- [ ] `tests/e2e/docker-compose.edge.e2e.yaml`: add `theo-rag-host` service.
-- [ ] `tests/e2e/traefik/dynamic.e2e.yml`: add `rag-edge` + `forward-auth-rag` + `rag-rewrite`.
-- [ ] `edge_forward_auth_e2e_test.go`: rag case — seed 2 tenants + consumer keys + rag platform-admin key; write as B; A read → not found (isolation); B read → found; no-key → 401 at edge.
-- [ ] `make e2e-edge` runs the rag case green in CI (hermetic; no secrets, no real network).
-- [ ] Asserts the customer key does NOT reach theo-rag (minted key differs in workspace/scope).
-- [ ] theo-cloud CHANGELOG; review green.
+- [ ] `tests/e2e/docker-compose.e2e.yaml`: add a **`rag` container service** (`http://rag:8080`) + its pg + seed; the edge overlay `docker-compose.edge.e2e.yaml` adds `depends_on: rag`.
+- [ ] **theo-rag built from a pinned source ref containing E1/E2/E3 (review MEDIUM — NOT a floating GHCR `:develop` tag, which lags source per CLAUDE.md).**
+- [ ] `tests/e2e/traefik/dynamic.e2e.yml`: add `rag-edge` + `forward-auth-rag` + `rag-rewrite` → `http://rag:8080`.
+- [ ] `edge_forward_auth_e2e_test.go` rag case: seed 2 tenants + consumer keys + rag platform-admin key; write as B; A read → not found; B read → found; **minted `rag:read` → 403 on write through Traefik**; no-key → 401 at edge; direct-to-service no-key → 401; minted key ≠ customer key.
+- [ ] `make e2e-edge` runs the rag case green in CI (hermetic; no secrets, no real network, no host process).
+- [ ] theo-cloud CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E1 (per-verb enforcement), E4 (broker/ForwardAuth), E5 (edge wiring).
-**milestone_id:** `E8`
-**New risks:** (1) A "passing" e2e that doesn't actually route through ForwardAuth (mocked) — mitigated by asserting the minted-key ≠ customer-key property + the no-key-401-at-edge case (only real ForwardAuth produces it).
+**Dependencies:** E1, E2, E3, E4, E5 (review HIGH — added E2 the mint, E3 the fail-closed mode the proof must exercise). **milestone_id:** `E8`
+**New risks:** (1) A "passing" e2e not actually routing through ForwardAuth — mitigated by the minted≠customer assertion + the no-key-401-at-edge + the direct-to-service-401 cases (only real ForwardAuth + real E3 produce them).
 
 ---
 
-## E9 — [ ] Dogfood live in the local-env (theo-workspace + theo-rag)
+## E9 — [ ] Dogfood live in the local-env [theo-workspace — native]
 
-**Objective (repo: theo-workspace):** Prove the whole flow live, in the browser, on
-owned infra — `make up-local` + `make rag-up`, then exercise `retrieve`/`ask` (and an
-MCP tool) through the real edge with a real `theo_live_*` key against the real LLM/Postgres
-(no mocks), recording a dogfood evidence file. The theo-memory 2026-06-25 live-validation
-discipline.
-
-**Why now:** The hermetic e2e (E8) proves correctness in CI; the live dogfood proves the
-operator story (provisioning, edge recreate, real provider) actually works end-to-end —
-the honesty gate before any "integrated / production" claim (`/dogfood`).
+**Objective (native repo: theo-workspace):** Prove the whole flow live in the browser on owned infra
+— `make up-local` + `make rag-up`, then exercise `retrieve`/`ask` + an MCP tool through the real edge
+with a real `theo_live_*` key against the real LLM/Postgres (no mocks), recording a dogfood evidence
+file. The theo-memory 2026-06-25 discipline.
 
 **Definition of Done:**
 - [ ] `make up-local` + `make rag-up` bring the platform + theo-rag up; documented per-role workflow.
-- [ ] Live browser/CLI: ingest a doc + `ask` returns a cited answer through the edge with a real key; an MCP tool runs per-tenant.
-- [ ] Dogfood evidence file recorded (`knowledge-base/dogfood/evidence/`), anchor scenario = "rag through the unified edge".
-- [ ] Honest caveats documented (GHCR `:develop` lag, single-file bind-mount recreate, real provider).
-- [ ] theo-workspace CHANGELOG; review green.
+- [ ] Live: ingest a doc + `ask` returns a cited answer through the edge with a real key; an MCP tool runs per-tenant.
+- [ ] Dogfood evidence file recorded (`knowledge-base/dogfood/evidence/`), anchor = "rag through the unified edge".
+- [ ] Honest caveats documented (GHCR `:develop` lag — run control-plane from source; single-file bind-mount recreate; real provider).
+- [ ] theo-workspace CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E8.
-**milestone_id:** `E9`
-**New risks:** (1) "Works on my machine" — mitigated by the documented `make` targets + the evidence file with operator + date (dogfood golden rule).
+**Dependencies:** E8. **milestone_id:** `E9`
+**New risks:** (1) "Works on my machine" — mitigated by the documented `make` targets + the dated evidence file (dogfood golden rule).
 
 ---
 
-## E10 — [ ] Register the capability + close the loop (theo-data + theo-rag docs)
+## E10 — [ ] Register the capability + close the loop [theo-rag + theo-data docs]
 
-**Objective:** Register theo-rag as a graduated Level-2 capability: add its row to the
-capabilities table in `theo-data/README.md § 1`, and update theo-rag's `CLAUDE.md` /
-`README.md` to point at the integration (like theo-memory does). Record the integration
-in theo-rag's CHANGELOG + a decision note.
-
-**Why now:** Step 9 of the checklist. Institutional knowledge: the next capability
-(theo-context, theo-lens, …) copies theo-rag's integration the way theo-rag copied
-theo-memory. Undocumented integration rots.
+**Objective:** Register theo-rag as a graduated Level-2 capability: add its row to
+`theo-data/README.md § 1`; update theo-rag `CLAUDE.md`/`README.md` to point at the integration;
+record a decision note (Model-B choice + 6-invariant closure).
 
 **Definition of Done:**
-- [ ] `theo-data/README.md § 1` capabilities table lists theo-rag as Level 2 (Model B), with the edge path `/v1/rag` + the scopes.
+- [ ] `theo-data/README.md § 1` lists theo-rag as Level 2 (Model B), edge path `/v1/rag` + the scopes.
 - [ ] theo-rag `CLAUDE.md`/`README.md` point at the edge integration + this roadmap.
-- [ ] A short decision note (`knowledge-base/adrs/` or `decisions/`) recording the Model-B choice + the 6-invariant closure.
-- [ ] CHANGELOG; review green.
+- [ ] A decision note (`knowledge-base/adrs/` or `decisions/`) recording the Model-B choice + the 6-invariant closure.
+- [ ] CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E8 (register after the proof passes).
-**milestone_id:** `E10`
-**New risks:** (1) Docs drifting from the shipped edge path/scopes — mitigated by citing the drift-guard (E5) + the e2e (E8) as the sources of truth the docs mirror.
+**Dependencies:** **E9** (review MEDIUM — an "integrated / production" capability claim needs recorded LIVE dogfood evidence per the dogfood golden rule, i.e. E9, not just the hermetic CI proof E8). **milestone_id:** `E10`
+**New risks:** (1) Docs drifting from the shipped path/scopes — mitigated by citing the drift-guard (E5) + the e2e (E8) as sources of truth.
 
 ---
 
 ## How to drive this roadmap
 
-- Per milestone: `/auto-plan E<N>` (persists `milestone_id: E<N>` in the plan frontmatter). Cross-repo milestones (E4–E9 touch theo-cloud/theo-workspace) run their cycle in THIS repo's `.claude` methodology but land commits in the sibling repo — annotate the plan's Baseline Context with the target repo.
-- `cycle-release` flips `[ ] → [x]` post-merge with `--roadmap ROADMAP-edge-integration.md` (NOT the quality ROADMAP.md).
-- The keystone is **E8** — the hermetic ForwardAuth proof. Nothing is "integrated" until it is green.
+- **theo-rag milestones (E0–E3, E10):** `/auto-plan E<N>` here; full cycle in this repo.
+- **theo-cloud milestones (E4, E6, E7, E8) + theo-workspace milestones (E5, E9):** run in the sibling repo's own `.claude` methodology + release cycle; this roadmap **tracks** them (checkbox + dep) but does not drive their release. The themory integration set the precedent — built inside theo-cloud, not driven from theo-memory.
+- **Checkbox flip:** manual literal Edit on this file (the flip tooling doesn't match `##`/`E`-prefix — same as M8/M9 were flipped), OR patch `flip_milestone_checkbox.py` (id-regex `^[EM]\d+$`, header-regex `#{2,3}`, `--roadmap` thread) first.
+- **Keystone = E8** — the hermetic ForwardAuth proof (incl. the per-verb 403 case + the direct-to-service 401 case). Nothing is "integrated" until it is green.
 - theo-memory is the reference — **copy it**, do not re-derive (Unbreakable Rule 9).
 
 ## Out of scope (explicit)
 
 - **Redesigning theo-rag's internal RAG pipeline** — the quality roadmap (`ROADMAP.md` M0–M9) is done; this roadmap is integration-only.
-- **Account/billing tenancy inside theo-rag** — the data plane isolates by `workspace_id` and does NOT know about accounts; account tenancy lives only in theo-cloud (`theo-data/CLAUDE.md` invariant 2).
-- **Trusting `X-Remote-*` headers / an edge-mode header path** — Model B swaps the key transparently; theo-rag stays a bearer-auth service (deliberately NOT the header-trust model).
-- **A new gateway framework** — reuse theo-cloud's generic `ForwardAuthHandler` + `MCPResolveHandler`; a new capability is one Go package + config + route entries (Rule 9).
-- **Moving theo-rag into a monorepo with theo-cloud** — each capability stays its own repo (theo-data workspace pattern).
+- **Account/billing tenancy inside theo-rag** — the data plane isolates by `workspace_id` and does NOT know about accounts (`theo-data/CLAUDE.md` invariant 2).
+- **Trusting `X-Remote-*` headers / an edge-mode header path** — Model B swaps the key transparently; theo-rag stays a bearer-auth service.
+- **A new gateway framework** — reuse theo-cloud's generic `ForwardAuthHandler` + `MCPResolveHandler` (Rule 9).
+- **Moving theo-rag into a monorepo with theo-cloud** — each capability stays its own repo.
 
 ## State-of-the-art references (the pattern to copy)
 
-| Reference | Path | Supports milestone(s) |
+| Reference | Path | Supports |
 |---|---|---|
 | Integration pattern (SoT) | `theo-data/README.md § 5` | E0–E10 |
 | Edge-wiring guide | `theo-cloud/theo-workspace/docs/adding-a-microservice.md` | E5, E8 |
-| Reference module auth | `theo-memory/packages/api/src/server/auth/**` + `app.ts` | E0, E1, E2, E3 |
-| Model-B broker | `theo-cloud/internal/themory/{broker,admin_client}.go` | E4 |
-| ForwardAuth handler | `theo-cloud/internal/routes/forward_auth.go` + `cmd/main.go` | E4, E6 |
-| Edge dynamic config + provisioning | `theo-workspace/dev/traefik/dynamic.yml` + `dev/memory-up.sh` | E5, E9 |
-| Hermetic edge e2e (#113) | `theo-cloud/tests/e2e/edge_forward_auth_e2e_test.go` | E8 |
-| MCP capability binding | `theo-cloud` `mcp_resolve.go` (memory scope→tools) | E6 |
+| Reference module auth | `theo-memory/packages/api/src/server/auth/**` + `app.ts` | E0–E3 |
+| Model-B broker | `theo-cloud/theo-cloud/internal/themory/{broker,admin_client}.go` | E4 |
+| ForwardAuth handler (5-arg) | `theo-cloud/theo-cloud/internal/routes/forward_auth.go:64` + `cmd/main.go` | E4, E8 |
+| MCP resolve + binding | `theo-cloud/theo-cloud/internal/routes/mcp_resolve.go` | E6 |
+| Edge dynamic config + provisioning | `theo-cloud/theo-workspace/dev/traefik/dynamic.yml` + `dev/memory-up.sh` | E5, E9 |
+| Hermetic edge e2e (container upstream) | `theo-cloud/theo-cloud/tests/e2e/edge_forward_auth_e2e_test.go` + `dynamic.e2e.yml` | E8 |
