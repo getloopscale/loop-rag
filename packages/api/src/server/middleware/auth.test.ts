@@ -100,8 +100,8 @@ describe('default-site scopes (M10 T3.2 — two-axis, least privilege)', () => {
   });
 
   it('dev-mode default Principal (auth disabled — LOOPKNOWLEDGE_API_KEY unset) carries RAG_DATA_SCOPES, no admin', async () => {
-    const saved = process.env.LOOPKNOWLEDGE_API_KEY;
-    delete process.env.LOOPKNOWLEDGE_API_KEY; // force the auth-disabled dev-mode branch
+    const saved = process.env['LOOPKNOWLEDGE_API_KEY'];
+    delete process.env['LOOPKNOWLEDGE_API_KEY']; // force the auth-disabled dev-mode branch
     try {
       const app = new Hono();
       let captured: Principal | undefined;
@@ -115,8 +115,8 @@ describe('default-site scopes (M10 T3.2 — two-axis, least privilege)', () => {
       expect(captured?.scopes).not.toContain('rag:admin');
       expect(captured?.scopes).not.toContain('rag:platform-admin');
     } finally {
-      if (saved === undefined) delete process.env.LOOPKNOWLEDGE_API_KEY;
-      else process.env.LOOPKNOWLEDGE_API_KEY = saved;
+      if (saved === undefined) delete process.env['LOOPKNOWLEDGE_API_KEY'];
+      else process.env['LOOPKNOWLEDGE_API_KEY'] = saved;
     }
   });
 });
