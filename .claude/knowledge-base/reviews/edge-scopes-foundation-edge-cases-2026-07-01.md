@@ -1,47 +1,58 @@
-# Discover Edge Case Review — edge-scopes-foundation (M10)
+# Edge Case Review — edge-scopes-foundation (M10 implementation plan)
 
 Date: 2026-07-01
-Discovery plan analyzed: .claude/knowledge-base/discoveries/plans/edge-scopes-foundation-plan.md
-Research questions analyzed: 7
-Edge cases found: 5 (MUST FIX: 2, SHOULD TEST: 2, DOCUMENT: 1)
+Plan analyzed: .claude/knowledge-base/plans/edge-scopes-foundation-plan.md
+Tasks analyzed: 5 (T1.1, T2.1, T3.1, T3.2, T4.1)
+Cases found: 5 (EDGE: 2, NEGATIVE: 3 | MUST FIX: 1, SHOULD TEST: 2, DOCUMENT: 2)
+
+> Note: the DISCOVER-phase edge-case review already absorbed the five structural
+> edges (six Principal-construction sites, migration 0010, no-widen, per-site scope
+> set, two-axis doc) into the blueprint. This review targets NEW **implementation-level**
+> edges/negatives introduced by the plan's task decomposition — chiefly the JSONB read
+> boundary in the pg-verifier row-map.
 
 ## MUST FIX
 
-### EC-1: `Principal` has SIX construction sites, not the "4-file verifier chain" Q2 implies
-- **Affected question:** Q2
-- **Family:** Interpretation / Coverage
-- **Scenario:** Adding a REQUIRED `scopes` field to `Principal` (`auth-verifier.ts:40`) makes TypeScript error at EVERY site that builds a `Principal` literal. Q2 enumerates the api-key verifier chain but MISSES two middleware defaults: `middleware/auth.ts:31` (`getPrincipal` fallback) and `middleware/auth.ts:85-87` (dev-mode injected default Principal). If the blueprint lists only the verifier files, `/implement` hits typecheck errors mid-loop.
-- **Impact:** Incomplete add-point list → typecheck fails; a rushed fix might make `scopes` optional (weakening the invariant-3 guarantee that every Principal carries scopes).
-- **Suggested fix:** Q2's answer MUST enumerate ALL SIX sites: `auth-verifier.ts:40` (interface), `api-key-verifier.ts:58` (ApiKeyAuthVerifier), `api-key-pg-verifier.ts` (lookup SELECT + row-map), `bearer-verifier.ts:57` (legacy), `middleware/auth.ts:31` (getPrincipal default), `middleware/auth.ts:85-87` (dev-mode default). `scopes` stays REQUIRED (typecheck is the enumerator).
-
-### EC-2: Migration number is 0010 (0009 is the last), not left unpinned
-- **Affected question:** Q3
-- **Family:** Reference / Format
-- **Scenario:** M8/M9 already created `0008`/`0009`. The blueprint must pin the next as `0010_*.sql` generated via `pnpm db:generate` (drizzle-kit auto-numbers), NOT hand-name a colliding number.
-- **Impact:** A hand-named colliding migration corrupts the migration ledger.
-- **Suggested fix:** Q3/Q7 answer: run `pnpm db:generate` (it emits the next `0010_*.sql`); never hand-number.
+### EC-1: JSONB `scopes` read must guard against a malformed (non-array) stored value
+- **Affected task:** T3.1
+- **Kind:** NEGATIVE (invalid/unexpected stored value)
+- **Family:** Format / Boundary
+- **Scenario:** T3.1 maps `scopes: (r.scopes as string[] | null) ?? [...RAG_DATA_SCOPES]`. `drizzle`'s `jsonb('scopes')` is typed loosely; the `as string[]` cast is a trust boundary that lies at runtime. `??` only substitutes for `null`/`undefined` — a malformed row storing a JSON object `{}`, a string, or a number would pass the cast at compile time and yield a `Principal.scopes` that is NOT an array (every downstream `scopeSatisfies`/`.includes` then throws or misbehaves). M10 writes no scopes today (all rows NULL), but M12 WILL write this column — building the read defensively now (≤1 line) prevents a future corrupt row from breaking auth cluster-wide.
+- **Impact:** A non-array JSONB value silently produces a broken Principal → runtime `TypeError` or a 403/500 on every data verb for that key.
+- **Suggested fix:** Replace `?? ` with an `Array.isArray` guard — one predicate that handles NULL **and** malformed in one shot: `scopes: Array.isArray(r.scopes) ? (r.scopes as string[]) : [...RAG_DATA_SCOPES]`. Add the corresponding negative test (EC below). This strictly subsumes the `?? RAG_DATA_SCOPES` behavior (NULL still backfills) while also backfilling malformed.
 
 ## SHOULD TEST
 
-### EC-3: Nullable-tolerant read MUST NOT widen an explicitly-limited key
-- **Affected question:** Q4
-- **Suggested halt-loop checkpoint / test:** `scopes IS NULL` → `RAG_DATA_SCOPES` (backfill), BUT a non-null stored `['rag:read']` MUST stay `['rag:read']` (a future M12 mint with limited scopes must never be silently widened to full data). Test both: NULL row → 3 data scopes; `['rag:read']` row → exactly `['rag:read']`.
+### EC-2: empty-array `[]` stored scopes must be PRESERVED (no widen), not backfilled
+- **Affected task:** T3.1
+- **Kind:** EDGE (extreme of a valid stored value — the minimal non-null set)
+- **Suggested test:** `pg_verifier_empty_array_scopes_stays_empty` — a row with stored `scopes = []` resolves to `Principal.scopes === []` (a future M12 "no-data-access" key must NOT be silently widened to `RAG_DATA_SCOPES`). This is the boundary companion to T3.1's `['rag:read']` no-widen test: `[]` is `Array.isArray`-true, so the EC-1 guard passes it through unchanged. Assert exactly `[]` (zero data scopes), NOT the backfill set.
 
-### EC-4: Every Principal-construction site's scope value must be the RIGHT set
-- **Affected question:** Q2, Q4
-- **Suggested test:** legacy `LOOPKNOWLEDGE_API_KEY` (bearer-verifier) → `RAG_DATA_SCOPES`; dev-mode default (middleware) → `RAG_DATA_SCOPES` (dev "just works" for data verbs, but NOT platform-admin); a DB key with NULL scopes → `RAG_DATA_SCOPES`; a DB key with stored scopes → as-stored. Assert none of these paths grants `rag:admin`/`rag:platform-admin` implicitly.
+### EC-3: malformed non-array JSONB backfills to RAG_DATA_SCOPES (the EC-1 negative)
+- **Affected task:** T3.1
+- **Kind:** NEGATIVE (invalid stored value)
+- **Suggested test:** `pg_verifier_malformed_scopes_backfills_to_rag_data_scopes` — a row whose `scopes` column holds `{}` (or a bare string) resolves to `Principal.scopes === RAG_DATA_SCOPES`, proving the `Array.isArray` guard treats corruption as "unset" rather than propagating a broken value. Assert the result IS an array AND equals the data-scope set.
 
 ## DOCUMENT
 
-### EC-5: Two-axis model (role + scope) — legacy/dev keys keep role='owner' AND get RAG_DATA_SCOPES
-- **Accepted risk / note:** the legacy env key + dev default resolve to `role: 'owner'` (existing behavior — they can reach role-gated admin surfaces via `requireRole`). M10 additionally gives them `scopes: RAG_DATA_SCOPES` (data verbs). These are TWO independent axes: role gates workspace-management (M11 keeps `requireRole('admin')` there), scope gates data verbs. A legacy owner key does NOT need `rag:admin` in its scope set because its admin power comes from the role axis. Record this so M11/M12 don't conflate them. Also: do NOT copy loopmem's `@see .claude/knowledge-base/plans/model-b-platform-admin-mint-plan.md` docstring line — that path is loopmem's, not looprag's.
+### EC-4: `scopeSatisfies(granted, '')` with an empty required string returns false (no crash)
+- **Kind:** NEGATIVE (degenerate input)
+- **Accepted risk:** `granted.includes('')` is `false` and the implication loop finds no edge → returns `false`. No caller ever passes an empty required scope (the guard names a literal `rag:<verb>`), and false is the safe (deny) answer. The copied-verbatim loopmem algorithm already behaves this way; no extra guard needed (fail-closed by construction).
+
+### EC-5: the `as string[]` cast is a DB-trust boundary; writes are M12-controlled
+- **Kind:** NEGATIVE (type-erasure at the JSONB boundary)
+- **Accepted risk:** With the EC-1 `Array.isArray` guard in place, a non-array is coerced to the backfill; the remaining trust assumption is that an array's ELEMENTS are strings. Validating each element is a string is YAGNI for M10 (the DB is ours; M12's mint is the only writer and it writes `string[]` by construction). Recorded so M12 can add per-element validation if it ever accepts externally-supplied scope arrays.
 
 ## Summary
 
-| Question | Edges found | MUST FIX | SHOULD TEST | DOCUMENT |
-|----------|-------------|----------|-------------|----------|
-| Q2 | 2 | 1 (EC-1) | 1 (EC-4) | 1 (EC-5) |
-| Q3 | 1 | 1 (EC-2) | 0 | 0 |
-| Q4 | 2 | 0 | 2 (EC-3,4) | 1 (EC-5) |
+| Task | EDGE | NEGATIVE | MUST FIX | SHOULD TEST | DOCUMENT |
+|------|------|----------|----------|-------------|----------|
+| T1.1 | 0 | 1 (EC-4) | 0 | 0 | 1 |
+| T2.1 | 0 | 0 | 0 | 0 | 0 |
+| T3.1 | 1 (EC-2) | 2 (EC-1,EC-3) | 1 (EC-1) | 2 (EC-2,EC-3) | 1 (EC-5) |
+| T3.2 | 0 | 0 | 0 | 0 | 0 |
+| T4.1 | 0 | 0 | 0 | 0 | 0 |
 
-**Verdict:** DISCOVERY PLAN NEEDS ADJUSTMENT — 2 MUST FIX absorb into v1.1: EC-1 (enumerate all 6 Principal-construction sites, `scopes` REQUIRED) + EC-2 (migration 0010 via `db:generate`). EC-3/EC-4 fold into the Q5 test plan; EC-5 documented. The plan is otherwise sound (4/4 corners, 7 ≤ 15, reference verified: loopmem `scope-hierarchy.ts` + `scope-hierarchy.test.ts` both exist to copy).
+**Coverage check:** T3.1 (the only new I/O boundary — the JSONB read) has both an EDGE (`[]` preserved) and NEGATIVE (`{}`/null backfill) case. T1.1 is a pure function (negative degenerate covered, no I/O). T2.1/T3.2/T4.1 introduce no new input boundary.
+
+**Verdict:** PLAN NEEDS ADJUSTMENT — 1 MUST FIX (EC-1: `Array.isArray` guard replaces `??` in the T3.1 row-map; strictly subsumes NULL-backfill and also handles malformed) + fold EC-2/EC-3 into T3.1's TDD. EC-4/EC-5 documented. Plan otherwise sound (5/5 Coverage-Matrix DoD items mapped, blueprint-backed).
