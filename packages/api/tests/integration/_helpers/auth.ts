@@ -31,6 +31,7 @@ const testAuthVerifier: AuthVerifier = {
       workspaceId: DEFAULT_WORKSPACE_ID,
       userId: DEFAULT_OWNER_USER_ID,
       role: 'owner',
+      scopes: ['rag:read', 'rag:write', 'rag:delete'],
     }),
   verify: () => Promise.resolve(true),
 };

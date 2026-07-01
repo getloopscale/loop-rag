@@ -26,7 +26,7 @@ const KEY_B = 'key-b';
 /** Maps key-a → ws_a, key-b → ws_b; anything else → unauthenticated. */
 const twoWorkspaceVerifier: AuthVerifier = {
   resolvePrincipal: (token: string): Promise<Principal | null> =>
-    Promise.resolve(token === KEY_A ? { workspaceId: WS_A, userId: 'u_a', role: 'owner' } : token === KEY_B ? { workspaceId: WS_B, userId: 'u_b', role: 'owner' } : null),
+    Promise.resolve(token === KEY_A ? { workspaceId: WS_A, userId: 'u_a', role: 'owner', scopes: ['rag:read', 'rag:write', 'rag:delete'] } : token === KEY_B ? { workspaceId: WS_B, userId: 'u_b', role: 'owner', scopes: ['rag:read', 'rag:write', 'rag:delete'] } : null),
   verify: (token: string): Promise<boolean> => Promise.resolve(token === KEY_A || token === KEY_B),
 };
 

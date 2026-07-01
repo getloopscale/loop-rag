@@ -25,6 +25,11 @@ export interface ApiKeyRecord {
   readonly userId: string | null;
   /** The member's role in the workspace; defaults to 'member' when no membership. */
   readonly role: WorkspaceRole;
+  /**
+   * M10 — the key's `rag:` scope grants, resolved by the lookup (NULL column →
+   * RAG_DATA_SCOPES; stored array → verbatim). Passed through to the Principal.
+   */
+  readonly scopes: readonly string[];
   /** True when `revoked_at` is set — the key no longer authenticates. */
   readonly revoked: boolean;
 }
@@ -55,7 +60,12 @@ export class ApiKeyAuthVerifier implements AuthVerifier {
     if (record === null || record.revoked) return null;
     // Fire-and-forget last_used_at update — never block or fail the request.
     this.#touch?.(record.id);
-    return { workspaceId: record.workspaceId, userId: record.userId, role: record.role };
+    return {
+      workspaceId: record.workspaceId,
+      userId: record.userId,
+      role: record.role,
+      scopes: record.scopes,
+    };
   }
 
   async verify(token: string): Promise<boolean> {
