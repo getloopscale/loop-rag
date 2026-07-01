@@ -3,13 +3,20 @@
 > Authored 2026-07-01 (slug `edge-integration`). Second roadmap for looprag — the first
 > (`ROADMAP.md`) delivered RAG answer quality (M0–M9, complete); this one delivers **platform
 > integration**. This is a **macro** roadmap. Decomposition into tasks is the job of `/to-plan` per
-> milestone. Milestones are prefixed **`E`** (Edge) so the two looprag roadmaps never collide on
-> `milestone_id`.
+> milestone.
+>
+> **Two roadmaps, same M-numbering — disambiguated by FILE.** This roadmap's milestones are `M0`…`M10`
+> and so numerically overlap the completed quality `ROADMAP.md` (M0–M9). They are kept in **separate
+> files**; there is no shared tracker. A plan for THIS roadmap carries `milestone_id: M<N>` **and cites
+> `ROADMAP-edge-integration.md`** in its Baseline Context so the mapping is unambiguous; the post-merge
+> checkbox flip is done by **manual Edit on this file** (file-scoped), never by a slug/number heuristic
+> that could touch the quality roadmap. When both roadmaps have a live `M<N>` at the same number, ALWAYS
+> qualify by file (`ROADMAP.md` = quality; `ROADMAP-edge-integration.md` = integration).
 >
 > **v1.1** — absorbs the multi-agent `/review` (pattern-fidelity, security/invariants, sequencing,
-> DoD/cross-repo): E1 enumerates ALL 12 data routes incl. the previously-omitted
-> webhooks/answers-stream/documents-content; minted-key role pinned to `member`; E3 is a dependency
-> of E5/E8; E6/E7 depend on E1; cross-repo milestones are sibling-native (tracked here as deps).
+> DoD/cross-repo): M1 enumerates ALL 12 data routes incl. the previously-omitted
+> webhooks/answers-stream/documents-content; minted-key role pinned to `member`; M3 is a dependency
+> of M5/M8; M6/M7 depend on M1; cross-repo milestones are sibling-native (tracked here as deps).
 
 ## Vision
 
@@ -87,7 +94,7 @@ through the real Traefik edge: tenant B writes a document, tenant A **cannot** r
 the edge** (401), and a direct-to-service no-credential request is **401** (fail-closed under the
 edge). All 6 invariants closed. NOT "auth feels secure".
 
-> The capability is **NOT done** until E1 (CWE-441 data half) + E2/E4 (mint) + E8 (proof) exist —
+> The capability is **NOT done** until M1 (CWE-441 data half) + M2/M4 (mint) + M8 (proof) exist —
 > shipping the edge without per-verb + proof is the `loopmem #77` gap; do not repeat it.
 
 **North-star metric (tracked post-launch):** number of LoopScale customers actively calling `/v1/rag`
@@ -103,19 +110,19 @@ stand-alone service to a first-class platform capability people reach for.
 >
 > **Native repo (cross-repo execution model):** each sibling repo has its own `.claude` methodology +
 > git + single-repo `cycle-release`, so milestones are labelled by the repo whose methodology drives
-> them — **looprag** (E0–E3, E10): driven here with `/auto-plan E<N>`; **loop-console** (E4, E6, E7,
-> E8) + **loopscale-workspace** (E5, E9): driven in the sibling's own cycle, tracked HERE as external deps
-> (the loopmem integration was likewise built inside loop-console, not driven from loopmem).
+> them — **looprag** (M0–M3, M10): driven here (cite `ROADMAP-edge-integration.md` in the plan +
+> `milestone_id: M<N>`); **loop-console** (M4, M6, M7, M8) + **loopscale-workspace** (M5, M9): driven in the
+> sibling's own cycle, tracked HERE as external deps (the loopmem integration was likewise built inside
+> loop-console, not driven from loopmem).
 >
-> **Critical path:** `E0 → E2 → E4 → E5 → E8 → E9 → E10` (E1 and E3 run in parallel with the
-> E2→E4→E5 chain and rejoin at E8; E6/E7 are off-path children of E4). Keystone = **E8**.
+> **Critical path:** `M0 → M2 → M4 → M5 → M8 → M9 → M10` (M1 and M3 run in parallel with the
+> M2→M4→M5 chain and rejoin at M8; M6/M7 are off-path children of M4). Keystone = **M8**.
 >
-> **Checkbox flip:** manual literal Edit on this file (the `flip_milestone_checkbox.py` regex matches
-> neither the `E`-prefix nor `##`/`###` headers reliably — the quality `ROADMAP.md` M8/M9 were also
-> flipped manually), OR patch the tooling first (id-regex `^[EM]\d+$`, header `#{2,3}`, thread
-> `--roadmap ROADMAP-edge-integration.md`).
+> **Checkbox flip:** **manual literal Edit on THIS file** — the flip is file-scoped so it can never
+> touch the quality `ROADMAP.md` M0–M9 despite the shared numbering (the quality roadmap's own M8/M9
+> were also flipped manually; `flip_milestone_checkbox.py`'s regex matches neither `##`/`###` reliably).
 
-### E0 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [looprag]
+### M0 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [looprag]
 
 **Objective:** Add a `scopes` column to `api_keys`, a `scopes: string[]` to `Principal`, resolution
 in the api-key verifier, and a `scope-hierarchy.ts` (`SCOPE_IMPLIES = { 'rag:platform-admin':
@@ -137,7 +144,7 @@ in the api-key verifier, and a `scope-hierarchy.ts` (`SCOPE_IMPLIES = { 'rag:pla
 
 ---
 
-### E1 — [ ] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [looprag]
+### M1 — [ ] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [looprag]
 
 **Objective:** Mount `requireScopeOnPrincipal('rag:read'|'rag:write'|'rag:delete')` on every data
 route and prove completeness with a router-enumerating test (the non-negotiable data-plane half of
@@ -152,7 +159,7 @@ CWE-441). Mirrors `loopmem` `middleware.ts:80-97`.
 - [ ] Scope×verb matrix test: read→403 on write/delete; write→200 write/403 delete; platform-admin→403 all data verbs; member-role key→403 on every admin surface.
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E0.
+**Dependencies:** M0.
 
 **Top risks:**
 
@@ -161,7 +168,7 @@ CWE-441). Mirrors `loopmem` `middleware.ts:80-97`.
 
 ---
 
-### E2 — [ ] Admin mint surface (`POST /v1/admin/keys`, role pinned to `member`) [looprag]
+### M2 — [ ] Admin mint surface (`POST /v1/admin/keys`, role pinned to `member`) [looprag]
 
 **Objective:** The per-tenant key-mint endpoint the broker calls — `POST /v1/admin/keys` (gated
 `rag:admin`) minting a `rag_live_*` bound to `{workspace_id, scopes}` pinned to role `member`, plus
@@ -175,7 +182,7 @@ rotate/revoke + a single-use bootstrap-token path; anti-escalation on `rag:platf
 - [ ] `/rotate` + `/revoke` + `GET /v1/admin/keys` (tenant-scoped); bootstrap token (`LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`) single-use/documented.
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E0.
+**Dependencies:** M0.
 
 **Top risks:**
 
@@ -184,7 +191,7 @@ rotate/revoke + a single-use bootstrap-token path; anti-escalation on `rag:platf
 
 ---
 
-### E3 — [ ] Fail-closed multi-tenant mode (`LOOPRAG_REQUIRE_CREDENTIAL`) — add + prove [looprag]
+### M3 — [ ] Fail-closed multi-tenant mode (`LOOPRAG_REQUIRE_CREDENTIAL`) — add + prove [looprag]
 
 **Objective:** Add (net-new — the env var does not exist yet) + prove the fail-closed multi-tenant
 mode: `REQUIRE_CREDENTIAL=true` → 401 on missing/unresolvable, 503 on auth-backend outage, never a
@@ -197,7 +204,7 @@ privileged default. Mirrors `loopmem` `middleware.ts:116,125,154`.
 - [ ] Fail-closed test matrix: no-verifier+require→401; verify-only+require→401; env parsing (`true`/`1` only).
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E0.
+**Dependencies:** M0.
 
 **Top risks:**
 
@@ -205,7 +212,7 @@ privileged default. Mirrors `loopmem` `middleware.ts:116,125,154`.
 
 ---
 
-### E4 — [ ] Model-B broker + ForwardAuth wiring [loop-console — native]
+### M4 — [ ] Model-B broker + ForwardAuth wiring [loop-console — native]
 
 **Objective:** Add `internal/rag/{admin_client,broker}.go` (copy of `internal/loopmem/*`) — an
 `AdminClient` (holds `rag:platform-admin`, mints via looprag's `POST /v1/admin/keys`) + a `Broker`
@@ -223,7 +230,7 @@ AccountOwnsTenant, "rag:read", logger)` (real 5-arg form, `forward_auth.go:64`) 
 - [ ] `go test ./...` + `go vet` green — least-privilege mint, singleflight, fail-closed, minted≠platform, refuse-to-start.
 - [ ] loop-console CHANGELOG; loop-console `/review` = READY_TO_MERGE.
 
-**Dependencies:** E2 (looprag mint endpoint deployed).
+**Dependencies:** M2 (looprag mint endpoint deployed).
 
 **Top risks:**
 
@@ -232,7 +239,7 @@ AccountOwnsTenant, "rag:read", logger)` (real 5-arg form, `forward_auth.go:64`) 
 
 ---
 
-### E5 — [ ] Edge wiring (Level 1 → 2) [loopscale-workspace — native]
+### M5 — [ ] Edge wiring (Level 1 → 2) [loopscale-workspace — native]
 
 **Objective:** In `dev/traefik/dynamic.yml`: `rag-edge` router (rule `/v1/rag`, priority 92 —
 non-colliding: memory=100, mcp-gateway=95, promptly=90) with `forward-auth-rag` (→
@@ -248,16 +255,16 @@ non-colliding: memory=100, mcp-gateway=95, promptly=90) with `forward-auth-rag` 
 - [ ] Manual smoke: no key → 401 at edge; `loopscale_live_*` → 200 with a minted key ≠ client key.
 - [ ] loopscale-workspace CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E4, E3 (harden the service before exposing it — looprag is directly reachable at `host.docker.internal:18082`).
+**Dependencies:** M4, M3 (harden the service before exposing it — looprag is directly reachable at `host.docker.internal:18082`).
 
 **Top risks:**
 
 1. Traefik missing the middleware (inode caveat) — documented recreate step.
-2. Wrong forward-auth path → open route — drift-guard + E8 proof.
+2. Wrong forward-auth path → open route — drift-guard + M8 proof.
 
 ---
 
-### E6 — [ ] MCP proxy end-to-end via the MCP gateway [loop-console — native]
+### M6 — [ ] MCP proxy end-to-end via the MCP gateway [loop-console — native]
 
 **Objective:** Expose looprag's MCP tools per-tenant. MCP is fronted by the separate LoopScale MCP
 Gateway (`loopmcp` `/mcp/*` → `/internal/authz/mcp-resolve`, `mcp_resolve.go:22`), NOT the
@@ -272,7 +279,7 @@ REST forward-auth edge. Deliver: (a) `MCPCapabilityBinding["rag"]` (`Minter`, `R
 - [ ] Go test: a `rag:read` key exposes NO write tool; every tool in exactly one scope bucket.
 - [ ] loop-console CHANGELOG + looprag CHANGELOG (HTTP transport); `/review` = READY_TO_MERGE.
 
-**Dependencies:** E4, E1 (the MCP path exposes write/delete tools — without looprag's per-verb enforcement a minted read key reaching a write path is not rejected: the #77 gap).
+**Dependencies:** M4, M1 (the MCP path exposes write/delete tools — without looprag's per-verb enforcement a minted read key reaching a write path is not rejected: the #77 gap).
 
 **Top risks:**
 
@@ -281,7 +288,7 @@ REST forward-auth edge. Deliver: (a) `MCPCapabilityBinding["rag"]` (`Minter`, `R
 
 ---
 
-### E7 — [ ] BFF dashboard read routes [loop-console — native]
+### M7 — [ ] BFF dashboard read routes [loop-console — native]
 
 **Objective:** `/v1/dashboard/rag/*` read-only BFF routes (collections list + M5 analytics summary),
 workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
@@ -292,7 +299,7 @@ workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
 - [ ] Go test: no mutating verb under `/v1/dashboard/rag`; cross-tenant read isolation.
 - [ ] loop-console CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E4, E1 (read exposure is only safe if looprag enforces the read scope).
+**Dependencies:** M4, M1 (read exposure is only safe if looprag enforces the read scope).
 
 **Top risks:**
 
@@ -300,7 +307,7 @@ workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
 
 ---
 
-### E8 — [ ] Hermetic ForwardAuth e2e — the proof [loop-console — native] [KEYSTONE]
+### M8 — [ ] Hermetic ForwardAuth e2e — the proof [loop-console — native] [KEYSTONE]
 
 **Objective:** The non-negotiable proof of invariant 6. Add the rag case to `tests/e2e` with real
 Traefik + real ForwardAuth + a real looprag **container** (`http://rag:8080` — the hermetic stack
@@ -310,21 +317,21 @@ the per-verb wall + fail-closed-at-edge + fail-closed-direct-to-service.
 **Definition of done:**
 
 - [ ] `docker-compose.e2e.yaml`: a `rag` container + its pg + seed; edge overlay `depends_on: rag`.
-- [ ] looprag built from a pinned source ref containing E1/E2/E3 (NOT a floating GHCR `:develop` tag).
+- [ ] looprag built from a pinned source ref containing M1/M2/M3 (NOT a floating GHCR `:develop` tag).
 - [ ] `dynamic.e2e.yml`: `rag-edge` + `forward-auth-rag` + `rag-rewrite` → `http://rag:8080`.
 - [ ] `edge_forward_auth_e2e_test.go` rag case: 2 tenants; write as B; A read→not found; B read→found; **minted `rag:read` → 403 on write through Traefik**; no-key → 401 at edge; direct-to-service no-key → 401; minted ≠ customer key.
 - [ ] `make e2e-edge` green in CI (hermetic; no secrets/real-network/host process).
 - [ ] loop-console CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E1, E2, E3, E4, E5.
+**Dependencies:** M1, M2, M3, M4, M5.
 
 **Top risks:**
 
-1. A "passing" e2e not actually routing through ForwardAuth — mitigated by minted≠customer + no-key-401-at-edge + direct-to-service-401 (only real ForwardAuth + real E3 produce them).
+1. A "passing" e2e not actually routing through ForwardAuth — mitigated by minted≠customer + no-key-401-at-edge + direct-to-service-401 (only real ForwardAuth + real M3 produce them).
 
 ---
 
-### E9 — [ ] Dogfood live in the local-env [loopscale-workspace — native]
+### M9 — [ ] Dogfood live in the local-env [loopscale-workspace — native]
 
 **Objective:** Prove the flow live in the browser on owned infra — `make up-local` + `make rag-up`,
 exercise `retrieve`/`ask` + an MCP tool through the real edge with a real `loopscale_live_*` key against
@@ -337,7 +344,7 @@ the real LLM/Postgres, recording a dogfood evidence file. The loopmem 2026-06-25
 - [ ] Dogfood evidence file (`knowledge-base/dogfood/evidence/`), anchor = "rag through the unified edge"; honest caveats (GHCR lag → run from source; recreate traefik; real provider).
 - [ ] loopscale-workspace CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E8.
+**Dependencies:** M8.
 
 **Top risks:**
 
@@ -345,7 +352,7 @@ the real LLM/Postgres, recording a dogfood evidence file. The loopmem 2026-06-25
 
 ---
 
-### E10 — [ ] Register the capability + close the loop [looprag + loopscale-data docs]
+### M10 — [ ] Register the capability + close the loop [looprag + loopscale-data docs]
 
 **Objective:** Register looprag as a graduated Level-2 capability — a row in `loopscale-data/README.md
 § 1`, pointers in looprag `CLAUDE.md`/`README.md`, and a decision note (Model-B + 6-invariant
@@ -358,11 +365,11 @@ closure).
 - [ ] A decision note (`knowledge-base/adrs/` or `decisions/`) recording the Model-B choice + the 6-invariant closure.
 - [ ] CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** E9 (an "integrated / production" claim needs recorded LIVE dogfood evidence per the dogfood golden rule — E9, not just the hermetic CI proof E8).
+**Dependencies:** M9 (an "integrated / production" claim needs recorded LIVE dogfood evidence per the dogfood golden rule — M9, not just the hermetic CI proof M8).
 
 **Top risks:**
 
-1. Docs drifting from the shipped path/scopes — mitigated by citing the drift-guard (E5) + the e2e (E8) as sources of truth.
+1. Docs drifting from the shipped path/scopes — mitigated by citing the drift-guard (M5) + the e2e (M8) as sources of truth.
 
 ---
 
@@ -373,11 +380,11 @@ these are sibling repos + docs, not cloned peers under `knowledge-base/reference
 
 | Peer | License | Why it's here | Supports milestone(s) |
 |---|---|---|---|
-| `loopscale-data/README.md § 5` (integration pattern) | internal | The 9-step checklist + Level 1→2 graduation — SoT | E0–E10 |
-| `loop-console/loopscale-workspace/docs/adding-a-microservice.md` | internal | Edge-wiring guide (dynamic.yml + provisioning) | E5, E8 |
-| `loopmem/packages/api/src/server/auth/**` + `app.ts` | internal | Reference auth: scope-hierarchy, `requireScopeOnPrincipal`, `/v1/admin/keys`, fail-closed | E0–E3 |
-| `loop-console/loop-console/internal/loopmem/{broker,admin_client}.go` + `routes/{forward_auth,mcp_resolve}.go` | internal | Model-B broker + 5-arg ForwardAuth + MCP binding | E4, E6, E8 |
-| `loop-console/loop-console/tests/e2e/edge_forward_auth_e2e_test.go` | internal | Hermetic edge proof (container upstream) — the #113 pattern | E8 |
+| `loopscale-data/README.md § 5` (integration pattern) | internal | The 9-step checklist + Level 1→2 graduation — SoT | M0–M10 |
+| `loop-console/loopscale-workspace/docs/adding-a-microservice.md` | internal | Edge-wiring guide (dynamic.yml + provisioning) | M5, M8 |
+| `loopmem/packages/api/src/server/auth/**` + `app.ts` | internal | Reference auth: scope-hierarchy, `requireScopeOnPrincipal`, `/v1/admin/keys`, fail-closed | M0–M3 |
+| `loop-console/loop-console/internal/loopmem/{broker,admin_client}.go` + `routes/{forward_auth,mcp_resolve}.go` | internal | Model-B broker + 5-arg ForwardAuth + MCP binding | M4, M6, M8 |
+| `loop-console/loop-console/tests/e2e/edge_forward_auth_e2e_test.go` | internal | Hermetic edge proof (container upstream) — the #113 pattern | M8 |
 
 ---
 
@@ -385,14 +392,14 @@ these are sibling repos + docs, not cloned peers under `knowledge-base/reference
 
 This roadmap is a living document but NOT a freeform scratchpad. To modify:
 
-- **Marking progress:** flip the checkbox in the milestone header (manual Edit — the flip tooling doesn't match the `E`-prefix/`##`; see the Milestones note). No commit ceremony required.
+- **Marking progress:** flip the checkbox in the milestone header (manual Edit on THIS file — file-scoped so the shared M-numbering never touches the quality `ROADMAP.md`; see the Milestones note). No commit ceremony required.
 - **Adjusting a milestone's DoD:** edit in place, note the date in `CHANGELOG.md`.
-- **Adding a milestone post-E10:** the integration has outgrown its scope — write a new roadmap revision (e.g. `ROADMAP-edge-integration-v2.md`) rather than inflating this one.
-- **Removing a milestone:** mark it `~~E7 — [-] {name} (cancelled YYYY-MM-DD — reason)~~` rather than deleting. History matters.
+- **Adding a milestone post-M10:** the integration has outgrown its scope — write a new roadmap revision (e.g. `ROADMAP-edge-integration-v2.md`) rather than inflating this one.
+- **Removing a milestone:** mark it `~~M7 — [-] {name} (cancelled YYYY-MM-DD — reason)~~` rather than deleting. History matters.
 
 ## Unresolved at inception
 
-- **Flip tooling:** decide whether to patch `flip_milestone_checkbox.py` (id-regex `^[EM]\d+$`, header `#{2,3}`, `--roadmap` thread) or keep flipping manually. Resolve before the first E-milestone release.
-- **Cross-repo release coordination:** E4/E6/E7/E8 (loop-console) + E5/E9 (loopscale-workspace) run their own `cycle-release`; the looprag checkbox flip here is manual + tracked. Confirm the sibling repos' owners/branch-protection before starting E4. Resolve before E4.
+- **Flip tooling:** the shared M-numbering across two roadmap files means an automated slug/number flip is unsafe (it could match the wrong roadmap). Keep flipping **manually** on this file, OR patch `flip_milestone_checkbox.py` to be strictly `--roadmap`-file-scoped (+ header `#{2,3}`) before any automated flip. Resolve before the first M-milestone release here.
+- **Cross-repo release coordination:** M4/M6/M7/M8 (loop-console) + M5/M9 (loopscale-workspace) run their own `cycle-release`; the looprag checkbox flip here is manual + tracked. Confirm the sibling repos' owners/branch-protection before starting M4. Resolve before M4.
 
 Resolve these before starting the milestone they affect.
