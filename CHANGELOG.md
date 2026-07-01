@@ -8,7 +8,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Second roadmap `ROADMAP-edge-integration.md` — graduating theo-rag into a tenant-isolated data-plane capability behind the Theo unified edge (Level 2, Model B per-tenant), mirroring theo-memory. Milestones E0–E10 (scopes → per-verb CWE-441 → mint → theo-cloud broker → edge wiring → MCP proxy → BFF → hermetic ForwardAuth e2e → live dogfood → register). Prefixed `E` to avoid `milestone_id` collision with the completed quality `ROADMAP.md` (M0–M9). (#roadmap-edge-integration)
+- Second roadmap `ROADMAP-edge-integration.md` — graduating theo-rag into a tenant-isolated data-plane capability behind the Theo unified edge (Level 2, Model B per-tenant), mirroring theo-memory. Milestones M10–M20 (scopes → per-verb CWE-441 → mint → theo-cloud broker → edge wiring → MCP proxy → BFF → hermetic ForwardAuth e2e → live dogfood → register). Numbered M10+ to keep `milestone_id` disjoint from the completed quality `ROADMAP.md` (M0–M9). (#roadmap-edge-integration)
+- **Scopes foundation (M10):** theo-rag now resolves a `rag:` scope model on every request — the prerequisite for the edge integration. A required `Principal.scopes` field is populated at every credential path (DB key, legacy env key, dev-mode default) via a `scope-hierarchy` helper copied from theo-memory (`rag:platform-admin ⊇ rag:admin`, least-privilege — platform-admin never satisfies a data verb). Keys carry per-key scopes in a new non-destructive `api_keys.scopes` column (nullable; legacy/NULL keys resolve to the data-verb default `rag:read`/`rag:write`/`rag:delete`, excluding admin — role and scope are independent axes); a malformed or empty stored value is handled safely (no-widen for an explicit limited set, backfill for a corrupt one). Zero new runtime dependency. (#roadmap-M10)
 
 ### Changed
 

@@ -42,6 +42,14 @@ export interface Principal {
   /** The member this key acts as; null for legacy keys with no member. */
   readonly userId: string | null;
   readonly role: WorkspaceRole;
+  /**
+   * M10 edge-scopes-foundation — the key's `rag:` data-verb grants (e.g.
+   * `rag:read`). REQUIRED so typecheck enumerates every Principal-construction
+   * site (invariant 3). Legacy / dev / NULL-column keys resolve to
+   * `RAG_DATA_SCOPES`; an M12-minted limited key carries exactly its stored set.
+   * Role gates workspace-management; scope gates data verbs (two axes, ADR D3).
+   */
+  readonly scopes: readonly string[];
 }
 
 export interface AuthVerifier {

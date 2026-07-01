@@ -36,7 +36,7 @@ describe('roleSatisfies', () => {
 function appWithRole(role: WorkspaceRole, min: WorkspaceRole) {
   const app = new Hono<{ Variables: { principal: Principal } }>();
   app.use('*', async (c, next) => {
-    const principal: Principal = { workspaceId: 'ws1', userId: 'u1', role };
+    const principal: Principal = { workspaceId: 'ws1', userId: 'u1', role, scopes: ['rag:read', 'rag:write', 'rag:delete'] };
     c.set('principal', principal);
     await next();
   });

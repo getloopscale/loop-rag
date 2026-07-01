@@ -14,6 +14,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import type { AuthVerifier, Principal } from './auth-verifier.js';
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID } from './auth-verifier.js';
+import { RAG_DATA_SCOPES } from './scope-hierarchy.js';
 
 const THEORAG_API_KEY_ENV = 'THEORAG_API_KEY';
 
@@ -53,8 +54,16 @@ export class BearerAuthVerifier implements AuthVerifier {
   async resolvePrincipal(token: string): Promise<Principal | null> {
     // r4-api-workspace-members: the legacy single key acts as the default
     // workspace's seeded owner, so existing deployments can self-manage.
+    // M10 (ADR D3): the legacy key keeps role 'owner' (workspace-management axis)
+    // AND gets RAG_DATA_SCOPES (data-verb axis) — it does NOT need admin on the
+    // scope axis; its admin power comes from the role.
     return (await this.verify(token))
-      ? { workspaceId: DEFAULT_WORKSPACE_ID, userId: DEFAULT_OWNER_USER_ID, role: 'owner' }
+      ? {
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          userId: DEFAULT_OWNER_USER_ID,
+          role: 'owner',
+          scopes: [...RAG_DATA_SCOPES],
+        }
       : null;
   }
 }

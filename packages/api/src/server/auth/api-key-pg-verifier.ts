@@ -18,6 +18,7 @@ import type { Pool } from 'pg';
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
 import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
+import { resolveScopes } from './scope-hierarchy.js';
 
 /**
  * Resolve the production AuthVerifier for the composition root.
@@ -41,6 +42,7 @@ export function resolveAuthVerifier(
         id: api_keys.id,
         workspace_id: api_keys.workspace_id,
         user_id: api_keys.user_id,
+        scopes: api_keys.scopes,
         revoked_at: api_keys.revoked_at,
         role: workspace_users.role,
       })
@@ -61,7 +63,11 @@ export function resolveAuthVerifier(
           id: r.id,
           workspaceId: r.workspace_id,
           userId: r.user_id,
+          // M10 (EC-1): resolveScopes subsumes NULL-backfill AND coerces a
+          // malformed non-array JSONB to the default; a non-null array passes
+          // through verbatim (no-widen — an M12 limited key keeps its stored set).
           role: (r.role as WorkspaceRole | null) ?? 'member',
+          scopes: resolveScopes(r.scopes),
           revoked: r.revoked_at !== null,
         };
   };
