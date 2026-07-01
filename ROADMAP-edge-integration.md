@@ -5,18 +5,18 @@
 > integration**. This is a **macro** roadmap. Decomposition into tasks is the job of `/to-plan` per
 > milestone.
 >
-> **Two roadmaps, same M-numbering — disambiguated by FILE.** This roadmap's milestones are `M0`…`M10`
-> and so numerically overlap the completed quality `ROADMAP.md` (M0–M9). They are kept in **separate
-> files**; there is no shared tracker. A plan for THIS roadmap carries `milestone_id: M<N>` **and cites
-> `ROADMAP-edge-integration.md`** in its Baseline Context so the mapping is unambiguous; the post-merge
-> checkbox flip is done by **manual Edit on this file** (file-scoped), never by a slug/number heuristic
-> that could touch the quality roadmap. When both roadmaps have a live `M<N>` at the same number, ALWAYS
-> qualify by file (`ROADMAP.md` = quality; `ROADMAP-edge-integration.md` = integration).
+> **Milestones are numbered M10–M20 — continuing from the quality roadmap's M9 so the two files never
+> share a number.** The completed quality `ROADMAP.md` owns M0–M9; this roadmap owns M10–M20. Disjoint
+> ranges mean `milestone_id: M<N>` is globally unambiguous, `roadmap-runs/M<N>-<date>.md` files never
+> collide, and no checkbox flip can ever touch the wrong roadmap. (This resolves the shared-numbering
+> collision the delta `/review` flagged.) The two roadmaps stay in separate files; the checkbox flip
+> here is a manual Edit (the quality roadmap's own M8/M9 were also flipped manually).
 >
-> **v1.1** — absorbs the multi-agent `/review` (pattern-fidelity, security/invariants, sequencing,
-> DoD/cross-repo): M1 enumerates ALL 12 data routes incl. the previously-omitted
-> webhooks/answers-stream/documents-content; minted-key role pinned to `member`; M3 is a dependency
-> of M5/M8; M6/M7 depend on M1; cross-repo milestones are sibling-native (tracked here as deps).
+> **v1.2** — renumbered M0–M10 → M10–M20 (delta `/review` C1–C4: eliminate the collision with the
+> quality roadmap's M0–M9 at the root). **v1.1** — absorbed the multi-agent `/review`: M11 enumerates
+> ALL 12 data routes incl. the previously-omitted webhooks/answers-stream/documents-content;
+> minted-key role pinned to `member`; M13 is a dependency of M15/M18; M16/M17 depend on M11;
+> cross-repo milestones are sibling-native (tracked here as deps).
 
 ## Vision
 
@@ -39,10 +39,10 @@ capabilities), and the next capability author (who copies theo-rag's integration
 copies theo-memory).
 
 **Current state (gap, 2026-07-01):** theo-rag already satisfies invariant 2 (`workspace_id` tenancy,
-from `ROADMAP.md` M4) and a baseline of invariant 5 (fail-closed `bearerAuth` → 401). Missing: the
-scopes model (invariant 3 partial — `Principal` is `{workspaceId, userId, role}`, no `scopes`,
-`auth-verifier.ts:40-44`), per-verb enforcement (invariant 4), the mint surface, the theo-cloud
-broker + edge wiring, and the hermetic proof (invariant 6).
+from the quality roadmap `ROADMAP.md` M4) and a baseline of invariant 5 (fail-closed `bearerAuth` →
+401). Missing: the scopes model (invariant 3 partial — `Principal` is `{workspaceId, userId, role}`,
+no `scopes`, `auth-verifier.ts:40-44`), per-verb enforcement (invariant 4), the mint surface, the
+theo-cloud broker + edge wiring, and the hermetic proof (invariant 6).
 
 ## Users
 
@@ -94,7 +94,7 @@ through the real Traefik edge: tenant B writes a document, tenant A **cannot** r
 the edge** (401), and a direct-to-service no-credential request is **401** (fail-closed under the
 edge). All 6 invariants closed. NOT "auth feels secure".
 
-> The capability is **NOT done** until M1 (CWE-441 data half) + M2/M4 (mint) + M8 (proof) exist —
+> The capability is **NOT done** until M11 (CWE-441 data half) + M12/M14 (mint) + M18 (proof) exist —
 > shipping the edge without per-verb + proof is the `theo-memory #77` gap; do not repeat it.
 
 **North-star metric (tracked post-launch):** number of Theo customers actively calling `/v1/rag`
@@ -106,23 +106,25 @@ stand-alone service to a first-class platform capability people reach for.
 ## Milestones
 
 > Each milestone has a checkbox in its header. Flip `[ ]` → `[x]` as you complete it. Status lives in
-> this document; no external tracker required.
+> this document; no external tracker required. Numbering is **M10–M20** (disjoint from the quality
+> `ROADMAP.md` M0–M9), so a plan's `milestone_id: M<N>` is globally unambiguous.
 >
 > **Native repo (cross-repo execution model):** each sibling repo has its own `.claude` methodology +
 > git + single-repo `cycle-release`, so milestones are labelled by the repo whose methodology drives
-> them — **theo-rag** (M0–M3, M10): driven here (cite `ROADMAP-edge-integration.md` in the plan +
-> `milestone_id: M<N>`); **theo-cloud** (M4, M6, M7, M8) + **theo-workspace** (M5, M9): driven in the
-> sibling's own cycle, tracked HERE as external deps (the themory integration was likewise built inside
-> theo-cloud, not driven from theo-memory).
+> them — **theo-rag** (M10–M13, M20): driven here (`/auto-plan M<N>` + cite this file in the plan);
+> **theo-cloud** (M14, M16, M17, M18) + **theo-workspace** (M15, M19): driven in the sibling's own
+> cycle, tracked HERE as external deps (the themory integration was likewise built inside theo-cloud,
+> not driven from theo-memory).
 >
-> **Critical path:** `M0 → M2 → M4 → M5 → M8 → M9 → M10` (M1 and M3 run in parallel with the
-> M2→M4→M5 chain and rejoin at M8; M6/M7 are off-path children of M4). Keystone = **M8**.
+> **Critical path:** `M10 → M12 → M14 → M15 → M18 → M19 → M20` (M11 and M13 run in parallel with the
+> M12→M14→M15 chain; M13 also feeds M15; M16/M17 are off-path children of M14+M11; all rejoin at M18).
+> Keystone = **M18**.
 >
-> **Checkbox flip:** **manual literal Edit on THIS file** — the flip is file-scoped so it can never
-> touch the quality `ROADMAP.md` M0–M9 despite the shared numbering (the quality roadmap's own M8/M9
-> were also flipped manually; `flip_milestone_checkbox.py`'s regex matches neither `##`/`###` reliably).
+> **Checkbox flip:** manual literal Edit on this file. The M10–M20 range shares no number with the
+> quality roadmap, so even an automated flip could not touch the wrong file; the manual flip is the
+> current convention (the quality roadmap's M8/M9 were also flipped manually).
 
-### M0 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [theo-rag]
+### M10 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [theo-rag]
 
 **Objective:** Add a `scopes` column to `api_keys`, a `scopes: string[]` to `Principal`, resolution
 in the api-key verifier, and a `scope-hierarchy.ts` (`SCOPE_IMPLIES = { 'rag:platform-admin':
@@ -144,7 +146,7 @@ in the api-key verifier, and a `scope-hierarchy.ts` (`SCOPE_IMPLIES = { 'rag:pla
 
 ---
 
-### M1 — [ ] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [theo-rag]
+### M11 — [ ] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [theo-rag]
 
 **Objective:** Mount `requireScopeOnPrincipal('rag:read'|'rag:write'|'rag:delete')` on every data
 route and prove completeness with a router-enumerating test (the non-negotiable data-plane half of
@@ -159,7 +161,7 @@ CWE-441). Mirrors `theo-memory` `middleware.ts:80-97`.
 - [ ] Scope×verb matrix test: read→403 on write/delete; write→200 write/403 delete; platform-admin→403 all data verbs; member-role key→403 on every admin surface.
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M0.
+**Dependencies:** M10.
 
 **Top risks:**
 
@@ -168,7 +170,7 @@ CWE-441). Mirrors `theo-memory` `middleware.ts:80-97`.
 
 ---
 
-### M2 — [ ] Admin mint surface (`POST /v1/admin/keys`, role pinned to `member`) [theo-rag]
+### M12 — [ ] Admin mint surface (`POST /v1/admin/keys`, role pinned to `member`) [theo-rag]
 
 **Objective:** The per-tenant key-mint endpoint the broker calls — `POST /v1/admin/keys` (gated
 `rag:admin`) minting a `rag_live_*` bound to `{workspace_id, scopes}` pinned to role `member`, plus
@@ -182,7 +184,7 @@ rotate/revoke + a single-use bootstrap-token path; anti-escalation on `rag:platf
 - [ ] `/rotate` + `/revoke` + `GET /v1/admin/keys` (tenant-scoped); bootstrap token (`THEORAG_ADMIN_BOOTSTRAP_TOKEN`) single-use/documented.
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M0.
+**Dependencies:** M10.
 
 **Top risks:**
 
@@ -191,7 +193,7 @@ rotate/revoke + a single-use bootstrap-token path; anti-escalation on `rag:platf
 
 ---
 
-### M3 — [ ] Fail-closed multi-tenant mode (`THEORAG_REQUIRE_CREDENTIAL`) — add + prove [theo-rag]
+### M13 — [ ] Fail-closed multi-tenant mode (`THEORAG_REQUIRE_CREDENTIAL`) — add + prove [theo-rag]
 
 **Objective:** Add (net-new — the env var does not exist yet) + prove the fail-closed multi-tenant
 mode: `REQUIRE_CREDENTIAL=true` → 401 on missing/unresolvable, 503 on auth-backend outage, never a
@@ -204,7 +206,7 @@ privileged default. Mirrors `theo-memory` `middleware.ts:116,125,154`.
 - [ ] Fail-closed test matrix: no-verifier+require→401; verify-only+require→401; env parsing (`true`/`1` only).
 - [ ] `pnpm -r test`/`typecheck`/`lint` green; CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M0.
+**Dependencies:** M10.
 
 **Top risks:**
 
@@ -212,7 +214,7 @@ privileged default. Mirrors `theo-memory` `middleware.ts:116,125,154`.
 
 ---
 
-### M4 — [ ] Model-B broker + ForwardAuth wiring [theo-cloud — native]
+### M14 — [ ] Model-B broker + ForwardAuth wiring [theo-cloud — native]
 
 **Objective:** Add `internal/rag/{admin_client,broker}.go` (copy of `internal/themory/*`) — an
 `AdminClient` (holds `rag:platform-admin`, mints via theo-rag's `POST /v1/admin/keys`) + a `Broker`
@@ -230,7 +232,7 @@ AccountOwnsTenant, "rag:read", logger)` (real 5-arg form, `forward_auth.go:64`) 
 - [ ] `go test ./...` + `go vet` green — least-privilege mint, singleflight, fail-closed, minted≠platform, refuse-to-start.
 - [ ] theo-cloud CHANGELOG; theo-cloud `/review` = READY_TO_MERGE.
 
-**Dependencies:** M2 (theo-rag mint endpoint deployed).
+**Dependencies:** M12 (theo-rag mint endpoint deployed).
 
 **Top risks:**
 
@@ -239,7 +241,7 @@ AccountOwnsTenant, "rag:read", logger)` (real 5-arg form, `forward_auth.go:64`) 
 
 ---
 
-### M5 — [ ] Edge wiring (Level 1 → 2) [theo-workspace — native]
+### M15 — [ ] Edge wiring (Level 1 → 2) [theo-workspace — native]
 
 **Objective:** In `dev/traefik/dynamic.yml`: `rag-edge` router (rule `/v1/rag`, priority 92 —
 non-colliding: memory=100, mcp-gateway=95, promptly=90) with `forward-auth-rag` (→
@@ -255,16 +257,16 @@ non-colliding: memory=100, mcp-gateway=95, promptly=90) with `forward-auth-rag` 
 - [ ] Manual smoke: no key → 401 at edge; `theo_live_*` → 200 with a minted key ≠ client key.
 - [ ] theo-workspace CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M4, M3 (harden the service before exposing it — theo-rag is directly reachable at `host.docker.internal:18082`).
+**Dependencies:** M14, M13 (harden the service before exposing it — theo-rag is directly reachable at `host.docker.internal:18082`).
 
 **Top risks:**
 
 1. Traefik missing the middleware (inode caveat) — documented recreate step.
-2. Wrong forward-auth path → open route — drift-guard + M8 proof.
+2. Wrong forward-auth path → open route — drift-guard + M18 proof.
 
 ---
 
-### M6 — [ ] MCP proxy end-to-end via the MCP gateway [theo-cloud — native]
+### M16 — [ ] MCP proxy end-to-end via the MCP gateway [theo-cloud — native]
 
 **Objective:** Expose theo-rag's MCP tools per-tenant. MCP is fronted by the separate Theo MCP
 Gateway (`theo-traefik-mcp` `/mcp/*` → `/internal/authz/mcp-resolve`, `mcp_resolve.go:22`), NOT the
@@ -279,7 +281,7 @@ REST forward-auth edge. Deliver: (a) `MCPCapabilityBinding["rag"]` (`Minter`, `R
 - [ ] Go test: a `rag:read` key exposes NO write tool; every tool in exactly one scope bucket.
 - [ ] theo-cloud CHANGELOG + theo-rag CHANGELOG (HTTP transport); `/review` = READY_TO_MERGE.
 
-**Dependencies:** M4, M1 (the MCP path exposes write/delete tools — without theo-rag's per-verb enforcement a minted read key reaching a write path is not rejected: the #77 gap).
+**Dependencies:** M14, M11 (the MCP path exposes write/delete tools — without theo-rag's per-verb enforcement a minted read key reaching a write path is not rejected: the #77 gap).
 
 **Top risks:**
 
@@ -288,10 +290,10 @@ REST forward-auth edge. Deliver: (a) `MCPCapabilityBinding["rag"]` (`Minter`, `R
 
 ---
 
-### M7 — [ ] BFF dashboard read routes [theo-cloud — native]
+### M17 — [ ] BFF dashboard read routes [theo-cloud — native]
 
-**Objective:** `/v1/dashboard/rag/*` read-only BFF routes (collections list + M5 analytics summary),
-workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
+**Objective:** `/v1/dashboard/rag/*` read-only BFF routes (collections list + the quality-roadmap M5
+analytics summary), workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
 
 **Definition of done:**
 
@@ -299,7 +301,7 @@ workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
 - [ ] Go test: no mutating verb under `/v1/dashboard/rag`; cross-tenant read isolation.
 - [ ] theo-cloud CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M4, M1 (read exposure is only safe if theo-rag enforces the read scope).
+**Dependencies:** M14, M11 (read exposure is only safe if theo-rag enforces the read scope).
 
 **Top risks:**
 
@@ -307,7 +309,7 @@ workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
 
 ---
 
-### M8 — [ ] Hermetic ForwardAuth e2e — the proof [theo-cloud — native] [KEYSTONE]
+### M18 — [ ] Hermetic ForwardAuth e2e — the proof [theo-cloud — native] [KEYSTONE]
 
 **Objective:** The non-negotiable proof of invariant 6. Add the rag case to `tests/e2e` with real
 Traefik + real ForwardAuth + a real theo-rag **container** (`http://rag:8080` — the hermetic stack
@@ -317,21 +319,21 @@ the per-verb wall + fail-closed-at-edge + fail-closed-direct-to-service.
 **Definition of done:**
 
 - [ ] `docker-compose.e2e.yaml`: a `rag` container + its pg + seed; edge overlay `depends_on: rag`.
-- [ ] theo-rag built from a pinned source ref containing M1/M2/M3 (NOT a floating GHCR `:develop` tag).
+- [ ] theo-rag built from a pinned source ref containing M11/M12/M13 (NOT a floating GHCR `:develop` tag).
 - [ ] `dynamic.e2e.yml`: `rag-edge` + `forward-auth-rag` + `rag-rewrite` → `http://rag:8080`.
 - [ ] `edge_forward_auth_e2e_test.go` rag case: 2 tenants; write as B; A read→not found; B read→found; **minted `rag:read` → 403 on write through Traefik**; no-key → 401 at edge; direct-to-service no-key → 401; minted ≠ customer key.
 - [ ] `make e2e-edge` green in CI (hermetic; no secrets/real-network/host process).
 - [ ] theo-cloud CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M1, M2, M3, M4, M5.
+**Dependencies:** M11, M12, M13, M14, M15.
 
 **Top risks:**
 
-1. A "passing" e2e not actually routing through ForwardAuth — mitigated by minted≠customer + no-key-401-at-edge + direct-to-service-401 (only real ForwardAuth + real M3 produce them).
+1. A "passing" e2e not actually routing through ForwardAuth — mitigated by minted≠customer + no-key-401-at-edge + direct-to-service-401 (only real ForwardAuth + real M13 produce them).
 
 ---
 
-### M9 — [ ] Dogfood live in the local-env [theo-workspace — native]
+### M19 — [ ] Dogfood live in the local-env [theo-workspace — native]
 
 **Objective:** Prove the flow live in the browser on owned infra — `make up-local` + `make rag-up`,
 exercise `retrieve`/`ask` + an MCP tool through the real edge with a real `theo_live_*` key against
@@ -344,7 +346,7 @@ the real LLM/Postgres, recording a dogfood evidence file. The theo-memory 2026-0
 - [ ] Dogfood evidence file (`knowledge-base/dogfood/evidence/`), anchor = "rag through the unified edge"; honest caveats (GHCR lag → run from source; recreate traefik; real provider).
 - [ ] theo-workspace CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M8.
+**Dependencies:** M18.
 
 **Top risks:**
 
@@ -352,7 +354,7 @@ the real LLM/Postgres, recording a dogfood evidence file. The theo-memory 2026-0
 
 ---
 
-### M10 — [ ] Register the capability + close the loop [theo-rag + theo-data docs]
+### M20 — [ ] Register the capability + close the loop [theo-rag + theo-data docs]
 
 **Objective:** Register theo-rag as a graduated Level-2 capability — a row in `theo-data/README.md
 § 1`, pointers in theo-rag `CLAUDE.md`/`README.md`, and a decision note (Model-B + 6-invariant
@@ -365,11 +367,11 @@ closure).
 - [ ] A decision note (`knowledge-base/adrs/` or `decisions/`) recording the Model-B choice + the 6-invariant closure.
 - [ ] CHANGELOG; `/review` = READY_TO_MERGE.
 
-**Dependencies:** M9 (an "integrated / production" claim needs recorded LIVE dogfood evidence per the dogfood golden rule — M9, not just the hermetic CI proof M8).
+**Dependencies:** M19 (an "integrated / production" claim needs recorded LIVE dogfood evidence per the dogfood golden rule — M19, not just the hermetic CI proof M18).
 
 **Top risks:**
 
-1. Docs drifting from the shipped path/scopes — mitigated by citing the drift-guard (M5) + the e2e (M8) as sources of truth.
+1. Docs drifting from the shipped path/scopes — mitigated by citing the drift-guard (M15) + the e2e (M18) as sources of truth.
 
 ---
 
@@ -380,11 +382,11 @@ these are sibling repos + docs, not cloned peers under `knowledge-base/reference
 
 | Peer | License | Why it's here | Supports milestone(s) |
 |---|---|---|---|
-| `theo-data/README.md § 5` (integration pattern) | internal | The 9-step checklist + Level 1→2 graduation — SoT | M0–M10 |
-| `theo-cloud/theo-workspace/docs/adding-a-microservice.md` | internal | Edge-wiring guide (dynamic.yml + provisioning) | M5, M8 |
-| `theo-memory/packages/api/src/server/auth/**` + `app.ts` | internal | Reference auth: scope-hierarchy, `requireScopeOnPrincipal`, `/v1/admin/keys`, fail-closed | M0–M3 |
-| `theo-cloud/theo-cloud/internal/themory/{broker,admin_client}.go` + `routes/{forward_auth,mcp_resolve}.go` | internal | Model-B broker + 5-arg ForwardAuth + MCP binding | M4, M6, M8 |
-| `theo-cloud/theo-cloud/tests/e2e/edge_forward_auth_e2e_test.go` | internal | Hermetic edge proof (container upstream) — the #113 pattern | M8 |
+| `theo-data/README.md § 5` (integration pattern) | internal | The 9-step checklist + Level 1→2 graduation — SoT | M10–M20 |
+| `theo-cloud/theo-workspace/docs/adding-a-microservice.md` | internal | Edge-wiring guide (dynamic.yml + provisioning) | M15, M18 |
+| `theo-memory/packages/api/src/server/auth/**` + `app.ts` | internal | Reference auth: scope-hierarchy, `requireScopeOnPrincipal`, `/v1/admin/keys`, fail-closed | M10–M13 |
+| `theo-cloud/theo-cloud/internal/themory/{broker,admin_client}.go` + `routes/{forward_auth,mcp_resolve}.go` | internal | Model-B broker + 5-arg ForwardAuth + MCP binding | M14, M16, M18 |
+| `theo-cloud/theo-cloud/tests/e2e/edge_forward_auth_e2e_test.go` | internal | Hermetic edge proof (container upstream) — the #113 pattern | M18 |
 
 ---
 
@@ -392,14 +394,13 @@ these are sibling repos + docs, not cloned peers under `knowledge-base/reference
 
 This roadmap is a living document but NOT a freeform scratchpad. To modify:
 
-- **Marking progress:** flip the checkbox in the milestone header (manual Edit on THIS file — file-scoped so the shared M-numbering never touches the quality `ROADMAP.md`; see the Milestones note). No commit ceremony required.
+- **Marking progress:** flip the checkbox in the milestone header (manual Edit on this file). No commit ceremony required.
 - **Adjusting a milestone's DoD:** edit in place, note the date in `CHANGELOG.md`.
-- **Adding a milestone post-M10:** the integration has outgrown its scope — write a new roadmap revision (e.g. `ROADMAP-edge-integration-v2.md`) rather than inflating this one.
-- **Removing a milestone:** mark it `~~M7 — [-] {name} (cancelled YYYY-MM-DD — reason)~~` rather than deleting. History matters.
+- **Adding a milestone post-M20:** the integration has outgrown its scope — write a new roadmap revision rather than inflating this one.
+- **Removing a milestone:** mark it `~~M17 — [-] {name} (cancelled YYYY-MM-DD — reason)~~` rather than deleting. History matters.
 
 ## Unresolved at inception
 
-- **Flip tooling:** the shared M-numbering across two roadmap files means an automated slug/number flip is unsafe (it could match the wrong roadmap). Keep flipping **manually** on this file, OR patch `flip_milestone_checkbox.py` to be strictly `--roadmap`-file-scoped (+ header `#{2,3}`) before any automated flip. Resolve before the first M-milestone release here.
-- **Cross-repo release coordination:** M4/M6/M7/M8 (theo-cloud) + M5/M9 (theo-workspace) run their own `cycle-release`; the theo-rag checkbox flip here is manual + tracked. Confirm the sibling repos' owners/branch-protection before starting M4. Resolve before M4.
+- **Cross-repo release coordination:** M14/M16/M17/M18 (theo-cloud) + M15/M19 (theo-workspace) run their own `cycle-release`; the theo-rag-side milestones (M10–M13, M20) run here. The checkbox flip on this file is manual. Confirm the sibling repos' owners/branch-protection before starting M14. Resolve before M14.
 
-Resolve these before starting the milestone they affect.
+Resolve this before starting the milestone it affects.
