@@ -12,6 +12,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from '../auth/auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from '../auth/bearer-verifier.js';
+import { RAG_DATA_SCOPES } from '../auth/scope-hierarchy.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 
@@ -28,7 +29,14 @@ const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/openapi.json']);
  */
 export function getPrincipal(c: Context): Principal {
   const p = c.get(PRINCIPAL_KEY) as Principal | undefined;
-  return p ?? { workspaceId: DEFAULT_WORKSPACE_ID, userId: DEFAULT_OWNER_USER_ID, role: 'owner' };
+  return (
+    p ?? {
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      userId: DEFAULT_OWNER_USER_ID,
+      role: 'owner',
+      scopes: [...RAG_DATA_SCOPES],
+    }
+  );
 }
 
 /**
@@ -85,6 +93,7 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
         workspaceId: DEFAULT_WORKSPACE_ID,
         userId: DEFAULT_OWNER_USER_ID,
         role: 'owner',
+        scopes: [...RAG_DATA_SCOPES],
       });
       await next();
       return;
