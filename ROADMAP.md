@@ -205,7 +205,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M9 — [ ] Caching layer (embedding / answer / semantic) — cost + latency for RAG-as-a-Service
+## M9 — [x] Caching layer (embedding / answer / semantic) — cost + latency for RAG-as-a-Service
 
 **Objective:** Add a multi-layer, multi-tenant **caching layer** to cut cost and latency: (1) an **embedding cache** (content-hash keyed), (2) an **exact answer/retrieval cache** keyed on the full request and **invalidated on collection mutation**, and (3) an **opt-in semantic cache** (similarity-threshold) that the M2 eval harness proves does NOT regress faithfulness. Delivered behind an injectable `Cache` port (DIP) with an in-memory impl + a shared (Redis/Postgres) impl; per-tenant isolation; **fail-open** (a cache error never breaks a request).
 

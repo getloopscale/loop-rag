@@ -12,6 +12,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from '../auth/auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from '../auth/bearer-verifier.js';
+import { RAG_DATA_SCOPES, scopeSatisfies } from '../auth/scope-hierarchy.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 
@@ -28,7 +29,14 @@ const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/openapi.json']);
  */
 export function getPrincipal(c: Context): Principal {
   const p = c.get(PRINCIPAL_KEY) as Principal | undefined;
-  return p ?? { workspaceId: DEFAULT_WORKSPACE_ID, userId: DEFAULT_OWNER_USER_ID, role: 'owner' };
+  return (
+    p ?? {
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      userId: DEFAULT_OWNER_USER_ID,
+      role: 'owner',
+      scopes: [...RAG_DATA_SCOPES],
+    }
+  );
 }
 
 /**
@@ -43,13 +51,21 @@ export function peekPrincipal(c: Context): Principal | undefined {
 }
 
 /**
+ * M11 — marker set on every `requireRole` handler so the router-completeness test
+ * can assert a role-gated route ACTUALLY carries a role gate (not merely trust it
+ * by path prefix). Symmetric to {@link SCOPE_GUARD_MARKER} — closes the role-axis
+ * blind spot so un-gating an admin verb fails the build too.
+ */
+export const ROLE_GUARD_MARKER: unique symbol = Symbol('rag.roleGuard');
+
+/**
  * r4-api-workspace-members — authz middleware. Returns 403 `insufficient_role`
  * when the request's Principal role is below `min`. Mount on management routes
  * (api_keys, members) AFTER the auth middleware. RAG routes do NOT use this —
  * any member may use them.
  */
 export function requireRole(min: WorkspaceRole): MiddlewareHandler {
-  return async (c, next): Promise<void | Response> => {
+  const guard: MiddlewareHandler = async (c, next): Promise<void | Response> => {
     const { role } = getPrincipal(c);
     if (!roleSatisfies(role, min)) {
       return c.json(
@@ -59,6 +75,63 @@ export function requireRole(min: WorkspaceRole): MiddlewareHandler {
     }
     await next();
   };
+  return Object.assign(guard, { [ROLE_GUARD_MARKER]: min });
+}
+
+/**
+ * The `rag:` scopes a route may require. `platform-admin` is granted to a
+ * credential but never *required* by a route (it only implies `rag:admin`), so it
+ * is intentionally excluded — typing the param prevents a silent-403 typo.
+ */
+export type RagScope = 'rag:read' | 'rag:write' | 'rag:delete' | 'rag:admin';
+
+/**
+ * M11 edge-perverb-enforcement — marker set on every `requireScopeOnPrincipal`
+ * handler so the router-completeness test can detect, deterministically, that a
+ * route is scope-gated (no brittle handler-count heuristic). Invisible to
+ * runtime behavior — just a function property carrying the required scope.
+ */
+export const SCOPE_GUARD_MARKER: unique symbol = Symbol('rag.scopeGuard');
+
+/**
+ * M11 — per-verb scope gate (the CWE-441 application half). Mounted AFTER
+ * `bearerAuth` (so 401 precedes 403) on EVERY data route. Copied from loopmem
+ * `auth/middleware.ts:80-97` (`memory:`→`rag:`, Rule 9). Because
+ * `rag:platform-admin` implies ONLY `rag:admin` (M10 `scopeSatisfies`), the
+ * gateway's provisioning credential is 403 on every data verb — least privilege
+ * (NIST AC-6). The scope axis is independent of the role axis (`requireRole`).
+ */
+export function requireScopeOnPrincipal(required: RagScope): MiddlewareHandler {
+  const guard: MiddlewareHandler = async (c, next): Promise<void | Response> => {
+    const { scopes } = getPrincipal(c);
+    if (!scopeSatisfies(scopes, required)) {
+      return c.json(
+        {
+          code: 'INSUFFICIENT_SCOPE',
+          message: `Required scope "${required}" not held by this credential.`,
+          required,
+          actual: scopes,
+        },
+        403,
+      );
+    }
+    await next();
+  };
+  return Object.assign(guard, { [SCOPE_GUARD_MARKER]: required });
+}
+
+/**
+ * M13 edge-fail-closed — parse `LOOPRAG_REQUIRE_CREDENTIAL`. Only the literal
+ * `"true"` (case-insensitive) or `"1"` (trimmed) enable fail-closed multi-tenant
+ * mode; everything else (incl. `"false"`, `"0"`, `"yes"`, empty, whitespace,
+ * unset) leaves the legacy single-tenant dev-default. Copied from loopmem
+ * `auth/middleware.ts:125-129` (Rule 9). STRICT by design — a loose truthy check
+ * would enable on `"false"` OR silently fail to enable on `"1"`.
+ */
+export function parseRequireCredentialEnv(raw: string | undefined): boolean {
+  if (raw === undefined) return false;
+  const v = raw.trim().toLowerCase();
+  return v === 'true' || v === '1';
 }
 
 /**
@@ -67,10 +140,21 @@ export function requireRole(min: WorkspaceRole): MiddlewareHandler {
  * @param verifier — optional override for testing or future auth impls.
  *   When omitted, constructs a BearerAuthVerifier from LOOPRAG_API_KEY env.
  *   When LOOPRAG_API_KEY is undefined → middleware passes through (auth disabled).
+ * @param opts.requireCredential — M13 fail-closed multi-tenant mode. When true,
+ *   a no-credential-configured request returns 401 instead of collapsing to the
+ *   privileged default owner Principal (invariant #5). Defaults from
+ *   `LOOPRAG_REQUIRE_CREDENTIAL` (read once at construction — hoisted); pass
+ *   explicitly for deterministic tests (an explicit `false` overrides the env).
  */
-export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
+export function bearerAuth(
+  verifier?: AuthVerifier,
+  opts: { readonly requireCredential?: boolean } = {},
+): MiddlewareHandler {
+  const requireCredential =
+    opts.requireCredential ?? parseRequireCredentialEnv(process.env['LOOPRAG_REQUIRE_CREDENTIAL']);
   return async (c, next): Promise<void | Response> => {
-    // Auth-exempt paths skip auth even when enabled.
+    // Auth-exempt paths skip auth even when enabled (healthz/openapi stay public,
+    // even under fail-closed mode — a locked-out liveness probe breaks orchestration).
     if (AUTH_EXEMPT_PATHS.has(c.req.path)) {
       await next();
       return;
@@ -79,12 +163,23 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
     // Resolve verifier: explicit > env-derived > disabled.
     const apiKey = readApiKey();
     if (verifier === undefined && apiKey === undefined) {
+      // M13: fail-closed multi-tenant mode forbids the no-credential DEFAULT
+      // collapse — a misconfigured multi-tenant deployment MUST reject rather than
+      // silently grant the `default` owner workspace (invariant #5).
+      if (requireCredential) {
+        c.header('WWW-Authenticate', 'Bearer');
+        return c.json(
+          { code: 'CREDENTIAL_REQUIRED', message: 'A credential is required (multi-tenant mode).' },
+          401,
+        );
+      }
       // Auth disabled — dev/alpha mode. Collapse to the default workspace's
       // seeded owner so downstream scoping + role gates have a Principal.
       c.set(PRINCIPAL_KEY, {
         workspaceId: DEFAULT_WORKSPACE_ID,
         userId: DEFAULT_OWNER_USER_ID,
         role: 'owner',
+        scopes: [...RAG_DATA_SCOPES],
       });
       await next();
       return;

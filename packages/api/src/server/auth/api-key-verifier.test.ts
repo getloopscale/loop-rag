@@ -27,20 +27,28 @@ describe('hashApiKey', () => {
 describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
   it('resolves a Principal with the row workspace_id for a valid, non-revoked key', async () => {
     const v = new ApiKeyAuthVerifier(
-      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: false }),
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'], revoked: false }),
     );
-    await expect(v.resolvePrincipal(VALID_KEY)).resolves.toEqual({ workspaceId: 'ws_acme', userId: 'u1', role: 'admin' });
+    await expect(v.resolvePrincipal(VALID_KEY)).resolves.toEqual({ workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'] });
+  });
+
+  it('passes the record scopes through to the Principal (M10)', async () => {
+    const v = new ApiKeyAuthVerifier(
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'member', scopes: ['rag:read', 'rag:write'], revoked: false }),
+    );
+    const p = await v.resolvePrincipal(VALID_KEY);
+    expect(p?.scopes).toEqual(['rag:read', 'rag:write']);
   });
 
   it('returns null for a revoked key (revoked_at set)', async () => {
     const v = new ApiKeyAuthVerifier(
-      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: true }),
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'], revoked: true }),
     );
     await expect(v.resolvePrincipal(VALID_KEY)).resolves.toBeNull();
   });
 
   it('returns null for an unknown key (no matching hash)', async () => {
-    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: false }));
+    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'], revoked: false }));
     await expect(v.resolvePrincipal('sk_unknown')).resolves.toBeNull();
   });
 
@@ -54,7 +62,7 @@ describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
   it('fires the touch callback (last_used_at) on success, but not on failure', async () => {
     const touch = vi.fn();
     const v = new ApiKeyAuthVerifier(
-      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', revoked: false }),
+      lookupReturning({ id: 'k1', workspaceId: 'ws_acme', userId: 'u1', role: 'admin', scopes: ['rag:read'], revoked: false }),
       touch,
     );
     await v.resolvePrincipal(VALID_KEY);
@@ -66,7 +74,7 @@ describe('ApiKeyAuthVerifier.resolvePrincipal', () => {
   });
 
   it('verify() mirrors resolvePrincipal !== null', async () => {
-    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws', userId: 'u1', role: 'admin', revoked: false }));
+    const v = new ApiKeyAuthVerifier(lookupReturning({ id: 'k1', workspaceId: 'ws', userId: 'u1', role: 'admin', scopes: ['rag:read'], revoked: false }));
     await expect(v.verify(VALID_KEY)).resolves.toBe(true);
     await expect(v.verify('nope')).resolves.toBe(false);
   });

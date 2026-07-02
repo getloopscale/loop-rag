@@ -26,9 +26,9 @@ const KEY_OTHER_ADMIN = 'k-other-admin';
 const roleVerifier: AuthVerifier = {
   resolvePrincipal(token: string): Promise<Principal | null> {
     const table: Record<string, Principal> = {
-      [KEY_ADMIN]: { workspaceId: WS, userId: 'u_admin', role: 'admin' },
-      [KEY_MEMBER]: { workspaceId: WS, userId: 'u_member', role: 'member' },
-      [KEY_OTHER_ADMIN]: { workspaceId: OTHER_WS, userId: 'u_other', role: 'admin' },
+      [KEY_ADMIN]: { workspaceId: WS, userId: 'u_admin', role: 'admin', scopes: ['rag:read', 'rag:write', 'rag:delete'] },
+      [KEY_MEMBER]: { workspaceId: WS, userId: 'u_member', role: 'member', scopes: ['rag:read', 'rag:write', 'rag:delete'] },
+      [KEY_OTHER_ADMIN]: { workspaceId: OTHER_WS, userId: 'u_other', role: 'admin', scopes: ['rag:read', 'rag:write', 'rag:delete'] },
     };
     return Promise.resolve(table[token] ?? null);
   },

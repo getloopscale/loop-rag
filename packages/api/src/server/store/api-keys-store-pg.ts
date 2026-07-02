@@ -11,19 +11,20 @@
  * Tables consumed: `api_keys` (8 columns, FK to workspaces + users).
  */
 import { createId } from '@paralleldrive/cuid2';
-import { api_keys } from 'looprag/vectorstore';
+import { api_keys, workspaces } from 'looprag/vectorstore';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
 import { hashApiKey } from '../auth/api-key-verifier.js';
 
-import { generateRawKey } from './api-keys-store.js';
+import { generateMintedKey, generateRawKey } from './api-keys-store.js';
 import type {
   ApiKeyPublic,
   ApiKeysRepository,
   CreateApiKeyInput,
   CreateApiKeyResult,
+  MintApiKeyInput,
 } from './api-keys-store.js';
 
 const ID_PREFIX = 'akey_';
@@ -35,6 +36,7 @@ function mapToPublic(row: ApiKeyRow): ApiKeyPublic {
     id: row.id,
     name: row.name,
     user_id: row.user_id,
+    scopes: row.scopes ?? null,
     created_at: row.created_at.toISOString(),
     last_used_at: row.last_used_at === null ? null : row.last_used_at.toISOString(),
     revoked_at: row.revoked_at === null ? null : row.revoked_at.toISOString(),
@@ -55,6 +57,26 @@ export function createPostgresApiKeysRepository(pool: Pool): ApiKeysRepository {
           user_id: input.userId,
           key_hash: hashApiKey(rawKey),
           name: input.name,
+        })
+        .returning();
+      return { key: mapToPublic(row!), raw_key: rawKey };
+    },
+
+    async mint(workspaceId: string, input: MintApiKeyInput): Promise<CreateApiKeyResult> {
+      // EC-2: ensure the target workspace row exists (FK parent) for a
+      // not-yet-seeded tenant — the broker mints for tenants provisioned elsewhere.
+      await db.insert(workspaces).values({ id: workspaceId, name: workspaceId }).onConflictDoNothing();
+      const rawKey = generateMintedKey();
+      const [row] = await db
+        .insert(api_keys)
+        .values({
+          id: `${ID_PREFIX}${createId()}`,
+          workspace_id: workspaceId,
+          // M12 role pin (EC-1): minted keys are ALWAYS user_id=null → role member.
+          user_id: null,
+          key_hash: hashApiKey(rawKey),
+          name: input.name,
+          scopes: [...input.scopes],
         })
         .returning();
       return { key: mapToPublic(row!), raw_key: rawKey };
