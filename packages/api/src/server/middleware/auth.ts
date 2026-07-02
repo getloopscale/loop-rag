@@ -12,7 +12,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from '../auth/auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from '../auth/bearer-verifier.js';
-import { RAG_DATA_SCOPES } from '../auth/scope-hierarchy.js';
+import { RAG_DATA_SCOPES, scopeSatisfies } from '../auth/scope-hierarchy.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 
@@ -67,6 +67,41 @@ export function requireRole(min: WorkspaceRole): MiddlewareHandler {
     }
     await next();
   };
+}
+
+/**
+ * M11 edge-perverb-enforcement — marker set on every `requireScopeOnPrincipal`
+ * handler so the router-completeness test can detect, deterministically, that a
+ * route is scope-gated (no brittle handler-count heuristic). Invisible to
+ * runtime behavior — just a function property carrying the required scope.
+ */
+export const SCOPE_GUARD_MARKER: unique symbol = Symbol('rag.scopeGuard');
+
+/**
+ * M11 — per-verb scope gate (the CWE-441 application half). Mounted AFTER
+ * `bearerAuth` (so 401 precedes 403) on EVERY data route. Copied from theo-memory
+ * `auth/middleware.ts:80-97` (`memory:`→`rag:`, Rule 9). Because
+ * `rag:platform-admin` implies ONLY `rag:admin` (M10 `scopeSatisfies`), the
+ * gateway's provisioning credential is 403 on every data verb — least privilege
+ * (NIST AC-6). The scope axis is independent of the role axis (`requireRole`).
+ */
+export function requireScopeOnPrincipal(required: string): MiddlewareHandler {
+  const guard: MiddlewareHandler = async (c, next): Promise<void | Response> => {
+    const { scopes } = getPrincipal(c);
+    if (!scopeSatisfies(scopes, required)) {
+      return c.json(
+        {
+          code: 'INSUFFICIENT_SCOPE',
+          message: `Required scope "${required}" not held by this credential.`,
+          required,
+          actual: scopes,
+        },
+        403,
+      );
+    }
+    await next();
+  };
+  return Object.assign(guard, { [SCOPE_GUARD_MARKER]: required });
 }
 
 /**
