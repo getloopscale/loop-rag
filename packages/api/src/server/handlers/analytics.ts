@@ -1,8 +1,13 @@
 /**
  * GET /v1/analytics — M5 privacy-first RAG query analytics (read).
  *
- * Admin-gated (`requireRole('admin')`, like /v1/members + /v1/api_keys) and
- * workspace-scoped (`getPrincipal(c).workspaceId`). Computes LIVE windowed
+ * Read-scoped (`requireScopeOnPrincipal('rag:read')`, like loopmem's
+ * `memory:read`-gated dashboard metrics — M17) and workspace-scoped
+ * (`getPrincipal(c).workspaceId`). Analytics aggregates the CALLER's OWN workspace
+ * `query_events` (`workspace_id==tenant_id`), so it is a read, not a management op —
+ * a minted per-tenant dashboard key (role=member, scope rag:read) reaches it, while
+ * `/v1/members` + `/v1/api_keys` (genuine management surfaces) stay admin-gated.
+ * Computes LIVE windowed
  * aggregates from `query_events` (no rollup table — blueprint ADR D3): volume,
  * empty-retrieval rate, p50/p95 latency, and confidence distribution. Returns
  * zeros (never nulls) for an empty window (EC-3). `?since=` is validated at the
@@ -11,7 +16,7 @@
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 
-import { getPrincipal, requireRole } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { AnalyticsSink } from '../store/analytics-sink.js';
 
@@ -49,7 +54,7 @@ export const analyticsRouteDefs = [
     },
     responses: {
       200: { description: 'Live aggregate analytics for the caller workspace.', content: { 'application/json': { schema: summarySchema } } },
-      403: { description: 'insufficient_role (admin required)', content: { 'application/json': { schema: orErr } } },
+      403: { description: 'INSUFFICIENT_SCOPE (rag:read required)', content: { 'application/json': { schema: orErr } } },
       422: { description: 'invalid_request — malformed `since`', content: { 'application/json': { schema: orErr } } },
     },
   }),
@@ -62,7 +67,7 @@ export interface AnalyticsRoutesDeps {
 export function registerAnalyticsRoutes(app: OpenAPIHono, deps: AnalyticsRoutesDeps): void {
   for (const def of analyticsRouteDefs) app.openAPIRegistry.registerPath(def);
 
-  app.get('/v1/analytics', requireRole('admin'), async (c) => {
+  app.get('/v1/analytics', requireScopeOnPrincipal('rag:read'), async (c) => {
     const sinceParam = c.req.query('since');
     let since: Date;
     if (sinceParam === undefined) {
