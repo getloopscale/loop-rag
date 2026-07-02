@@ -30,6 +30,7 @@ function rowToRecord(row: ElementRow): ElementRecord {
   return {
     id: row.id,
     document_id: row.document_id,
+    workspace_id: row.workspace_id,
     collection_id: row.collection_id,
     index: row.index,
     kind: row.kind as Element['kind'],
@@ -44,13 +45,18 @@ export function createPostgresElementsRepository(pool: Pool): ElementsRepository
   const db = drizzle(pool);
 
   return {
-    async insertMany(collectionId: string, els: readonly Element[]): Promise<number> {
+    async insertMany(
+      workspaceId: string,
+      collectionId: string,
+      els: readonly Element[],
+    ): Promise<number> {
       if (els.length === 0) return 0; // EC-2
       const rows = els.map((el) => {
-        const rec = elementToRecord(el, collectionId);
+        const rec = elementToRecord(el, collectionId, workspaceId);
         return {
           id: rec.id,
           document_id: rec.document_id,
+          workspace_id: rec.workspace_id,
           collection_id: rec.collection_id,
           index: rec.index,
           kind: rec.kind,
@@ -67,10 +73,15 @@ export function createPostgresElementsRepository(pool: Pool): ElementsRepository
       return result.length;
     },
 
-    async listByDocumentId(documentId: string, opts?: ListElementsOptions): Promise<PaginatedElementList> {
+    async listByDocumentId(
+      workspaceId: string,
+      documentId: string,
+      opts?: ListElementsOptions,
+    ): Promise<PaginatedElementList> {
       const limit = opts?.limit ?? DEFAULT_LIMIT;
       const cursorIndex = opts?.cursor ?? null;
       const conditions = [
+        eq(elements.workspace_id, workspaceId),
         eq(elements.document_id, documentId),
         ...(cursorIndex !== null ? [gt(elements.index, cursorIndex)] : []),
       ];
@@ -85,15 +96,19 @@ export function createPostgresElementsRepository(pool: Pool): ElementsRepository
       return { items, next_cursor };
     },
 
-    async getById(elementId: string): Promise<Element | null> {
-      const rows = await db.select().from(elements).where(eq(elements.id, elementId)).limit(1);
+    async getById(workspaceId: string, elementId: string): Promise<Element | null> {
+      const rows = await db
+        .select()
+        .from(elements)
+        .where(and(eq(elements.workspace_id, workspaceId), eq(elements.id, elementId)))
+        .limit(1);
       return rows[0] === undefined ? null : recordToElement(rowToRecord(rows[0]));
     },
 
-    async deleteByDocumentId(documentId: string): Promise<number> {
+    async deleteByDocumentId(workspaceId: string, documentId: string): Promise<number> {
       const result = await db
         .delete(elements)
-        .where(eq(elements.document_id, documentId))
+        .where(and(eq(elements.workspace_id, workspaceId), eq(elements.document_id, documentId)))
         .returning({ id: elements.id });
       return result.length;
     },

@@ -53,6 +53,7 @@ function makeChunk(id: string, docId: string, index: number, text: string) {
   return {
     id,
     document_id: docId,
+    workspace_id: 'default',
     collection_id: 'col_test',
     index,
     text,

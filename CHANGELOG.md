@@ -18,6 +18,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+- **Store-layer `workspace_id` backstop for chunks/elements/document_checkpoints (invariant #2 defense-in-depth)** (#60). The M20 parity audit vs theo-memory found these three entity stores filtered by `id`/`doc_id` only — cross-tenant isolation lived solely in the handler ownership-gate (no live leak, but a single line of defense). Added a `workspace_id` column (migration `0012`, backfilled from the parent `documents.workspace_id`) and a store-layer predicate: every read (`getById`, `listByDocumentId`, `readCheckpoints`, `listCompletedStages`) now filters by the caller's workspace, and every write stamps `workspace_id` from the authoritative parent document. The handler gate is kept (two layers now, matching theo-memory). A real-Postgres regression test proves a cross-tenant store read returns empty even with the handler bypassed. (`packages/core/.../schema.ts`, `migrations/0012_pale_shape.sql`, `insert-chunks-embeddings.ts`, `packages/api/.../store/{chunks,elements,checkpoints}-store*.ts`, handlers, worker, `tests/integration/workspace-store-backstop.integration.test.ts`)
 
 ## [0.0.0-rc.49] - 2026-07-02
 

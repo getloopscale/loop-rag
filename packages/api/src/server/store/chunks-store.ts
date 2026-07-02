@@ -12,6 +12,8 @@
 export interface ChunkRecord {
   readonly id: string;
   readonly document_id: string;
+  /** issue #60 — store-layer workspace backstop (invariant #2). Internal; not exposed in API responses. */
+  readonly workspace_id: string;
   readonly collection_id: string;
   readonly index: number;
   readonly text: string;
@@ -34,12 +36,13 @@ export interface ListChunksOptions {
 
 export interface ChunksRepository {
   listByDocumentId(
+    workspaceId: string,
     documentId: string,
     opts?: ListChunksOptions,
   ): Promise<PaginatedChunkList>;
-  getById(chunkId: string): Promise<ChunkRecord | null>;
+  getById(workspaceId: string, chunkId: string): Promise<ChunkRecord | null>;
   /** EC-2 (r4-api-documents-file-upload): delete all chunks for a document before content replacement re-ingest. */
-  deleteByDocumentId(documentId: string): Promise<number>;
+  deleteByDocumentId(workspaceId: string, documentId: string): Promise<number>;
 }
 
 /** In-memory impl + seed method for test fixtures. */
@@ -55,13 +58,14 @@ export function createInMemoryChunksRepository(): ChunksRepository & {
     },
 
     listByDocumentId(
+      workspaceId: string,
       documentId: string,
       opts?: ListChunksOptions,
     ): Promise<PaginatedChunkList> {
       const limit = opts?.limit ?? 50;
       const cursorIndex = opts?.cursor ?? null;
       const forDoc = Array.from(store.values())
-        .filter((c) => c.document_id === documentId)
+        .filter((c) => c.workspace_id === workspaceId && c.document_id === documentId)
         .sort((a, b) => a.index - b.index);
       const startIdx =
         cursorIndex === null ? 0 : forDoc.findIndex((c) => c.index > cursorIndex);
@@ -72,14 +76,15 @@ export function createInMemoryChunksRepository(): ChunksRepository & {
       return Promise.resolve({ items: page, next_cursor });
     },
 
-    getById(chunkId: string): Promise<ChunkRecord | null> {
-      return Promise.resolve(store.get(chunkId) ?? null);
+    getById(workspaceId: string, chunkId: string): Promise<ChunkRecord | null> {
+      const chunk = store.get(chunkId);
+      return Promise.resolve(chunk?.workspace_id === workspaceId ? chunk : null);
     },
 
-    deleteByDocumentId(documentId: string): Promise<number> {
+    deleteByDocumentId(workspaceId: string, documentId: string): Promise<number> {
       let count = 0;
       for (const [id, chunk] of store) {
-        if (chunk.document_id === documentId) {
+        if (chunk.workspace_id === workspaceId && chunk.document_id === documentId) {
           store.delete(id);
           count++;
         }

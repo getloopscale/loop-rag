@@ -18,6 +18,7 @@ import {
 function makeRow(overrides: Partial<DocumentCheckpointRow> = {}): DocumentCheckpointRow {
   const base: DocumentCheckpointRow = {
     doc_id: 'doc_abc',
+    workspace_id: 'default',
     stage_name: 'parsing',
     output_ref: null,
     completed_at: new Date('2026-06-06T00:00:00Z'),
