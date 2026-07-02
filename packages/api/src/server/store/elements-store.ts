@@ -14,6 +14,8 @@ import type { Element, ElementLocation } from 'looprag/contract/element';
 export interface ElementRecord {
   readonly id: string;
   readonly document_id: string;
+  /** issue #60 — store-layer workspace backstop (invariant #2). Internal; not exposed in API responses. */
+  readonly workspace_id: string;
   readonly collection_id: string;
   readonly index: number;
   readonly kind: Element['kind'];
@@ -34,18 +36,31 @@ export interface ListElementsOptions {
 }
 
 export interface ElementsRepository {
-  listByDocumentId(documentId: string, opts?: ListElementsOptions): Promise<PaginatedElementList>;
-  getById(elementId: string): Promise<Element | null>;
-  deleteByDocumentId(documentId: string): Promise<number>;
+  listByDocumentId(
+    workspaceId: string,
+    documentId: string,
+    opts?: ListElementsOptions,
+  ): Promise<PaginatedElementList>;
+  getById(workspaceId: string, elementId: string): Promise<Element | null>;
+  deleteByDocumentId(workspaceId: string, documentId: string): Promise<number>;
   /** Ingest-only: persist extracted elements for a document (sole writer). */
-  insertMany(collectionId: string, elements: readonly Element[]): Promise<number>;
+  insertMany(
+    workspaceId: string,
+    collectionId: string,
+    elements: readonly Element[],
+  ): Promise<number>;
 }
 
 /** Flatten a contract Element into a storage record. */
-export function elementToRecord(el: Element, collectionId: string): ElementRecord {
+export function elementToRecord(
+  el: Element,
+  collectionId: string,
+  workspaceId: string,
+): ElementRecord {
   const base = {
     id: el.id,
     document_id: el.document_id,
+    workspace_id: workspaceId,
     collection_id: collectionId,
     index: el.index,
     kind: el.kind,
@@ -110,11 +125,15 @@ export function createInMemoryElementsRepository(): ElementsRepository & {
       return record;
     },
 
-    insertMany(collectionId: string, elements: readonly Element[]): Promise<number> {
+    insertMany(
+      workspaceId: string,
+      collectionId: string,
+      elements: readonly Element[],
+    ): Promise<number> {
       if (elements.length === 0) return Promise.resolve(0); // EC-2
       let count = 0;
       for (const el of elements) {
-        const rec = elementToRecord(el, collectionId);
+        const rec = elementToRecord(el, collectionId, workspaceId);
         // EC-4: idempotent on (document_id, index) — skip if a row already there.
         const dup = Array.from(store.values()).some(
           (r) => r.document_id === rec.document_id && r.index === rec.index,
@@ -126,11 +145,15 @@ export function createInMemoryElementsRepository(): ElementsRepository & {
       return Promise.resolve(count);
     },
 
-    listByDocumentId(documentId: string, opts?: ListElementsOptions): Promise<PaginatedElementList> {
+    listByDocumentId(
+      workspaceId: string,
+      documentId: string,
+      opts?: ListElementsOptions,
+    ): Promise<PaginatedElementList> {
       const limit = opts?.limit ?? 50;
       const cursorIndex = opts?.cursor ?? null;
       const forDoc = Array.from(store.values())
-        .filter((r) => r.document_id === documentId)
+        .filter((r) => r.workspace_id === workspaceId && r.document_id === documentId)
         .sort((a, b) => a.index - b.index);
       const startIdx = cursorIndex === null ? 0 : forDoc.findIndex((r) => r.index > cursorIndex);
       if (startIdx < 0) return Promise.resolve({ items: [], next_cursor: null });
@@ -139,15 +162,17 @@ export function createInMemoryElementsRepository(): ElementsRepository & {
       return Promise.resolve({ items: page.map(recordToElement), next_cursor });
     },
 
-    getById(elementId: string): Promise<Element | null> {
+    getById(workspaceId: string, elementId: string): Promise<Element | null> {
       const rec = store.get(elementId);
-      return Promise.resolve(rec === undefined ? null : recordToElement(rec));
+      return Promise.resolve(
+        rec === undefined || rec.workspace_id !== workspaceId ? null : recordToElement(rec),
+      );
     },
 
-    deleteByDocumentId(documentId: string): Promise<number> {
+    deleteByDocumentId(workspaceId: string, documentId: string): Promise<number> {
       let count = 0;
       for (const [id, rec] of store) {
-        if (rec.document_id === documentId) {
+        if (rec.workspace_id === workspaceId && rec.document_id === documentId) {
           store.delete(id);
           count++;
         }

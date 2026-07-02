@@ -41,6 +41,8 @@ export interface ElementIngestDeps {
 
 export interface ElementIngestParams {
   readonly documentId: string;
+  /** issue #60 — the workspace the document belongs to; stamped onto every element row. */
+  readonly workspaceId: string;
   readonly collectionId: string;
   readonly content: string | Uint8Array;
   readonly format: ElementFormat;
@@ -61,7 +63,7 @@ export async function ingestElements(
       documentId: params.documentId,
       format: params.format,
     });
-    const n = await deps.repository.insertMany(params.collectionId, els);
+    const n = await deps.repository.insertMany(params.workspaceId, params.collectionId, els);
     elementMetrics.extracted_total += n;
     return n;
   } catch (err) {

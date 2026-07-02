@@ -32,6 +32,17 @@ export async function insertChunksAndEmbeddings(
   provider: string,
   model: string,
 ): Promise<void> {
+  // issue #60 — resolve the chunk workspace from the authoritative parent document
+  // ONCE (not a per-row subquery). If the doc was concurrently DELETE-d (EC-3), the
+  // row is gone; we fall back to a non-null placeholder so the per-row INSERT fails
+  // on the `document_id` FK (23503) — the exact signal storeStage's EC-3 handler
+  // catches to return `{aborted:true}` — rather than a workspace_id NOT-NULL violation.
+  const wsRes = await client.query<{ workspace_id: string }>(
+    `SELECT workspace_id FROM documents WHERE id = $1`,
+    [docId],
+  );
+  const workspaceId = wsRes.rows[0]?.workspace_id ?? 'default';
+
   for (let i = 0; i < fragments.length; i++) {
     const fragment = fragments[i]!;
     const vector = vectors[i]!;
@@ -43,14 +54,17 @@ export async function insertChunksAndEmbeddings(
     // the embedding INSERT below. DO NOTHING would not return a row on
     // conflict. UPDATE SET is effectively a no-op when text didn't change
     // (Postgres planner short-circuits) but always returns the existing id.
+    // issue #60 — workspace_id carries the parent document's workspace (resolved
+    // once above), so a chunk can never disagree with its document's workspace.
     const chunkResult = await client.query<{ id: string }>(
-      `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text
        RETURNING id`,
       [
         candidateChunkId,
         docId,
+        workspaceId,
         collectionId,
         i,
         fragment.text,

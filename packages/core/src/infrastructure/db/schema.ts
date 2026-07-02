@@ -252,6 +252,14 @@ export const document_checkpoints = pgTable(
     doc_id: text('doc_id')
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
+    // issue #60 — store-layer workspace backstop (invariant #2 defense-in-depth).
+    // Denormalized from the parent document so a checkpoint read filters by
+    // workspace without a join. Default 'default' keeps the migration
+    // non-destructive; backfilled from documents.workspace_id in 0012.
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
     stage_name: text('stage_name').notNull(),
     output_ref: text('output_ref'),
     completed_at: timestamp('completed_at', { withTimezone: true }).notNull().defaultNow(),
@@ -261,6 +269,7 @@ export const document_checkpoints = pgTable(
       table.doc_id,
       table.stage_name,
     ),
+    workspaceIdx: index('document_checkpoints_workspace_id').on(table.workspace_id),
   }),
 );
 
@@ -288,6 +297,11 @@ export const chunks = pgTable(
     document_id: text('document_id')
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
+    // issue #60 — store-layer workspace backstop (see document_checkpoints).
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
     collection_id: text('collection_id').notNull(),
     index: integer('index').notNull(),
     text: text('text').notNull(),
@@ -299,6 +313,7 @@ export const chunks = pgTable(
   },
   (table) => ({
     perDocIndex: uniqueIndex('chunks_document_id_index').on(table.document_id, table.index),
+    workspaceIdx: index('chunks_workspace_id').on(table.workspace_id),
   }),
 );
 
@@ -334,6 +349,11 @@ export const elements = pgTable(
     document_id: text('document_id')
       .notNull()
       .references(() => documents.id, { onDelete: 'cascade' }),
+    // issue #60 — store-layer workspace backstop (see document_checkpoints).
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
     collection_id: text('collection_id').notNull(),
     index: integer('index').notNull(),
     kind: text('kind').notNull(),
@@ -344,6 +364,7 @@ export const elements = pgTable(
   },
   (table) => ({
     perDocIndex: uniqueIndex('elements_document_id_index').on(table.document_id, table.index),
+    workspaceIdx: index('elements_workspace_id').on(table.workspace_id),
   }),
 );
 

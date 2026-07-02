@@ -25,6 +25,15 @@ export const RetrieveParamsSchema = z
     max_chunks_per_document: z.number().int().min(1).max(100).optional(),
     recency_bias: z.boolean().default(false),
     collection: z.string().min(1).optional(),
+    /**
+     * issue #61 — tenant isolation 2nd layer. INTERNAL retriever input only (this
+     * schema is NOT the HTTP request body — that is `RetrievalRequestSchema` in the
+     * retrievals handler). The API layer sets this from the resolved Principal, never
+     * from the client body (invariant #3). Optional so raw single-tenant lib use is
+     * unaffected (mirrors `collection`). When present, retrievers add
+     * `AND c.workspace_id = $ws` to the chunk SELECT.
+     */
+    workspaceId: z.string().min(1).optional(),
     strategy: RetrievalStrategySchema.default('vector'),
   })
   .strict();

@@ -18,7 +18,7 @@
  * @see T2.4 IngestStage type (the stage_name values that land here)
  */
 import { document_checkpoints, type DocumentCheckpointRow } from 'looprag/vectorstore';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -72,6 +72,7 @@ export function createPostgresCheckpointsRepository(pool: Pool): CheckpointsRepo
 
   return {
     async writeCheckpoint(
+      workspaceId: string,
       docId: string,
       stage: IngestStage,
       outputRef: string | null,
@@ -84,23 +85,29 @@ export function createPostgresCheckpointsRepository(pool: Pool): CheckpointsRepo
         .insert(document_checkpoints)
         .values({
           doc_id: docId,
+          workspace_id: workspaceId,
           stage_name: stage,
           output_ref: outputRef,
         })
         .onConflictDoNothing();
     },
 
-    async readCheckpoints(docId: string): Promise<Checkpoint[]> {
+    async readCheckpoints(workspaceId: string, docId: string): Promise<Checkpoint[]> {
       const rows = await db
         .select()
         .from(document_checkpoints)
-        .where(eq(document_checkpoints.doc_id, docId))
+        .where(
+          and(
+            eq(document_checkpoints.workspace_id, workspaceId),
+            eq(document_checkpoints.doc_id, docId),
+          ),
+        )
         .orderBy(asc(document_checkpoints.completed_at));
       return _sortByCompletedAtAsc(rows).map(_mapRow);
     },
 
-    async listCompletedStages(docId: string): Promise<string[]> {
-      const checkpoints = await this.readCheckpoints(docId);
+    async listCompletedStages(workspaceId: string, docId: string): Promise<string[]> {
+      const checkpoints = await this.readCheckpoints(workspaceId, docId);
       return _extractCompletedStages(checkpoints);
     },
   };

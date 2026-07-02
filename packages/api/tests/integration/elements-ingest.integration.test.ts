@@ -56,7 +56,7 @@ describeIntegration('Element ingest at create boundary (T4.1/T4.2 integration)',
     const doc = (await res.json()) as DocBody;
 
     const repo = createPostgresElementsRepository(await getPool());
-    const { items } = await repo.listByDocumentId(doc.id);
+    const { items } = await repo.listByDocumentId('default', doc.id);
     expect(items.length).toBeGreaterThanOrEqual(2);
     expect(items.some((e) => e.kind === 'title')).toBe(true);
     // pillar (c): the runtime counter fired during the ingest workload.
@@ -74,7 +74,7 @@ describeIntegration('Element ingest at create boundary (T4.1/T4.2 integration)',
       body: JSON.stringify({ collection_id: 'col_ei2', name: 'r.md', content: '# One', content_format: 'markdown' }),
     });
     const doc = (await first.json()) as DocBody;
-    const initial = (await repo.listByDocumentId(doc.id)).items;
+    const initial = (await repo.listByDocumentId('default', doc.id)).items;
     expect(initial.length).toBeGreaterThanOrEqual(1);
 
     // PUT /raw replaces content → T4.2 deletes old elements then re-extracts.
@@ -84,7 +84,7 @@ describeIntegration('Element ingest at create boundary (T4.1/T4.2 integration)',
       body: JSON.stringify({ content: '# A\n\n# B\n\n# C', content_format: 'markdown' }),
     });
     expect(put.status).toBe(202);
-    const after = (await repo.listByDocumentId(doc.id)).items;
+    const after = (await repo.listByDocumentId('default', doc.id)).items;
     // new content has 3 titles; old single-title element must be gone (no stale rows).
     expect(after.filter((e) => e.kind === 'title').length).toBe(3);
   });
@@ -112,7 +112,7 @@ describeIntegration('Element ingest at create boundary (T4.1/T4.2 integration)',
     const doc = (await res.json()) as DocBody;
 
     const repo = createPostgresElementsRepository(await getPool());
-    const { items } = await repo.listByDocumentId(doc.id);
+    const { items } = await repo.listByDocumentId('default', doc.id);
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((e) => e.location.kind === 'char_index')).toBe(true);
   });
