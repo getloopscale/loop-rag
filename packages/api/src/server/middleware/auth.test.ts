@@ -273,15 +273,23 @@ describe('bearerAuth fail-closed multi-tenant mode (M13)', () => {
     });
   });
 
-  it('EC-2: single-key mode (THEORAG_API_KEY set) + require → valid token 200 (gate does not fire)', async () => {
+  it('EC-2: single-key mode (THEORAG_API_KEY set) + require → valid token 200, missing header → 401 unauthorized (NOT CREDENTIAL_REQUIRED)', async () => {
     const saved = process.env['THEORAG_API_KEY'];
     process.env['THEORAG_API_KEY'] = 'single-key-secret';
     try {
       const app = new Hono();
       app.use('/v1/*', bearerAuth(undefined, { requireCredential: true }));
       app.get('/v1/ping', (c) => c.json({ ok: true }));
-      const res = await app.request('/v1/ping', { headers: { Authorization: 'Bearer single-key-secret' } });
-      expect(res.status).toBe(200); // the no-config gate is skipped when apiKey is set
+      // valid token → 200: the no-config gate is skipped when apiKey is set.
+      const ok = await app.request('/v1/ping', { headers: { Authorization: 'Bearer single-key-secret' } });
+      expect(ok.status).toBe(200);
+      // missing header → 401 via the existing path, NOT the CREDENTIAL_REQUIRED gate
+      // (proves the fail-closed gate is scoped to the no-config branch only).
+      const missing = await app.request('/v1/ping');
+      expect(missing.status).toBe(401);
+      const body = (await missing.json()) as { code?: string; error?: string };
+      expect(body.code).toBeUndefined();
+      expect(body.error).toBe('unauthorized');
     } finally {
       if (saved === undefined) delete process.env['THEORAG_API_KEY'];
       else process.env['THEORAG_API_KEY'] = saved;
