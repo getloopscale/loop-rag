@@ -15,7 +15,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { parseLimit } from '../shared/parse-limit.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
@@ -93,7 +93,7 @@ export function registerChunksRoutes(
   app.openAPIRegistry.registerPath(listChunksRoute);
   app.openAPIRegistry.registerPath(getChunkRoute);
 
-  app.get('/v1/documents/:doc_id/chunks', async (c) => {
+  app.get('/v1/documents/:doc_id/chunks', requireScopeOnPrincipal('rag:read'), async (c) => {
     const docId = c.req.param('doc_id');
     const limit = parseLimit(c.req.query('limit'));
     const cursorRaw = c.req.query('cursor');
@@ -110,7 +110,7 @@ export function registerChunksRoutes(
     return c.json(page, 200);
   });
 
-  app.get('/v1/chunks/:id', async (c) => {
+  app.get('/v1/chunks/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
     const chunk = await repository.getById(id);
     if (chunk === null) {

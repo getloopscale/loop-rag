@@ -40,7 +40,7 @@ import type { Embedder } from '@usetheo/rag/embedders';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import { z } from 'zod';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -134,7 +134,7 @@ export function registerAnswersRoutes(
 
   // OpenAPI registration happens unconditionally in app.ts (see answersRouteDefs
   // export) — here we only mount the live handler.
-  app.post('/v1/answers', async (c) => {
+  app.post('/v1/answers', requireScopeOnPrincipal('rag:read'), async (c) => {
     const startedAt = Date.now(); // M5: in-handler latency
     let body: unknown;
     try {
