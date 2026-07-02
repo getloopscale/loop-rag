@@ -63,4 +63,27 @@ describe('createInMemoryApiKeysRepository', () => {
     const repo = createInMemoryApiKeysRepository();
     expect(await repo.revoke(WS, 'akey_nope')).toBe(false);
   });
+
+  // M12 edge-admin-mint
+  it('mint binds user_id=null (role=member pin), persists scopes, prefixes rag_live_', async () => {
+    const repo = createInMemoryApiKeysRepository();
+    const { key, raw_key } = await repo.mint(WS, { name: 'tenant-key', scopes: ['rag:read', 'rag:write'] });
+    expect(raw_key).toMatch(/^rag_live_[A-Za-z0-9_-]+$/);
+    expect(key.user_id).toBeNull(); // EC-1: the role pin
+    expect(key.scopes).toEqual(['rag:read', 'rag:write']);
+  });
+
+  it('a minted key appears in list with its scopes', async () => {
+    const repo = createInMemoryApiKeysRepository();
+    const { key } = await repo.mint(WS, { name: 'tk', scopes: ['rag:read'] });
+    const listed = (await repo.list(WS)).find((k) => k.id === key.id);
+    expect(listed?.scopes).toEqual(['rag:read']);
+    expect(listed?.user_id).toBeNull();
+  });
+
+  it('an empty-scopes mint is valid (zero-access key, no-widen)', async () => {
+    const repo = createInMemoryApiKeysRepository();
+    const { key } = await repo.mint(WS, { name: 'zero', scopes: [] });
+    expect(key.scopes).toEqual([]);
+  });
 });
