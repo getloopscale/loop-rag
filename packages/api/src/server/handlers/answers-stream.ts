@@ -30,7 +30,7 @@ import { RerankerError } from 'looprag/rerankers';
 import { RetrieverError } from 'looprag/retrievers';
 import { streamSSE } from 'hono/streaming';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
@@ -200,7 +200,7 @@ export async function pumpAnswerStream(
 export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutesDeps): void {
   const { pipeline } = deps;
 
-  app.post('/v1/answers/stream', async (c) => {
+  app.post('/v1/answers/stream', requireScopeOnPrincipal('rag:read'), async (c) => {
     // --- pre-stream validation: deterministic errors as normal JSON (ADR D3) ---
     let body: unknown;
     try {

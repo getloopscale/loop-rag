@@ -15,9 +15,27 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
+import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
+
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
-import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
+import { BOOTSTRAP_SUBJECT, DEFAULT_WORKSPACE_ID, type AuthVerifier, type Principal, type WorkspaceRole } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
+import { isBootstrapAllowed } from './bootstrap-store.js';
+import { resolveScopes } from './scope-hierarchy.js';
+
+// Re-exported for callers that import the sentinel alongside the verifier.
+export { BOOTSTRAP_SUBJECT };
+
+const BOOTSTRAP_TOKEN_ENV = 'LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN';
+
+/** Constant-time equality (length-guarded — EC-4 from bearer-verifier). */
+function tokensMatch(received: string, expected: string): boolean {
+  const a = Buffer.from(received, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 /**
  * Resolve the production AuthVerifier for the composition root.
@@ -41,6 +59,7 @@ export function resolveAuthVerifier(
         id: api_keys.id,
         workspace_id: api_keys.workspace_id,
         user_id: api_keys.user_id,
+        scopes: api_keys.scopes,
         revoked_at: api_keys.revoked_at,
         role: workspace_users.role,
       })
@@ -61,7 +80,11 @@ export function resolveAuthVerifier(
           id: r.id,
           workspaceId: r.workspace_id,
           userId: r.user_id,
+          // M10 (EC-1): resolveScopes subsumes NULL-backfill AND coerces a
+          // malformed non-array JSONB to the default; a non-null array passes
+          // through verbatim (no-widen — an M12 limited key keeps its stored set).
           role: (r.role as WorkspaceRole | null) ?? 'member',
+          scopes: resolveScopes(r.scopes),
           revoked: r.revoked_at !== null,
         };
   };
@@ -78,13 +101,33 @@ export function resolveAuthVerifier(
   const legacyKey = readApiKey(env);
   const legacyVerifier =
     legacyKey !== undefined ? new BearerAuthVerifier(legacyKey) : undefined;
+  // M12 — single-use bootstrap: an env token that authenticates as a synthetic
+  // platform-admin ONLY while admin_bootstrap.consumed=false (the mint handler
+  // flips it consume-first). Empty/whitespace env → disabled (fail-closed).
+  const bootstrapToken = env[BOOTSTRAP_TOKEN_ENV];
+  const bootstrapEnabled = bootstrapToken !== undefined && bootstrapToken.trim() !== '';
 
   return {
     async resolvePrincipal(token: string): Promise<Principal | null> {
       const fromDb = await apiKeyVerifier.resolvePrincipal(token);
       if (fromDb !== null) return fromDb;
       // Legacy compat bridge: LOOPKNOWLEDGE_API_KEY → default workspace.
-      return legacyVerifier ? legacyVerifier.resolvePrincipal(token) : null;
+      const fromLegacy = legacyVerifier ? await legacyVerifier.resolvePrincipal(token) : null;
+      if (fromLegacy !== null) return fromLegacy;
+      // M12 bootstrap bridge: only when the token matches the env bootstrap token
+      // (constant-time) AND the bootstrap has not been consumed. The DB is only
+      // queried in that narrow case — no per-request cost for normal tokens.
+      if (bootstrapEnabled && token !== '' && tokensMatch(token, bootstrapToken)) {
+        if (await isBootstrapAllowed(pool)) {
+          return {
+            workspaceId: DEFAULT_WORKSPACE_ID,
+            userId: BOOTSTRAP_SUBJECT,
+            role: 'member',
+            scopes: ['rag:platform-admin'],
+          };
+        }
+      }
+      return null;
     },
     async verify(token: string): Promise<boolean> {
       return (await this.resolvePrincipal(token)) !== null;

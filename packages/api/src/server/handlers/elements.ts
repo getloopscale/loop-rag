@@ -6,7 +6,7 @@
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { parseLimit } from '../shared/parse-limit.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 import type { ElementsRepository } from '../store/elements-store.js';
@@ -22,7 +22,7 @@ export function registerElementsRoutes(
 ): void {
   for (const def of elementsRouteDefs) app.openAPIRegistry.registerPath(def);
 
-  app.get('/v1/documents/:doc_id/elements', async (c) => {
+  app.get('/v1/documents/:doc_id/elements', requireScopeOnPrincipal('rag:read'), async (c) => {
     const docId = c.req.param('doc_id');
     const limit = parseLimit(c.req.query('limit'));
     const cursorRaw = c.req.query('cursor');
@@ -38,7 +38,7 @@ export function registerElementsRoutes(
     return c.json(page, 200);
   });
 
-  app.get('/v1/elements/:id', async (c) => {
+  app.get('/v1/elements/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
     const element = await repository.getById(id);
     if (element === null) {

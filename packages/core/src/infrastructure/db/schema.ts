@@ -103,6 +103,11 @@ export const api_keys = pgTable('api_keys', {
   user_id: text('user_id').references(() => users.id, { onDelete: 'set null' }),
   key_hash: text('key_hash').notNull().unique(),
   name: text('name').notNull(),
+  // M10 edge-scopes-foundation — per-key `rag:` scope grant (data verbs +
+  // admin). Nullable + non-destructive: existing keys stay NULL and resolve to
+  // RAG_DATA_SCOPES at read time (no backfill SQL). A future M12 mint writes an
+  // explicit array here; the verifier honors it verbatim (no-widen).
+  scopes: jsonb('scopes').$type<string[]>(),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   revoked_at: timestamp('revoked_at', { withTimezone: true }),
   last_used_at: timestamp('last_used_at', { withTimezone: true }),
@@ -453,6 +458,19 @@ export const cache_entries = pgTable(
     index('cache_entries_expires').on(table.expires_at),
   ],
 );
+
+/**
+ * M12 edge-admin-mint — single-use bootstrap flag for the admin key-mint path.
+ * One row (id=1, seeded by migration 0011). `LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN`
+ * authenticates as a synthetic platform-admin ONLY while `consumed=false`; the
+ * mint handler flips it (consume-first) so the bootstrap token mints exactly one
+ * admin key. Operator reset: `UPDATE admin_bootstrap SET consumed=false WHERE id=1`.
+ */
+export const admin_bootstrap = pgTable('admin_bootstrap', {
+  id: integer('id').primaryKey(),
+  consumed: boolean('consumed').notNull().default(false),
+  consumed_at: timestamp('consumed_at', { withTimezone: true }),
+});
 
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;
