@@ -52,6 +52,28 @@ describe('buildRetrieveSql (R1.4.x.2 T1.1 / F-2)', () => {
     expect(sql).toContain('WHERE c.metadata @> $2::jsonb AND c.collection_id = $3');
   });
 
+  // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
+  it('buildRetrieveSql_includes_workspace_predicate_when_provided', () => {
+    const sql = buildRetrieveSql({
+      vecPh: '$1',
+      wherePh: '',
+      collPh: '$2',
+      wsPh: '$3',
+      limitPh: '$4',
+    });
+    expect(sql).toContain('WHERE c.collection_id = $2 AND c.workspace_id = $3');
+  });
+
+  it('buildRetrieveSql_omits_workspace_predicate_when_absent', () => {
+    const sql = buildRetrieveSql({
+      vecPh: '$1',
+      wherePh: '',
+      collPh: '$2',
+      limitPh: '$3',
+    });
+    expect(sql).not.toContain('c.workspace_id');
+  });
+
   it('EC-1: buildRetrieveSql_output_matches_vector_retriever_emitted_sql', async () => {
     // EC-1 absorbed: spy on pool.query, capture the SQL emitted by the
     // production vector-retriever. Compare byte-for-byte against the SQL

@@ -219,6 +219,8 @@ export function registerRetrievalsRoutes(
         rerank: false,
         recency_bias: false,
         collection: req.collection_id,
+        // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
+        workspaceId: getPrincipal(c).workspaceId,
         ...(req.filter !== undefined ? { filter: req.filter } : {}),
       });
       // r4-api-reranking (ADR D3): re-score + reorder the candidates with the

@@ -106,6 +106,7 @@ describe('workspace isolation — cross-workspace IDOR is 404', () => {
     const chunk: ChunkRecord = {
       id: 'chk_secret',
       document_id: doc.id,
+      workspace_id: WS_A,
       collection_id: 'col_a',
       index: 0,
       text: 'workspace A secret',
