@@ -48,7 +48,7 @@ import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
 import { z } from 'zod';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -125,7 +125,7 @@ export function registerRetrievalsRoutes(
 
   // OpenAPI registration happens unconditionally in app.ts (see retrievalsRouteDefs
   // export) — here we only mount the live handler.
-  app.post('/v1/retrievals', async (c) => {
+  app.post('/v1/retrievals', requireScopeOnPrincipal('rag:read'), async (c) => {
     const startedAt = Date.now(); // M5: in-handler latency (boundary OTel is HTTP-level)
     let body: unknown;
     try {

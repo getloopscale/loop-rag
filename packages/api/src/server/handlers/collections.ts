@@ -15,7 +15,7 @@ import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 import { z } from 'zod';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type {
   CollectionsRepository,
   CreateCollectionInput,
@@ -151,7 +151,7 @@ export function registerCollectionsRoutes(
 ): void {
   for (const def of collectionsRouteDefs) app.openAPIRegistry.registerPath(def);
 
-  app.post('/v1/collections', async (c) => {
+  app.post('/v1/collections', requireScopeOnPrincipal('rag:write'), async (c) => {
     let body: CreateCollectionInput;
     try {
       body = await readJsonBody(c, CreateCollectionSchema) as CreateCollectionInput;
@@ -163,7 +163,7 @@ export function registerCollectionsRoutes(
     return c.json(collection, 201);
   });
 
-  app.get('/v1/collections', async (c) => {
+  app.get('/v1/collections', requireScopeOnPrincipal('rag:read'), async (c) => {
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
     const all = await repository.list(getPrincipal(c).workspaceId);
     const total = all.length;
@@ -172,14 +172,14 @@ export function registerCollectionsRoutes(
     return c.json({ items }, 200);
   });
 
-  app.get('/v1/collections/:id', async (c) => {
+  app.get('/v1/collections/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
     const collection = await repository.get(getPrincipal(c).workspaceId, id);
     if (collection === undefined) return notFound(c, id);
     return c.json(collection, 200);
   });
 
-  app.patch('/v1/collections/:id', async (c) => {
+  app.patch('/v1/collections/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
     const id = c.req.param('id');
     let body: UpdateCollectionInput;
     try {
@@ -197,7 +197,7 @@ export function registerCollectionsRoutes(
     return c.json(updated, 200);
   });
 
-  app.delete('/v1/collections/:id', async (c) => {
+  app.delete('/v1/collections/:id', requireScopeOnPrincipal('rag:delete'), async (c) => {
     const id = c.req.param('id');
     const ok = await repository.delete(getPrincipal(c).workspaceId, id);
     if (!ok) return notFound(c, id);

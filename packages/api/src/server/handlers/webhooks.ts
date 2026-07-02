@@ -22,7 +22,7 @@ import {
 } from 'looprag/contract/webhook';
 import type { Context } from 'hono';
 
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import { parseLimit } from '../shared/parse-limit.js';
 import type { WebhookEndpointsRepository } from '../store/webhook-endpoints-store.js';
@@ -77,7 +77,7 @@ export function registerWebhookRoutes(
 ): void {
   for (const def of webhookRouteDefs) app.openAPIRegistry.registerPath(def);
 
-  app.post('/v1/webhook_endpoints', async (c) => {
+  app.post('/v1/webhook_endpoints', requireScopeOnPrincipal('rag:write'), async (c) => {
     const body = await readJsonBody<Record<string, unknown>>(c);
     const parsed = CreateWebhookEndpointParamsSchema.safeParse(body);
     if (!parsed.success) {
@@ -90,21 +90,21 @@ export function registerWebhookRoutes(
     return c.json(created, 201);
   });
 
-  app.get('/v1/webhook_endpoints', async (c) => {
+  app.get('/v1/webhook_endpoints', requireScopeOnPrincipal('rag:read'), async (c) => {
     const limit = parseLimit(c.req.query('limit'));
     const cursor = c.req.query('cursor') ?? null;
     const page = await repository.list(getPrincipal(c).workspaceId, { limit, cursor });
     return c.json(page, 200);
   });
 
-  app.get('/v1/webhook_endpoints/:id', async (c) => {
+  app.get('/v1/webhook_endpoints/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
     const endpoint = await repository.getById(getPrincipal(c).workspaceId, id);
     if (endpoint === null) return notFound(c, id);
     return c.json(endpoint, 200);
   });
 
-  app.patch('/v1/webhook_endpoints/:id', async (c) => {
+  app.patch('/v1/webhook_endpoints/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
     const id = c.req.param('id');
     const body = await readJsonBody<Record<string, unknown>>(c);
     const parsed = UpdateWebhookEndpointParamsSchema.safeParse(body);
@@ -119,7 +119,7 @@ export function registerWebhookRoutes(
     return c.json(updated, 200);
   });
 
-  app.delete('/v1/webhook_endpoints/:id', async (c) => {
+  app.delete('/v1/webhook_endpoints/:id', requireScopeOnPrincipal('rag:delete'), async (c) => {
     const id = c.req.param('id');
     const ok = await repository.delete(getPrincipal(c).workspaceId, id);
     if (!ok) return notFound(c, id);
@@ -127,7 +127,7 @@ export function registerWebhookRoutes(
   });
 
   // T4.2 — audit endpoint (read-only).
-  app.get('/v1/webhook_deliveries', async (c) => {
+  app.get('/v1/webhook_deliveries', requireScopeOnPrincipal('rag:read'), async (c) => {
     const limit = parseLimit(c.req.query('limit'));
     const cursor = c.req.query('cursor') ?? null;
     const endpointId = c.req.query('endpoint_id');
