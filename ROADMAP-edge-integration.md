@@ -375,7 +375,7 @@ closure).
 
 ---
 
-### M21 — [ ] Full RAG management dashboard UI [loop-console + dashboard — native]
+### M21 — [x] Full RAG management dashboard UI [loop-console + dashboard — native]
 
 **Objective:** Ship the user-facing **RAG dashboard UI** in loop-console so a human manages looprag
 end-to-end from the browser — create/list/delete collections, upload/list/status/delete documents,
