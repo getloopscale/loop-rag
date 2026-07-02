@@ -121,11 +121,15 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       // source of truth — drift impossible.
       const collPh =
         params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
+      const wsPh =
+        params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
       const limitPh = builder.bind(params.top_k);
       const sql = buildRetrieveSql({
         vecPh,
         wherePh: filterRes.where,
         collPh,
+        wsPh,
         limitPh,
       });
 

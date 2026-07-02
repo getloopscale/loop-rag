@@ -289,6 +289,8 @@ export function registerAnswersRoutes(
       const answer = await pipeline.answer(req.question, {
         top_k: req.top_k,
         collection: req.collection_id,
+        // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
+        workspaceId: getPrincipal(c).workspaceId,
         rerank: req.rerank,
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
         self_check: req.self_check,
