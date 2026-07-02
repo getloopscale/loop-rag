@@ -124,7 +124,7 @@ stand-alone service to a first-class platform capability people reach for.
 > quality roadmap, so even an automated flip could not touch the wrong file; the manual flip is the
 > current convention (the quality roadmap's M8/M9 were also flipped manually).
 
-### M10 — [ ] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [looprag]
+### M10 — [x] Scopes foundation (`Principal.scopes` + `rag:` scope hierarchy) [looprag]
 
 **Objective:** Add a `scopes` column to `api_keys`, a `scopes: string[]` to `Principal`, resolution
 in the api-key verifier, and a `scope-hierarchy.ts` (`SCOPE_IMPLIES = { 'rag:platform-admin':
@@ -146,7 +146,7 @@ in the api-key verifier, and a `scope-hierarchy.ts` (`SCOPE_IMPLIES = { 'rag:pla
 
 ---
 
-### M11 — [ ] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [looprag]
+### M11 — [x] Per-verb scope enforcement on EVERY data route (CWE-441 data half) [looprag]
 
 **Objective:** Mount `requireScopeOnPrincipal('rag:read'|'rag:write'|'rag:delete')` on every data
 route and prove completeness with a router-enumerating test (the non-negotiable data-plane half of
@@ -170,7 +170,7 @@ CWE-441). Mirrors `loopmem` `middleware.ts:80-97`.
 
 ---
 
-### M12 — [ ] Admin mint surface (`POST /v1/admin/keys`, role pinned to `member`) [looprag]
+### M12 — [x] Admin mint surface (`POST /v1/admin/keys`, role pinned to `member`) [looprag]
 
 **Objective:** The per-tenant key-mint endpoint the broker calls — `POST /v1/admin/keys` (gated
 `rag:admin`) minting a `rag_live_*` bound to `{workspace_id, scopes}` pinned to role `member`, plus
@@ -193,7 +193,7 @@ rotate/revoke + a single-use bootstrap-token path; anti-escalation on `rag:platf
 
 ---
 
-### M13 — [ ] Fail-closed multi-tenant mode (`LOOPKNOWLEDGE_REQUIRE_CREDENTIAL`) — add + prove [looprag]
+### M13 — [x] Fail-closed multi-tenant mode (`LOOPKNOWLEDGE_REQUIRE_CREDENTIAL`) — add + prove [looprag]
 
 **Objective:** Add (net-new — the env var does not exist yet) + prove the fail-closed multi-tenant
 mode: `REQUIRE_CREDENTIAL=true` → 401 on missing/unresolvable, 503 on auth-backend outage, never a
