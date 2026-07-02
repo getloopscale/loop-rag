@@ -290,7 +290,7 @@ REST forward-auth edge. Deliver: (a) `MCPCapabilityBinding["rag"]` (`Minter`, `R
 
 ---
 
-### M17 — [ ] BFF dashboard read routes [loop-console — native]
+### M17 — [x] BFF dashboard read routes [loop-console — native]
 
 **Objective:** `/v1/dashboard/rag/*` read-only BFF routes (collections list + the quality-roadmap M5
 analytics summary), workspace-scoped via the minted per-tenant key. Mirrors memory's dashboard BFF.
