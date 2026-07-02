@@ -10,8 +10,7 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
-import { BOOTSTRAP_SUBJECT } from '../../src/server/auth/api-key-pg-verifier.js';
-import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
+import { BOOTSTRAP_SUBJECT, type AuthVerifier, type Principal } from '../../src/server/auth/auth-verifier.js';
 import { registerAdminKeysRoutes } from '../../src/server/handlers/admin-keys.js';
 import { createInMemoryApiKeysRepository } from '../../src/server/store/api-keys-store.js';
 
@@ -91,6 +90,19 @@ describe('anti-escalation (M12 T4.1)', () => {
     const res = await post(K_PLATFORM, { name: 'x', workspace_id: 'other-tenant', scopes: ['rag:platform-admin'] });
     expect(res.status).toBe(201);
   });
+
+  it('rotate re-applies anti-escalation: rag:admin CANNOT rotate a platform-admin key into a new one (403, B1)', async () => {
+    // A platform-admin key co-resides in the same workspace.
+    const plat = (await (await post(K_PLATFORM, { name: 'plat', scopes: ['rag:platform-admin'] })).json()) as { key: { id: string } };
+    // A plain rag:admin caller must NOT obtain a platform-admin credential via rotate.
+    const rot = await app.request(`/v1/admin/keys/${plat.key.id}/rotate`, { method: 'POST', headers: bearer(K_ADMIN) });
+    expect(rot.status).toBe(403);
+  });
+
+  it('rejects a malformed workspace_id (422, M2)', async () => {
+    expect((await post(K_PLATFORM, { name: 'x', workspace_id: '', scopes: ['rag:read'] })).status).toBe(422);
+    expect((await post(K_PLATFORM, { name: 'x', workspace_id: 'bad id!', scopes: ['rag:read'] })).status).toBe(422);
+  });
 });
 
 describe('GET/DELETE/rotate + foreign-workspace IDOR (M12 T4.2)', () => {
@@ -114,8 +126,10 @@ describe('GET/DELETE/rotate + foreign-workspace IDOR (M12 T4.2)', () => {
     expect((await app.request('/v1/admin/keys/akey_nope/rotate', { method: 'POST', headers: bearer(K_ADMIN) })).status).toBe(404);
   });
 
-  it('a rag:admin key is 403 on a foreign ?workspace_id (IDOR); its own → 200', async () => {
+  it('a rag:admin key is 403 on a foreign ?workspace_id across GET/DELETE/rotate (IDOR); its own → not-403', async () => {
     expect((await app.request('/v1/admin/keys?workspace_id=other', { headers: bearer(K_ADMIN) })).status).toBe(403);
+    expect((await app.request('/v1/admin/keys/akey_x?workspace_id=other', { method: 'DELETE', headers: bearer(K_ADMIN) })).status).toBe(403);
+    expect((await app.request('/v1/admin/keys/akey_x/rotate?workspace_id=other', { method: 'POST', headers: bearer(K_ADMIN) })).status).toBe(403);
     expect((await app.request('/v1/admin/keys', { headers: bearer(K_ADMIN) })).status).toBe(200);
     expect((await app.request('/v1/admin/keys?workspace_id=other', { headers: bearer(K_PLATFORM) })).status).toBe(200);
   });
@@ -158,5 +172,20 @@ describe('bootstrap single-use (M12 T4.1, consume-first)', () => {
     const second = await bpost(probe, { name: 'second', workspace_id: 'tenant-a', scopes: ['rag:admin'] });
     expect(second.status).toBe(403);
     expect(((await second.json()) as { error: string }).error).toBe('bootstrap_already_consumed');
+  });
+
+  it('CONCURRENT double-mint: two racing bootstrap POSTs → exactly one 201, one 403 (consume-first)', async () => {
+    const probe = bootstrapApp();
+    const body = { name: 'first', workspace_id: 'tenant-a', scopes: ['rag:admin'] };
+    const [a, b] = await Promise.all([bpost(probe, body), bpost(probe, body)]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([201, 403]); // no double-mint
+  });
+
+  it('the bootstrap token is MINT-ONLY: 403 on GET/DELETE/rotate (H1/M1)', async () => {
+    const probe = bootstrapApp();
+    expect((await probe.request('/v1/admin/keys', { headers: { 'content-type': 'application/json' } })).status).toBe(403);
+    expect((await probe.request('/v1/admin/keys/x', { method: 'DELETE' })).status).toBe(403);
+    expect((await probe.request('/v1/admin/keys/x/rotate', { method: 'POST' })).status).toBe(403);
   });
 });
