@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { roleSatisfies } from '../auth/auth-verifier.js';
 import { RAG_DATA_SCOPES } from '../auth/scope-hierarchy.js';
-import { bearerAuth, getPrincipal, requireRole, requireScopeOnPrincipal, SCOPE_GUARD_MARKER } from './auth.js';
+import { bearerAuth, getPrincipal, type RagScope, requireRole, requireScopeOnPrincipal, SCOPE_GUARD_MARKER } from './auth.js';
 
 describe('roleSatisfies', () => {
   it('owner satisfies every minimum', () => {
@@ -87,7 +87,7 @@ describe('bearerAuth — infra failure fails closed (F-auth-1)', () => {
 
 describe('requireScopeOnPrincipal (M11 — per-verb scope gate)', () => {
   /** Build an app whose Principal carries `scopes`, gated by `required`. */
-  function appWithScopes(scopes: readonly string[], required: string) {
+  function appWithScopes(scopes: readonly string[], required: RagScope) {
     const app = new Hono<{ Variables: { principal: Principal } }>();
     app.use('*', async (c, next) => {
       c.set('principal', { workspaceId: 'ws1', userId: 'u1', role: 'member', scopes });
@@ -115,7 +115,8 @@ describe('requireScopeOnPrincipal (M11 — per-verb scope gate)', () => {
   });
 
   it('platform-admin is 403 on every data verb (least privilege — NIST AC-6)', async () => {
-    for (const verb of ['rag:read', 'rag:write', 'rag:delete']) {
+    const verbs: RagScope[] = ['rag:read', 'rag:write', 'rag:delete'];
+    for (const verb of verbs) {
       const res = await appWithScopes(['rag:platform-admin'], verb).request('/guarded');
       expect(res.status, `platform-admin must 403 on ${verb}`).toBe(403);
     }
