@@ -19,17 +19,13 @@ import { Buffer } from 'node:buffer';
 import { timingSafeEqual } from 'node:crypto';
 
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
-import { DEFAULT_WORKSPACE_ID, type AuthVerifier, type Principal, type WorkspaceRole } from './auth-verifier.js';
+import { BOOTSTRAP_SUBJECT, DEFAULT_WORKSPACE_ID, type AuthVerifier, type Principal, type WorkspaceRole } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 import { isBootstrapAllowed } from './bootstrap-store.js';
 import { resolveScopes } from './scope-hierarchy.js';
 
-/**
- * M12 — the `userId` sentinel a bootstrap-authenticated Principal carries, so the
- * admin-mint handler can recognize the bootstrap path (consume-first) vs a real
- * `rag:admin` key. Never a real user id (`user_id` FK is nullable/user-shaped).
- */
-export const BOOTSTRAP_SUBJECT = '__bootstrap__';
+// Re-exported for callers that import the sentinel alongside the verifier.
+export { BOOTSTRAP_SUBJECT };
 
 const BOOTSTRAP_TOKEN_ENV = 'LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN';
 
