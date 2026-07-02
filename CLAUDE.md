@@ -5,6 +5,15 @@ The **theo-rag** module of the Theo platform.
 > This file currently carries the platform-integration pointer below; add project-specific
 > rules/contract above this line as the module matures.
 
+## Edge integration status — Level 2 (Model B), graduated
+
+theo-rag is a **graduated Level-2 (Model B) data-plane capability** behind the unified Theo edge:
+
+- **Edge path:** `/v1/rag/*` (ForwardAuth mints a per-tenant `rag_live_*` key; the customer key never reaches this service).
+- **Per-verb scopes:** `rag:read` / `rag:write` / `rag:delete` on every data route (`requireScopeOnPrincipal`), `rag:admin` for the key lifecycle; `rag:platform-admin` implies **only** `rag:admin` (never a data scope — least privilege, anti-escalation).
+- **All 6 inviolable invariants closed** (`theo-data/CLAUDE.md § invariants`) — the rationale + the file:line closure map is **[ADR 0005 — Model-B Level-2 graduation](.claude/knowledge-base/adrs/0005-model-b-level-2-graduation.md)**.
+- **The full milestone story** (M10–M20: scopes → per-verb → mint → fail-closed → broker → edge → MCP → BFF → hermetic e2e → dogfood → this registration) is in **[`ROADMAP-edge-integration.md`](./ROADMAP-edge-integration.md)**.
+
 ## Integrating with the Theo platform (local live-test)
 
 This is a module of the Theo platform. To develop it against the **live platform** and — if it
