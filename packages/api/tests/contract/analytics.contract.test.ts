@@ -1,6 +1,6 @@
 /**
  * GET /v1/analytics — M5 read endpoint contract (T4.1).
- * Admin-gated (member → 403); returns live aggregates; empty window → zeros;
+ * rag:read-gated (M17 — member with rag:read → 200); returns live aggregates; empty window → zeros;
  * malformed ?since= → 422 (EC-1); workspace-scoped (aggregate called with the
  * caller's workspace).
  */
@@ -47,11 +47,14 @@ const sampleSummary: AnalyticsSummary = {
 };
 
 describe('GET /v1/analytics (M5 T4.1)', () => {
-  it('test_analytics_requires_admin — member → 403', async () => {
+  // M17: analytics is now rag:read-gated (aligned with loopmem's memory:read
+  // metrics), NOT admin-role. A member key carrying rag:read reaches it — so a minted
+  // per-tenant dashboard key (role=member, scope rag:read) can read the workspace summary.
+  it('test_analytics_member_with_read_reaches — member (rag:read) → 200', async () => {
     const { sink } = makeSink(sampleSummary);
     const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
     const res = await app.request('/v1/analytics', { headers: bearer('member') });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
   });
 
   it('test_analytics_returns_aggregates — admin gets the summary', async () => {
