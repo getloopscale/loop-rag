@@ -102,6 +102,24 @@ describe('scope×verb matrix — read-semantics + webhooks (M11 T3.2)', () => {
     expect(post.status).toBe(403);
     expect(((await post.json()) as { code: string }).code).toBe('INSUFFICIENT_SCOPE');
   });
+
+  // Verb-CORRECTNESS on the plan's explicitly-flagged edge routes (not just
+  // guard-presence): a wrong-scope regression here would pass the completeness
+  // test, so it must be asserted behaviorally.
+  it('PUT /v1/documents/:id/file is rag:write — read key 403, write key not-403', async () => {
+    expect((await req('PUT', '/v1/documents/doc_x/file', K_READ)).status).toBe(403);
+    expect((await req('PUT', '/v1/documents/doc_x/file', K_WRITE)).status).not.toBe(403);
+  });
+
+  it('POST /v1/answers/stream is rag:read — read key not-403, and a delete-only key is 403', async () => {
+    expect((await req('POST', '/v1/answers/stream', K_READ, { question: 'q', collection_id: cid })).status).not.toBe(403);
+    expect((await req('POST', '/v1/answers/stream', K_DELETE, { question: 'q', collection_id: cid })).status).toBe(403);
+  });
+
+  it('DELETE routes require rag:delete — a write-only key is 403 on documents + webhook delete', async () => {
+    expect((await req('DELETE', '/v1/documents/doc_x', K_WRITE)).status).toBe(403);
+    expect((await req('DELETE', '/v1/webhook_endpoints/wh_x', K_WRITE)).status).toBe(403);
+  });
 });
 
 describe('guard composition — admin surfaces stay requireRole (M11 T3.2, ADR D2)', () => {
