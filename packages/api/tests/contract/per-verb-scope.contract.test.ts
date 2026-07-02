@@ -123,9 +123,15 @@ describe('scope×verb matrix — read-semantics + webhooks (M11 T3.2)', () => {
 });
 
 describe('guard composition — admin surfaces stay requireRole (M11 T3.2, ADR D2)', () => {
-  it('a member-role data key (full data scopes) is 403 on members/api_keys/analytics', async () => {
+  it('a member-role data key (full data scopes) is 403 on members/api_keys', async () => {
     expect((await req('GET', '/v1/members', K_DATA_MEMBER)).status).toBe(403);
     expect((await req('POST', '/v1/api_keys', K_DATA_MEMBER, { name: 'x' })).status).toBe(403);
-    expect((await req('GET', '/v1/analytics', K_DATA_MEMBER)).status).toBe(403);
+  });
+
+  // M17: /v1/analytics moved from the admin-role surface to a rag:read scope gate
+  // (aligned with theo-memory's memory:read metrics). A member data key with rag:read
+  // now reaches it — so a minted per-tenant dashboard key can read the workspace summary.
+  it('a member-role data key with rag:read is 200 on /v1/analytics (M17)', async () => {
+    expect((await req('GET', '/v1/analytics', K_DATA_MEMBER)).status).toBe(200);
   });
 });
