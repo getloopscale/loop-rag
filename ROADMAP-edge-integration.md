@@ -214,7 +214,7 @@ privileged default. Mirrors `loopmem` `middleware.ts:116,125,154`.
 
 ---
 
-### M14 — [ ] Model-B broker + ForwardAuth wiring [loop-console — native]
+### M14 — [x] Model-B broker + ForwardAuth wiring [loop-console — native]
 
 **Objective:** Add `internal/rag/{admin_client,broker}.go` (copy of `internal/themory/*`) — an
 `AdminClient` (holds `rag:platform-admin`, mints via looprag's `POST /v1/admin/keys`) + a `Broker`
@@ -241,7 +241,7 @@ AccountOwnsTenant, "rag:read", logger)` (real 5-arg form, `forward_auth.go:64`) 
 
 ---
 
-### M15 — [ ] Edge wiring (Level 1 → 2) [loopscale-workspace — native]
+### M15 — [x] Edge wiring (Level 1 → 2) [loopscale-workspace — native]
 
 **Objective:** In `dev/traefik/dynamic.yml`: `rag-edge` router (rule `/v1/rag`, priority 92 —
 non-colliding: memory=100, mcp-gateway=95, promptly=90) with `forward-auth-rag` (→
@@ -266,7 +266,7 @@ non-colliding: memory=100, mcp-gateway=95, promptly=90) with `forward-auth-rag` 
 
 ---
 
-### M16 — [ ] MCP proxy end-to-end via the MCP gateway [loop-console — native]
+### M16 — [x] MCP proxy end-to-end via the MCP gateway [loop-console — native]
 
 **Objective:** Expose looprag's MCP tools per-tenant. MCP is fronted by the separate LoopScale MCP
 Gateway (`loopmcp` `/mcp/*` → `/internal/authz/mcp-resolve`, `mcp_resolve.go:22`), NOT the
