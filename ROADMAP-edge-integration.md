@@ -375,6 +375,34 @@ closure).
 
 ---
 
+### M21 — [ ] Full RAG management dashboard UI [loop-console + dashboard — native]
+
+**Objective:** Ship the user-facing **RAG dashboard UI** in loop-console so a human manages looprag
+end-to-end from the browser — create/list/delete collections, upload/list/status/delete documents,
+ask (query → cited answer), and view analytics — **mirroring loopmem's dashboard pattern
+exactly** (Unbreakable Rule 9). Extends the M17 **read-only** BFF (`GET /v1/dashboard/rag/*`, mints
+`rag:read`) to **read+write+delete** per-tenant for dashboard sessions, identical to how the memory
+dashboard mints `memory:read`+`memory:write` via its per-tenant broker.
+
+**Definition of done:**
+
+- [ ] Frontend pages under `dashboard/src/pages/rag/` (mirroring `pages/memory/`): **Collections** (create/list/delete), **Documents** (upload/ingest with async status / list / delete), **Ask/Playground** (query → cited answer with sources), **Analytics** (usage/cost/latency = the M5 summary).
+- [ ] Frontend consumes the BFF via `cloudFetch` to `/v1/dashboard/rag/*` (read via `useQuery`, mutate via `useMutation` + `ConfirmDialog` on destructive actions) — same shape as `pages/memory/entities.tsx`.
+- [ ] BFF write routes on `/v1/dashboard/rag` (loop-console): `POST /collections`, `POST /documents` (upload/ingest), `DELETE /collections/:id`, `DELETE /documents/:id`, `POST /answers` (ask), plus the existing `GET /collections` + `GET /analytics`. Browser JWT (`requireJWT`).
+- [ ] The dashboard broker mints a per-tenant `rag:read`+`rag:write`+`rag:delete` key for the session (vs the M17 read-only key) — mirroring `internal/loopmem/broker.go` + `api_keys.go`. `workspace_id == tenant_id` preserved.
+- [ ] The **6 data-plane invariants** hold on every BFF write route: Principal-resolved (never body), per-verb `rag:*` scope enforced at looprag, fail-closed, workspace-isolated, and the write path proven through the real edge (extend the M18 hermetic e2e OR a dashboard-BFF e2e asserting a tenant-A session cannot write/read tenant-B data).
+- [ ] Tests: frontend component/e2e (Playwright, mirroring the memory dashboard e2e) + loop-console BFF route tests (per-tenant write proxied with the minted key; fail-closed on missing JWT).
+- [ ] CHANGELOG (loop-console + dashboard); `/review` = READY_TO_MERGE.
+
+**Dependencies:** M17 (the read-only dashboard BFF to extend) + M20 (looprag registered/graduated). Both `[x]`.
+
+**Top risks:**
+
+1. **BFF write posture** — a dashboard session minting `rag:write`/`rag:delete` means a compromised browser token can mutate data. *Mitigation:* mirror loopmem's proven read+write dashboard broker exactly (short-lived JWT, workspace-scoped minted key, `ConfirmDialog` on destructive actions); the 6 invariants still gate every write.
+2. **Async ingestion UX** — document upload → embedding is asynchronous (pg-boss worker); the UI must surface real ingestion status/errors, not a fake "done". *Mitigation:* reuse looprag's document status model + poll, mirroring the memory dashboard's async patterns.
+
+---
+
 ## State-of-the-art references
 
 The reference pattern to **copy** (Unbreakable Rule 9) — loopmem is the validated implementation;
@@ -387,6 +415,7 @@ these are sibling repos + docs, not cloned peers under `knowledge-base/reference
 | `loopmem/packages/api/src/server/auth/**` + `app.ts` | internal | Reference auth: scope-hierarchy, `requireScopeOnPrincipal`, `/v1/admin/keys`, fail-closed | M10–M13 |
 | `loop-console/loop-console/internal/loopmem/{broker,admin_client}.go` + `routes/{forward_auth,mcp_resolve}.go` | internal | Model-B broker + 5-arg ForwardAuth + MCP binding | M14, M16, M18 |
 | `loop-console/loop-console/tests/e2e/edge_forward_auth_e2e_test.go` | internal | Hermetic edge proof (container upstream) — the #113 pattern | M18 |
+| `loop-console/dashboard/src/pages/memory/**` + `internal/routes/{memory_*,api_keys}.go` + `internal/loopmem/broker.go` | internal | The dashboard UI + read/write BFF + per-tenant broker to **copy** for the rag UI (8-page memory dashboard) | M21 |
 
 ---
 
