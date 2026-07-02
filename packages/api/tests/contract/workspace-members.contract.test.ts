@@ -25,7 +25,7 @@ const roleVerifier: AuthVerifier = {
   resolvePrincipal(token: string): Promise<Principal | null> {
     const entry = (Object.entries(KEYS) as [WorkspaceRole, string][]).find(([, k]) => k === token);
     return Promise.resolve(
-      entry === undefined ? null : { workspaceId: WS, userId: `u_${entry[0]}`, role: entry[0] },
+      entry === undefined ? null : { workspaceId: WS, userId: `u_${entry[0]}`, role: entry[0], scopes: ['rag:read', 'rag:write', 'rag:delete'] },
     );
   },
   verify(token: string): Promise<boolean> {

@@ -37,7 +37,7 @@ import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
@@ -391,7 +391,7 @@ async function reextractElements(
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
   for (const def of documentsRouteDefs) app.openAPIRegistry.registerPath(def);
 
-  app.post('/v1/documents/raw', async (c) => {
+  app.post('/v1/documents/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<PostRawBody>(c);
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
@@ -472,7 +472,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     );
   });
 
-  app.post('/v1/documents/url', async (c) => {
+  app.post('/v1/documents/url', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<PostUrlBody>(c);
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
@@ -536,7 +536,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     );
   });
 
-  app.get('/v1/documents', async (c) => {
+  app.get('/v1/documents', requireScopeOnPrincipal('rag:read'), async (c) => {
     const collectionId = c.req.query('collection_id');
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
     const items = await deps.repository.list(
@@ -549,14 +549,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     return c.json({ items: paginated }, 200);
   });
 
-  app.get('/v1/documents/:id', async (c) => {
+  app.get('/v1/documents/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
     return c.json(doc, 200);
   });
 
-  app.patch('/v1/documents/:id', async (c) => {
+  app.patch('/v1/documents/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
     const id = c.req.param('id');
     let body: UpdateDocumentInput;
     try {
@@ -570,7 +570,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     return c.json(updated, 200);
   });
 
-  app.delete('/v1/documents/:id', async (c) => {
+  app.delete('/v1/documents/:id', requireScopeOnPrincipal('rag:delete'), async (c) => {
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
@@ -611,7 +611,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   // failed doc; worker reads checkpoints + skips completed stages
   // (F-arch-4 fix in worker.ts). Only doc.status='failed' qualifies for
   // retry; other states return 422.
-  app.post('/v1/documents/:id/retry', async (c) => {
+  app.post('/v1/documents/:id/retry', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
@@ -640,7 +640,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   // ── r4-api-documents-file-upload T1.2: POST /v1/documents (multipart) ──
 
-  app.post('/v1/documents', async (c) => {
+  app.post('/v1/documents', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await c.req.parseBody();
 
@@ -669,7 +669,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   // ── r4-api-documents-file-upload T2.1: PUT /v1/documents/:id/raw ──
 
-  app.put('/v1/documents/:id/raw', async (c) => {
+  app.put('/v1/documents/:id/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
@@ -716,7 +716,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   // ── r4-api-documents-file-upload T2.2: PUT /v1/documents/:id/url ──
 
-  app.put('/v1/documents/:id/url', async (c) => {
+  app.put('/v1/documents/:id/url', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);

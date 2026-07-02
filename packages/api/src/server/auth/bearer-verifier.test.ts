@@ -58,13 +58,21 @@ describe('BearerAuthVerifier (constant-time compare + EC-4 length guard)', () =>
 });
 
 describe('BearerAuthVerifier.resolvePrincipal (legacy key → default-workspace owner)', () => {
-  it('resolves the valid legacy key to the seeded default owner (F-test-2)', async () => {
+  it('resolves the valid legacy key to the seeded default owner with RAG_DATA_SCOPES (F-test-2 + M10)', async () => {
     const v = new BearerAuthVerifier('my-key');
     await expect(v.resolvePrincipal('my-key')).resolves.toEqual({
       workspaceId: 'default',
       userId: 'default-owner',
       role: 'owner',
+      scopes: ['rag:read', 'rag:write', 'rag:delete'],
     });
+  });
+
+  it('M10 (ADR D3): the legacy key gets data scopes but NO admin scope on the scope axis', async () => {
+    const v = new BearerAuthVerifier('my-key');
+    const p = await v.resolvePrincipal('my-key');
+    expect(p?.scopes).not.toContain('rag:admin');
+    expect(p?.scopes).not.toContain('rag:platform-admin');
   });
 
   it('resolves a wrong key to null (→ 401 upstream)', async () => {

@@ -10,7 +10,7 @@ import type PgBoss from 'pg-boss';
 
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
-import { getPrincipal } from '../middleware/auth.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
@@ -69,7 +69,7 @@ export function registerDocumentsContentRoutes(
   for (const def of documentsContentRouteDefs) app.openAPIRegistry.registerPath(def);
 
   // GET /v1/documents/:id/content — returns metadata.raw_content
-  app.get('/v1/documents/:id/content', async (c) => {
+  app.get('/v1/documents/:id/content', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
@@ -85,7 +85,7 @@ export function registerDocumentsContentRoutes(
   });
 
   // GET /v1/documents/:id/summary — LLM-generated summary via pipeline
-  app.get('/v1/documents/:id/summary', async (c) => {
+  app.get('/v1/documents/:id/summary', requireScopeOnPrincipal('rag:read'), async (c) => {
     if (deps.pipeline === undefined) {
       return c.json({ error: 'pipeline_unavailable', detail: 'LLM pipeline not configured' }, 503);
     }
@@ -129,7 +129,7 @@ export function registerDocumentsContentRoutes(
   });
 
   // PUT /v1/documents/:id/file — multipart file replacement + re-ingest
-  app.put('/v1/documents/:id/file', async (c) => {
+  app.put('/v1/documents/:id/file', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) {
       return c.json({ error: 'queue_unavailable', detail: 'async ingest queue not configured' }, 503);
     }

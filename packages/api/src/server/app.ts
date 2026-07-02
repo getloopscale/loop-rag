@@ -40,6 +40,8 @@ import type { AuthVerifier } from './auth/auth-verifier.js';
 import { registerAnalyticsRoutes } from './handlers/analytics.js';
 import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
 import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
+import { consumeBootstrap } from './auth/bootstrap-store.js';
+import { registerAdminKeysRoutes } from './handlers/admin-keys.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
@@ -434,6 +436,15 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
   registerMembersRoutes(app, membersRepo);
+  // M12 edge-admin-mint: the scope-gated (`rag:admin`) per-tenant mint surface.
+  // The bootstrap consumer is pool-backed (undefined without a pool → the
+  // bootstrap path returns 503; a real rag:admin key still works).
+  registerAdminKeysRoutes(app, {
+    apiKeysRepo,
+    ...(options.pool !== undefined
+      ? { bootstrapConsumer: (): Promise<boolean> => consumeBootstrap(options.pool!) }
+      : {}),
+  });
   const elementsRepo = resolveElementsRepository(options);
   const docsDeps: Parameters<typeof registerDocumentsRoutes>[1] = {
     repository: documentsRepo,
