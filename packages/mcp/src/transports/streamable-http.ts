@@ -34,6 +34,16 @@ const LOCALHOST_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 
 const SESSION_HEADER = 'mcp-session-id';
 
+/** Max request-body bytes accepted before auth (MCP JSON-RPC frames are small). Guards
+ *  against a pre-auth memory-exhaustion DoS — a large body is rejected 413 before parsing. */
+const MAX_BODY_BYTES = 256 * 1024;
+
+/** Max concurrent MCP sessions — bounds listener memory (each holds a client + server). */
+const MAX_SESSIONS = 1024;
+
+/** Raised by readJsonBody when the request body exceeds MAX_BODY_BYTES. */
+class BodyTooLargeError extends Error {}
+
 export interface StreamableHttpOptions {
   readonly port: number;
   readonly host: string;
@@ -72,10 +82,25 @@ export function bearerFrom(header: string | undefined): string | undefined {
   return tok !== undefined && tok.length > 0 ? tok : undefined;
 }
 
-/** Read the full request body and JSON-parse it; returns undefined on empty/unparseable body. */
+/**
+ * Read the full request body (bounded) and JSON-parse it; returns undefined on
+ * empty/unparseable body. Throws BodyTooLargeError once the accumulated bytes exceed
+ * MAX_BODY_BYTES — the cap is enforced INCREMENTALLY (before buffering the whole body)
+ * so an oversized pre-auth POST cannot exhaust memory (CWE-400).
+ */
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    total += buf.length;
+    if (total > MAX_BODY_BYTES) {
+      // Stop accumulating and surface a 413 (the caller writes the response). Do NOT
+      // destroy the socket here — that would reset the connection before the 413 flushes.
+      throw new BodyTooLargeError(`request body exceeds ${MAX_BODY_BYTES} bytes`);
+    }
+    chunks.push(buf);
+  }
   if (chunks.length === 0) return undefined;
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -112,6 +137,13 @@ export async function connectStreamableHttp(options: StreamableHttpOptions): Pro
         const sessionId = req.headers[SESSION_HEADER];
         if (typeof sessionId === 'string' && sessions.has(sessionId)) {
           await sessions.get(sessionId)!.transport.handleRequest(req, res);
+          return;
+        }
+
+        // Bound the session table BEFORE buffering a new-session body (resource cap).
+        if (sessions.size >= MAX_SESSIONS) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32003, message: 'Service Unavailable: session limit reached' }, id: null }));
           return;
         }
 
@@ -157,6 +189,13 @@ export async function connectStreamableHttp(options: StreamableHttpOptions): Pro
         await server.connect(transport as unknown as Parameters<typeof server.connect>[0]);
         await transport.handleRequest(req, res, body);
       } catch (err: unknown) {
+        if (err instanceof BodyTooLargeError) {
+          if (!res.headersSent) {
+            res.writeHead(413, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32002, message: 'Payload Too Large' }, id: null }));
+          }
+          return;
+        }
         const message = err instanceof Error ? err.message : String(err);
         process.stderr.write(`[theo-rag-mcp] transport error: ${message}\n`);
         if (!res.headersSent) {

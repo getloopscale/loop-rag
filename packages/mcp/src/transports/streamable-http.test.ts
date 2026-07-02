@@ -97,6 +97,17 @@ describe('connectStreamableHttp over HTTP (localhost)', () => {
     await c2.close();
   });
 
+  it('rejects an oversized pre-auth body with 413 (CWE-400 guard)', async () => {
+    handle = await connectStreamableHttp({ host: '127.0.0.1', port: 0, buildClient: () => stubClient });
+    const huge = 'x'.repeat(300 * 1024); // > MAX_BODY_BYTES (256 KiB)
+    const res = await fetch(`http://127.0.0.1:${handle.port}/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { junk: huge } }),
+    });
+    expect(res.status).toBe(413);
+  });
+
   it('rejects an initialize with no bearer (401 fail-closed)', async () => {
     handle = await connectStreamableHttp({ host: '127.0.0.1', port: 0, buildClient: () => stubClient });
     const res = await fetch(`http://127.0.0.1:${handle.port}/`, {
