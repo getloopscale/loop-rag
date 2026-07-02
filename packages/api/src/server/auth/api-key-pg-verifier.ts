@@ -15,10 +15,31 @@ import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
+import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
+
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
-import type { AuthVerifier, Principal, WorkspaceRole } from './auth-verifier.js';
+import { DEFAULT_WORKSPACE_ID, type AuthVerifier, type Principal, type WorkspaceRole } from './auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
+import { isBootstrapAllowed } from './bootstrap-store.js';
 import { resolveScopes } from './scope-hierarchy.js';
+
+/**
+ * M12 — the `userId` sentinel a bootstrap-authenticated Principal carries, so the
+ * admin-mint handler can recognize the bootstrap path (consume-first) vs a real
+ * `rag:admin` key. Never a real user id (`user_id` FK is nullable/user-shaped).
+ */
+export const BOOTSTRAP_SUBJECT = '__bootstrap__';
+
+const BOOTSTRAP_TOKEN_ENV = 'LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN';
+
+/** Constant-time equality (length-guarded — EC-4 from bearer-verifier). */
+function tokensMatch(received: string, expected: string): boolean {
+  const a = Buffer.from(received, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
 
 /**
  * Resolve the production AuthVerifier for the composition root.
@@ -84,13 +105,33 @@ export function resolveAuthVerifier(
   const legacyKey = readApiKey(env);
   const legacyVerifier =
     legacyKey !== undefined ? new BearerAuthVerifier(legacyKey) : undefined;
+  // M12 — single-use bootstrap: an env token that authenticates as a synthetic
+  // platform-admin ONLY while admin_bootstrap.consumed=false (the mint handler
+  // flips it consume-first). Empty/whitespace env → disabled (fail-closed).
+  const bootstrapToken = env[BOOTSTRAP_TOKEN_ENV];
+  const bootstrapEnabled = bootstrapToken !== undefined && bootstrapToken.trim() !== '';
 
   return {
     async resolvePrincipal(token: string): Promise<Principal | null> {
       const fromDb = await apiKeyVerifier.resolvePrincipal(token);
       if (fromDb !== null) return fromDb;
       // Legacy compat bridge: LOOPKNOWLEDGE_API_KEY → default workspace.
-      return legacyVerifier ? legacyVerifier.resolvePrincipal(token) : null;
+      const fromLegacy = legacyVerifier ? await legacyVerifier.resolvePrincipal(token) : null;
+      if (fromLegacy !== null) return fromLegacy;
+      // M12 bootstrap bridge: only when the token matches the env bootstrap token
+      // (constant-time) AND the bootstrap has not been consumed. The DB is only
+      // queried in that narrow case — no per-request cost for normal tokens.
+      if (bootstrapEnabled && token !== '' && tokensMatch(token, bootstrapToken)) {
+        if (await isBootstrapAllowed(pool)) {
+          return {
+            workspaceId: DEFAULT_WORKSPACE_ID,
+            userId: BOOTSTRAP_SUBJECT,
+            role: 'member',
+            scopes: ['rag:platform-admin'],
+          };
+        }
+      }
+      return null;
     },
     async verify(token: string): Promise<boolean> {
       return (await this.resolvePrincipal(token)) !== null;
