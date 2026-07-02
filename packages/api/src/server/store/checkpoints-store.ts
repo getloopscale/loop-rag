@@ -20,7 +20,13 @@ export interface Checkpoint {
 }
 
 export interface CheckpointsRepository {
-  writeCheckpoint(docId: string, stage: IngestStage, outputRef: string | null): Promise<void>;
-  readCheckpoints(docId: string): Promise<Checkpoint[]>;
-  listCompletedStages(docId: string): Promise<string[]>;
+  // issue #60 — workspaceId scopes every checkpoint write/read at the store layer.
+  writeCheckpoint(
+    workspaceId: string,
+    docId: string,
+    stage: IngestStage,
+    outputRef: string | null,
+  ): Promise<void>;
+  readCheckpoints(workspaceId: string, docId: string): Promise<Checkpoint[]>;
+  listCompletedStages(workspaceId: string, docId: string): Promise<string[]>;
 }
