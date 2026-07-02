@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: added M21 Full RAG management dashboard UI (`/roadmap-feature rag-dashboard-ui`) to ROADMAP-edge-integration.md
 
 ### Changed
 
