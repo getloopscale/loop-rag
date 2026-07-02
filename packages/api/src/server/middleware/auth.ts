@@ -121,15 +121,40 @@ export function requireScopeOnPrincipal(required: RagScope): MiddlewareHandler {
 }
 
 /**
+ * M13 edge-fail-closed — parse `LOOPRAG_REQUIRE_CREDENTIAL`. Only the literal
+ * `"true"` (case-insensitive) or `"1"` (trimmed) enable fail-closed multi-tenant
+ * mode; everything else (incl. `"false"`, `"0"`, `"yes"`, empty, whitespace,
+ * unset) leaves the legacy single-tenant dev-default. Copied from loopmem
+ * `auth/middleware.ts:125-129` (Rule 9). STRICT by design — a loose truthy check
+ * would enable on `"false"` OR silently fail to enable on `"1"`.
+ */
+export function parseRequireCredentialEnv(raw: string | undefined): boolean {
+  if (raw === undefined) return false;
+  const v = raw.trim().toLowerCase();
+  return v === 'true' || v === '1';
+}
+
+/**
  * Build the bearer-auth middleware.
  *
  * @param verifier — optional override for testing or future auth impls.
  *   When omitted, constructs a BearerAuthVerifier from LOOPRAG_API_KEY env.
  *   When LOOPRAG_API_KEY is undefined → middleware passes through (auth disabled).
+ * @param opts.requireCredential — M13 fail-closed multi-tenant mode. When true,
+ *   a no-credential-configured request returns 401 instead of collapsing to the
+ *   privileged default owner Principal (invariant #5). Defaults from
+ *   `LOOPRAG_REQUIRE_CREDENTIAL` (read once at construction — hoisted); pass
+ *   explicitly for deterministic tests (an explicit `false` overrides the env).
  */
-export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
+export function bearerAuth(
+  verifier?: AuthVerifier,
+  opts: { readonly requireCredential?: boolean } = {},
+): MiddlewareHandler {
+  const requireCredential =
+    opts.requireCredential ?? parseRequireCredentialEnv(process.env['LOOPRAG_REQUIRE_CREDENTIAL']);
   return async (c, next): Promise<void | Response> => {
-    // Auth-exempt paths skip auth even when enabled.
+    // Auth-exempt paths skip auth even when enabled (healthz/openapi stay public,
+    // even under fail-closed mode — a locked-out liveness probe breaks orchestration).
     if (AUTH_EXEMPT_PATHS.has(c.req.path)) {
       await next();
       return;
@@ -138,6 +163,16 @@ export function bearerAuth(verifier?: AuthVerifier): MiddlewareHandler {
     // Resolve verifier: explicit > env-derived > disabled.
     const apiKey = readApiKey();
     if (verifier === undefined && apiKey === undefined) {
+      // M13: fail-closed multi-tenant mode forbids the no-credential DEFAULT
+      // collapse — a misconfigured multi-tenant deployment MUST reject rather than
+      // silently grant the `default` owner workspace (invariant #5).
+      if (requireCredential) {
+        c.header('WWW-Authenticate', 'Bearer');
+        return c.json(
+          { code: 'CREDENTIAL_REQUIRED', message: 'A credential is required (multi-tenant mode).' },
+          401,
+        );
+      }
       // Auth disabled — dev/alpha mode. Collapse to the default workspace's
       // seeded owner so downstream scoping + role gates have a Principal.
       c.set(PRINCIPAL_KEY, {
