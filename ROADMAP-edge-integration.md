@@ -375,7 +375,7 @@ closure).
 
 ---
 
-### M21 — [ ] Full RAG management dashboard UI [theo-cloud + dashboard — native]
+### M21 — [x] Full RAG management dashboard UI [theo-cloud + dashboard — native]
 
 **Objective:** Ship the user-facing **RAG dashboard UI** in theo-cloud so a human manages theo-rag
 end-to-end from the browser — create/list/delete collections, upload/list/status/delete documents,
