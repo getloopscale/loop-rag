@@ -1,0 +1,20 @@
+# M18 (review MEDIUM): the api Dockerfile COPYs packages/{api,core} wholesale, so
+# without this a stray .env or node_modules would bake into the image (secret-leak +
+# bloat). Exclude dev/test/secret artifacts from the build context.
+**/.env
+**/.env.*
+**/node_modules
+.git
+.gitignore
+**/*.test.ts
+**/__tests__
+**/tests
+**/dogfood
+**/coverage
+**/dist
+**/.turbo
+**/.vitest
+knowledge-base
+.claude
+docker-compose*.yml
+*.md
