@@ -134,6 +134,16 @@ curl -X POST http://localhost:8787/v1/answers \
 
 > **Tip** — Or bring the whole stack up at once with `docker compose up -d` (pgvector + api + worker).
 
+## Behind the LoopScale platform edge (Level-2 Model B)
+
+LoopKnowledge runs standalone (above) **and** as a graduated **Level-2 (Model B)** capability behind the
+unified LoopScale edge, reachable at **`/v1/rag/*`** with per-tenant isolation: the edge's ForwardAuth
+broker mints a per-request per-tenant key, so the customer key never reaches this service. Per-verb
+scopes — `rag:read` / `rag:write` / `rag:delete` (+ `rag:admin` for key lifecycle) — are enforced on
+every route. The end-to-end integration story (M10–M20) is in
+[`ROADMAP-edge-integration.md`](./ROADMAP-edge-integration.md); the Model-B decision + the 6-invariant
+closure is [ADR 0005](.claude/knowledge-base/adrs/0005-model-b-level-2-graduation.md).
+
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/) spec

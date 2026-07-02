@@ -309,7 +309,7 @@ analytics summary), workspace-scoped via the minted per-tenant key. Mirrors memo
 
 ---
 
-### M18 — [ ] Hermetic ForwardAuth e2e — the proof [loop-console — native] [KEYSTONE]
+### M18 — [x] Hermetic ForwardAuth e2e — the proof [loop-console — native] [KEYSTONE]
 
 **Objective:** The non-negotiable proof of invariant 6. Add the rag case to `tests/e2e` with real
 Traefik + real ForwardAuth + a real looprag **container** (`http://rag:8080` — the hermetic stack
@@ -333,7 +333,7 @@ the per-verb wall + fail-closed-at-edge + fail-closed-direct-to-service.
 
 ---
 
-### M19 — [ ] Dogfood live in the local-env [loopscale-workspace — native]
+### M19 — [x] Dogfood live in the local-env [loopscale-workspace — native]
 
 **Objective:** Prove the flow live in the browser on owned infra — `make up-local` + `make rag-up`,
 exercise `retrieve`/`ask` + an MCP tool through the real edge with a real `loopscale_live_*` key against
@@ -354,7 +354,7 @@ the real LLM/Postgres, recording a dogfood evidence file. The loopmem 2026-06-25
 
 ---
 
-### M20 — [ ] Register the capability + close the loop [looprag + loopscale-data docs]
+### M20 — [x] Register the capability + close the loop [looprag + loopscale-data docs]
 
 **Objective:** Register looprag as a graduated Level-2 capability — a row in `loopscale-data/README.md
 § 1`, pointers in looprag `CLAUDE.md`/`README.md`, and a decision note (Model-B + 6-invariant

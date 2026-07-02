@@ -19,6 +19,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.49] - 2026-07-02
+
+### Added
+- **looprag registered as a graduated Level-2 (Model B) capability + the loop closed** (#roadmap-M20). `loopscale-data/README.md § 1` now lists looprag as **Level 2 (Model B)** with the edge path `/v1/rag` and the per-verb scope model (`rag:read`/`rag:write`/`rag:delete` + `rag:admin`), replacing the generic "adopts the pattern" row. looprag `CLAUDE.md` + `README.md` gained an "Edge integration (Level-2 Model B)" pointer to `ROADMAP-edge-integration.md` and the new ADR. **ADR 0005** (`.claude/knowledge-base/adrs/0005-model-b-level-2-graduation.md`) records the Model-B decision and a 6-invariant closure table citing the shipped `file:line` evidence for each invariant (CWE-441 both halves, `workspace_id==tenant_id`, resolve-Principal, per-verb scope + anti-escalation, fail-closed, and the M18 hermetic e2e + M19 live dogfood proof). Docs-only; every claim cited to source-of-truth. (`loopscale-data/README.md`, `CLAUDE.md`, `README.md`, `.claude/knowledge-base/adrs/0005-model-b-level-2-graduation.md`)
+
 ## [0.0.0-rc.48] - 2026-07-02
 
 ### Fixed
