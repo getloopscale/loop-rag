@@ -459,6 +459,19 @@ export const cache_entries = pgTable(
   ],
 );
 
+/**
+ * M12 edge-admin-mint — single-use bootstrap flag for the admin key-mint path.
+ * One row (id=1, seeded by migration 0011). `THEORAG_ADMIN_BOOTSTRAP_TOKEN`
+ * authenticates as a synthetic platform-admin ONLY while `consumed=false`; the
+ * mint handler flips it (consume-first) so the bootstrap token mints exactly one
+ * admin key. Operator reset: `UPDATE admin_bootstrap SET consumed=false WHERE id=1`.
+ */
+export const admin_bootstrap = pgTable('admin_bootstrap', {
+  id: integer('id').primaryKey(),
+  consumed: boolean('consumed').notNull().default(false),
+  consumed_at: timestamp('consumed_at', { withTimezone: true }),
+});
+
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
