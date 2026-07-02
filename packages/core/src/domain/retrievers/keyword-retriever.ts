@@ -47,6 +47,9 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
       const filterRes = composeFilter(params.filter, builder);
       const collPh =
         params.collection !== undefined ? builder.bind(params.collection) : undefined;
+      // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
+      const wsPh =
+        params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
       const limitPh = builder.bind(params.top_k);
 
       // Code review #16: `to_tsquery` RAISES a Postgres syntax error on any
@@ -61,6 +64,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
       const conditions = ['c.text_search @@ ' + tsQueryExpr];
       if (filterRes.where !== '') conditions.push(filterRes.where);
       if (collPh !== undefined) conditions.push(`c.collection_id = ${collPh}`);
+      if (wsPh !== undefined) conditions.push(`c.workspace_id = ${wsPh}`);
 
       const sql = `
         SELECT
