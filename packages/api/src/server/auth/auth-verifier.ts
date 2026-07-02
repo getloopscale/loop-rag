@@ -20,6 +20,13 @@ export const DEFAULT_WORKSPACE_ID = 'default';
 export const DEFAULT_OWNER_USER_ID = 'default-owner';
 
 /**
+ * M12 — the `userId` sentinel a bootstrap-authenticated Principal carries so the
+ * admin-mint handler recognizes the bootstrap path (consume-first, mint-only). A
+ * pure-module constant (no pg/drizzle coupling). Never a real user id.
+ */
+export const BOOTSTRAP_SUBJECT = '__bootstrap__';
+
+/**
  * r4-api-workspace-members — a member's role within a workspace. owner > admin
  * > member. owner/admin may manage keys + members; member may use RAG.
  */
