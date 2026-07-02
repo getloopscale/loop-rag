@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { roleSatisfies } from '../auth/auth-verifier.js';
 import { RAG_DATA_SCOPES } from '../auth/scope-hierarchy.js';
-import { bearerAuth, getPrincipal, requireRole } from './auth.js';
+import { bearerAuth, getPrincipal, requireRole, requireScopeOnPrincipal, SCOPE_GUARD_MARKER } from './auth.js';
 
 describe('roleSatisfies', () => {
   it('owner satisfies every minimum', () => {
@@ -82,6 +82,48 @@ describe('bearerAuth — infra failure fails closed (F-auth-1)', () => {
     const res = await app.request('/v1/ping', { headers: { Authorization: 'Bearer anything' } });
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ error: 'service_unavailable' });
+  });
+});
+
+describe('requireScopeOnPrincipal (M11 — per-verb scope gate)', () => {
+  /** Build an app whose Principal carries `scopes`, gated by `required`. */
+  function appWithScopes(scopes: readonly string[], required: string) {
+    const app = new Hono<{ Variables: { principal: Principal } }>();
+    app.use('*', async (c, next) => {
+      c.set('principal', { workspaceId: 'ws1', userId: 'u1', role: 'member', scopes });
+      await next();
+    });
+    app.get('/guarded', requireScopeOnPrincipal(required), (c) => c.json({ ok: true }));
+    return app;
+  }
+
+  it('passes through when the scope is present', async () => {
+    const res = await appWithScopes(['rag:read'], 'rag:read').request('/guarded');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+  });
+
+  it('returns 403 INSUFFICIENT_SCOPE {required, actual} when the scope is absent', async () => {
+    const res = await appWithScopes(['rag:read'], 'rag:write').request('/guarded');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      code: 'INSUFFICIENT_SCOPE',
+      message: 'Required scope "rag:write" not held by this credential.',
+      required: 'rag:write',
+      actual: ['rag:read'],
+    });
+  });
+
+  it('platform-admin is 403 on every data verb (least privilege — NIST AC-6)', async () => {
+    for (const verb of ['rag:read', 'rag:write', 'rag:delete']) {
+      const res = await appWithScopes(['rag:platform-admin'], verb).request('/guarded');
+      expect(res.status, `platform-admin must 403 on ${verb}`).toBe(403);
+    }
+  });
+
+  it('the returned handler carries SCOPE_GUARD_MARKER === required (completeness seam)', () => {
+    const guard = requireScopeOnPrincipal('rag:delete') as unknown as Record<symbol, string>;
+    expect(guard[SCOPE_GUARD_MARKER]).toBe('rag:delete');
   });
 });
 
