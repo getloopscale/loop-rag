@@ -7,7 +7,8 @@ describe('elements table shape (r4-api-elements T3.1)', () => {
   it('test_elements_table_has_expected_columns', () => {
     const cols = Object.keys(getTableColumns(elements)).sort();
     expect(cols).toEqual(
-      ['collection_id', 'created_at', 'document_id', 'extra', 'id', 'index', 'kind', 'location', 'text'].sort(),
+      // issue #60 — workspace_id store-layer backstop column.
+      ['collection_id', 'created_at', 'document_id', 'workspace_id', 'extra', 'id', 'index', 'kind', 'location', 'text'].sort(),
     );
   });
 

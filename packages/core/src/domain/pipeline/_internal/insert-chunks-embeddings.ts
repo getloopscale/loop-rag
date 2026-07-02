@@ -43,9 +43,12 @@ export async function insertChunksAndEmbeddings(
     // the embedding INSERT below. DO NOTHING would not return a row on
     // conflict. UPDATE SET is effectively a no-op when text didn't change
     // (Postgres planner short-circuits) but always returns the existing id.
+    // issue #60 — workspace_id is derived from the authoritative parent document
+    // (the same source the 0012 backfill uses), so a chunk can never disagree with
+    // its document's workspace. The FK on document_id guarantees the subquery resolves.
     const chunkResult = await client.query<{ id: string }>(
-      `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title)
+       VALUES ($1, $2, (SELECT workspace_id FROM documents WHERE id = $2), $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text
        RETURNING id`,
       [

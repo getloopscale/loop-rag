@@ -106,13 +106,16 @@ export function registerChunksRoutes(
     if (doc === undefined) {
       return c.json({ error: 'document_not_found', id: docId }, 404);
     }
-    const page = await repository.listByDocumentId(docId, { limit, cursor });
+    const page = await repository.listByDocumentId(getPrincipal(c).workspaceId, docId, {
+      limit,
+      cursor,
+    });
     return c.json(page, 200);
   });
 
   app.get('/v1/chunks/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
     const id = c.req.param('id');
-    const chunk = await repository.getById(id);
+    const chunk = await repository.getById(getPrincipal(c).workspaceId, id);
     if (chunk === null) {
       return c.json({ error: 'chunk_not_found', id }, 404);
     }

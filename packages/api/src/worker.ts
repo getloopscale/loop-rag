@@ -243,7 +243,7 @@ export function createIngestJobHandler(
 
         // T3.4: listCompletedStages skip-on-retry REMOVED. writeCheckpoint
         // kept for audit (readCheckpoints still exists as public API).
-        await deps.checkpointsRepo.writeCheckpoint(docId, stage, result.outputRef);
+        await deps.checkpointsRepo.writeCheckpoint(workspaceId, docId, stage, result.outputRef);
       }
 
       // M9 EC-1 (review DC-HIGH-1): the storing stage already committed the

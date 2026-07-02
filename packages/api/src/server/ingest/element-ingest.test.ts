@@ -34,13 +34,14 @@ describe('ingestElements (T4.1)', () => {
     const before = elementMetrics.extracted_total;
     const n = await ingestElements({ repository, extract }, {
       documentId: 'doc_1',
+      workspaceId: 'default',
       collectionId: 'col_1',
       content: '# hi',
       format: 'markdown',
     });
     expect(n).toBe(2);
     expect(extract).toHaveBeenCalledOnce();
-    expect((await repository.listByDocumentId('doc_1')).items).toHaveLength(2);
+    expect((await repository.listByDocumentId('default', 'doc_1')).items).toHaveLength(2);
     expect(elementMetrics.extracted_total).toBe(before + 2);
   });
 
@@ -52,6 +53,7 @@ describe('ingestElements (T4.1)', () => {
     const before = elementMetrics.extract_failed_total;
     const n = await ingestElements({ repository, extract }, {
       documentId: 'doc_1',
+      workspaceId: 'default',
       collectionId: 'col_1',
       content: 'x',
       format: 'pdf',
@@ -66,6 +68,7 @@ describe('ingestElements (T4.1)', () => {
     const beforeFail = elementMetrics.extract_failed_total;
     const n = await ingestElements({ repository, extract }, {
       documentId: 'doc_1',
+      workspaceId: 'default',
       collectionId: 'col_1',
       content: '',
       format: 'text',

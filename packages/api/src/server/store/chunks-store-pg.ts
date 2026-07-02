@@ -26,6 +26,7 @@ function mapRow(row: ChunkRow): ChunkRecord {
   return {
     id: row.id,
     document_id: row.document_id,
+    workspace_id: row.workspace_id,
     collection_id: row.collection_id,
     index: row.index,
     text: row.text,
@@ -42,12 +43,14 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
 
   return {
     async listByDocumentId(
+      workspaceId: string,
       documentId: string,
       opts?: ListChunksOptions,
     ): Promise<PaginatedChunkList> {
       const limit = opts?.limit ?? DEFAULT_LIMIT;
       const cursorIndex = opts?.cursor ?? null;
       const conditions = [
+        eq(chunks.workspace_id, workspaceId),
         eq(chunks.document_id, documentId),
         ...(cursorIndex !== null ? [gt(chunks.index, cursorIndex)] : []),
       ];
@@ -63,19 +66,19 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
       return { items, next_cursor };
     },
 
-    async getById(chunkId: string): Promise<ChunkRecord | null> {
+    async getById(workspaceId: string, chunkId: string): Promise<ChunkRecord | null> {
       const rows = await db
         .select()
         .from(chunks)
-        .where(eq(chunks.id, chunkId))
+        .where(and(eq(chunks.workspace_id, workspaceId), eq(chunks.id, chunkId)))
         .limit(1);
       return rows[0] === undefined ? null : mapRow(rows[0]);
     },
 
-    async deleteByDocumentId(documentId: string): Promise<number> {
+    async deleteByDocumentId(workspaceId: string, documentId: string): Promise<number> {
       const result = await db
         .delete(chunks)
-        .where(eq(chunks.document_id, documentId))
+        .where(and(eq(chunks.workspace_id, workspaceId), eq(chunks.document_id, documentId)))
         .returning({ id: chunks.id });
       return result.length;
     },

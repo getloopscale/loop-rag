@@ -167,7 +167,7 @@ export function registerDocumentsContentRoutes(
     await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
 
     // EC-2: delete old chunks
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
+    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
 
     // EC-1: ready→pending transition + re-ingest
     await deps.repository.update(getPrincipal(c).workspaceId, id, {
@@ -188,12 +188,13 @@ export function registerDocumentsContentRoutes(
     const ei = deps.elementIngest;
     if (ei !== undefined) {
       try {
-        await ei.repository.deleteByDocumentId(id);
+        await ei.repository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
         // multipart content is flattened to text by fileToText above; extract
         // char_index over it (PDF bbox-via-ingest deferred — same unpdf worker
         // conflict as the create path; backlog r4-api-elements-pdf-bbox-ingest-unpdf-worker).
         await ingestElements(ei, {
           documentId: id,
+          workspaceId: getPrincipal(c).workspaceId,
           collectionId: doc.collection_id,
           content,
           format: 'text',
