@@ -31,6 +31,8 @@ export async function queryImpl(
       recency_bias: false,
       ...(opts.filter && { filter: opts.filter }),
       ...(opts.collection && { collection: opts.collection }),
+      // issue #61 — thread the tenant workspace into the retriever's chunk SELECT.
+      ...(opts.workspaceId && { workspaceId: opts.workspaceId }),
     });
 
     // R2.2: optional reranking post-retrieval
