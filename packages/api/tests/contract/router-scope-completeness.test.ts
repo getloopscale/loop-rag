@@ -20,7 +20,9 @@ import { requireRole, requireScopeOnPrincipal, ROLE_GUARD_MARKER, SCOPE_GUARD_MA
 
 const DATA_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const EXEMPT = new Set(['/v1/healthz', '/v1/openapi.json']);
-const ROLE_GATED_PREFIXES = ['/v1/members', '/v1/api_keys', '/v1/analytics'];
+// M17: /v1/analytics moved from role-gated to scope-gated (rag:read) — aligned with
+// loopmem's memory:read-gated metrics. It is now checked as a normal data route.
+const ROLE_GATED_PREFIXES = ['/v1/members', '/v1/api_keys'];
 
 function isRoleGatedPath(path: string): boolean {
   return ROLE_GATED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
@@ -133,7 +135,6 @@ describe('router scope-guard completeness (M11 T3.1 — CWE-441 data half)', () 
     for (const k of [
       'GET /v1/members', 'POST /v1/members', 'PATCH /v1/members/:user_id', 'DELETE /v1/members/:user_id',
       'POST /v1/api_keys', 'GET /v1/api_keys', 'DELETE /v1/api_keys/:id',
-      'GET /v1/analytics',
     ]) {
       expect(roleKeys.has(k), `${k} must carry requireRole`).toBe(true);
     }
@@ -141,8 +142,8 @@ describe('router scope-guard completeness (M11 T3.1 — CWE-441 data half)', () 
 
   it('scanner FLAGS a role-gated-prefix route missing its role guard (negative control)', () => {
     const probe = new Hono();
-    probe.get('/v1/analytics', (c) => c.json({})); // role-gated prefix, NO requireRole
-    expect(ungatedRoutes(probe.routes)).toContain('GET /v1/analytics');
+    probe.get('/v1/members', (c) => c.json({})); // role-gated prefix, NO requireRole
+    expect(ungatedRoutes(probe.routes)).toContain('GET /v1/members');
   });
 
   it('scanner DETECTS a role-guarded admin probe route (positive control)', () => {
