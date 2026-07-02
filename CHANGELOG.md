@@ -16,9 +16,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
-- **`packages/api/Dockerfile` now produces a bootable image (M18).** The image never booted: it copied a non-existent `packages/rag` dir (the workspace package is `packages/core` = `looprag`), copied an empty `packages/api/dist` (the api has no build step — it runs its TypeScript source via `tsx`), installed `--prod` (which dropped `tsx`), and its `CMD tsx src/server.ts` had neither the source nor tsx present. Rewritten to run the api the way it actually runs: copy the SOURCE of `packages/api` + `packages/core` (whose `exports` point at `src/*.ts`, transpiled by tsx), with `tsx` moved from devDependencies to dependencies so the `--prod` runtime keeps it. Verified: the container boots and `/v1/healthz` returns 200. This unblocks the loop-console hermetic ForwardAuth e2e (edge-integration M18), which builds this image. (`packages/api/Dockerfile`, `packages/api/package.json`)
 
 ### Security
+
+## [0.0.0-rc.48] - 2026-07-02
+
+### Fixed
+- **`packages/api/Dockerfile` now produces a bootable image (M18).** The image never booted: it copied a non-existent `packages/rag` dir (the workspace package is `packages/core` = `looprag`), copied an empty `packages/api/dist` (the api has no build step — it runs its TypeScript source via `tsx`), installed `--prod` (which dropped `tsx`), and its `CMD tsx src/server.ts` had neither the source nor tsx present. Rewritten to run the api the way it actually runs: copy the SOURCE of `packages/api` + `packages/core` (whose `exports` point at `src/*.ts`, transpiled by tsx), with `tsx` moved from devDependencies to dependencies so the `--prod` runtime keeps it. Verified: the container boots and `/v1/healthz` returns 200. This unblocks the loop-console hermetic ForwardAuth e2e (edge-integration M18), which builds this image. (`packages/api/Dockerfile`, `packages/api/package.json`)
 
 ## [0.0.0-rc.47] - 2026-07-02
 
