@@ -16,18 +16,28 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
-import { requireScopeOnPrincipal, SCOPE_GUARD_MARKER } from '../../src/server/middleware/auth.js';
+import { requireRole, requireScopeOnPrincipal, ROLE_GUARD_MARKER, SCOPE_GUARD_MARKER } from '../../src/server/middleware/auth.js';
 
 const DATA_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const EXEMPT = new Set(['/v1/healthz', '/v1/openapi.json']);
 const ROLE_GATED_PREFIXES = ['/v1/members', '/v1/api_keys', '/v1/analytics'];
 
-function isAllowlisted(path: string): boolean {
-  if (EXEMPT.has(path)) return true;
+function isRoleGatedPath(path: string): boolean {
   return ROLE_GATED_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
-/** Return the "METHOD /path" of every concrete /v1 data route lacking a scope guard. */
+function anyHandlerHasMarker(handlers: readonly unknown[], marker: symbol): boolean {
+  return handlers.some(
+    (h) => typeof h === 'function' && (h as unknown as Record<symbol, unknown>)[marker] !== undefined,
+  );
+}
+
+/**
+ * Return the "METHOD /path" of every concrete /v1 route that is NOT properly
+ * gated: a data route must carry a SCOPE guard; a role-gated-prefix route must
+ * carry a ROLE guard (asserted, not prefix-trusted — closes the role-axis blind
+ * spot). Exempt paths (healthz/openapi) are skipped.
+ */
 function ungatedRoutes(routes: readonly { method: string; path: string; handler: unknown }[]): string[] {
   const handlersByKey = new Map<string, unknown[]>();
   for (const r of routes) {
@@ -40,11 +50,11 @@ function ungatedRoutes(routes: readonly { method: string; path: string; handler:
   const ungated: string[] = [];
   for (const [key, handlers] of handlersByKey) {
     const path = key.slice(key.indexOf(' ') + 1);
-    if (isAllowlisted(path)) continue;
-    const hasGuard = handlers.some(
-      (h) => typeof h === 'function' && (h as unknown as Record<symbol, unknown>)[SCOPE_GUARD_MARKER] !== undefined,
-    );
-    if (!hasGuard) ungated.push(key);
+    if (EXEMPT.has(path)) continue;
+    const gated = isRoleGatedPath(path)
+      ? anyHandlerHasMarker(handlers, ROLE_GUARD_MARKER) // admin surface MUST carry a role gate
+      : anyHandlerHasMarker(handlers, SCOPE_GUARD_MARKER); // data route MUST carry a scope gate
+    if (!gated) ungated.push(key);
   }
   return ungated.sort();
 }
@@ -109,5 +119,35 @@ describe('router scope-guard completeness (M11 T3.1 — CWE-441 data half)', () 
     const probe = new Hono();
     probe.get('/v1/probe_open', (c) => c.json({}));
     expect(ungatedRoutes(probe.routes)).toContain('GET /v1/probe_open');
+  });
+
+  // Role axis (MEDIUM fix): admin surfaces must ACTUALLY carry requireRole — not
+  // be trusted by path prefix. A future un-gated admin verb fails the build too.
+  it('the admin surfaces carry a role guard (role-axis completeness)', () => {
+    const app = fullApp();
+    const roleKeys = new Set(
+      app.routes
+        .filter((r) => DATA_METHODS.has(r.method) && (r.handler as unknown as Record<symbol, unknown>)[ROLE_GUARD_MARKER] !== undefined)
+        .map((r) => `${r.method} ${r.path}`),
+    );
+    for (const k of [
+      'GET /v1/members', 'POST /v1/members', 'PATCH /v1/members/:user_id', 'DELETE /v1/members/:user_id',
+      'POST /v1/api_keys', 'GET /v1/api_keys', 'DELETE /v1/api_keys/:id',
+      'GET /v1/analytics',
+    ]) {
+      expect(roleKeys.has(k), `${k} must carry requireRole`).toBe(true);
+    }
+  });
+
+  it('scanner FLAGS a role-gated-prefix route missing its role guard (negative control)', () => {
+    const probe = new Hono();
+    probe.get('/v1/analytics', (c) => c.json({})); // role-gated prefix, NO requireRole
+    expect(ungatedRoutes(probe.routes)).toContain('GET /v1/analytics');
+  });
+
+  it('scanner DETECTS a role-guarded admin probe route (positive control)', () => {
+    const probe = new Hono();
+    probe.get('/v1/members', requireRole('admin'), (c) => c.json({}));
+    expect(ungatedRoutes(probe.routes)).not.toContain('GET /v1/members');
   });
 });

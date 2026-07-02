@@ -51,13 +51,21 @@ export function peekPrincipal(c: Context): Principal | undefined {
 }
 
 /**
+ * M11 — marker set on every `requireRole` handler so the router-completeness test
+ * can assert a role-gated route ACTUALLY carries a role gate (not merely trust it
+ * by path prefix). Symmetric to {@link SCOPE_GUARD_MARKER} — closes the role-axis
+ * blind spot so un-gating an admin verb fails the build too.
+ */
+export const ROLE_GUARD_MARKER: unique symbol = Symbol('rag.roleGuard');
+
+/**
  * r4-api-workspace-members — authz middleware. Returns 403 `insufficient_role`
  * when the request's Principal role is below `min`. Mount on management routes
  * (api_keys, members) AFTER the auth middleware. RAG routes do NOT use this —
  * any member may use them.
  */
 export function requireRole(min: WorkspaceRole): MiddlewareHandler {
-  return async (c, next): Promise<void | Response> => {
+  const guard: MiddlewareHandler = async (c, next): Promise<void | Response> => {
     const { role } = getPrincipal(c);
     if (!roleSatisfies(role, min)) {
       return c.json(
@@ -67,7 +75,15 @@ export function requireRole(min: WorkspaceRole): MiddlewareHandler {
     }
     await next();
   };
+  return Object.assign(guard, { [ROLE_GUARD_MARKER]: min });
 }
+
+/**
+ * The `rag:` scopes a route may require. `platform-admin` is granted to a
+ * credential but never *required* by a route (it only implies `rag:admin`), so it
+ * is intentionally excluded — typing the param prevents a silent-403 typo.
+ */
+export type RagScope = 'rag:read' | 'rag:write' | 'rag:delete' | 'rag:admin';
 
 /**
  * M11 edge-perverb-enforcement — marker set on every `requireScopeOnPrincipal`
@@ -85,7 +101,7 @@ export const SCOPE_GUARD_MARKER: unique symbol = Symbol('rag.scopeGuard');
  * gateway's provisioning credential is 403 on every data verb — least privilege
  * (NIST AC-6). The scope axis is independent of the role axis (`requireRole`).
  */
-export function requireScopeOnPrincipal(required: string): MiddlewareHandler {
+export function requireScopeOnPrincipal(required: RagScope): MiddlewareHandler {
   const guard: MiddlewareHandler = async (c, next): Promise<void | Response> => {
     const { scopes } = getPrincipal(c);
     if (!scopeSatisfies(scopes, required)) {
