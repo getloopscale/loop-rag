@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+- **`GET /v1/analytics` is now `rag:read`-scoped, not admin-role-gated (M17).** Aligns with theo-memory's `memory:read`-gated dashboard metrics: analytics aggregates the CALLER's OWN workspace `query_events` (`workspace_id==tenant_id`), so it is a read — a minted per-tenant dashboard key (role=member, scope `rag:read`) now reaches it, enabling the theo-cloud `/v1/dashboard/rag` BFF. `/v1/members` + `/v1/api_keys` (genuine management surfaces) STAY admin-role-gated; the router scope/role completeness contract test was updated to reflect analytics moving to the scope axis. Malformed `?since` still returns 422; no credential still 401 (fail-closed). (`packages/api/src/server/handlers/analytics.ts`) (#roadmap-M17)
 
 ### Deprecated
 
