@@ -99,7 +99,7 @@ describeIntegration('Elements read API (T5.1 integration)', () => {
       "INSERT INTO documents (id, collection_id, workspace_id, status, name, source_type) VALUES ('doc_other', 'col_other', 'ws_other', 'pending', 'd', 'raw')",
     );
     const repo = createPostgresElementsRepository(pool);
-    await repo.insertMany('col_other', [
+    await repo.insertMany('ws_other', 'col_other', [
       {
         id: `elt_${'z'.repeat(24)}`,
         document_id: 'doc_other',

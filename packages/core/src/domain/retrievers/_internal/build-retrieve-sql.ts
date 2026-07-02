@@ -29,6 +29,9 @@ export interface RetrieveSqlPlaceholders {
   /** Optional `$N` literal for the collection_id filter predicate.
    * Undefined means no collection filter. */
   collPh?: string | undefined;
+  /** issue #61 — optional `$N` literal for the workspace_id tenant-isolation
+   * predicate (2nd layer). Undefined means no workspace filter (raw single-tenant). */
+  wsPh?: string | undefined;
   /** `$N` literal for the LIMIT parameter. */
   limitPh: string;
 }
@@ -36,7 +39,7 @@ export interface RetrieveSqlPlaceholders {
 /** Build the cosine retrieval SQL template. Mirrors production exactly
  * (vector-retriever.ts lines 127-143 pre-R1.4.x.2). */
 export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
-  const whereClause = composeWhere(p.wherePh, p.collPh);
+  const whereClause = composeWhere(p.wherePh, p.collPh, p.wsPh);
   return `
         SELECT
           c.id,
@@ -56,9 +59,10 @@ export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
       `;
 }
 
-function composeWhere(wherePh: string, collPh?: string): string {
+function composeWhere(wherePh: string, collPh?: string, wsPh?: string): string {
   const parts: string[] = [];
   if (wherePh.length > 0) parts.push(wherePh);
   if (collPh !== undefined) parts.push(`c.collection_id = ${collPh}`);
+  if (wsPh !== undefined) parts.push(`c.workspace_id = ${wsPh}`);
   return parts.length > 0 ? `WHERE ${parts.join(' AND ')}` : '';
 }

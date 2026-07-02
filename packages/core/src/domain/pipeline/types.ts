@@ -90,6 +90,9 @@ export interface QueryOptions {
   top_k?: number;
   filter?: RetrieveParams['filter'];
   collection?: string;
+  /** issue #61 — tenant isolation 2nd layer; threaded to the retriever's chunk SELECT.
+   * Set by the API layer from the resolved Principal (never the client body). */
+  workspaceId?: string;
   /** R2.2: when true AND deps.reranker is present, rerank results. Default false. */
   rerank?: boolean;
   /** R2.2: max results to return after reranking. Defaults to top_k. */

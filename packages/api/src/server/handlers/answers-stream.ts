@@ -158,6 +158,8 @@ export async function pumpAnswerStream(
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
       collection: req.collection_id,
+      // issue #61 — 2nd-layer tenant isolation from the resolved Principal (via analytics ctx).
+      ...(analytics?.workspaceId !== undefined ? { workspaceId: analytics.workspaceId } : {}),
       signal: ac.signal,
       rerank: req.rerank ?? false,
       ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),

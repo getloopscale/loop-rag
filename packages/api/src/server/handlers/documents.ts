@@ -353,6 +353,7 @@ async function createOrReturnCached(
  */
 function elementAfterCreate(
   deps: DocumentsRoutesDeps,
+  workspaceId: string,
   collectionId: string,
   content: string | Uint8Array,
   format: ReturnType<typeof formatFromMime>,
@@ -360,7 +361,7 @@ function elementAfterCreate(
   const ei = deps.elementIngest;
   if (ei === undefined) return undefined;
   return async (documentId: string): Promise<void> => {
-    await ingestElements(ei, { documentId, collectionId, content, format });
+    await ingestElements(ei, { documentId, workspaceId, collectionId, content, format });
   };
 }
 
@@ -370,6 +371,7 @@ function elementAfterCreate(
  */
 async function reextractElements(
   deps: DocumentsRoutesDeps,
+  workspaceId: string,
   documentId: string,
   collectionId: string,
   content: string | Uint8Array,
@@ -380,12 +382,12 @@ async function reextractElements(
   // D4 best-effort: a delete/re-extract hiccup must NEVER turn the 202 into a
   // 500 (ingestElements is already guarded; the delete is guarded here too).
   try {
-    await ei.repository.deleteByDocumentId(documentId);
+    await ei.repository.deleteByDocumentId(workspaceId, documentId);
   } catch (err) {
     (ei.logger ?? console).warn?.(`[element-ingest] reextract delete failed for ${documentId}: ${String(err)}`);
     return;
   }
-  await ingestElements(ei, { documentId, collectionId, content, format });
+  await ingestElements(ei, { documentId, workspaceId, collectionId, content, format });
 }
 
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
@@ -468,7 +470,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const rawFormat = body.content_format ?? 'text';
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
-      elementAfterCreate(deps, body.collection_id, body.content, rawFormat),
+      elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, rawFormat),
     );
   });
 
@@ -532,7 +534,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // r4-api-elements (D4/D6): URL content is fetched as text → char_index elements.
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
-      elementAfterCreate(deps, body.collection_id, content, 'text'),
+      elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, content, 'text'),
     );
   });
 
@@ -663,7 +665,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // r4-api-elements-pdf-bbox-ingest-unpdf-worker.
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
-      elementAfterCreate(deps, parsed.collectionId, parsed.content, 'text'),
+      elementAfterCreate(deps, getPrincipal(c).workspaceId, parsed.collectionId, parsed.content, 'text'),
     );
   });
 
@@ -697,7 +699,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (cancelErr !== undefined) return cancelErr;
 
     // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
+    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     await deps.repository.update(getPrincipal(c).workspaceId, id, {
       status: 'pending',
       metadata: { ...doc.metadata, raw_content: body.content },
@@ -709,7 +711,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       }
     }
     // T4.2: replace stale elements with a fresh extraction over the new content.
-    await reextractElements(deps, id, doc.collection_id, body.content, body.content_format ?? 'text');
+    await reextractElements(deps, getPrincipal(c).workspaceId, id, doc.collection_id, body.content, body.content_format ?? 'text');
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
@@ -753,7 +755,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
 
     // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(id);
+    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     await deps.repository.update(getPrincipal(c).workspaceId, id, {
       status: 'pending',
       source_uri: safeUrl.toString(),
@@ -766,7 +768,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       }
     }
     // T4.2: re-extract elements over the freshly-fetched content.
-    await reextractElements(deps, id, doc.collection_id, content, 'text');
+    await reextractElements(deps, getPrincipal(c).workspaceId, id, doc.collection_id, content, 'text');
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });

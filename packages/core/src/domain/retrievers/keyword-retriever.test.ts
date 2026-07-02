@@ -55,4 +55,19 @@ describe('createKeywordRetriever — FTS input safety (regression #16)', () => {
     // once in the WHERE @@ match, once inside ts_rank(...)
     expect(occurrences).toBeGreaterThanOrEqual(2);
   });
+
+  // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
+  it('adds the c.workspace_id predicate when workspaceId is provided', async () => {
+    const cap: { sql?: string } = {};
+    const retriever = createKeywordRetriever({ pool: makeCapturingPool(cap) });
+    await retriever.retrieve(params({ query: 'x', workspaceId: 'ws-1' }));
+    expect(cap.sql).toContain('c.workspace_id =');
+  });
+
+  it('omits the workspace_id predicate when workspaceId is absent', async () => {
+    const cap: { sql?: string } = {};
+    const retriever = createKeywordRetriever({ pool: makeCapturingPool(cap) });
+    await retriever.retrieve(params({ query: 'x' }));
+    expect(cap.sql).not.toContain('c.workspace_id');
+  });
 });
