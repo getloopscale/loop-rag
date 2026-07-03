@@ -14,6 +14,8 @@ import { createInMemoryDocumentsRepository } from '../store/documents-store.js';
 import { syncConnection, type ConnectorSyncDeps } from './connector-sync.js';
 import { createCredentialVault } from './credential-vault.js';
 import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
+import { createNotionConnector } from './notion-connector.js';
+import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
 
 const WS = 'ws_a';
@@ -189,6 +191,53 @@ describe('connector-sync (M12 T4.2)', () => {
     await syncConnection(d, WS, id);
     // the sync enqueued the ingest job so the worker chunks + embeds the synced doc
     expect((queue.send as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === 'ingest_document')).toBe(true);
+  });
+
+  it('T3.1 — a Notion sync ingests each page via resolveIngest with external_id = page id (framework reuse)', async () => {
+    // A fake NotionClient → the real NotionConnector, dispatched through connectorFactory
+    // by provider_id='notion'. Proves the M12 sync runs a second provider unchanged.
+    const notionClient: NotionClient = {
+      search: vi.fn(async (): Promise<NotionSearchResult> => ({
+        pages: [
+          { id: 'notion-page-1', title: 'Doc One', lastEditedTime: '2026-07-03T10:00:00Z', archived: false },
+          { id: 'notion-page-2', title: 'Doc Two', lastEditedTime: '2026-07-02T10:00:00Z', archived: false },
+        ],
+        nextCursor: null,
+        hasMore: false,
+      })),
+      // Distinct content per page so the M11 sha256 no-op (content-addressed dedup)
+      // does not collapse the two into one — each page is a distinct document.
+      listBlockChildren: vi.fn(async (blockId: string): Promise<NotionBlockChildren> => ({
+        blocks: [{ id: `b-${blockId}`, type: 'paragraph', text: `body of ${blockId}`, hasChildren: false }],
+        nextCursor: null,
+        hasMore: false,
+      })),
+    };
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const cred: OAuthCredential = { accessToken: 'notion-tok', refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL,
+      provider_id: 'notion',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    const d: ConnectorSyncDeps = {
+      connectionsRepo,
+      documentsRepo,
+      vault,
+      tokenService: fakeTokenService(),
+      connectorFactory: (providerId) =>
+        providerId === 'notion' ? createNotionConnector(notionClient) : createGoogleDriveConnector(fakeDrive()),
+    };
+
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(2);
+    // external_id is the Notion page id (the M11 re-ingest primitive, reused)
+    expect(await documentsRepo.checkExternalId(WS, COL, 'notion-page-1')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'notion-page-2')).toBeDefined();
   });
 
   it('a revoked refresh_token flips the connection status (fail-closed, no retry)', async () => {
