@@ -32,6 +32,29 @@ const DocumentDeletedDataSchema = z
   })
   .strict();
 
+/**
+ * M11 ingest-robustness (ADR D3): granular lifecycle payloads.
+ * `document.ready` / `document.failed` mirror the created/deleted shape;
+ * `document.version_created` additionally carries the new `version` counter so
+ * a subscriber knows which revision was created without a follow-up GET.
+ */
+const DocumentLifecycleDataSchema = z
+  .object({
+    document_id: z.string(),
+    collection: z.string(),
+    occurred_at: z.string().datetime(),
+  })
+  .strict();
+
+const DocumentVersionCreatedDataSchema = z
+  .object({
+    document_id: z.string(),
+    collection: z.string(),
+    version: z.number().int().min(1),
+    occurred_at: z.string().datetime(),
+  })
+  .strict();
+
 const CollectionEventDataSchema = z
   .object({
     collection: z.string(),
@@ -65,6 +88,27 @@ export const WebhookPayloadSchema = z.discriminatedUnion('event_type', [
       event_id: z.string(),
       event_type: z.literal('document.status_changed'),
       data: DocumentStatusChangedDataSchema,
+    })
+    .strict(),
+  z
+    .object({
+      event_id: z.string(),
+      event_type: z.literal('document.ready'),
+      data: DocumentLifecycleDataSchema,
+    })
+    .strict(),
+  z
+    .object({
+      event_id: z.string(),
+      event_type: z.literal('document.failed'),
+      data: DocumentLifecycleDataSchema,
+    })
+    .strict(),
+  z
+    .object({
+      event_id: z.string(),
+      event_type: z.literal('document.version_created'),
+      data: DocumentVersionCreatedDataSchema,
     })
     .strict(),
   z

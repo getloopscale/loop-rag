@@ -29,6 +29,7 @@ function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     chunk_count: null,
     metadata: {},
     errors: [],
+    version: 1,
     sha256_hash: 'abc123',
     idempotency_key: null,
     created_at: new Date('2026-06-06T00:00:00Z'),
@@ -38,7 +39,7 @@ function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
 }
 
 describe('_mapRow (DB row → Document)', () => {
-  it('maps a minimal row preserving all 11 Document fields', () => {
+  it('maps a minimal row preserving all 13 Document fields', () => {
     const doc = _mapRow(makeRow());
     expect(doc.id).toBe('doc_test123');
     expect(doc.collection_id).toBe('col_test');
@@ -48,9 +49,18 @@ describe('_mapRow (DB row → Document)', () => {
     expect(doc.source_uri).toBeNull();
     expect(doc.sha256_hash).toBe('abc123');
     expect(doc.idempotency_key).toBeNull();
+    // M11: version + external_id must be mapped (regression guard).
+    expect(doc.external_id).toBeNull();
+    expect(doc.version).toBe(1);
     expect(doc.metadata).toEqual({});
     expect(doc.created_at).toBe('2026-06-06T00:00:00.000Z');
     expect(doc.updated_at).toBe('2026-06-06T00:00:00.000Z');
+  });
+
+  it('M11: maps external_id and a bumped version', () => {
+    const doc = _mapRow(makeRow({ external_id: 'ext-42', version: 3 }));
+    expect(doc.external_id).toBe('ext-42');
+    expect(doc.version).toBe(3);
   });
 
   it('preserves source_uri when source_type=url', () => {
