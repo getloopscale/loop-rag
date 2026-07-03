@@ -122,4 +122,18 @@ describe('M11 granular lifecycle events (ADR D3)', () => {
     expect(eventTypes).toContain('document.status_changed');
     expect(eventTypes).toContain('document.ready');
   });
+
+  it('a → failed transition enqueues status_changed + document.failed', async () => {
+    const deps = makeStubDeps();
+    const writer = createWebhookDeliveryWriter(deps);
+    await writer.recordStatusTransition({
+      doc_id: 'doc_1', workspace_id: 'default', from: 'processing', to: 'failed', at: new Date('2026-06-08'),
+    });
+    expect(deps.repo.recordDelivery).toHaveBeenCalledTimes(2);
+    const eventTypes = deps.repo.recordDelivery.mock.calls.map(
+      (call) => (call[0] as { payload: { event_type: string } }).payload.event_type,
+    );
+    expect(eventTypes).toContain('document.status_changed');
+    expect(eventTypes).toContain('document.failed');
+  });
 });
