@@ -61,4 +61,32 @@ describe('webhook OpenAPI ↔ runtime schema (issue #69)', () => {
     expect(props).toEqual(expect.arrayContaining(['id', 'name', 'url', 'collection_pattern', 'secret']));
     expect(props).not.toContain('events');
   });
+
+  // F-69-1 (review): the GET-list response was previously unguarded — assert it
+  // wraps the endpoint read-shape in `items`, not the old drifted `owEndpoint`.
+  it('GET /v1/webhook_endpoints list response documents `items` of the endpoint read-shape', async () => {
+    const get = (await spec()).paths['/v1/webhook_endpoints']?.get;
+    expect(get).toBeDefined();
+    const listSchema = get!.responses['200']?.content?.['application/json']?.schema;
+    const items = (listSchema?.properties?.['items'] ?? {}) as { type?: string; items?: OaSchema };
+    expect(items.type).toBe('array');
+    const el = Object.keys(items.items?.properties ?? {});
+    expect(el).toEqual(expect.arrayContaining(['id', 'name', 'url', 'collection_pattern']));
+    expect(el).not.toContain('events');
+  });
+
+  // Sec F2 (review): the create (201) response documents `secret` returned once;
+  // the read (GET /{id}) response documents `secret` as null (never retrievable).
+  it('create response allows a string `secret`; read response types `secret` as null', async () => {
+    const s = await spec();
+    const createSecret = JSON.stringify(
+      s.paths['/v1/webhook_endpoints']?.post?.responses['201']?.content?.['application/json']?.schema?.properties?.['secret'] ?? {},
+    );
+    const readSecret = JSON.stringify(
+      s.paths['/v1/webhook_endpoints/{id}']?.get?.responses['200']?.content?.['application/json']?.schema?.properties?.['secret'] ?? {},
+    );
+    expect(createSecret).toContain('string'); // create can return the secret
+    expect(readSecret).not.toContain('string'); // reads never promise a string secret
+    expect(readSecret).toContain('null');
+  });
 });
