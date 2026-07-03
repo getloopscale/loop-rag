@@ -247,7 +247,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M11 — [ ] Ingest robustness pack — document versioning + `external_id` re-ingest + granular lifecycle webhooks
+## M11 — [x] Ingest robustness pack — document versioning + `external_id` re-ingest + granular lifecycle webhooks
 
 **Objective:** Close the ingest-robustness gaps vs the RaaS field (Ragie: documents carry a `Version`; re-ingest updates in place; granular webhook events). An **honesty-first, EXTEND-not-reinvent** milestone (verified 2026-07-03 against the code): looprag ALREADY ships (a) HMAC-SHA256 **signed** webhooks (`packages/api/src/server/webhooks/webhook-signing.ts`, header `x-loopscale-webhook-signature`, per-endpoint `secret`), (b) worker-emitted lifecycle webhooks on every status transition (`webhook-delivery-writer.ts` → `document.status_changed`), and (c) TWO idempotency axes with return-existing + ON-CONFLICT race recovery (`documents.ts:279-324` — `sha256_hash` content-dedupe + client `idempotency_key`). M11 does NOT rebuild any of that. It delivers the THREE genuine gaps: (1) a **`version`** column on `documents` (absent today); (2) **`external_id`-driven re-ingest** — POSTing to an ingest route with an existing `(collection_id, external_id)` and *changed content* UPDATES the document in place and increments `version` (rather than a bare unique-violation), while unchanged content (sha256 match) stays an idempotent no-op; (3) **granular lifecycle webhook events** — refine the single `document.status_changed` into `document.ready` / `document.failed` and add a `document.version_created` event on a re-ingest version bump, reusing the existing signed-delivery + outbox infra. **Zero new runtime dependencies.**
 
@@ -290,6 +290,26 @@ M4 (filter parity + $not) ── independent quick win, no deps
 **Dependencies:** **M11** (external_id re-ingest = the idempotent re-sync primitive). Cross-repo coordination with **loop-console/loopscale-workspace** IF the blueprint places OAuth/creds/scheduling at the edge.
 **milestone_id:** `M12`
 **New risks:** (1) **Scope explosion** (OAuth + creds + sync + Drive in one milestone) — mitigated by making M12 the FOUNDATION + ONE connector; Notion/Slack/S3 are M13+. (2) **Secret handling** (OAuth tokens are credentials) — mitigated by the boundary ADR + never-log/never-return invariants + a security review lens. (3) **Platform-drift** (the data plane accreting platform concerns) — mitigated by the DIP boundary + the discovery-decided edge split. (4) **Positioning reversal** (contradicts the documented primitive stance) — accepted + recorded ([[project-connectors-platform-pivot]]); looprag keeps its answer-quality + isolation edge.
+
+---
+
+## M13 — [ ] Second OAuth connector (Notion) — prove the Connector framework generalizes
+
+**Objective:** Add **Notion** as the second OAuth connector, reusing the M12 `Connector` foundation end-to-end (credential vault, OAuth refresh service, sync worker, cursor, `resolveIngest`) — the ONLY new code should be a `NotionConnector` adapter + a Notion provider descriptor + the Notion OAuth token exchange. This proves the DIP boundary (`Connector` port) generalizes beyond one provider and unlocks the connector catalogue (M14+). Grounded in the same references (Nango's `providers.yaml` is multi-provider by design).
+
+**Why now:** M12 shipped the foundation + Google Drive. A framework claimed to be "pluggable" is unproven with one plugin. Notion is the natural second (OAuth2, a `search`/`blocks` content API, an incremental cursor) and a high-demand knowledge source. If adding Notion requires touching the vault / sync / route core, the M12 abstraction was wrong — this milestone is the test.
+
+**Definition of Done:**
+
+- [ ] **`NotionConnector` adapter** (infra) implementing the domain `Connector` port — `discover` (Notion `search` + pagination cursor) / `fetch` (page `blocks` → text); no core/vault/sync changes required beyond registering the provider.
+- [ ] **Notion provider descriptor** (authorize/token URLs, scopes) + Notion OAuth token exchange (reuse the `TokenRefresher` port shape; Notion tokens are long-lived — document the refresh semantics vs Google).
+- [ ] **Reuse proof:** the credential vault, `connections` table, sync worker, cursor, and `resolveIngest` are used UNCHANGED (a diff review shows the new code is an adapter + descriptor + route wiring, not core edits).
+- [ ] **Incremental sync + isolation + failure scenarios** mirror M12 (unchanged=no-op / changed=version bump via `external_id`; workspace-scoped; token revoked / API 429 / removed page handled with typed errors); real-PG isolation test.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; secrets never logged/returned; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** (the Connector foundation). `notionhq/client` (or raw REST) evaluated at `/deps-audit`.
+**milestone_id:** `M13`
+**New risks:** (1) **Framework leak** — if Notion needs a vault/sync change, the M12 abstraction is wrong; mitigated by treating any core edit as a design-review trigger. (2) **Notion token semantics differ** (long-lived, no refresh) — the `TokenRefresher` port must tolerate a no-refresh provider; documented. (3) **Content shape** — Notion blocks → text extraction fidelity; a fidelity test.
 
 ---
 

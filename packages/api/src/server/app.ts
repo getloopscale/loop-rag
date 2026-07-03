@@ -40,6 +40,7 @@ import type PgBoss from 'pg-boss';
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { consumeBootstrap } from './auth/bootstrap-store.js';
+import { createCredentialVault, type CredentialVault } from './connectors/credential-vault.js';
 import { registerAdminKeysRoutes } from './handlers/admin-keys.js';
 import { registerAnalyticsRoutes } from './handlers/analytics.js';
 import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
@@ -47,6 +48,7 @@ import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
+import { registerConnectorsRoutes } from './handlers/connectors.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
@@ -78,6 +80,11 @@ import { createInMemoryChunksRepository } from './store/chunks-store.js';
 import { createPostgresCollectionsRepository } from './store/collections-store-pg.js';
 import type { CollectionsRepository } from './store/collections-store.js';
 import { createInMemoryCollectionsRepository } from './store/collections-store.js';
+import { createPostgresConnectionsRepository } from './store/connections-store-pg.js';
+import {
+  createInMemoryConnectionsRepository,
+  type ConnectionsRepository,
+} from './store/connections-store.js';
 import { createPostgresDocumentsRepository } from './store/documents-store-pg.js';
 import type { DocumentsRepository } from './store/documents-store.js';
 import { createInMemoryDocumentsRepository } from './store/documents-store.js';
@@ -224,6 +231,10 @@ export interface CreateAppOptions {
    * in-memory variant to test CRUD/404/422 paths without a real pool.
    */
   readonly webhookEndpointsRepository?: WebhookEndpointsRepository;
+  /** M12 connector-foundation: injectable connections store (tests). */
+  readonly connectionsRepository?: ConnectionsRepository;
+  /** M12: 32-byte AES key (hex/base64) for the credential vault; falls back to env `CONNECTOR_VAULT_KEY`. */
+  readonly connectorVaultKey?: string;
   /** R4.1.7 T2.2 test seam — override chunks repository. */
   readonly chunksRepository?: ChunksRepository;
   /** r4-api-elements: override the ElementsRepository (tests / custom wiring). */
@@ -291,6 +302,32 @@ function resolveWebhookEndpointsRepository(options: CreateAppOptions): WebhookEn
   return options.pool === undefined
     ? createInMemoryWebhookEndpointsRepository()
     : createPostgresWebhookEndpointsRepository(options.pool);
+}
+
+function resolveConnectionsRepository(options: CreateAppOptions): ConnectionsRepository {
+  if (options.connectionsRepository !== undefined) return options.connectionsRepository;
+  return options.pool === undefined
+    ? createInMemoryConnectionsRepository()
+    : createPostgresConnectionsRepository(options.pool);
+}
+
+/**
+ * M12 credential vault: options → env `CONNECTOR_VAULT_KEY`.
+ *
+ * FAIL-CLOSED (review M12-SEC-01 BLOCKER): a real deployment (`options.pool`
+ * present) with no resolvable key returns `undefined` so the connect route
+ * refuses to accept credentials (503) rather than encrypt OAuth refresh tokens
+ * under a predictable source-constant key — that would make encryption-at-rest
+ * void, violating `loopscale-data/CLAUDE.md § Fail closed`. The fixed ephemeral key
+ * is confined to the in-memory (`pool === undefined`) dev/test path, where no
+ * real credentials are at stake.
+ */
+function resolveCredentialVault(options: CreateAppOptions): CredentialVault | undefined {
+  const key = options.connectorVaultKey ?? process.env['CONNECTOR_VAULT_KEY'];
+  if (key !== undefined && key !== '') return createCredentialVault(key);
+  if (options.pool !== undefined) return undefined; // fail-closed: no real key in prod
+  // Dev/test only (in-memory): a fixed 32-byte key so createApp works without env wiring.
+  return createCredentialVault(Buffer.alloc(32, 7));
 }
 
 /** Build embedder → retriever → pipeline chain (CC extraction from createApp). */
@@ -452,6 +489,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       : undefined;
   registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
   registerWebhookRoutes(app, webhookEndpointsRepo);
+  // M12 connector-foundation: create-connection + trigger-sync routes (rag:write).
+  registerConnectorsRoutes(app, {
+    connectionsRepo: resolveConnectionsRepository(options),
+    vault: resolveCredentialVault(options),
+    collectionsRepo,
+    ...(options.queue !== undefined ? { queue: options.queue } : {}),
+  });
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
