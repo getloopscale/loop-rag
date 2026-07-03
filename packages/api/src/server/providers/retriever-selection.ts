@@ -43,7 +43,18 @@ export interface RetrieverSelectionOptions {
  */
 export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Retriever {
   const { pool, embedder, overrides } = opts;
-  const vector = overrides?.vector ?? createVectorRetriever({ pool, embedder });
+  // M10 (ADR D1, /review ARCH-M10-03) — honor THEORAG_RECENCY_DECAY at the
+  // composition root so the documented env override is live (else the decay knob
+  // was always the default). Invalid/absent → undefined → RECENCY_DECAY_DEFAULT.
+  const envDecay = Number.parseFloat(process.env['THEORAG_RECENCY_DECAY'] ?? '');
+  const recencyDecay = Number.isFinite(envDecay) ? envDecay : undefined;
+  const vector =
+    overrides?.vector ??
+    createVectorRetriever({
+      pool,
+      embedder,
+      ...(recencyDecay !== undefined ? { recencyDecay } : {}),
+    });
   const keyword = overrides?.keyword ?? createKeywordRetriever({ pool });
   const hybrid = overrides?.hybrid ?? createHybridRetriever({ pool, embedder });
   const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid };

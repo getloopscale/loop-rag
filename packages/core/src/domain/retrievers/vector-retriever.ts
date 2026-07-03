@@ -29,7 +29,10 @@ import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 
 import { buildRetrieveSql } from './_internal/build-retrieve-sql.js';
+import { capChunksPerDocument } from './_internal/cap-per-document.js';
+import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
+import { applyRecencyBias } from './_internal/recency-bias.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
 import type { Retriever, VectorRetrieverOptions } from './types.js';
@@ -39,12 +42,32 @@ import type { Retriever, VectorRetrieverOptions } from './types.js';
  * issuing SQL (avoids raw pg `expected 1536 dimensions, not N` leak). */
 export const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
 
+/**
+ * M10 (ADR D1) — default recency decay. ~7-day half-life: the recency term
+ * `(1 - decay) ** hoursSinceIngestion` halves roughly every 168h. Overridable
+ * per-retriever via `VectorRetrieverOptions.recencyDecay` (set from
+ * `THEORAG_RECENCY_DECAY` at the composition root).
+ */
+export const RECENCY_DECAY_DEFAULT = 0.004;
+
+/**
+ * M10 (ADR D1/D2) — candidate-pool over-fetch. When `recency_bias` or
+ * `max_chunks_per_document` is active, fetch `top_k * FANOUT` (bounded by
+ * `POOL_MAX`) candidates so the recency re-weight + per-doc cap operate on a
+ * pool WIDER than `top_k` before the final truncation — otherwise recency could
+ * only reorder within the cosine-top_k winners and the cap could only shrink the
+ * result. When both knobs are OFF, the SQL LIMIT stays exactly `top_k`.
+ */
+export const RETRIEVAL_POOL_FANOUT = 5;
+export const RETRIEVAL_POOL_MAX = 200;
+
 interface RawRetrievalRow {
   id: string;
   text: string;
   index: number;
   metadata: unknown;
   document_id: string;
+  created_at: Date | string;
   document_name: string;
   document_metadata: unknown;
   score: string | number;
@@ -56,6 +79,10 @@ interface RawRetrievalRow {
  * Rule 13.5 DIP). */
 export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
   const { pool, embedder } = opts;
+  // M10 (ADR D1): injectable clock + decay for recency_bias (defaults keep
+  // production behaviour; tests inject a fixed clock).
+  const now = opts.now ?? Date.now;
+  const recencyDecay = opts.recencyDecay ?? RECENCY_DECAY_DEFAULT;
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
@@ -76,23 +103,9 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
           defer_to: 'R2.2',
         });
       }
-      // R1.4.x T2.2 (EC-5): `!= null` catches BOTH `undefined` and `null`.
-      // Strict `!== undefined` would let a caller bypass Zod with `null`
-      // and slip past this presence-guard silently.
-      if (params.max_chunks_per_document != null) {
-        throw new RetrieverError('max_chunks_per_document not implemented', null, {
-          feature: 'max_chunks_per_document',
-          supported: false,
-          defer_to: 'R2.2',
-        });
-      }
-      // R1.4.x T2.2 (ADR D4): Boolean(...) — same rationale as rerank above.
-      if (Boolean(params.recency_bias)) {
-        throw new RetrieverError('recency_bias not implemented', null, {
-          feature: 'recency_bias',
-          supported: false,
-        });
-      }
+      // M10 (T1.2 / T2.3): `max_chunks_per_document` + `recency_bias` are now
+      // implemented as post-retrieval transforms below (previously fail-fast
+      // deferred to R2.2). See `_internal/{cap-per-document,recency-bias}.ts`.
 
       // Empty top_k short-circuit (R0.1 EC-19 — top_k=0 allowed).
       if (params.top_k === 0) return [];
@@ -124,7 +137,17 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
       const wsPh =
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
-      const limitPh = builder.bind(params.top_k);
+      // M10 (ADR D1/D2, /review ARCH-M10-01) — OVER-FETCH so recency + cap run
+      // BEFORE top_k truncation, honoring the plan's order (recency changes which
+      // chunks are "top"; cap keeps a full diverse top_k). When BOTH knobs are OFF
+      // the SQL LIMIT stays exactly top_k → byte-identical to today.
+      const recencyOn = Boolean(params.recency_bias);
+      const capOn = params.max_chunks_per_document != null;
+      const fetchLimit =
+        recencyOn || capOn
+          ? Math.min(params.top_k * RETRIEVAL_POOL_FANOUT, RETRIEVAL_POOL_MAX)
+          : params.top_k;
+      const limitPh = builder.bind(fetchLimit);
       const sql = buildRetrieveSql({
         vecPh,
         wherePh: filterRes.where,
@@ -134,7 +157,26 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       });
 
       const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
-      return result.rows.map((row) => mapRow(row));
+
+      // Post-retrieval transforms over the over-fetched candidate pool.
+      // Order (ADR D1/D2 + edge-case EC-4): recency → map → cap → truncate top_k.
+      let rows = result.rows.map((row) => ({
+        ...row,
+        score:
+          typeof row.score === 'string' ? Number.parseFloat(row.score) : row.score,
+      }));
+      if (recencyOn) {
+        // Additive recency: keyed on chunks.created_at; injected clock; no
+        // mutate-on-read. When OFF, the SQL already LIMIT-ed to top_k → identical.
+        rows = applyRecencyBias(rows, now(), recencyDecay);
+      }
+      let chunks = rows.map((row) => mapRow(row));
+      if (capOn) {
+        chunks = capChunksPerDocument(chunks, params.max_chunks_per_document as number);
+      }
+      // Truncate the transformed pool back to the caller's top_k (no-op when the
+      // pool was already exactly top_k, i.e. both knobs OFF).
+      return recencyOn || capOn ? chunks.slice(0, params.top_k) : chunks;
     },
   };
 }
@@ -152,6 +194,7 @@ function mapRow(row: RawRetrievalRow): ScoredChunk {
     document_name: row.document_name,
     document_metadata: row.document_metadata ?? {},
     links: {},
+    content_type: extractContentType(row.metadata),
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {

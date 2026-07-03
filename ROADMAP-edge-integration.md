@@ -403,6 +403,53 @@ dashboard mints `memory:read`+`memory:write` via its per-tenant broker.
 
 ---
 
+### M22 — [x] Local-env dogfood parity for the RAG dashboard (`make up-local && make rag-up`) [theo-workspace — native]
+
+**Objective:** Make the M21 RAG dashboard **locally dogfood-able through the real edge** the same way
+theo-memory is (`make up-local` → provision → browser click-through), so unreleased dashboard code can
+be validated live before it reaches app-dev. Fix the one tooling gap that silently discarded the
+locally-built theo-cloud under test, and prove the full browser flow end-to-end.
+
+**Definition of done:**
+
+- [x] `dev/rag-up.sh` preserves `THEO_CLOUD_IMAGE`/`THEO_DASHBOARD_IMAGE` on the theo-cloud recreate (mirrors `dev/provision-model-b.sh`), so `make up-local && make rag-up` no longer defaults to the GHCR `:develop` image and fails to pull ("denied"), silently discarding the M21 dashboard BFF under test. (theo-workspace `2fdca68`)
+- [x] `make rag-up` completes end-to-end on an `up-local` stack: mint rag platform-admin → wire theo-cloud broker → reload edge → `GET /v1/rag/healthz` un-keyed = **401** (forward-auth-rag fail-closed).
+- [x] Live browser dogfood (real Chrome via `chrome-devtools-mcp`) — **ALL journeys**: login → RAG nav → **Collections** (create → `201` real `col_` id / list / **delete** via ConfirmDialog) → **Documents** (upload → async status **PENDING → READY** via the ingest worker + OpenAI embed / **delete**) → **Ask** (query → cited answer *"…is teal. [146wc5f]"*) → **Analytics** (real usage: ANSWERS 1, latency 9150 ms). Backend cross-check confirms the collection row in theo-rag pgvector scoped to the **caller's tenant** (Model B isolation from the Principal, not the body). Evidence: `knowledge-base/dogfood/evidence/2026-07-03-m21-rag-dashboard-live/`.
+- [x] **Bug caught + fixed in-cycle** (theo-cloud `c377d93`): M21 document ingest was broken — the BFF `data_client.IngestDocument` sent `text` where theo-rag's `/v1/documents/raw` requires `content` → `422` → `502` to the UI. Fixed (dedicated `ragRawIngestBody{content,…}`) + regression tests. The M21 BFF contract tests missed it (stubbed data client, never hit theo-rag's real schema). **Released in theo-cloud v0.20.1** (2026-07-03) — reaches app-dev on its next redeploy.
+- [ ] Follow-up (non-blocking): the local **register-proxy** returns a "verify email" redirect and the resulting identity cannot sign in when the local Kratos has email-verification disabled (had to create the identity via the Kratos admin API). Polish theo-cloud's register-proxy for the local (verification-off) case OR document the Kratos-admin dev-login step in the runbook. Also: the local full stack needs BOTH the api AND the `worker` process (`pnpm --filter @usetheo/rag-api worker`) — without the worker, uploads stay `PENDING`.
+
+**Dependencies:** M21 (the dashboard to dogfood) + M15/M14 (the edge + broker `make rag-up` drives). All `[x]`.
+
+**Top risks:**
+
+1. **`up-local` vs GHCR drift** — the fix defaults to `:local`; an operator running the GHCR flow (`make up`) then `make rag-up` now also gets `:local`. *Mitigation:* acceptable — the GHCR image cannot carry unreleased code under test anyway; the whole point of `rag-up` in this context is to validate local builds.
+
+---
+
+### M23 — [x] RAG dashboard design standardization (coherence with theo-memory) [theo-cloud + dashboard — native]
+
+**Objective:** Standardize the M21 RAG dashboard screens so they are **coherent with the rest of the
+dashboard** (the theo-memory section is the reference — Unbreakable Rule 9). A live-dogfood design
+critique scored the RAG section **62/100** on coherence: the pages use the `@usetheo/ui` primitives
+correctly, but three genuine incoherences remain. This milestone closes them — NOT a redesign, a
+standardization to the existing memory pattern.
+
+**Definition of done:**
+
+- [x] **P0 — RAG Overview landing page.** Add `dashboard/src/pages/rag.tsx` (`RagOverviewPage`) mirroring `pages/memory.tsx`: `PageShell` + KPI `StatTile` strip from `/v1/dashboard/rag/analytics` (loading skeleton + `intent="warning"` error) + a "Getting started" card + an "Explore" grid of cards (Collections / Documents / Ask / Analytics). Route `/rag` → Overview; Collections moves to `/rag/collections`. The RAG sidebar gains **Overview** as the first item. Every capability section opens on an Overview; RAG must too.
+- [x] **P1a — native `<select>` → design-system `Select`.** Replace the native `<select>` in `rag/documents.tsx` + `rag/ask.tsx` with `@usetheo/ui` `Select` (Radix — focus ring, keyboard nav, checkmarks). The rest of the dashboard uses zero native selects on data pages.
+- [x] **P1b — Alert intent semantics.** The 4 service-**load**-error Alerts (collections/documents/ask/analytics) change `intent="destructive"` → `intent="warning"` (matches memory; red is reserved for destructive user actions — the create-error Alert + ConfirmDialog stay `destructive`).
+- [x] **P2 — polish.** Short page titles matching memory (drop the "RAG " prefix → Collections/Documents/Ask/Analytics); analytics inline `style={}` grid → Tailwind; `DataTable` action column `align:'right'` (collections/documents); Ask "Answer" `<h3>` → `Card.Header`.
+- [x] Tests: component tests updated for the Overview page + the `Select` control + the route change; `tsc`/`eslint`/`vitest` green. Re-run the design-critic on the updated screens (design-critic re-score 90/100 SHIP) + live re-verify (all 5 screens navigated in Chrome). CHANGELOG; released as theo-cloud **v0.21.0** (PR #139, tag `v0.21.0`). Remaining non-blocking coherence item → theo-cloud #138.
+
+**Dependencies:** M21 (the dashboard being standardized). `[x]`.
+
+**Top risks:**
+
+1. **Route change breaks bookmarks/tests** — moving Collections from `/rag` to `/rag/collections`. *Mitigation:* keep `/rag` as the Overview + a redirect/route for `/rag/collections`; update the existing rag route/sidebar tests in the same commit.
+
+---
+
 ## State-of-the-art references
 
 The reference pattern to **copy** (Unbreakable Rule 9) — theo-memory is the validated implementation;

@@ -91,28 +91,108 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
     }
   });
 
-  it('EC-4: throws on max_chunks_per_document set', async () => {
+  it('test_retriever_caps_chunks_per_document_when_set (M10 T1.2)', async () => {
+    // d1 contributes 2 chunks (0.9, 0.8), d2 one (0.7); cap=1 → each doc once.
     const r = createVectorRetriever({
-      pool: fakePool(() => []),
+      pool: fakePool(() => [
+        { id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa', text: 'a', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.9 },
+        { id: 'chk_bbbbbbbbbbbbbbbbbbbbbbbb', text: 'b', index: 1, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.8 },
+        { id: 'chk_cccccccccccccccccccccccc', text: 'c', index: 0, metadata: {}, document_id: 'doc_2aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd2', document_metadata: {}, score: 0.7 },
+      ]),
       embedder: makeEmbedder(),
     });
-    const params = RetrieveParamsSchema.parse({
-      query: 'x',
-      max_chunks_per_document: 3,
-    });
-    await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
+    const params = RetrieveParamsSchema.parse({ query: 'x', max_chunks_per_document: 1 });
+    const out = await r.retrieve(params);
+    expect(out.map((c) => c.id)).toEqual(['chk_aaaaaaaaaaaaaaaaaaaaaaaa', 'chk_cccccccccccccccccccccccc']);
   });
 
-  it('EC-4: throws on recency_bias=true', async () => {
+  it('test_recency_true_reorders_toward_recent (M10 T2.3)', async () => {
+    const NOW = Date.parse('2026-07-03T00:00:00.000Z');
+    const HOUR = 3_600_000;
+    // old: high similarity but 10 days old; new: lower similarity, just ingested.
     const r = createVectorRetriever({
-      pool: fakePool(() => []),
+      pool: fakePool(() => [
+        { id: 'chk_oldoldoldoldoldoldoldold', text: 'old', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.9, created_at: new Date(NOW - 240 * HOUR) },
+        { id: 'chk_newnewnewnewnewnewnewnew', text: 'new', index: 0, metadata: {}, document_id: 'doc_2aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd2', document_metadata: {}, score: 0.5, created_at: new Date(NOW) },
+      ]),
+      embedder: makeEmbedder(),
+      now: () => NOW,
+      recencyDecay: 1 - 1e-6, // strong recency
+    });
+    const params = RetrieveParamsSchema.parse({ query: 'x', recency_bias: true });
+    const out = await r.retrieve(params);
+    expect(out[0]!.id).toBe('chk_newnewnewnewnewnewnewnew');
+  });
+
+  it('test_recency_false_is_byte_identical_to_baseline (M10 T2.3)', async () => {
+    const rows = () => [
+      { id: 'chk_oldoldoldoldoldoldoldold', text: 'old', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.9, created_at: new Date('2020-01-01T00:00:00Z') },
+      { id: 'chk_newnewnewnewnewnewnewnew', text: 'new', index: 0, metadata: {}, document_id: 'doc_2aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd2', document_metadata: {}, score: 0.5, created_at: new Date('2026-07-03T00:00:00Z') },
+    ];
+    const r = createVectorRetriever({ pool: fakePool(rows), embedder: makeEmbedder() });
+    const out = await r.retrieve(RetrieveParamsSchema.parse({ query: 'x' })); // recency off (default)
+    // SQL order preserved (old first by similarity); scores untouched.
+    expect(out.map((c) => c.id)).toEqual(['chk_oldoldoldoldoldoldoldold', 'chk_newnewnewnewnewnewnewnew']);
+    expect(out[0]!.score).toBe(0.9);
+  });
+
+  it('test_chunk_carries_content_type_default_text (M10 T3.1)', async () => {
+    const r = createVectorRetriever({
+      pool: fakePool(() => [
+        { id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa', text: 'a', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.9 },
+        { id: 'chk_bbbbbbbbbbbbbbbbbbbbbbbb', text: 'b', index: 1, metadata: { content_type: 'table' }, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.8 },
+      ]),
       embedder: makeEmbedder(),
     });
-    const params = RetrieveParamsSchema.parse({
-      query: 'x',
-      recency_bias: true,
+    const out = await r.retrieve(RetrieveParamsSchema.parse({ query: 'x' }));
+    expect(out[0]!.content_type).toBe('text'); // default
+    expect(out[1]!.content_type).toBe('table'); // metadata-sourced
+  });
+
+  it('test_cap_over_fetches_and_keeps_a_full_top_k (M10 /review ARCH-M10-01)', async () => {
+    // Proves the over-fetch fix: with a candidate pool wider than top_k, cap=1
+    // keeps a FULL top_k of DISTINCT documents (not a shrunk single chunk).
+    const capturedLimits: unknown[] = [];
+    const r = createVectorRetriever({
+      pool: fakePool((_sql, params) => {
+        capturedLimits.push(params[params.length - 1]); // LIMIT is the last bound param
+        return [
+          { id: 'chk_d1aaaaaaaaaaaaaaaaaaaaaa', text: 'a', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.99 },
+          { id: 'chk_d1bbbbbbbbbbbbbbbbbbbbbb', text: 'b', index: 1, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.98 },
+          { id: 'chk_d1cccccccccccccccccccccc', text: 'c', index: 2, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.97 },
+          { id: 'chk_d2aaaaaaaaaaaaaaaaaaaaaa', text: 'd', index: 0, metadata: {}, document_id: 'doc_2aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd2', document_metadata: {}, score: 0.90 },
+          { id: 'chk_d3aaaaaaaaaaaaaaaaaaaaaa', text: 'e', index: 0, metadata: {}, document_id: 'doc_3aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd3', document_metadata: {}, score: 0.85 },
+        ];
+      }),
+      embedder: makeEmbedder(),
     });
-    await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
+    const out = await r.retrieve(RetrieveParamsSchema.parse({ query: 'x', top_k: 3, max_chunks_per_document: 1 }));
+    // The SQL LIMIT was over-fetched (> top_k) because a knob was active...
+    expect(Number(capturedLimits[0])).toBeGreaterThan(3);
+    // ...so cap=1 still yields a full top_k of 3 DISTINCT documents (not 1 chunk).
+    expect(out.map((c) => c.document_id)).toEqual([
+      'doc_1aaaaaaaaaaaaaaaaaaaaaaa',
+      'doc_2aaaaaaaaaaaaaaaaaaaaaaa',
+      'doc_3aaaaaaaaaaaaaaaaaaaaaaa',
+    ]);
+  });
+
+  it('test_recency_is_near_noop_when_all_chunks_same_age (M10 /review EC-2)', async () => {
+    // Honest behavior pin: a batch-ingested corpus (identical created_at) gets an
+    // equal recency term for every chunk, so recency_bias does NOT reorder — nobody
+    // should later "fix" this into per-document recency.
+    const SAME = new Date('2026-07-03T00:00:00Z');
+    const r = createVectorRetriever({
+      pool: fakePool(() => [
+        { id: 'chk_hi1aaaaaaaaaaaaaaaaaaaaa', text: 'hi', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.9, created_at: SAME },
+        { id: 'chk_lo2aaaaaaaaaaaaaaaaaaaaa', text: 'lo', index: 0, metadata: {}, document_id: 'doc_2aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd2', document_metadata: {}, score: 0.5, created_at: SAME },
+      ]),
+      embedder: makeEmbedder(),
+      now: () => SAME.getTime() + 3_600_000,
+      recencyDecay: 1 - 1e-6, // strong decay, but same age ⇒ equal term ⇒ order held
+    });
+    const out = await r.retrieve(RetrieveParamsSchema.parse({ query: 'x', recency_bias: true }));
+    expect(out.map((c) => c.id)).toEqual(['chk_hi1aaaaaaaaaaaaaaaaaaaaa', 'chk_lo2aaaaaaaaaaaaaaaaaaaaa']);
   });
 
   it('T2.2 rerank_undefined_does_not_throw', async () => {
@@ -155,18 +235,20 @@ describe('createVectorRetriever — EC absorption (T2.1)', () => {
     await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
   });
 
-  it('vector_retriever_max_chunks_per_document_concrete_value_throws (EC-5)', async () => {
-    // R1.4.x T2.2 (EC-5): a concrete value (Zod-validated `number`) trips
-    // the NOT IMPLEMENTED guard.
+  it('test_max_chunks_per_document_concrete_value_no_longer_throws (M10 T1.2)', async () => {
+    // M10 activated the previously-deferred knob: a concrete value now caps
+    // (no-op here since each doc has one chunk) instead of throwing.
     const r = createVectorRetriever({
-      pool: fakePool(() => []),
+      pool: fakePool(() => [
+        { id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa', text: 'a', index: 0, metadata: {}, document_id: 'doc_1aaaaaaaaaaaaaaaaaaaaaaa', document_name: 'd1', document_metadata: {}, score: 0.9 },
+      ]),
       embedder: makeEmbedder(),
     });
     const params = {
       ...RetrieveParamsSchema.parse({ query: 'x' }),
-      max_chunks_per_document: 5 as unknown as number,
+      max_chunks_per_document: 5,
     };
-    await expect(r.retrieve(params)).rejects.toBeInstanceOf(RetrieverError);
+    await expect(r.retrieve(params)).resolves.toHaveLength(1);
   });
 
   it('vector_retriever_max_chunks_per_document_null_does_not_throw (EC-5)', async () => {

@@ -43,6 +43,7 @@ function chunk(id: string): ScoredChunk {
     document_name: 'fixture.md',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

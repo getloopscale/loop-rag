@@ -16,6 +16,7 @@ function chunk(id: string, document_id = `doc_${id}`): ScoredChunk {
     document_name: 'sample.txt',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

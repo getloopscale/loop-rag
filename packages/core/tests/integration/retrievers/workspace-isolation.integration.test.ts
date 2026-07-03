@@ -83,6 +83,40 @@ describeIntegration('issue #61 — retrieval workspace isolation (2nd layer)', (
     expect(owner[0]?.text).toBe(TEXT);
   });
 
+  it('test_new_knobs_do_not_leak_cross_tenant (M10 T4.2)', async () => {
+    // The M10 knobs must NEVER widen tenant scope: a WS_A query carrying
+    // recency_bias + max_chunks_per_document (+ reading content_type) returns zero
+    // WS_B rows; WS_B still gets its own chunk with content_type present.
+    await seedChunkUnderWsB();
+    const r = createVectorRetriever({ pool: await getPool(), embedder: stubEmbedder });
+
+    const wrong = await r.retrieve(
+      RetrieveParamsSchema.parse({
+        query: TEXT,
+        top_k: 10,
+        collection: COLLECTION,
+        workspaceId: WS_A,
+        recency_bias: true,
+        max_chunks_per_document: 5,
+      }),
+    );
+    expect(wrong).toHaveLength(0); // isolation holds with the knobs active
+
+    const owner = await r.retrieve(
+      RetrieveParamsSchema.parse({
+        query: TEXT,
+        top_k: 10,
+        collection: COLLECTION,
+        workspaceId: WS_B,
+        recency_bias: true,
+        max_chunks_per_document: 5,
+      }),
+    );
+    expect(owner).toHaveLength(1);
+    expect(owner[0]?.text).toBe(TEXT);
+    expect(owner[0]?.content_type).toBe('text');
+  });
+
   it('vector retriever isolates by workspace_id even WITHOUT a collection filter', async () => {
     await seedChunkUnderWsB();
     const r = createVectorRetriever({ pool: await getPool(), embedder: stubEmbedder });
