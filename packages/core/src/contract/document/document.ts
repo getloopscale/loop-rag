@@ -28,6 +28,8 @@ export const DocumentSchema = z
     status: DocumentStatusSchema,
     name: z.string().min(1),
     external_id: z.string().nullable().optional(),
+    /** M11 ingest-robustness (ADR D1): monotonic revision counter, 1 on create. */
+    version: z.number().int().min(1).default(1),
     size_bytes: z.number().int().min(0).nullable().optional(),
     page_count: z.number().nullable().optional(),
     chunk_count: z.number().int().min(0).nullable().optional(),

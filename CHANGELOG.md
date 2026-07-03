@@ -9,6 +9,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 - Roadmap: added milestone **M11 — Ingest robustness pack** (document versioning + `external_id` re-ingest + granular lifecycle webhooks) to `ROADMAP.md`. Honesty-first EXTEND-not-reinvent scope (signed webhooks + 2 idempotency axes already shipped; genuine gaps: `version` column + external_id-driven re-ingest + granular events).
+- **Document versioning + `external_id` re-ingest (M11):** a document now carries a `version` counter (starts at 1) and re-sending a document by its own `external_id` updates it in place — unchanged content is an idempotent no-op, changed content bumps the version and re-queues for processing. `external_id` (previously accepted at the API but dropped internally) is now a first-class stable identity, scoped per workspace + collection so a re-ingest never crosses a tenant boundary. Subscribers receive granular signed lifecycle webhooks — `document.ready`, `document.failed`, and `document.version_created` — alongside the existing `document.status_changed` (retained for backward compatibility). Zero new runtime dependency. (#roadmap-M11)
 
 ### Changed
 
