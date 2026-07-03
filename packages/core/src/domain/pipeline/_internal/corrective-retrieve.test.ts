@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
 import { createStubGrader } from '../../graders/stub-grader.js';
 import { createStubQueryRewriter } from '../../query-rewriter/index.js';
+import { createStubWebSearch } from '../../web-search/index.js';
 import type { Grader } from '../../graders/types.js';
 import type { QueryRewriter } from '../../query-rewriter/types.js';
 import type { Retriever } from '../../retrievers/types.js';
@@ -202,5 +203,123 @@ describe('correctiveRetrieve (M1)', () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]).toEqual(calls[0]); // re-retrieve same collection + filter
     expect(calls[1]!.collection).toBe('col_secret');
+  });
+});
+
+describe('correctiveRetrieve — M3 web fallback', () => {
+  const webChunk = chunk('web1', 'from the web');
+  // corpus-miss: original query 'q' → [irrelevant]; grader says not relevant;
+  // rewriter → 'q2'; re-retrieve 'q2' → [] (genuine miss).
+  function corpusMissDeps(webSearch?: PipelineDeps['webSearch']): {
+    d: PipelineDeps;
+    stubCalledWith: () => string[];
+  } {
+    const { retriever } = mapRetriever({ q: [chunk('1', 'irrelevant')], q2: [] });
+    const base = deps(retriever, createStubGrader({ relevant: false }), createStubQueryRewriter({ rewritten: 'q2' }));
+    const seen: string[] = [];
+    const wrapped: PipelineDeps['webSearch'] | undefined =
+      webSearch === undefined
+        ? undefined
+        : {
+            search: (query, opts) => {
+              seen.push(query);
+              return webSearch.search(query, opts);
+            },
+          };
+    return {
+      d: { ...base, ...(wrapped ? { webSearch: wrapped } : {}) },
+      stubCalledWith: () => seen,
+    };
+  }
+
+  it('web_fallback_fires_on_corpus_miss', async () => {
+    const { d, stubCalledWith } = corpusMissDeps(createStubWebSearch({ chunks: [webChunk] }));
+    const out = await correctiveRetrieve(d, 'q', { corrective: true, corrective_web_fallback: true });
+    expect(out).toEqual([webChunk]);
+    expect(stubCalledWith()).toEqual(['q']); // searched with the ORIGINAL question (EC-1)
+  });
+
+  it('web_fallback_off_by_default', async () => {
+    const { d, stubCalledWith } = corpusMissDeps(createStubWebSearch({ chunks: [webChunk] }));
+    const out = await correctiveRetrieve(d, 'q', { corrective: true }); // no flag
+    expect(out).toEqual([chunk('1', 'irrelevant')]); // original chunks, no web
+    expect(stubCalledWith()).toEqual([]); // web never called
+  });
+
+  it('web_fallback_skipped_without_port', async () => {
+    const { d } = corpusMissDeps(undefined); // no webSearch injected
+    const out = await correctiveRetrieve(d, 'q', { corrective: true, corrective_web_fallback: true });
+    expect(out).toEqual([chunk('1', 'irrelevant')]); // falls back to corpus
+  });
+
+  it('web_empty_returns_original_chunks', async () => {
+    const { d } = corpusMissDeps(createStubWebSearch({ chunks: [] })); // web found nothing
+    const out = await correctiveRetrieve(d, 'q', { corrective: true, corrective_web_fallback: true });
+    expect(out).toEqual([chunk('1', 'irrelevant')]); // never worse than today
+  });
+
+  it('web_fallback_no_op_without_corrective_flag', async () => {
+    // EC-4: corrective_web_fallback requires corrective:true — the whole block is
+    // skipped when corrective is off, so the flag is inert (returns the raw query).
+    const orig = [chunk('1', 'relevant')];
+    const { retriever } = mapRetriever({ q: orig });
+    const seen: string[] = [];
+    const d: PipelineDeps = {
+      ...deps(retriever, createStubGrader({ relevant: false }), createStubQueryRewriter({ rewritten: 'q2' })),
+      webSearch: {
+        search: (q) => {
+          seen.push(q);
+          return Promise.resolve([webChunk]);
+        },
+      },
+    };
+    // corrective OFF but web-fallback ON → the corrective block never runs.
+    const out = await correctiveRetrieve(d, 'q', { corrective_web_fallback: true });
+    expect(out).toEqual(orig);
+    expect(seen).toEqual([]); // web never called (no corrective)
+  });
+
+  it('cancellation_propagation_abort_propagates_into_web_fallback', async () => {
+    // T1.4 concurrency: an abort during the corpus-miss web search does not hang;
+    // the web adapter fail-softs on abort → corrective returns the original chunks.
+    const { retriever } = mapRetriever({ q: [chunk('1', 'irrelevant')], q2: [] });
+    const base = deps(retriever, createStubGrader({ relevant: false }), createStubQueryRewriter({ rewritten: 'q2' }));
+    const ac = new AbortController();
+    const d: PipelineDeps = {
+      ...base,
+      webSearch: {
+        // adapter-style: sees the aborted signal, fail-softs to [] (no hang).
+        search: (_q, opts) => {
+          expect(opts?.signal).toBe(ac.signal); // the signal IS forwarded
+          return Promise.resolve([]);
+        },
+      },
+    };
+    ac.abort();
+    const out = await correctiveRetrieve(d, 'q', {
+      corrective: true,
+      corrective_web_fallback: true,
+      signal: ac.signal,
+    });
+    expect(out).toEqual([chunk('1', 'irrelevant')]); // web []→ original chunks, no hang
+  });
+
+  it('web_fallback_not_called_when_reretrieve_nonempty', async () => {
+    // re-retrieve 'q2' returns a chunk → web is never consulted.
+    const { retriever } = mapRetriever({ q: [chunk('1', 'irrelevant')], q2: [chunk('2', 'better')] });
+    const base = deps(retriever, createStubGrader({ relevant: false }), createStubQueryRewriter({ rewritten: 'q2' }));
+    const seen: string[] = [];
+    const d: PipelineDeps = {
+      ...base,
+      webSearch: {
+        search: (q) => {
+          seen.push(q);
+          return Promise.resolve([webChunk]);
+        },
+      },
+    };
+    const out = await correctiveRetrieve(d, 'q', { corrective: true, corrective_web_fallback: true });
+    expect(out).toEqual([chunk('2', 'better')]);
+    expect(seen).toEqual([]); // web NOT called
   });
 });

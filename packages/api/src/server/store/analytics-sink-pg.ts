@@ -62,6 +62,7 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
           total_tokens: event.total_tokens ?? null,
           cache_hit: event.cache_hit ?? null,
           saved_latency_ms: event.saved_latency_ms ?? null,
+          web_fallback_used: event.web_fallback_used ?? null,
         });
       } catch (err) {
         // FAIL-SOFT (ADR D2): never throw — analytics must not break the request.
