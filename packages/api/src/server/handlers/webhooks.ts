@@ -19,6 +19,7 @@ import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import {
   CreateWebhookEndpointParamsSchema,
   UpdateWebhookEndpointParamsSchema,
+  WebhookEndpointSchema,
 } from 'looprag/contract/webhook';
 import type { Context } from 'hono';
 
@@ -34,14 +35,16 @@ function notFound(c: Context, id: string): Response {
 }
 
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
-const owEndpoint = oz.object({ id: oz.string(), url: oz.string(), events: oz.array(oz.string()), active: oz.boolean() }).passthrough();
+// Issue #69: schemas are the core Zod source-of-truth (single definition shared
+// with runtime validation) — never hand-written, so the spec cannot drift.
+const owEndpoint = WebhookEndpointSchema;
 const owErr = oz.object({ error: oz.string() }).passthrough();
 const owSEC = [{ bearerAuth: [] }];
 const owJsonErr = (description: string) => ({ description, content: { 'application/json': { schema: owErr } } });
 const webhookRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/webhook_endpoints', security: owSEC, tags: ['webhooks'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ url: oz.string(), events: oz.array(oz.string()).optional() }).passthrough() } } } },
+    request: { body: { content: { 'application/json': { schema: CreateWebhookEndpointParamsSchema } } } },
     responses: { 201: { description: 'Endpoint created (secret returned once)', content: { 'application/json': { schema: owEndpoint } } }, 422: owJsonErr('Validation error') },
   }),
   createRoute({
@@ -56,7 +59,7 @@ const webhookRouteDefs = [
   }),
   createRoute({
     method: 'patch', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({}).passthrough() } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: UpdateWebhookEndpointParamsSchema } } } },
     responses: { 200: { description: 'Updated endpoint', content: { 'application/json': { schema: owEndpoint } } }, 404: owJsonErr('Not found'), 422: owJsonErr('Validation error') },
   }),
   createRoute({
