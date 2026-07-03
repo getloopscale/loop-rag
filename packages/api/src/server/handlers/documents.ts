@@ -689,10 +689,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    // EC-3: cancel active job (DRY via tryCancelActiveJob)
-    const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
-    if (cancelErr2 !== undefined) return cancelErr2;
-
     // Issue #68: a failing upstream fetch is a typed error (502/413), never an
     // unhandled 500. Truly unexpected errors still fail loud (re-thrown).
     let content: string;
@@ -704,6 +700,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
       throw err;
     }
+
+    // EC-3 + issue #70: cancel the active job ONLY after the fetch succeeds — a
+    // failed fetch (502 above) must not cancel the in-flight job and strand the
+    // document in `processing` (fetch-first, mutate-second — same as #68).
+    const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
+    if (cancelErr2 !== undefined) return cancelErr2;
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);

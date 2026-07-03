@@ -18,6 +18,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 - `POST /v1/documents/url` and `PUT /v1/documents/:id/url` now return a **typed** error when the upstream URL cannot be fetched — `502 url_fetch_failed` for a network/TLS/DNS/connection failure or a non-2xx upstream response, and `413 url_content_too_large` when the body exceeds the size cap — instead of an unhandled `500 Internal Server Error` (`TypeError: fetch failed`). A failing or unreachable source URL is an expected condition, not a server crash. (#68)
+- The published OpenAPI (`/v1/openapi.json`) for the webhook-endpoint routes now matches the API: `POST /v1/webhook_endpoints` documents the required `name` field (and `collection_pattern`/`active`), the `PATCH` route documents its update fields, and the response documents `name`/`collection_pattern`/`secret` — the previous spec documented a non-existent `events` field and omitted `name`, so a client generated from it got a `422`. The route schemas are now derived from the single Zod source-of-truth, preventing recurrence. (#69)
+- `PUT /v1/documents/:id/url` no longer cancels the in-flight ingest job before fetching the new URL: a failed fetch now leaves the document and its active job untouched (the job is cancelled only after the new content is successfully fetched), so a transient fetch failure can no longer strand a document in `processing` with no live job. (#70)
 
 ### Security
 
