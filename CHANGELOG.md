@@ -8,9 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- **Notion connector (M13):** looprag can now sync Notion pages into a collection, reusing the M12 connector framework unchanged (credential vault, sync worker, `external_id` re-ingest, OAuth token service). Notion pages map to documents by page id (unchanged = no-op, changed = version bump); incremental sync via a `last_edited_time` watermark. Long-lived Notion tokens (no refresh) + recursive block→text extraction. Zero new runtime dependency. (#roadmap-M13)
-- Roadmap: added milestone **M13 — Second OAuth connector (Notion)** to `ROADMAP.md` — proves the M12 Connector framework generalizes beyond one provider (new code = a NotionConnector adapter + descriptor only; vault/sync/resolveIngest reused unchanged).
-- **Connector foundation + Google Drive (OAuth) (M12):** looprag can now sync documents from an external data source. A pluggable `Connector` foundation with a workspace-scoped credential vault (AES-256-GCM at rest, tokens never logged), a Google Drive OAuth adapter, and an incremental sync that maps each Drive file to a stable `external_id` and ingests via the M11 re-ingest primitive (unchanged = no-op, changed = version bump). Opens the platform direction. Zero KMS dependency. (#roadmap-M12)
 
 ### Changed
 
@@ -21,6 +18,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.54] - 2026-07-03
+
+### Added
+- **Notion connector (M13):** looprag can now sync Notion pages into a collection, reusing the M12 connector framework unchanged (credential vault, sync worker, `external_id` re-ingest, OAuth token service). Notion pages map to documents by page id (unchanged = no-op, changed = version bump); incremental sync via a `last_edited_time` watermark. Long-lived Notion tokens (no refresh) + recursive block→text extraction. Zero new runtime dependency. (#roadmap-M13)
+- Roadmap: added milestone **M13 — Second OAuth connector (Notion)** to `ROADMAP.md` — proves the M12 Connector framework generalizes beyond one provider (new code = a NotionConnector adapter + descriptor only; vault/sync/resolveIngest reused unchanged).
+- **Connector foundation + Google Drive (OAuth) (M12):** looprag can now sync documents from an external data source. A pluggable `Connector` foundation with a workspace-scoped credential vault (AES-256-GCM at rest, tokens never logged), a Google Drive OAuth adapter, and an incremental sync that maps each Drive file to a stable `external_id` and ingests via the M11 re-ingest primitive (unchanged = no-op, changed = version bump). Opens the platform direction. Zero KMS dependency. (#roadmap-M12)
 
 ## [0.0.0-rc.53] - 2026-07-03
 
