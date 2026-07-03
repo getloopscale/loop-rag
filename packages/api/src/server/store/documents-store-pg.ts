@@ -24,7 +24,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { documents, type DocumentRow } from '@usetheo/rag/vectorstore';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -58,6 +58,8 @@ export function _mapRow(row: DocumentRow): Document {
     source_uri: row.source_uri,
     sha256_hash: row.sha256_hash,
     idempotency_key: row.idempotency_key,
+    external_id: row.external_id,
+    version: row.version,
     metadata: (row.metadata as Record<string, unknown> | null) ?? {},
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
@@ -113,6 +115,10 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           source_uri: input.source_uri ?? null,
           sha256_hash: input.sha256_hash,
           idempotency_key: input.idempotency_key ?? null,
+          // M11 ingest-robustness: external_id is no longer dropped at this
+          // boundary — it is the caller's stable document identity that drives
+          // the re-ingest path. `version` falls to the DB default (1).
+          external_id: input.external_id ?? null,
           metadata: input.metadata ?? {},
         })
         .returning();
@@ -287,6 +293,69 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .limit(1);
       const row = rows[0];
       return row === undefined ? undefined : _mapRow(row);
+    },
+
+    async checkExternalId(
+      workspaceId: string,
+      collection_id: string,
+      external_id: string,
+    ): Promise<Document | undefined> {
+      // M11 ingest-robustness (ADR D2): scoped by (workspace_id, collection_id)
+      // per the partial unique idx documents_collection_external_id_unique
+      // WHERE external_id IS NOT NULL. Empty string is a structural fail-fast
+      // sentinel (never a real external_id), so it MUST NOT match.
+      if (external_id === '') return undefined;
+      const rows = await db
+        .select()
+        .from(documents)
+        .where(
+          and(
+            eq(documents.workspace_id, workspaceId),
+            eq(documents.collection_id, collection_id),
+            eq(documents.external_id, external_id),
+          ),
+        )
+        .limit(1);
+      const row = rows[0];
+      return row === undefined ? undefined : _mapRow(row);
+    },
+
+    async updateWithVersionBump(
+      workspaceId: string,
+      id: string,
+      input: CreateDocumentInput,
+    ): Promise<Document | undefined> {
+      // M11 ingest-robustness (ADR D2): update-in-place on an external_id
+      // re-ingest with changed content. SELECT FOR UPDATE serialises concurrent
+      // re-ingests on the same row (mirrors `update`); the counter is bumped
+      // via `version + 1` so a lost update cannot skip a revision. Status resets
+      // to 'pending' so the worker re-processes the new content.
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select()
+          .from(documents)
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .for('update')
+          .limit(1);
+        const existingRow = existing[0];
+        if (existingRow === undefined) return undefined;
+
+        const [updated] = await tx
+          .update(documents)
+          .set({
+            name: input.name,
+            source_type: input.source_type,
+            source_uri: input.source_uri ?? null,
+            sha256_hash: input.sha256_hash,
+            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            status: 'pending',
+            version: sql`${documents.version} + 1`,
+            updated_at: new Date(),
+          })
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .returning();
+        return updated === undefined ? undefined : _mapRow(updated);
+      });
     },
   };
 }

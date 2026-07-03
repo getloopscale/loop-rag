@@ -29,6 +29,16 @@ export interface Document {
   readonly source_uri: string | null;
   readonly sha256_hash: string;
   readonly idempotency_key: string | null;
+  /**
+   * M11 ingest-robustness: the caller's OWN stable document identifier
+   * (unique per collection). The identity across re-ingests — a re-send with
+   * the same `(collection_id, external_id)` updates in place (see
+   * `checkExternalId` / `updateWithVersionBump`). Was dormant before M11
+   * (accepted at the API contract but dropped at this boundary).
+   */
+  readonly external_id: string | null;
+  /** M11 (ADR D1): monotonic revision counter; 1 on create, +1 per external_id re-ingest with changed content. */
+  readonly version: number;
   readonly metadata: Readonly<Record<string, unknown>>;
   readonly created_at: string;
   readonly updated_at: string;
@@ -41,6 +51,8 @@ export interface CreateDocumentInput {
   readonly source_uri?: string | null;
   readonly sha256_hash: string;
   readonly idempotency_key?: string | null;
+  /** M11: the caller's stable document id (nullable/optional; drives external_id re-ingest). */
+  readonly external_id?: string | null;
   readonly metadata?: Record<string, unknown>;
 }
 
@@ -104,6 +116,31 @@ export interface DocumentsRepository {
     id: string,
     transitionToDeleting: boolean,
   ): Promise<boolean>;
+  /**
+   * M11 ingest-robustness (ADR D2): external_id re-ingest lookup. Returns the
+   * existing document when a row in the SAME workspace+collection already
+   * carries the given `external_id` (the caller's stable document identity).
+   * Scoped by `(workspaceId, collection_id)` — the update MUST NOT cross
+   * tenant/collection boundaries (isolation invariant). Mirrors the
+   * `checkContentHash` shape so the handler offers a uniform re-ingest path.
+   */
+  checkExternalId(
+    workspaceId: string,
+    collection_id: string,
+    external_id: string,
+  ): Promise<Document | undefined>;
+  /**
+   * M11 ingest-robustness (ADR D2): update a document in place on an
+   * external_id re-ingest whose content changed — replace name/source/hash/
+   * metadata, reset status to `pending` (re-queue), and increment `version`.
+   * Mirrors llama-index `_handle_upserts` (update-if-hash-differs). Returns the
+   * updated document, or undefined when the id is not in the caller's workspace.
+   */
+  updateWithVersionBump(
+    workspaceId: string,
+    id: string,
+    input: CreateDocumentInput,
+  ): Promise<Document | undefined>;
 }
 
 /** Apply partial update to an existing document (CC extraction — T0.1/T1.3). */
@@ -151,6 +188,8 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         source_uri: input.source_uri ?? null,
         sha256_hash: input.sha256_hash,
         idempotency_key: input.idempotency_key ?? null,
+        external_id: input.external_id ?? null,
+        version: 1,
         metadata: input.metadata ?? {},
         created_at: now,
         updated_at: now,
@@ -214,6 +253,35 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         store.set(id, { ...existing, status: 'deleting', updated_at: new Date().toISOString() });
       }
       return Promise.resolve(store.delete(id));
+    },
+    checkExternalId(workspaceId, collection_id, external_id) {
+      if (external_id === '') return Promise.resolve(undefined);
+      return Promise.resolve(
+        findByPredicate(
+          store,
+          (d) =>
+            d.workspace_id === workspaceId &&
+            d.collection_id === collection_id &&
+            d.external_id === external_id,
+        ),
+      );
+    },
+    updateWithVersionBump(workspaceId, id, input) {
+      const existing = owned(workspaceId, id);
+      if (existing === undefined) return Promise.resolve(undefined);
+      const updated: Document = {
+        ...existing,
+        name: input.name,
+        source_type: input.source_type,
+        source_uri: input.source_uri ?? null,
+        sha256_hash: input.sha256_hash,
+        metadata: input.metadata ?? existing.metadata,
+        status: 'pending',
+        version: existing.version + 1,
+        updated_at: new Date().toISOString(),
+      };
+      store.set(id, updated);
+      return Promise.resolve(updated);
     },
   };
 }

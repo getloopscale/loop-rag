@@ -16,6 +16,7 @@
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { trace, type Tracer } from '@opentelemetry/api';
+import { createId } from '@paralleldrive/cuid2';
 import { type Cache, createCachingEmbedder } from '@usetheo/rag/caches';
 import {
   createRecursiveCharacterChunker,
@@ -90,6 +91,7 @@ import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoi
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
+import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
 
 export interface CreateAppOptions {
   /**
@@ -473,7 +475,42 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     collectionsRepo,
   };
   if (options.queue !== undefined) {
-    Object.assign(docsDeps, { queue: options.queue });
+    const versionCreatedQueue = options.queue;
+    Object.assign(docsDeps, {
+      queue: options.queue,
+      // M11 ingest-robustness (ADR D3): wire the document.version_created emitter
+      // to the SAME signed delivery enqueuer the worker uses. Best-effort: a
+      // webhook failure never fails the re-ingest (the version bump already
+      // committed and returns 200), mirroring the worker's fire-and-forget stance.
+      emitDocumentVersionCreated: async (a: {
+        workspaceId: string;
+        documentId: string;
+        collection: string;
+        version: number;
+      }): Promise<void> => {
+        try {
+          await enqueueWebhookDelivery({
+            queue: versionCreatedQueue,
+            repo: webhookEndpointsRepo,
+            workspaceId: a.workspaceId,
+            eventType: 'document.version_created',
+            data: {
+              document_id: a.documentId,
+              collection: a.collection,
+              version: a.version,
+              occurred_at: new Date().toISOString(),
+            },
+            payloadIdGen: () => `evt_${createId()}`,
+            logger: console,
+          });
+        } catch (err) {
+          // eslint-disable-next-line no-console -- best-effort webhook logging (matches onError pattern)
+          console.warn(
+            `[app] document.version_created emit failed for doc=${a.documentId}: ${(err as Error).message}`,
+          );
+        }
+      },
+    });
   }
   if (options.documentsFetcher !== undefined) {
     Object.assign(docsDeps, { fetcher: options.documentsFetcher });

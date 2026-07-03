@@ -69,6 +69,8 @@ function makeDoc(
     source_uri: overrides.source_uri ?? 'inline://test',
     sha256_hash: 'sha-unit',
     idempotency_key: null,
+    external_id: null,
+    version: 1,
     metadata: overrides.metadata ?? { raw_content: 'hello world' },
     created_at: '2026-06-06T00:00:00.000Z',
     updated_at: '2026-06-06T00:00:00.000Z',

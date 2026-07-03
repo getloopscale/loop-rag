@@ -29,19 +29,25 @@ export interface CreateWebhookDeliveryWriterDeps {
 }
 
 /**
- * Map document status transitions to webhook event types.
- * Only `document.status_changed` is mapped here; `document.created` is
- * emitted by the handler (POST /v1/documents/raw) via the enqueuer
- * directly. `document.deleted` is reserved-but-not-emitted per EC-4.
+ * Map a document status transition to the webhook event types it produces.
+ *
+ * `document.status_changed` fires on EVERY transition (retained for backward
+ * compatibility). M11 (ADR D3) ADDS granular `<resource>.<past-tense>` events:
+ * a transition into `ready` also emits `document.ready`; into `failed` also
+ * emits `document.failed`. Returning a list keeps the two axes independent —
+ * a subscriber on the coarse event and one on the granular event both fire.
  */
-function statusTransitionToEventType(
+export function statusTransitionToEventTypes(
   from: string,
   to: string,
-): 'document.status_changed' | null {
-  // All transitions produce document.status_changed per the payload schema.
-  // Guard against unknown transitions that might not match the Zod schema.
-  if (from && to && from !== to) return 'document.status_changed';
-  return null;
+): readonly ('document.status_changed' | 'document.ready' | 'document.failed')[] {
+  if (!(from && to && from !== to)) return [];
+  const events: ('document.status_changed' | 'document.ready' | 'document.failed')[] = [
+    'document.status_changed',
+  ];
+  if (to === 'ready') events.push('document.ready');
+  else if (to === 'failed') events.push('document.failed');
+  return events;
 }
 
 export function createWebhookDeliveryWriter(
@@ -52,31 +58,44 @@ export function createWebhookDeliveryWriter(
 
   return {
     async recordStatusTransition(args) {
-      const eventType = statusTransitionToEventType(args.from, args.to);
-      if (eventType === null) return;
+      const eventTypes = statusTransitionToEventTypes(args.from, args.to);
+      if (eventTypes.length === 0) return;
 
-      try {
-        await enqueueWebhookDelivery({
-          queue: deps.queue,
-          repo: deps.repo,
-          workspaceId: args.workspace_id,
-          eventType,
-          data: {
-            document_id: args.doc_id,
-            collection: '', // Worker doesn't carry collection name — filled by handler context
-            old_status: args.from as 'pending',
-            new_status: args.to as 'processing',
-            occurred_at: args.at.toISOString(),
-          },
-          payloadIdGen: idGen,
-          logger,
-        });
-      } catch (err) {
-        // Best-effort: enqueue failure MUST NOT fail the worker stage
-        // (per ADR D3 — emission is fire-and-forget from the worker's POV)
-        logger.warn(
-          `[webhook-delivery-writer] enqueue failed for doc=${args.doc_id} ${args.from}→${args.to}: ${(err as Error).message}`,
-        );
+      const occurredAt = args.at.toISOString();
+      for (const eventType of eventTypes) {
+        // M11 (ADR D3): status_changed carries the old/new status; the granular
+        // ready/failed events carry only the lifecycle-shaped data.
+        const data =
+          eventType === 'document.status_changed'
+            ? {
+                document_id: args.doc_id,
+                collection: '', // Worker doesn't carry collection name — filled by handler context
+                old_status: args.from as 'pending',
+                new_status: args.to as 'processing',
+                occurred_at: occurredAt,
+              }
+            : {
+                document_id: args.doc_id,
+                collection: '',
+                occurred_at: occurredAt,
+              };
+        try {
+          await enqueueWebhookDelivery({
+            queue: deps.queue,
+            repo: deps.repo,
+            workspaceId: args.workspace_id,
+            eventType,
+            data,
+            payloadIdGen: idGen,
+            logger,
+          });
+        } catch (err) {
+          // Best-effort: enqueue failure MUST NOT fail the worker stage
+          // (per ADR D3 — emission is fire-and-forget from the worker's POV)
+          logger.warn(
+            `[webhook-delivery-writer] enqueue failed for doc=${args.doc_id} ${eventType} ${args.from}→${args.to}: ${(err as Error).message}`,
+          );
+        }
       }
     },
   };
