@@ -54,7 +54,6 @@ import type {
 } from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
-  fetchWithPinnedDns,
   UrlSafetyError,
   type DnsResolver,
   type PinnedUrl,
@@ -137,6 +136,8 @@ interface DocumentsRoutesDeps {
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
 import { MAX_RAW_CONTENT_BYTES, parseOffsetPagination, readJsonBody, tryCancelActiveJob } from './_internal/helpers.js';
+// issue #68: URL-fetch typed-error boundary (extracted for SRP + file-size budget).
+import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 // r4-api-openapi-public: OpenAPI route defs co-located to keep documents.ts within budget.
 import { documentsRouteDefs } from './documents.routes.js';
 // r4-api-elements (D4): element extraction at the document-creation boundary.
@@ -220,31 +221,6 @@ function validateIdempotencyKey(c: Context, key: unknown): Response | undefined 
     );
   }
   return undefined;
-}
-
-/**
- * F#13 (code review 2026-06-13): default URL fetch with body-size cap and
- * pinned DNS (anti-rebinding). Extracted from the byte-identical closures in
- * POST /v1/documents/url and PUT /v1/documents/:id/url.
- */
-async function fetchPinned(
-  pinned: PinnedUrl,
-  maxBytes: number,
-  dnsResolver?: DnsResolver,
-): Promise<string> {
-  // audit #1: pass the handler's resolver so redirect re-validation uses the
-  // same DNS view as the initial assertPublicUrlPinned check.
-  const res = await fetchWithPinnedDns(pinned, undefined, dnsResolver);
-  if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
-  const contentLength = res.headers.get('content-length');
-  if (contentLength !== null && Number(contentLength) > maxBytes) {
-    throw new Error(`fetch body exceeds ${maxBytes} bytes`);
-  }
-  const text = await res.text();
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-    throw new Error(`fetched content exceeds ${maxBytes} bytes`);
-  }
-  return text;
 }
 
 function queueUnavailable(c: Context): Response {
@@ -465,9 +441,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    const content = deps.fetcher
-      ? await deps.fetcher(safeUrl.toString())
-      : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
+    // Issue #68: a failing upstream fetch is a typed error (502/413), never an
+    // unhandled 500. Truly unexpected errors still fail loud (re-thrown).
+    let content: string;
+    try {
+      content = await fetchDocumentContent(deps.fetcher, pinned, safeUrl, MAX_FETCH_BYTES, deps.dnsResolver);
+    } catch (err) {
+      // fetchDocumentContent only throws UrlFetchError; `throw err` is defensive
+      // fail-loud in case the try body grows a non-fetch statement later.
+      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
+      throw err;
+    }
     const hash = sha256(content);
     // F#2 (code review 2026-06-13): persist the already-fetched content as
     // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
@@ -705,13 +689,23 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    // EC-3: cancel active job (DRY via tryCancelActiveJob)
+    // Issue #68: a failing upstream fetch is a typed error (502/413), never an
+    // unhandled 500. Truly unexpected errors still fail loud (re-thrown).
+    let content: string;
+    try {
+      content = await fetchDocumentContent(deps.fetcher, pinned, safeUrl, MAX_FETCH_BYTES, deps.dnsResolver);
+    } catch (err) {
+      // fetchDocumentContent only throws UrlFetchError; `throw err` is defensive
+      // fail-loud in case the try body grows a non-fetch statement later.
+      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
+      throw err;
+    }
+
+    // EC-3 + issue #70: cancel the active job ONLY after the fetch succeeds — a
+    // failed fetch (502 above) must not cancel the in-flight job and strand the
+    // document in `processing` (fetch-first, mutate-second — same as #68).
     const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr2 !== undefined) return cancelErr2;
-
-    const content = deps.fetcher
-      ? await deps.fetcher(safeUrl.toString())
-      : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
