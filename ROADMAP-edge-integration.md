@@ -426,6 +426,30 @@ locally-built loop-console under test, and prove the full browser flow end-to-en
 
 ---
 
+### M23 — [x] RAG dashboard design standardization (coherence with loopmem) [loop-console + dashboard — native]
+
+**Objective:** Standardize the M21 RAG dashboard screens so they are **coherent with the rest of the
+dashboard** (the loopmem section is the reference — Unbreakable Rule 9). A live-dogfood design
+critique scored the RAG section **62/100** on coherence: the pages use the `@getloopscale/ui` primitives
+correctly, but three genuine incoherences remain. This milestone closes them — NOT a redesign, a
+standardization to the existing memory pattern.
+
+**Definition of done:**
+
+- [x] **P0 — RAG Overview landing page.** Add `dashboard/src/pages/rag.tsx` (`RagOverviewPage`) mirroring `pages/memory.tsx`: `PageShell` + KPI `StatTile` strip from `/v1/dashboard/rag/analytics` (loading skeleton + `intent="warning"` error) + a "Getting started" card + an "Explore" grid of cards (Collections / Documents / Ask / Analytics). Route `/rag` → Overview; Collections moves to `/rag/collections`. The RAG sidebar gains **Overview** as the first item. Every capability section opens on an Overview; RAG must too.
+- [x] **P1a — native `<select>` → design-system `Select`.** Replace the native `<select>` in `rag/documents.tsx` + `rag/ask.tsx` with `@getloopscale/ui` `Select` (Radix — focus ring, keyboard nav, checkmarks). The rest of the dashboard uses zero native selects on data pages.
+- [x] **P1b — Alert intent semantics.** The 4 service-**load**-error Alerts (collections/documents/ask/analytics) change `intent="destructive"` → `intent="warning"` (matches memory; red is reserved for destructive user actions — the create-error Alert + ConfirmDialog stay `destructive`).
+- [x] **P2 — polish.** Short page titles matching memory (drop the "RAG " prefix → Collections/Documents/Ask/Analytics); analytics inline `style={}` grid → Tailwind; `DataTable` action column `align:'right'` (collections/documents); Ask "Answer" `<h3>` → `Card.Header`.
+- [x] Tests: component tests updated for the Overview page + the `Select` control + the route change; `tsc`/`eslint`/`vitest` green. Re-run the design-critic on the updated screens (design-critic re-score 90/100 SHIP) + live re-verify (all 5 screens navigated in Chrome). CHANGELOG; released as loop-console **v0.21.0** (PR #139, tag `v0.21.0`). Remaining non-blocking coherence item → loop-console #138.
+
+**Dependencies:** M21 (the dashboard being standardized). `[x]`.
+
+**Top risks:**
+
+1. **Route change breaks bookmarks/tests** — moving Collections from `/rag` to `/rag/collections`. *Mitigation:* keep `/rag` as the Overview + a redirect/route for `/rag/collections`; update the existing rag route/sidebar tests in the same commit.
+
+---
+
 ## State-of-the-art references
 
 The reference pattern to **copy** (Unbreakable Rule 9) — loopmem is the validated implementation;
