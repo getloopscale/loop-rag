@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-02 · **Slug:** crag-web-fallback · **milestone_id:** M3 · **Repo:** theo-rag
 **Commits:** `3eea6ab` (P1 core) · `300467b` (P2+P3 api+eval) · `824be3d` (review fixes)
-**Verdict:** **READY_TO_MERGE**
+**Verdict:** READY_TO_MERGE
 
 ## What M3 delivers
 
