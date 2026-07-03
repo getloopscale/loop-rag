@@ -737,10 +737,12 @@ describe('GET / PATCH / DELETE /v1/documents/:id (T4.2)', () => {
 // fetch fails; the cancel is a side-effect that only runs once new content is in
 // hand (mirrors the #68 fetch-first-mutate-second ordering).
 describe('PUT /v1/documents/:id/url — cancel only after a successful fetch (issue #70)', () => {
-  async function seedProcessing(): Promise<{ repo: ReturnType<typeof createInMemoryDocumentsRepository>; id: string }> {
+  // Both `pending` and `processing` are cancellable — a fetch failure must not
+  // cancel the job in EITHER state (F-70-1 review).
+  async function seedInFlight(status: 'pending' | 'processing'): Promise<{ repo: ReturnType<typeof createInMemoryDocumentsRepository>; id: string }> {
     const repo = createInMemoryDocumentsRepository();
     const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'url', sha256_hash: 'h' });
-    await repo.update('default', doc.id, { status: 'processing', metadata: { job_id: 'job-abc' } });
+    await repo.update('default', doc.id, { status, metadata: { job_id: 'job-abc' } });
     return { repo, id: doc.id };
   }
   async function appWith(repo: ReturnType<typeof createInMemoryDocumentsRepository>, queue: PgBoss, fetcher: (u: string) => Promise<string>) {
@@ -750,25 +752,28 @@ describe('PUT /v1/documents/:id/url — cancel only after a successful fetch (is
     registerDocumentsRoutes(app, { repository: repo, queue, fetcher, dnsResolver: fakeDns(['93.184.216.34']) });
     return app;
   }
-  const put = (app: ReturnType<typeof createApp>, id: string) =>
+  const put = (app: Awaited<ReturnType<typeof appWith>>, id: string) =>
     app.request(`/v1/documents/${id}/url`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ url: 'https://example.com/doc' }),
     });
 
-  it('a fetch failure returns 502 and does NOT cancel the active job (doc stays processing)', async () => {
-    const { repo, id } = await seedProcessing();
-    const queue = makeFakeQueue();
-    const app = await appWith(repo, queue, () => Promise.reject(new TypeError('boom')));
-    const res = await put(app, id);
-    expect(res.status).toBe(502);
-    expect(queue.cancel).not.toHaveBeenCalled();
-    expect((await repo.get('default', id))?.status).toBe('processing');
-  });
+  it.each(['pending', 'processing'] as const)(
+    'a fetch failure returns 502 and does NOT cancel the active job (%s stays as-is)',
+    async (status) => {
+      const { repo, id } = await seedInFlight(status);
+      const queue = makeFakeQueue();
+      const app = await appWith(repo, queue, () => Promise.reject(new TypeError('boom')));
+      const res = await put(app, id);
+      expect(res.status).toBe(502);
+      expect(queue.cancel).not.toHaveBeenCalled();
+      expect((await repo.get('default', id))?.status).toBe(status);
+    },
+  );
 
   it('a successful fetch cancels the in-flight job then re-ingests (2xx)', async () => {
-    const { repo, id } = await seedProcessing();
+    const { repo, id } = await seedInFlight('processing');
     const queue = makeFakeQueue();
     const app = await appWith(repo, queue, () => Promise.resolve('fresh url content'));
     const res = await put(app, id);
