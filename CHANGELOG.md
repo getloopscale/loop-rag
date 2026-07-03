@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap V2 (platform direction, competitor-driven): added milestone **M10 — Retrieval parity pack** (`recency_bias` / `max_chunks_per_document` / `chunk_content_type`) to `ROADMAP.md`, derived from the hands-on Ragie competitive analysis (`.claude/knowledge-base/competitive/ragie-analysis-2026-07-03.md`).
 - Live-env dogfood parity for the M21 RAG dashboard (roadmap M22): `dev/rag-up.sh` (loopscale-workspace) preserves the `LOOP_CONSOLE_IMAGE`/`LOOPSCALE_DASHBOARD_IMAGE` override so `make up-local && make rag-up` no longer discards locally-built loop-console under test. Dashboard dogfooded live through the real edge (login → create collection → analytics; per-tenant isolation cross-checked at the DB). Evidence: `knowledge-base/dogfood/evidence/2026-07-03-m21-rag-dashboard-live/`.
 
 ### Changed
