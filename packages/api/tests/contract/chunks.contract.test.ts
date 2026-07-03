@@ -33,6 +33,8 @@ function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
               source_uri: null,
               sha256_hash: 'h',
               idempotency_key: null,
+              external_id: null,
+              version: 1,
               metadata: {},
               created_at: '2026-06-17T00:00:00.000Z',
               updated_at: '2026-06-17T00:00:00.000Z',
@@ -46,6 +48,8 @@ function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
     checkContentHash: notImpl as DocumentsRepository['checkContentHash'],
     checkIdempotencyKey: notImpl as DocumentsRepository['checkIdempotencyKey'],
     deleteAtomic: notImpl as DocumentsRepository['deleteAtomic'],
+    checkExternalId: notImpl as DocumentsRepository['checkExternalId'],
+    updateWithVersionBump: notImpl as DocumentsRepository['updateWithVersionBump'],
   };
 }
 
