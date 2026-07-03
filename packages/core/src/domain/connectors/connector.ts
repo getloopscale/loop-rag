@@ -1,0 +1,114 @@
+/**
+ * M12 connector-foundation (T2.1) — the domain `Connector` port (DIP).
+ *
+ * The domain declares WHAT a connector does (enumerate sources, fetch content,
+ * report its provider); an infrastructure adapter (e.g. `GoogleDriveConnector`)
+ * implements it holding the concrete provider SDK. NO provider SDK is imported
+ * here — that is the DIP boundary (`rules/architecture.md`).
+ *
+ * Grounded in the blueprint: all three references (Nango `BaseProvider`,
+ * Composio `Toolkits`, Superglue `System`) separate a DECLARATIVE provider
+ * descriptor from the CODE that talks to the API.
+ *
+ * @see .claude/knowledge-base/discoveries/blueprints/connector-foundation-blueprint.md Q5
+ */
+
+/** A reference to one source object in the provider (a Google Drive file). */
+export interface SourceRef {
+  /** The provider's stable id for this source — becomes the document `external_id`. */
+  readonly externalId: string;
+  readonly name: string;
+  readonly mimeType: string;
+  /** RFC3339 modified timestamp, when the provider supplies one. */
+  readonly modifiedTime?: string;
+  /** True when the source was removed at the origin (drives a document delete). */
+  readonly removed?: boolean;
+}
+
+/** The fetched content of one source. */
+export interface SourceContent {
+  readonly text: string;
+  readonly mimeType: string;
+}
+
+/** The result of a discover pass — the sources plus the next incremental cursor. */
+export interface DiscoverResult {
+  readonly sources: AsyncIterable<SourceRef>;
+  /** The cursor to persist for the next incremental sync (provider page token). */
+  readonly nextCursor: string;
+}
+
+/**
+ * The domain connector port. An adapter enumerates sources (`discover` — full
+ * on first sync, incremental when a cursor is supplied), fetches one source's
+ * content (`fetch`), and reports its `providerId`.
+ */
+export interface Connector {
+  readonly providerId: string;
+  discover(cursor?: string): Promise<DiscoverResult>;
+  fetch(ref: SourceRef): Promise<SourceContent>;
+}
+
+/** OAuth authorize parameters for a provider (declarative, Nango providers.yaml analogue). */
+export interface OAuthAuthorizeParams {
+  readonly responseType: 'code';
+  /** MUST be 'offline' for Google to return a refresh_token. */
+  readonly accessType: 'offline' | 'online';
+  /** 'consent' forces re-consent so a refresh_token is (re)issued. */
+  readonly prompt?: 'consent' | 'select_account' | 'none';
+}
+
+/** Declarative provider descriptor — auth mode + endpoints + scopes + base URL. */
+export interface ProviderDescriptor {
+  readonly providerId: string;
+  readonly displayName: string;
+  readonly authMode: 'oauth2';
+  readonly authorizationUrl: string;
+  readonly tokenUrl: string;
+  readonly authorizeParams: OAuthAuthorizeParams;
+  readonly defaultScopes: readonly string[];
+  readonly apiBaseUrl: string;
+}
+
+/**
+ * Google Drive provider descriptor. `access_type=offline` + `prompt=consent`
+ * are load-bearing (EC-4): without them Google issues no refresh_token and the
+ * connection cannot survive the ~1h access-token lifetime — every re-sync would
+ * fail. Grounded in `references/nango/packages/providers/providers.yaml:8860`.
+ */
+export const googleDriveDescriptor: ProviderDescriptor = {
+  providerId: 'google-drive',
+  displayName: 'Google Drive',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
+  authorizeParams: {
+    responseType: 'code',
+    accessType: 'offline',
+    prompt: 'consent',
+  },
+  defaultScopes: ['https://www.googleapis.com/auth/drive.readonly'],
+  apiBaseUrl: 'https://www.googleapis.com',
+};
+
+/**
+ * M13 — Notion provider descriptor. Unlike Google Drive, Notion issues a
+ * LONG-LIVED access token with NO refresh (the `notion:` provider in Nango has
+ * no `refresh_params`) — so `accessType: 'online'` and the connection stores
+ * the token with a far-future expiry so the OAuth token service never refreshes
+ * it (the M12 service is reused unchanged). Grounded in
+ * `references/nango/packages/providers/providers.yaml:13872`.
+ */
+export const notionDescriptor: ProviderDescriptor = {
+  providerId: 'notion',
+  displayName: 'Notion',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://api.notion.com/v1/oauth/authorize',
+  tokenUrl: 'https://api.notion.com/v1/oauth/token',
+  authorizeParams: {
+    responseType: 'code',
+    accessType: 'online',
+  },
+  defaultScopes: [],
+  apiBaseUrl: 'https://api.notion.com',
+};

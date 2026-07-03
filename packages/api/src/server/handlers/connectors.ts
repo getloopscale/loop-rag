@@ -1,0 +1,149 @@
+/**
+ * M12 connector-foundation (T4.3) — connector API routes.
+ *
+ *  - POST /v1/connectors/google-drive/connect — create a connection from an
+ *    OAuth refresh_token (the app secret + browser redirect live at the edge /
+ *    env per ADR D2). The token is encrypted via the vault BEFORE persistence;
+ *    the response NEVER echoes it.
+ *  - POST /v1/connectors/:id/sync — enqueue a CONNECTOR_SYNC job.
+ *
+ * Both routes are scope-gated `rag:write` (a read key is 403). The connection
+ * is stamped with the Principal's workspace — never the request body.
+ */
+import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import type PgBoss from 'pg-boss';
+
+import type { CredentialVault } from '../connectors/credential-vault.js';
+import type { OAuthCredential } from '../connectors/oauth-token-service.js';
+import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { JOB_NAMES } from '../queue/queue.js';
+import type { CollectionsRepository } from '../store/collections-store.js';
+import type { ConnectionsRepository, Connection } from '../store/connections-store.js';
+
+import { readJsonBody } from './_internal/helpers.js';
+
+export interface ConnectorsRoutesDeps {
+  readonly connectionsRepo: ConnectionsRepository;
+  /** M12 (review M12-SEC-01): undefined in a pool-backed app with no vault key →
+   * the connect route fails closed (503) rather than encrypt under a fake key. */
+  readonly vault?: CredentialVault | undefined;
+  /** M12 (review M12-SEC-02): validate the target collection belongs to the caller. */
+  readonly collectionsRepo?: CollectionsRepository | undefined;
+  readonly queue?: PgBoss | undefined;
+}
+
+interface ConnectBody {
+  readonly collection_id?: unknown;
+  readonly refresh_token?: unknown;
+  /** M13: Notion's long-lived access token (Notion has no refresh_token). */
+  readonly token?: unknown;
+}
+
+/** Far-future expiry so the OAuth service never refreshes a no-refresh (Notion) token. */
+const NO_REFRESH_EXPIRY = Number.MAX_SAFE_INTEGER;
+
+/** Present a connection WITHOUT the encrypted-credential columns (never leak tokens). */
+function presentConnection(conn: Connection): Record<string, unknown> {
+  return {
+    id: conn.id,
+    workspace_id: conn.workspace_id,
+    collection_id: conn.collection_id,
+    provider_id: conn.provider_id,
+    status: conn.status,
+    cursor: conn.cursor,
+    created_at: conn.created_at,
+    updated_at: conn.updated_at,
+  };
+}
+
+export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoutesDeps): void {
+  app.post('/v1/connectors/google-drive/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    // Fail-closed (review M12-SEC-01): no vault key configured → refuse to accept
+    // credentials rather than encrypt them under a predictable key.
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Google OAuth refresh_token is required' }, 422);
+    }
+    // Validate collection ownership (review M12-SEC-02): the collection must
+    // belong to the caller's workspace (defense-in-depth against binding a
+    // connector to a foreign collection id).
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    // Store an initial credential with an expired access token so the FIRST sync
+    // refreshes it (the connect flow only carries the long-lived refresh_token).
+    const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'google-drive',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // M13: Notion connect. Notion has NO refresh_token — the OAuth exchange yields a
+  // long-lived access token. We store it with a far-future expiry so the shared
+  // OAuthTokenService never attempts a (nonexistent) refresh, proving the token
+  // service generalizes across refresh / no-refresh providers unchanged.
+  app.post('/v1/connectors/notion/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.token !== 'string' || body.token === '') {
+      return c.json({ error: 'invalid_token', detail: 'a Notion access token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: body.token, refreshToken: '', expiresAt: NO_REFRESH_EXPIRY };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'notion',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  app.post('/v1/connectors/:id/sync', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.queue === undefined) {
+      return c.json({ error: 'queue_unavailable', detail: 'connector sync requires a configured queue' }, 503);
+    }
+    const id = c.req.param('id') ?? '';
+    const conn = await deps.connectionsRepo.get(getPrincipal(c).workspaceId, id);
+    if (conn === undefined) return c.json({ error: 'connection_not_found', id }, 404);
+    await deps.queue.send(JOB_NAMES.CONNECTOR_SYNC, {
+      connection_id: id,
+      workspace_id: getPrincipal(c).workspaceId,
+    });
+    return c.json({ status: 'enqueued', connection_id: id }, 202);
+  });
+}

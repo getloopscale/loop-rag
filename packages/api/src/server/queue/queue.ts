@@ -26,6 +26,8 @@ import PgBoss from 'pg-boss';
 export const JOB_NAMES = Object.freeze({
   INGEST_DOCUMENT: 'ingest_document',
   WEBHOOK_DELIVERY: 'webhook_delivery',
+  // M12 connector-foundation: a per-connection incremental sync run.
+  CONNECTOR_SYNC: 'connector_sync',
 } as const);
 
 /**

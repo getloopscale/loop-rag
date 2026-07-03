@@ -330,6 +330,9 @@ interface SetupWorkerDeps {
   readonly drainTimeoutMs?: number;
   /** Test seam — production uses the default `setupGracefulDrain` from T2.6. */
   readonly setupDrain?: (opts: SetupGracefulDrainOptions) => void;
+  /** M12 connector-foundation: optional per-connection sync handler. Registered
+   * only when the connector env (vault key + Google OAuth app secret) is present. */
+  readonly connectorSync?: (payload: { connection_id: string; workspace_id: string }) => Promise<void>;
 }
 
 /**
@@ -355,6 +358,18 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
       }
     },
   );
+  // M12 connector-foundation: register the connector-sync handler when wired.
+  if (deps.connectorSync !== undefined) {
+    const connectorSync = deps.connectorSync;
+    await deps.queue.work<{ connection_id: string; workspace_id: string }>(
+      JOB_NAMES.CONNECTOR_SYNC,
+      async (jobs) => {
+        for (const job of jobs) {
+          await connectorSync(job.data);
+        }
+      },
+    );
+  }
   // F-pipe-11 absorbed: `async () => { await ... }` reads as "drain step"
   // unambiguously; the previous `.then(() => undefined)` was a TS type-narrow
   // trick (pg-boss v10 stop() resolves Promise<unknown> in some overloads;
@@ -523,7 +538,74 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     ...(collectionsRepo !== undefined ? { collectionsRepo } : {}),
   });
 
-  await setupWorker({ pool, queue, handler, logger });
+  // M12 connector-foundation: wire the connector-sync handler when the connector
+  // env is present (vault key + Google OAuth app secret). Absent → the worker
+  // simply does not register CONNECTOR_SYNC (the sync route returns 202 but no
+  // consumer runs until the env is configured).
+  const vaultKey = deps.env['CONNECTOR_VAULT_KEY'];
+  const gClientId = deps.env['GOOGLE_OAUTH_CLIENT_ID'];
+  const gClientSecret = deps.env['GOOGLE_OAUTH_CLIENT_SECRET'];
+  let connectorSync:
+    | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
+    | undefined;
+  if (
+    vaultKey != null && vaultKey !== '' &&
+    gClientId != null && gClientId !== '' &&
+    gClientSecret != null && gClientSecret !== ''
+  ) {
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+      await Promise.all([
+        import('./server/connectors/credential-vault.js'),
+        import('./server/connectors/oauth-token-service.js'),
+        import('./server/connectors/google-token-refresher.js'),
+        import('./server/connectors/google-drive-client.js'),
+        import('./server/connectors/google-drive-connector.js'),
+        import('./server/connectors/notion-client.js'),
+        import('./server/connectors/notion-connector.js'),
+        import('./server/connectors/connector-sync.js'),
+        import('./server/store/connections-store-pg.js'),
+        import('./server/store/chunks-store-pg.js'),
+        import('./server/store/webhook-endpoints-store-pg.js'),
+        import('./server/webhooks/webhook-enqueuer.js'),
+        import('@paralleldrive/cuid2'),
+      ]);
+    const vault = createCredentialVault(vaultKey);
+    const tokenService = createOAuthTokenService({
+      refresher: createGoogleTokenRefresher({ clientId: gClientId, clientSecret: gClientSecret }),
+    });
+    const connectionsRepo = createPostgresConnectionsRepository(pool);
+    const chunksRepo = createPostgresChunksRepository(pool);
+    // M12 (review M12-WIRE-03): connector-driven version bumps emit the same
+    // signed document.version_created webhook as the HTTP ingest path.
+    const webhookRepo = createPostgresWebhookEndpointsRepository(pool);
+    const emitVersionCreated = async (a: {
+      workspaceId: string; documentId: string; collection: string; version: number;
+    }): Promise<void> => {
+      try {
+        await enqueueWebhookDelivery({
+          queue, repo: webhookRepo, workspaceId: a.workspaceId,
+          eventType: 'document.version_created',
+          data: { document_id: a.documentId, collection: a.collection, version: a.version, occurred_at: new Date().toISOString() },
+          payloadIdGen: () => `evt_${createId()}`,
+        });
+      } catch {
+        // best-effort delivery (per ADR D3); a webhook failure never fails the sync.
+      }
+    };
+    // M13 generalization: dispatch the Connector by provider_id (google-drive / notion).
+    const connectorFactory = (providerId: string, accessToken: string) =>
+      providerId === 'notion'
+        ? createNotionConnector(createNotionClient(accessToken))
+        : createGoogleDriveConnector(createGoogleDriveClient(accessToken));
+    connectorSync = (payload): Promise<void> =>
+      syncConnection(
+        { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService, emitVersionCreated, connectorFactory },
+        payload.workspace_id,
+        payload.connection_id,
+      ).then(() => undefined);
+  }
+
+  await setupWorker({ pool, queue, handler, logger, ...(connectorSync !== undefined ? { connectorSync } : {}) });
   log.info('[worker] @usetheo/rag-api worker started; awaiting ingest_document jobs');
 }
 
