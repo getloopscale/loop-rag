@@ -484,8 +484,39 @@ describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68
     expect(res.status).toBe(502);
     const body = (await res.json()) as { error: string; detail?: string };
     expect(body.error).toBe('url_fetch_failed');
-    // F2 (review): the raw inner error message is NOT leaked to the client.
+    // F2 (review): the raw inner error message is NOT leaked to the client;
+    // F4 (review): the client detail is the opaque, intention-revealing string.
     expect(JSON.stringify(body)).not.toContain('SECRET-INNER-boom');
+    expect(body.detail).toBe('the source URL could not be fetched');
+  });
+
+  it('POST /v1/documents/url → 502 carries upstream_status for a non-2xx upstream (ADR-2 contract)', async () => {
+    const { UrlFetchError } = await import('../../src/server/handlers/documents-url-fetch.js');
+    const non2xx = (): Promise<string> => Promise.reject(new UrlFetchError('upstream_status', 503, 'upstream returned 503'));
+    const { app } = await appWith(non2xx);
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'up.txt', url: 'https://example.com/up' }),
+    });
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: string; upstream_status?: number };
+    expect(body.error).toBe('url_fetch_failed');
+    expect(body.upstream_status).toBe(503);
+  });
+
+  it('POST /v1/documents/url happy path — a resolving fetch still ingests (2xx, no regression)', async () => {
+    const resolving = (): Promise<string> => Promise.resolve('the fetched page body');
+    const { app } = await appWith(resolving);
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'ok.txt', url: 'https://example.com/ok' }),
+    });
+    // success path is preserved (201 created / 202 accepted) — a fetch that
+    // resolves must NOT be affected by the #68 error boundary.
+    expect([201, 202]).toContain(res.status);
+    expect(((await res.json()) as { id?: string }).id).toMatch(/^doc_/);
   });
 
   it('PUT /v1/documents/:id/url → 502 url_fetch_failed when the fetch rejects (NOT 500)', async () => {
@@ -502,7 +533,7 @@ describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68
   });
 
   it('POST /v1/documents/url → 413 url_content_too_large when the body exceeds the cap', async () => {
-    const { UrlFetchError } = await import('../../src/server/handlers/documents.js');
+    const { UrlFetchError } = await import('../../src/server/handlers/documents-url-fetch.js');
     const oversize = (): Promise<string> => Promise.reject(new UrlFetchError('too_large', undefined, 'body exceeds cap'));
     const { app } = await appWith(oversize);
     const res = await app.request('/v1/documents/url', {

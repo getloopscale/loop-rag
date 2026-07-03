@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PinnedUrl } from '../webhooks/url-safety.js';
 
-import { fetchDocumentContent, fetchPinned, UrlFetchError } from './documents.js';
+import { fetchDocumentContent, fetchPinned, UrlFetchError } from './documents-url-fetch.js';
 
 const PINNED: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: undefined };
 const SAFE = new URL('https://example.com/doc');
