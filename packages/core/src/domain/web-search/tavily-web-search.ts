@@ -22,6 +22,12 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 /** Default number of results to request. */
 const DEFAULT_MAX_RESULTS = 6;
 
+/** Minimal structural logger (DIP — the api boundary passes its own logger;
+ * core carries no logger dependency). A missing logger means silent fail-soft. */
+export interface WebSearchLogger {
+  warn(message: string, meta?: Record<string, unknown>): void;
+}
+
 /** Config for the Tavily adapter. `fetchImpl` defaults to the global `fetch`. */
 export interface TavilyWebSearchConfig {
   readonly apiKey: string;
@@ -31,6 +37,9 @@ export interface TavilyWebSearchConfig {
   readonly timeoutMs?: number;
   /** Injectable fetch (DIP for the HTTP boundary; tests pass a fake). */
   readonly fetchImpl?: typeof fetch;
+  /** Optional logger so a web-fallback OUTAGE is observable (ADR D4) — distinct
+   * from a benign corpus-hit. The API key is NEVER included in the log payload. */
+  readonly logger?: WebSearchLogger;
 }
 
 /** One Tavily search result we consume — extra fields are ignored. */
@@ -103,14 +112,22 @@ export function createTavilyWebSearch(config: TavilyWebSearchConfig): WebSearch 
           signal,
         });
 
-        // 5xx / 429 / any non-2xx → fail-soft (never leak the key in the error).
-        // The failure is observable at the boundary via the `web_fallback_used`
-        // analytics metric (stays false), so the domain adapter degrades silently.
-        if (!response.ok) return [];
+        // 5xx / 429 / any non-2xx → fail-soft (never leak the key in the log).
+        // Logged so a Tavily OUTAGE is distinguishable from a benign corpus-hit
+        // (ADR D4); the branch still degrades to corpus.
+        if (!response.ok) {
+          config.logger?.warn('tavily web search: upstream non-2xx — falling back to corpus', {
+            status: response.status,
+          });
+          return [];
+        }
 
         const body: unknown = await response.json();
         const results = (body as { results?: unknown }).results;
-        if (!Array.isArray(results)) return [];
+        if (!Array.isArray(results)) {
+          config.logger?.warn('tavily web search: response missing results array — falling back to corpus');
+          return [];
+        }
 
         // EC-3: validate PER-RESULT and keep the valid ones; one malformed
         // result must NOT drop the whole batch.
@@ -120,9 +137,12 @@ export function createTavilyWebSearch(config: TavilyWebSearchConfig): WebSearch 
           if (parsed.success) chunks.push(toScoredChunk(parsed.data, chunks.length));
         }
         return chunks;
-      } catch {
-        // timeout / network / abort / non-JSON → fail-soft to corpus (observable
-        // at the boundary via the `web_fallback_used` metric staying false).
+      } catch (err) {
+        // timeout / network / abort / non-JSON → fail-soft to corpus. Logged so
+        // an outage is visible (ADR D4); the message never carries the key.
+        config.logger?.warn('tavily web search: request failed — falling back to corpus', {
+          error: err instanceof Error ? err.message : String(err),
+        });
         return [];
       } finally {
         clear();
