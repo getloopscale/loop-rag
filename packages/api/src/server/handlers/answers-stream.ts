@@ -58,6 +58,8 @@ export interface AnswerStreamRequest {
   readonly self_check?: boolean;
   /** M1 crag-corrective: opt-in corrective retrieval (relevance-gate + rewrite). */
   readonly corrective?: boolean;
+  /** M3 crag-web-fallback: opt-in web search on a genuine corpus-miss. */
+  readonly corrective_web_fallback?: boolean;
 }
 
 const oaErr = oz.object({ error: oz.string() }).passthrough();
@@ -83,6 +85,7 @@ export const answersStreamRouteDefs = [
               rerank_top_n: oz.number().optional(),
               self_check: oz.boolean().optional(),
               corrective: oz.boolean().optional(),
+              corrective_web_fallback: oz.boolean().optional(),
             }),
           },
         },
@@ -154,6 +157,7 @@ export async function pumpAnswerStream(
   // M5: track privacy-clean outcome fields during the stream (NO question text).
   let resultCount = 0;
   let confidence: 'high' | 'medium' | 'low' | undefined;
+  let webFallbackUsed = false;
   try {
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
@@ -165,9 +169,13 @@ export async function pumpAnswerStream(
       ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
       self_check: req.self_check ?? false,
       corrective: req.corrective ?? false,
+      corrective_web_fallback: req.corrective_web_fallback ?? false,
     })) {
-      if (delta.type === 'citations') resultCount = delta.retrieved_chunks.length;
-      else if (delta.type === 'done') confidence = delta.confidence;
+      if (delta.type === 'citations') {
+        resultCount = delta.retrieved_chunks.length;
+        // M3 runtime metric: web fallback fired iff a cited chunk is web-sourced.
+        webFallbackUsed = delta.retrieved_chunks.some((ch) => ch.metadata?.['source'] === 'web');
+      } else if (delta.type === 'done') confidence = delta.confidence;
       if (stream.aborted) break; // EC-1: never write after client disconnect
       await stream.writeSSE({ event: delta.type, data: JSON.stringify(delta) });
     }
@@ -190,6 +198,7 @@ export async function pumpAnswerStream(
         rerank: req.rerank,
         self_check: req.self_check,
         corrective: req.corrective,
+        web_fallback_used: webFallbackUsed,
         result_count: resultCount,
         empty_retrieval: resultCount === 0,
         latency_ms: Date.now() - analytics.startedAt,
@@ -251,6 +260,7 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
           self_check: req.self_check,
           corrective: req.corrective,
+          corrective_web_fallback: req.corrective_web_fallback,
         },
         { sink: deps.analyticsSink, workspaceId, startedAt },
       ),
