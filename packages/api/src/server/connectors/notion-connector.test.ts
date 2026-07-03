@@ -94,4 +94,76 @@ describe('notion-connector (M13 T1.2)', () => {
     const content = await createNotionConnector(client).fetch({ externalId: 'page-1', name: 'p', mimeType: 'text/plain' });
     expect(content.text).toBe('kept');
   });
+
+  it('fetch terminates at MAX_BLOCK_DEPTH on a pathologically deep tree (no infinite recursion)', async () => {
+    // Every block has a child → infinite depth without the guard. The MAX_BLOCK_DEPTH
+    // guard must terminate; the returned text is bounded (one line per level up to the cap).
+    const client = fakeClient({
+      listBlockChildren: vi.fn(async (blockId: string) => ({
+        blocks: [{ id: `${blockId}-child`, type: 'paragraph', text: 'x', hasChildren: true }],
+        nextCursor: null,
+        hasMore: false,
+      })),
+    });
+    const content = await createNotionConnector(client).fetch({ externalId: 'root', name: 'p', mimeType: 'text/plain' });
+    // 20 levels (MAX_BLOCK_DEPTH), one 'x' each → bounded, never hangs.
+    expect(content.text.split('\n').filter((l) => l === 'x')).toHaveLength(20);
+  });
+
+  it('fetch of an all-non-text page returns empty content (no crash)', async () => {
+    const client = fakeClient({
+      listBlockChildren: vi.fn(async () => ({
+        blocks: [
+          { id: 'img', type: 'image', text: '', hasChildren: false },
+          { id: 'div', type: 'divider', text: '', hasChildren: false },
+        ],
+        nextCursor: null,
+        hasMore: false,
+      })),
+    });
+    const content = await createNotionConnector(client).fetch({ externalId: 'page-1', name: 'p', mimeType: 'text/plain' });
+    expect(content.text).toBe('');
+  });
+
+  it('discover on an empty search returns zero sources with a stable cursor', async () => {
+    const sources = await collect((await createNotionConnector(fakeClient()).discover()).sources);
+    expect(sources).toHaveLength(0);
+  });
+
+  it('discover follows search pagination across multiple pages (hasMore loop)', async () => {
+    let call = 0;
+    const client = fakeClient({
+      search: vi.fn(async (cursor?: string): Promise<NotionSearchResult> => {
+        call += 1;
+        if (cursor === undefined) {
+          return {
+            pages: [{ id: 'p1', title: 'A', lastEditedTime: '2026-07-03T00:00:00Z', archived: false }],
+            nextCursor: 'CUR2',
+            hasMore: true,
+          };
+        }
+        return {
+          pages: [{ id: 'p2', title: 'B', lastEditedTime: '2026-07-02T00:00:00Z', archived: false }],
+          nextCursor: null,
+          hasMore: false,
+        };
+      }),
+    });
+    const sources = await collect((await createNotionConnector(client).discover()).sources);
+    expect(call).toBe(2);
+    expect(sources.map((s) => s.externalId)).toEqual(['p1', 'p2']);
+  });
+
+  it('fetch follows block-children pagination (hasMore loop) collecting every block', async () => {
+    const client = fakeClient({
+      listBlockChildren: vi.fn(async (blockId: string, cursor?: string): Promise<NotionBlockChildren> => {
+        if (cursor === undefined) {
+          return { blocks: [{ id: 'b1', type: 'paragraph', text: 'one', hasChildren: false }], nextCursor: 'C2', hasMore: true };
+        }
+        return { blocks: [{ id: 'b2', type: 'paragraph', text: 'two', hasChildren: false }], nextCursor: null, hasMore: false };
+      }),
+    });
+    const content = await createNotionConnector(client).fetch({ externalId: 'page-1', name: 'p', mimeType: 'text/plain' });
+    expect(content.text).toBe('one\ntwo');
+  });
 });

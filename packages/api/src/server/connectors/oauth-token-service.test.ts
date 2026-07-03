@@ -27,6 +27,20 @@ describe('oauth-token-service (M12 T2.2)', () => {
     expect(refresher.refresh).not.toHaveBeenCalled();
   });
 
+  // M13 D1 — a Notion (no-refresh) credential is stored with a far-future expiry;
+  // the token service MUST return the long-lived token WITHOUT ever calling the
+  // refresher (Notion has no refresh_token). This is the reuse-across-providers proof.
+  it('D1: a far-future-expiry (no-refresh / Notion) credential is returned without ever refreshing', async () => {
+    const refresher: TokenRefresher = { refresh: vi.fn() };
+    const svc = createOAuthTokenService({ refresher, now: () => T0 });
+    const res = await svc.resolveAccessToken(
+      cred({ accessToken: 'notion-long-lived', refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER }),
+    );
+    expect(res.accessToken).toBe('notion-long-lived');
+    expect(res.updated).toBeUndefined();
+    expect(refresher.refresh).not.toHaveBeenCalled();
+  });
+
   it('refreshes when the access token is within 5 min of expiry, and returns the new credential to persist', async () => {
     const refresher: TokenRefresher = {
       refresh: vi.fn().mockResolvedValue({ accessToken: 'access-2', expiresAt: T0 + 3_600_000 }),
