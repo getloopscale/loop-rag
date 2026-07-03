@@ -13,7 +13,7 @@ import { createInMemoryDocumentsRepository } from '../store/documents-store.js';
 
 import { syncConnection, type ConnectorSyncDeps } from './connector-sync.js';
 import { createCredentialVault } from './credential-vault.js';
-import type { DriveClient, DriveChange, DriveFile } from './google-drive-connector.js';
+import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
 
 const WS = 'ws_a';
@@ -61,7 +61,7 @@ function deps(over: Partial<ConnectorSyncDeps> = {}): {
     documentsRepo,
     vault,
     tokenService: fakeTokenService(),
-    driveClientFactory: (): DriveClient => fakeDrive(),
+    connectorFactory: (): ReturnType<typeof createGoogleDriveConnector> => createGoogleDriveConnector(fakeDrive()),
     ...over,
   };
   return { d, connectionsRepo, documentsRepo };
@@ -75,7 +75,7 @@ describe('connector-sync (M12 T4.2)', () => {
         { id: 'f2', name: 'b', mimeType: 'text/plain' },
       ]),
     });
-    const { d, connectionsRepo, documentsRepo } = deps({ driveClientFactory: () => drive });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive) });
     const id = await seedConnection(connectionsRepo);
 
     const res = await syncConnection(d, WS, id);
@@ -90,7 +90,7 @@ describe('connector-sync (M12 T4.2)', () => {
       listFiles: vi.fn(async () => [{ id: 'f1', name: 'a', mimeType: 'text/plain' }]),
       exportText: vi.fn(async () => 'v1'),
     });
-    const { d, connectionsRepo, documentsRepo } = deps({ driveClientFactory: () => drive1 });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive1) });
     const id = await seedConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     const v1 = await documentsRepo.checkExternalId(WS, COL, 'f1');
@@ -104,14 +104,14 @@ describe('connector-sync (M12 T4.2)', () => {
       })),
       exportText: vi.fn(async () => 'v2 CHANGED'),
     });
-    const res = await syncConnection({ ...d, driveClientFactory: () => drive2 }, WS, id);
+    const res = await syncConnection({ ...d, connectorFactory: () => createGoogleDriveConnector(drive2) }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, 'f1'))?.version).toBe(2);
   });
 
   it('a removed Drive source deletes the theo-rag document', async () => {
     const drive1 = fakeDrive({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a', mimeType: 'text/plain' }]) });
-    const { d, connectionsRepo, documentsRepo } = deps({ driveClientFactory: () => drive1 });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive1) });
     const id = await seedConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     const doc = await documentsRepo.checkExternalId(WS, COL, 'f1');
@@ -120,14 +120,14 @@ describe('connector-sync (M12 T4.2)', () => {
     const drive2 = fakeDrive({
       listChanges: vi.fn(async () => ({ changes: [{ fileId: 'f1', removed: true }], newStartPageToken: 'cur-9' })),
     });
-    const res = await syncConnection({ ...d, driveClientFactory: () => drive2 }, WS, id);
+    const res = await syncConnection({ ...d, connectorFactory: () => createGoogleDriveConnector(drive2) }, WS, id);
     expect(res.deleted).toBe(1);
     expect(await documentsRepo.get(WS, doc!.id)).toBeUndefined();
   });
 
   it('advances the cursor only on a successful run', async () => {
     const drive = fakeDrive({ getStartPageToken: vi.fn(async () => 'cursor-42') });
-    const { d, connectionsRepo } = deps({ driveClientFactory: () => drive });
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive) });
     const id = await seedConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await connectionsRepo.get(WS, id))?.cursor).toBe('cursor-42');
@@ -166,7 +166,7 @@ describe('connector-sync (M12 T4.2)', () => {
         return `c-${id}`;
       }),
     });
-    const { d, connectionsRepo, documentsRepo } = deps({ driveClientFactory: () => drive });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive) });
     const connId = await seedConnection(connectionsRepo);
     // spy the ingest boundary to prove interleaving (fetch f1 → ingest f1 → fetch f2)
     const origCreate = documentsRepo.create.bind(documentsRepo);
@@ -184,7 +184,7 @@ describe('connector-sync (M12 T4.2)', () => {
   it('enqueue pillar: a synced document is enqueued for chunking/embedding (INGEST_DOCUMENT)', async () => {
     const drive = fakeDrive({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a', mimeType: 'text/plain' }]) });
     const queue = { send: vi.fn(async () => 'job-1') } as unknown as PgBoss;
-    const { d, connectionsRepo } = deps({ driveClientFactory: () => drive, queue });
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createGoogleDriveConnector(drive), queue });
     const id = await seedConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     // the sync enqueued the ingest job so the worker chunks + embeds the synced doc
