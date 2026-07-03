@@ -461,6 +461,57 @@ describe('POST /v1/documents/url (T4.2 EC-1 SSRF)', () => {
   });
 });
 
+// Issue #68 — a failing upstream fetch MUST be a typed 502/413, never an
+// unhandled 500. The SSRF guard passes (public IP via fakeDns); the injected
+// fetcher then fails, exercising the fetch-error boundary on BOTH url routes.
+describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68)', () => {
+  async function appWith(fetcher: (url: string) => Promise<string>, repo = createInMemoryDocumentsRepository()) {
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import('../../src/server/handlers/documents.js');
+    registerDocumentsRoutes(app, { repository: repo, queue: makeFakeQueue(), fetcher, dnsResolver: fakeDns(['93.184.216.34']) });
+    return { app, repo };
+  }
+  const rejecting = (): Promise<string> => Promise.reject(new TypeError('fetch failed'));
+
+  it('POST /v1/documents/url → 502 url_fetch_failed when the fetch rejects (NOT 500)', async () => {
+    const { app } = await appWith(rejecting);
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'doc.txt', url: 'https://example.com/doc' }),
+    });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toBe('url_fetch_failed');
+  });
+
+  it('PUT /v1/documents/:id/url → 502 url_fetch_failed when the fetch rejects (NOT 500)', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'url', sha256_hash: 'h' });
+    const { app } = await appWith(rejecting, repo);
+    const res = await app.request(`/v1/documents/${doc.id}/url`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/doc' }),
+    });
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toBe('url_fetch_failed');
+  });
+
+  it('POST /v1/documents/url → 413 url_content_too_large when the body exceeds the cap', async () => {
+    const { UrlFetchError } = await import('../../src/server/handlers/documents.js');
+    const oversize = (): Promise<string> => Promise.reject(new UrlFetchError('too_large', undefined, 'body exceeds cap'));
+    const { app } = await appWith(oversize);
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'big.txt', url: 'https://example.com/big' }),
+    });
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as { error: string }).error).toBe('url_content_too_large');
+  });
+});
+
 describe('GET /v1/documents (T4.2)', () => {
   it('lists documents with optional ?collection_id filter', async () => {
     const queue = makeFakeQueue();

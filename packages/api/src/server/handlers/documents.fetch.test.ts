@@ -1,0 +1,79 @@
+/**
+ * Issue #68 (T1.1) — URL-fetch typed-error tests.
+ *
+ * A failing server-side URL fetch MUST surface as a typed `UrlFetchError`
+ * (never a generic Error that reaches Hono's onError → 500). Covers the three
+ * failure modes: network rejection, non-2xx upstream, oversized body.
+ */
+import { describe, expect, it, vi } from 'vitest';
+
+import type { PinnedUrl } from '../webhooks/url-safety.js';
+
+import { fetchDocumentContent, fetchPinned, UrlFetchError } from './documents.js';
+
+const PINNED: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: undefined };
+const SAFE = new URL('https://example.com/doc');
+
+/** Build a minimal fake Response for fetchPinned's injected fetchImpl. */
+function fakeResponse(over: { ok?: boolean; status?: number; contentLength?: string | null; body?: string }): Response {
+  const headers = new Map<string, string>();
+  if (over.contentLength !== undefined && over.contentLength !== null) headers.set('content-length', over.contentLength);
+  return {
+    ok: over.ok ?? true,
+    status: over.status ?? 200,
+    headers: { get: (k: string) => headers.get(k.toLowerCase()) ?? null },
+    text: async () => over.body ?? '',
+  } as unknown as Response;
+}
+
+describe('UrlFetchError + fetchDocumentContent (issue #68 T1.1)', () => {
+  it('wraps a rejecting fetcher as UrlFetchError kind=network', async () => {
+    const fetcher = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    });
+    await expect(fetchDocumentContent(fetcher, PINNED, SAFE, 1_000)).rejects.toMatchObject({
+      name: 'UrlFetchError',
+      kind: 'network',
+    });
+  });
+
+  it('returns content unchanged on the happy path (no regression)', async () => {
+    const fetcher = vi.fn(async () => 'hello world');
+    await expect(fetchDocumentContent(fetcher, PINNED, SAFE, 1_000)).resolves.toBe('hello world');
+    expect(fetcher).toHaveBeenCalledWith('https://example.com/doc');
+  });
+
+  it('a UrlFetchError from the inner path is propagated as-is (not double-wrapped)', async () => {
+    // fetcher path throws a typed error already → must not become kind=network
+    const fetcher = vi.fn(async () => {
+      throw new UrlFetchError('too_large', undefined, 'boom');
+    });
+    await expect(fetchDocumentContent(fetcher, PINNED, SAFE, 1_000)).rejects.toMatchObject({ kind: 'too_large' });
+  });
+});
+
+describe('fetchPinned typed throws (issue #68 T1.1)', () => {
+  it('throws UrlFetchError kind=upstream_status on a non-2xx response', async () => {
+    const fetchImpl = vi.fn(async () => fakeResponse({ ok: false, status: 503 }));
+    await expect(fetchPinned(PINNED, 1_000, undefined, fetchImpl)).rejects.toMatchObject({
+      name: 'UrlFetchError',
+      kind: 'upstream_status',
+      status: 503,
+    });
+  });
+
+  it('throws UrlFetchError kind=too_large when content-length exceeds the cap', async () => {
+    const fetchImpl = vi.fn(async () => fakeResponse({ ok: true, contentLength: '2000' }));
+    await expect(fetchPinned(PINNED, 1_000, undefined, fetchImpl)).rejects.toMatchObject({ kind: 'too_large' });
+  });
+
+  it('throws UrlFetchError kind=too_large when the decoded body exceeds the cap', async () => {
+    const fetchImpl = vi.fn(async () => fakeResponse({ ok: true, contentLength: null, body: 'x'.repeat(2000) }));
+    await expect(fetchPinned(PINNED, 1_000, undefined, fetchImpl)).rejects.toMatchObject({ kind: 'too_large' });
+  });
+
+  it('returns the body text on a 2xx within the cap', async () => {
+    const fetchImpl = vi.fn(async () => fakeResponse({ ok: true, body: 'ok' }));
+    await expect(fetchPinned(PINNED, 1_000, undefined, fetchImpl)).resolves.toBe('ok');
+  });
+});

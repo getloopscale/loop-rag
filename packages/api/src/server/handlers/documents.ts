@@ -227,24 +227,82 @@ function validateIdempotencyKey(c: Context, key: unknown): Response | undefined 
  * pinned DNS (anti-rebinding). Extracted from the byte-identical closures in
  * POST /v1/documents/url and PUT /v1/documents/:id/url.
  */
-async function fetchPinned(
+/**
+ * Issue #68 — typed boundary error for a failed server-side URL fetch. Mirrors
+ * `UrlSafetyError` (webhooks/url-safety.ts): a discriminating `kind` lets the
+ * handler map the failure to the correct HTTP status instead of leaking a raw
+ * `TypeError: fetch failed` to Hono's onError → 500. `error-handling.md` §2.
+ */
+export class UrlFetchError extends Error {
+  readonly kind: 'network' | 'upstream_status' | 'too_large';
+  readonly status: number | undefined;
+  readonly detail: string | undefined;
+  constructor(kind: 'network' | 'upstream_status' | 'too_large', status?: number, detail?: string) {
+    super(`URL fetch failed: ${kind}${status !== undefined ? ` (${status})` : ''}${detail !== undefined ? ` — ${detail}` : ''}`);
+    Object.setPrototypeOf(this, UrlFetchError.prototype);
+    this.name = 'UrlFetchError';
+    this.kind = kind;
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** The DNS-pinned fetch primitive; injectable so `fetchPinned` is unit-testable without network. */
+type PinnedFetch = (pinned: PinnedUrl, init: RequestInit | undefined, resolver: DnsResolver | undefined) => Promise<Response>;
+
+export async function fetchPinned(
   pinned: PinnedUrl,
   maxBytes: number,
   dnsResolver?: DnsResolver,
+  fetchImpl: PinnedFetch = fetchWithPinnedDns,
 ): Promise<string> {
   // audit #1: pass the handler's resolver so redirect re-validation uses the
   // same DNS view as the initial assertPublicUrlPinned check.
-  const res = await fetchWithPinnedDns(pinned, undefined, dnsResolver);
-  if (!res.ok) throw new Error(`fetch failed: ${res.status}`);
+  const res = await fetchImpl(pinned, undefined, dnsResolver);
+  if (!res.ok) throw new UrlFetchError('upstream_status', res.status, `upstream returned ${res.status}`);
   const contentLength = res.headers.get('content-length');
   if (contentLength !== null && Number(contentLength) > maxBytes) {
-    throw new Error(`fetch body exceeds ${maxBytes} bytes`);
+    throw new UrlFetchError('too_large', undefined, `body exceeds ${maxBytes} bytes`);
   }
   const text = await res.text();
   if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-    throw new Error(`fetched content exceeds ${maxBytes} bytes`);
+    throw new UrlFetchError('too_large', undefined, `content exceeds ${maxBytes} bytes`);
   }
   return text;
+}
+
+/**
+ * Single fetch entry for the URL-ingest handlers: runs the injected `fetcher`
+ * (test seam) or the DNS-pinned `fetchPinned`, and converts ANY thrown error
+ * into a typed `UrlFetchError` (a network/undici rejection → `kind: 'network'`).
+ * The handlers wrap this in `try/catch(UrlFetchError)` — a failing upstream can
+ * never become an unhandled 500 (issue #68). DRY: replaces the duplicated
+ * `deps.fetcher ? … : fetchPinned(…)` branch at both call-sites.
+ */
+export async function fetchDocumentContent(
+  fetcher: ((url: string) => Promise<string>) | undefined,
+  pinned: PinnedUrl,
+  safeUrl: URL,
+  maxBytes: number,
+  dnsResolver?: DnsResolver,
+): Promise<string> {
+  try {
+    return fetcher ? await fetcher(safeUrl.toString()) : await fetchPinned(pinned, maxBytes, dnsResolver);
+  } catch (err) {
+    if (err instanceof UrlFetchError) throw err;
+    throw new UrlFetchError('network', undefined, err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** Map a `UrlFetchError` to the typed HTTP response (issue #68). Shared by both URL handlers. */
+function urlFetchErrorResponse(c: Context, err: UrlFetchError): Response {
+  if (err.kind === 'too_large') {
+    return c.json({ error: 'url_content_too_large', detail: err.detail }, 413);
+  }
+  return c.json(
+    { error: 'url_fetch_failed', ...(err.status !== undefined ? { upstream_status: err.status } : {}), detail: err.detail },
+    502,
+  );
 }
 
 function queueUnavailable(c: Context): Response {
@@ -465,9 +523,15 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     safeUrl.username = '';
     safeUrl.password = '';
 
-    const content = deps.fetcher
-      ? await deps.fetcher(safeUrl.toString())
-      : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
+    // Issue #68: a failing upstream fetch is a typed error (502/413), never an
+    // unhandled 500. Truly unexpected errors still fail loud (re-thrown).
+    let content: string;
+    try {
+      content = await fetchDocumentContent(deps.fetcher, pinned, safeUrl, MAX_FETCH_BYTES, deps.dnsResolver);
+    } catch (err) {
+      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err);
+      throw err;
+    }
     const hash = sha256(content);
     // F#2 (code review 2026-06-13): persist the already-fetched content as
     // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
@@ -709,9 +773,15 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr2 !== undefined) return cancelErr2;
 
-    const content = deps.fetcher
-      ? await deps.fetcher(safeUrl.toString())
-      : await fetchPinned(pinned, MAX_FETCH_BYTES, deps.dnsResolver);
+    // Issue #68: a failing upstream fetch is a typed error (502/413), never an
+    // unhandled 500. Truly unexpected errors still fail loud (re-thrown).
+    let content: string;
+    try {
+      content = await fetchDocumentContent(deps.fetcher, pinned, safeUrl, MAX_FETCH_BYTES, deps.dnsResolver);
+    } catch (err) {
+      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err);
+      throw err;
+    }
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
