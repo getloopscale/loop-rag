@@ -44,6 +44,7 @@ import {
 } from '../ingest/resolve-ingest.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
+import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -86,6 +87,9 @@ const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast']);
 const MAX_FETCH_BYTES = Number(
   process.env['DOCUMENTS_MAX_FETCH_BYTES'] ?? 26_214_400,
 ); // 25 MB default for fetched URLs
+
+/** Structured logger for URL-fetch failures (issue #68 observability). */
+const docLog = createJsonLogger();
 
 // F-wire-5 absorbed: internal-only types (consumed only in this file
 // to type request bodies and the handler-deps surface) — drop `export`.
@@ -294,13 +298,25 @@ export async function fetchDocumentContent(
   }
 }
 
-/** Map a `UrlFetchError` to the typed HTTP response (issue #68). Shared by both URL handlers. */
-function urlFetchErrorResponse(c: Context, err: UrlFetchError): Response {
+/**
+ * Map a `UrlFetchError` to the typed HTTP response (issue #68). Shared by both
+ * URL handlers. Logs the failure with context server-side (error-handling.md §3
+ * step 5) so a `network`-coerced failure stays diagnosable even though the raw
+ * inner message is NOT echoed to the client (opaque, mirrors app.onError).
+ */
+function urlFetchErrorResponse(c: Context, err: UrlFetchError, safeUrl: URL): Response {
+  docLog.warn(
+    { url: safeUrl.toString(), kind: err.kind, upstream_status: err.status, detail: err.detail },
+    'documents.url.fetch_failed',
+  );
   if (err.kind === 'too_large') {
     return c.json({ error: 'url_content_too_large', detail: err.detail }, 413);
   }
+  // `upstream_status`/`too_large` details are controlled strings and safe to
+  // return; a `network` detail is a raw inner error message → keep it opaque.
+  const detail = err.kind === 'upstream_status' ? err.detail : 'the source URL could not be fetched';
   return c.json(
-    { error: 'url_fetch_failed', ...(err.status !== undefined ? { upstream_status: err.status } : {}), detail: err.detail },
+    { error: 'url_fetch_failed', ...(err.status !== undefined ? { upstream_status: err.status } : {}), detail },
     502,
   );
 }
@@ -529,7 +545,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     try {
       content = await fetchDocumentContent(deps.fetcher, pinned, safeUrl, MAX_FETCH_BYTES, deps.dnsResolver);
     } catch (err) {
-      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err);
+      // fetchDocumentContent only throws UrlFetchError; `throw err` is defensive
+      // fail-loud in case the try body grows a non-fetch statement later.
+      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
       throw err;
     }
     const hash = sha256(content);
@@ -779,7 +797,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     try {
       content = await fetchDocumentContent(deps.fetcher, pinned, safeUrl, MAX_FETCH_BYTES, deps.dnsResolver);
     } catch (err) {
-      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err);
+      // fetchDocumentContent only throws UrlFetchError; `throw err` is defensive
+      // fail-loud in case the try body grows a non-fetch statement later.
+      if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
       throw err;
     }
 

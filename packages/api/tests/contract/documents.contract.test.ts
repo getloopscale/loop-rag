@@ -472,9 +472,9 @@ describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68
     registerDocumentsRoutes(app, { repository: repo, queue: makeFakeQueue(), fetcher, dnsResolver: fakeDns(['93.184.216.34']) });
     return { app, repo };
   }
-  const rejecting = (): Promise<string> => Promise.reject(new TypeError('fetch failed'));
+  const rejecting = (): Promise<string> => Promise.reject(new TypeError('SECRET-INNER-boom'));
 
-  it('POST /v1/documents/url → 502 url_fetch_failed when the fetch rejects (NOT 500)', async () => {
+  it('POST /v1/documents/url → 502 url_fetch_failed when the fetch rejects (NOT 500), opaque detail', async () => {
     const { app } = await appWith(rejecting);
     const res = await app.request('/v1/documents/url', {
       method: 'POST',
@@ -482,7 +482,10 @@ describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68
       body: JSON.stringify({ collection_id: 'col_x', name: 'doc.txt', url: 'https://example.com/doc' }),
     });
     expect(res.status).toBe(502);
-    expect(((await res.json()) as { error: string }).error).toBe('url_fetch_failed');
+    const body = (await res.json()) as { error: string; detail?: string };
+    expect(body.error).toBe('url_fetch_failed');
+    // F2 (review): the raw inner error message is NOT leaked to the client.
+    expect(JSON.stringify(body)).not.toContain('SECRET-INNER-boom');
   });
 
   it('PUT /v1/documents/:id/url → 502 url_fetch_failed when the fetch rejects (NOT 500)', async () => {
