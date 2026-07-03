@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap: added milestone **M11 — Ingest robustness pack** (document versioning + `external_id` re-ingest + granular lifecycle webhooks) to `ROADMAP.md`. Honesty-first EXTEND-not-reinvent scope (signed webhooks + 2 idempotency axes already shipped; genuine gaps: `version` column + external_id-driven re-ingest + granular events).
 
 ### Changed
 
