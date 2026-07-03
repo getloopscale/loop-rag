@@ -90,3 +90,25 @@ export const googleDriveDescriptor: ProviderDescriptor = {
   defaultScopes: ['https://www.googleapis.com/auth/drive.readonly'],
   apiBaseUrl: 'https://www.googleapis.com',
 };
+
+/**
+ * M13 — Notion provider descriptor. Unlike Google Drive, Notion issues a
+ * LONG-LIVED access token with NO refresh (the `notion:` provider in Nango has
+ * no `refresh_params`) — so `accessType: 'online'` and the connection stores
+ * the token with a far-future expiry so the OAuth token service never refreshes
+ * it (the M12 service is reused unchanged). Grounded in
+ * `references/nango/packages/providers/providers.yaml:13872`.
+ */
+export const notionDescriptor: ProviderDescriptor = {
+  providerId: 'notion',
+  displayName: 'Notion',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://api.notion.com/v1/oauth/authorize',
+  tokenUrl: 'https://api.notion.com/v1/oauth/token',
+  authorizeParams: {
+    responseType: 'code',
+    accessType: 'online',
+  },
+  defaultScopes: [],
+  apiBaseUrl: 'https://api.notion.com',
+};
