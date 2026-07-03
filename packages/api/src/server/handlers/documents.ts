@@ -200,6 +200,23 @@ function notFound(c: Context, id: string): Response {
 }
 
 /**
+ * Issue #71: the re-ingest optimistic-concurrency loser. Returned when the store
+ * CAS reports `conflict` — a concurrent re-ingest already mutated the document's
+ * (status, job_id) since this request observed it.
+ */
+function documentConflict(c: Context, id: string): Response {
+  return c.json(
+    { error: 'document_conflict', id, detail: 'the document was modified by a concurrent re-ingest; retry' },
+    409,
+  );
+}
+
+/** The `job_id` a re-ingest CAS conditions on, or null when none is recorded (issue #71). */
+function observedJobId(metadata: Readonly<Record<string, unknown>>): string | null {
+  return typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
+}
+
+/**
  * F#15 (code review 2026-06-13): boundary validation for `name`. Returns a
  * 422 Response when invalid, undefined when acceptable. The DocumentSchema
  * invariant is `name: z.string().min(1)` — a missing/blank name must be
@@ -633,20 +650,28 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     // T1.6 idempotency guard: if doc is already pending/processing, a concurrent
     // PUT already enqueued an ingest job. Skip to avoid redundant jobs.
-    // Last-write-wins: the update() below still fires (PG uses FOR UPDATE),
-    // but we don't double-enqueue. Per grill put-raw-race-transaction Q2.
     const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
-    // EC-3: cancel active job if doc is processing (DRY via tryCancelActiveJob)
+    // Issue #71: optimistic compare-and-set. Write ONLY while the row still
+    // matches the (status, job_id) we observed above; a concurrent re-ingest
+    // that already flipped the row loses the CAS and gets 409 (never
+    // double-enqueues / clobbers job_id). The winner is safe to cancel the
+    // observed job + delete chunks + enqueue — the CAS proved it was current.
+    const outcome = await deps.repository.updateIfUnchanged(
+      getPrincipal(c).workspaceId,
+      id,
+      { status: 'pending', metadata: { ...doc.metadata, raw_content: body.content } },
+      { status: doc.status, jobId: observedJobId(doc.metadata) },
+    );
+    if (outcome.outcome === 'not_found') return notFound(c, id);
+    if (outcome.outcome === 'conflict') return documentConflict(c, id);
+
+    // EC-3: cancel the (now-confirmed-current) active job if processing.
     const cancelErr = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr !== undefined) return cancelErr;
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-    await deps.repository.update(getPrincipal(c).workspaceId, id, {
-      status: 'pending',
-      metadata: { ...doc.metadata, raw_content: body.content },
-    });
     if (!skipEnqueue) {
       const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
       if (pending !== undefined) {
@@ -701,19 +726,25 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       throw err;
     }
 
-    // EC-3 + issue #70: cancel the active job ONLY after the fetch succeeds — a
-    // failed fetch (502 above) must not cancel the in-flight job and strand the
-    // document in `processing` (fetch-first, mutate-second — same as #68).
+    // Issue #71 + #70: the CAS runs ONLY after the fetch succeeds — a failed
+    // fetch (502 above) returns before any mutation, and only the CAS winner
+    // proceeds to cancel/delete/enqueue. A concurrent re-ingest loser gets 409
+    // (fetch-first, CAS-second, cancel-after-CAS — preserves #68 + #70).
+    const outcome = await deps.repository.updateIfUnchanged(
+      getPrincipal(c).workspaceId,
+      id,
+      { status: 'pending', source_uri: safeUrl.toString(), metadata: { ...doc.metadata, raw_content: content } },
+      { status: doc.status, jobId: observedJobId(doc.metadata) },
+    );
+    if (outcome.outcome === 'not_found') return notFound(c, id);
+    if (outcome.outcome === 'conflict') return documentConflict(c, id);
+
+    // EC-3 + issue #70: cancel the (now-confirmed-current) active job.
     const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr2 !== undefined) return cancelErr2;
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-    await deps.repository.update(getPrincipal(c).workspaceId, id, {
-      status: 'pending',
-      source_uri: safeUrl.toString(),
-      metadata: { ...doc.metadata, raw_content: content },
-    });
     if (!skipEnqueue) {
       const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
       if (pending !== undefined) {
