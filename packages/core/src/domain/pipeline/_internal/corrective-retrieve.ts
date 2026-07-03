@@ -47,9 +47,19 @@ export async function correctiveRetrieve(
       const rewritten = await deps.rewriter.rewrite(question, gradeOpts);
       const reRetrieved = await queryImpl(deps, rewritten, opts); // bounded: one re-retrieve
       // EC-1: only adopt the re-retrieved set when non-empty; a rewrite that
-      // finds nothing must not make the answer worse than the original retrieval
-      // (the genuine corpus-miss case is M3's web fallback).
-      return reRetrieved.length > 0 ? reRetrieved : chunks;
+      // finds nothing must not make the answer worse than the original retrieval.
+      if (reRetrieved.length > 0) return reRetrieved;
+      // M3 crag-web-fallback (ADR D3): genuine corpus-miss — fall back to a web
+      // search when the flag is on AND a webSearch port is injected. Searches with
+      // the ORIGINAL `question` (natural language serves web engines better than
+      // the retrieval-tuned rewrite, EC-1). The adapter fail-softs to [] (D4), so
+      // a web miss keeps the original chunks — never worse than today.
+      if (opts.corrective_web_fallback === true && deps.webSearch !== undefined) {
+        const webOpts = opts.signal !== undefined ? { signal: opts.signal } : {};
+        const web = await deps.webSearch.search(question, webOpts);
+        if (web.length > 0) return web;
+      }
+      return chunks;
     }
   } catch (e) {
     // Abort + genuine retrieval/rerank outage on the re-retrieve must reject;

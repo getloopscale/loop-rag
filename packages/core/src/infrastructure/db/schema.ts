@@ -451,6 +451,9 @@ export const query_events = pgTable(
     // M9 caching layer — cache observability (privacy-clean booleans/ints).
     cache_hit: boolean('cache_hit'),
     saved_latency_ms: integer('saved_latency_ms'),
+    // M3 crag-web-fallback — true when the corpus-miss branch returned web
+    // results for this answer (privacy-clean boolean, wiring-triad metric).
+    web_fallback_used: boolean('web_fallback_used'),
   },
   (table) => [index('query_events_ws_time').on(table.workspace_id, table.occurred_at)],
 );
