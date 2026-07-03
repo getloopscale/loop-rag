@@ -187,6 +187,19 @@ describe('POST /v1/retrievals (R4.1.4 T2.1+T3.1)', () => {
     expect(body.error).toBe('invalid_request');
   });
 
+  it('5b) 422 invalid_request — max_chunks_per_document out of range (0 / 51) (M10 /review XV-04)', async () => {
+    const app = makeApp();
+    for (const bad of [0, 51]) {
+      const res = await app.request('/v1/retrievals', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ query: 'hello', collection_id: seedCollectionId, max_chunks_per_document: bad }),
+      });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_request');
+    }
+  });
+
   it('6) 404 collection_not_found', async () => {
     const app = makeApp();
     const res = await app.request('/v1/retrievals', {

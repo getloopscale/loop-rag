@@ -129,6 +129,45 @@ describe('M5 analytics emission (T3.1)', () => {
     expect(JSON.stringify(e)).not.toContain('SECRET QUERY TEXT');
   });
 
+  it('test_retrieval_records_recency_bias_and_max_chunks_per_document', async () => {
+    // M10 (/review TEST-M10-01/XV-03) — the wiring-triad runtime metric: a
+    // query_events row must OBSERVABLY carry the two activated knobs (not just compile).
+    const { sink, events } = makeRecordingSink();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      retriever: makeStubRetriever(),
+      embedder: createStubEmbedder({ dimensions: 1536 }),
+      analyticsSink: sink,
+    });
+    const res = await app.request('/v1/retrievals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'q', collection_id: cid, strategy: 'vector', top_k: 5, recency_bias: true, max_chunks_per_document: 3 }),
+    });
+    expect(res.status).toBe(200);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.recency_bias).toBe(true);
+    expect(events[0]!.max_chunks_per_document).toBe(3);
+  });
+
+  it('test_answer_records_recency_bias_and_max_chunks_per_document', async () => {
+    const { sink, events } = makeRecordingSink();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: makeStubPipeline(),
+      analyticsSink: sink,
+    });
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'q', collection_id: cid, recency_bias: true, max_chunks_per_document: 2 }),
+    });
+    expect(res.status).toBe(200);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.recency_bias).toBe(true);
+    expect(events[0]!.max_chunks_per_document).toBe(2);
+  });
+
   it('test_answer_emits_event_with_confidence_and_tokens', async () => {
     const { sink, events } = makeRecordingSink();
     const app = createApp({
@@ -249,6 +288,22 @@ describe('M5 stream analytics emission (EC-2)', () => {
     expect(e.confidence).toBe('high');
     expect(e.total_tokens).toBeUndefined(); // stream does not surface usage (documented)
     expect(JSON.stringify(e)).not.toContain('SECRET STREAM QUESTION');
+  });
+
+  it('test_stream_records_recency_bias_and_max_chunks_per_document', async () => {
+    // M10 (/review W-HIGH-1) — the streaming endpoint previously ACCEPTED but
+    // silently dropped the knobs; assert they now reach the analytics event.
+    const { sink, events } = makeRecordingSink();
+    const { writer } = fakeWriter();
+    await pumpAnswerStream(
+      writer,
+      streamPipeline(),
+      { ...STREAM_REQ, recency_bias: true, max_chunks_per_document: 4 },
+      { sink, workspaceId: 'ws_1', startedAt: Date.now() },
+    );
+    expect(events).toHaveLength(1);
+    expect(events[0]!.recency_bias).toBe(true);
+    expect(events[0]!.max_chunks_per_document).toBe(4);
   });
 
   it('test_stream_abort_emits_at_most_once_failsoft', async () => {

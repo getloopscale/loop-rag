@@ -60,6 +60,10 @@ export interface AnswerStreamRequest {
   readonly corrective?: boolean;
   /** M3 crag-web-fallback: opt-in web search on a genuine corpus-miss. */
   readonly corrective_web_fallback?: boolean;
+  /** M10: bias retrieval toward recently-ingested chunks (threaded to answerStream). */
+  readonly recency_bias?: boolean;
+  /** M10: cap chunks per document (threaded to answerStream). */
+  readonly max_chunks_per_document?: number;
 }
 
 const oaErr = oz.object({ error: oz.string() }).passthrough();
@@ -86,6 +90,8 @@ export const answersStreamRouteDefs = [
               self_check: oz.boolean().optional(),
               corrective: oz.boolean().optional(),
               corrective_web_fallback: oz.boolean().optional(),
+              recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }),
+              max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }),
             }),
           },
         },
@@ -167,6 +173,12 @@ export async function pumpAnswerStream(
       signal: ac.signal,
       rerank: req.rerank ?? false,
       ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+      // M10 (/review W-HIGH-1) — thread the activated retrieval knobs to the
+      // streamed retrieve stage (previously accepted but silently dropped).
+      recency_bias: req.recency_bias ?? false,
+      ...(req.max_chunks_per_document !== undefined
+        ? { max_chunks_per_document: req.max_chunks_per_document }
+        : {}),
       self_check: req.self_check ?? false,
       corrective: req.corrective ?? false,
       corrective_web_fallback: req.corrective_web_fallback ?? false,
@@ -196,6 +208,10 @@ export async function pumpAnswerStream(
         operation: 'answer',
         top_k: req.top_k,
         rerank: req.rerank,
+        recency_bias: req.recency_bias,
+        ...(req.max_chunks_per_document !== undefined
+          ? { max_chunks_per_document: req.max_chunks_per_document }
+          : {}),
         self_check: req.self_check,
         corrective: req.corrective,
         web_fallback_used: webFallbackUsed,
@@ -258,6 +274,11 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           collection_id: req.collection_id,
           rerank: req.rerank,
           ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+          // M10 (/review W-HIGH-1) — forward the activated knobs to the pump.
+          recency_bias: req.recency_bias,
+          ...(req.max_chunks_per_document !== undefined
+            ? { max_chunks_per_document: req.max_chunks_per_document }
+            : {}),
           self_check: req.self_check,
           corrective: req.corrective,
           corrective_web_fallback: req.corrective_web_fallback,
