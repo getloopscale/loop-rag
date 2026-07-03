@@ -7,6 +7,12 @@ import { z } from 'zod';
 export const EventTypeSchema = z.enum([
   'document.created',
   'document.status_changed',
+  // M11 ingest-robustness (ADR D3): granular lifecycle events. `<resource>.<past-tense>`
+  // naming (stripe/inngest convention). Added alongside — NOT replacing —
+  // `document.status_changed`, which is retained for backward compatibility.
+  'document.ready',
+  'document.failed',
+  'document.version_created',
   'document.deleted',
   'collection.created',
   'collection.updated',
