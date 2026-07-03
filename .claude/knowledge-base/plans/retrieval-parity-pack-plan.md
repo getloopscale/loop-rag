@@ -208,10 +208,10 @@ function capChunksPerDocument(chunks, maxPerDoc):
 
 #### TDD
 ```
-RED:  caps_each_document_to_one_when_max_is_1() — asserts d1 appears once
-RED:  is_noop_when_max_exceeds_available() — asserts input === output
-RED:  returns_empty_for_empty_input()
-RED:  preserves_score_order_across_documents()
+RED:  test_caps_each_document_to_one_when_max_is_1() — asserts d1 appears once
+RED:  test_is_noop_when_max_exceeds_available() — asserts input === output
+RED:  test_returns_empty_for_empty_input()
+RED:  test_preserves_score_order_across_documents()
 GREEN: implement capChunksPerDocument
 REFACTOR: None expected (single small function)
 VERIFY: pnpm --filter @usetheo/rag-core test cap-per-document
@@ -264,8 +264,8 @@ packages/core/src/domain/retrievers/vector-retriever.test.ts — integration tes
 
 #### TDD
 ```
-RED:  retriever_caps_chunks_per_document_when_set() — integration, real-ish rows
-RED:  retriever_unchanged_when_cap_absent()
+RED:  test_retriever_caps_chunks_per_document_when_set() — integration, real-ish rows
+RED:  test_retriever_unchanged_when_cap_absent()
 GREEN: remove throw + apply cap in retriever + pipeline
 REFACTOR: extract the cap+top_k+rerank order into a small documented helper if it clarifies
 VERIFY: pnpm --filter @usetheo/rag-core test vector-retriever
@@ -318,8 +318,8 @@ Request schemas feed the handlers; SDK types are the public consumer contract; a
 
 #### TDD
 ```
-RED:  retrievals_endpoint_accepts_and_records_max_chunks_per_document()
-RED:  answers_endpoint_accepts_max_chunks_per_document()
+RED:  test_retrievals_endpoint_accepts_and_records_max_chunks_per_document()
+RED:  test_answers_endpoint_accepts_max_chunks_per_document()
 GREEN: add fields across schema/SDK/analytics + migration
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-api test retrievals answers
@@ -371,8 +371,8 @@ The SQL builder output is consumed by the retriever's row mapper; adding a colum
 
 #### TDD
 ```
-RED:  build_retrieve_sql_selects_created_at()
-RED:  retriever_row_carries_created_at()
+RED:  test_build_retrieve_sql_selects_created_at()
+RED:  test_retriever_row_carries_created_at()
 GREEN: add the column + mapping
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-core test build-retrieve-sql vector-retriever
@@ -424,11 +424,11 @@ function applyRecencyBias(chunks, now, decay):
 
 #### TDD
 ```
-RED:  newest_chunk_ranks_first_at_strong_decay() — fixed now, decay near 0
-RED:  ordering_barely_changes_at_weak_decay() — decay near 1
-RED:  empty_input_returns_empty()
-RED:  future_created_at_is_clamped_not_negative()
-RED:  does_not_mutate_created_at()
+RED:  test_newest_chunk_ranks_first_at_strong_decay() — fixed now, decay near 0
+RED:  test_ordering_barely_changes_at_weak_decay() — decay near 1
+RED:  test_empty_input_returns_empty()
+RED:  test_future_created_at_is_clamped_not_negative()
+RED:  test_does_not_mutate_created_at()
 GREEN: implement applyRecencyBias
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-core test recency-bias
@@ -477,9 +477,9 @@ packages/core/src/domain/retrievers/vector-retriever.test.ts — integration: re
 
 #### TDD
 ```
-RED:  recency_true_reorders_toward_recent() — integration, injected clock
-RED:  recency_false_is_byte_identical_to_baseline() — snapshot equality
-RED:  retrievals_and_answers_accept_and_record_recency_bias()
+RED:  test_recency_true_reorders_toward_recent() — integration, injected clock
+RED:  test_recency_false_is_byte_identical_to_baseline() — snapshot equality
+RED:  test_retrievals_and_answers_accept_and_record_recency_bias()
 GREEN: remove throw + wire everywhere + migration
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-core test vector-retriever && pnpm --filter @usetheo/rag-api test
@@ -532,8 +532,8 @@ packages/core/src/contract/chunk/scored-chunk.test.ts — assert default + metad
 
 #### TDD
 ```
-RED:  scored_chunk_defaults_content_type_to_text()
-RED:  scored_chunk_sources_content_type_from_metadata()
+RED:  test_scored_chunk_defaults_content_type_to_text()
+RED:  test_scored_chunk_sources_content_type_from_metadata()
 GREEN: add field + sourcing
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-core test scored-chunk vector-retriever
@@ -572,8 +572,8 @@ packages/api/src/server/handlers/answers.test.ts — assert answer sources carry
 
 #### TDD
 ```
-RED:  retrievals_response_chunks_carry_content_type()
-RED:  answers_sources_carry_content_type()
+RED:  test_retrievals_response_chunks_carry_content_type()
+RED:  test_answers_sources_carry_content_type()
 GREEN: add SDK type; verify OpenAPI declarative reflection
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-api test && pnpm --filter @usetheo/rag-sdk typecheck
@@ -615,8 +615,8 @@ packages/api/src/server/handlers/retrieval-parity.test.ts — NEW parity test
 
 #### TDD
 ```
-RED:  http_retrieval_knob_set_equals_library_retrieve_params_minus_internal()
-RED:  answers_accepts_recency_bias_and_max_chunks_identically()
+RED:  test_http_retrieval_knob_set_equals_library_retrieve_params_minus_internal()
+RED:  test_answers_accepts_recency_bias_and_max_chunks_identically()
 GREEN: (schemas already aligned from Phases 1-3) — the test passes once wiring is complete
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-api test retrieval-parity
@@ -652,7 +652,7 @@ packages/core/src/domain/retrievers/vector-retriever.isolation.test.ts — exten
 
 #### TDD
 ```
-RED:  new_knobs_do_not_leak_cross_tenant() — tenant A query with all 3, asserts only A's chunks
+RED:  test_new_knobs_do_not_leak_cross_tenant() — tenant A query with all 3, asserts only A's chunks
 GREEN: (isolation SELECT unchanged) — passes
 REFACTOR: None expected
 VERIFY: pnpm --filter @usetheo/rag-core test isolation
