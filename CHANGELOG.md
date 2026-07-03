@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+- CI: the integration suite (105 tests against real Postgres, incl. the #60/#61 tenant-isolation regression guards) now runs in CI — a new `integration.yml` workflow provisions a `pgvector` service, applies the schema, and runs `test:integration` on every PR + push. A `REQUIRE_INTEGRATION=true` fail-loud guard makes a required lane with an unreachable DB fail red instead of skipping green. Previously the suite was silently skipped in CI (no DB service). (#73)
 - Documentation: ADR 0005 invariant-2 parity caveat closed — `chunks`/`elements`/`document_checkpoints` store-layer `workspace_id` backstop (#60) + retriever 2nd layer (#61) are shipped; theo-rag now matches theo-memory's two-layer tenant isolation on every entity + the retrieval path. (#60, #61)
 
 ### Deprecated
