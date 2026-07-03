@@ -58,6 +58,22 @@ import {
 
 const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
 const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
+/** M11 ingest-robustness (ADR D2): load-bearing — external_id re-ingest race recovery. */
+const EXTERNAL_ID_IDX_NAME = 'documents_collection_external_id_unique';
+
+/**
+ * M11 ingest-robustness (ADR D3): fire-and-forget emitter for the
+ * `document.version_created` webhook. Injected at the composition root (wired
+ * to the signed delivery enqueuer). Optional so unit tests + queue-less mode
+ * skip emission. A failure inside the emitter is swallowed by the emitter
+ * itself (best-effort delivery per ADR D3) — the version bump still returns 200.
+ */
+export type DocumentVersionCreatedEmitter = (args: {
+  readonly workspaceId: string;
+  readonly documentId: string;
+  readonly collection: string;
+  readonly version: number;
+}) => Promise<void>;
 const COLLECTION_FK_NAME = 'documents_collection_id_collections_id_fk';
 
 /**
@@ -89,6 +105,8 @@ interface PostRawBody {
   readonly content: string;
   readonly mode?: IngestMode;
   readonly idempotency_key?: string | null;
+  /** M11 ingest-robustness: caller's stable document id — drives external_id re-ingest. */
+  readonly external_id?: string | null;
   readonly metadata?: Record<string, unknown>;
   /** r4-api-elements (D6): opt into structured element extraction (markdown/html). */
   readonly content_format?: 'markdown' | 'html' | 'text';
@@ -100,6 +118,8 @@ interface PostUrlBody {
   readonly url: string;
   readonly mode?: IngestMode;
   readonly idempotency_key?: string | null;
+  /** M11 ingest-robustness: caller's stable document id — drives external_id re-ingest. */
+  readonly external_id?: string | null;
   readonly metadata?: Record<string, unknown>;
 }
 
@@ -119,6 +139,10 @@ interface DocumentsRoutesDeps {
    * cache epoch (the corpus shrank → prior cached answers may be stale).
    * Fail-soft: a bump failure never blocks the delete. */
   readonly collectionsRepo?: CollectionsRepository;
+  /** M11 ingest-robustness (ADR D3): emit a signed document.version_created
+   * webhook after an external_id re-ingest bumps the version. Wired at the
+   * composition root to the signed delivery enqueuer; absent in queue-less mode. */
+  readonly emitDocumentVersionCreated?: DocumentVersionCreatedEmitter;
 }
 
 // DRY: shared helpers (code review finding #78 + T1.3 CC reduction + T1.8 DRY)
@@ -266,6 +290,42 @@ async function enqueueIngestJob(
   }
 }
 
+/**
+ * M11 ingest-robustness (ADR D2): update an existing document in place on an
+ * external_id re-ingest whose content differs — bump `version`, re-queue for
+ * processing, run afterCreate (element extraction), and emit
+ * document.version_created. Returns the 200 Response, or undefined when the
+ * row vanished between the lookup and the update (caller falls through to the
+ * normal create path).
+ */
+async function reingestWithVersionBump(
+  c: Context,
+  workspaceId: string,
+  repository: DocumentsRepository,
+  documentId: string,
+  input: CreateDocumentInput,
+  queue: PgBoss | undefined,
+  afterCreate: ((documentId: string) => Promise<void>) | undefined,
+  emitVersionCreated: DocumentVersionCreatedEmitter | undefined,
+): Promise<Response | undefined> {
+  const bumped = await repository.updateWithVersionBump(workspaceId, documentId, input);
+  if (bumped === undefined) return undefined;
+  if (queue !== undefined) {
+    await enqueueIngestJob(workspaceId, queue, repository, bumped);
+  }
+  if (afterCreate !== undefined) await afterCreate(bumped.id);
+  if (emitVersionCreated !== undefined) {
+    await emitVersionCreated({
+      workspaceId,
+      documentId: bumped.id,
+      collection: input.collection_id,
+      version: bumped.version,
+    });
+  }
+  c.header('X-Reingest', 'version-bumped');
+  return c.json(bumped, 200);
+}
+
 async function createOrReturnCached(
   c: Context,
   workspaceId: string,
@@ -275,8 +335,13 @@ async function createOrReturnCached(
   // r4-api-elements (D4): invoked ONLY on a fresh create (not cached) so element
   // extraction runs once per document at the boundary where content is in hand.
   afterCreate?: (documentId: string) => Promise<void>,
+  // M11 ingest-robustness (ADR D3): emit document.version_created on a bump.
+  emitVersionCreated?: DocumentVersionCreatedEmitter,
 ): Promise<Response> {
-  // EC-2 happy path: check for existing content-hash match BEFORE INSERT
+  // EC-2 happy path: check for existing content-hash match BEFORE INSERT.
+  // M11 (ADR D2 precedence axis 1): identical content is ALWAYS an idempotent
+  // no-op — including a re-ingest of the same external_id with unchanged
+  // content — so the version counter never bumps on a byte-identical re-send.
   const existing = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
   if (existing !== undefined) {
     c.header('X-Idempotent', 'cached');
@@ -286,6 +351,8 @@ async function createOrReturnCached(
   // this, an idempotency_key collision would bubble out of repository
   // .create as 23505 IDEMPOTENCY_IDX_NAME → 500. Uniform 200 cached is
   // the expected contract for BOTH dedupe axes.
+  // M11 (ADR D2 precedence axis 2): a replayed request (same idempotency_key)
+  // returns the prior result — it NEVER bumps the version.
   if (input.idempotency_key !== null && input.idempotency_key !== undefined) {
     const existingByKey = await repository.checkIdempotencyKey(
       workspaceId,
@@ -295,6 +362,25 @@ async function createOrReturnCached(
     if (existingByKey !== undefined) {
       c.header('X-Idempotent', 'cached-via-idempotency-key');
       return c.json(existingByKey, 200);
+    }
+  }
+  // M11 ingest-robustness (ADR D2 precedence axis 3): external_id is the
+  // caller's stable DOCUMENT identity. A re-ingest whose content differs
+  // (checkContentHash above already handled the identical case) updates the
+  // document in place, increments `version`, re-queues it, and emits
+  // document.version_created. This is the llama-index `_handle_upserts`
+  // pattern (update-if-hash-differs), scoped to the caller's workspace.
+  if (input.external_id !== null && input.external_id !== undefined) {
+    const existingByExtId = await repository.checkExternalId(
+      workspaceId,
+      input.collection_id,
+      input.external_id,
+    );
+    if (existingByExtId !== undefined) {
+      const reingested = await reingestWithVersionBump(
+        c, workspaceId, repository, existingByExtId.id, input, queue, afterCreate, emitVersionCreated,
+      );
+      if (reingested !== undefined) return reingested;
     }
   }
 
@@ -332,6 +418,33 @@ async function createOrReturnCached(
       );
       if (winner !== undefined) {
         c.header('X-Idempotent', 'cached-via-idempotency-key-race-recovery');
+        return c.json(winner, 200);
+      }
+    }
+    // M11 (ADR D2): race-recovery for the external_id axis. Two concurrent
+    // first-time ingests of the same (collection_id, external_id) race past the
+    // pre-INSERT checkExternalId and both attempt INSERT; the loser gets 23505
+    // on documents_collection_external_id_unique. Re-query and re-ingest the
+    // winner in place (its content may differ → version bump), or return it.
+    if (
+      isUniqueViolation(err, EXTERNAL_ID_IDX_NAME) &&
+      input.external_id !== null &&
+      input.external_id !== undefined
+    ) {
+      const winner = await repository.checkExternalId(
+        workspaceId,
+        input.collection_id,
+        input.external_id,
+      );
+      if (winner !== undefined) {
+        if (winner.sha256_hash === input.sha256_hash) {
+          c.header('X-Idempotent', 'cached-via-external-id-race-recovery');
+          return c.json(winner, 200);
+        }
+        const reingested = await reingestWithVersionBump(
+          c, workspaceId, repository, winner.id, input, queue, afterCreate, emitVersionCreated,
+        );
+        if (reingested !== undefined) return reingested;
         return c.json(winner, 200);
       }
     }
@@ -464,6 +577,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_type: 'raw',
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
+      external_id: body.external_id ?? null,
       metadata: { ...callerMetadata, raw_content: body.content },
     };
     // r4-api-elements (D6): POST /raw defaults to 'text'; opt into structure via content_format.
@@ -471,6 +585,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, rawFormat),
+      deps.emitDocumentVersionCreated,
     );
   });
 
@@ -529,12 +644,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_uri: safeUrl.toString(),
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
+      external_id: body.external_id ?? null,
       metadata: { ...callerMetadata, raw_content: content },
     };
     // r4-api-elements (D4/D6): URL content is fetched as text → char_index elements.
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, content, 'text'),
+      deps.emitDocumentVersionCreated,
     );
   });
 
@@ -666,6 +783,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, parsed.collectionId, parsed.content, 'text'),
+      deps.emitDocumentVersionCreated,
     );
   });
 

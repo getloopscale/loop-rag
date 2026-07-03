@@ -7,7 +7,10 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { createWebhookDeliveryWriter } from './webhook-delivery-writer.js';
+import {
+  createWebhookDeliveryWriter,
+  statusTransitionToEventTypes,
+} from './webhook-delivery-writer.js';
 
 function makeStubDeps() {
   return {
@@ -77,5 +80,46 @@ describe('createWebhookDeliveryWriter (R4.1.6 T3.2 / ADR D7)', () => {
     const fn: (args: { doc_id: string; workspace_id: string; from: string; to: string; at: Date }) => Promise<void> =
       writer.recordStatusTransition.bind(writer);
     expect(typeof fn).toBe('function');
+  });
+});
+
+describe('M11 granular lifecycle events (ADR D3)', () => {
+  it('processing → ready maps to status_changed AND document.ready', () => {
+    expect(statusTransitionToEventTypes('processing', 'ready')).toEqual([
+      'document.status_changed',
+      'document.ready',
+    ]);
+  });
+
+  it('processing → failed maps to status_changed AND document.failed', () => {
+    expect(statusTransitionToEventTypes('processing', 'failed')).toEqual([
+      'document.status_changed',
+      'document.failed',
+    ]);
+  });
+
+  it('pending → processing maps to status_changed ONLY (no granular event)', () => {
+    expect(statusTransitionToEventTypes('pending', 'processing')).toEqual([
+      'document.status_changed',
+    ]);
+  });
+
+  it('non-transition (from === to) maps to nothing', () => {
+    expect(statusTransitionToEventTypes('ready', 'ready')).toEqual([]);
+  });
+
+  it('a → ready transition enqueues TWO deliveries (status_changed + document.ready)', async () => {
+    const deps = makeStubDeps();
+    const writer = createWebhookDeliveryWriter(deps);
+    await writer.recordStatusTransition({
+      doc_id: 'doc_1', workspace_id: 'default', from: 'processing', to: 'ready', at: new Date('2026-06-08'),
+    });
+    // one endpoint × two event types = two deliveries
+    expect(deps.repo.recordDelivery).toHaveBeenCalledTimes(2);
+    const eventTypes = deps.repo.recordDelivery.mock.calls.map(
+      (call) => (call[0] as { payload: { event_type: string } }).payload.event_type,
+    );
+    expect(eventTypes).toContain('document.status_changed');
+    expect(eventTypes).toContain('document.ready');
   });
 });
