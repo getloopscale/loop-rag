@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { createApp } from '../../src/server/app.js';
 import { createCredentialVault } from '../../src/server/connectors/credential-vault.js';
 import { createPostgresConnectionsRepository } from '../../src/server/store/connections-store-pg.js';
 
@@ -65,5 +66,32 @@ describeIntegration('M12 connection isolation → Postgres', () => {
     // tenant B tries to advance A's cursor — must not affect A's row
     await repo.updateCursor('ws_b', conn.id, 'hijacked');
     expect((await repo.get('default', conn.id))?.cursor).toBeNull();
+  });
+
+  it('SEC-01: a pool-backed app with no CONNECTOR_VAULT_KEY fails closed (connect → 503)', async () => {
+    const prev = process.env['CONNECTOR_VAULT_KEY'];
+    delete process.env['CONNECTOR_VAULT_KEY'];
+    try {
+      // pool present (→ resolveCredentialVault returns undefined without a key) +
+      // a stub verifier so the request passes auth and reaches the vault check.
+      const app = createApp({
+        pool: await getPool(),
+        authVerifier: {
+          resolvePrincipal: () =>
+            Promise.resolve({ workspaceId: 'default', userId: 'u', role: 'member' as const, scopes: ['rag:read', 'rag:write'] }),
+          verify: () => Promise.resolve(true),
+        },
+      });
+      const res = await app.request('/v1/connectors/google-drive/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer t' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'real-token' }),
+      });
+      // fail-closed: never encrypt a real token under a fake key
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+    } finally {
+      if (prev !== undefined) process.env['CONNECTOR_VAULT_KEY'] = prev;
+    }
   });
 });

@@ -312,14 +312,21 @@ function resolveConnectionsRepository(options: CreateAppOptions): ConnectionsRep
 }
 
 /**
- * M12 credential vault key: options → env `CONNECTOR_VAULT_KEY` → a deterministic
- * ephemeral test key (dev/test only). A real deployment MUST set the env var;
- * the ephemeral fallback is never used when the env var is present.
+ * M12 credential vault: options → env `CONNECTOR_VAULT_KEY`.
+ *
+ * FAIL-CLOSED (review M12-SEC-01 BLOCKER): a real deployment (`options.pool`
+ * present) with no resolvable key returns `undefined` so the connect route
+ * refuses to accept credentials (503) rather than encrypt OAuth refresh tokens
+ * under a predictable source-constant key — that would make encryption-at-rest
+ * void, violating `theo-data/CLAUDE.md § Fail closed`. The fixed ephemeral key
+ * is confined to the in-memory (`pool === undefined`) dev/test path, where no
+ * real credentials are at stake.
  */
-function resolveCredentialVault(options: CreateAppOptions): CredentialVault {
+function resolveCredentialVault(options: CreateAppOptions): CredentialVault | undefined {
   const key = options.connectorVaultKey ?? process.env['CONNECTOR_VAULT_KEY'];
   if (key !== undefined && key !== '') return createCredentialVault(key);
-  // Dev/test fallback: a fixed 32-byte key so createApp works without env wiring.
+  if (options.pool !== undefined) return undefined; // fail-closed: no real key in prod
+  // Dev/test only (in-memory): a fixed 32-byte key so createApp works without env wiring.
   return createCredentialVault(Buffer.alloc(32, 7));
 }
 
@@ -486,6 +493,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerConnectorsRoutes(app, {
     connectionsRepo: resolveConnectionsRepository(options),
     vault: resolveCredentialVault(options),
+    collectionsRepo,
     ...(options.queue !== undefined ? { queue: options.queue } : {}),
   });
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).

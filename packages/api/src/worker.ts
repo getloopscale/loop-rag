@@ -553,7 +553,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     gClientId != null && gClientId !== '' &&
     gClientSecret != null && gClientSecret !== ''
   ) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -562,6 +562,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
+        import('./server/store/webhook-endpoints-store-pg.js'),
+        import('./server/webhooks/webhook-enqueuer.js'),
+        import('@paralleldrive/cuid2'),
       ]);
     const vault = createCredentialVault(vaultKey);
     const tokenService = createOAuthTokenService({
@@ -569,9 +572,26 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     });
     const connectionsRepo = createPostgresConnectionsRepository(pool);
     const chunksRepo = createPostgresChunksRepository(pool);
+    // M12 (review M12-WIRE-03): connector-driven version bumps emit the same
+    // signed document.version_created webhook as the HTTP ingest path.
+    const webhookRepo = createPostgresWebhookEndpointsRepository(pool);
+    const emitVersionCreated = async (a: {
+      workspaceId: string; documentId: string; collection: string; version: number;
+    }): Promise<void> => {
+      try {
+        await enqueueWebhookDelivery({
+          queue, repo: webhookRepo, workspaceId: a.workspaceId,
+          eventType: 'document.version_created',
+          data: { document_id: a.documentId, collection: a.collection, version: a.version, occurred_at: new Date().toISOString() },
+          payloadIdGen: () => `evt_${createId()}`,
+        });
+      } catch {
+        // best-effort delivery (per ADR D3); a webhook failure never fails the sync.
+      }
+    };
     connectorSync = (payload): Promise<void> =>
       syncConnection(
-        { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService, driveClientFactory: createGoogleDriveClient },
+        { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService, emitVersionCreated, driveClientFactory: createGoogleDriveClient },
         payload.workspace_id,
         payload.connection_id,
       ).then(() => undefined);
