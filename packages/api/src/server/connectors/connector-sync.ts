@@ -27,8 +27,9 @@ import type { ChunksRepository } from '../store/chunks-store.js';
 import type { ConnectionsRepository } from '../store/connections-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
+import type { Connector } from 'looprag/connectors';
+
 import type { CredentialVault } from './credential-vault.js';
-import { createGoogleDriveConnector, type DriveClient } from './google-drive-connector.js';
 import {
   OAuthRevokedError,
   type OAuthCredential,
@@ -45,8 +46,12 @@ export interface ConnectorSyncDeps {
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
   readonly vault: CredentialVault;
   readonly tokenService: OAuthTokenService;
-  /** Builds a Drive client from an access token (injected for hermetic tests). */
-  readonly driveClientFactory: (accessToken: string) => DriveClient;
+  /**
+   * M13 generalization: builds a `Connector` for a provider + access token
+   * (dispatches google-drive / notion). Replaces the M12 Drive-specific factory
+   * — the one core edit that proves the `Connector` port generalizes.
+   */
+  readonly connectorFactory: (providerId: string, accessToken: string) => Connector;
 }
 
 export interface SyncResult {
@@ -107,7 +112,7 @@ export async function syncConnection(
     throw err;
   }
 
-  const connector = createGoogleDriveConnector(deps.driveClientFactory(accessToken));
+  const connector = deps.connectorFactory(conn.provider_id, accessToken);
   let ingested = 0;
   let deleted = 0;
   let bumped = 0;
