@@ -116,6 +116,16 @@ describeIntegration('M12 connection isolation → Postgres', () => {
       // fail-closed: never encrypt a real token under a fake key
       expect(res.status).toBe(503);
       expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+
+      // M13 parity: the Notion connect route fail-closes identically (never stores a
+      // Notion token under a fake key).
+      const notionRes = await app.request('/v1/connectors/notion/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer t' },
+        body: JSON.stringify({ collection_id: 'c', token: 'real-notion-token' }),
+      });
+      expect(notionRes.status).toBe(503);
+      expect(((await notionRes.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
     } finally {
       if (prev !== undefined) process.env['CONNECTOR_VAULT_KEY'] = prev;
     }

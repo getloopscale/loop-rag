@@ -159,7 +159,7 @@ export async function syncConnection(
   }
 
   syncLog.info(
-    { connection_id: connectionId, workspace_id: workspaceId, ingested, deleted, bumped },
+    { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, ingested, deleted, bumped },
     'connector.sync.completed',
   );
   return { ingested, deleted, bumped, status: 'active' };

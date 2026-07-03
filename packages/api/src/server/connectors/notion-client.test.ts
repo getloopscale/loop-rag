@@ -62,4 +62,22 @@ describe('notion-client (M13 T1.1)', () => {
     const client = createNotionClient('t', fakeFetch(429, {}));
     await expect(client.search()).rejects.toBeInstanceOf(NotionApiError);
   });
+
+  // M13 negative cases — a revoked token (401) + a server fault (503) are typed, carry .status.
+  it.each([401, 503])('maps a %i to a typed NotionApiError carrying the status', async (status) => {
+    const client = createNotionClient('t', fakeFetch(status, {}));
+    await expect(client.listBlockChildren('page-1')).rejects.toMatchObject({
+      name: 'NotionApiError',
+      status,
+    });
+  });
+
+  it('encodes the block id into the children URL (no query-string corruption)', async () => {
+    let seenUrl = '';
+    const client = createNotionClient('t', fakeFetch(200, { results: [], next_cursor: null, has_more: false }, (url) => {
+      seenUrl = url;
+    }));
+    await client.listBlockChildren('id with space');
+    expect(seenUrl).toContain('id%20with%20space');
+  });
 });
