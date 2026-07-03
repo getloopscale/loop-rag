@@ -50,6 +50,17 @@ export const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
  */
 export const RECENCY_DECAY_DEFAULT = 0.004;
 
+/**
+ * M10 (ADR D1/D2) — candidate-pool over-fetch. When `recency_bias` or
+ * `max_chunks_per_document` is active, fetch `top_k * FANOUT` (bounded by
+ * `POOL_MAX`) candidates so the recency re-weight + per-doc cap operate on a
+ * pool WIDER than `top_k` before the final truncation — otherwise recency could
+ * only reorder within the cosine-top_k winners and the cap could only shrink the
+ * result. When both knobs are OFF, the SQL LIMIT stays exactly `top_k`.
+ */
+export const RETRIEVAL_POOL_FANOUT = 5;
+export const RETRIEVAL_POOL_MAX = 200;
+
 interface RawRetrievalRow {
   id: string;
   text: string;
@@ -126,7 +137,17 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       // issue #61 — tenant isolation 2nd layer (workspace_id predicate on chunks).
       const wsPh =
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
-      const limitPh = builder.bind(params.top_k);
+      // M10 (ADR D1/D2, /review ARCH-M10-01) — OVER-FETCH so recency + cap run
+      // BEFORE top_k truncation, honoring the plan's order (recency changes which
+      // chunks are "top"; cap keeps a full diverse top_k). When BOTH knobs are OFF
+      // the SQL LIMIT stays exactly top_k → byte-identical to today.
+      const recencyOn = Boolean(params.recency_bias);
+      const capOn = params.max_chunks_per_document != null;
+      const fetchLimit =
+        recencyOn || capOn
+          ? Math.min(params.top_k * RETRIEVAL_POOL_FANOUT, RETRIEVAL_POOL_MAX)
+          : params.top_k;
+      const limitPh = builder.bind(fetchLimit);
       const sql = buildRetrieveSql({
         vecPh,
         wherePh: filterRes.where,
@@ -137,25 +158,25 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
 
       const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
 
-      // M10 — post-retrieval transforms over the retrieved candidate set
-      // (llama-index node-postprocessor semantics: re-weight/reduce, never
-      // re-query). Order (ADR D1/D2 + edge-case EC-4): recency → map → cap.
-      // When both knobs are OFF this is byte-identical to today.
+      // Post-retrieval transforms over the over-fetched candidate pool.
+      // Order (ADR D1/D2 + edge-case EC-4): recency → map → cap → truncate top_k.
       let rows = result.rows.map((row) => ({
         ...row,
         score:
           typeof row.score === 'string' ? Number.parseFloat(row.score) : row.score,
       }));
-      if (Boolean(params.recency_bias)) {
+      if (recencyOn) {
         // Additive recency: keyed on chunks.created_at; injected clock; no
-        // mutate-on-read. `recency_bias=false` never reaches here (byte-identical).
+        // mutate-on-read. When OFF, the SQL already LIMIT-ed to top_k → identical.
         rows = applyRecencyBias(rows, now(), recencyDecay);
       }
       let chunks = rows.map((row) => mapRow(row));
-      if (params.max_chunks_per_document != null) {
-        chunks = capChunksPerDocument(chunks, params.max_chunks_per_document);
+      if (capOn) {
+        chunks = capChunksPerDocument(chunks, params.max_chunks_per_document as number);
       }
-      return chunks;
+      // Truncate the transformed pool back to the caller's top_k (no-op when the
+      // pool was already exactly top_k, i.e. both knobs OFF).
+      return recencyOn || capOn ? chunks.slice(0, params.top_k) : chunks;
     },
   };
 }

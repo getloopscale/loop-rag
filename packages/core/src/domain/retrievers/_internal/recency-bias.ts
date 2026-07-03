@@ -45,7 +45,9 @@ export function clampDecay(decay: number): number {
  *
  * @param rows   candidate rows carrying `score` + `created_at` (not mutated)
  * @param nowMs  injected current time in epoch ms (deterministic in tests)
- * @param decay  recency decay in (0, 1); clamped. Smaller ⇒ recency dominates.
+ * @param decay  recency decay in (0, 1); clamped. Larger (→1) ⇒ faster falloff ⇒
+ *               recency dominates; smaller (→0) ⇒ slow falloff ⇒ recency weak
+ *               (every age keeps a ~equal term, so original score order holds).
  * @returns new rows with `score = score + (1 - decay) ** hoursSinceIngestion`,
  *          sorted by descending score (stable for ties).
  */
