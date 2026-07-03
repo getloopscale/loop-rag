@@ -108,4 +108,50 @@ describe('connectors routes (M12 T4.3)', () => {
     expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
   });
 
+  // M13 T2.2 — Notion connect stores the long-lived token with a far-future expiry.
+  it('notion connect stores a provider_id=notion connection with the token encrypted (no token in the response)', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await app.request('/v1/connectors/notion/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col.id, token: 'secret_notion-long-lived-token' }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(JSON.stringify(body)).not.toContain('long-lived-token');
+    expect(body['provider_id']).toBe('notion');
+    expect(body['workspace_id']).toBe('default');
+    const stored = await connectionsRepository.get('default', body['id'] as string);
+    expect(stored?.encrypted_credentials).not.toContain('long-lived-token');
+    expect(stored?.credentials_iv).toBeTruthy();
+  });
+
+  it('notion connect rejects a missing token (422)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    const res = await app.request('/v1/connectors/notion/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_1' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_token');
+  });
+
+  it('notion connect requires rag:write — a read-only key is 403', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+    const res = await app.request('/v1/connectors/notion/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', token: 't' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
 });

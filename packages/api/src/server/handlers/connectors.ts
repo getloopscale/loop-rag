@@ -36,7 +36,12 @@ export interface ConnectorsRoutesDeps {
 interface ConnectBody {
   readonly collection_id?: unknown;
   readonly refresh_token?: unknown;
+  /** M13: Notion's long-lived access token (Notion has no refresh_token). */
+  readonly token?: unknown;
 }
+
+/** Far-future expiry so the OAuth service never refreshes a no-refresh (Notion) token. */
+const NO_REFRESH_EXPIRY = Number.MAX_SAFE_INTEGER;
 
 /** Present a connection WITHOUT the encrypted-credential columns (never leak tokens). */
 function presentConnection(conn: Connection): Record<string, unknown> {
@@ -85,6 +90,42 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'google-drive',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // M13: Notion connect. Notion has NO refresh_token — the OAuth exchange yields a
+  // long-lived access token. We store it with a far-future expiry so the shared
+  // OAuthTokenService never attempts a (nonexistent) refresh, proving the token
+  // service generalizes across refresh / no-refresh providers unchanged.
+  app.post('/v1/connectors/notion/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.token !== 'string' || body.token === '') {
+      return c.json({ error: 'invalid_token', detail: 'a Notion access token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: body.token, refreshToken: '', expiresAt: NO_REFRESH_EXPIRY };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'notion',
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
