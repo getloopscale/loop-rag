@@ -30,6 +30,7 @@ import type { Pipeline } from 'looprag/pipeline';
 import type { QueryRewriter } from 'looprag/query-rewriter';
 import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
+import type { WebSearch } from 'looprag/web-search';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import type { Pool } from 'pg';
@@ -37,11 +38,11 @@ import type PgBoss from 'pg-boss';
 
 import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
+import { consumeBootstrap } from './auth/bootstrap-store.js';
+import { registerAdminKeysRoutes } from './handlers/admin-keys.js';
 import { registerAnalyticsRoutes } from './handlers/analytics.js';
 import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
 import { answersRouteDefs, registerAnswersRoutes } from './handlers/answers.js';
-import { consumeBootstrap } from './auth/bootstrap-store.js';
-import { registerAdminKeysRoutes } from './handlers/admin-keys.js';
 import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
@@ -64,6 +65,7 @@ import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
+import { selectWebSearch } from './providers/web-search-selection.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
 import type { AnalyticsSink } from './store/analytics-sink.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
@@ -177,6 +179,13 @@ export interface CreateAppOptions {
    * request sets `corrective=true`; tests inject a deterministic stub.
    */
   readonly rewriter?: QueryRewriter;
+  /**
+   * M3 crag-web-fallback — injectable web search. When absent, a Tavily adapter
+   * is built iff `LOOPRAG_TAVILY_API_KEY` is set (else undefined → the web
+   * fallback no-ops). Invoked only when a request sets `corrective_web_fallback`
+   * on a corpus-miss; tests inject a deterministic stub.
+   */
+  readonly webSearch?: WebSearch;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -321,6 +330,14 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
   const rewriter = selectQueryRewriter(
     options.rewriter !== undefined ? { explicit: options.rewriter } : { llmProvider },
   );
+  // M3 crag-web-fallback: Tavily adapter iff LOOPRAG_TAVILY_API_KEY is set
+  // (fail-closed to no-op otherwise). Explicit test seam wins. The logger is
+  // threaded so a web-fallback outage is observable (ADR D4).
+  const webSearch = selectWebSearch(
+    options.webSearch !== undefined
+      ? { explicit: options.webSearch }
+      : { env: process.env, ...(options.logger !== undefined ? { logger: options.logger } : {}) },
+  );
   const pipeline =
     options.pipeline ??
     (options.pool !== undefined && retriever !== undefined
@@ -336,6 +353,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
           llmProvider,
           ...(grader !== undefined ? { grader } : {}),
           ...(rewriter !== undefined ? { rewriter } : {}),
+          ...(webSearch !== undefined ? { webSearch } : {}),
         })
       : undefined);
   return { retriever, pipeline, reranker, embedder };

@@ -24,6 +24,7 @@ import type { Loader } from '../loaders/types.js';
 import type { QueryRewriter } from '../query-rewriter/types.js';
 import type { Reranker } from '../rerankers/types.js';
 import type { Retriever } from '../retrievers/types.js';
+import type { WebSearch } from '../web-search/types.js';
 
 /** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
  *
@@ -52,6 +53,11 @@ export interface PipelineDeps {
    * AnswerOptions.corrective is true, an irrelevant retrieval triggers one
    * rewrite + re-retrieve. When absent, corrective is a no-op. */
   rewriter?: QueryRewriter;
+  /** M3 crag-web-fallback: optional web search. When present AND
+   * AnswerOptions.corrective_web_fallback is true, a genuine corpus-miss (the
+   * corrective rewrite + re-retrieve returns zero chunks) falls back to a web
+   * search. When absent, the web fallback is a no-op (fail-closed to corpus). */
+  webSearch?: WebSearch;
 }
 
 /** Input shape for `pipeline.ingest`. Source can be raw bytes, a path, or
@@ -115,6 +121,11 @@ export interface AnswerOptions extends QueryOptions {
    * grade retrieval relevance before generation and, if not relevant, rewrite the
    * query + re-retrieve once. Default false → existing callers unchanged. */
   corrective?: boolean;
+  /** M3 crag-web-fallback: when true AND `corrective` is true AND deps.webSearch
+   * is present, a genuine corpus-miss (rewrite + re-retrieve → zero chunks) falls
+   * back to a web search. Requires `corrective: true` — it is the corpus-miss
+   * branch of the corrective flow; a no-op otherwise. Default false. */
+  corrective_web_fallback?: boolean;
 }
 
 /** R3.3: SSE delta event emitted by answerStream(). */
