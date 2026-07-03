@@ -40,7 +40,6 @@ export function createNotionConnector(client: NotionClient): Connector {
       let pageCursor: string | undefined;
       // Search is sorted last_edited_time DESC; walk pages until we drop below
       // the watermark, collecting pages >= watermark (inclusive overlap).
-      // eslint-disable-next-line no-constant-condition
       while (true) {
         const res = await client.search(pageCursor);
         for (const page of res.pages) {
@@ -75,7 +74,6 @@ async function readBlockTree(client: NotionClient, blockId: string, depth: numbe
   if (depth >= MAX_BLOCK_DEPTH) return '';
   const parts: string[] = [];
   let cursor: string | undefined;
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const res = await client.listBlockChildren(blockId, cursor);
     for (const block of res.blocks) {

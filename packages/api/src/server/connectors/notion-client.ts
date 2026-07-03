@@ -83,20 +83,21 @@ function extractTitle(page: { properties?: Record<string, unknown> }): string {
   return 'Untitled';
 }
 
-export interface NotionFetch {
-  (url: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<{
-    ok: boolean;
-    status: number;
-    json(): Promise<unknown>;
-  }>;
-}
+export type NotionFetch = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+) => Promise<{
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+}>;
 
 /**
  * Build a Notion client bound to an access token. `fetchImpl` is injected for
  * hermetic tests (defaults to the platform `fetch`).
  */
 export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch): NotionClient {
-  const doFetch: NotionFetch = fetchImpl ?? (globalThis.fetch as unknown as NotionFetch);
+  const doFetch: NotionFetch = fetchImpl ?? (globalThis.fetch);
   const headers = {
     Authorization: `Bearer ${accessToken}`,
     'Notion-Version': NOTION_VERSION,

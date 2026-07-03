@@ -15,6 +15,7 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/connector-foundation-blueprint.md D3
  */
+import type { Connector } from '@usetheo/rag/connectors';
 import type PgBoss from 'pg-boss';
 
 import {
@@ -26,8 +27,6 @@ import { sha256 } from '../shared/sha256-hash.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { ConnectionsRepository } from '../store/connections-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
-
-import type { Connector } from '@usetheo/rag/connectors';
 
 import type { CredentialVault } from './credential-vault.js';
 import {
