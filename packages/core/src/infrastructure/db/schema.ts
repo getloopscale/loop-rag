@@ -208,6 +208,15 @@ export const documents = pgTable(
      * NULL when caller does not provide the header.
      */
     idempotency_key: text('idempotency_key'),
+    /**
+     * M11 ingest-robustness (ADR D1): monotonic revision counter. Starts at 1;
+     * incremented in place on an `external_id`-driven re-ingest whose content
+     * hash differs (see `updateWithVersionBump`). A counter (not r2r's string
+     * label, not an immutable version chain — YAGNI) answers "which revision"
+     * and orders naturally. Additive `DEFAULT 1` → existing rows backfill to 1,
+     * metadata-only on PG ≥ 11 (non-volatile default, no table rewrite).
+     */
+    version: integer('version').notNull().default(1),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
