@@ -269,6 +269,30 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M12 — [ ] Connector foundation + Google Drive (OAuth) — pluggable data-source ingest
+
+**Objective:** Open the **platform** direction of the V2 roadmap (Ragie leads with 18 native connectors + `$250/connector` monetization; hands-on analysis `.claude/knowledge-base/competitive/ragie-analysis-2026-07-03.md`). Deliver the **connector foundation** — a domain `Connector` interface (DIP: the domain declares the contract, adapters implement per source), the **sync + scheduling** primitive (discover sources → fetch → dedup → ingest → incremental re-sync), and **Google Drive** as the first reference connector (OAuth). This is a **deliberate strategic pivot** from the pure-primitive positioning ([[project-rag-primitive-not-orchestrator]] reversed on 2026-07-03) toward a RAG platform, WITHOUT sacrificing theo-rag's answer-quality lead (Self-RAG / CRAG / web-fallback) or edge-enforced Model-B isolation — connectors ADD an ingestion surface, they do not replace the answer primitive.
+
+**Why now:** M11 just made ingest idempotent by the caller's own `external_id` (unchanged content = no-op; changed = version bump) — which is exactly the primitive an incremental connector re-sync needs (a Drive file maps to a stable `external_id`; a re-sync that finds it unchanged is a no-op, changed bumps the version). So the connector foundation builds directly on M11. Google Drive is the headline OAuth connector; picking it first forces the framework to solve OAuth + credential handling + incremental sync (Drive `changes` API + page token) up front, so later connectors (Notion/Slack/S3) inherit a battle-tested foundation.
+
+**Architecture boundary — DECIDED BY DISCOVERY (open question, gated on the blueprint):** where OAuth flows + credential vaulting + sync scheduling live — the **theo-rag data plane** vs the **theo-cloud/edge** — is NOT pre-decided. The DISCOVER phase MUST investigate how the field structures this (Ragie, LlamaHub/LlamaCloud, Airbyte, Nango, unstructured-io) and the blueprint MUST fix the boundary via an ADR before `/to-plan`. Constraint: keep the theo-rag data plane lean + tenant-isolated (Model-B); do NOT leak a concrete provider SDK into the domain (DIP — a domain `Connector` port, a Google-Drive adapter).
+
+**Definition of Done:**
+
+- [ ] **DISCOVER blueprint** locks the connector-framework shape + the data-plane-vs-edge boundary for OAuth/credentials/scheduling via an ADR (≥ 2 independent references cited).
+- [ ] **Domain `Connector` interface** (DIP) — `discover()` (enumerate sources) / `fetch(sourceRef)` (pull content) / `cursor` (incremental sync token); no concrete provider SDK in the domain layer.
+- [ ] **Sync + scheduling primitive** — a connector sync run maps each source to a stable `external_id`, ingests via the M11 re-ingest path (unchanged = no-op, changed = version bump), and persists an incremental cursor so a re-sync only pulls deltas.
+- [ ] **Google Drive adapter** — OAuth (authorize + token refresh), `files.list` + export, incremental sync via the Drive `changes` API + page token; credentials handled per the boundary the blueprint fixed (never logged, never returned).
+- [ ] **Tenant isolation** — a connector + its credentials + its synced documents are scoped by `workspace_id`; a cross-tenant test proves tenant A's connector cannot read/sync into tenant B.
+- [ ] **Failure scenarios** (`rules/testing.md § 4.1`) — OAuth token expired/revoked → typed error + re-auth path; Drive API 429/5xx → backoff, no partial-corrupt sync; a deleted source file → the connector marks the document (delete or tombstone, decided in the plan).
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; secrets never committed; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M11** (external_id re-ingest = the idempotent re-sync primitive). Cross-repo coordination with **theo-cloud/theo-workspace** IF the blueprint places OAuth/creds/scheduling at the edge.
+**milestone_id:** `M12`
+**New risks:** (1) **Scope explosion** (OAuth + creds + sync + Drive in one milestone) — mitigated by making M12 the FOUNDATION + ONE connector; Notion/Slack/S3 are M13+. (2) **Secret handling** (OAuth tokens are credentials) — mitigated by the boundary ADR + never-log/never-return invariants + a security review lens. (3) **Platform-drift** (the data plane accreting platform concerns) — mitigated by the DIP boundary + the discovery-decided edge split. (4) **Positioning reversal** (contradicts the documented primitive stance) — accepted + recorded ([[project-connectors-platform-pivot]]); theo-rag keeps its answer-quality + isolation edge.
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
