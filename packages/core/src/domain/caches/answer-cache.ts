@@ -44,6 +44,9 @@ export interface AnswerCacheKeyInput {
   rerank?: boolean | undefined;
   rerank_top_n?: number | undefined;
   recency_bias?: boolean | undefined;
+  /** M10: per-document cap changes the result set, so it MUST discriminate the
+   * cache key — else a capped result is served for an uncapped request. */
+  max_chunks_per_document?: number | undefined;
   filter?: unknown;
   self_check?: boolean | undefined;
   corrective?: boolean | undefined;
@@ -76,6 +79,7 @@ export function answerCacheKey(input: AnswerCacheKeyInput): { ns: string; key: s
     rerank: input.rerank ?? null,
     rerank_top_n: input.rerank_top_n ?? null,
     recency_bias: input.recency_bias ?? null,
+    max_chunks_per_document: input.max_chunks_per_document ?? null,
     filter: input.filter ?? null,
     self_check: input.self_check ?? null,
     corrective: input.corrective ?? null,
@@ -97,6 +101,7 @@ export function retrievalCacheKey(input: RetrievalCacheKeyInput): { ns: string; 
     rerank: input.rerank ?? null,
     rerank_top_n: input.rerank_top_n ?? null,
     recency_bias: input.recency_bias ?? null,
+    max_chunks_per_document: input.max_chunks_per_document ?? null,
     filter: input.filter ?? null,
   };
   const key = createHash('sha256').update(stableStringify(canonical)).digest('hex');

@@ -436,6 +436,9 @@ export const query_events = pgTable(
     strategy: text('strategy'),
     top_k: integer('top_k'),
     rerank: boolean('rerank'),
+    // M10 — retrieval-parity knobs recorded per query event.
+    recency_bias: boolean('recency_bias'),
+    max_chunks_per_document: integer('max_chunks_per_document'),
     self_check: boolean('self_check'),
     corrective: boolean('corrective'),
     // outcome (no PII)

@@ -41,6 +41,7 @@ describe('ScoredChunkSchema (verbatim from the reference shape)', () => {
       document_name: 'sample.pdf',
       document_metadata: {},
       links: {},
+      content_type: 'text',
     };
     expect(ScoredChunkSchema.safeParse(base).success).toBe(true);
   });
@@ -69,6 +70,7 @@ describe('ScoredChunkSchema (verbatim from the reference shape)', () => {
       document_name: 'x',
       document_metadata: {},
       links: {},
+      content_type: 'text',
     });
     expect(parsed.rerank_score).toBe(0.95);
   });

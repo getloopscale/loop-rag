@@ -47,6 +47,7 @@ export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
           c.index,
           c.metadata,
           c.document_id,
+          c.created_at,
           d.name AS document_name,
           d.metadata AS document_metadata,
           1 - (e.vector <=> ${p.vecPh}::vector) AS score

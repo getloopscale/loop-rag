@@ -51,6 +51,8 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
           strategy: event.strategy ?? null,
           top_k: event.top_k ?? null,
           rerank: event.rerank ?? null,
+          recency_bias: event.recency_bias ?? null,
+          max_chunks_per_document: event.max_chunks_per_document ?? null,
           self_check: event.self_check ?? null,
           corrective: event.corrective ?? null,
           result_count: event.result_count,
