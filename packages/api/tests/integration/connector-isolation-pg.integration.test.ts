@@ -52,6 +52,32 @@ describeIntegration('M12 connection isolation → Postgres', () => {
     expect(row.rows[0].encrypted_credentials).not.toContain('secret-rt');
   });
 
+  // M13 T3.2 — the SAME isolation guarantee holds for a Notion connection: the
+  // provider changes but workspace_id == tenant_id is enforced by the reused
+  // workspace-scoped store, and the long-lived token is encrypted at rest.
+  it('a Notion connection is workspace-scoped — tenant B cannot resolve tenant A Notion connection; token encrypted at rest', async () => {
+    const pool = await getPool();
+    await pool.query("INSERT INTO workspaces (id, name) VALUES ('ws_b', 'Tenant B') ON CONFLICT (id) DO NOTHING");
+    await seedCollection('col_iso_notion', 'default');
+    const repo = createPostgresConnectionsRepository(pool);
+
+    // Notion: long-lived token, no refresh, far-future expiry.
+    const enc = vault.encrypt(JSON.stringify({ accessToken: 'secret_notion-tok', refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER }));
+    const conn = await repo.create('default', {
+      collection_id: 'col_iso_notion',
+      provider_id: 'notion',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+
+    expect(await repo.get('default', conn.id)).toMatchObject({ id: conn.id, provider_id: 'notion' });
+    expect(await repo.get('ws_b', conn.id)).toBeUndefined();
+
+    const row = await pool.query('SELECT encrypted_credentials FROM connections WHERE id = $1', [conn.id]);
+    expect(row.rows[0].encrypted_credentials).not.toContain('notion-tok');
+  });
+
   it('a cross-tenant status/cursor update is a no-op (isolation on writes)', async () => {
     const pool = await getPool();
     await pool.query("INSERT INTO workspaces (id, name) VALUES ('ws_b', 'Tenant B') ON CONFLICT (id) DO NOTHING");
