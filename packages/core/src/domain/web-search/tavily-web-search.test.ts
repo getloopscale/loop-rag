@@ -7,13 +7,13 @@ import { createTavilyWebSearch } from './tavily-web-search.js';
 function fakeFetch(body: unknown, init?: { ok?: boolean; status?: number }): typeof fetch {
   const ok = init?.ok ?? true;
   const status = init?.status ?? 200;
-  return vi.fn(async () =>
+  return vi.fn(() =>
     Promise.resolve({
       ok,
       status,
       json: () => Promise.resolve(body),
     } as unknown as Response),
-  ) as unknown as typeof fetch;
+  );
 }
 
 describe('createTavilyWebSearch', () => {

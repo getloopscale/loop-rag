@@ -47,6 +47,11 @@ export interface AnswerCacheKeyInput {
   filter?: unknown;
   self_check?: boolean | undefined;
   corrective?: boolean | undefined;
+  /** M3 crag-web-fallback (EC-2): a web-fallback answer differs from a
+   * corpus-only answer for the same corpus-miss question, so this flag MUST
+   * discriminate the key — else a flag-off answer is served for a flag-on
+   * request (and vice-versa). Absent → null → unchanged key for existing callers. */
+  corrective_web_fallback?: boolean | undefined;
   /** Review DC-HIGH-2: a deployment tag identifying the answer-generating LLM
    * provider/model + the answer prompt-template version. Included in the key so
    * that switching the LLM provider (M7 multi-provider) or changing the answer
@@ -55,7 +60,10 @@ export interface AnswerCacheKeyInput {
   modelTag?: string | undefined;
 }
 
-export type RetrievalCacheKeyInput = Omit<AnswerCacheKeyInput, 'self_check' | 'corrective'>;
+export type RetrievalCacheKeyInput = Omit<
+  AnswerCacheKeyInput,
+  'self_check' | 'corrective' | 'corrective_web_fallback'
+>;
 
 /** `{ns, key}` for the exact answer cache. */
 export function answerCacheKey(input: AnswerCacheKeyInput): { ns: string; key: string } {
@@ -71,6 +79,7 @@ export function answerCacheKey(input: AnswerCacheKeyInput): { ns: string; key: s
     filter: input.filter ?? null,
     self_check: input.self_check ?? null,
     corrective: input.corrective ?? null,
+    corrective_web_fallback: input.corrective_web_fallback ?? null, // EC-2
     model: input.modelTag ?? null, // DC-HIGH-2: model/prompt identity
   };
   const key = createHash('sha256').update(stableStringify(canonical)).digest('hex');

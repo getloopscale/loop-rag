@@ -22,6 +22,11 @@ export interface QueryEvent {
   readonly rerank?: boolean | undefined;
   readonly self_check?: boolean | undefined;
   readonly corrective?: boolean | undefined;
+  /** M3 crag-web-fallback — true when the corpus-miss branch actually returned
+   * web results for this answer (the branch fired AND the web helped). The
+   * wiring-triad runtime metric: lets ops see how often the corpus genuinely
+   * misses AND the web fallback saves it. Privacy-clean (boolean). */
+  readonly web_fallback_used?: boolean | undefined;
   readonly result_count: number;
   readonly empty_retrieval: boolean;
   readonly latency_ms: number;
