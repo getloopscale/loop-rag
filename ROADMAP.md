@@ -247,7 +247,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M11 — [ ] Ingest robustness pack — document versioning + `external_id` re-ingest + granular lifecycle webhooks
+## M11 — [x] Ingest robustness pack — document versioning + `external_id` re-ingest + granular lifecycle webhooks
 
 **Objective:** Close the ingest-robustness gaps vs the RaaS field (Ragie: documents carry a `Version`; re-ingest updates in place; granular webhook events). An **honesty-first, EXTEND-not-reinvent** milestone (verified 2026-07-03 against the code): looprag ALREADY ships (a) HMAC-SHA256 **signed** webhooks (`packages/api/src/server/webhooks/webhook-signing.ts`, header `x-loopscale-webhook-signature`, per-endpoint `secret`), (b) worker-emitted lifecycle webhooks on every status transition (`webhook-delivery-writer.ts` → `document.status_changed`), and (c) TWO idempotency axes with return-existing + ON-CONFLICT race recovery (`documents.ts:279-324` — `sha256_hash` content-dedupe + client `idempotency_key`). M11 does NOT rebuild any of that. It delivers the THREE genuine gaps: (1) a **`version`** column on `documents` (absent today); (2) **`external_id`-driven re-ingest** — POSTing to an ingest route with an existing `(collection_id, external_id)` and *changed content* UPDATES the document in place and increments `version` (rather than a bare unique-violation), while unchanged content (sha256 match) stays an idempotent no-op; (3) **granular lifecycle webhook events** — refine the single `document.status_changed` into `document.ready` / `document.failed` and add a `document.version_created` event on a re-ingest version bump, reusing the existing signed-delivery + outbox infra. **Zero new runtime dependencies.**
 
