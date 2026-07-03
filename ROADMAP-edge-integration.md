@@ -403,6 +403,28 @@ dashboard mints `memory:read`+`memory:write` via its per-tenant broker.
 
 ---
 
+### M22 — [x] Local-env dogfood parity for the RAG dashboard (`make up-local && make rag-up`) [loopscale-workspace — native]
+
+**Objective:** Make the M21 RAG dashboard **locally dogfood-able through the real edge** the same way
+loopmem is (`make up-local` → provision → browser click-through), so unreleased dashboard code can
+be validated live before it reaches app-dev. Fix the one tooling gap that silently discarded the
+locally-built loop-console under test, and prove the full browser flow end-to-end.
+
+**Definition of done:**
+
+- [x] `dev/rag-up.sh` preserves `LOOP_CONSOLE_IMAGE`/`LOOPSCALE_DASHBOARD_IMAGE` on the loop-console recreate (mirrors `dev/provision-model-b.sh`), so `make up-local && make rag-up` no longer defaults to the GHCR `:develop` image and fails to pull ("denied"), silently discarding the M21 dashboard BFF under test. (loopscale-workspace `2fdca68`)
+- [x] `make rag-up` completes end-to-end on an `up-local` stack: mint rag platform-admin → wire loop-console broker → reload edge → `GET /v1/rag/healthz` un-keyed = **401** (forward-auth-rag fail-closed).
+- [x] Live browser dogfood (real Chrome via `chrome-devtools-mcp`): login → RAG nav → **create a collection** (BFF `POST /v1/dashboard/rag/collections` → `201`, real `col_` id) → **Analytics** renders the M5 summary; backend cross-check confirms the row in looprag pgvector scoped to the **caller's tenant** (Model B per-tenant isolation from the Principal, not the body). Evidence: `knowledge-base/dogfood/evidence/2026-07-03-m21-rag-dashboard-live/`.
+- [ ] Follow-up (non-blocking): the local **register-proxy** returns a "verify email" redirect and the resulting identity cannot sign in when the local Kratos has email-verification disabled (had to create the identity via the Kratos admin API). Polish loop-console's register-proxy for the local (verification-off) case OR document the Kratos-admin dev-login step in the runbook.
+
+**Dependencies:** M21 (the dashboard to dogfood) + M15/M14 (the edge + broker `make rag-up` drives). All `[x]`.
+
+**Top risks:**
+
+1. **`up-local` vs GHCR drift** — the fix defaults to `:local`; an operator running the GHCR flow (`make up`) then `make rag-up` now also gets `:local`. *Mitigation:* acceptable — the GHCR image cannot carry unreleased code under test anyway; the whole point of `rag-up` in this context is to validate local builds.
+
+---
+
 ## State-of-the-art references
 
 The reference pattern to **copy** (Unbreakable Rule 9) — loopmem is the validated implementation;
