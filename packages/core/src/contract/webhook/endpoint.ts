@@ -19,11 +19,24 @@ export const WebhookEndpointSchema = z.object({
   url: WebhookUrlSchema,
   collection_pattern: z.string().nullable(),
   active: z.boolean(),
+  // The signing secret is returned ONCE in the create (201) response; every
+  // read view (GET/list/PATCH) redacts it to null — see WebhookEndpointReadSchema.
   secret: z.string().nullable(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
 });
 export type WebhookEndpoint = z.infer<typeof WebhookEndpointSchema>;
+
+/**
+ * Read view of an endpoint (GET / list / PATCH responses): identical to the
+ * create response EXCEPT the `secret` is ALWAYS null (it is never retrievable
+ * after creation). Derived from `WebhookEndpointSchema` so the contract stays
+ * DRY — the shape cannot drift from the create schema.
+ */
+export const WebhookEndpointReadSchema = WebhookEndpointSchema.extend({
+  secret: z.null(),
+});
+export type WebhookEndpointRead = z.infer<typeof WebhookEndpointReadSchema>;
 
 export const CreateWebhookEndpointParamsSchema = z
   .object({
