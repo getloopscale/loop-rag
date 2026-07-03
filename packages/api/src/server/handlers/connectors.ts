@@ -18,13 +18,18 @@ import type { CredentialVault } from '../connectors/credential-vault.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
+import type { CollectionsRepository } from '../store/collections-store.js';
 import type { ConnectionsRepository, Connection } from '../store/connections-store.js';
 
 import { readJsonBody } from './_internal/helpers.js';
 
 export interface ConnectorsRoutesDeps {
   readonly connectionsRepo: ConnectionsRepository;
-  readonly vault: CredentialVault;
+  /** M12 (review M12-SEC-01): undefined in a pool-backed app with no vault key →
+   * the connect route fails closed (503) rather than encrypt under a fake key. */
+  readonly vault?: CredentialVault | undefined;
+  /** M12 (review M12-SEC-02): validate the target collection belongs to the caller. */
+  readonly collectionsRepo?: CollectionsRepository | undefined;
   readonly queue?: PgBoss | undefined;
 }
 
@@ -49,12 +54,29 @@ function presentConnection(conn: Connection): Record<string, unknown> {
 
 export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoutesDeps): void {
   app.post('/v1/connectors/google-drive/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    // Fail-closed (review M12-SEC-01): no vault key configured → refuse to accept
+    // credentials rather than encrypt them under a predictable key.
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
     const body = await readJsonBody<ConnectBody>(c);
     if (typeof body.collection_id !== 'string' || body.collection_id === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
       return c.json({ error: 'invalid_refresh_token', detail: 'a Google OAuth refresh_token is required' }, 422);
+    }
+    // Validate collection ownership (review M12-SEC-02): the collection must
+    // belong to the caller's workspace (defense-in-depth against binding a
+    // connector to a foreign collection id).
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
     }
     // Store an initial credential with an expired access token so the FIRST sync
     // refreshes it (the connect flow only carries the long-lived refresh_token).

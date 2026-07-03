@@ -4,6 +4,8 @@
  */
 import { randomBytes } from 'node:crypto';
 
+import type PgBoss from 'pg-boss';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { createInMemoryConnectionsRepository } from '../store/connections-store.js';
@@ -138,6 +140,55 @@ describe('connector-sync (M12 T4.2)', () => {
     await connectionsRepo.updateStatus(WS, id, 'syncing');
     const res = await syncConnection(d, WS, id);
     expect(res.skipped).toBe(true);
+  });
+
+  it('EC-1: a revoked/expired connection is SKIPPED at entry (no re-attempt loop)', async () => {
+    const { d, connectionsRepo } = deps();
+    const id = await seedConnection(connectionsRepo);
+    await connectionsRepo.updateStatus(WS, id, 'revoked');
+    const res = await syncConnection(d, WS, id);
+    expect(res.skipped).toBe(true);
+    // it never re-attempted the token refresh (fail-closed)
+    expect(d.tokenService.resolveAccessToken).not.toHaveBeenCalled();
+    // status stays revoked (no flip back to syncing/active)
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
+  });
+
+  it('EC-2: processes sources file-by-file (fetch → ingest incrementally, bounds memory)', async () => {
+    const order: string[] = [];
+    const drive = fakeDrive({
+      listFiles: vi.fn(async () => [
+        { id: 'f1', name: 'a', mimeType: 'text/plain' },
+        { id: 'f2', name: 'b', mimeType: 'text/plain' },
+      ]),
+      exportText: vi.fn(async (id: string) => {
+        order.push(`fetch:${id}`);
+        return `c-${id}`;
+      }),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ driveClientFactory: () => drive });
+    const connId = await seedConnection(connectionsRepo);
+    // spy the ingest boundary to prove interleaving (fetch f1 → ingest f1 → fetch f2)
+    const origCreate = documentsRepo.create.bind(documentsRepo);
+    const spied: typeof documentsRepo.create = (ws, input) => {
+      order.push(`ingest:${input.external_id ?? ''}`);
+      return origCreate(ws, input);
+    };
+    documentsRepo.create = spied;
+
+    await syncConnection(d, WS, connId);
+    // interleaved (streaming), NOT batched (fetch:f1, ingest:f1, fetch:f2, ingest:f2)
+    expect(order).toEqual(['fetch:f1', 'ingest:f1', 'fetch:f2', 'ingest:f2']);
+  });
+
+  it('enqueue pillar: a synced document is enqueued for chunking/embedding (INGEST_DOCUMENT)', async () => {
+    const drive = fakeDrive({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a', mimeType: 'text/plain' }]) });
+    const queue = { send: vi.fn(async () => 'job-1') } as unknown as PgBoss;
+    const { d, connectionsRepo } = deps({ driveClientFactory: () => drive, queue });
+    const id = await seedConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    // the sync enqueued the ingest job so the worker chunks + embeds the synced doc
+    expect((queue.send as ReturnType<typeof vi.fn>).mock.calls.some((c) => c[0] === 'ingest_document')).toBe(true);
   });
 
   it('a revoked refresh_token flips the connection status (fail-closed, no retry)', async () => {

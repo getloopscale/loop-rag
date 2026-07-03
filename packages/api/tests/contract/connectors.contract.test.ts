@@ -7,6 +7,8 @@ import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
+import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import { createInMemoryConnectionsRepository } from '../../src/server/store/connections-store.js';
 
 function makeFakeQueue(): PgBoss {
@@ -24,8 +26,10 @@ async function connect(app: ReturnType<typeof createApp>, body: unknown): Promis
 describe('connectors routes (M12 T4.3)', () => {
   it('connect stores an encrypted credential scoped to the workspace; response has no token', async () => {
     const connectionsRepository = createInMemoryConnectionsRepository();
-    const app = createApp({ queue: makeFakeQueue(), connectionsRepository });
-    const res = await connect(app, { collection_id: 'col_1', refresh_token: 'ya29.super-secret-refresh' });
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await connect(app, { collection_id: col.id, refresh_token: 'ya29.super-secret-refresh' });
     expect(res.status).toBe(201);
     const body = (await res.json()) as Record<string, unknown>;
     // the token NEVER appears in the response
@@ -47,9 +51,11 @@ describe('connectors routes (M12 T4.3)', () => {
 
   it('sync route enqueues a CONNECTOR_SYNC job for an existing connection', async () => {
     const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
     const queue = makeFakeQueue();
-    const app = createApp({ queue, connectionsRepository });
-    const created = (await (await connect(app, { collection_id: 'col_1', refresh_token: 'r' })).json()) as { id: string };
+    const app = createApp({ queue, connectionsRepository, collectionsRepository });
+    const created = (await (await connect(app, { collection_id: col.id, refresh_token: 'r' })).json()) as { id: string };
 
     const res = await app.request(`/v1/connectors/${created.id}/sync`, { method: 'POST' });
     expect(res.status).toBe(202);
@@ -61,4 +67,45 @@ describe('connectors routes (M12 T4.3)', () => {
     const res = await app.request('/v1/connectors/conn_nope/sync', { method: 'POST' });
     expect(res.status).toBe(404);
   });
+
+  // HIGH-3 (review): both routes are rag:write — a read-only key MUST be 403 (CWE-441).
+  it('connect + sync require rag:write — a read-only key is 403', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+
+    const readConnect = await app.request('/v1/connectors/google-drive/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+    });
+    expect(readConnect.status).toBe(403);
+
+    const readSync = await app.request('/v1/connectors/conn_x/sync', {
+      method: 'POST',
+      headers: { authorization: 'Bearer k-read' },
+    });
+    expect(readSync.status).toBe(403);
+
+    // a write key is NOT scope-denied (403) — it proceeds (422/404 downstream, never 403)
+    const writeConnect = await app.request('/v1/connectors/google-drive/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+      body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+    });
+    expect(writeConnect.status).not.toBe(403);
+  });
+
+  // SEC-02 (review): the collection must belong to the caller's workspace.
+  it('connect 404s when the collection does not belong to the workspace', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+    const res = await connect(app, { collection_id: 'col_not_mine', refresh_token: 'r' });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
+  });
+
 });
