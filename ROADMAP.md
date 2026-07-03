@@ -293,6 +293,26 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M13 — [ ] Second OAuth connector (Notion) — prove the Connector framework generalizes
+
+**Objective:** Add **Notion** as the second OAuth connector, reusing the M12 `Connector` foundation end-to-end (credential vault, OAuth refresh service, sync worker, cursor, `resolveIngest`) — the ONLY new code should be a `NotionConnector` adapter + a Notion provider descriptor + the Notion OAuth token exchange. This proves the DIP boundary (`Connector` port) generalizes beyond one provider and unlocks the connector catalogue (M14+). Grounded in the same references (Nango's `providers.yaml` is multi-provider by design).
+
+**Why now:** M12 shipped the foundation + Google Drive. A framework claimed to be "pluggable" is unproven with one plugin. Notion is the natural second (OAuth2, a `search`/`blocks` content API, an incremental cursor) and a high-demand knowledge source. If adding Notion requires touching the vault / sync / route core, the M12 abstraction was wrong — this milestone is the test.
+
+**Definition of Done:**
+
+- [ ] **`NotionConnector` adapter** (infra) implementing the domain `Connector` port — `discover` (Notion `search` + pagination cursor) / `fetch` (page `blocks` → text); no core/vault/sync changes required beyond registering the provider.
+- [ ] **Notion provider descriptor** (authorize/token URLs, scopes) + Notion OAuth token exchange (reuse the `TokenRefresher` port shape; Notion tokens are long-lived — document the refresh semantics vs Google).
+- [ ] **Reuse proof:** the credential vault, `connections` table, sync worker, cursor, and `resolveIngest` are used UNCHANGED (a diff review shows the new code is an adapter + descriptor + route wiring, not core edits).
+- [ ] **Incremental sync + isolation + failure scenarios** mirror M12 (unchanged=no-op / changed=version bump via `external_id`; workspace-scoped; token revoked / API 429 / removed page handled with typed errors); real-PG isolation test.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; secrets never logged/returned; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** (the Connector foundation). `notionhq/client` (or raw REST) evaluated at `/deps-audit`.
+**milestone_id:** `M13`
+**New risks:** (1) **Framework leak** — if Notion needs a vault/sync change, the M12 abstraction is wrong; mitigated by treating any core edit as a design-review trigger. (2) **Notion token semantics differ** (long-lived, no refresh) — the `TokenRefresher` port must tolerate a no-refresh provider; documented. (3) **Content shape** — Notion blocks → text extraction fidelity; a fidelity test.
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
