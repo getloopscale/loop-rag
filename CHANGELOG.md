@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: connector-catalogue V3 — added **M14** (Microsoft 365 / SharePoint + OneDrive), **M15** (Amazon S3 — non-OAuth/IAM auth axis), **M16** (Web-crawler / URL — no-auth source + SSRF guard), **M17** (Slack — conversational knowledge), **M18** (Atlassian: Confluence + Jira) to `ROADMAP.md`. Grounded in the cross-market connector-demand analysis (`.claude/knowledge-base/competitive/rag-connectors-demand-2026-07-03.md`); closes the highest-demand gaps in the "table-stakes 7" and generalizes the M12 framework across both auth axes (OAuth-refresh, non-OAuth API-key/IAM, no-auth crawl). Roadmap only — not yet implemented. (#roadmap-M14-M18)
 
 ### Changed
 
