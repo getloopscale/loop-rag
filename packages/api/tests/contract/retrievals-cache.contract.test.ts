@@ -24,6 +24,7 @@ function spyRetriever(): { retriever: Retriever; retrieve: ReturnType<typeof vi.
       document_name: 'seed.txt',
       document_metadata: {},
       links: {},
+      content_type: 'text',
     }));
     return results;
   });

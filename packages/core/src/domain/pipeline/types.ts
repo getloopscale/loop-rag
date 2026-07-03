@@ -103,6 +103,10 @@ export interface QueryOptions {
   rerank?: boolean;
   /** R2.2: max results to return after reranking. Defaults to top_k. */
   rerank_top_n?: number;
+  /** M10: bias scores toward recently-ingested chunks (threaded to the retriever). */
+  recency_bias?: boolean;
+  /** M10: cap chunks per document (threaded to the retriever). */
+  max_chunks_per_document?: number;
 }
 
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side

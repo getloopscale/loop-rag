@@ -18,6 +18,7 @@ function chunk(text: string): ScoredChunk {
     document_name: 'doc.md',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

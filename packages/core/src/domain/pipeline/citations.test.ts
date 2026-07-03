@@ -18,6 +18,7 @@ function makeChunk(id: string, text: string, document_id = 'doc_xxx'): ScoredChu
     document_name: 'sample.txt',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

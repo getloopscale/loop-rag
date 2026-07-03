@@ -15,6 +15,7 @@ const chunk = (over: Partial<ScoredChunk> = {}): ScoredChunk => ({
   document_name: 'geo.md',
   document_metadata: {},
   links: {},
+  content_type: 'text',
   ...over,
 });
 

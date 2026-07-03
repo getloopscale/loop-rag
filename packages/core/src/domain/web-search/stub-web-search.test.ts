@@ -13,6 +13,7 @@ const chunk: ScoredChunk = {
   document_name: 'https://u',
   document_metadata: {},
   links: {},
+  content_type: 'text',
 };
 
 describe('createStubWebSearch', () => {

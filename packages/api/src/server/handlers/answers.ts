@@ -80,6 +80,9 @@ export const AnswerRequestSchema = z
     // Default false. Requires `corrective: true` (it is the corpus-miss branch of
     // the corrective flow) AND a server-configured LOOPKNOWLEDGE_TAVILY_API_KEY.
     corrective_web_fallback: z.boolean().default(false),
+    // M10 (T1.3/T2.3): activated retrieval knobs, identical to /v1/retrievals.
+    recency_bias: z.boolean().default(false),
+    max_chunks_per_document: z.number().int().min(1).max(50).optional(),
   })
   .strict();
 
@@ -127,7 +130,7 @@ const oaErr = oz.object({ error: oz.string() }).passthrough();
 export const answersRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
     responses: {
       200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPKNOWLEDGE_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
@@ -220,6 +223,8 @@ export function registerAnswersRoutes(
               operation: 'answer',
               top_k: req.top_k,
               rerank: req.rerank,
+              recency_bias: req.recency_bias,
+              ...(req.max_chunks_per_document !== undefined ? { max_chunks_per_document: req.max_chunks_per_document } : {}),
               self_check: req.self_check,
               corrective: req.corrective,
               web_fallback_used: usedWebFallback(valid.data),
@@ -287,6 +292,8 @@ export function registerAnswersRoutes(
                 operation: 'answer',
                 top_k: req.top_k,
                 rerank: req.rerank,
+                recency_bias: req.recency_bias,
+                ...(req.max_chunks_per_document !== undefined ? { max_chunks_per_document: req.max_chunks_per_document } : {}),
                 self_check: req.self_check,
                 corrective: req.corrective,
                 web_fallback_used: usedWebFallback(valid.data),
@@ -309,6 +316,11 @@ export function registerAnswersRoutes(
         workspaceId: getPrincipal(c).workspaceId,
         rerank: req.rerank,
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+        // M10 — thread the activated retrieval knobs to the retrieve stage.
+        recency_bias: req.recency_bias,
+        ...(req.max_chunks_per_document !== undefined
+          ? { max_chunks_per_document: req.max_chunks_per_document }
+          : {}),
         self_check: req.self_check,
         corrective: req.corrective,
         corrective_web_fallback: req.corrective_web_fallback,
@@ -335,6 +347,8 @@ export function registerAnswersRoutes(
         operation: 'answer',
         top_k: req.top_k,
         rerank: req.rerank,
+        recency_bias: req.recency_bias,
+        ...(req.max_chunks_per_document !== undefined ? { max_chunks_per_document: req.max_chunks_per_document } : {}),
         self_check: req.self_check,
         corrective: req.corrective,
         web_fallback_used: usedWebFallback(answer),

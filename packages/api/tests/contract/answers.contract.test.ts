@@ -55,6 +55,7 @@ function makeStubPipeline(answerOverride?: Partial<Answer>): Pipeline {
         document_name: 'seed-doc.txt',
         document_metadata: {},
         links: {},
+        content_type: 'text',
       },
     ],
     trace_id: 'trc_test_trace_id',

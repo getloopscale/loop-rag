@@ -28,7 +28,11 @@ export async function queryImpl(
       top_k: opts.top_k ?? DEFAULT_TOP_K,
       strategy: 'vector',
       rerank: false, // retriever-level rerank stays false; pipeline handles it
-      recency_bias: false,
+      // M10 — thread the activated retrieval knobs from the pipeline options.
+      recency_bias: opts.recency_bias ?? false,
+      ...(opts.max_chunks_per_document !== undefined
+        ? { max_chunks_per_document: opts.max_chunks_per_document }
+        : {}),
       ...(opts.filter && { filter: opts.filter }),
       ...(opts.collection && { collection: opts.collection }),
       // issue #61 — thread the tenant workspace into the retriever's chunk SELECT.
