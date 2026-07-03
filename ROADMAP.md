@@ -269,7 +269,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M12 — [ ] Connector foundation + Google Drive (OAuth) — pluggable data-source ingest
+## M12 — [x] Connector foundation + Google Drive (OAuth) — pluggable data-source ingest
 
 **Objective:** Open the **platform** direction of the V2 roadmap (Ragie leads with 18 native connectors + `$250/connector` monetization; hands-on analysis `.claude/knowledge-base/competitive/ragie-analysis-2026-07-03.md`). Deliver the **connector foundation** — a domain `Connector` interface (DIP: the domain declares the contract, adapters implement per source), the **sync + scheduling** primitive (discover sources → fetch → dedup → ingest → incremental re-sync), and **Google Drive** as the first reference connector (OAuth). This is a **deliberate strategic pivot** from the pure-primitive positioning ([[project-rag-primitive-not-orchestrator]] reversed on 2026-07-03) toward a RAG platform, WITHOUT sacrificing looprag's answer-quality lead (Self-RAG / CRAG / web-fallback) or edge-enforced Model-B isolation — connectors ADD an ingestion surface, they do not replace the answer primitive.
 
@@ -293,7 +293,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M13 — [ ] Second OAuth connector (Notion) — prove the Connector framework generalizes
+## M13 — [x] Second OAuth connector (Notion) — prove the Connector framework generalizes
 
 **Objective:** Add **Notion** as the second OAuth connector, reusing the M12 `Connector` foundation end-to-end (credential vault, OAuth refresh service, sync worker, cursor, `resolveIngest`) — the ONLY new code should be a `NotionConnector` adapter + a Notion provider descriptor + the Notion OAuth token exchange. This proves the DIP boundary (`Connector` port) generalizes beyond one provider and unlocks the connector catalogue (M14+). Grounded in the same references (Nango's `providers.yaml` is multi-provider by design).
 
