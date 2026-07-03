@@ -33,6 +33,19 @@ export interface VectorRetrieverOptions {
   pool: Pool;
   /** Query-embedding factory (R1.3 contract; DI). */
   embedder: Embedder;
+  /**
+   * M10 (ADR D1) — injectable clock for `recency_bias` decay. Returns epoch ms.
+   * Defaults to `Date.now`. Unit/integration tests inject a fixed clock so the
+   * recency ordering is deterministic (`rules/testing.md § 6`).
+   */
+  now?: () => number;
+  /**
+   * M10 (ADR D1) — recency decay knob in (0, 1); clamped. Higher ⇒ faster
+   * falloff ⇒ stronger recency discrimination. Defaults to a ~7-day half-life
+   * (`RECENCY_DECAY_DEFAULT`). Set at the composition root from
+   * `THEORAG_RECENCY_DECAY`.
+   */
+  recencyDecay?: number;
 }
 
 /** Domain error raised by retrievers for fail-fast scenarios
