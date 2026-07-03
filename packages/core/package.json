@@ -69,6 +69,10 @@
       "types": "./src/domain/retrievers/index.ts",
       "default": "./src/domain/retrievers/index.ts"
     },
+    "./connectors": {
+      "types": "./src/domain/connectors/index.ts",
+      "default": "./src/domain/connectors/index.ts"
+    },
     "./rerankers": {
       "types": "./src/domain/rerankers/index.ts",
       "default": "./src/domain/rerankers/index.ts"
