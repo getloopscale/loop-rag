@@ -34,8 +34,10 @@ import type {
   CreateDocumentInput,
   Document,
   DocumentsRepository,
+  ExpectedDocumentState,
   ListDocumentsOptions,
   UpdateDocumentInput,
+  UpdateIfUnchangedOutcome,
 } from './documents-store.js';
 
 const ID_PREFIX = 'doc_';
@@ -195,6 +197,61 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .returning();
         return updated === undefined ? undefined : _mapRow(updated);
+      });
+    },
+
+    async updateIfUnchanged(
+      workspaceId: string,
+      id: string,
+      input: UpdateDocumentInput,
+      expected: ExpectedDocumentState,
+    ): Promise<UpdateIfUnchangedOutcome> {
+      // Optimistic compare-and-set (issue #71): the SAME SELECT FOR UPDATE that
+      // serializes `update` also serializes two racing re-ingests here — the
+      // second caller blocks until the first commits, then observes the mutated
+      // (status, job_id) and returns `conflict` instead of clobbering. The write
+      // never spans the multi-second URL fetch: the caller fetches FIRST, then
+      // calls this with the state it observed pre-fetch.
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select()
+          .from(documents)
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .for('update')
+          .limit(1);
+        const existingRow = existing[0];
+        if (existingRow === undefined) return { outcome: 'not_found' };
+
+        const meta = existingRow.metadata as Record<string, unknown> | null;
+        const curJobId = typeof meta?.['job_id'] === 'string' ? meta['job_id'] : null;
+        if ((existingRow.status as DocumentStatus) !== expected.status || curJobId !== expected.jobId) {
+          return { outcome: 'conflict' };
+        }
+
+        if (
+          input.status !== undefined &&
+          input.status !== (existingRow.status as DocumentStatus) &&
+          !_validateStateTransition(existingRow.status as DocumentStatus, input.status)
+        ) {
+          throw new Error(
+            `PostgresDocumentsRepository.updateIfUnchanged: invalid transition ${existingRow.status} -> ${input.status}`,
+          );
+        }
+
+        const [updated] = await tx
+          .update(documents)
+          .set({
+            name: input.name ?? existingRow.name,
+            status: input.status ?? (existingRow.status as DocumentStatus),
+            source_uri:
+              input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
+            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            updated_at: new Date(),
+          })
+          .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+          .returning();
+        if (updated === undefined) return { outcome: 'conflict' };
+        return { outcome: 'updated', document: _mapRow(updated) };
       });
     },
 

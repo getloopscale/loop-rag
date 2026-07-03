@@ -70,6 +70,7 @@ describeIntegration('worker-drain integration', () => {
           throw new Error('unused in drain test');
         },
         update: async () => undefined,
+        updateIfUnchanged: async () => ({ outcome: 'not_found' }),
         delete: async () => true,
         deleteAtomic: async () => true,
         list: async () => [],
