@@ -36,12 +36,25 @@ interface RawKeywordRow {
   document_metadata: Record<string, unknown> | null;
 }
 
-
 export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever {
   const { pool } = opts;
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
+      // M10 (/review ARCH-M10-02) — `recency_bias` + `max_chunks_per_document`
+      // are VECTOR-strategy features today (recency needs `created_at`, absent
+      // from the keyword SELECT). Reject them explicitly on the keyword strategy
+      // (and thus hybrid, which delegates to keyword) rather than silently
+      // ignoring an advertised knob — the honesty gap this milestone closes
+      // (Rule 8, fail-fast). Vector support is the shipped path; keyword/hybrid
+      // support is a follow-up.
+      if (Boolean(params.recency_bias) || params.max_chunks_per_document != null) {
+        throw new RetrieverError('recency_bias / max_chunks_per_document not supported for the keyword strategy', null, {
+          feature: params.recency_bias ? 'recency_bias' : 'max_chunks_per_document',
+          strategy: params.strategy,
+          supported_strategies: ['vector'],
+        });
+      }
       if (params.top_k === 0) return [];
 
       const builder = new ParamBuilder();
