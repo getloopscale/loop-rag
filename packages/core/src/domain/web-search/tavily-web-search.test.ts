@@ -110,6 +110,25 @@ describe('createTavilyWebSearch', () => {
     expect((spy as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);
   });
 
+  it('logs_on_failure_without_leaking_the_api_key', async () => {
+    // ADR D4 / M-1: a Tavily outage is logged (observable), and the API key is
+    // NEVER present in the log message or metadata.
+    const logs: { message: string; meta?: Record<string, unknown> }[] = [];
+    const logger = { warn: (message: string, meta?: Record<string, unknown>) => logs.push({ message, meta }) };
+    const ws = createTavilyWebSearch({
+      apiKey: 'tvly-super-secret',
+      fetchImpl: fakeFetch({}, { ok: false, status: 503 }),
+      logger,
+    });
+    const chunks = await ws.search('q');
+    expect(chunks).toEqual([]); // still fail-soft
+    expect(logs).toHaveLength(1);
+    expect(logs[0]?.meta).toMatchObject({ status: 503 });
+    // no key leak anywhere in the log
+    const serialized = JSON.stringify(logs);
+    expect(serialized).not.toContain('tvly-super-secret');
+  });
+
   it('cancellation_propagation_aborting_the_caller_signal_stops_the_search', async () => {
     // The caller aborts mid-flight → fetch sees the aborted signal → fail-soft [].
     const abortingFetch = vi.fn((_url: string, init?: { signal?: AbortSignal }) => {

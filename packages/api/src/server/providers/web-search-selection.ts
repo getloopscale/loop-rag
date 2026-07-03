@@ -11,13 +11,22 @@
  * (zero new deps, ADR D2).
  */
 import { createTavilyWebSearch } from 'looprag/web-search';
-import type { WebSearch } from 'looprag/web-search';
+import type { WebSearch, WebSearchLogger } from 'looprag/web-search';
+
+import type { Logger } from '../shared/logger.js';
 
 export interface SelectWebSearchOptions {
   /** Explicit WebSearch injection (test seam). Wins over the default. */
   readonly explicit?: WebSearch;
   /** Environment carrying `LOOPRAG_TAVILY_API_KEY` (+ optional base URL). */
   readonly env?: Record<string, string | undefined>;
+  /** App logger — adapted so a web-fallback outage is logged (ADR D4). */
+  readonly logger?: Logger;
+}
+
+/** Adapt the api `Logger` (obj-first) to the core `WebSearchLogger` (msg-first). */
+function toWebSearchLogger(logger: Logger): WebSearchLogger {
+  return { warn: (message, meta) => logger.warn(meta ?? {}, message) };
 }
 
 export function selectWebSearch(opts: SelectWebSearchOptions = {}): WebSearch | undefined {
@@ -26,5 +35,10 @@ export function selectWebSearch(opts: SelectWebSearchOptions = {}): WebSearch | 
   const apiKey = env['LOOPRAG_TAVILY_API_KEY'];
   if (apiKey === undefined || apiKey === '') return undefined;
   const baseUrl = env['LOOPRAG_TAVILY_BASE_URL'];
-  return createTavilyWebSearch(baseUrl !== undefined && baseUrl !== '' ? { apiKey, baseUrl } : { apiKey });
+  const logger = opts.logger !== undefined ? toWebSearchLogger(opts.logger) : undefined;
+  return createTavilyWebSearch({
+    apiKey,
+    ...(baseUrl !== undefined && baseUrl !== '' ? { baseUrl } : {}),
+    ...(logger !== undefined ? { logger } : {}),
+  });
 }

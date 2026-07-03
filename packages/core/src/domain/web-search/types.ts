@@ -25,6 +25,12 @@ export interface WebSearch {
    * per result). The adapter FAILS SOFT: any failure (timeout / 5xx / rate-limit
    * / empty / missing key) resolves to `[]`, never throws — the corrective flow
    * then keeps the original chunks (ADR D4). Empty `query` is a valid input.
+   *
+   * SECURITY NOTE (prompt-injection): web results are UNTRUSTED text fed into LLM
+   * answer synthesis. Every web chunk is tagged `metadata.source='web'` so a
+   * consumer can distinguish it from trusted corpus content. Hardening the answer
+   * against adversarial web pages is the consuming Agent's responsibility — looprag
+   * is a measurable primitive, not an orchestrator. The feature is off by default.
    */
   search(query: string, opts?: WebSearchOptions): Promise<ScoredChunk[]>;
 }

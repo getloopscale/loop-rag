@@ -331,9 +331,12 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
     options.rewriter !== undefined ? { explicit: options.rewriter } : { llmProvider },
   );
   // M3 crag-web-fallback: Tavily adapter iff LOOPRAG_TAVILY_API_KEY is set
-  // (fail-closed to no-op otherwise). Explicit test seam wins.
+  // (fail-closed to no-op otherwise). Explicit test seam wins. The logger is
+  // threaded so a web-fallback outage is observable (ADR D4).
   const webSearch = selectWebSearch(
-    options.webSearch !== undefined ? { explicit: options.webSearch } : { env: process.env },
+    options.webSearch !== undefined
+      ? { explicit: options.webSearch }
+      : { env: process.env, ...(options.logger !== undefined ? { logger: options.logger } : {}) },
   );
   const pipeline =
     options.pipeline ??

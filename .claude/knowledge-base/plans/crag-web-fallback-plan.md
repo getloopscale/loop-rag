@@ -134,6 +134,7 @@ Per `.claude/rules/architecture.md`: this plan adds ONE new DIP boundary — `We
 |---|---|---|---|
 | Web fallback adds per-answer external cost + latency on corpus-miss | Medium | Off by default; three gates (flag + key + true corpus-miss); one bounded call, no loop (D3, D5) | api |
 | Web answers can be lower quality / less trustworthy than corpus | Medium | Source metadata (`document_name = url`, `metadata.source='web'`) so callers can distinguish web citations; eval measures grounded-answer rate before enabling (D6, T3.1) | core |
+| **Prompt-injection**: untrusted web content flows into LLM answer synthesis like trusted corpus chunks — an adversarial page could steer the answer | Medium | Off by default + per-request opt-in; every web chunk tagged `metadata.source='web'` so the consuming Agent can distinguish/guard it; hardening the answer is the Agent's responsibility (looprag is a primitive, not an orchestrator). Documented in the `WebSearch` port SECURITY NOTE. | consumer |
 | We own the Tavily HTTP contract (no SDK) — a Tavily API change breaks the adapter | Low | One small Zod schema fails loudly + fail-soft to `[]` on non-conforming response; single adapter to update (D2, D4) | core |
 | A slow/hanging Tavily call could stall an answer | Low | AbortSignal + a request timeout; fail-soft to corpus on timeout (D4, T1.2 failure scenarios) | core |
 
