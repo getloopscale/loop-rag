@@ -269,7 +269,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M12 — [ ] Connector foundation + Google Drive (OAuth) — pluggable data-source ingest
+## M12 — [x] Connector foundation + Google Drive (OAuth) — pluggable data-source ingest
 
 **Objective:** Open the **platform** direction of the V2 roadmap (Ragie leads with 18 native connectors + `$250/connector` monetization; hands-on analysis `.claude/knowledge-base/competitive/ragie-analysis-2026-07-03.md`). Deliver the **connector foundation** — a domain `Connector` interface (DIP: the domain declares the contract, adapters implement per source), the **sync + scheduling** primitive (discover sources → fetch → dedup → ingest → incremental re-sync), and **Google Drive** as the first reference connector (OAuth). This is a **deliberate strategic pivot** from the pure-primitive positioning ([[project-rag-primitive-not-orchestrator]] reversed on 2026-07-03) toward a RAG platform, WITHOUT sacrificing theo-rag's answer-quality lead (Self-RAG / CRAG / web-fallback) or edge-enforced Model-B isolation — connectors ADD an ingestion surface, they do not replace the answer primitive.
 
@@ -293,7 +293,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M13 — [ ] Second OAuth connector (Notion) — prove the Connector framework generalizes
+## M13 — [x] Second OAuth connector (Notion) — prove the Connector framework generalizes
 
 **Objective:** Add **Notion** as the second OAuth connector, reusing the M12 `Connector` foundation end-to-end (credential vault, OAuth refresh service, sync worker, cursor, `resolveIngest`) — the ONLY new code should be a `NotionConnector` adapter + a Notion provider descriptor + the Notion OAuth token exchange. This proves the DIP boundary (`Connector` port) generalizes beyond one provider and unlocks the connector catalogue (M14+). Grounded in the same references (Nango's `providers.yaml` is multi-provider by design).
 
@@ -310,6 +310,114 @@ M4 (filter parity + $not) ── independent quick win, no deps
 **Dependencies:** **M12** (the Connector foundation). `notionhq/client` (or raw REST) evaluated at `/deps-audit`.
 **milestone_id:** `M13`
 **New risks:** (1) **Framework leak** — if Notion needs a vault/sync change, the M12 abstraction is wrong; mitigated by treating any core edit as a design-review trigger. (2) **Notion token semantics differ** (long-lived, no refresh) — the `TokenRefresher` port must tolerate a no-refresh provider; documented. (3) **Content shape** — Notion blocks → text extraction fidelity; a fidelity test.
+
+---
+
+<!-- Connector-catalogue V3 (M14–M18) — added 2026-07-03. Grounded in the cross-market
+     demand analysis `.claude/knowledge-base/competitive/rag-connectors-demand-2026-07-03.md`
+     (3 segments, ~16 players). theo-rag has 2 of the "table-stakes 7" (Google Drive M12,
+     Notion M13); these milestones close the highest-demand gaps AND generalize the M12
+     framework across BOTH auth axes: OAuth-refresh (M14/M17/M18), non-OAuth API-key/IAM
+     (M15), and no-auth crawl (M16). Sequenced by demand × auth-model coverage. -->
+
+## M14 — [ ] Microsoft 365 connector (SharePoint + OneDrive via MS Graph)
+
+**Objective:** Add a **Microsoft 365** connector (one MS Graph OAuth app covering **both OneDrive and SharePoint**) reusing the M12 `Connector` foundation UNCHANGED — a `Microsoft365Connector` adapter + a `microsoft365` provider descriptor + the Microsoft Entra OAuth token exchange. Files map to documents by Graph `driveItem.id` (= `external_id`) via the M11 re-ingest primitive; incremental sync via the Graph **delta query** (`/delta` link ≈ Drive's `changes` cursor). This is the #1 enterprise-demanded source in the research (present in every selective cloud-RAG product — AWS/Azure/Google) and the same OAuth2-refresh pattern as Google Drive, so the framework risk is near-zero.
+
+**Why now:** SharePoint/OneDrive is the single most universally demanded enterprise knowledge source (research: #1 across AWS Bedrock, Azure, Google, Glean, Sana). It is OAuth2-with-refresh — the pattern M12/Google Drive already proved — so it is the highest-ROI single build and the first Microsoft-ecosystem source theo-rag can offer.
+
+**Definition of Done:**
+
+- [ ] **`Microsoft365Connector` adapter** (infra) implementing the domain `Connector` port — `discover` (Graph `/me/drives` + `driveItem` listing with `/delta` cursor, both OneDrive personal + SharePoint document libraries) / `fetch` (download + text extraction, reusing the M8 format pipeline for docx/pptx/xlsx/pdf). Text-first; binary skipped gracefully.
+- [ ] **`microsoft365` provider descriptor** (Entra authorize/token URLs, `offline_access` + `Files.Read.All`/`Sites.Read.All` scopes) + token exchange reusing the `TokenRefresher` port UNCHANGED (Microsoft issues refresh_tokens — same axis as Google).
+- [ ] **Reuse proof:** credential vault, `connections` table, sync worker, cursor, `resolveIngest`, `OAuthTokenService` used UNCHANGED — a diff review shows only an adapter + descriptor + connect route + one `connectorFactory` branch (the M13-proven shape).
+- [ ] **Incremental + isolation + failure scenarios:** delta-cursor incremental (unchanged=no-op / changed=version bump via `external_id`); workspace-scoped; token revoked / Graph 429 throttling (honor `Retry-After`) / removed item / drive-permission-lost handled with typed errors; real-PG cross-tenant isolation test.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb `rag:write` scope + fail-closed vault; secrets never logged/returned; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** (Connector foundation) + **M13** (framework-generalization proof). MS Graph accessed via raw REST or `@microsoft/microsoft-graph-client` — evaluated at `/deps-audit`. Text extraction reuses **M8** (document format breadth).
+**milestone_id:** `M14`
+**New risks:** (1) **OneDrive vs SharePoint drive discovery** — SharePoint document libraries are drives under sites; enumerating the right set without over-fetching is fiddly (mitigate: scope to explicitly connected sites/drives, documented). (2) **Graph throttling (429 + `Retry-After`)** is stricter than Google's — the sync must honor backoff without advancing the cursor (typed error + test). (3) **Large binary files** — cap fetch size + skip non-extractable types (reuse M8 boundaries).
+
+---
+
+## M15 — [ ] Amazon S3 connector — prove the framework generalizes to NON-OAuth (IAM/API-key) auth
+
+**Objective:** Add an **Amazon S3** source connector reusing the M12 sync/`resolveIngest`/isolation foundation, but authenticated by **IAM access-key/secret (or role ARN) — NOT OAuth**. This proves the `Connector` framework generalizes across the *other* auth axis (M13 proved OAuth-no-refresh; this proves no-OAuth-at-all: the `OAuthTokenService` + `TokenRefresher` become optional, the vault stores static credentials). Objects map to documents by S3 key (= `external_id`); incremental sync via object `ETag`/`LastModified` listing (`ListObjectsV2` continuation token = cursor). S3 is a table-stakes "dump your docs in a bucket" source present across AWS/Glean/Sana/Unstructured/Vectorize.
+
+**Why now:** Every serious RAG platform ships object-storage ingestion (research: S3 in 4/5 SaaS, top of ETL, AWS-native). More importantly, theo-rag has proven only OAuth connectors — a non-OAuth connector is the design test that the credential vault + sync are auth-model-agnostic. If S3 forces an OAuth-shaped change to the core, the abstraction leaked.
+
+**Definition of Done:**
+
+- [ ] **`S3Connector` adapter** (infra) implementing the domain `Connector` port — `discover` (`ListObjectsV2` with prefix filter + continuation-token cursor, `LastModified`/`ETag` watermark) / `fetch` (`GetObject` → text via the M8 format pipeline). Bucket + prefix are per-connection config.
+- [ ] **Static-credential path:** an `s3` provider descriptor with `authMode: 'api-key'` (not oauth2); the connect route stores the encrypted access-key/secret (or role config) in the SAME vault; the sync skips the `OAuthTokenService` for non-OAuth providers (the token service is proven OPTIONAL — the one framework seam this milestone adds, if any).
+- [ ] **Reuse proof:** the vault, `connections` table, sync worker, cursor, `resolveIngest`, isolation store used UNCHANGED; a diff review shows the only new framework touch is making the OAuth token step conditional on `authMode` (documented as the deliberate non-OAuth seam).
+- [ ] **Incremental + isolation + failure scenarios:** `ListObjectsV2` continuation cursor incremental; workspace-scoped; invalid credentials (403) / bucket-not-found (404) / throttling (503 SlowDown) / deleted object handled with typed errors; real-PG cross-tenant isolation test; static credentials encrypted at rest.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb `rag:write` scope + fail-closed vault; secrets never logged/returned; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** (foundation) + **M13** (generalization proof). `@aws-sdk/client-s3` evaluated at `/deps-audit`. Text extraction reuses **M8**.
+**milestone_id:** `M15`
+**New risks:** (1) **The non-OAuth seam** — making the token step conditional on `authMode` is the first genuine core edit since M12; scope it minimally and cover with a test that OAuth providers are byte-unchanged. (2) **Static credential rotation** — no refresh; a revoked key fails-closed to `error` on next sync (same posture as Notion revocation; documented, no re-auth path in this milestone). (3) **Large buckets** — bound the listing per run + resume via cursor (no unbounded memory).
+
+---
+
+## M16 — [ ] Web-crawler / URL connector — the no-auth "any public page → text" source
+
+**Objective:** Add a **Web-crawler / URL** source connector — the one source category every cloud RAG product offers (AWS Web Crawler, Cloudflare Website, Google web, Glean web-history) and the only **no-auth** connector. A `WebCrawlerConnector` implementing the `Connector` port: `discover` crawls from a seed URL / sitemap within a same-domain frontier (bounded depth + page budget) mapping each page URL to `external_id`; `fetch` returns cleaned text (HTML → readable text, reusing an existing extraction lib). Incremental via `Last-Modified`/`ETag`/content-hash (the M11 sha256 no-op already dedups unchanged pages). Proves the framework needs NEITHER OAuth NOR a stored credential (the vault is optional for a public-web source).
+
+**Why now:** Web/URL is a distinct, universally-shipped source category (research: present in AWS/Cloudflare/Google/Glean + Firecrawl/Apify as dedicated products). It rounds out the auth-model coverage (no-auth) and unlocks "point theo-rag at our docs site" — a common first RAG use case with zero connector setup.
+
+**Definition of Done:**
+
+- [ ] **`WebCrawlerConnector` adapter** implementing the `Connector` port — `discover` (BFS crawl frontier: seed URL(s) or sitemap.xml, same-registrable-domain constraint, configurable `max_depth` + `max_pages` budget, `robots.txt` respected) / `fetch` (HTTP GET → HTML→text via an existing readability/extraction dep). URL = `external_id`.
+- [ ] **No-credential path:** a `web` provider descriptor with `authMode: 'none'`; the connect route stores only crawl config (seed, depth, page budget) — NO secret in the vault; the sync skips both the token service AND credential decryption for `authMode: 'none'` providers.
+- [ ] **Reuse proof:** sync worker, cursor, `resolveIngest` (sha256 no-op = unchanged-page dedup), isolation store UNCHANGED; the only framework touch is the `authMode: 'none'` branch (shared with / extending the M15 conditional-auth seam).
+- [ ] **Bounded + isolation + failure scenarios:** crawl is bounded (depth + page cap enforced, no infinite frontier); `robots.txt` + same-domain honored (no SSRF to internal hosts — block private IP ranges / metadata endpoints); per-page 404/timeout/non-HTML handled with typed errors (one bad page never aborts the run); workspace-scoped; real-PG isolation test.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb `rag:write` scope; SSRF guard tested (private-range/localhost/metadata blocked); CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** (foundation) + **M15** (the conditional-auth seam — `authMode: 'none'` extends `authMode: 'api-key'`). An HTML→text extraction dep (readability-style) evaluated at `/deps-audit`.
+**milestone_id:** `M16`
+**New risks:** (1) **SSRF** — a crawl frontier is attacker-adjacent (a connected seed could redirect to `169.254.169.254`); the guard MUST block private IP ranges + cloud metadata endpoints + `localhost`, tested as a negative case (this is the load-bearing security risk of this milestone). (2) **Unbounded frontier** — depth/page caps + same-domain constraint are non-negotiable; a runaway crawl is a resource-exhaustion bug. (3) **Extraction fidelity** — HTML→text quality varies; text-first, boilerplate-stripped, documented.
+
+---
+
+## M17 — [ ] Slack connector — highest-value conversational knowledge (OAuth2 bot token)
+
+**Objective:** Add a **Slack** connector reusing the M12 foundation — a `SlackConnector` (`discover` lists channels the bot is in + messages via `conversations.history`/`conversations.replies` with pagination cursor; `fetch`/map each message-thread to text) + a `slack` provider descriptor (Slack OAuth2, bot token, `channels:history`/`channels:read` scopes). Messages/threads map to `external_id` (channel+ts); incremental via the `oldest` timestamp watermark. Slack is the top conversational-knowledge source across the ETL + enterprise segments.
+
+**Why now:** Conversational knowledge (decisions, tribal knowledge) lives in Slack; it is the highest-value non-document source (research: top of ETL + enterprise segments, 3/5 SaaS). It is OAuth2 (bot-token flavor) — a mild variation on the proven OAuth path (token is long-lived like Notion, so it reuses the M13 no-refresh far-future-expiry pattern).
+
+**Definition of Done:**
+
+- [ ] **`SlackConnector` adapter** implementing the `Connector` port — `discover` (`conversations.list` for joined channels + `conversations.history`/`.replies` with `next_cursor` pagination + `oldest` watermark) / `fetch` (message + thread → text; resolve user/channel mentions best-effort). `external_id` = `{channel}:{thread_ts}`.
+- [ ] **`slack` provider descriptor** (Slack authorize/token URLs, bot scopes) + token exchange reusing the OAuth path; Slack bot tokens are long-lived → reuse the **M13 no-refresh far-future-expiry** semantics UNCHANGED.
+- [ ] **Reuse proof:** vault, sync, cursor, `resolveIngest`, isolation, `OAuthTokenService` UNCHANGED — adapter + descriptor + connect route + `connectorFactory` branch only.
+- [ ] **Incremental + isolation + failure scenarios:** `oldest`-watermark incremental (unchanged=no-op); workspace-scoped; token revoked / Slack 429 (Tier rate limits + `Retry-After`) / channel-left / message-deleted handled with typed errors; real-PG cross-tenant isolation test.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb `rag:write` scope + fail-closed vault; secrets never logged/returned; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** + **M13** (no-refresh token pattern is directly reused). Slack Web API via raw REST or `@slack/web-api` — evaluated at `/deps-audit`.
+**milestone_id:** `M17`
+**New risks:** (1) **Slack rate limits are per-method tiered** (some as low as ~1 req/min) — the sync must pace + honor `Retry-After` without advancing the cursor; test. (2) **Mention/entity resolution** — raw messages contain `<@U123>`/`<#C456>` — decide fidelity (best-effort resolve vs raw), documented. (3) **Thread pagination depth** — bound reply fetches to avoid unbounded calls on huge threads.
+
+---
+
+## M18 — [ ] Atlassian connector (Confluence + Jira) — one OAuth app, two content types
+
+**Objective:** Add an **Atlassian** connector covering **both Confluence (pages/spaces) and Jira (issues)** behind ONE Atlassian OAuth 2.0 (3LO) app, reusing the M12 foundation. A `ConfluenceConnector` + `JiraConnector` (or one `AtlassianConnector` with a content-type switch) implementing the `Connector` port; Confluence pages → text (storage-format → plain), Jira issues → text (summary+description+comments). `external_id` = page id / issue key; incremental via Confluence `lastModified` / Jira `updated` (CQL/JQL `updated >= watermark`). Confluence is a table-stakes enterprise wiki; Jira is the paired issue source — both in the top tier across all three research segments.
+
+**Why now:** Confluence + Jira are the canonical enterprise wiki + issue tracker (research: Confluence 5/5 SaaS + top enterprise; Jira 3/3 segments). A single Atlassian OAuth app covers both, so shipping them together is disproportionately efficient — the highest connector-per-integration-effort ratio remaining.
+
+**Definition of Done:**
+
+- [ ] **Confluence path:** `discover` (spaces + pages via REST/`/wiki/rest/api/content` with `start`/`limit` cursor + `lastModified` watermark) / `fetch` (storage-format body → plain text). `external_id` = page id.
+- [ ] **Jira path:** `discover` (issues via JQL `updated >= {watermark}` search + pagination) / `fetch` (summary + description + comments → text). `external_id` = issue key.
+- [ ] **`atlassian` provider descriptor** — Atlassian OAuth 2.0 (3LO) authorize/token URLs, `read:confluence-content.all` + `read:jira-work` scopes, `offline_access` for refresh; token exchange reuses the `TokenRefresher` port (Atlassian issues refresh_tokens — the Google axis). One descriptor, a `content_kind` (confluence|jira) per connection or per connect call.
+- [ ] **Reuse proof:** vault, sync, cursor, `resolveIngest`, isolation, `OAuthTokenService` UNCHANGED — two adapters (or one with a switch) + descriptor + connect route + `connectorFactory` branch(es) only.
+- [ ] **Incremental + isolation + failure scenarios:** watermark incremental for both (unchanged=no-op); workspace-scoped; token revoked / Atlassian 429 / page-or-issue-deleted / permission-lost handled with typed errors; real-PG cross-tenant isolation test for at least one Atlassian connection.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb `rag:write` scope + fail-closed vault; secrets never logged/returned; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M12** + **M13**. Atlassian Cloud REST APIs via raw REST — evaluated at `/deps-audit`. Confluence storage-format→text extraction (reuse M8 where applicable).
+**milestone_id:** `M18`
+**New risks:** (1) **Two content models under one descriptor** — Confluence pages vs Jira issues have different shapes/cursors; keep the adapters distinct behind the shared port (avoid a god-adapter). (2) **Atlassian 3LO cloudid resolution** — the accessible-resources call adds a step to the token flow; document + test. (3) **Confluence storage-format** (XHTML-ish) → text fidelity; text-first, macros stripped, documented.
 
 ---
 
