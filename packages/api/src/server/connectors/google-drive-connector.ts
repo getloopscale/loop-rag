@@ -50,6 +50,7 @@ export class DriveApiError extends Error {
 }
 
 async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
+  await Promise.resolve(); // satisfy require-await; keeps the AsyncIterable contract
   for (const item of items) yield item;
 }
 

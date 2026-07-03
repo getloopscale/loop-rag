@@ -100,10 +100,10 @@ export function createGoogleDriveClient(accessToken: string): DriveClient {
       return guarded(async () => {
         if (mimeType === GOOGLE_DOC_MIME) {
           const res = await drive.files.export({ fileId, mimeType: 'text/plain' }, { responseType: 'text' });
-          return typeof res.data === 'string' ? res.data : String(res.data);
+          return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
         }
         const res = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'text' });
-        return typeof res.data === 'string' ? res.data : String(res.data);
+        return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
       });
     },
   };
