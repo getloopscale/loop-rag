@@ -18,6 +18,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- Re-ingest concurrency: two simultaneous re-ingests of the same document (PUT `/v1/documents/:id/raw` or `/:id/url`) no longer race to double-enqueue or clobber each other's `job_id` (lost update). The store now offers an optimistic compare-and-set (`updateIfUnchanged`) that writes only when the row still matches the observed `(status, job_id)`; under `SELECT … FOR UPDATE` the two callers strictly serialize — exactly one wins, the loser gets `409 document_conflict` and never enqueues. Proven with a real two-connection Postgres race. (#71)
 
 ### Security
 

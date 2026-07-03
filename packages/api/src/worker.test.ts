@@ -44,6 +44,9 @@ function makeRepos() {
     get: vi.fn<DocumentsRepository['get']>(),
     list: vi.fn<DocumentsRepository['list']>(),
     update: vi.fn<DocumentsRepository['update']>(() => Promise.resolve(makeDoc())),
+    updateIfUnchanged: vi.fn<DocumentsRepository['updateIfUnchanged']>(() =>
+      Promise.resolve({ outcome: 'updated', document: makeDoc() }),
+    ),
     delete: vi.fn<DocumentsRepository['delete']>(),
     checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
     checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
