@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-03
 **Reviewers (spawned agents):** 4 (architecture, tests, wiring, cross-validation) — parallel
-**Verdict:** **READY_TO_MERGE** (after fix iteration `bd3463d`)
+**Verdict:** READY_TO_MERGE (after fix iteration `bd3463d`)
 
 ## Summary
 
