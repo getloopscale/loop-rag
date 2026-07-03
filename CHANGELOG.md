@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+- Documentation: ADR 0005 invariant-2 parity caveat closed — `chunks`/`elements`/`document_checkpoints` store-layer `workspace_id` backstop (#60) + retriever 2nd layer (#61) are shipped; looprag now matches loopmem's two-layer tenant isolation on every entity + the retrieval path. (#60, #61)
 
 ### Deprecated
 
