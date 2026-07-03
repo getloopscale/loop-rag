@@ -14,6 +14,7 @@ import type PgBoss from 'pg-boss';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
 
@@ -167,5 +168,58 @@ describe('M11 external_id re-ingest + version bump (ADR D2)', () => {
     // the doc stays in `deleting`, not resurrected to pending
     const after = await documentsRepository.get('default', seeded.id);
     expect(after?.status).toBe('deleting');
+  });
+
+  it('purges stale chunks on a version bump (regression guard for the retrieval-correctness fix)', async () => {
+    // BLOCKER M11-DOM-01 regression guard: if the deleteByDocumentId call is ever
+    // removed, this spy assertion fails — old-content vectors would otherwise
+    // survive the re-ingest (embedding upsert is ON CONFLICT DO NOTHING).
+    const chunksRepository = createInMemoryChunksRepository();
+    const deleteSpy = vi.spyOn(chunksRepository, 'deleteByDocumentId');
+    const chunkApp = createApp({ queue: makeFakeQueue(), chunksRepository });
+
+    const first = (await (await postRaw(chunkApp, {
+      collection_id: COL, name: 'd.txt', content: 'v1', external_id: 'ext-C',
+    })).json()) as DocBody;
+
+    // a no-op re-ingest must NOT purge chunks
+    await postRaw(chunkApp, { collection_id: COL, name: 'd.txt', content: 'v1', external_id: 'ext-C' });
+    expect(deleteSpy).not.toHaveBeenCalled();
+
+    // a content-changing re-ingest MUST purge the old chunks before re-processing
+    await postRaw(chunkApp, { collection_id: COL, name: 'd.txt', content: 'v2 changed', external_id: 'ext-C' });
+    expect(deleteSpy).toHaveBeenCalledWith('default', first.id);
+  });
+
+  it('fails-closed on the external_id race-recovery path for a deleting doc too', async () => {
+    // A repo whose create() throws the external_id unique-violation (simulating a
+    // concurrent first-time ingest) whose winner is already `deleting`. The
+    // race-recovery branch must ALSO refuse (409), not resurrect.
+    const documentsRepository = createInMemoryDocumentsRepository();
+    const seeded = await documentsRepository.create('default', {
+      collection_id: COL, name: 'd.txt', source_type: 'raw', source_uri: null,
+      sha256_hash: 'race-hash', external_id: 'ext-R',
+    });
+    await documentsRepository.update('default', seeded.id, { status: 'deleting' });
+    const deletingWinner = await documentsRepository.get('default', seeded.id);
+    // Force the RACE path: checkExternalId misses on the pre-INSERT lookup (as if
+    // the concurrent row was not yet visible), create() then raises 23505 on the
+    // external_id index, and the race re-query surfaces the (deleting) winner.
+    vi.spyOn(documentsRepository, 'checkExternalId')
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue(deletingWinner);
+    const uniqueErr = Object.assign(new Error('duplicate key'), {
+      code: '23505',
+      constraint: 'documents_collection_external_id_unique',
+    });
+    vi.spyOn(documentsRepository, 'create').mockRejectedValueOnce(uniqueErr);
+    const raceApp = createApp({ queue: makeFakeQueue(), documentsRepository });
+
+    const res = await postRaw(raceApp, {
+      collection_id: COL, name: 'd.txt', content: 'new content', external_id: 'ext-R',
+    });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_deleting');
+    expect((await documentsRepository.get('default', seeded.id))?.status).toBe('deleting');
   });
 });
