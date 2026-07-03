@@ -23,6 +23,7 @@ function makeDeps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
           document_name: 'test',
           document_metadata: {},
           links: {},
+          content_type: 'text',
         },
       ];
     },
@@ -155,6 +156,7 @@ describe('answerStreamImpl corrective (M1)', () => {
       document_name: 't',
       document_metadata: {},
       links: {},
+      content_type: 'text',
     };
   }
 

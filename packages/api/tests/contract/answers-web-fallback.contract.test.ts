@@ -24,6 +24,7 @@ const webChunk: ScoredChunk = {
   document_name: 'https://u',
   document_metadata: {},
   links: {},
+  content_type: 'text',
 };
 
 function answerWith(chunks: ScoredChunk[]): Answer {
@@ -74,6 +75,13 @@ function capturingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
         events.push(e);
         return Promise.resolve();
       },
+      aggregate: () =>
+        Promise.resolve({
+          window: { since: '' },
+          totals: { retrievals: 0, answers: 0, empty_retrieval_rate: 0 },
+          latency: { p50_ms: 0, p95_ms: 0 },
+          confidence: { high: 0, medium: 0, low: 0 },
+        }),
     },
     events,
   };

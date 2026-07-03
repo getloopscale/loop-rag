@@ -52,6 +52,7 @@ function makeStubRetriever(): Retriever {
         document_name: 'seed-doc.txt',
         document_metadata: {},
         links: {},
+        content_type: 'text',
       }));
       return results;
     }),

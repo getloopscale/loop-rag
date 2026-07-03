@@ -53,6 +53,7 @@ function makeStubRetriever(): Retriever {
           document_name: 'd.txt',
           document_metadata: {},
           links: {},
+          content_type: 'text',
         },
       ]),
     ),
@@ -76,6 +77,7 @@ function makeStubPipeline(): Pipeline {
         document_name: 'd.txt',
         document_metadata: {},
         links: {},
+        content_type: 'text',
       },
     ],
     confidence: 'high',
@@ -219,6 +221,7 @@ function streamPipeline() {
             document_name: 'd.txt',
             document_metadata: {},
             links: {},
+            content_type: 'text',
           },
         ],
       };

@@ -21,6 +21,7 @@ function makeChunk(id: string, score: number, text = `text-${id}`): ScoredChunk 
     document_name: 'test',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

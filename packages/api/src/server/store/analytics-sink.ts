@@ -20,6 +20,10 @@ export interface QueryEvent {
   readonly strategy?: string | undefined;
   readonly top_k?: number | undefined;
   readonly rerank?: boolean | undefined;
+  /** M10 — recency bias flag recorded per query event (privacy-clean boolean). */
+  readonly recency_bias?: boolean | undefined;
+  /** M10 — per-document cap value recorded per query event (low cardinality). */
+  readonly max_chunks_per_document?: number | undefined;
   readonly self_check?: boolean | undefined;
   readonly corrective?: boolean | undefined;
   /** M3 crag-web-fallback — true when the corpus-miss branch actually returned
