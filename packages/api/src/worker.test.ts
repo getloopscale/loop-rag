@@ -29,6 +29,8 @@ function makeDoc(overrides: Partial<Document> = {}): Document {
     source_uri: null,
     sha256_hash: 'h1',
     idempotency_key: null,
+    external_id: null,
+    version: 1,
     metadata: {},
     created_at: '2026-06-06T00:00:00.000Z',
     updated_at: '2026-06-06T00:00:00.000Z',
@@ -46,6 +48,8 @@ function makeRepos() {
     checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
     checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
+    checkExternalId: vi.fn<DocumentsRepository['checkExternalId']>(),
+    updateWithVersionBump: vi.fn<DocumentsRepository['updateWithVersionBump']>(),
   };
   const checkpointsRepo: CheckpointsRepository = {
     writeCheckpoint: vi.fn<CheckpointsRepository['writeCheckpoint']>(() => Promise.resolve()),
