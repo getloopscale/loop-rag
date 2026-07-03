@@ -1,0 +1,157 @@
+/**
+ * M12 connector-foundation (T4.3) — connector routes contract tests.
+ * connect stores an encrypted credential scoped to the workspace (no token in
+ * the response); both routes are rag:write; sync enqueues CONNECTOR_SYNC.
+ */
+import type PgBoss from 'pg-boss';
+import { describe, expect, it, vi } from 'vitest';
+
+import { createApp } from '../../src/server/app.js';
+import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
+import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
+import { createInMemoryConnectionsRepository } from '../../src/server/store/connections-store.js';
+
+function makeFakeQueue(): PgBoss {
+  return { send: vi.fn(() => Promise.resolve('job-1')), cancel: vi.fn(() => Promise.resolve()) } as unknown as PgBoss;
+}
+
+async function connect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+  return app.request('/v1/connectors/google-drive/connect', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('connectors routes (M12 T4.3)', () => {
+  it('connect stores an encrypted credential scoped to the workspace; response has no token', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await connect(app, { collection_id: col.id, refresh_token: 'ya29.super-secret-refresh' });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    // the token NEVER appears in the response
+    expect(JSON.stringify(body)).not.toContain('super-secret');
+    expect(body['provider_id']).toBe('google-drive');
+    expect(body['workspace_id']).toBe('default');
+    // it was persisted encrypted (the stored blob is not the plaintext)
+    const stored = await connectionsRepository.get('default', body['id'] as string);
+    expect(stored?.encrypted_credentials).not.toContain('super-secret');
+    expect(stored?.credentials_iv).toBeTruthy();
+  });
+
+  it('connect rejects a missing refresh_token (422)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    const res = await connect(app, { collection_id: 'col_1' });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+  });
+
+  it('sync route enqueues a CONNECTOR_SYNC job for an existing connection', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const queue = makeFakeQueue();
+    const app = createApp({ queue, connectionsRepository, collectionsRepository });
+    const created = (await (await connect(app, { collection_id: col.id, refresh_token: 'r' })).json()) as { id: string };
+
+    const res = await app.request(`/v1/connectors/${created.id}/sync`, { method: 'POST' });
+    expect(res.status).toBe(202);
+    expect(queue.send).toHaveBeenCalledWith('connector_sync', { connection_id: created.id, workspace_id: 'default' });
+  });
+
+  it('sync route 404s for an unknown connection', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    const res = await app.request('/v1/connectors/conn_nope/sync', { method: 'POST' });
+    expect(res.status).toBe(404);
+  });
+
+  // HIGH-3 (review): both routes are rag:write — a read-only key MUST be 403 (CWE-441).
+  it('connect + sync require rag:write — a read-only key is 403', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+
+    const readConnect = await app.request('/v1/connectors/google-drive/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+    });
+    expect(readConnect.status).toBe(403);
+
+    const readSync = await app.request('/v1/connectors/conn_x/sync', {
+      method: 'POST',
+      headers: { authorization: 'Bearer k-read' },
+    });
+    expect(readSync.status).toBe(403);
+
+    // a write key is NOT scope-denied (403) — it proceeds (422/404 downstream, never 403)
+    const writeConnect = await app.request('/v1/connectors/google-drive/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+      body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+    });
+    expect(writeConnect.status).not.toBe(403);
+  });
+
+  // SEC-02 (review): the collection must belong to the caller's workspace.
+  it('connect 404s when the collection does not belong to the workspace', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+    const res = await connect(app, { collection_id: 'col_not_mine', refresh_token: 'r' });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
+  });
+
+  // M13 T2.2 — Notion connect stores the long-lived token with a far-future expiry.
+  it('notion connect stores a provider_id=notion connection with the token encrypted (no token in the response)', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await app.request('/v1/connectors/notion/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col.id, token: 'secret_notion-long-lived-token' }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(JSON.stringify(body)).not.toContain('long-lived-token');
+    expect(body['provider_id']).toBe('notion');
+    expect(body['workspace_id']).toBe('default');
+    const stored = await connectionsRepository.get('default', body['id'] as string);
+    expect(stored?.encrypted_credentials).not.toContain('long-lived-token');
+    expect(stored?.credentials_iv).toBeTruthy();
+  });
+
+  it('notion connect rejects a missing token (422)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    const res = await app.request('/v1/connectors/notion/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_1' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_token');
+  });
+
+  it('notion connect requires rag:write — a read-only key is 403', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+    const res = await app.request('/v1/connectors/notion/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', token: 't' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+});

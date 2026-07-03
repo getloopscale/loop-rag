@@ -37,10 +37,13 @@ import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
+import {
+  enqueueIngestJob,
+  resolveIngest,
+  type DocumentVersionCreatedEmitter,
+} from '../ingest/resolve-ingest.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
-import { createJsonLogger } from '../shared/logger.js';
+import { JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -57,27 +60,11 @@ import {
   type PinnedUrl,
 } from '../webhooks/url-safety.js';
 
-const reingestLog = createJsonLogger();
-
-const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
-const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
-/** M11 ingest-robustness (ADR D2): load-bearing — external_id re-ingest race recovery. */
-const EXTERNAL_ID_IDX_NAME = 'documents_collection_external_id_unique';
-
-/**
- * M11 ingest-robustness (ADR D3): fire-and-forget emitter for the
- * `document.version_created` webhook. Injected at the composition root (wired
- * to the signed delivery enqueuer). Optional so unit tests + queue-less mode
- * skip emission. A failure inside the emitter is swallowed by the emitter
- * itself (best-effort delivery per ADR D3) — the version bump still returns 200.
- */
-export type DocumentVersionCreatedEmitter = (args: {
-  readonly workspaceId: string;
-  readonly documentId: string;
-  readonly collection: string;
-  readonly version: number;
-}) => Promise<void>;
-const COLLECTION_FK_NAME = 'documents_collection_id_collections_id_fk';
+// M11 ingest-robustness constants, the version-created emitter type, and the
+// ingest-resolution logic moved to `../ingest/resolve-ingest.js` (M12 T4.1 —
+// shared by the HTTP handler + the connector sync). `DocumentVersionCreatedEmitter`
+// is re-exported here for backward compatibility with existing importers.
+export type { DocumentVersionCreatedEmitter };
 
 /**
  * Supported ingest modes per ADR D9. MVP accepts only 'fast'; 'hi_res' and
@@ -271,243 +258,41 @@ function queueUnavailable(c: Context): Response {
 }
 
 /**
- * F-arch-2 / F-pipe-7 fix: enqueue the ingest job AND persist the returned
- * job id into the document's metadata so the DELETE handler can later
- * call `queue.cancel(jobId)` to abort an in-flight worker BEFORE cascade.
- * Without this, the boss.cancel optimization absorbed in EC-3 v1.1 has
- * nowhere to read the job id from.
+ * M11 ingest resolution + async enqueue live in `../ingest/resolve-ingest.js`
+ * (M12 T4.1 — shared with the connector sync). This handler-side function maps
+ * the typed `IngestOutcome` to the HTTP response the M11 contract expects.
  */
-async function enqueueIngestJob(
-  workspaceId: string,
-  queue: PgBoss,
-  repository: DocumentsRepository,
-  doc: { id: string; metadata: Readonly<Record<string, unknown>> },
-): Promise<void> {
-  const jobId = await queue.send(
-    JOB_NAMES.INGEST_DOCUMENT,
-    // r4-api-workspace-isolation: the worker is a system actor with no HTTP
-    // request, so the job carries the owning workspace for repository scoping.
-    { doc_id: doc.id, workspace_id: workspaceId },
-    INGEST_SEND_OPTIONS,
-  );
-  if (typeof jobId === 'string' && jobId !== '') {
-    await repository.update(workspaceId, doc.id, {
-      metadata: { ...doc.metadata, job_id: jobId },
-    });
-  }
-}
-
-/**
- * M11 ingest-robustness (ADR D2): update an existing document in place on an
- * external_id re-ingest whose content differs — DELETE the old chunks (so the
- * worker regenerates chunks + embeddings for the NEW content; without this the
- * embedding upsert's ON CONFLICT DO NOTHING would keep vectors for the old
- * text → a silent retrieval-correctness bug), bump `version`, re-queue for
- * processing, run afterCreate (element re-extraction), and emit
- * document.version_created. Returns the 202 Response (async re-processing,
- * mirrors the fresh-create path), or undefined when the row vanished between
- * the lookup and the update (caller falls through to the normal create path).
- */
-async function reingestWithVersionBump(
-  c: Context,
-  workspaceId: string,
-  repository: DocumentsRepository,
-  documentId: string,
-  existingStatus: string,
-  input: CreateDocumentInput,
-  queue: PgBoss | undefined,
-  afterCreate: ((documentId: string) => Promise<void>) | undefined,
-  emitVersionCreated: DocumentVersionCreatedEmitter | undefined,
-  chunksRepository: ChunksRepository | undefined,
-): Promise<Response | undefined> {
-  // Guard (review CV-02): NEVER resurrect a document that is being deleted.
-  // Centralised here so BOTH the pre-INSERT axis-3 path AND the external_id
-  // 23505 race-recovery path fail-closed — updateWithVersionBump would reset
-  // status → pending, reviving a row mid-deletion.
-  if (existingStatus === 'deleting') {
-    return c.json(
-      { error: 'document_deleting', detail: `document ${documentId} is being deleted; re-ingest refused` },
-      409,
-    );
-  }
-  const bumped = await repository.updateWithVersionBump(workspaceId, documentId, input);
-  if (bumped === undefined) return undefined;
-  // BLOCKER fix (review M11-DOM-01): purge stale chunks BEFORE re-processing —
-  // mirrors PUT /raw + PUT /url. Chunk delete cascades to embeddings (FK), so
-  // the worker rebuilds both from the new content instead of leaving old-text
-  // vectors (embedding upsert is ON CONFLICT DO NOTHING) or orphaned tail chunks.
-  if (chunksRepository !== undefined) {
-    await chunksRepository.deleteByDocumentId(workspaceId, bumped.id);
-  }
-  if (queue !== undefined) {
-    await enqueueIngestJob(workspaceId, queue, repository, bumped);
-  }
-  if (afterCreate !== undefined) await afterCreate(bumped.id);
-  if (emitVersionCreated !== undefined) {
-    await emitVersionCreated({
-      workspaceId,
-      documentId: bumped.id,
-      collection: input.collection_id,
-      version: bumped.version,
-    });
-  }
-  // Observability (review M11-WIRE-08): a structured line so ops can answer
-  // "how many re-ingest version bumps happened" without a subscriber.
-  reingestLog.info(
-    {
-      document_id: bumped.id,
-      collection_id: input.collection_id,
-      external_id: input.external_id ?? null,
-      version: bumped.version,
-      workspace_id: workspaceId,
-    },
-    'document.reingest.version_bumped',
-  );
-  c.header('X-Reingest', 'version-bumped');
-  return c.json(bumped, 202);
-}
-
 async function createOrReturnCached(
   c: Context,
   workspaceId: string,
   repository: DocumentsRepository,
   input: CreateDocumentInput,
   queue: PgBoss | undefined,
-  // r4-api-elements (D4): invoked ONLY on a fresh create (not cached) so element
-  // extraction runs once per document at the boundary where content is in hand.
   afterCreate?: (documentId: string) => Promise<void>,
-  // M11 ingest-robustness (ADR D3): emit document.version_created on a bump.
   emitVersionCreated?: DocumentVersionCreatedEmitter,
-  // M11 (review M11-DOM-01): needed to purge stale chunks on a version bump.
   chunksRepository?: ChunksRepository,
 ): Promise<Response> {
-  // EC-2 happy path: check for existing content-hash match BEFORE INSERT.
-  // M11 (ADR D2 precedence axis 1): identical content is ALWAYS an idempotent
-  // no-op — including a re-ingest of the same external_id with unchanged
-  // content — so the version counter never bumps on a byte-identical re-send.
-  //
-  // KNOWN LIMITATION (review M11-DOM-02, accepted): content-dedup is
-  // collection-scoped (the `documents_collection_sha256_unique` partial index
-  // permits only ONE doc per (collection, content-hash)). So if a caller
-  // re-ingests external_id=X with content byte-identical to a DIFFERENT doc
-  // (external_id=Y) already in the collection, this axis returns doc Y as
-  // cached and X is never created. Making external_id take precedence would
-  // require reworking the collection-scoped content-uniqueness index — out of
-  // M11 scope. Documented rather than papered over (Unbreakable Rule 3).
-  const existing = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
-  if (existing !== undefined) {
-    c.header('X-Idempotent', 'cached');
-    return c.json(existing, 200);
-  }
-  // F-dom-6 fix: parallel fast-path for idempotency_key axis. Without
-  // this, an idempotency_key collision would bubble out of repository
-  // .create as 23505 IDEMPOTENCY_IDX_NAME → 500. Uniform 200 cached is
-  // the expected contract for BOTH dedupe axes.
-  // M11 (ADR D2 precedence axis 2): a replayed request (same idempotency_key)
-  // returns the prior result — it NEVER bumps the version.
-  if (input.idempotency_key !== null && input.idempotency_key !== undefined) {
-    const existingByKey = await repository.checkIdempotencyKey(
-      workspaceId,
-      input.collection_id,
-      input.idempotency_key,
-    );
-    if (existingByKey !== undefined) {
-      c.header('X-Idempotent', 'cached-via-idempotency-key');
-      return c.json(existingByKey, 200);
-    }
-  }
-  // M11 ingest-robustness (ADR D2 precedence axis 3): external_id is the
-  // caller's stable DOCUMENT identity. A re-ingest whose content differs
-  // (checkContentHash above already handled the identical case) updates the
-  // document in place, increments `version`, re-queues it, and emits
-  // document.version_created. This is the llama-index `_handle_upserts`
-  // pattern (update-if-hash-differs), scoped to the caller's workspace.
-  if (input.external_id !== null && input.external_id !== undefined) {
-    const existingByExtId = await repository.checkExternalId(
-      workspaceId,
-      input.collection_id,
-      input.external_id,
-    );
-    if (existingByExtId !== undefined) {
-      const reingested = await reingestWithVersionBump(
-        c, workspaceId, repository, existingByExtId.id, existingByExtId.status, input, queue, afterCreate, emitVersionCreated, chunksRepository,
-      );
-      if (reingested !== undefined) return reingested;
-    }
-  }
-
-  try {
-    const created = await repository.create(workspaceId, input);
-    if (queue !== undefined) {
-      await enqueueIngestJob(workspaceId, queue, repository, created);
-    }
-    if (afterCreate !== undefined) await afterCreate(created.id);
-    return c.json(created, 202);
-  } catch (err) {
-    // EC-2 race recovery: 23505 on the load-bearing sha256 idx means
-    // another concurrent request inserted between our checkContentHash
-    // and our create. Re-query and return the winner.
-    if (isUniqueViolation(err, SHA256_IDX_NAME)) {
-      const winner = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
-      if (winner !== undefined) {
-        c.header('X-Idempotent', 'cached-via-race-recovery');
-        return c.json(winner, 200);
-      }
-    }
-    // F-dom-6 fix: race-recovery branch for the second dedupe axis. The
-    // pre-INSERT fast-path closes the common case; this catches the
-    // narrow window where two requests with the same idempotency_key
-    // race past the SELECT and both attempt INSERT.
-    if (
-      isUniqueViolation(err, IDEMPOTENCY_IDX_NAME) &&
-      input.idempotency_key !== null &&
-      input.idempotency_key !== undefined
-    ) {
-      const winner = await repository.checkIdempotencyKey(
-        workspaceId,
-        input.collection_id,
-        input.idempotency_key,
-      );
-      if (winner !== undefined) {
-        c.header('X-Idempotent', 'cached-via-idempotency-key-race-recovery');
-        return c.json(winner, 200);
-      }
-    }
-    // M11 (ADR D2): race-recovery for the external_id axis. Two concurrent
-    // first-time ingests of the same (collection_id, external_id) race past the
-    // pre-INSERT checkExternalId and both attempt INSERT; the loser gets 23505
-    // on documents_collection_external_id_unique. Re-query and re-ingest the
-    // winner in place (its content may differ → version bump), or return it.
-    if (
-      isUniqueViolation(err, EXTERNAL_ID_IDX_NAME) &&
-      input.external_id !== null &&
-      input.external_id !== undefined
-    ) {
-      const winner = await repository.checkExternalId(
-        workspaceId,
-        input.collection_id,
-        input.external_id,
-      );
-      if (winner !== undefined) {
-        if (winner.sha256_hash === input.sha256_hash) {
-          c.header('X-Idempotent', 'cached-via-external-id-race-recovery');
-          return c.json(winner, 200);
-        }
-        const reingested = await reingestWithVersionBump(
-          c, workspaceId, repository, winner.id, winner.status, input, queue, afterCreate, emitVersionCreated, chunksRepository,
-        );
-        if (reingested !== undefined) return reingested;
-        return c.json(winner, 200);
-      }
-    }
-    // FK violation: collection_id has no parent row → 404 collection_not_found
-    if (isForeignKeyViolation(err, COLLECTION_FK_NAME)) {
+  const outcome = await resolveIngest(
+    { repository, queue, chunksRepository, afterCreate, emitVersionCreated },
+    workspaceId,
+    input,
+  );
+  switch (outcome.kind) {
+    case 'cached':
+      c.header('X-Idempotent', outcome.idempotentHeader);
+      return c.json(outcome.document, 200);
+    case 'version_bumped':
+      c.header('X-Reingest', 'version-bumped');
+      return c.json(outcome.document, 202);
+    case 'created':
+      return c.json(outcome.document, 202);
+    case 'deleting_conflict':
       return c.json(
-        { error: 'collection_not_found', id: input.collection_id },
-        404,
+        { error: 'document_deleting', detail: `document ${outcome.documentId} is being deleted; re-ingest refused` },
+        409,
       );
-    }
-    throw err;
+    case 'collection_not_found':
+      return c.json({ error: 'collection_not_found', id: outcome.collectionId }, 404);
   }
 }
 

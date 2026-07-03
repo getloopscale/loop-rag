@@ -508,6 +508,35 @@ export const admin_bootstrap = pgTable('admin_bootstrap', {
   consumed_at: timestamp('consumed_at', { withTimezone: true }),
 });
 
+/**
+ * M12 connector-foundation: a per-tenant connection to an external data source
+ * (Google Drive first). Workspace-scoped exactly like `documents` (invariant
+ * `workspace_id == tenant_id`). OAuth credentials are stored ENCRYPTED at rest
+ * (AES-256-GCM — `encrypted_credentials` + `credentials_iv` + `credentials_tag`,
+ * mirroring the Nango connection model); the plaintext token NEVER lands in a
+ * column or a log. `cursor` is the incremental-sync token (Google Drive
+ * `startPageToken`), null before the first sync. `status` tracks the connection
+ * lifecycle (active / expired / revoked / error / syncing).
+ */
+export const connections = pgTable('connections', {
+  id: text('id').primaryKey(),
+  workspace_id: text('workspace_id')
+    .notNull()
+    .default('default')
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  collection_id: text('collection_id')
+    .notNull()
+    .references(() => collections.id, { onDelete: 'cascade' }),
+  provider_id: text('provider_id').notNull(),
+  status: text('status').notNull().default('active'),
+  encrypted_credentials: text('encrypted_credentials').notNull(),
+  credentials_iv: text('credentials_iv').notNull(),
+  credentials_tag: text('credentials_tag').notNull(),
+  cursor: text('cursor'),
+  created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;
 export type DocumentRow = typeof documents.$inferSelect;
@@ -517,5 +546,6 @@ export type ElementRow = typeof elements.$inferSelect;
 export type WebhookEndpointRow = typeof webhook_endpoints.$inferSelect;
 export type WebhookDeliveryRow = typeof webhook_deliveries.$inferSelect;
 export type DocumentCheckpointRow = typeof document_checkpoints.$inferSelect;
+export type ConnectionRow = typeof connections.$inferSelect;
 export type CollectionQuotaRow = typeof collection_quotas.$inferSelect;
 export type QueryEventRow = typeof query_events.$inferSelect;
