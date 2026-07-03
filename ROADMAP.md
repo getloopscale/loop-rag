@@ -88,7 +88,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M3 — [ ] CRAG web-search fallback (Tavily) — DEFERRED until demand proven
+## M3 — [x] CRAG web-search fallback (Tavily) — activated + delivered (v0.0.0-rc.51)
 
 **Objective:** Extend the `corrective` flow with a web-search fallback for the CRAG "incorrect" verdict (nothing relevant in the corpus): when re-retrieval still yields no relevant chunks, optionally fall back to a web search (Tavily) behind its own flag + config. **Introduces the only NEW runtime dependency** of this roadmap — gated on its own `/deps-audit` (CVE) + cost/auth review.
 
