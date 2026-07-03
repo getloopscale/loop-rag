@@ -225,7 +225,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M10 — [ ] Retrieval parity pack — `recency_bias` / `max_chunks_per_document` / `chunk_content_type`
+## M10 — [x] Retrieval parity pack — `recency_bias` / `max_chunks_per_document` / `chunk_content_type`
 
 **Objective:** Close three retrieval-surface gaps vs the RaaS field (competitor analysis: Ragie, 2026-07-03, `.claude/knowledge-base/competitive/ragie-analysis-2026-07-03.md`) by **activating two already-declared-but-deferred** retrieval knobs and **adding one forward-compatible response field**, all exposed uniformly over `/v1/retrievals` + `/v1/answers` + the SDK + OpenAPI, recorded in analytics, and proven by a parity test asserting HTTP operator-set == library operator-set (the M4 filter-parity pattern). (1) **`recency_bias`** (boolean, default false): bias scores toward more-recently-ingested chunks using `chunks.created_at` and a **documented, bounded time-decay** applied post-retrieval; (2) **`max_chunks_per_document`** (int, optional): cap how many chunks any single document contributes to the result set (result diversity); (3) **`chunk_content_type`** on every response chunk: a forward-compatible content-type tag (default `"text"` for today's text-only corpus) that M13/M14 multimodal will populate with `audio`/`image`/`table`/`video`. **Zero new runtime dependencies.**
 
