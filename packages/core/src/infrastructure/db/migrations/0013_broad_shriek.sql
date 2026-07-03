@@ -1,0 +1,1 @@
+ALTER TABLE "query_events" ADD COLUMN "web_fallback_used" boolean;

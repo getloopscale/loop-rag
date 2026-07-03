@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import { makeId } from '../../contract/_shared/id.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+
 import type { WebSearch, WebSearchOptions } from './types.js';
 
 /** Cap on a single web result's text — mirrors r2r's 100k truncation. */
@@ -102,18 +103,14 @@ export function createTavilyWebSearch(config: TavilyWebSearchConfig): WebSearch 
           signal,
         });
 
-        if (!response.ok) {
-          // 5xx / 429 / any non-2xx → fail-soft (never leak the key in the error).
-          console.warn(`tavily web search: upstream ${response.status} — falling back to corpus`);
-          return [];
-        }
+        // 5xx / 429 / any non-2xx → fail-soft (never leak the key in the error).
+        // The failure is observable at the boundary via the `web_fallback_used`
+        // analytics metric (stays false), so the domain adapter degrades silently.
+        if (!response.ok) return [];
 
         const body: unknown = await response.json();
         const results = (body as { results?: unknown }).results;
-        if (!Array.isArray(results)) {
-          console.warn('tavily web search: response missing results array — fail-soft');
-          return [];
-        }
+        if (!Array.isArray(results)) return [];
 
         // EC-3: validate PER-RESULT and keep the valid ones; one malformed
         // result must NOT drop the whole batch.
@@ -123,9 +120,9 @@ export function createTavilyWebSearch(config: TavilyWebSearchConfig): WebSearch 
           if (parsed.success) chunks.push(toScoredChunk(parsed.data, chunks.length));
         }
         return chunks;
-      } catch (err) {
-        // timeout / network / abort / non-JSON → fail-soft to corpus.
-        console.warn('tavily web search: request failed — fail-soft to corpus', err);
+      } catch {
+        // timeout / network / abort / non-JSON → fail-soft to corpus (observable
+        // at the boundary via the `web_fallback_used` metric staying false).
         return [];
       } finally {
         clear();

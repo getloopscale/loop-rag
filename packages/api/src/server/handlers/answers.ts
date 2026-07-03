@@ -34,8 +34,8 @@ import {
   semanticNamespace,
   semanticStore,
 } from 'looprag/caches';
-import { type Answer, AnswerSchema } from 'looprag/contract/answer';
 import { makeId } from 'looprag/contract/_shared';
+import { type Answer, AnswerSchema } from 'looprag/contract/answer';
 import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import { z } from 'zod';
@@ -47,6 +47,14 @@ import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 
+
+/** M3 crag-web-fallback runtime metric: true when the answer was grounded on
+ * web-sourced chunks (the corpus-miss branch fired AND the web helped). Derived
+ * from the chunk metadata (`source === 'web'`, stamped by the Tavily adapter) so
+ * no pipeline signature change is needed. Shared by answers.ts + answers-stream.ts. */
+export function usedWebFallback(answer: Answer): boolean {
+  return answer.retrieved_chunks?.some((ch) => ch.metadata?.['source'] === 'web') ?? false;
+}
 
 // Exported for reuse by the streaming sibling handler (answers-stream.ts) so
 // both endpoints validate request bodies identically (DRY).
@@ -68,6 +76,10 @@ export const AnswerRequestSchema = z
     // an irrelevant retrieval triggers one query-rewrite + re-retrieve before
     // generation.
     corrective: z.boolean().default(false),
+    // M3 crag-web-fallback: opt-in web-search fallback on a genuine corpus-miss.
+    // Default false. Requires `corrective: true` (it is the corpus-miss branch of
+    // the corrective flow) AND a server-configured LOOPKNOWLEDGE_TAVILY_API_KEY.
+    corrective_web_fallback: z.boolean().default(false),
   })
   .strict();
 
@@ -115,9 +127,9 @@ const oaErr = oz.object({ error: oz.string() }).passthrough();
 export const answersRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional() }) } } } },
     responses: {
-      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPKNOWLEDGE_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
@@ -186,6 +198,7 @@ export function registerAnswersRoutes(
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
               self_check: req.self_check,
               corrective: req.corrective,
+              corrective_web_fallback: req.corrective_web_fallback,
               ...(deps.answerModelTag !== undefined ? { modelTag: deps.answerModelTag } : {}),
             })
           : undefined;
@@ -209,6 +222,7 @@ export function registerAnswersRoutes(
               rerank: req.rerank,
               self_check: req.self_check,
               corrective: req.corrective,
+              web_fallback_used: usedWebFallback(valid.data),
               result_count: resultCount,
               empty_retrieval: resultCount === 0,
               latency_ms: hitLatency,
@@ -246,6 +260,7 @@ export function registerAnswersRoutes(
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
               self_check: req.self_check,
               corrective: req.corrective,
+              corrective_web_fallback: req.corrective_web_fallback,
               ...(deps.answerModelTag !== undefined ? { modelTag: deps.answerModelTag } : {}),
             }).key.slice(0, 16)
           : undefined;
@@ -274,6 +289,7 @@ export function registerAnswersRoutes(
                 rerank: req.rerank,
                 self_check: req.self_check,
                 corrective: req.corrective,
+                web_fallback_used: usedWebFallback(valid.data),
                 result_count: resultCount,
                 empty_retrieval: resultCount === 0,
                 latency_ms: hitLatency,
@@ -295,6 +311,7 @@ export function registerAnswersRoutes(
         ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
         self_check: req.self_check,
         corrective: req.corrective,
+        corrective_web_fallback: req.corrective_web_fallback,
       });
       const liveLatency = Date.now() - startedAt;
       // Store on miss (fail-open). Persist the baseline latency for EC-4.
@@ -320,6 +337,7 @@ export function registerAnswersRoutes(
         rerank: req.rerank,
         self_check: req.self_check,
         corrective: req.corrective,
+        web_fallback_used: usedWebFallback(answer),
         result_count: resultCount,
         empty_retrieval: resultCount === 0,
         latency_ms: liveLatency,

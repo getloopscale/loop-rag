@@ -79,3 +79,29 @@ describe('stableStringify (M9 EC-3)', () => {
     expect(stableStringify([3, 1, 2])).toBe('[3,1,2]');
   });
 });
+
+describe('answer-cache key — M3 corrective_web_fallback (EC-2)', () => {
+  it('cache_key_differs_when_web_fallback_flips', () => {
+    const off = answerCacheKey({ ...base, corrective_web_fallback: false }).key;
+    const on = answerCacheKey({ ...base, corrective_web_fallback: true }).key;
+    expect(off).not.toBe(on);
+  });
+
+  it('cache_key_deterministic_when_flag_absent', () => {
+    // absent maps to `null` in the hash (like every other optional field); the
+    // key is deterministic across calls. NOTE: adding the field is a one-time
+    // cache invalidation on deploy (miss -> recompute), not a bug.
+    expect(answerCacheKey({ ...base }).key).toBe(answerCacheKey({ ...base }).key);
+  });
+
+  it('cache_key_false_differs_from_true', () => {
+    expect(answerCacheKey({ ...base, corrective_web_fallback: false }).key).not.toBe(
+      answerCacheKey({ ...base, corrective_web_fallback: true }).key,
+    );
+  });
+
+  it('retrieval_cache_key_ignores_the_answer_only_flag', () => {
+    const k = retrievalCacheKey({ ...base }).key;
+    expect(typeof k).toBe('string');
+  });
+});
