@@ -19,6 +19,7 @@ import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import {
   CreateWebhookEndpointParamsSchema,
   UpdateWebhookEndpointParamsSchema,
+  WebhookEndpointReadSchema,
   WebhookEndpointSchema,
 } from '@usetheo/rag/contract/webhook';
 import type { Context } from 'hono';
@@ -37,7 +38,10 @@ function notFound(c: Context, id: string): Response {
 // r4-api-openapi-public (D1 register-only / D2 security): OpenAPI route defs.
 // Issue #69: schemas are the core Zod source-of-truth (single definition shared
 // with runtime validation) — never hand-written, so the spec cannot drift.
+// Create (201) returns the secret once; reads (GET/list/PATCH) redact it to null
+// — a distinct read schema so the spec never implies the secret is retrievable.
 const owEndpoint = WebhookEndpointSchema;
+const owReadEndpoint = WebhookEndpointReadSchema;
 const owErr = oz.object({ error: oz.string() }).passthrough();
 const owSEC = [{ bearerAuth: [] }];
 const owJsonErr = (description: string) => ({ description, content: { 'application/json': { schema: owErr } } });
@@ -50,17 +54,17 @@ const webhookRouteDefs = [
   createRoute({
     method: 'get', path: '/v1/webhook_endpoints', security: owSEC, tags: ['webhooks'],
     request: { query: oz.object({ limit: oz.string().optional(), cursor: oz.string().optional() }) },
-    responses: { 200: { description: 'Paginated endpoints', content: { 'application/json': { schema: oz.object({ items: oz.array(owEndpoint) }).passthrough() } } } },
+    responses: { 200: { description: 'Paginated endpoints', content: { 'application/json': { schema: oz.object({ items: oz.array(owReadEndpoint) }).passthrough() } } } },
   }),
   createRoute({
     method: 'get', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
     request: { params: oz.object({ id: oz.string() }) },
-    responses: { 200: { description: 'Endpoint', content: { 'application/json': { schema: owEndpoint } } }, 404: owJsonErr('Not found') },
+    responses: { 200: { description: 'Endpoint', content: { 'application/json': { schema: owReadEndpoint } } }, 404: owJsonErr('Not found') },
   }),
   createRoute({
     method: 'patch', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
     request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: UpdateWebhookEndpointParamsSchema } } } },
-    responses: { 200: { description: 'Updated endpoint', content: { 'application/json': { schema: owEndpoint } } }, 404: owJsonErr('Not found'), 422: owJsonErr('Validation error') },
+    responses: { 200: { description: 'Updated endpoint', content: { 'application/json': { schema: owReadEndpoint } } }, 404: owJsonErr('Not found'), 422: owJsonErr('Validation error') },
   }),
   createRoute({
     method: 'delete', path: '/v1/webhook_endpoints/{id}', security: owSEC, tags: ['webhooks'],
