@@ -18,5 +18,12 @@ export const ScoredChunkSchema = z.object({
   document_name: z.string(),
   document_metadata: z.record(z.string(), z.unknown()).default({}),
   links: z.record(z.string(), LinkSchema).default({}),
+  /**
+   * M10 (ADR D3) — forward-compatible per-chunk content discriminator. Defaults
+   * to `"text"` for today's text-only corpus; the M13/M14 multimodal milestones
+   * populate `audio`/`image`/`table`/`video` by writing `metadata.content_type`.
+   * A defaulted field keeps existing consumers backward-compatible.
+   */
+  content_type: z.string().default('text'),
 });
 export type ScoredChunk = z.infer<typeof ScoredChunkSchema>;
