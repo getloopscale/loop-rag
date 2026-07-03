@@ -40,6 +40,7 @@ import { isCancellable } from '../ingest/ingest-state-machine.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
+import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -55,6 +56,8 @@ import {
   type DnsResolver,
   type PinnedUrl,
 } from '../webhooks/url-safety.js';
+
+const reingestLog = createJsonLogger();
 
 const SHA256_IDX_NAME = 'documents_collection_sha256_unique';
 const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
@@ -161,7 +164,7 @@ const PatchDocumentSchema = z.object({
 async function parseMultipartUpload(
   c: Context,
   body: Record<string, unknown>,
-): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown> }> {
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null }> {
   const file = body['file'];
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
@@ -197,7 +200,11 @@ async function parseMultipartUpload(
       return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
     }
   }
-  return { collectionId, name, content, hash, metadata };
+  // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
+  // re-uploaded file under the same stable external_id version-bumps in place,
+  // consistent with the raw + url JSON paths.
+  const externalId = typeof body['external_id'] === 'string' && body['external_id'] !== '' ? body['external_id'] : null;
+  return { collectionId, name, content, hash, metadata, externalId };
 }
 
 function notFound(c: Context, id: string): Response {
@@ -292,11 +299,14 @@ async function enqueueIngestJob(
 
 /**
  * M11 ingest-robustness (ADR D2): update an existing document in place on an
- * external_id re-ingest whose content differs — bump `version`, re-queue for
- * processing, run afterCreate (element extraction), and emit
- * document.version_created. Returns the 200 Response, or undefined when the
- * row vanished between the lookup and the update (caller falls through to the
- * normal create path).
+ * external_id re-ingest whose content differs — DELETE the old chunks (so the
+ * worker regenerates chunks + embeddings for the NEW content; without this the
+ * embedding upsert's ON CONFLICT DO NOTHING would keep vectors for the old
+ * text → a silent retrieval-correctness bug), bump `version`, re-queue for
+ * processing, run afterCreate (element re-extraction), and emit
+ * document.version_created. Returns the 202 Response (async re-processing,
+ * mirrors the fresh-create path), or undefined when the row vanished between
+ * the lookup and the update (caller falls through to the normal create path).
  */
 async function reingestWithVersionBump(
   c: Context,
@@ -307,9 +317,17 @@ async function reingestWithVersionBump(
   queue: PgBoss | undefined,
   afterCreate: ((documentId: string) => Promise<void>) | undefined,
   emitVersionCreated: DocumentVersionCreatedEmitter | undefined,
+  chunksRepository: ChunksRepository | undefined,
 ): Promise<Response | undefined> {
   const bumped = await repository.updateWithVersionBump(workspaceId, documentId, input);
   if (bumped === undefined) return undefined;
+  // BLOCKER fix (review M11-DOM-01): purge stale chunks BEFORE re-processing —
+  // mirrors PUT /raw + PUT /url. Chunk delete cascades to embeddings (FK), so
+  // the worker rebuilds both from the new content instead of leaving old-text
+  // vectors (embedding upsert is ON CONFLICT DO NOTHING) or orphaned tail chunks.
+  if (chunksRepository !== undefined) {
+    await chunksRepository.deleteByDocumentId(workspaceId, bumped.id);
+  }
   if (queue !== undefined) {
     await enqueueIngestJob(workspaceId, queue, repository, bumped);
   }
@@ -322,8 +340,20 @@ async function reingestWithVersionBump(
       version: bumped.version,
     });
   }
+  // Observability (review M11-WIRE-08): a structured line so ops can answer
+  // "how many re-ingest version bumps happened" without a subscriber.
+  reingestLog.info(
+    {
+      document_id: bumped.id,
+      collection_id: input.collection_id,
+      external_id: input.external_id ?? null,
+      version: bumped.version,
+      workspace_id: workspaceId,
+    },
+    'document.reingest.version_bumped',
+  );
   c.header('X-Reingest', 'version-bumped');
-  return c.json(bumped, 200);
+  return c.json(bumped, 202);
 }
 
 async function createOrReturnCached(
@@ -337,11 +367,22 @@ async function createOrReturnCached(
   afterCreate?: (documentId: string) => Promise<void>,
   // M11 ingest-robustness (ADR D3): emit document.version_created on a bump.
   emitVersionCreated?: DocumentVersionCreatedEmitter,
+  // M11 (review M11-DOM-01): needed to purge stale chunks on a version bump.
+  chunksRepository?: ChunksRepository,
 ): Promise<Response> {
   // EC-2 happy path: check for existing content-hash match BEFORE INSERT.
   // M11 (ADR D2 precedence axis 1): identical content is ALWAYS an idempotent
   // no-op — including a re-ingest of the same external_id with unchanged
   // content — so the version counter never bumps on a byte-identical re-send.
+  //
+  // KNOWN LIMITATION (review M11-DOM-02, accepted): content-dedup is
+  // collection-scoped (the `documents_collection_sha256_unique` partial index
+  // permits only ONE doc per (collection, content-hash)). So if a caller
+  // re-ingests external_id=X with content byte-identical to a DIFFERENT doc
+  // (external_id=Y) already in the collection, this axis returns doc Y as
+  // cached and X is never created. Making external_id take precedence would
+  // require reworking the collection-scoped content-uniqueness index — out of
+  // M11 scope. Documented rather than papered over (Unbreakable Rule 3).
   const existing = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
   if (existing !== undefined) {
     c.header('X-Idempotent', 'cached');
@@ -377,8 +418,17 @@ async function createOrReturnCached(
       input.external_id,
     );
     if (existingByExtId !== undefined) {
+      // Guard (review CV-02): NEVER resurrect a document that is being deleted.
+      // updateWithVersionBump would reset status → pending; a re-ingest racing a
+      // DELETE must fail-closed, not revive the row mid-deletion.
+      if (existingByExtId.status === 'deleting') {
+        return c.json(
+          { error: 'document_deleting', detail: `document ${existingByExtId.id} is being deleted; re-ingest refused` },
+          409,
+        );
+      }
       const reingested = await reingestWithVersionBump(
-        c, workspaceId, repository, existingByExtId.id, input, queue, afterCreate, emitVersionCreated,
+        c, workspaceId, repository, existingByExtId.id, input, queue, afterCreate, emitVersionCreated, chunksRepository,
       );
       if (reingested !== undefined) return reingested;
     }
@@ -442,7 +492,7 @@ async function createOrReturnCached(
           return c.json(winner, 200);
         }
         const reingested = await reingestWithVersionBump(
-          c, workspaceId, repository, winner.id, input, queue, afterCreate, emitVersionCreated,
+          c, workspaceId, repository, winner.id, input, queue, afterCreate, emitVersionCreated, chunksRepository,
         );
         if (reingested !== undefined) return reingested;
         return c.json(winner, 200);
@@ -586,6 +636,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, rawFormat),
       deps.emitDocumentVersionCreated,
+      deps.chunksRepository,
     );
   });
 
@@ -652,6 +703,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, content, 'text'),
       deps.emitDocumentVersionCreated,
+      deps.chunksRepository,
     );
   });
 
@@ -771,6 +823,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       name: parsed.name,
       source_type: 'raw',
       sha256_hash: parsed.hash,
+      external_id: parsed.externalId,
       metadata: { ...parsed.metadata, raw_content: parsed.content },
     };
     // r4-api-elements (D4): multipart content is already flattened to text by
@@ -784,6 +837,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, parsed.collectionId, parsed.content, 'text'),
       deps.emitDocumentVersionCreated,
+      deps.chunksRepository,
     );
   });
 

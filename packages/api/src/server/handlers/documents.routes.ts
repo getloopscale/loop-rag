@@ -17,6 +17,9 @@ const oDoc = oz.object({
   status: oz.string(),
   source_type: oz.string(),
   sha256_hash: oz.string(),
+  // M11 ingest-robustness: caller's stable id + monotonic revision counter.
+  external_id: oz.string().nullable().optional(),
+  version: oz.number().int(),
   metadata: oz.record(oz.unknown()),
   created_at: oz.string(),
 }).passthrough();

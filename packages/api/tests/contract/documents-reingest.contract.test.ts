@@ -14,7 +14,15 @@ import type PgBoss from 'pg-boss';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
+
+/** version_created payloads that reached queue.send. */
+function versionCreatedSends(queue: PgBoss): unknown[] {
+  return (queue.send as ReturnType<typeof vi.fn>).mock.calls
+    .map((c) => c[1] as { payload?: { event_type?: string } })
+    .filter((p) => p?.payload?.event_type === 'document.version_created');
+}
 
 function makeFakeQueue(): PgBoss {
   return {
@@ -81,7 +89,9 @@ describe('M11 external_id re-ingest + version bump (ADR D2)', () => {
     const res = await postRaw(app, {
       collection_id: COL, name: 'doc.txt', content: 'SECOND revision (changed)', external_id: 'ext-A',
     });
-    expect(res.status).toBe(200);
+    // 202 Accepted — the new content is re-processed asynchronously (mirrors a
+    // fresh create), distinguished from a fresh 202 by the X-Reingest header.
+    expect(res.status).toBe(202);
     expect(res.headers.get('X-Reingest')).toBe('version-bumped');
     const bumped = (await res.json()) as DocBody;
     expect(bumped.version).toBe(2);
@@ -100,6 +110,7 @@ describe('M11 external_id re-ingest + version bump (ADR D2)', () => {
     expect(res.headers.get('X-Idempotent')).toBe('cached');
     const doc = (await res.json()) as DocBody;
     expect(doc.version).toBe(1); // never bumped on identical content
+    expect(versionCreatedSends(queue)).toHaveLength(0); // no false-positive emission
   });
 
   it('emits document.version_created through the signed delivery path on a bump', async () => {
@@ -134,5 +145,27 @@ describe('M11 external_id re-ingest + version bump (ADR D2)', () => {
     const doc = (await res.json()) as DocBody;
     expect(doc.id).toBe(first.id);
     expect(doc.version).toBe(1);
+    expect(versionCreatedSends(queue)).toHaveLength(0); // replay never emits a bump
+  });
+
+  it('refuses a re-ingest of a document being deleted (409, no resurrection)', async () => {
+    // seed a doc via an injected repo, then force it into the `deleting` state
+    const documentsRepository = createInMemoryDocumentsRepository();
+    const seeded = await documentsRepository.create('default', {
+      collection_id: COL, name: 'doc.txt', source_type: 'raw', source_uri: null,
+      sha256_hash: 'seed-hash', external_id: 'ext-D',
+    });
+    await documentsRepository.update('default', seeded.id, { status: 'deleting' });
+    const guardedApp = createApp({ queue: makeFakeQueue(), documentsRepository });
+
+    const res = await postRaw(guardedApp, {
+      collection_id: COL, name: 'doc.txt', content: 'new content while deleting', external_id: 'ext-D',
+    });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('document_deleting');
+    // the doc stays in `deleting`, not resurrected to pending
+    const after = await documentsRepository.get('default', seeded.id);
+    expect(after?.status).toBe('deleting');
   });
 });
