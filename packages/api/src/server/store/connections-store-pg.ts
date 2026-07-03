@@ -5,7 +5,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { connections, type ConnectionRow } from 'looprag/vectorstore';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -63,6 +63,18 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
       const rows = await db.select().from(connections).where(scoped(workspaceId, id)).limit(1);
       const row = rows[0];
       return row === undefined ? undefined : _mapRow(row);
+    },
+
+    async claimForSync(workspaceId: string, id: string): Promise<boolean> {
+      // Atomic compare-and-set: only claim when the current status is claimable
+      // (active/error). Concurrent 'syncing' + fail-closed 'revoked'/'expired'
+      // yield no returned row → false. This is the real single-flight guard.
+      const claimed = await db
+        .update(connections)
+        .set({ status: 'syncing', updated_at: new Date() })
+        .where(and(scoped(workspaceId, id), inArray(connections.status, ['active', 'error'])))
+        .returning({ id: connections.id });
+      return claimed.length > 0;
     },
 
     async updateStatus(workspaceId: string, id: string, status: ConnectionStatus): Promise<void> {

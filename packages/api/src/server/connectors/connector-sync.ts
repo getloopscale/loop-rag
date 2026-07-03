@@ -70,12 +70,15 @@ export async function syncConnection(
   if (conn === undefined) {
     return { ingested: 0, deleted: 0, bumped: 0, status: 'not_found' };
   }
-  // Single-flight: a connection already syncing is not started again (atomic
-  // status guard — the concurrent job observes 'syncing' and exits).
-  if (conn.status === 'syncing') {
-    return { skipped: true, ingested: 0, deleted: 0, bumped: 0, status: 'syncing' };
+  // Single-flight + fail-closed skip (review M12-PIPE-06 + HIGH-1): an ATOMIC
+  // compare-and-set claims the connection only when its status is claimable
+  // (active/error). A concurrent job (status already 'syncing') OR a fail-closed
+  // connection (revoked/expired — EC-1: do NOT re-attempt every trigger) fails
+  // the CAS and is skipped. No TOCTOU between the read and the claim.
+  const claimed = await deps.connectionsRepo.claimForSync(workspaceId, connectionId);
+  if (!claimed) {
+    return { skipped: true, ingested: 0, deleted: 0, bumped: 0, status: conn.status };
   }
-  await deps.connectionsRepo.updateStatus(workspaceId, connectionId, 'syncing');
 
   // Resolve a fresh access token (refresh before expiry; persist a rotation).
   let accessToken: string;

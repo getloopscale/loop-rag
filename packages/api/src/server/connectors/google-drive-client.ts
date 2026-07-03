@@ -24,12 +24,6 @@ function toDriveApiError(err: unknown): DriveApiError {
   return new DriveApiError(`Google Drive API error (${status}): ${e.message ?? 'unknown'}`, status);
 }
 
-/** Retryable = rate-limit or server error. */
-function isRetryable(err: unknown): boolean {
-  const status = (err as { code?: number; status?: number }).code ?? (err as { status?: number }).status ?? 0;
-  return status === 429 || status >= 500;
-}
-
 export function createGoogleDriveClient(accessToken: string): DriveClient {
   // Use googleapis' OWN bundled OAuth2 client so the auth types align with the
   // `google.drive({auth})` overload (a top-level google-auth-library version can
@@ -42,9 +36,9 @@ export function createGoogleDriveClient(accessToken: string): DriveClient {
     try {
       return await fn();
     } catch (err) {
-      // Map every Drive failure to a typed error; retryable ones keep their
-      // status so the sync worker can back off + leave the cursor intact.
-      if (isRetryable(err)) throw toDriveApiError(err);
+      // Map every Drive failure to a typed DriveApiError carrying the HTTP status
+      // (429/5xx are retryable — the sync leaves the cursor intact so the next
+      // run retries the delta; the preserved status lets the caller decide).
       throw toDriveApiError(err);
     }
   }

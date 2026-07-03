@@ -34,10 +34,23 @@ export interface CreateConnectionInput {
   readonly credentials_tag: string;
 }
 
+/** Statuses from which a sync may be started (excludes syncing/revoked/expired). */
+const CLAIMABLE_STATUSES: ReadonlySet<ConnectionStatus> = new Set(['active', 'error']);
+
 /** Every method takes the caller's `workspaceId` first (isolation invariant). */
 export interface ConnectionsRepository {
   create(workspaceId: string, input: CreateConnectionInput): Promise<Connection>;
   get(workspaceId: string, id: string): Promise<Connection | undefined>;
+  /**
+   * M12 (review M12-PIPE-06 + HIGH-1): ATOMICALLY claim a connection for a sync
+   * run — sets status → 'syncing' if and only if the current status is claimable
+   * (`active`/`error`), returning true on success. A concurrent job (status
+   * already `syncing`) and a fail-closed connection (`revoked`/`expired`) both
+   * return false, so the caller skips. This is the compare-and-set that makes
+   * single-flight real (no TOCTOU) and stops a revoked connection from
+   * re-attempting on every trigger.
+   */
+  claimForSync(workspaceId: string, id: string): Promise<boolean>;
   updateStatus(workspaceId: string, id: string, status: ConnectionStatus): Promise<void>;
   updateCursor(workspaceId: string, id: string, cursor: string): Promise<void>;
   updateCredential(
@@ -75,6 +88,12 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
     },
     get(workspaceId, id) {
       return Promise.resolve(owned(workspaceId, id));
+    },
+    claimForSync(workspaceId, id) {
+      const c = owned(workspaceId, id);
+      if (c === undefined || !CLAIMABLE_STATUSES.has(c.status)) return Promise.resolve(false);
+      store.set(id, { ...c, status: 'syncing', updated_at: new Date().toISOString() });
+      return Promise.resolve(true);
     },
     updateStatus(workspaceId, id, status) {
       const c = owned(workspaceId, id);
