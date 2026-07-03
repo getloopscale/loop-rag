@@ -313,12 +313,23 @@ async function reingestWithVersionBump(
   workspaceId: string,
   repository: DocumentsRepository,
   documentId: string,
+  existingStatus: string,
   input: CreateDocumentInput,
   queue: PgBoss | undefined,
   afterCreate: ((documentId: string) => Promise<void>) | undefined,
   emitVersionCreated: DocumentVersionCreatedEmitter | undefined,
   chunksRepository: ChunksRepository | undefined,
 ): Promise<Response | undefined> {
+  // Guard (review CV-02): NEVER resurrect a document that is being deleted.
+  // Centralised here so BOTH the pre-INSERT axis-3 path AND the external_id
+  // 23505 race-recovery path fail-closed — updateWithVersionBump would reset
+  // status → pending, reviving a row mid-deletion.
+  if (existingStatus === 'deleting') {
+    return c.json(
+      { error: 'document_deleting', detail: `document ${documentId} is being deleted; re-ingest refused` },
+      409,
+    );
+  }
   const bumped = await repository.updateWithVersionBump(workspaceId, documentId, input);
   if (bumped === undefined) return undefined;
   // BLOCKER fix (review M11-DOM-01): purge stale chunks BEFORE re-processing —
@@ -418,17 +429,8 @@ async function createOrReturnCached(
       input.external_id,
     );
     if (existingByExtId !== undefined) {
-      // Guard (review CV-02): NEVER resurrect a document that is being deleted.
-      // updateWithVersionBump would reset status → pending; a re-ingest racing a
-      // DELETE must fail-closed, not revive the row mid-deletion.
-      if (existingByExtId.status === 'deleting') {
-        return c.json(
-          { error: 'document_deleting', detail: `document ${existingByExtId.id} is being deleted; re-ingest refused` },
-          409,
-        );
-      }
       const reingested = await reingestWithVersionBump(
-        c, workspaceId, repository, existingByExtId.id, input, queue, afterCreate, emitVersionCreated, chunksRepository,
+        c, workspaceId, repository, existingByExtId.id, existingByExtId.status, input, queue, afterCreate, emitVersionCreated, chunksRepository,
       );
       if (reingested !== undefined) return reingested;
     }
@@ -492,7 +494,7 @@ async function createOrReturnCached(
           return c.json(winner, 200);
         }
         const reingested = await reingestWithVersionBump(
-          c, workspaceId, repository, winner.id, input, queue, afterCreate, emitVersionCreated, chunksRepository,
+          c, workspaceId, repository, winner.id, winner.status, input, queue, afterCreate, emitVersionCreated, chunksRepository,
         );
         if (reingested !== undefined) return reingested;
         return c.json(winner, 200);
