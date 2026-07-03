@@ -9,6 +9,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 - Roadmap amended: added M21 Full RAG management dashboard UI (`/roadmap-feature rag-dashboard-ui`) to ROADMAP-edge-integration.md
+- **CRAG web-search fallback (Tavily) at the corpus-miss branch** (M3). When the corrective flow (M1) rewrites + re-retrieves and STILL finds zero relevant chunks (a genuine corpus-miss), it can now fall back to a Tavily web search and answer from the web results instead of giving up. Opt-in via `corrective_web_fallback` on `POST /v1/answers` (+ SSE) — off by default, and a no-op unless `corrective: true`, `THEORAG_TAVILY_API_KEY` is set, and the web genuinely returns results (fail-closed + fail-soft to corpus on any web failure: timeout / 5xx / rate-limit / empty). Delivered as a `WebSearch` port (DIP) with a native-`fetch` Tavily adapter — **zero new runtime dependencies** (Rule 9). Web results become citable answer sources (`metadata.source='web'`, `document_name=url`), the flag discriminates the answer cache key, and a `web_fallback_used` analytics metric records when the branch fires. (`packages/core/src/domain/web-search/*`, `pipeline/{types,_internal/corrective-retrieve}.ts`, `caches/answer-cache.ts`, api `providers/web-search-selection.ts`, `handlers/{answers,answers-stream}.ts`, `store/analytics-sink.ts`)
 
 ### Changed
 
