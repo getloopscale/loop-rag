@@ -553,12 +553,15 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     gClientId != null && gClientId !== '' &&
     gClientSecret != null && gClientSecret !== ''
   ) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
         import('./server/connectors/google-token-refresher.js'),
         import('./server/connectors/google-drive-client.js'),
+        import('./server/connectors/google-drive-connector.js'),
+        import('./server/connectors/notion-client.js'),
+        import('./server/connectors/notion-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -589,9 +592,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         // best-effort delivery (per ADR D3); a webhook failure never fails the sync.
       }
     };
+    // M13 generalization: dispatch the Connector by provider_id (google-drive / notion).
+    const connectorFactory = (providerId: string, accessToken: string) =>
+      providerId === 'notion'
+        ? createNotionConnector(createNotionClient(accessToken))
+        : createGoogleDriveConnector(createGoogleDriveClient(accessToken));
     connectorSync = (payload): Promise<void> =>
       syncConnection(
-        { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService, emitVersionCreated, driveClientFactory: createGoogleDriveClient },
+        { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService, emitVersionCreated, connectorFactory },
         payload.workspace_id,
         payload.connection_id,
       ).then(() => undefined);
