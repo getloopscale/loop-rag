@@ -240,6 +240,36 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(await documentsRepo.checkExternalId(WS, COL, 'notion-page-2')).toBeDefined();
   });
 
+  it('T3.1/SEC — a Notion API failure (401/5xx) during discover fail-closes the connection (status=error, cursor NOT advanced)', async () => {
+    const { NotionApiError } = await import('./notion-client.js');
+    // A connector whose discover throws a typed Notion error (revoked/invalid token).
+    const failingNotion = {
+      providerId: 'notion',
+      discover: vi.fn(async () => {
+        throw new NotionApiError('Notion API error (401)', 401);
+      }),
+      fetch: vi.fn(),
+    };
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const cred: OAuthCredential = { accessToken: 'notion-tok', refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'notion',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault, tokenService: fakeTokenService(),
+      connectorFactory: () => failingNotion,
+    };
+
+    // fail-closed: the sync surfaces the typed error (never swallowed).
+    await expect(syncConnection(d, WS, conn.id)).rejects.toBeInstanceOf(NotionApiError);
+    const after = await connectionsRepo.get(WS, conn.id);
+    expect(after?.status).toBe('error'); // flipped to a fail-closed status
+    expect(after?.cursor).toBeNull(); // cursor NOT advanced on failure
+  });
+
   it('a revoked refresh_token flips the connection status (fail-closed, no retry)', async () => {
     const { OAuthRevokedError } = await import('./oauth-token-service.js');
     const revokingTokenService: OAuthTokenService = {

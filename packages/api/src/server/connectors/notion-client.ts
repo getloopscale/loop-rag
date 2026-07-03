@@ -147,7 +147,9 @@ export function createNotionClient(accessToken: string, fetchImpl?: NotionFetch)
     },
 
     async listBlockChildren(blockId: string, cursor?: string): Promise<NotionBlockChildren> {
-      const url = `${BLOCK_CHILDREN_URL}/${blockId}/children${cursor !== undefined ? `?start_cursor=${cursor}` : ''}`;
+      // Encode path/query segments (defense-in-depth: ids/cursors are Notion-issued,
+      // but a stray '?'/'#'/space must never corrupt the URL — CWE-20 hygiene).
+      const url = `${BLOCK_CHILDREN_URL}/${encodeURIComponent(blockId)}/children${cursor !== undefined ? `?start_cursor=${encodeURIComponent(cursor)}` : ''}`;
       const data = await call(url, 'GET');
       const results = (data['results'] as unknown[]) ?? [];
       const blocks: NotionBlock[] = results.map((r) => {
