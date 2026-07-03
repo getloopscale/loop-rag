@@ -126,6 +126,7 @@
     "pretest:e2e": "pnpm run build",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "db:push": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPRAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push",
+    "db:push:ci": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPRAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push --force",
     "db:generate": "drizzle-kit generate",
     "publish:check": "npm publish --dry-run --tag next"
   },
