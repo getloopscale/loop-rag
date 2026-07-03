@@ -23,6 +23,7 @@ function chunk(id: string, score: number): ScoredChunk {
     document_name: 'd.txt',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

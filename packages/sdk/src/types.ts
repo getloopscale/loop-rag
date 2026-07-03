@@ -39,6 +39,10 @@ export interface RetrievalParams {
   readonly rerank?: boolean;
   readonly rerank_top_n?: number;
   readonly filter?: Record<string, unknown>;
+  /** M10: bias scores toward recently-ingested chunks (opt-in). */
+  readonly recency_bias?: boolean;
+  /** M10: cap how many chunks any single document contributes (1..50). */
+  readonly max_chunks_per_document?: number;
 }
 
 /** `POST /v1/answers` and `/v1/answers/stream` request body (handler `AnswerRequestSchema`, strict). */
@@ -55,6 +59,10 @@ export interface AnswerParams {
   /** M1 crag-corrective: opt-in corrective retrieval (relevance-gate + query
    * rewrite + one re-retrieve when the retrieval is judged irrelevant). */
   readonly corrective?: boolean;
+  /** M10: bias retrieval toward recently-ingested chunks (opt-in). */
+  readonly recency_bias?: boolean;
+  /** M10: cap how many chunks any single document contributes (1..50). */
+  readonly max_chunks_per_document?: number;
 }
 
 /** `POST /v1/retrievals` response — `{ trace_id, results }` (reused from core). */

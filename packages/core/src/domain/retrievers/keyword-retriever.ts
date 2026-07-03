@@ -15,6 +15,7 @@ import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 
+import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
@@ -34,6 +35,7 @@ interface RawKeywordRow {
   document_name: string;
   document_metadata: Record<string, unknown> | null;
 }
+
 
 export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever {
   const { pool } = opts;
@@ -105,6 +107,7 @@ function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
     document_name: row.document_name,
     document_metadata: row.document_metadata ?? {},
     links: {},
+    content_type: extractContentType(row.metadata),
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {

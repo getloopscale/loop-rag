@@ -14,6 +14,7 @@ function makeChunk(id: string, text: string): ScoredChunk {
     document_name: 'sample.txt',
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

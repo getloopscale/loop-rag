@@ -62,6 +62,7 @@ function toScoredChunk(result: { content: string; url: string }, rank: number): 
     document_name: result.url,
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 

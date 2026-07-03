@@ -30,8 +30,9 @@ import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js
 
 import { buildRetrieveSql } from './_internal/build-retrieve-sql.js';
 import { capChunksPerDocument } from './_internal/cap-per-document.js';
-import { applyRecencyBias } from './_internal/recency-bias.js';
+import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
+import { applyRecencyBias } from './_internal/recency-bias.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
 import type { Retriever, VectorRetrieverOptions } from './types.js';
@@ -157,16 +158,6 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       return chunks;
     },
   };
-}
-
-/** M10 (ADR D3) — a chunk carries `text` today; multimodal (M13/M14) will write
- * `metadata.content_type`. Read it when present + a string, else default `text`. */
-function extractContentType(metadata: unknown): string {
-  if (metadata !== null && typeof metadata === 'object') {
-    const ct = (metadata as Record<string, unknown>)['content_type'];
-    if (typeof ct === 'string' && ct.length > 0) return ct;
-  }
-  return 'text';
 }
 
 function mapRow(row: RawRetrievalRow): ScoredChunk {

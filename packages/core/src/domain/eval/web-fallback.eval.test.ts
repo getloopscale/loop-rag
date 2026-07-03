@@ -30,6 +30,7 @@ function webChunk(id: string): ScoredChunk {
     document_name: `https://u/${id}`,
     document_metadata: {},
     links: {},
+    content_type: 'text',
   };
 }
 
@@ -48,6 +49,7 @@ const irrelevantCorpusChunk: ScoredChunk = {
   document_name: 'corpus.txt',
   document_metadata: {},
   links: {},
+  content_type: 'text',
 };
 
 function corpusMissDeps(gold: ScoredChunk | undefined): PipelineDeps {

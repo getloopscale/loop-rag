@@ -66,7 +66,7 @@ import { mapDomainErrorToResponse } from './_internal/helpers.js';
  *     is optional); `query.max(8192)` mirrors lib's bound, closing the
  *     uncapped-query DoS gap flagged in F-api-2.
  */
-const RetrievalRequestSchema = z
+export const RetrievalRequestSchema = z
   .object({
     query: z.string().max(8192),
     strategy: RetrievalStrategySchema.default('vector'),
@@ -78,6 +78,12 @@ const RetrievalRequestSchema = z
     // reranker AFTER retrieve (the retriever itself stays rerank:false).
     rerank: z.boolean().default(false),
     rerank_top_n: z.number().int().min(1).max(50).optional(),
+    // M10 (T1.3/T2.3): activated retrieval knobs. `recency_bias` biases scores
+    // toward recently-ingested chunks; `max_chunks_per_document` caps per-doc
+    // contribution. HTTP bounds mirror the library (recency default false → old
+    // callers unchanged; cap 1..50 like top_k).
+    recency_bias: z.boolean().default(false),
+    max_chunks_per_document: z.number().int().min(1).max(50).optional(),
   })
   .strict();
 
@@ -106,7 +112,7 @@ const orErr = oz.object({ error: oz.string() }).passthrough();
 export const retrievalsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias scores toward recently-ingested chunks (additive time-decay on chunks.created_at). Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap how many chunks any single document contributes to the result set (1..50).' }) }) } } } },
     responses: {
       200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order, `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPRAG_RERANKER=local`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
@@ -185,6 +191,10 @@ export function registerRetrievalsRoutes(
               strategy: req.strategy,
               rerank: req.rerank,
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
+              recency_bias: req.recency_bias,
+              ...(req.max_chunks_per_document !== undefined
+                ? { max_chunks_per_document: req.max_chunks_per_document }
+                : {}),
               ...(req.filter !== undefined ? { filter: req.filter } : {}),
             })
           : undefined;
@@ -201,6 +211,8 @@ export function registerRetrievalsRoutes(
             strategy: req.strategy,
             top_k: req.top_k,
             rerank: req.rerank,
+            recency_bias: req.recency_bias,
+            ...(req.max_chunks_per_document !== undefined ? { max_chunks_per_document: req.max_chunks_per_document } : {}),
             result_count: cached.length,
             empty_retrieval: cached.length === 0,
             latency_ms: hitLatency,
@@ -217,7 +229,11 @@ export function registerRetrievalsRoutes(
         top_k: req.top_k,
         strategy: req.strategy,
         rerank: false,
-        recency_bias: false,
+        // M10 (T2.3/T1.2): activated knobs threaded from the request.
+        recency_bias: req.recency_bias,
+        ...(req.max_chunks_per_document !== undefined
+          ? { max_chunks_per_document: req.max_chunks_per_document }
+          : {}),
         collection: req.collection_id,
         // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
         workspaceId: getPrincipal(c).workspaceId,
@@ -246,6 +262,8 @@ export function registerRetrievalsRoutes(
         strategy: req.strategy,
         top_k: req.top_k,
         rerank: req.rerank,
+        recency_bias: req.recency_bias,
+        ...(req.max_chunks_per_document !== undefined ? { max_chunks_per_document: req.max_chunks_per_document } : {}),
         result_count: scored.length,
         empty_retrieval: scored.length === 0,
         latency_ms: Date.now() - startedAt,
