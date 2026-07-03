@@ -1,4 +1,4 @@
-# Issue #73: the integration suite (105 tests against real Postgres, incl. the
+# Issue #73: the integration suite (~108 tests against real Postgres, incl. the
 # invariant-2 tenant-isolation regression guards for #60 store-backstop and #61
 # retriever-layer) was NEVER run in CI — `describeIntegration` silently skips
 # without `THEORAG_PG_URI`, and the only prior workflow was security-sast.yml.
@@ -14,6 +14,11 @@ on:
 
 permissions:
   contents: read
+
+# One run per ref — a new push cancels the in-flight run (single-trunk develop).
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   integration:
@@ -58,8 +63,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build core (@usetheo/rag)
-        run: pnpm --filter @usetheo/rag build
+      # No build step: `@usetheo/rag`'s package `exports` map points at TypeScript
+      # source (`./src/**`), which vitest transpiles on the fly — the integration
+      # tests never load `dist/`. Building here would only couple this gate to
+      # core's build health (a wrong-reason red). Review CI-F1.
 
       - name: Apply schema (pgvector extension + tables)
         # db:push:ci = db:push + `--force` (non-interactive; plain `db:push`
