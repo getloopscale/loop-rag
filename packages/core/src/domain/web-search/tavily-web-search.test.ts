@@ -45,8 +45,9 @@ describe('createTavilyWebSearch', () => {
     const ws = createTavilyWebSearch({ apiKey: 'tvly-secret', fetchImpl: spy });
     await ws.search('q', { maxResults: 3, searchDepth: 'advanced' });
     const call = (spy as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(String(call[0])).toBe('https://api.tavily.com/search');
-    const sent = JSON.parse((call[1] as { body: string }).body) as Record<string, unknown>;
+    expect(call).toBeDefined();
+    expect(String(call![0])).toBe('https://api.tavily.com/search');
+    const sent = JSON.parse((call![1] as { body: string }).body) as Record<string, unknown>;
     expect(sent).toMatchObject({ api_key: 'tvly-secret', query: 'q', max_results: 3, search_depth: 'advanced' });
   });
 
@@ -114,7 +115,7 @@ describe('createTavilyWebSearch', () => {
     // ADR D4 / M-1: a Tavily outage is logged (observable), and the API key is
     // NEVER present in the log message or metadata.
     const logs: { message: string; meta?: Record<string, unknown> }[] = [];
-    const logger = { warn: (message: string, meta?: Record<string, unknown>) => logs.push({ message, meta }) };
+    const logger = { warn: (message: string, meta?: Record<string, unknown>) => logs.push(meta === undefined ? { message } : { message, meta }) };
     const ws = createTavilyWebSearch({
       apiKey: 'tvly-super-secret',
       fetchImpl: fakeFetch({}, { ok: false, status: 503 }),

@@ -15,6 +15,7 @@ import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 
+import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
 import { composeFilter } from './filter-composer.js';
 import { RetrieverError } from './types.js';
@@ -40,6 +41,20 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
+      // M10 (/review ARCH-M10-02) — `recency_bias` + `max_chunks_per_document`
+      // are VECTOR-strategy features today (recency needs `created_at`, absent
+      // from the keyword SELECT). Reject them explicitly on the keyword strategy
+      // (and thus hybrid, which delegates to keyword) rather than silently
+      // ignoring an advertised knob — the honesty gap this milestone closes
+      // (Rule 8, fail-fast). Vector support is the shipped path; keyword/hybrid
+      // support is a follow-up.
+      if (Boolean(params.recency_bias) || params.max_chunks_per_document != null) {
+        throw new RetrieverError('recency_bias / max_chunks_per_document not supported for the keyword strategy', null, {
+          feature: params.recency_bias ? 'recency_bias' : 'max_chunks_per_document',
+          strategy: params.strategy,
+          supported_strategies: ['vector'],
+        });
+      }
       if (params.top_k === 0) return [];
 
       const builder = new ParamBuilder();
@@ -105,6 +120,7 @@ function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
     document_name: row.document_name,
     document_metadata: row.document_metadata ?? {},
     links: {},
+    content_type: extractContentType(row.metadata),
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {
