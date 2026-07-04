@@ -11,8 +11,13 @@ import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { Connector, SourceContent, SourceRef } from 'looprag/connectors';
+
+import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   bootWorker,
+  buildConnectorFactory,
+  buildTokenServiceFor,
   type BootWorkerDeps,
 } from './worker.js';
 
@@ -164,6 +169,41 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/awaiting ingest_document jobs/),
     );
+  });
+
+  // M14 T4.2 — the provider dispatch + per-provider token service (pure helpers).
+  it('test_worker_wires_microsoft_connector_when_env_present', async () => {
+    const mk = (providerId: string): Connector => ({
+      providerId,
+      discover: () => Promise.resolve({ sources: (async function* () { /* none */ })(), nextCursor: '' }),
+      fetch: (_ref: SourceRef): Promise<SourceContent> => Promise.resolve({ text: '', mimeType: '' }),
+    });
+    const factory = buildConnectorFactory({
+      'google-drive': () => mk('google-drive'),
+      notion: () => mk('notion'),
+      'microsoft-365': () => mk('microsoft-365'),
+    });
+
+    // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
+    expect(factory('microsoft-365', 'tok').providerId).toBe('microsoft-365');
+    expect(factory('notion', 'tok').providerId).toBe('notion');
+    expect(factory('google-drive', 'tok').providerId).toBe('google-drive');
+    expect(factory('unknown-provider', 'tok').providerId).toBe('google-drive'); // default
+  });
+
+  it('test_microsoft_token_service_is_env_gated (present → entra service; absent → graceful fallback)', async () => {
+    const google = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    const microsoft = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+
+    // env present → microsoft-365 gets the Entra-backed service.
+    const wired = buildTokenServiceFor({ google, microsoft });
+    expect(wired('microsoft-365')).toBe(microsoft);
+    expect(wired('google-drive')).toBe(google);
+    expect(wired('notion')).toBe(google);
+
+    // env absent → microsoft-365 gracefully falls back to the google service.
+    const unwired = buildTokenServiceFor({ google });
+    expect(unwired('microsoft-365')).toBe(google);
   });
 
   it('redacts credential-shaped keys in logger calls (F-dom-13)', async () => {
