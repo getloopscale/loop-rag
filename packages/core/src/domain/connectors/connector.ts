@@ -177,3 +177,22 @@ export const webDescriptor: ProviderDescriptor = {
   defaultScopes: [],
   apiBaseUrl: '',
 };
+
+/**
+ * M17 — Slack provider descriptor. OAuth2 with a LONG-LIVED bot token (`xoxb-…`)
+ * that has NO refresh (Slack token rotation is opt-in, unused) — the same no-refresh
+ * axis as Notion (`accessType:'online'`, stored with a far-future expiry so the OAuth
+ * token service never refreshes). The read scopes cover public + private channel
+ * history. Grounded in `references/nango/packages/providers/providers.yaml` (Slack
+ * OAuth endpoints + cursor pagination + no refresh_url).
+ */
+export const slackDescriptor: ProviderDescriptor = {
+  providerId: 'slack',
+  displayName: 'Slack',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://slack.com/oauth/v2/authorize',
+  tokenUrl: 'https://slack.com/api/oauth.v2.access',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: ['channels:read', 'channels:history', 'groups:read', 'groups:history'],
+  apiBaseUrl: 'https://slack.com/api',
+};
