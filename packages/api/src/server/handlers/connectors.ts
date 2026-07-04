@@ -38,6 +38,14 @@ interface ConnectBody {
   readonly refresh_token?: unknown;
   /** M13: Notion's long-lived access token (Notion has no refresh_token). */
   readonly token?: unknown;
+  /** M15: Amazon S3 static-credential + bucket config (non-OAuth). */
+  readonly access_key_id?: unknown;
+  readonly secret_access_key?: unknown;
+  readonly session_token?: unknown;
+  readonly region?: unknown;
+  readonly bucket?: unknown;
+  readonly prefix?: unknown;
+  readonly endpoint_url?: unknown;
 }
 
 /** Far-future expiry so the OAuth service never refreshes a no-refresh (Notion) token. */
@@ -165,6 +173,60 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'microsoft-365',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // M15: Amazon S3 connect (NON-OAuth / static IAM credentials). Unlike the OAuth
+  // routes there is no token to refresh — the connection stores the encrypted static
+  // access-key/secret + bucket config; the sync skips the OAuthTokenService (ADR-1).
+  // Secrets are encrypted BEFORE persistence and never echoed (Unbreakable Rule 8).
+  app.post('/v1/connectors/s3/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    // Required static-credential + bucket fields (fail-fast at the boundary).
+    for (const [field, value] of [
+      ['access_key_id', body.access_key_id],
+      ['secret_access_key', body.secret_access_key],
+      ['region', body.region],
+      ['bucket', body.bucket],
+    ] as const) {
+      if (typeof value !== 'string' || value === '') {
+        return c.json({ error: 'invalid_s3_config', detail: `${field} is required` }, 422);
+      }
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    // The credential blob carries the static creds + non-secret bucket config
+    // (encrypted at rest → no schema migration for bucket/region/prefix).
+    const cred = {
+      accessKeyId: body.access_key_id,
+      secretAccessKey: body.secret_access_key,
+      region: body.region,
+      bucket: body.bucket,
+      ...(typeof body.prefix === 'string' && body.prefix !== '' ? { prefix: body.prefix } : {}),
+      ...(typeof body.session_token === 'string' && body.session_token !== '' ? { sessionToken: body.session_token } : {}),
+      ...(typeof body.endpoint_url === 'string' && body.endpoint_url !== '' ? { endpointUrl: body.endpoint_url } : {}),
+    };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 's3',
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
