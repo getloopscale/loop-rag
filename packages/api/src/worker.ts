@@ -540,34 +540,48 @@ export interface ConnectorBuilderSet {
 }
 
 /**
- * Dispatch a `Connector` by `provider_id` (M13 notion + M14 microsoft-365;
- * google-drive is the default). Pure — no env, no I/O.
+ * Dispatch a `Connector` by `provider_id` (google-drive / notion / microsoft-365).
+ * Fails LOUD on an unrecognized provider_id (Rule 8 fail-fast) rather than
+ * silently mis-dispatching to a default connector. Pure — no env, no I/O.
  */
 export function buildConnectorFactory(
   builders: ConnectorBuilderSet,
 ): (providerId: string, accessToken: string) => Connector {
   return (providerId, accessToken) => {
     const build =
-      providerId === 'notion'
-        ? builders.notion
-        : providerId === 'microsoft-365'
-          ? builders['microsoft-365']
-          : builders['google-drive'];
+      providerId === 'google-drive'
+        ? builders['google-drive']
+        : providerId === 'notion'
+          ? builders.notion
+          : providerId === 'microsoft-365'
+            ? builders['microsoft-365']
+            : undefined;
+    if (build === undefined) {
+      throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
+    }
     return build(accessToken);
   };
 }
 
 /**
- * Per-provider token service (M14 ADR-3). `microsoft-365` uses the Entra
- * refresher when it was wired (env-gated); otherwise the google (refresh)
- * service serves google-drive + the never-refreshing notion token. Pure.
+ * Per-provider token service (M14 ADR-3). Each provider uses its own refresher
+ * when wired (env-gated). `notion` never refreshes (far-future expiry), so any
+ * configured service serves it — hence the `fallback`. At least one provider's
+ * service MUST be configured (else the caller would not have entered the block). Pure.
  */
 export function buildTokenServiceFor(services: {
-  readonly google: OAuthTokenService;
+  readonly google?: OAuthTokenService;
   readonly microsoft?: OAuthTokenService;
 }): (providerId: string) => OAuthTokenService {
-  return (providerId) =>
-    providerId === 'microsoft-365' && services.microsoft !== undefined ? services.microsoft : services.google;
+  const fallback = services.google ?? services.microsoft;
+  if (fallback === undefined) {
+    throw new Error('buildTokenServiceFor: at least one provider token service must be configured');
+  }
+  return (providerId) => {
+    if (providerId === 'microsoft-365') return services.microsoft ?? fallback;
+    if (providerId === 'google-drive') return services.google ?? fallback;
+    return fallback; // notion (never refreshes) + any other
+  };
 }
 
 export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
@@ -653,24 +667,22 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     ...(collectionsRepo !== undefined ? { collectionsRepo } : {}),
   });
 
-  // M12 connector-foundation: wire the connector-sync handler when the connector
-  // env is present (vault key + Google OAuth app secret). Absent → the worker
-  // simply does not register CONNECTOR_SYNC (the sync route returns 202 but no
-  // consumer runs until the env is configured).
+  // M12/M14 connector-foundation: wire the connector-sync handler when the vault
+  // key is present AND at least one provider's OAuth app credentials are present.
+  // Google and Microsoft are INDEPENDENT — a Microsoft-only (or Google-only)
+  // deployment wires its own sync consumer. Absent → the worker does not register
+  // CONNECTOR_SYNC (the sync route returns 202 but no consumer runs).
   const vaultKey = deps.env['CONNECTOR_VAULT_KEY'];
   const gClientId = deps.env['GOOGLE_OAUTH_CLIENT_ID'];
   const gClientSecret = deps.env['GOOGLE_OAUTH_CLIENT_SECRET'];
-  // M14: the Microsoft Entra OAuth app credentials — env-gated, independent of Google.
   const mClientId = deps.env['MICROSOFT_OAUTH_CLIENT_ID'];
   const mClientSecret = deps.env['MICROSOFT_OAUTH_CLIENT_SECRET'];
+  const gConfigured = gClientId != null && gClientId !== '' && gClientSecret != null && gClientSecret !== '';
+  const mConfigured = mClientId != null && mClientId !== '' && mClientSecret != null && mClientSecret !== '';
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
-  if (
-    vaultKey != null && vaultKey !== '' &&
-    gClientId != null && gClientId !== '' &&
-    gClientSecret != null && gClientSecret !== ''
-  ) {
+  if (vaultKey != null && vaultKey !== '' && (gConfigured || mConfigured)) {
     const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
@@ -691,12 +703,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('@paralleldrive/cuid2'),
       ]);
     const vault = createCredentialVault(vaultKey);
-    const tokenService = createOAuthTokenService({
-      refresher: createGoogleTokenRefresher({ clientId: gClientId, clientSecret: gClientSecret }),
-    });
-    // M14 (env-gated): the Entra-backed token service is wired only when the
-    // Microsoft OAuth app credentials are present. Absent → microsoft-365
-    // connections fall back to the google service (graceful; no MS refresh).
+    // Each provider's refresh-backed token service is built only when its own
+    // OAuth app credentials are present (inline checks narrow the env strings).
+    const gTokenService =
+      gClientId != null && gClientId !== '' && gClientSecret != null && gClientSecret !== ''
+        ? createOAuthTokenService({
+            refresher: createGoogleTokenRefresher({ clientId: gClientId, clientSecret: gClientSecret }),
+          })
+        : undefined;
     const mTokenService =
       mClientId != null && mClientId !== '' && mClientSecret != null && mClientSecret !== ''
         ? createOAuthTokenService({
@@ -729,10 +743,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       notion: (t) => createNotionConnector(createNotionClient(t)),
       'microsoft-365': (t) => createMicrosoft365Connector(createMicrosoft365Client(t)),
     });
-    // M14 (ADR-3): per-provider token service — microsoft-365 uses the Entra
-    // refresher when wired; google serves the rest (incl. never-refreshing notion).
+    // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
+    // Google refresher when wired; notion (never-refreshing) uses whichever exists.
     const tokenServiceFor = buildTokenServiceFor({
-      google: tokenService,
+      ...(gTokenService !== undefined ? { google: gTokenService } : {}),
       ...(mTokenService !== undefined ? { microsoft: mTokenService } : {}),
     });
     connectorSync = (payload): Promise<void> =>
