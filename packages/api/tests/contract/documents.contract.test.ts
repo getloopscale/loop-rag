@@ -799,6 +799,10 @@ describe('PUT /:id/raw + /:id/url — 409 on optimistic-concurrency conflict (is
   async function seedReady(): Promise<{ repo: ReturnType<typeof createInMemoryDocumentsRepository>; id: string }> {
     const repo = createInMemoryDocumentsRepository();
     const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    // #74: drive to `ready` via the LEGAL path (pending→processing→ready) — the
+    // in-memory double now enforces transitions, so a direct pending→ready seed
+    // is (correctly) rejected.
+    await repo.update('default', doc.id, { status: 'processing' });
     await repo.update('default', doc.id, { status: 'ready' });
     return { repo, id: doc.id };
   }
@@ -859,5 +863,112 @@ describe('PUT /:id/raw + /:id/url — 409 on optimistic-concurrency conflict (is
     });
     expect(res.status).toBe(202);
     expect(queue.send).toHaveBeenCalledOnce();
+  });
+});
+
+// Issue #74 — re-ingest of a non-`ready` document must end in `pending` with
+// exactly one FRESH job (never stuck), and re-ingesting a `deleting` doc is a
+// typed 409 (never a 500). The in-memory double now enforces transitions, so
+// these contract tests are faithful to real Postgres.
+describe('PUT /:id/raw + /:id/url — re-ingest of a non-ready doc: one fresh job, deleting→409 (issue #74)', () => {
+  async function appWith(repo: ReturnType<typeof createInMemoryDocumentsRepository>, queue: PgBoss, fetcher: (u: string) => Promise<string>) {
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import('../../src/server/handlers/documents.js');
+    registerDocumentsRoutes(app, { repository: repo, queue, fetcher, dnsResolver: fakeDns(['93.184.216.34']) });
+    return app;
+  }
+  // Seed a doc in a given non-ready state via LEGAL transitions (the faithful
+  // in-memory double rejects illegal jumps).
+  async function seed(status: 'pending' | 'processing' | 'failed' | 'deleting', jobId: string | null): Promise<{ repo: ReturnType<typeof createInMemoryDocumentsRepository>; id: string }> {
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    const meta = jobId === null ? undefined : { job_id: jobId };
+    if (status === 'pending') {
+      if (meta) await repo.update('default', doc.id, { metadata: meta });
+    } else if (status === 'processing') {
+      await repo.update('default', doc.id, { status: 'processing', ...(meta ? { metadata: meta } : {}) });
+    } else if (status === 'failed') {
+      await repo.update('default', doc.id, { status: 'processing' });
+      await repo.update('default', doc.id, { status: 'failed', ...(meta ? { metadata: meta } : {}) });
+    } else {
+      await repo.update('default', doc.id, { status: 'deleting' });
+    }
+    return { repo, id: doc.id };
+  }
+
+  it('PUT /:id/raw re-ingest of a `processing` doc → 202, cancels the in-flight job AND enqueues one fresh job (no stuck doc)', async () => {
+    const { repo, id } = await seed('processing', 'job-old');
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'fresh content' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.cancel).toHaveBeenCalledWith('ingest_document', 'job-old');
+    expect(queue.send).toHaveBeenCalledOnce();
+    expect((await repo.get('default', id))?.status).toBe('pending');
+  });
+
+  it('PUT /:id/url re-ingest of a `pending` doc → 202, enqueues one fresh job (no stuck doc)', async () => {
+    const { repo, id } = await seed('pending', 'job-q');
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('fetched'));
+    const res = await app.request(`/v1/documents/${id}/url`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/doc' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.send).toHaveBeenCalledOnce();
+    expect((await repo.get('default', id))?.status).toBe('pending');
+  });
+
+  it('PUT /:id/raw re-ingest of a `failed` doc → 202, one fresh job, no cancel (failed is not cancellable)', async () => {
+    const { repo, id } = await seed('failed', null);
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'retry content' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.cancel).not.toHaveBeenCalled();
+    expect(queue.send).toHaveBeenCalledOnce();
+    expect((await repo.get('default', id))?.status).toBe('pending');
+  });
+
+  it('PUT /:id/raw re-ingest of a `processing` doc whose cancel FAILS → still 202 + one fresh job, doc not stranded (CONC-02)', async () => {
+    const { repo, id } = await seed('processing', 'job-old');
+    const queue = makeFakeQueue();
+    // cancel rejects (pg-boss couldn't stop the in-flight job) — must NOT strand.
+    (queue.cancel as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('cancel failed'));
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'fresh content' }),
+    });
+    expect(res.status).toBe(202); // NOT a 409 document_processing / not a 500
+    expect(queue.send).toHaveBeenCalledOnce(); // a fresh job WAS enqueued
+    expect((await repo.get('default', id))?.status).toBe('pending'); // reset, with a fresh job
+  });
+
+  it('PUT /:id/raw re-ingest of a `deleting` doc → 409 document_deleting, no cancel, no enqueue, NO 500 (EC-1)', async () => {
+    const { repo, id } = await seed('deleting', null);
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'no-op' }),
+    });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_deleting');
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(queue.cancel).not.toHaveBeenCalled();
   });
 });

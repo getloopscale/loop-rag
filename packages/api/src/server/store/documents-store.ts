@@ -14,6 +14,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 
+import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 const ID_PREFIX = 'doc_';
@@ -168,6 +169,29 @@ export interface DocumentsRepository {
   ): Promise<Document | undefined>;
 }
 
+/**
+ * #74: convert an illegal status transition into a REJECTED promise (parity with
+ * the async PG store), or `undefined` when the write is legal / has no status
+ * change. Reuses the shared `assertTransition` authority (DRY) but adapts its
+ * synchronous throw to the Promise-returning in-memory contract — a
+ * Promise-returning method must reject, never throw synchronously.
+ */
+function rejectIfIllegalTransition(
+  from: DocumentStatus,
+  to: DocumentStatus | undefined,
+  context: string,
+): Promise<never> | undefined {
+  if (to === undefined) return undefined;
+  try {
+    assertTransition(from, to, context);
+    return undefined;
+  } catch (err) {
+    // assertTransition only ever throws Error; the narrowing satisfies
+    // @typescript-eslint/prefer-promise-reject-errors (err is `unknown` here).
+    return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
 /** Apply partial update to an existing document (CC extraction — T0.1/T1.3). */
 function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
   return {
@@ -239,6 +263,12 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
     update(workspaceId, id, input) {
       const existing = owned(workspaceId, id);
       if (existing === undefined) return Promise.resolve(undefined);
+      // #74: enforce the same transition validation as the PG store so the
+      // in-memory double cannot be greener than production. Surface an illegal
+      // transition as a REJECTED promise (parity with the async PG store), not a
+      // synchronous throw from a Promise-returning method.
+      const rej = rejectIfIllegalTransition(existing.status, input.status, 'InMemoryDocumentsRepository.update');
+      if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
       return Promise.resolve(updated);
@@ -250,6 +280,10 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       if (existing.status !== expected.status || curJobId !== expected.jobId) {
         return Promise.resolve({ outcome: 'conflict' });
       }
+      // #74: transition validation (parity with PG) AFTER the CAS predicate — an
+      // illegal reset (e.g. deleting→pending) rejects rather than silently writing.
+      const rej = rejectIfIllegalTransition(existing.status, input.status, 'InMemoryDocumentsRepository.updateIfUnchanged');
+      if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
       return Promise.resolve({ outcome: 'updated', document: updated });

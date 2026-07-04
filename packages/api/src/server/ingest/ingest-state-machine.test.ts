@@ -43,10 +43,23 @@ describe('canTransition (STATUS layer)', () => {
     }
     // F-arch-3 fix: failed → processing IS the operator-triggered retry path
     expect(canTransition('failed', 'processing')).toBe(true);
+    // #74: failed → pending IS the re-ingest reset (replace a failed doc's content)
+    expect(canTransition('failed', 'pending')).toBe(true);
     // All other failed → X transitions still forbidden
-    for (const to of ['pending', 'ready', 'failed', 'deleting'] as const) {
+    for (const to of ['ready', 'failed', 'deleting'] as const) {
       expect(canTransition('failed', to)).toBe(false);
     }
+  });
+
+  // #74: re-ingest is a RESET — a non-ready, non-deleting document can be
+  // reset to `pending` (cancel any in-flight job, replace content, re-queue).
+  // These edges join the existing ready→pending (EC-1); deleting→pending stays
+  // forbidden (a doc being deleted must not be resurrected by a re-ingest).
+  it('#74 — processing and failed can transition to pending (re-ingest reset)', () => {
+    expect(canTransition('processing', 'pending')).toBe(true);
+    expect(canTransition('failed', 'pending')).toBe(true);
+    // deleting stays a strict dead-end — no re-ingest resurrection
+    expect(canTransition('deleting', 'pending')).toBe(false);
   });
 
   it('pending or processing can transition to deleting (EC-3)', () => {
