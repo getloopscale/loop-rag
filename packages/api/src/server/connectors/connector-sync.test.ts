@@ -19,6 +19,8 @@ import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
 import { createS3Connector } from './s3-connector.js';
 import { createS3Client, parseS3Config, S3ApiError, S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
+import { createSlackConnector } from './slack-connector.js';
+import type { SlackClient, SlackMessage } from './slack-client.js';
 import { createWebCrawlerConnector, parseWebConfig } from './web-crawler-connector.js';
 import type { PageFetcher as WebPageFetcher } from './web-page-fetcher.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
@@ -671,5 +673,42 @@ describe('connector-sync (M12 T4.2)', () => {
     const res = await syncConnection(d, WS, conn.id);
     expect(res.bumped).toBe(0); // unchanged content → no version bump
     expect((await documentsRepo.checkExternalId(WS, COL, 'https://site.test/'))?.version).toBe(v1);
+  });
+
+  // M17 (T5.1) — the SLACK (oauth2 no-refresh) sync path end-to-end: the token service is
+  // consulted but NEVER refreshes (far-future expiry, M13 pattern), a thread is ingested by
+  // external_id={channel}:{thread_ts} via the real SlackConnector.
+  it('T5.1 — a slack sync ingests a thread by external_id; the token is resolved but NEVER refreshed', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A Slack bot token stored with a far-future expiry (no refresh — M13 pattern).
+    const cred: OAuthCredential = { accessToken: 'xoxb-bot', refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'slack',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const slackClient: SlackClient = {
+      listChannels: vi.fn(async () => ({ channels: [{ id: 'C1', name: 'general', isMember: true }], nextCursor: '' })),
+      getHistory: vi.fn(async () => ({ messages: [{ ts: 'T1', threadTs: 'T1', text: 'decision <@U1>', replyCount: 1 }] as SlackMessage[], nextCursor: '' })),
+      getReplies: vi.fn(async () => ({ messages: [{ ts: 'T1', threadTs: 'T1', text: 'decision <@U1>' }, { ts: 'R1', threadTs: 'T1', text: 'agreed' }] as SlackMessage[], nextCursor: '' })),
+    };
+    // A NO-REFRESH token service (far-future expiry → returns the token, never refreshes).
+    const resolveSpy = vi.fn(async (c: OAuthCredential): Promise<{ accessToken: string }> => ({ accessToken: c.accessToken }));
+    const tokenSvc: OAuthTokenService = { resolveAccessToken: resolveSpy };
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      connectorFactory: (providerId) =>
+        providerId === 'slack' ? createSlackConnector(slackClient) : createGoogleDriveConnector(fakeDrive()),
+    };
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(1);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'C1:T1')).toBeDefined();
+    // the token WAS resolved (once) with the far-future-expiry credential — the M13 no-refresh
+    // contract means resolveAccessToken sees MAX_SAFE_INTEGER and never rotates it.
+    expect(resolveSpy).toHaveBeenCalledOnce();
+    expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: Number.MAX_SAFE_INTEGER }));
+    // no refresh → the stored credential was never re-encrypted (ciphertext unchanged).
+    expect((await connectionsRepo.get(WS, conn.id))?.encrypted_credentials).toBe(enc.ciphertext);
   });
 });
