@@ -543,6 +543,9 @@ export interface ConnectorBuilderSet {
   readonly web: (credentialMaterial: string) => Connector;
   /** M17: the slack builder receives the resolved (never-refreshing) bot token. */
   readonly slack: (credentialMaterial: string) => Connector;
+  /** M18: the confluence + jira builders receive the resolved Atlassian access token. */
+  readonly confluence: (credentialMaterial: string) => Connector;
+  readonly jira: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -568,7 +571,11 @@ export function buildConnectorFactory(
                 ? builders.web
                 : providerId === 'slack'
                   ? builders.slack
-                  : undefined;
+                  : providerId === 'confluence'
+                    ? builders.confluence
+                    : providerId === 'jira'
+                      ? builders.jira
+                      : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -597,16 +604,22 @@ const NON_OAUTH_PROVIDERS = new Set(['s3', 'web']); // s3=api-key, web=none — 
 export function buildTokenServiceFor(services: {
   readonly google?: OAuthTokenService;
   readonly microsoft?: OAuthTokenService;
+  readonly atlassian?: OAuthTokenService;
 }): (providerId: string) => OAuthTokenService | undefined {
   const fallback = services.google ?? services.microsoft;
   return (providerId) => {
     if (NON_OAUTH_PROVIDERS.has(providerId)) return undefined; // intrinsically non-OAuth
+    // M18: confluence + jira share ONE Atlassian rotating-refresh service. The EXPLICIT
+    // branch is load-bearing — without it these would hit the `fallback` (Google's
+    // refresher → wrong token endpoint → every refresh fails). NOT in NON_OAUTH_PROVIDERS.
     const service =
       providerId === 'microsoft-365'
         ? services.microsoft ?? fallback
         : providerId === 'google-drive'
           ? services.google ?? fallback
-          : fallback; // notion (never refreshes) + any other OAuth provider
+          : providerId === 'confluence' || providerId === 'jira'
+            ? services.atlassian ?? fallback
+            : fallback; // notion (never refreshes) + any other OAuth provider
     if (service === undefined) {
       throw new Error(
         `buildTokenServiceFor: OAuth provider "${providerId}" has no configured token service`,
@@ -721,6 +734,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const gClientSecret = deps.env['GOOGLE_OAUTH_CLIENT_SECRET'];
   const mClientId = deps.env['MICROSOFT_OAUTH_CLIENT_ID'];
   const mClientSecret = deps.env['MICROSOFT_OAUTH_CLIENT_SECRET'];
+  const aClientId = deps.env['ATLASSIAN_OAUTH_CLIENT_ID'];
+  const aClientSecret = deps.env['ATLASSIAN_OAUTH_CLIENT_SECRET'];
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
@@ -728,7 +743,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -746,6 +761,11 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/web-page-fetcher.js'),
         import('./server/connectors/slack-connector.js'),
         import('./server/connectors/slack-client.js'),
+        import('./server/connectors/atlassian-token-refresher.js'),
+        import('./server/connectors/confluence-client.js'),
+        import('./server/connectors/confluence-connector.js'),
+        import('./server/connectors/jira-client.js'),
+        import('./server/connectors/jira-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -768,6 +788,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       mClientId != null && mClientId !== '' && mClientSecret != null && mClientSecret !== ''
         ? createOAuthTokenService({
             refresher: createMicrosoft365TokenRefresher({ clientId: mClientId, clientSecret: mClientSecret }),
+          })
+        : undefined;
+    // M18: ONE Atlassian rotating-refresh service shared by confluence + jira.
+    const aTokenService =
+      aClientId != null && aClientId !== '' && aClientSecret != null && aClientSecret !== ''
+        ? createOAuthTokenService({
+            refresher: createAtlassianTokenRefresher({ clientId: aClientId, clientSecret: aClientSecret }),
           })
         : undefined;
     const connectionsRepo = createPostgresConnectionsRepository(pool);
@@ -813,12 +840,18 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         createSlackConnector(createSlackClient(token), {
           onSkip: (e) => log.info('connector.slack.channel_skipped', e),
         }),
+      // M18: confluence + jira receive the resolved Atlassian access token; each client
+      // lazily resolves + caches the cloudId from that token (ADR-5).
+      confluence: (token) => createConfluenceConnector(createConfluenceClient(token)),
+      jira: (token) => createJiraConnector(createJiraClient(token)),
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
     // Google refresher when wired; notion (never-refreshing) uses whichever exists.
+    // M18: confluence + jira share the ONE Atlassian rotating-refresh service.
     const tokenServiceFor = buildTokenServiceFor({
       ...(gTokenService !== undefined ? { google: gTokenService } : {}),
       ...(mTokenService !== undefined ? { microsoft: mTokenService } : {}),
+      ...(aTokenService !== undefined ? { atlassian: aTokenService } : {}),
     });
     connectorSync = (payload): Promise<void> =>
       syncConnection(
