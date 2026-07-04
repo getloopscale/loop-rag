@@ -187,6 +187,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       'microsoft-365': () => mk('microsoft-365'),
       s3: () => mk('s3'),
       web: () => mk('web'),
+      slack: () => mk('slack'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -197,6 +198,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('s3', '{"bucket":"b"}').providerId).toBe('s3');
     // M16: web dispatches to the crawler (no-credential); material is the raw plaintext config.
     expect(factory('web', '{"seedUrl":"https://x.com"}').providerId).toBe('web');
+    // M17: slack dispatches to the Slack connector (oauth2 no-refresh); material is the bot token.
+    expect(factory('slack', 'xoxb-t').providerId).toBe('slack');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -210,6 +213,9 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(wired('microsoft-365')).toBe(microsoft);
     expect(wired('google-drive')).toBe(google);
     expect(wired('notion')).toBe(google);
+    // M17: slack (oauth2 no-refresh) routes to the fallback OAuth service like notion —
+    // the far-future expiry means resolveAccessToken returns the bot token without refreshing.
+    expect(wired('slack')).toBe(google);
 
     // env absent → microsoft-365 gracefully falls back to the google service.
     const unwired = buildTokenServiceFor({ google });
