@@ -8,7 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Atlassian connector (Confluence + Jira under one OAuth 2.0 app): `POST /v1/connectors/{confluence,jira}/connect` store an encrypted, workspace-scoped Atlassian refresh_token (rotating — the Microsoft-365 refresh axis), and background sync incrementally ingests Confluence pages (storage `export_view` HTML → text, `lastModified` watermark) and Jira issues (summary + ADF description + comments → text, JQL `updated >=` watermark) by page id / issue id. Resilient to Atlassian throttling, a deleted page/issue (skips one source), and a revoked token (fails closed). Zero new runtime deps. (#M18)
 
 ### Changed
 
@@ -19,6 +18,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.60] - 2026-07-04
+
+### Added
+- Atlassian connector (Confluence + Jira under one OAuth 2.0 app): `POST /v1/connectors/{confluence,jira}/connect` store an encrypted, workspace-scoped Atlassian refresh_token (rotating — the Microsoft-365 refresh axis), and background sync incrementally ingests Confluence pages (storage `export_view` HTML → text, `lastModified` watermark) and Jira issues (summary + ADF description + comments → text, JQL `updated >=` watermark) by page id / issue id. Resilient to Atlassian throttling, a deleted page/issue (skips one source), and a revoked token (fails closed). Zero new runtime deps. (#M18)
 
 ## [0.0.0-rc.59] - 2026-07-04
 
