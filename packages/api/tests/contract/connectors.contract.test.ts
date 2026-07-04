@@ -213,6 +213,100 @@ describe('connectors routes (M12 T4.3)', () => {
     expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
   });
 
+  // M15 T4.1 — Amazon S3 connect (non-OAuth) stores the static creds encrypted, workspace-scoped.
+  it('test_s3_connect_stores_encrypted_never_echoes_secret', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await app.request('/v1/connectors/s3/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: col.id,
+        access_key_id: 'AKIAEXAMPLE',
+        secret_access_key: 'wJalrXUtn-super-secret-key',
+        region: 'us-east-1',
+        bucket: 'my-docs',
+        prefix: 'reports/',
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(JSON.stringify(body)).not.toContain('super-secret');
+    expect(body['provider_id']).toBe('s3');
+    expect(body['workspace_id']).toBe('default');
+    const stored = await connectionsRepository.get('default', body['id'] as string);
+    expect(stored?.encrypted_credentials).not.toContain('super-secret');
+    expect(stored?.credentials_iv).toBeTruthy();
+  });
+
+  it('test_s3_connect_requires_rag_write', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+    const res = await app.request('/v1/connectors/s3/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', access_key_id: 'a', secret_access_key: 's', region: 'r', bucket: 'b' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('test_s3_connect_rejects_foreign_collection', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+    const res = await app.request('/v1/connectors/s3/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_not_mine', access_key_id: 'a', secret_access_key: 's', region: 'r', bucket: 'b' }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
+  });
+
+  it('test_s3_connect_rejects_missing_required_fields (422)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    // missing bucket + region
+    const res = await app.request('/v1/connectors/s3/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'c', access_key_id: 'a', secret_access_key: 's' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_s3_config');
+  });
+
+  it('test_s3_connect_fail_closed_without_vault (503)', async () => {
+    const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+    delete process.env['CONNECTOR_VAULT_KEY'];
+    try {
+      const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+      const principals: Record<string, Principal> = {
+        'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+      };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({
+        queue: makeFakeQueue(),
+        pool: fakePool,
+        authVerifier: verifier,
+        connectionsRepository: createInMemoryConnectionsRepository(),
+        collectionsRepository: createInMemoryCollectionsRepository(),
+      });
+      const res = await app.request('/v1/connectors/s3/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+        body: JSON.stringify({ collection_id: 'c', access_key_id: 'a', secret_access_key: 's', region: 'r', bucket: 'b' }),
+      });
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+    } finally {
+      if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+    }
+  });
+
   it('test_ms_connect_fail_closed_without_vault (503)', async () => {
     // A pool present with NO CONNECTOR_VAULT_KEY → vault resolves undefined (fail-closed):
     // refuse to accept a credential rather than encrypt it under a predictable key.
