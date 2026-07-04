@@ -32,7 +32,7 @@ export interface Microsoft365TokenRefresherDeps {
 }
 
 export function createMicrosoft365TokenRefresher(deps: Microsoft365TokenRefresherDeps): TokenRefresher {
-  const doFetch: MicrosoftTokenFetch = deps.fetchImpl ?? (globalThis.fetch as unknown as MicrosoftTokenFetch);
+  const doFetch: MicrosoftTokenFetch = deps.fetchImpl ?? globalThis.fetch;
   const tokenUrl = deps.tokenUrl ?? DEFAULT_TOKEN_URL;
   const now = deps.now ?? ((): number => Date.now());
 

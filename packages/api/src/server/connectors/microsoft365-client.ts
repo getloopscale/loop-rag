@@ -81,7 +81,7 @@ function parseRetryAfter(headers: { get(name: string): string | null }): number 
 }
 
 export function createMicrosoft365Client(accessToken: string, fetchImpl?: MicrosoftFetch): Microsoft365Client {
-  const doFetch: MicrosoftFetch = fetchImpl ?? (globalThis.fetch as unknown as MicrosoftFetch);
+  const doFetch: MicrosoftFetch = fetchImpl ?? globalThis.fetch;
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
   /** GET JSON; throw a typed error on 429/503 (with Retry-After) or any other non-ok. */
