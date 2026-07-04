@@ -190,11 +190,21 @@ describe('createIngestJobHandler', () => {
 
   it('progresses through 3 stages writing 3 checkpoints + final status:ready transition (happy path)', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
+    // #74: stateful sim — get reflects status + the entry-stamped job_id; the
+    // final ready transition is now a FENCED updateIfUnchanged (not update).
     let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'pending';
-    vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(makeDoc({ status })));
+    let jobId: string | null = null;
+    const cur = () => makeDoc({ status, metadata: jobId === null ? {} : { job_id: jobId } });
+    vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
     vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
       if (input.status !== undefined) status = input.status;
-      return Promise.resolve(makeDoc({ status }));
+      if (input.metadata !== undefined && typeof input.metadata['job_id'] === 'string') jobId = input.metadata['job_id'];
+      return Promise.resolve(cur());
+    });
+    vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {
+      if (status !== expected.status || jobId !== expected.jobId) return Promise.resolve({ outcome: 'conflict' });
+      if (input.status !== undefined) status = input.status;
+      return Promise.resolve({ outcome: 'updated', document: cur() });
     });
     const executeStage = vi.fn(async (stage: string) => ({
       outputRef: `s3://parsed/doc_abc/${stage}.json`,
@@ -209,15 +219,24 @@ describe('createIngestJobHandler', () => {
 
     await handler({ id: 'job3', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
 
-    // Pending → processing transition first
-    expect(docsRepo.update).toHaveBeenCalledWith('default', 'doc_abc', { status: 'processing' });
+    // Pending → processing transition first, stamping the owning job id (#74)
+    expect(docsRepo.update).toHaveBeenCalledWith('default', 'doc_abc', {
+      status: 'processing',
+      metadata: { job_id: 'job3' },
+    });
     // 3 stages executed
     expect(executeStage).toHaveBeenCalledTimes(3);
     expect(executeStage.mock.calls.map((c) => c[0])).toEqual(['parsing', 'embedding', 'storing']);
     // 3 checkpoints written
     expect(checkpointsRepo.writeCheckpoint).toHaveBeenCalledTimes(3);
-    // Final: processing → ready
-    expect(docsRepo.update).toHaveBeenLastCalledWith('default', 'doc_abc', { status: 'ready' });
+    // Final: fenced CAS processing → ready under this job's id (#74)
+    expect(docsRepo.updateIfUnchanged).toHaveBeenLastCalledWith(
+      'default',
+      'doc_abc',
+      { status: 'ready' },
+      { status: 'processing', jobId: 'job3' },
+    );
+    expect(status).toBe('ready');
   });
 
   it('M9 EC-1: bumps the collection cache epoch on ingest completion', async () => {
@@ -243,10 +262,18 @@ describe('createIngestJobHandler', () => {
   it('M9 EC-1: a bump failure is fail-soft — ingest still completes (status: ready)', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'pending';
-    vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(makeDoc({ status })));
+    let jobId: string | null = null;
+    const cur = () => makeDoc({ status, metadata: jobId === null ? {} : { job_id: jobId } });
+    vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
     vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
       if (input.status !== undefined) status = input.status;
-      return Promise.resolve(makeDoc({ status }));
+      if (input.metadata !== undefined && typeof input.metadata['job_id'] === 'string') jobId = input.metadata['job_id'];
+      return Promise.resolve(cur());
+    });
+    vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {
+      if (status !== expected.status || jobId !== expected.jobId) return Promise.resolve({ outcome: 'conflict' });
+      if (input.status !== undefined) status = input.status;
+      return Promise.resolve({ outcome: 'updated', document: cur() });
     });
     const handler = createIngestJobHandler({
       docsRepo,
@@ -256,8 +283,8 @@ describe('createIngestJobHandler', () => {
       collectionsRepo: { bumpCacheEpoch: vi.fn(async () => { throw new Error('db down'); }) } as never,
     });
     await handler({ id: 'jobF', data: { doc_id: 'doc_abc', workspace_id: 'default' } });
-    // The ingest still reached ready despite the bump throwing.
-    expect(docsRepo.update).toHaveBeenLastCalledWith('default', 'doc_abc', { status: 'ready' });
+    // The ingest still reached ready (via the fenced final CAS) despite the bump throwing.
+    expect(status).toBe('ready');
   });
 
   // ─────────────────────────────────────────────────────────────────────
@@ -656,5 +683,82 @@ describe('createIngestJobHandler', () => {
     );
     // Stage loop never ran because the entry transition threw first.
     expect(executeStage).not.toHaveBeenCalled();
+  });
+
+  // #74 CONC-01 — pg-boss cancel does not preempt an active handler, so a STALE
+  // job (superseded by a concurrent re-ingest that enqueued a fresh job) must
+  // fence itself out instead of racing the fresh job to a terminal state. These
+  // deterministic tests simulate the re-ingest landing mid-flight.
+  describe('#74 CONC-01 — stale job fences itself out of a concurrent re-ingest', () => {
+    it('aborts mid-stage when a re-ingest hands the doc to a fresh job — never drives it to ready/failed', async () => {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      // The stale job (id "stale") claimed the doc; after its FIRST stage a
+      // re-ingest resets it to pending and stamps a fresh job id.
+      let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'processing';
+      let jobId: string | null = 'stale';
+      const cur = () => makeDoc({ status, metadata: jobId === null ? {} : { job_id: jobId } });
+      vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
+      vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
+        if (input.status !== undefined) status = input.status;
+        if (input.metadata !== undefined && typeof input.metadata['job_id'] === 'string') jobId = input.metadata['job_id'];
+        return Promise.resolve(cur());
+      });
+      vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {
+        if (status !== expected.status || jobId !== expected.jobId) return Promise.resolve({ outcome: 'conflict' });
+        if (input.status !== undefined) status = input.status;
+        return Promise.resolve({ outcome: 'updated', document: cur() });
+      });
+      let stageCount = 0;
+      const executeStage = vi.fn(async (stage: string) => {
+        stageCount += 1;
+        if (stageCount === 1) {
+          // concurrent re-ingest lands: reset + fresh job
+          status = 'pending';
+          jobId = 'fresh';
+        }
+        return { outputRef: `ref/${stage}`, ctx: {} };
+      });
+      const handler = createIngestJobHandler({ docsRepo, checkpointsRepo, executeStage, logger: makeLogger() });
+
+      await handler({ id: 'stale', data: { doc_id: 'doc_race', workspace_id: 'default' } });
+
+      // The stale job stopped after detecting the fresh owner — it did NOT run
+      // all 3 stages and did NOT write a terminal status.
+      expect(executeStage.mock.calls.length).toBeLessThan(3);
+      expect(status).toBe('pending'); // left for the fresh job — NOT 'ready' or 'failed'
+    });
+
+    it('final fenced CAS leaves a reset doc for the fresh job (no pending→ready throw → no failed corruption)', async () => {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      // The doc is reset to pending under a fresh job by the time the stale job
+      // reaches its terminal transition (stages saw the stale id, then flipped).
+      let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'processing';
+      const jobId = 'stale';
+      const cur = () => makeDoc({ status, metadata: { job_id: jobId } });
+      vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
+      vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
+        if (input.status !== undefined) status = input.status;
+        return Promise.resolve(cur());
+      });
+      vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {
+        if (status !== expected.status || jobId !== expected.jobId) return Promise.resolve({ outcome: 'conflict' });
+        if (input.status !== undefined) status = input.status;
+        return Promise.resolve({ outcome: 'updated', document: cur() });
+      });
+      // Stages run fully under the stale id, then a re-ingest resets right before
+      // the final transition (job_id still 'stale' so stage loop didn't fence).
+      const executeStage = vi.fn(async (stage: string) => {
+        if (stage === 'storing') status = 'pending'; // re-ingest reset after last stage
+        return { outputRef: `ref/${stage}`, ctx: {} };
+      });
+      const handler = createIngestJobHandler({ docsRepo, checkpointsRepo, executeStage, logger: makeLogger() });
+
+      // Must NOT throw (the old blind update('ready') would throw pending→ready).
+      await expect(
+        handler({ id: 'stale', data: { doc_id: 'doc_final', workspace_id: 'default' } }),
+      ).resolves.toBeUndefined();
+      // The fenced CAS conflicted → doc left 'pending' for the fresh job, never 'failed'.
+      expect(status).toBe('pending');
+    });
   });
 });
