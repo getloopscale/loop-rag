@@ -37,6 +37,23 @@ import {
 
 const syncLog = createJsonLogger();
 
+/**
+ * M15 — a source that existed at discovery time but is gone at fetch time (e.g. an
+ * S3 object deleted between the `ListObjectsV2` page and the `GetObject`). A
+ * connector's `fetch` throws this to signal "skip THIS source, keep syncing the
+ * rest" — a generic per-source resilience signal (any connector may use it),
+ * distinct from a real failure which fails the whole run fail-closed.
+ */
+export class SourceUnavailableError extends Error {
+  readonly externalId: string;
+  constructor(externalId: string, cause?: unknown) {
+    super(`source unavailable at fetch time: ${externalId}`);
+    this.name = 'SourceUnavailableError';
+    this.externalId = externalId;
+    if (cause !== undefined) this.cause = cause;
+  }
+}
+
 export interface ConnectorSyncDeps {
   readonly connectionsRepo: ConnectionsRepository;
   readonly documentsRepo: DocumentsRepository;
@@ -44,13 +61,23 @@ export interface ConnectorSyncDeps {
   readonly queue?: PgBoss | undefined;
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
   readonly vault: CredentialVault;
-  readonly tokenService: OAuthTokenService;
   /**
-   * M13 generalization: builds a `Connector` for a provider + access token
-   * (dispatches google-drive / notion). Replaces the M12 Drive-specific factory
-   * — the one core edit that proves the `Connector` port generalizes.
+   * M14 (ADR-3) + M15 (ADR-1): per-provider token service. OAuth providers
+   * (google-drive / notion / microsoft-365) return a service; a NON-OAuth
+   * provider (s3, api-key) returns `undefined` → the OAuth token step is SKIPPED
+   * and the connector receives the raw decrypted credential. The composition root
+   * (`buildTokenServiceFor`) upholds `undefined` ⟺ an intrinsically non-OAuth
+   * (api-key) provider — an OAuth provider with no configured service THROWS there
+   * rather than returning `undefined`, so this signal is unambiguous.
    */
-  readonly connectorFactory: (providerId: string, accessToken: string) => Connector;
+  readonly tokenService: (providerId: string) => OAuthTokenService | undefined;
+  /**
+   * M13/M15: builds a `Connector` for a provider + credential MATERIAL — a
+   * resolved access token for OAuth providers, or the raw decrypted credential
+   * JSON for api-key providers (s3). Dispatches google-drive / notion /
+   * microsoft-365 / s3.
+   */
+  readonly connectorFactory: (providerId: string, credentialMaterial: string) => Connector;
 }
 
 export interface SyncResult {
@@ -58,6 +85,8 @@ export interface SyncResult {
   readonly ingested: number;
   readonly deleted: number;
   readonly bumped: number;
+  /** M15: per-source skips (a vanished / oversized / unparseable object). */
+  readonly skippedSources: number;
   readonly status: string;
 }
 
@@ -72,7 +101,7 @@ export async function syncConnection(
 ): Promise<SyncResult> {
   const conn = await deps.connectionsRepo.get(workspaceId, connectionId);
   if (conn === undefined) {
-    return { ingested: 0, deleted: 0, bumped: 0, status: 'not_found' };
+    return { ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: 'not_found' };
   }
   // Single-flight + fail-closed skip (review M12-PIPE-06 + HIGH-1): an ATOMIC
   // compare-and-set claims the connection only when its status is claimable
@@ -81,41 +110,56 @@ export async function syncConnection(
   // the CAS and is skipped. No TOCTOU between the read and the claim.
   const claimed = await deps.connectionsRepo.claimForSync(workspaceId, connectionId);
   if (!claimed) {
-    return { skipped: true, ingested: 0, deleted: 0, bumped: 0, status: conn.status };
+    return { skipped: true, ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: conn.status };
   }
 
-  // Resolve a fresh access token (refresh before expiry; persist a rotation).
-  let accessToken: string;
+  // Resolve the credential MATERIAL for the connector: for an OAuth provider,
+  // refresh the access token before expiry (persist a rotation); for a NON-OAuth
+  // provider (tokenService → undefined, M15 ADR-1), skip the token step and pass
+  // the raw decrypted credential JSON through unchanged.
+  let credentialMaterial: string;
   try {
-    const cred = JSON.parse(deps.vault.decrypt({
+    const decrypted = deps.vault.decrypt({
       ciphertext: conn.encrypted_credentials,
       iv: conn.credentials_iv,
       tag: conn.credentials_tag,
-    })) as OAuthCredential;
-    const resolved = await deps.tokenService.resolveAccessToken(cred);
-    accessToken = resolved.accessToken;
-    if (resolved.updated !== undefined) {
-      const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
-      await deps.connectionsRepo.updateCredential(workspaceId, connectionId, {
-        encrypted_credentials: enc.ciphertext,
-        credentials_iv: enc.iv,
-        credentials_tag: enc.tag,
-      });
+    });
+    const oauthService = deps.tokenService(conn.provider_id);
+    if (oauthService === undefined) {
+      // Non-OAuth (api-key): the credential IS the material the connector needs.
+      credentialMaterial = decrypted;
+    } else {
+      const cred = JSON.parse(decrypted) as OAuthCredential;
+      const resolved = await oauthService.resolveAccessToken(cred);
+      credentialMaterial = resolved.accessToken;
+      if (resolved.updated !== undefined) {
+        const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
+        await deps.connectionsRepo.updateCredential(workspaceId, connectionId, {
+          encrypted_credentials: enc.ciphertext,
+          credentials_iv: enc.iv,
+          credentials_tag: enc.tag,
+        });
+      }
     }
   } catch (err) {
     if (err instanceof OAuthRevokedError) {
       await deps.connectionsRepo.updateStatus(workspaceId, connectionId, err.nextStatus);
-      return { ingested: 0, deleted: 0, bumped: 0, status: err.nextStatus };
+      return { ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: err.nextStatus };
     }
     await deps.connectionsRepo.updateStatus(workspaceId, connectionId, 'error');
     throw err;
   }
 
-  const connector = deps.connectorFactory(conn.provider_id, accessToken);
   let ingested = 0;
   let deleted = 0;
   let bumped = 0;
+  let skippedSources = 0;
   try {
+    // Build the connector INSIDE the try: for a non-OAuth provider the factory parses
+    // the raw credential and can throw on a corrupt stored blob — that must flip the
+    // status to 'error', never leave the connection wedged in 'syncing' (the claim
+    // already set 'syncing'; an uncaught throw here would freeze it there forever).
+    const connector = deps.connectorFactory(conn.provider_id, credentialMaterial);
     const { sources, nextCursor } = await connector.discover(conn.cursor ?? undefined);
     // Process one source at a time (bounds memory — EC-2).
     for await (const src of sources) {
@@ -127,7 +171,22 @@ export async function syncConnection(
         }
         continue;
       }
-      const content = await connector.fetch(src);
+      let content;
+      try {
+        content = await connector.fetch(src);
+      } catch (err) {
+        // M15: a source that vanished between discovery and fetch is skipped (the
+        // sweep continues); any other error propagates and fails the run fail-closed.
+        if (err instanceof SourceUnavailableError) {
+          skippedSources += 1;
+          syncLog.info(
+            { connection_id: connectionId, workspace_id: workspaceId, external_id: src.externalId },
+            'connector.sync.source_skipped',
+          );
+          continue;
+        }
+        throw err;
+      }
       const outcome = await resolveIngest(
         {
           repository: deps.documentsRepo,
@@ -159,8 +218,8 @@ export async function syncConnection(
   }
 
   syncLog.info(
-    { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, ingested, deleted, bumped },
+    { connection_id: connectionId, workspace_id: workspaceId, provider_id: conn.provider_id, ingested, deleted, bumped, skipped_sources: skippedSources },
     'connector.sync.completed',
   );
-  return { ingested, deleted, bumped, status: 'active' };
+  return { ingested, deleted, bumped, skippedSources, status: 'active' };
 }
