@@ -40,7 +40,7 @@ export class AtlassianApiError extends Error {
   }
 }
 
-export function parseRetryAfter(headers: { get(name: string): string | null }): number {
+function parseRetryAfter(headers: { get(name: string): string | null }): number {
   const raw = headers.get('Retry-After');
   if (raw === null) return DEFAULT_RETRY_AFTER_S;
   const n = Number.parseInt(raw, 10);

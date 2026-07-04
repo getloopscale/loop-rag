@@ -105,6 +105,21 @@ describe('ConfluenceConnector', () => {
     await expect(conn.discover()).rejects.toBeInstanceOf(AtlassianApiError);
   });
 
+  // TQ-02 — the connector HONORS the Retry-After duration (sleeps retryAfter*1000), not a fixed backoff.
+  it('sleeps the advised Retry-After duration on a throttle', async () => {
+    const sleepSpy = vi.fn(async () => undefined);
+    let calls = 0;
+    const throttled = new AtlassianApiError({ status: 429, detail: 't', fatal: false, skippable: false, retryable: true, retryAfter: 5 });
+    const searchPages = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw throttled;
+      return { pages: [{ id: 'p1', title: 'a', lastModified: '2026-01-01T00:00:00Z' }] as ConfluencePage[], nextCursor: '' };
+    });
+    const conn = createConfluenceConnector(fakeClient({ searchPages }), { sleep: sleepSpy });
+    await collect((await conn.discover()).sources);
+    expect(sleepSpy).toHaveBeenCalledWith(5000); // retryAfter (5s) → 5000ms
+  });
+
   // NEGATIVE — a deleted page (404 skippable) at fetch → per-source SourceUnavailableError.
   it('fetch throws SourceUnavailableError on a deleted page (404)', async () => {
     const getPageBody = vi.fn(async () => { throw apiError(404); });

@@ -62,13 +62,29 @@ describe('JiraClient', () => {
     expect(calls.some((u) => u.includes('/ex/jira/cid/rest/api/3/search/jql'))).toBe(true);
   });
 
-  // NEGATIVE — the typed error taxonomy.
-  it('maps a 401 to a fatal error and a 404 to a skippable error and a 429 to retryable', async () => {
+  // NEGATIVE — the typed error taxonomy (one behavior per test, testing.md §3).
+  it('maps a 401 to a FATAL error', async () => {
     await expect(createJiraClient(TOKEN, fakeFetch(() => ({ status: 401, body: {} }))).searchIssues({ jql: 'x' }))
-      .rejects.toMatchObject({ name: 'AtlassianApiError', fatal: true });
+      .rejects.toMatchObject({ name: 'AtlassianApiError', fatal: true, retryable: false });
+  });
+
+  it('maps a 403 (permission lost) to a FATAL error', async () => {
+    await expect(createJiraClient(TOKEN, fakeFetch(() => ({ status: 403, body: {} }))).searchIssues({ jql: 'x' }))
+      .rejects.toMatchObject({ name: 'AtlassianApiError', fatal: true, retryable: false });
+  });
+
+  it('maps a 404 to a SKIPPABLE error', async () => {
     await expect(createJiraClient(TOKEN, fakeFetch(() => ({ status: 404, body: {} }))).getIssue('gone'))
       .rejects.toMatchObject({ name: 'AtlassianApiError', skippable: true });
+  });
+
+  it('maps a 429 to a RETRYABLE error with Retry-After', async () => {
     await expect(createJiraClient(TOKEN, fakeFetch(() => ({ status: 429, headers: { 'retry-after': '2' }, body: {} }))).searchIssues({ jql: 'x' }))
       .rejects.toMatchObject({ name: 'AtlassianApiError', retryable: true, retryAfter: 2 });
+  });
+
+  it('maps a 5xx (Atlassian outage) to a RETRYABLE error', async () => {
+    await expect(createJiraClient(TOKEN, fakeFetch(() => ({ status: 503, body: {} }))).getIssue('P-1'))
+      .rejects.toMatchObject({ name: 'AtlassianApiError', retryable: true });
   });
 });

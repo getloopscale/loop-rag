@@ -789,5 +789,10 @@ describe('connector-sync (M12 T4.2)', () => {
     // external_id is the immutable issue id (not the key), stable across key renames.
     expect(await documentsRepo.checkExternalId(WS, COL, '10001')).toBeDefined();
     expect(await documentsRepo.checkExternalId(WS, COL, 'OPS-7')).toBeUndefined();
+    // an unchanged re-sync is a no-op (sha256 dedup over the ADF-assembled text) — parity with confluence.
+    const v1 = (await documentsRepo.checkExternalId(WS, COL, '10001'))?.version;
+    const res2 = await syncConnection(d, WS, conn.id);
+    expect(res2.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, '10001'))?.version).toBe(v1);
   });
 });

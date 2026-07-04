@@ -61,7 +61,8 @@ export function createConfluenceClient(accessToken: string, fetchImpl?: Atlassia
 
   async function base(): Promise<string> {
     site ??= await resolveCloudId(doFetch, accessToken);
-    return `${CONFLUENCE_BASE}/${site.cloudId}/wiki/rest/api`;
+    // cloudId is a server-supplied UUID; encode it defensively so it stays a single path segment.
+    return `${CONFLUENCE_BASE}/${encodeURIComponent(site.cloudId)}/wiki/rest/api`;
   }
 
   /** GET a Confluence path + validate the HTTP status (single choke point). */

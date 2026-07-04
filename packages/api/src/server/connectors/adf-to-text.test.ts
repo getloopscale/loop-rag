@@ -39,6 +39,53 @@ describe('adfToText', () => {
     expect(adfToText(doc)).toBe('Title\na\nb');
   });
 
+  it('renders blockquote and codeBlock as block nodes (trailing newline)', () => {
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [
+        { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'quoted' }] }] },
+        { type: 'codeBlock', content: [{ type: 'text', text: 'const x = 1' }] },
+      ],
+    };
+    expect(adfToText(doc)).toBe('quoted\n\nconst x = 1');
+  });
+
+  it('flattens a REAL nested list (listItem → paragraph → text) as Jira ADF actually nests', () => {
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          content: [
+            { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'step one' }] }] },
+            { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'step two' }] }] },
+          ],
+        },
+      ],
+    };
+    expect(adfToText(doc)).toBe('step one\n\nstep two');
+  });
+
+  it('recurses a table without throwing, keeping cell text', () => {
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [
+        {
+          type: 'table',
+          content: [
+            { type: 'tableRow', content: [
+              { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A1' }] }] },
+              { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'B1' }] }] },
+            ] },
+          ],
+        },
+      ],
+    };
+    expect(() => adfToText(doc)).not.toThrow();
+    expect(adfToText(doc)).toContain('A1');
+    expect(adfToText(doc)).toContain('B1');
+  });
+
   it('maps hardBreak to a newline and mention/emoji to their attrs.text', () => {
     const doc: AdfNode = {
       type: 'paragraph',
