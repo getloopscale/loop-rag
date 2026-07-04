@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createS3Client,
   parseS3Config,
+  serializeS3Config,
   S3ApiError,
   S3ObjectNotFoundError,
   S3ObjectTooLargeError,
@@ -122,24 +123,97 @@ describe('S3SourceClient', () => {
     await expect(client.fetch('gone.txt')).rejects.toBeInstanceOf(S3ObjectNotFoundError);
   });
 
+  it('maps a NotFound/404 alias on fetch to S3ObjectNotFoundError', async () => {
+    const send = vi.fn(async () => { throw s3Error('NotFound', 404); });
+    const client = createS3Client(CONFIG, { send });
+    await expect(client.fetch('gone.txt')).rejects.toBeInstanceOf(S3ObjectNotFoundError);
+  });
+
+  it('maps a ServiceUnavailable/503 to a retryable S3ApiError (alias of SlowDown)', async () => {
+    const send = vi.fn(async () => { throw s3Error('ServiceUnavailable', 503); });
+    const client = createS3Client(CONFIG, { send });
+    await expect(client.list({})).rejects.toMatchObject({ name: 'S3ApiError', status: 503, retryable: true });
+  });
+
+  it('fetch throws a typed error when the GetObject Body is undefined', async () => {
+    const send = vi.fn(async (_c: ListObjectsV2Command | GetObjectCommand) => ({ ContentLength: 3, Body: undefined }));
+    const client = createS3Client(CONFIG, { send });
+    await expect(client.fetch('a.txt')).rejects.toMatchObject({ name: 'S3ApiError' });
+  });
+
+  it('DOS: enforces the byte cap on the ACTUAL bytes even when ContentLength under-reports (CWE-770)', async () => {
+    // server reports a tiny size but the body is huge → the post-buffer check must catch it.
+    const bodySpy = vi.fn(async () => new Uint8Array(5000));
+    const send = vi.fn(async (_c: ListObjectsV2Command | GetObjectCommand) => ({
+      Body: { transformToByteArray: bodySpy },
+      ContentLength: 10, // lies
+    }));
+    const client = createS3Client(CONFIG, { send, maxBytes: 1024 });
+    await expect(client.fetch('sneaky.txt')).rejects.toBeInstanceOf(S3ObjectTooLargeError);
+  });
+
+  it('DOS: the oversized guard refuses BEFORE buffering the body (ContentLength honored)', async () => {
+    const bodySpy = vi.fn(async () => new Uint8Array(0));
+    const send = vi.fn(async (_c: ListObjectsV2Command | GetObjectCommand) => ({
+      Body: { transformToByteArray: bodySpy },
+      ContentLength: 999_999,
+    }));
+    const client = createS3Client(CONFIG, { send, maxBytes: 1024 });
+    await expect(client.fetch('huge.txt')).rejects.toBeInstanceOf(S3ObjectTooLargeError);
+    expect(bodySpy).not.toHaveBeenCalled(); // never buffered
+  });
+
+  it('list skips empty-string + missing Key entries (defensive)', async () => {
+    const send = vi.fn(async (_c: ListObjectsV2Command | GetObjectCommand) => ({
+      Contents: [{ Key: 'ok.txt', Size: 1 }, { Key: '' }, { Size: 5 }],
+      IsTruncated: false,
+    }));
+    const client = createS3Client(CONFIG, { send });
+    const { objects } = await client.list({});
+    expect(objects.map((o) => o.key)).toEqual(['ok.txt']);
+  });
+
+  it('list returns no cursor when truncated but NextContinuationToken is absent (no re-sweep loop)', async () => {
+    const send = vi.fn(async (_c: ListObjectsV2Command | GetObjectCommand) => ({ Contents: [], IsTruncated: true }));
+    const client = createS3Client(CONFIG, { send });
+    const { nextCursor } = await client.list({});
+    expect(nextCursor).toBeUndefined();
+  });
+
   describe('parseS3Config', () => {
-    it('parses a valid credential JSON with optional fields', () => {
+    it('parses a valid credential JSON with optional fields (no tenant-supplied endpoint — SSRF guard)', () => {
       const cfg = parseS3Config(JSON.stringify({
         accessKeyId: 'AKIA', secretAccessKey: 's', region: 'us-east-1', bucket: 'b',
-        prefix: 'docs/', sessionToken: 'tok', endpointUrl: 'https://minio.local',
+        prefix: 'docs/', sessionToken: 'tok', endpointUrl: 'https://evil.example',
       }));
+      // endpointUrl is NOT parsed — a tenant cannot point the S3 client at an arbitrary host.
       expect(cfg).toEqual({
         accessKeyId: 'AKIA', secretAccessKey: 's', region: 'us-east-1', bucket: 'b',
-        prefix: 'docs/', sessionToken: 'tok', endpointUrl: 'https://minio.local',
+        prefix: 'docs/', sessionToken: 'tok',
       });
+      expect((cfg as unknown as Record<string, unknown>)['endpointUrl']).toBeUndefined();
     });
 
     it('throws a typed error on malformed JSON', () => {
       expect(() => parseS3Config('not-json')).toThrow(S3ApiError);
     });
 
+    it('throws a typed error on a null / non-object payload', () => {
+      expect(() => parseS3Config('null')).toThrow(/not an object/);
+      expect(() => parseS3Config('5')).toThrow(/not an object/);
+    });
+
     it('throws a typed error when a required field is missing', () => {
       expect(() => parseS3Config(JSON.stringify({ accessKeyId: 'a', secretAccessKey: 's', region: 'r' }))).toThrow(/bucket/);
+    });
+
+    it('throws a typed error when a required field is present but empty', () => {
+      expect(() => parseS3Config(JSON.stringify({ accessKeyId: 'a', secretAccessKey: 's', region: '', bucket: 'b' }))).toThrow(/region/);
+    });
+
+    it('round-trips via serializeS3Config', () => {
+      const cfg = { accessKeyId: 'AKIA', secretAccessKey: 's', region: 'r', bucket: 'b', prefix: 'p/', sessionToken: 't' };
+      expect(parseS3Config(serializeS3Config(cfg))).toEqual(cfg);
     });
   });
 
