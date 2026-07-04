@@ -67,6 +67,18 @@ export interface ListDocumentsOptions {
   readonly collection_id?: string;
 }
 
+/** Issue #71 — result of an optimistic compare-and-set update. */
+export type UpdateIfUnchangedOutcome =
+  | { readonly outcome: 'updated'; readonly document: Document }
+  | { readonly outcome: 'conflict' }
+  | { readonly outcome: 'not_found' };
+
+/** The observed row state a CAS re-ingest is conditioned on (issue #71). */
+export interface ExpectedDocumentState {
+  readonly status: DocumentStatus;
+  readonly jobId: string | null;
+}
+
 /**
  * r4-api-workspace-isolation — every method takes the caller's `workspaceId`
  * first (mandatory). Cross-workspace get/update/delete resolve to
@@ -82,6 +94,19 @@ export interface DocumentsRepository {
     id: string,
     input: UpdateDocumentInput,
   ): Promise<Document | undefined>;
+  /**
+   * Issue #71 — optimistic compare-and-set for the re-ingest path. Writes ONLY
+   * when the row still matches the observed `(status, job_id)`; a concurrent
+   * change is reported as `conflict` instead of clobbering (lost update). The
+   * pg impl uses `SELECT … FOR UPDATE` so two racing callers strictly serialize
+   * (exactly one `updated`, the rest `conflict`).
+   */
+  updateIfUnchanged(
+    workspaceId: string,
+    id: string,
+    input: UpdateDocumentInput,
+    expected: ExpectedDocumentState,
+  ): Promise<UpdateIfUnchangedOutcome>;
   delete(workspaceId: string, id: string): Promise<boolean>;
   /**
    * D5 idempotency lookup. Returns the existing document when a row in the
@@ -217,6 +242,17 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
       return Promise.resolve(updated);
+    },
+    updateIfUnchanged(workspaceId, id, input, expected) {
+      const existing = owned(workspaceId, id);
+      if (existing === undefined) return Promise.resolve({ outcome: 'not_found' });
+      const curJobId = typeof existing.metadata['job_id'] === 'string' ? existing.metadata['job_id'] : null;
+      if (existing.status !== expected.status || curJobId !== expected.jobId) {
+        return Promise.resolve({ outcome: 'conflict' });
+      }
+      const updated = applyUpdate(existing, input);
+      store.set(id, updated);
+      return Promise.resolve({ outcome: 'updated', document: updated });
     },
     delete(workspaceId, id) {
       if (owned(workspaceId, id) === undefined) return Promise.resolve(false);

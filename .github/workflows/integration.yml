@@ -1,0 +1,78 @@
+# Issue #73: the integration suite (~108 tests against real Postgres, incl. the
+# invariant-2 tenant-isolation regression guards for #60 store-backstop and #61
+# retriever-layer) was NEVER run in CI — `describeIntegration` silently skips
+# without `THEORAG_PG_URI`, and the only prior workflow was security-sast.yml.
+# This job provisions a pgvector service, applies the schema via `db:push`, and
+# runs `test:integration` as a REQUIRED gate. `REQUIRE_INTEGRATION=true` makes a
+# lane with an unreachable DB fail loudly instead of skipping green.
+name: Integration (Postgres)
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+# One run per ref — a new push cancels the in-flight run (single-trunk develop).
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: integration (pgvector + test:integration)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      THEORAG_PG_URI: postgres://postgres:postgres@localhost:5432/postgres
+      # Fail loud (issue #73) — a required lane that cannot reach the DB must be
+      # RED, never green-with-skips.
+      REQUIRE_INTEGRATION: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # No build step: `@usetheo/rag`'s package `exports` map points at TypeScript
+      # source (`./src/**`), which vitest transpiles on the fly — the integration
+      # tests never load `dist/`. Building here would only couple this gate to
+      # core's build health (a wrong-reason red). Review CI-F1.
+
+      - name: Apply schema (pgvector extension + tables)
+        # db:push:ci = db:push + `--force` (non-interactive; plain `db:push`
+        # prompts for a TTY that CI does not have — caught by the from-scratch
+        # reproduction, issue #73).
+        run: pnpm --filter @usetheo/rag run db:push:ci
+
+      - name: Run integration suite (real Postgres)
+        run: pnpm --filter @usetheo/rag-api test:integration

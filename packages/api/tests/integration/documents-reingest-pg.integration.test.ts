@@ -111,3 +111,76 @@ describeIntegration('M11 external_id re-ingest → Postgres', () => {
     ).toBeUndefined();
   });
 });
+
+// Issue #71 — optimistic CAS on the re-ingest path: updateIfUnchanged only
+// writes when the row still matches the observed (status, job_id); a concurrent
+// change is reported as `conflict` instead of clobbering. Proven with a real
+// two-connection race.
+describeIntegration('issue #71 — updateIfUnchanged optimistic concurrency', () => {
+  setupCleanDb({ beforeEach, afterAll });
+
+  const DOC = 'doc_cas71_target';
+  async function seedReady(jobId: string | null): Promise<{ id: string }> {
+    await seedCollection('col_cas71');
+    const pool = await getPool();
+    const meta = jobId === null ? {} : { job_id: jobId };
+    await pool.query(
+      "INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type, metadata) VALUES ($1,'default','col_cas71','ready','d','raw',$2::jsonb)",
+      [DOC, JSON.stringify(meta)],
+    );
+    return { id: DOC };
+  }
+
+  it('updates when the observed status + job_id still match', async () => {
+    const repo = createPostgresDocumentsRepository(await getPool());
+    const { id } = await seedReady(null);
+    const res = await repo.updateIfUnchanged('default', id, { status: 'pending', metadata: { job_id: 'J-new' } }, { status: 'ready', jobId: null });
+    expect(res.outcome).toBe('updated');
+    if (res.outcome === 'updated') expect(res.document.status).toBe('pending');
+  });
+
+  it('conflicts when the status changed out-of-band', async () => {
+    const repo = createPostgresDocumentsRepository(await getPool());
+    const { id } = await seedReady(null);
+    await (await getPool()).query("UPDATE documents SET status='pending' WHERE id=$1", [id]);
+    const res = await repo.updateIfUnchanged('default', id, { status: 'pending' }, { status: 'ready', jobId: null });
+    expect(res.outcome).toBe('conflict');
+  });
+
+  it('conflicts when the job_id changed out-of-band', async () => {
+    const repo = createPostgresDocumentsRepository(await getPool());
+    const { id } = await seedReady('J1');
+    await (await getPool()).query("UPDATE documents SET metadata='{\"job_id\":\"J2\"}'::jsonb WHERE id=$1", [id]);
+    const res = await repo.updateIfUnchanged('default', id, { status: 'pending' }, { status: 'ready', jobId: 'J1' });
+    expect(res.outcome).toBe('conflict');
+  });
+
+  it('reports not_found for a missing id', async () => {
+    const repo = createPostgresDocumentsRepository(await getPool());
+    await seedCollection('col_cas71');
+    const res = await repo.updateIfUnchanged('default', 'doc_does_not_exist_000000000', { status: 'pending' }, { status: 'ready', jobId: null });
+    expect(res.outcome).toBe('not_found');
+  });
+
+  it('CONCURRENCY: two racing re-ingests on one doc → exactly one updated, one conflict (FOR UPDATE serializes)', async () => {
+    const repo = createPostgresDocumentsRepository(await getPool());
+    const { id } = await seedReady(null);
+    const [a, b] = await Promise.all([
+      repo.updateIfUnchanged('default', id, { status: 'pending', metadata: { job_id: 'JA' } }, { status: 'ready', jobId: null }),
+      repo.updateIfUnchanged('default', id, { status: 'pending', metadata: { job_id: 'JB' } }, { status: 'ready', jobId: null }),
+    ]);
+    expect([a.outcome, b.outcome].sort()).toEqual(['conflict', 'updated']);
+
+    // No partial clobber: the persisted job_id is EXACTLY the winner's — the
+    // loser's write never fired (its 'conflict' means the UPDATE was skipped).
+    const winner = a.outcome === 'updated' ? a : b;
+    if (winner.outcome !== 'updated') throw new Error('unreachable: no winner');
+    const row = await (await getPool()).query<{ metadata: { job_id?: string } }>(
+      'SELECT metadata FROM documents WHERE id = $1',
+      [id],
+    );
+    const persistedJobId = row.rows[0]?.metadata.job_id;
+    expect(persistedJobId).toBe((winner.document.metadata as { job_id?: string }).job_id);
+    expect(['JA', 'JB']).toContain(persistedJobId);
+  });
+});

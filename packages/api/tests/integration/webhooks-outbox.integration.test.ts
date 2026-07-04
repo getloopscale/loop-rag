@@ -9,7 +9,7 @@
  *
  * Requires: THEORAG_PG_URI (real pgvector + pg-boss).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import {
   JOB_NAMES,
@@ -21,8 +21,8 @@ import { createPostgresWebhookEndpointsRepository } from '../../src/server/store
 import { runReconcileOnce } from '../../src/server/webhooks/webhook-reconciler.js';
 
 import { getPool, seedDefaultWorkspace } from './_helpers/db.js';
-
-const describeIntegration = process.env['THEORAG_PG_URI'] ? describe : describe.skip;
+// Shared gate (issue #73): use the fail-loud guard from env.js, not an inline skip.
+import { describeIntegration } from './_helpers/env.js';
 
 const SILENT = { warn: () => {}, info: () => {} };
 
