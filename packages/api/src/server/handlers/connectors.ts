@@ -133,6 +133,45 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     return c.json(presentConnection(conn), 201);
   });
 
+  // M14: Microsoft 365 connect (SharePoint + OneDrive). Like Google Drive, the
+  // OAuth flow yields a long-lived refresh_token (Entra `offline_access`); we
+  // store it with an expired access token so the FIRST sync refreshes. The token
+  // is encrypted BEFORE persistence and never echoed back (Unbreakable Rule 8).
+  app.post('/v1/connectors/microsoft-365/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json(
+        { error: 'invalid_refresh_token', detail: 'a Microsoft OAuth refresh_token is required' },
+        422,
+      );
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'microsoft-365',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
   app.post('/v1/connectors/:id/sync', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
     if (deps.queue === undefined) {
       return c.json({ error: 'queue_unavailable', detail: 'connector sync requires a configured queue' }, 503);
