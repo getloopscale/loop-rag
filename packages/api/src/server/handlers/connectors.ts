@@ -268,15 +268,19 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     if (typeof body.seed_url !== 'string' || body.seed_url === '') {
       return c.json({ error: 'invalid_seed_url', detail: 'a seed_url is required' }, 422);
     }
-    // Seed must be a well-formed http(s) URL AND pass the SSRF guard (blocks private/
-    // loopback/metadata hosts + non-http(s) schemes) — fail-fast at the boundary.
+    // Best-effort SSRF pre-check at the boundary: reject an OBVIOUSLY unsafe seed early
+    // (a literal private/loopback/metadata IP or a non-http(s) scheme → 422). A DNS
+    // RESOLUTION failure here does NOT block creation — the AUTHORITATIVE guard runs at
+    // crawl time (assertPublicUrl on every fetch + every redirect hop, IP-pinned via
+    // undici), so a seed that fails to resolve now is still guarded when it is crawled.
     try {
       await assertPublicUrl(body.seed_url);
     } catch (err) {
       if (err instanceof SsrfBlockedError) {
         return c.json({ error: 'invalid_seed_url', detail: 'seed_url is not a permitted public http(s) URL' }, 422);
       }
-      throw err;
+      // a transient/unresolvable DNS error is not a definitive block — proceed; the
+      // crawl-time guard is authoritative. (Never a 500 for a connect-time DNS blip.)
     }
     const maxDepth = clampInt(body.max_depth, WEB_DEFAULT_DEPTH, 1, WEB_MAX_DEPTH_CAP);
     const maxPages = clampInt(body.max_pages, WEB_DEFAULT_PAGES, 1, WEB_MAX_PAGES_CAP);
