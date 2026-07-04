@@ -10,8 +10,12 @@
  * @see .claude/knowledge-base/discoveries/blueprints/microsoft365-connector-blueprint.md § 2
  */
 const GRAPH = 'https://graph.microsoft.com/v1.0';
+/** The only host the Bearer token may be sent to (SSRF / token-exfil guard). */
+const GRAPH_HOST = 'graph.microsoft.com';
 /** Fallback backoff (seconds) when Retry-After is absent or an HTTP-date (EC-4). */
 const DEFAULT_RETRY_AFTER_S = 10;
+/** Upper bound on an honored Retry-After (seconds) — a hostile/huge value never hangs the worker. */
+const MAX_RETRY_AFTER_S = 300;
 
 /** A Graph driveItem (the fields M14 consumes). */
 export interface GraphDriveItem {
@@ -72,12 +76,30 @@ export interface Microsoft365Client {
   downloadContent(driveId: string, itemId: string): Promise<Buffer>;
 }
 
-/** Parse a `Retry-After` header (seconds); an HTTP-date or absent value → default (EC-4). */
+/** Parse a `Retry-After` header (seconds); an HTTP-date or absent value → default (EC-4); clamped to a ceiling. */
 function parseRetryAfter(headers: { get(name: string): string | null }): number {
   const raw = headers.get('Retry-After');
   if (raw === null) return DEFAULT_RETRY_AFTER_S;
   const n = Number.parseInt(raw, 10);
-  return Number.isNaN(n) || n <= 0 ? DEFAULT_RETRY_AFTER_S : n;
+  if (Number.isNaN(n) || n <= 0) return DEFAULT_RETRY_AFTER_S;
+  return Math.min(n, MAX_RETRY_AFTER_S); // never sleep longer than the ceiling (CWE-400 guard)
+}
+
+/**
+ * SSRF / token-exfil guard: refuse to attach the Bearer token to any URL that is
+ * not on the Graph host. `nextLink` / `deltaLink` come from the API response (and
+ * a persisted cursor); an off-host URL must never receive the access token.
+ */
+function assertGraphHost(url: string): void {
+  let host: string;
+  try {
+    host = new URL(url).host;
+  } catch {
+    throw new Microsoft365ApiError(`invalid Graph URL: ${url}`, 0);
+  }
+  if (host !== GRAPH_HOST) {
+    throw new Microsoft365ApiError(`refusing to follow off-host Graph URL (host="${host}")`, 0);
+  }
 }
 
 export function createMicrosoft365Client(accessToken: string, fetchImpl?: MicrosoftFetch): Microsoft365Client {
@@ -132,6 +154,9 @@ export function createMicrosoft365Client(accessToken: string, fetchImpl?: Micros
 
     async delta(driveId: string, deltaLink?: string): Promise<DeltaResult> {
       let url = deltaLink ?? `${GRAPH}/drives/${encodeURIComponent(driveId)}/root/delta`;
+      // A stored deltaLink is server-controlled + persisted — verify its host before
+      // sending the Bearer token to it (SSRF / token-exfil guard).
+      if (deltaLink !== undefined) assertGraphHost(deltaLink);
       const items: GraphDriveItem[] = [];
       // Follow @odata.nextLink to completion; the final page carries @odata.deltaLink.
       for (;;) {
@@ -152,6 +177,7 @@ export function createMicrosoft365Client(accessToken: string, fetchImpl?: Micros
         if (Array.isArray(data.value)) items.push(...data.value);
         const next = data['@odata.nextLink'];
         if (typeof next === 'string' && next !== '') {
+          assertGraphHost(next); // never follow an off-host paging URL with the Bearer token
           url = next;
           continue;
         }
