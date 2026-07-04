@@ -11,7 +11,7 @@
 import type { DocumentRow } from '@usetheo/rag/vectorstore';
 import { describe, expect, it } from 'vitest';
 
-import { _mapRow, _validateStateTransition } from './documents-store-pg.js';
+import { _mapRow } from './documents-store-pg.js';
 
 function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
   const base: DocumentRow = {
@@ -110,49 +110,8 @@ describe('_mapRow (DB row → Document)', () => {
     expect(doc.sha256_hash).toBe('');
   });
 });
-
-describe('_validateStateTransition (wraps canTransition from T2.4)', () => {
-  it('allows pending → processing', () => {
-    expect(_validateStateTransition('pending', 'processing')).toBe(true);
-  });
-
-  it('allows processing → ready and processing → failed', () => {
-    expect(_validateStateTransition('processing', 'ready')).toBe(true);
-    expect(_validateStateTransition('processing', 'failed')).toBe(true);
-  });
-
-  it('allows pending → deleting and processing → deleting (EC-3)', () => {
-    expect(_validateStateTransition('pending', 'deleting')).toBe(true);
-    expect(_validateStateTransition('processing', 'deleting')).toBe(true);
-  });
-
-  it('rejects invalid transitions from ready/deleting/failed; EC-1 ready→pending + ADR D6 failed→processing allowed', () => {
-    // deleting is STRICT terminal
-    for (const to of ['pending', 'processing', 'ready', 'failed', 'deleting'] as const) {
-      expect(_validateStateTransition('deleting', to)).toBe(false);
-    }
-    // EC-1: ready → pending allowed (content replacement)
-    expect(_validateStateTransition('ready', 'pending')).toBe(true);
-    // All other ready transitions forbidden
-    for (const to of ['processing', 'ready', 'failed', 'deleting'] as const) {
-      expect(_validateStateTransition('ready', to)).toBe(false);
-    }
-    // F-arch-3: failed → processing allowed (retry)
-    expect(_validateStateTransition('failed', 'processing')).toBe(true);
-    for (const to of ['pending', 'ready', 'failed', 'deleting'] as const) {
-      expect(_validateStateTransition('failed', to)).toBe(false);
-    }
-  });
-
-  // F-arch-pass2-1 absorbed (re-review pass-2 v1.5 HIGH): pending→failed
-  // is now permitted (concrete consumer is the worker.ts catch lane for
-  // entry-write throws). pending→ready remains forbidden (no concrete
-  // consumer; would skip work).
-  it('rejects direct pending → ready (STRICT — must go through processing)', () => {
-    expect(_validateStateTransition('pending', 'ready')).toBe(false);
-  });
-
-  it('F-arch-pass2-1 — accepts direct pending → failed (catch-lane entry-throw path)', () => {
-    expect(_validateStateTransition('pending', 'failed')).toBe(true);
-  });
-});
+// #74: the `_validateStateTransition` unit block was removed with the helper it
+// pinned — transition validation is now enforced by `assertTransition` in the
+// state machine (tested in `ingest-state-machine.test.ts`) and consumed by both
+// the PG and in-memory stores. The transition table (incl. the new #74 reset
+// edges) is the single tested authority; this file no longer duplicates it.
