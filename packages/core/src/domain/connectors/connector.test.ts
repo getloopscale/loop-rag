@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor } from './connector.js';
+import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -44,6 +44,16 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(s3Descriptor.authorizationUrl).toBe('');
     expect(s3Descriptor.tokenUrl).toBe('');
     expect(s3Descriptor.defaultScopes).toHaveLength(0);
+  });
+
+  // M16 (T1.1) — Web-crawler descriptor: the NO-AUTH (none) axis. No OAuth, no credential.
+  it('test_web_descriptor_declares_none_auth_no_endpoints', () => {
+    expect(webDescriptor.providerId).toBe('web');
+    expect(webDescriptor.authMode).toBe('none');
+    // Web crawling has no OAuth flow and no stored credential.
+    expect(webDescriptor.authorizationUrl).toBe('');
+    expect(webDescriptor.tokenUrl).toBe('');
+    expect(webDescriptor.defaultScopes).toHaveLength(0);
   });
 
   it('declares the OAuth2 endpoints + a Drive read scope', () => {
