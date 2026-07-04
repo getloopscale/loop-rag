@@ -7,7 +7,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createRobotsChecker,
   fetchPageVia,
+  pinPublicIp,
   SsrfBlockedError,
+  PageTooLargeError,
+  TooManyRedirectsError,
   type RawFetch,
 } from './web-page-fetcher.js';
 
@@ -106,11 +109,29 @@ describe('fetchPageVia', () => {
     expect(page?.body).toContain('hi');
   });
 
-  it('caps the redirect chain (too many hops → typed error)', async () => {
+  it('caps the redirect chain (too many hops → TooManyRedirectsError)', async () => {
     let n = 0;
     const rawFetch = fakeFetch(() => ({ status: 302, headers: { location: `https://example.com/hop${n++}` }, body: '' }));
     await expect(fetchPageVia('https://example.com/start', { rawFetch, resolve: publicResolve, maxRedirects: 3 }))
-      .rejects.toThrow(/redirect/i);
+      .rejects.toBeInstanceOf(TooManyRedirectsError);
+  });
+
+  it('oversized body throws a typed PageTooLargeError', async () => {
+    const rawFetch = fakeFetch(() => ({ status: 200, headers: { 'content-type': 'text/html' }, body: 'x'.repeat(2000) }));
+    await expect(fetchPageVia('https://example.com/big', { rawFetch, resolve: publicResolve, maxBytes: 1000 }))
+      .rejects.toBeInstanceOf(PageTooLargeError);
+  });
+
+  it('a redirect with no Location returns null', async () => {
+    const rawFetch = fakeFetch(() => ({ status: 302, headers: {}, body: '' }));
+    const page = await fetchPageVia('https://example.com/x', { rawFetch, resolve: publicResolve });
+    expect(page).toBeNull();
+  });
+
+  it('a non-2xx/non-3xx returns a status object with an empty body', async () => {
+    const rawFetch = fakeFetch(() => ({ status: 404, headers: { 'content-type': 'text/html' }, body: '' }));
+    const page = await fetchPageVia('https://example.com/missing', { rawFetch, resolve: publicResolve });
+    expect(page).toMatchObject({ status: 404, body: '' });
   });
 
   it('blocks a seed whose host resolves to a private IP (pre-fetch guard)', async () => {
@@ -118,5 +139,49 @@ describe('fetchPageVia', () => {
     const resolve = vi.fn(async () => [{ address: '10.0.0.5' }]);
     await expect(fetchPageVia('http://internal.test/', { rawFetch, resolve })).rejects.toBeInstanceOf(SsrfBlockedError);
     expect(rawFetch).not.toHaveBeenCalled(); // never fetched
+  });
+});
+
+describe('pinPublicIp (the production undici SSRF-pinning callback)', () => {
+  it('pins a validated public address', async () => {
+    const resolve = vi.fn(async () => [{ address: '93.184.216.34', family: 4 }]);
+    const pinned = await pinPublicIp('example.com', resolve);
+    expect(pinned.address).toBe('93.184.216.34');
+    expect(pinned.family).toBe(4);
+  });
+
+  it('rejects when the host resolves to a private IP (no pin to an internal target)', async () => {
+    const resolve = vi.fn(async () => [{ address: '169.254.169.254', family: 4 }]);
+    await expect(pinPublicIp('metadata.test', resolve)).rejects.toBeInstanceOf(SsrfBlockedError);
+  });
+
+  it('rejects when ANY resolved address is private (mixed-record parity with assertPublicUrl)', async () => {
+    const resolve = vi.fn(async () => [{ address: '8.8.8.8', family: 4 }, { address: '10.0.0.1', family: 4 }]);
+    await expect(pinPublicIp('mixed.test', resolve)).rejects.toBeInstanceOf(SsrfBlockedError);
+  });
+
+  it('rejects when the host does not resolve', async () => {
+    const resolve = vi.fn(async () => []);
+    await expect(pinPublicIp('nxdomain.test', resolve)).rejects.toBeInstanceOf(SsrfBlockedError);
+  });
+
+  it('infers the IP family when the resolver omits it', async () => {
+    const resolve = vi.fn(async () => [{ address: '2606:4700:4700::1111' }]);
+    const pinned = await pinPublicIp('v6.test', resolve);
+    expect(pinned.family).toBe(6);
+  });
+});
+
+describe('createRobotsChecker — SSRF guard + fetch-throws', () => {
+  it('a robots fetch that throws → conservative disallow-all', async () => {
+    const rawFetch = vi.fn(async () => { throw new Error('network down'); }) as unknown as RawFetch;
+    const robots = await createRobotsChecker('https://example.com', 'LoopKnowledgeBot', { rawFetch, resolve: async () => [{ address: '8.8.8.8' }] });
+    expect(robots.isAllowed('https://example.com/x')).toBe(false);
+  });
+
+  it('a robots origin resolving to a private IP → guarded → conservative disallow-all', async () => {
+    const rawFetch = fakeFetch(() => ({ status: 200, headers: {}, body: 'User-agent: *\nAllow: /' }));
+    const robots = await createRobotsChecker('http://internal.test', 'LoopKnowledgeBot', { rawFetch, resolve: async () => [{ address: '10.0.0.1' }] });
+    expect(robots.isAllowed('http://internal.test/x')).toBe(false); // guard blocked → disallow
   });
 });
