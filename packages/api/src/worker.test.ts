@@ -593,7 +593,8 @@ describe('createIngestJobHandler', () => {
   it('F-inf-2 — on stage throw, handler transitions doc to status="failed" and emits webhook', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     const docsUpdateSpy = vi.mocked(docsRepo.update);
-    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing' }));
+    // #74: the doc is owned by this job (job_id === 'jobX') so the catch marks it failed.
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing', metadata: { job_id: 'jobX' } }));
     const executeStage = vi.fn(async () => {
       throw new Error('stage exploded');
     });
@@ -647,7 +648,9 @@ describe('createIngestJobHandler', () => {
   // entry transitions AND the stage-loop body.
   it('F-dom-inf-2026-06-07-2 — entry pending→processing write throw routes through catch (transitions to failed)', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
-    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    // #74: entry-throw leaves the doc {pending, this job's id=jobZ} — the catch
+    // owns it (job_id === 'jobZ') and marks it failed (F-arch-pass2-1 preserved).
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending', metadata: { job_id: 'jobZ' } }));
     const docsUpdateSpy = vi.mocked(docsRepo.update);
     // First call (pending→processing) THROWS; second call (processing→failed) succeeds.
     let updateCount = 0;
@@ -758,6 +761,36 @@ describe('createIngestJobHandler', () => {
         handler({ id: 'stale', data: { doc_id: 'doc_final', workspace_id: 'default' } }),
       ).resolves.toBeUndefined();
       // The fenced CAS conflicted → doc left 'pending' for the fresh job, never 'failed'.
+      expect(status).toBe('pending');
+    });
+
+    it('catch lane during the reset window (doc {pending, job_id cleared}) does NOT mark the re-ingested doc failed', async () => {
+      const { docsRepo, checkpointsRepo } = makeRepos();
+      // Stale job "stale" owns {processing, stale}. Its FIRST stage throws right
+      // after a re-ingest reset landed: status→pending AND job_id CLEARED (null)
+      // — the reingestMetadata reset — but before the fresh job_id was stamped.
+      // The catch must NOT mark this (re-ingested) doc failed.
+      let status: 'pending' | 'processing' | 'ready' | 'failed' | 'deleting' = 'processing';
+      let jobId: string | null = 'stale';
+      const cur = () => makeDoc({ status, metadata: jobId === null ? {} : { job_id: jobId } });
+      vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
+      vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
+        if (input.status !== undefined) status = input.status;
+        return Promise.resolve(cur());
+      });
+      const executeStage = vi.fn(async () => {
+        // re-ingest reset lands mid-stage: pending + job_id cleared, then throw.
+        status = 'pending';
+        jobId = null;
+        throw new Error('aborted mid-stage by re-ingest');
+      });
+      const handler = createIngestJobHandler({ docsRepo, checkpointsRepo, executeStage, logger: makeLogger() });
+
+      // The stage throw still propagates (pg-boss retires THIS job)...
+      await expect(
+        handler({ id: 'stale', data: { doc_id: 'doc_win', workspace_id: 'default' } }),
+      ).rejects.toThrow(/aborted mid-stage/);
+      // ...but the doc was NOT marked failed — it is left 'pending' for the fresh job.
       expect(status).toBe('pending');
     });
   });
