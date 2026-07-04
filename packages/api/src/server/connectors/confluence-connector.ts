@@ -16,6 +16,7 @@
 import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
 
 import { fileToText } from '../ingest/file-to-text.js';
+
 import { AtlassianApiError } from './atlassian-error.js';
 import { type ConfluenceClient } from './confluence-client.js';
 import { SourceUnavailableError } from './connector-sync.js';

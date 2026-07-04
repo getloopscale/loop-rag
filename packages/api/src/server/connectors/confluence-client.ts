@@ -13,8 +13,8 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/atlassian-connector-blueprint.md § 4
  */
-import { atlassianError, type AtlassianFetch } from './atlassian-error.js';
 import { resolveCloudId, type AtlassianSite } from './atlassian-cloudid.js';
+import { atlassianError, type AtlassianFetch } from './atlassian-error.js';
 
 const DEFAULT_LIMIT = 100;
 const CONFLUENCE_BASE = 'https://api.atlassian.com/ex/confluence';
