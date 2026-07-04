@@ -10,7 +10,7 @@ import type { SourceRef } from '@usetheo/rag/connectors';
 
 import { SourceUnavailableError } from './connector-sync.js';
 import { SsrfBlockedError } from './ssrf-guard.js';
-import { createWebCrawlerConnector } from './web-crawler-connector.js';
+import { createWebCrawlerConnector, normalizeUrl, parseWebConfig } from './web-crawler-connector.js';
 import type { FetchedPage, PageFetcher, RobotsChecker } from './web-page-fetcher.js';
 
 /** A fake site: map url → HTML (or a thrown error). Content-type text/html. */
@@ -161,11 +161,87 @@ describe('WebCrawlerConnector', () => {
     expect((site.fetchPage as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
-  it('test_empty_crawl_seed_unavailable', async () => {
+  it('test_seed_unavailable_fails_closed (a blocked/404 SEED throws, not an empty active run)', async () => {
     const site: PageFetcher = { fetchPage: vi.fn(async (url: string) => { throw new SourceUnavailableError(url); }) };
     const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
-    // the seed itself is unavailable → the sweep yields nothing (fail-closed handled at the sync layer)
+    // the seed itself is unavailable → the sweep FAILS CLOSED (propagates → sync flips to 'error').
+    await expect(collect((await conn.discover()).sources)).rejects.toBeInstanceOf(SourceUnavailableError);
+  });
+
+  it('a robots-disallowed SEED fails closed (throws, never a silent empty run)', async () => {
+    const site = fakeSite({ 'https://example.com/': '<html>x</html>' });
+    const robots: RobotsChecker = { isAllowed: () => false }; // disallow everything incl. the seed
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => robots });
+    await expect(collect((await conn.discover()).sources)).rejects.toThrow(/disallowed by robots/);
+  });
+
+  it('an SSRF-blocked SEED fails closed (throws)', async () => {
+    const site: PageFetcher = { fetchPage: vi.fn(async (url: string) => { throw new SsrfBlockedError('private', url); }) };
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
+    await expect(collect((await conn.discover()).sources)).rejects.toBeInstanceOf(SsrfBlockedError);
+  });
+
+  it('a per-page onSkip event is emitted for a skipped LINK (observability of the SSRF control)', async () => {
+    const site: PageFetcher = {
+      fetchPage: vi.fn(async (url: string) => {
+        if (url.includes('/blocked')) throw new SsrfBlockedError('private', url);
+        return { status: 200, contentType: 'text/html', body: url === SEED ? '<a href="/blocked">b</a>' : 'ok' };
+      }),
+    };
+    const skips: { reason: string; url: string }[] = [];
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots, onSkip: (e) => skips.push(e) });
+    await collect((await conn.discover()).sources);
+    expect(skips.some((s) => s.reason === 'ssrf_blocked' && s.url.includes('/blocked'))).toBe(true);
+  });
+
+  it('an oversized/too-many-redirects LINK is a per-source skip (sweep continues)', async () => {
+    const { PageTooLargeError } = await import('./web-page-fetcher.js');
+    const site: PageFetcher = {
+      fetchPage: vi.fn(async (url: string) => {
+        if (url.includes('/big')) throw new PageTooLargeError(url, 100);
+        return { status: 200, contentType: 'text/html', body: url === SEED ? '<a href="/big">b</a><a href="/ok">o</a>' : 'ok' };
+      }),
+    };
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
-    expect(refs).toHaveLength(0);
+    // the oversized page is skipped; the seed + /ok are still yielded (not a whole-run abort)
+    expect(refs.map((r) => r.externalId).sort()).toEqual(['https://example.com/', 'https://example.com/ok']);
+  });
+
+  it('fetch() on a cache MISS surfaces a typed skip; a connection-scoped fetcher error propagates', async () => {
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: fakeSite({}), robotsFor: async () => allowAllRobots });
+    await expect(conn.fetch({ externalId: 'https://example.com/never', name: 'x', mimeType: 'text/html' }))
+      .rejects.toBeInstanceOf(SourceUnavailableError);
+  });
+});
+
+describe('normalizeUrl', () => {
+  it('lowercases the host, strips the fragment + default port + trailing slash', () => {
+    expect(normalizeUrl('HTTP://Example.COM:80/a/#frag')).toBe('http://example.com/a');
+    expect(normalizeUrl('https://Example.com:443/b/')).toBe('https://example.com/b');
+    expect(normalizeUrl('https://example.com/')).toBe('https://example.com/'); // root slash kept
+    expect(normalizeUrl('/rel', 'https://example.com/base/')).toBe('https://example.com/rel');
+  });
+});
+
+describe('parseWebConfig', () => {
+  it('parses a valid config', () => {
+    expect(parseWebConfig(JSON.stringify({ seedUrl: 'https://x.com', maxDepth: 3, maxPages: 100 })))
+      .toEqual({ seedUrl: 'https://x.com', maxDepth: 3, maxPages: 100 });
+  });
+  it('applies defaults for missing bounds', () => {
+    expect(parseWebConfig(JSON.stringify({ seedUrl: 'https://x.com' })))
+      .toEqual({ seedUrl: 'https://x.com', maxDepth: 2, maxPages: 50 });
+  });
+  it('re-clamps bounds to the hard ceilings (SEC-04)', () => {
+    const cfg = parseWebConfig(JSON.stringify({ seedUrl: 'https://x.com', maxDepth: 999, maxPages: 999999 }));
+    expect(cfg.maxDepth).toBe(5);
+    expect(cfg.maxPages).toBe(500);
+  });
+  it('throws on malformed JSON / non-object / missing seedUrl (negative cases)', () => {
+    expect(() => parseWebConfig('not-json')).toThrow(/malformed/);
+    expect(() => parseWebConfig('42')).toThrow(/not an object/);
+    expect(() => parseWebConfig('null')).toThrow(/not an object/);
+    expect(() => parseWebConfig(JSON.stringify({ maxDepth: 1 }))).toThrow(/missing seedUrl/);
   });
 });

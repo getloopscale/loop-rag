@@ -28,7 +28,7 @@ import { fileToText } from '../ingest/file-to-text.js';
 
 import { SourceUnavailableError } from './connector-sync.js';
 import { SsrfBlockedError } from './ssrf-guard.js';
-import type { PageFetcher, RobotsChecker } from './web-page-fetcher.js';
+import { PageTooLargeError, TooManyRedirectsError, type PageFetcher, type RobotsChecker } from './web-page-fetcher.js';
 
 /** Per-connection crawl config (parsed from the plaintext credential blob). */
 export interface WebCrawlConfig {
@@ -44,6 +44,26 @@ export interface WebCrawlerDeps {
    * `/robots.txt` (through the SSRF-guarded fetcher). Resolved once at discover-time.
    */
   readonly robotsFor: (origin: string) => Promise<RobotsChecker>;
+  /**
+   * Optional structured-log hook for skip events (an SSRF-blocked link, a robots
+   * disallow, an unavailable/oversized page) — the load-bearing SSRF control must be
+   * auditable. Defaults to a no-op.
+   */
+  readonly onSkip?: (event: { reason: string; url: string }) => void;
+}
+
+/** An object-scoped fetch failure that skips ONE page (the sweep continues). */
+function isPerSourceSkip(err: unknown): boolean {
+  return (
+    err instanceof SourceUnavailableError ||
+    err instanceof SsrfBlockedError ||
+    err instanceof PageTooLargeError ||
+    err instanceof TooManyRedirectsError ||
+    // a DNS-resolution failure of a discovered link (assertPublicUrl → resolver reject)
+    // or a per-request timeout (AbortError) is a per-page skip, not a whole-run failure.
+    (err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError' ||
+      (typeof (err as { code?: unknown }).code === 'string')))
+  );
 }
 
 /** Parse + validate the plaintext crawl config stored on a `web` connection. */
@@ -61,12 +81,21 @@ export function parseWebConfig(json: string): WebCrawlConfig {
   if (typeof r['seedUrl'] !== 'string' || r['seedUrl'] === '') {
     throw new Error('web crawl config missing seedUrl');
   }
+  // Re-clamp the bounds at the AUTHORITATIVE sync-time boundary (belt-and-suspenders —
+  // the connect route already clamps, but a future write path / manual DB edit must
+  // not produce an unbounded crawl). SEC-04.
+  const clamp = (v: unknown, def: number, max: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(max, Math.floor(v))) : def;
   return {
     seedUrl: r['seedUrl'],
-    maxDepth: typeof r['maxDepth'] === 'number' ? r['maxDepth'] : 2,
-    maxPages: typeof r['maxPages'] === 'number' ? r['maxPages'] : 50,
+    maxDepth: clamp(r['maxDepth'], 2, WEB_MAX_DEPTH_CAP),
+    maxPages: clamp(r['maxPages'], 50, WEB_MAX_PAGES_CAP),
   };
 }
+
+/** Hard ceilings on the crawl bounds (mirror the connect-route clamps). */
+const WEB_MAX_DEPTH_CAP = 5;
+const WEB_MAX_PAGES_CAP = 500;
 
 /**
  * Normalize a URL for the visited-set key + `external_id`: lowercase host, strip the
@@ -116,6 +145,8 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
   // Cache each crawled page's extracted text so `fetch(ref)` is a single-shot hit.
   const pageCache = new Map<string, string>();
 
+  const onSkip = deps.onSkip ?? ((): void => undefined);
+
   async function* crawl(): AsyncIterable<SourceRef> {
     // Fetch + parse the origin's robots.txt once at the start of the sweep.
     const robots = await deps.robotsFor(new URL(seedNorm).origin);
@@ -124,19 +155,36 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
 
     while (frontier.length > 0) {
       const { url, depth } = frontier.shift()!;
+      const isSeed = depth === 0;
 
-      // robots.txt gate (skip a disallowed URL — not an error).
-      if (!robots.isAllowed(url)) continue;
+      // robots.txt gate. A disallowed LINK is skipped; a disallowed SEED fails the run
+      // fail-closed (the connection has nothing it may crawl).
+      if (!robots.isAllowed(url)) {
+        onSkip({ reason: 'robots_disallowed', url });
+        if (isSeed) throw new Error(`web crawl seed disallowed by robots.txt: ${url}`);
+        continue;
+      }
 
       let page;
       try {
         page = await deps.fetcher.fetchPage(url);
       } catch (err) {
-        // A per-page failure (404 / timeout / SSRF-blocked link / oversized) → skip.
-        if (err instanceof SourceUnavailableError || err instanceof SsrfBlockedError) continue;
+        // An object-scoped failure (404 / timeout / SSRF-blocked link / oversized /
+        // too-many-redirects / DNS failure) skips ONE page — UNLESS it is the seed,
+        // which fails the whole run fail-closed (the cursor is not advanced).
+        if (isPerSourceSkip(err)) {
+          const reason = err instanceof SsrfBlockedError ? 'ssrf_blocked' : 'page_unavailable';
+          onSkip({ reason, url });
+          if (isSeed) throw err; // seed failure → fail-closed at the sync layer
+          continue;
+        }
         throw err; // connection-scoped failure → fail-closed at the sync layer
       }
-      if (page === null || page.status < 200 || page.status >= 300) continue; // non-HTML / non-2xx → skip
+      if (page === null || page.status < 200 || page.status >= 300) {
+        onSkip({ reason: page === null ? 'non_html' : `http_${page.status}`, url });
+        if (isSeed) throw new SourceUnavailableError(url); // seed unavailable → fail-closed
+        continue;
+      }
 
       const text = await fileToText(Buffer.from(page.body, 'utf-8'), 'text/html', url);
       pageCache.set(url, text);
@@ -181,9 +229,12 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
       const cached = pageCache.get(ref.externalId);
       if (cached === undefined) {
         // The page was not in this sweep's cache (should not happen in the streaming
-        // discover→fetch interleave) — surface a typed skip rather than a silent empty.
-        throw new SourceUnavailableError(ref.externalId);
+        // discover→fetch interleave) — reject with a typed skip, not a silent empty.
+        return Promise.reject(new SourceUnavailableError(ref.externalId));
       }
+      // Evict on read: the streaming discover→fetch interleave consumes each page
+      // exactly once, so steady-state memory is O(1) page, not O(maxPages) (ARCH-01).
+      pageCache.delete(ref.externalId);
       return Promise.resolve({ text: cached, mimeType: 'text/html' });
     },
   };
