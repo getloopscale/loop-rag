@@ -51,6 +51,8 @@ interface ConnectBody {
   readonly seed_url?: unknown;
   readonly max_depth?: unknown;
   readonly max_pages?: unknown;
+  /** M17: Slack bot token (`xoxb-…`, long-lived, no refresh). */
+  readonly bot_token?: unknown;
 }
 
 /** M16 crawl-config ceilings (a runaway crawl is a resource-exhaustion bug). */
@@ -299,6 +301,41 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
       encrypted_credentials: config,
       credentials_iv: '',
       credentials_tag: '',
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // M17: Slack connect. Slack bot tokens (`xoxb-…`) are LONG-LIVED with no refresh —
+  // identical to Notion. Store the token with a far-future expiry so the shared
+  // OAuthTokenService never attempts a (nonexistent) refresh (M13 pattern reused).
+  app.post('/v1/connectors/slack/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.bot_token !== 'string' || body.bot_token === '') {
+      return c.json({ error: 'invalid_bot_token', detail: 'a Slack bot token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: body.bot_token, refreshToken: '', expiresAt: NO_REFRESH_EXPIRY };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'slack',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
     });
     return c.json(presentConnection(conn), 201);
   });
