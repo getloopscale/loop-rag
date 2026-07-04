@@ -1,12 +1,13 @@
 /**
- * Unit tests for pure helpers in `documents-store-pg.ts` (T3.2). 12 tests
- * exercise `_mapRow` (DB-row → Document type mapping) and
- * `_validateStateTransition` (wraps canTransition from T2.4 state machine).
+ * Unit tests for the pure `_mapRow` helper (DB-row → Document type mapping) in
+ * `documents-store-pg.ts` (T3.2). Transition validation moved to the shared
+ * `assertTransition` in the state machine (#74), tested in
+ * `ingest-state-machine.test.ts` — this file no longer duplicates it.
  *
  * Integration tests against live Postgres pgvector live at T5.1.
  *
  * @see T3.1 documents-store.ts (Document type + DocumentsRepository contract)
- * @see T2.4 ingest-state-machine.ts (canTransition source)
+ * @see T2.4 ingest-state-machine.ts (canTransition + assertTransition source)
  */
 import type { DocumentRow } from '@usetheo/rag/vectorstore';
 import { describe, expect, it } from 'vitest';
