@@ -61,4 +61,17 @@ describe('createMicrosoft365TokenRefresher', () => {
     });
     await expect(refresher.refresh('rt1')).rejects.toBeInstanceOf(OAuthRevokedError);
   });
+
+  it('a 200 with an access_token but NO expires_in falls back to a conservative 55-min expiry', async () => {
+    const now = 2_000_000;
+    const refresher = createMicrosoft365TokenRefresher({
+      ...deps,
+      fetchImpl: fakeFetch(200, { access_token: 'at' }), // no expires_in
+      now: () => now,
+    });
+    const out = await refresher.refresh('rt1');
+    expect(out.accessToken).toBe('at');
+    expect(out.expiresAt).toBe(now + 55 * 60 * 1000);
+    expect(out.refreshToken).toBeUndefined(); // none rotated
+  });
 });
