@@ -21,6 +21,10 @@ import { createS3Connector } from './s3-connector.js';
 import { createS3Client, parseS3Config, S3ApiError, S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
 import { createSlackConnector } from './slack-connector.js';
 import type { SlackClient, SlackMessage } from './slack-client.js';
+import { createConfluenceConnector } from './confluence-connector.js';
+import type { ConfluenceClient, ConfluencePage } from './confluence-client.js';
+import { createJiraConnector } from './jira-connector.js';
+import type { JiraClient, JiraIssueRef, JiraIssueContent } from './jira-client.js';
 import { createWebCrawlerConnector, parseWebConfig } from './web-crawler-connector.js';
 import type { PageFetcher as WebPageFetcher } from './web-page-fetcher.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
@@ -715,5 +719,75 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: Number.MAX_SAFE_INTEGER }));
     // no refresh → the stored credential was never re-encrypted (ciphertext unchanged across both syncs).
     expect((await connectionsRepo.get(WS, conn.id))?.encrypted_credentials).toBe(enc.ciphertext);
+  });
+
+  // M18 (T6.1) — the ATLASSIAN refresh axis end-to-end: a rotated refresh_token is PERSISTED
+  // (the stored ciphertext CHANGES — the opposite of the M17 no-refresh assertion).
+  it('T6.1 — a confluence sync ingests a page by external_id and PERSISTS the rotated refresh_token', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // Refresh-axis credential: empty access token + expiry 0 → the first sync refreshes.
+    const cred: OAuthCredential = { accessToken: '', refreshToken: 'atl-rt-1', expiresAt: 0 };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'confluence',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const confluenceClient: ConfluenceClient = {
+      searchPages: vi.fn(async () => ({ pages: [{ id: 'PG1', title: 'Runbook', lastModified: '2026-01-01T00:00:00Z' }] as ConfluencePage[], nextCursor: '' })),
+      getPageBody: vi.fn(async () => '<p>on-call steps</p>'),
+    };
+    // A ROTATING token service: resolveAccessToken returns a NEW refresh_token in `updated`
+    // (the Atlassian axis) → the sync re-encrypts + persists it.
+    const resolveSpy = vi.fn(async (): Promise<{ accessToken: string; updated: OAuthCredential }> => ({
+      accessToken: 'fresh-at',
+      updated: { accessToken: 'fresh-at', refreshToken: 'atl-rt-ROTATED', expiresAt: Date.now() + 3_600_000 },
+    }));
+    const tokenSvc: OAuthTokenService = { resolveAccessToken: resolveSpy };
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      connectorFactory: (providerId) =>
+        providerId === 'confluence' ? createConfluenceConnector(confluenceClient) : createGoogleDriveConnector(fakeDrive()),
+    };
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(1);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'PG1')).toBeDefined();
+    // the rotated refresh_token was PERSISTED — the stored ciphertext CHANGED (re-encrypt).
+    expect((await connectionsRepo.get(WS, conn.id))?.encrypted_credentials).not.toBe(enc.ciphertext);
+    // an unchanged re-sync is a no-op (sha256 dedup).
+    const v1 = (await documentsRepo.checkExternalId(WS, COL, 'PG1'))?.version;
+    const res2 = await syncConnection(d, WS, conn.id);
+    expect(res2.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'PG1'))?.version).toBe(v1);
+  });
+
+  it('T6.1 — a jira sync ingests an issue by external_id (id) with summary+ADF assembled', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const cred: OAuthCredential = { accessToken: '', refreshToken: 'atl-rt', expiresAt: 0 };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'jira',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const jiraClient: JiraClient = {
+      searchIssues: vi.fn(async () => ({ issues: [{ id: '10001', key: 'OPS-7', updated: '2026-02-02T00:00:00Z' }] as JiraIssueRef[], nextPageToken: '' })),
+      getIssue: vi.fn(async (): Promise<JiraIssueContent> => ({
+        summary: 'Deploy failed',
+        description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'pipeline red' }] }] },
+        comments: [{ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'rolled back' }] }] }],
+      })),
+    };
+    const tokenSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async (): Promise<{ accessToken: string }> => ({ accessToken: 'fresh-at' })) };
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      connectorFactory: (providerId) =>
+        providerId === 'jira' ? createJiraConnector(jiraClient) : createGoogleDriveConnector(fakeDrive()),
+    };
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(1);
+    // external_id is the immutable issue id (not the key), stable across key renames.
+    expect(await documentsRepo.checkExternalId(WS, COL, '10001')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'OPS-7')).toBeUndefined();
   });
 });
