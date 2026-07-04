@@ -1,0 +1,201 @@
+/**
+ * M17 connector (T3.1) — the Slack connector (conversational knowledge).
+ *
+ * Implements the domain `Connector` port over the `SlackClient` (DIP, hermetic-
+ * testable). It tracks MANY channels on a single cursor: the cursor is a JSON
+ * `{channelId: latest_ts}` watermark map (blueprint ADR-3, M14 cursor-map shape).
+ * `discover` lists the channels the bot is IN, walks each channel's history from
+ * its `oldest` watermark (exclusive → clean skip; history is newest-first), and
+ * emits ONE `SourceRef` per THREAD (root + replies as one text unit) or standalone
+ * message — a reply is gathered via its thread, never double-emitted (ADR-4). The
+ * `SourceRef.externalId` is `"{channelId}:{ts}"` (split on the FIRST colon in
+ * `fetch` — channel IDs are colon-free). A throttle (429/ratelimited) is retried a
+ * bounded number of times honoring `Retry-After`; a `not_in_channel` skips ONE
+ * channel; a fatal token error fails the whole run fail-closed.
+ *
+ * @see .claude/knowledge-base/discoveries/blueprints/slack-connector-blueprint.md § 1
+ */
+import type {
+  Connector,
+  DiscoverResult,
+  SourceContent,
+  SourceRef,
+} from '@usetheo/rag/connectors';
+
+import { SlackApiError, type SlackClient } from './slack-client.js';
+
+/** Injected sleep + retry bound + skip hook (deterministic in tests). */
+export interface SlackConnectorDeps {
+  readonly sleep?: (ms: number) => Promise<void>;
+  /** Max attempts per Slack call before a throttle propagates (default 4). */
+  readonly maxRetries?: number;
+  /** Called when a channel is skipped mid-sync (e.g. the bot was removed) — auditable. */
+  readonly onSkip?: (event: { channel: string; reason: string }) => void;
+}
+
+/** A `{channelId: latest_ts}` cursor. Empty/unparseable/non-object → `{}` (first sync). */
+function parseCursor(cursor: string | undefined): Record<string, string> {
+  if (cursor === undefined || cursor === '') return {};
+  try {
+    const parsed: unknown = JSON.parse(cursor);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
+  await Promise.resolve(); // satisfy require-await; keeps the AsyncIterable contract
+  for (const item of items) yield item;
+}
+
+/**
+ * Render Slack message text to readable plain text (best-effort, zero API calls,
+ * ADR-5): strip the `<…>` mention/link grammar (keep the `|label`; `<@U…>`→`@U…`;
+ * specials `<!here>`→`@here`), then unescape the three Slack entities LAST so they
+ * are not re-parsed.
+ */
+export function renderSlackText(raw: string): string {
+  const stripped = raw.replace(/<([^>]*)>/g, (_m, inner: string) => {
+    if (inner.startsWith('!')) {
+      // special commands: <!here>, <!channel>, <!everyone>, <!subteam^S1|@team>
+      const body = inner.slice(1);
+      const pipe = body.indexOf('|');
+      if (pipe >= 0) return body.slice(pipe + 1);
+      const caret = body.indexOf('^');
+      return `@${caret >= 0 ? body.slice(0, caret) : body}`;
+    }
+    const pipe = inner.indexOf('|');
+    if (pipe >= 0) return inner.slice(pipe + 1); // <#C1|name> / <https://x|label> → label
+    return inner; // <@U1> → @U1 (the `@` is already part of inner); <https://x> → https://x
+  });
+  // Unescape LAST (Slack escapes only these three).
+  return stripped.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+/** A cached message's fetch material (avoids re-fetching a standalone message). */
+interface CachedMessage {
+  readonly channel: string;
+  readonly ts: string;
+  readonly isThread: boolean;
+  readonly text: string; // rendered standalone text (unused for threads)
+}
+
+export function createSlackConnector(client: SlackClient, deps: SlackConnectorDeps = {}): Connector {
+  const sleep = deps.sleep ?? ((ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)));
+  const maxRetries = deps.maxRetries ?? 4;
+  const warn = deps.onSkip ?? ((): void => undefined);
+  const cache = new Map<string, CachedMessage>();
+
+  /** Run a Slack call with a bounded Retry-After retry on a retryable throttle. */
+  async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        if (err instanceof SlackApiError && err.retryable && attempt < maxRetries) {
+          await sleep(err.retryAfter * 1000);
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  return {
+    providerId: 'slack',
+
+    async discover(cursor?: string): Promise<DiscoverResult> {
+      const cursorMap = parseCursor(cursor);
+      const nextMap: Record<string, string> = { ...cursorMap };
+      const sources: SourceRef[] = [];
+
+      // Enumerate all channels the bot can read (paginated), keeping members only.
+      const channels = [];
+      let listCursor: string | undefined;
+      for (;;) {
+        const page = await withRetry(() => client.listChannels(listCursor));
+        for (const ch of page.channels) if (ch.isMember) channels.push(ch);
+        if (page.nextCursor === '') break;
+        listCursor = page.nextCursor;
+      }
+
+      for (const channel of channels) {
+        let newest = cursorMap[channel.id];
+        let histCursor: string | undefined;
+        try {
+          for (;;) {
+            const page = await withRetry(() =>
+              client.getHistory(channel.id, {
+                ...(cursorMap[channel.id] !== undefined ? { oldest: cursorMap[channel.id] } : {}),
+                ...(histCursor !== undefined ? { cursor: histCursor } : {}),
+              }),
+            );
+            for (const msg of page.messages) {
+              // A reply (threadTs set AND != ts) is gathered via its thread root — skip.
+              if (msg.threadTs !== undefined && msg.threadTs !== msg.ts) continue;
+              const isThread = msg.threadTs === msg.ts && (msg.replyCount ?? 0) > 0;
+              const externalId = `${channel.id}:${msg.ts}`;
+              cache.set(externalId, {
+                channel: channel.id,
+                ts: msg.ts,
+                isThread,
+                text: isThread ? '' : renderSlackText(msg.text),
+              });
+              sources.push({
+                externalId,
+                name: `#${channel.name}`,
+                mimeType: 'text/plain',
+                modifiedTime: msg.ts,
+                removed: false,
+              });
+              if (newest === undefined || msg.ts > newest) newest = msg.ts;
+            }
+            if (page.nextCursor === '') break;
+            histCursor = page.nextCursor;
+          }
+        } catch (err) {
+          // A per-channel failure (bot removed / channel gone) skips that channel
+          // (its watermark is left unadvanced → retried next run); a fatal token
+          // error propagates and fails the whole run fail-closed.
+          if (err instanceof SlackApiError && err.skippable) {
+            warn({ channel: channel.id, reason: err.slackError });
+            continue;
+          }
+          throw err;
+        }
+        // Advance the channel's watermark ONLY after it drained successfully.
+        if (newest !== undefined) nextMap[channel.id] = newest;
+      }
+
+      return { sources: fromArray(sources), nextCursor: JSON.stringify(nextMap) };
+    },
+
+    async fetch(ref: SourceRef): Promise<SourceContent> {
+      const idx = ref.externalId.indexOf(':');
+      const channel = ref.externalId.slice(0, idx);
+      const ts = ref.externalId.slice(idx + 1);
+      const cached = cache.get(ref.externalId);
+      if (cached !== undefined && !cached.isThread) {
+        cache.delete(ref.externalId); // evict on read (bounds memory)
+        return { text: cached.text, mimeType: 'text/plain' };
+      }
+      cache.delete(ref.externalId);
+      // A thread (or a cache miss) — assemble the parent + all replies into one unit.
+      const parts: string[] = [];
+      let replyCursor: string | undefined;
+      for (;;) {
+        const page = await withRetry(() => client.getReplies(channel, ts, replyCursor));
+        for (const msg of page.messages) parts.push(renderSlackText(msg.text));
+        if (page.nextCursor === '') break;
+        replyCursor = page.nextCursor;
+      }
+      return { text: parts.join('\n\n'), mimeType: 'text/plain' };
+    },
+  };
+}
