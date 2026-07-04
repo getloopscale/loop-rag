@@ -67,7 +67,7 @@ export interface OAuthAuthorizeParams {
 export interface ProviderDescriptor {
   readonly providerId: string;
   readonly displayName: string;
-  readonly authMode: 'oauth2' | 'api-key';
+  readonly authMode: 'oauth2' | 'api-key' | 'none';
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly authorizeParams: OAuthAuthorizeParams;
@@ -158,4 +158,41 @@ export const s3Descriptor: ProviderDescriptor = {
   authorizeParams: { responseType: 'code', accessType: 'online' },
   defaultScopes: [],
   apiBaseUrl: 'https://s3.amazonaws.com',
+};
+
+/**
+ * M16 — Web-crawler provider descriptor. The NO-AUTH (`none`) axis: a `web`
+ * connection stores only crawl config (seed URL + bounds) — NO OAuth flow AND NO
+ * stored credential (the vault is optional). This proves the `Connector` framework
+ * generalizes off the credential axis entirely — the sync skips BOTH the token
+ * service AND credential decryption for `authMode:'none'` providers.
+ */
+export const webDescriptor: ProviderDescriptor = {
+  providerId: 'web',
+  displayName: 'Web Crawler',
+  authMode: 'none',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: '',
+};
+
+/**
+ * M17 — Slack provider descriptor. OAuth2 with a LONG-LIVED bot token (`xoxb-…`)
+ * that has NO refresh (Slack token rotation is opt-in, unused) — the same no-refresh
+ * axis as Notion (`accessType:'online'`, stored with a far-future expiry so the OAuth
+ * token service never refreshes). The read scopes cover public + private channel
+ * history. Grounded in `references/nango/packages/providers/providers.yaml` (Slack
+ * OAuth endpoints + cursor pagination + no refresh_url).
+ */
+export const slackDescriptor: ProviderDescriptor = {
+  providerId: 'slack',
+  displayName: 'Slack',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://slack.com/oauth/v2/authorize',
+  tokenUrl: 'https://slack.com/api/oauth.v2.access',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: ['channels:read', 'channels:history', 'groups:read', 'groups:history'],
+  apiBaseUrl: 'https://slack.com/api',
 };

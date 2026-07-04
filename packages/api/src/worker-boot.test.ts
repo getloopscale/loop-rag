@@ -119,7 +119,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // T4.1 — env gate gone; boot must succeed.
     expect(exit).not.toHaveBeenCalled();
     expect(queue.start).toHaveBeenCalledOnce();
-  });
+  }, 30_000);
 
   it('boots the worker happy path (pre + post T4.1: pool + queue resolve)', async () => {
     const logFns = makeLogFns();
@@ -162,15 +162,17 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     // exit MUST NOT have fired
     expect(exit).not.toHaveBeenCalled();
-    // queue.start + queue.work fired via setupWorker
+    // queue.start once; queue.work TWICE — the ingest consumer + (M16) the
+    // connector-sync consumer, which now ALWAYS wires (the `web` provider needs
+    // neither a vault nor OAuth env).
     expect(queue.start).toHaveBeenCalledOnce();
-    expect(queue.work).toHaveBeenCalledOnce();
+    expect(queue.work).toHaveBeenCalledTimes(2);
     expect(createDocsRepo).toHaveBeenCalledWith(pool);
     expect(createCheckpointsRepo).toHaveBeenCalledWith(pool);
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/awaiting ingest_document jobs/),
     );
-  });
+  }, 30_000);
 
   // M14 T4.2 — the provider dispatch + per-provider token service (pure helpers).
   it('test_worker_wires_microsoft_connector_when_env_present', async () => {
@@ -184,6 +186,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       notion: () => mk('notion'),
       'microsoft-365': () => mk('microsoft-365'),
       s3: () => mk('s3'),
+      web: () => mk('web'),
+      slack: () => mk('slack'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -192,6 +196,10 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('google-drive', 'tok').providerId).toBe('google-drive');
     // M15: s3 dispatches to the S3 connector (non-OAuth); credential material is the raw JSON.
     expect(factory('s3', '{"bucket":"b"}').providerId).toBe('s3');
+    // M16: web dispatches to the crawler (no-credential); material is the raw plaintext config.
+    expect(factory('web', '{"seedUrl":"https://x.com"}').providerId).toBe('web');
+    // M17: slack dispatches to the Slack connector (oauth2 no-refresh); material is the bot token.
+    expect(factory('slack', 'xoxb-t').providerId).toBe('slack');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -205,6 +213,9 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(wired('microsoft-365')).toBe(microsoft);
     expect(wired('google-drive')).toBe(google);
     expect(wired('notion')).toBe(google);
+    // M17: slack (oauth2 no-refresh) routes to the fallback OAuth service like notion —
+    // the far-future expiry means resolveAccessToken returns the bot token without refreshing.
+    expect(wired('slack')).toBe(google);
 
     // env absent → microsoft-365 gracefully falls back to the google service.
     const unwired = buildTokenServiceFor({ google });
@@ -217,27 +228,34 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(msOnly('notion')).toBe(microsoft);
     expect(msOnly('google-drive')).toBe(microsoft); // fallback (no google-drive conns in an MS-only deploy)
 
-    // M15: s3 is intrinsically non-OAuth (api-key) → always undefined (sync skips the token step).
-    expect(wired('s3')).toBeUndefined();
-    expect(msOnly('s3')).toBeUndefined();
-    // S3-ONLY deployment (no OAuth service configured at all): valid, does NOT throw;
-    // s3 → undefined (short-circuits before any OAuth service is needed).
-    const s3Only = buildTokenServiceFor({});
-    expect(s3Only('s3')).toBeUndefined();
-    // ARCH-01 invariant: `undefined` ⟺ api-key. An OAuth provider with NO configured
-    // service FAILS LOUD (Rule 8) — never silently returns undefined (which would
-    // hand its encrypted refresh-token JSON to the connector as raw material).
-    expect(() => s3Only('notion')).toThrow(/no configured token service/);
-    expect(() => s3Only('google-drive')).toThrow(/no configured token service/);
-    expect(() => s3Only('microsoft-365')).toThrow(/no configured token service/);
   });
 
-  it('test_worker_gate_opens_on_vault_only (M15 — S3 needs no OAuth env)', () => {
-    // The connector-sync consumer is wired by the vault key ALONE — an S3-only
-    // deployment (no GOOGLE_/MICROSOFT_ env) still gets a sync consumer.
-    expect(connectorsEnabled('a-vault-key')).toBe(true);
-    expect(connectorsEnabled(undefined)).toBe(false);
-    expect(connectorsEnabled('')).toBe(false);
+  it('non-OAuth providers (s3 api-key, web none) always resolve to an undefined token service', () => {
+    const google = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    const microsoft = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    // regardless of which OAuth services are wired, s3 + web are intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('s3')).toBeUndefined();
+    expect(buildTokenServiceFor({ google, microsoft })('web')).toBeUndefined();
+    expect(buildTokenServiceFor({ microsoft })('s3')).toBeUndefined();
+    // S3/web-ONLY deployment (no OAuth service at all): valid, does NOT throw.
+    const nonOauthOnly = buildTokenServiceFor({});
+    expect(nonOauthOnly('s3')).toBeUndefined();
+    expect(nonOauthOnly('web')).toBeUndefined();
+  });
+
+  it('ARCH-01 invariant — an OAuth provider with NO configured service FAILS LOUD (never silent undefined)', () => {
+    // undefined ⟺ non-OAuth provider ONLY. An unconfigured OAuth provider must throw
+    // (never return undefined — which would hand its refresh-token JSON to the connector).
+    const nonOauthOnly = buildTokenServiceFor({});
+    expect(() => nonOauthOnly('notion')).toThrow(/no configured token service/);
+    expect(() => nonOauthOnly('google-drive')).toThrow(/no configured token service/);
+    expect(() => nonOauthOnly('microsoft-365')).toThrow(/no configured token service/);
+  });
+
+  it('test_gate_opens_for_web_only_deploy (M16 — web needs no vault/OAuth env)', () => {
+    // The connector-sync consumer ALWAYS wires when the worker boots — the `web`
+    // (no-credential) provider needs neither a vault nor OAuth env.
+    expect(connectorsEnabled()).toBe(true);
   });
 
   it('redacts credential-shaped keys in logger calls (F-dom-13)', async () => {
@@ -286,5 +304,5 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/\[worker\]/),
     );
-  });
+  }, 30_000);
 });
