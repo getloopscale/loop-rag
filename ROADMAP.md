@@ -360,7 +360,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M16 — [ ] Web-crawler / URL connector — the no-auth "any public page → text" source
+## M16 — [x] Web-crawler / URL connector — the no-auth "any public page → text" source
 
 **Objective:** Add a **Web-crawler / URL** source connector — the one source category every cloud RAG product offers (AWS Web Crawler, Cloudflare Website, Google web, Glean web-history) and the only **no-auth** connector. A `WebCrawlerConnector` implementing the `Connector` port: `discover` crawls from a seed URL / sitemap within a same-domain frontier (bounded depth + page budget) mapping each page URL to `external_id`; `fetch` returns cleaned text (HTML → readable text, reusing an existing extraction lib). Incremental via `Last-Modified`/`ETag`/content-hash (the M11 sha256 no-op already dedups unchanged pages). Proves the framework needs NEITHER OAuth NOR a stored credential (the vault is optional for a public-web source).
 
@@ -380,7 +380,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M17 — [ ] Slack connector — highest-value conversational knowledge (OAuth2 bot token)
+## M17 — [x] Slack connector — highest-value conversational knowledge (OAuth2 bot token)
 
 **Objective:** Add a **Slack** connector reusing the M12 foundation — a `SlackConnector` (`discover` lists channels the bot is in + messages via `conversations.history`/`conversations.replies` with pagination cursor; `fetch`/map each message-thread to text) + a `slack` provider descriptor (Slack OAuth2, bot token, `channels:history`/`channels:read` scopes). Messages/threads map to `external_id` (channel+ts); incremental via the `oldest` timestamp watermark. Slack is the top conversational-knowledge source across the ETL + enterprise segments.
 
