@@ -51,10 +51,14 @@ async function seedConnection(
   return conn.id;
 }
 
-function deps(over: Partial<ConnectorSyncDeps> = {}): {
+function deps(
+  over: Partial<ConnectorSyncDeps> = {},
+  tokenSvc: OAuthTokenService = fakeTokenService(),
+): {
   d: ConnectorSyncDeps;
   connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>;
   documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository>;
+  tokenSvc: OAuthTokenService;
 } {
   const connectionsRepo = createInMemoryConnectionsRepository();
   const documentsRepo = createInMemoryDocumentsRepository();
@@ -62,11 +66,12 @@ function deps(over: Partial<ConnectorSyncDeps> = {}): {
     connectionsRepo,
     documentsRepo,
     vault,
-    tokenService: fakeTokenService(),
+    // M14 (ADR-3): tokenService is a per-provider factory; the fake returns one instance.
+    tokenService: () => tokenSvc,
     connectorFactory: (): ReturnType<typeof createGoogleDriveConnector> => createGoogleDriveConnector(fakeDrive()),
     ...over,
   };
-  return { d, connectionsRepo, documentsRepo };
+  return { d, connectionsRepo, documentsRepo, tokenSvc };
 }
 
 describe('connector-sync (M12 T4.2)', () => {
@@ -145,13 +150,13 @@ describe('connector-sync (M12 T4.2)', () => {
   });
 
   it('EC-1: a revoked/expired connection is SKIPPED at entry (no re-attempt loop)', async () => {
-    const { d, connectionsRepo } = deps();
+    const { d, connectionsRepo, tokenSvc } = deps();
     const id = await seedConnection(connectionsRepo);
     await connectionsRepo.updateStatus(WS, id, 'revoked');
     const res = await syncConnection(d, WS, id);
     expect(res.skipped).toBe(true);
     // it never re-attempted the token refresh (fail-closed)
-    expect(d.tokenService.resolveAccessToken).not.toHaveBeenCalled();
+    expect(tokenSvc.resolveAccessToken).not.toHaveBeenCalled();
     // status stays revoked (no flip back to syncing/active)
     expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
   });
@@ -228,7 +233,7 @@ describe('connector-sync (M12 T4.2)', () => {
       connectionsRepo,
       documentsRepo,
       vault,
-      tokenService: fakeTokenService(),
+      tokenService: () => fakeTokenService(),
       connectorFactory: (providerId) =>
         providerId === 'notion' ? createNotionConnector(notionClient) : createGoogleDriveConnector(fakeDrive()),
     };
@@ -259,7 +264,7 @@ describe('connector-sync (M12 T4.2)', () => {
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
     const d: ConnectorSyncDeps = {
-      connectionsRepo, documentsRepo, vault, tokenService: fakeTokenService(),
+      connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
       connectorFactory: () => failingNotion,
     };
 
@@ -277,10 +282,28 @@ describe('connector-sync (M12 T4.2)', () => {
         throw new OAuthRevokedError('invalid_grant', 'revoked');
       }),
     };
-    const { d, connectionsRepo } = deps({ tokenService: revokingTokenService });
+    const { d, connectionsRepo } = deps({}, revokingTokenService);
     const id = await seedConnection(connectionsRepo);
     const res = await syncConnection(d, WS, id);
     expect(res.status).toBe('revoked');
     expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
+  });
+
+  it('M14 (ADR-3): resolves the access token via the PER-PROVIDER token service factory', async () => {
+    const googleSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async () => ({ accessToken: 'g' })) };
+    const msSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async () => ({ accessToken: 'm' })) };
+    const tokenServiceFor = vi.fn((providerId: string) => (providerId === 'microsoft-365' ? msSvc : googleSvc));
+    const { d, connectionsRepo } = deps({ tokenService: tokenServiceFor });
+    // seed a microsoft-365 connection
+    const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'microsoft-365',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    await syncConnection({ ...d, connectorFactory: () => createGoogleDriveConnector(fakeDrive()) }, WS, conn.id);
+    expect(tokenServiceFor).toHaveBeenCalledWith('microsoft-365');
+    expect(msSvc.resolveAccessToken).toHaveBeenCalled();
+    expect(googleSvc.resolveAccessToken).not.toHaveBeenCalled();
   });
 });
