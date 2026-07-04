@@ -339,4 +339,86 @@ describe('connectors routes (M12 T4.3)', () => {
     }
   });
 
+  // M16 T4.1 — Web-crawler connect (no credential): stores plaintext crawl config, vault-optional.
+  it('test_web_connect_stores_plaintext_config_no_vault', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    // NO vault key configured at all — the web route must NOT require one.
+    const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+    delete process.env['CONNECTOR_VAULT_KEY'];
+    try {
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await app.request('/v1/connectors/web/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ collection_id: col.id, seed_url: 'https://example.com/docs', max_depth: 3, max_pages: 100 }),
+      });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body['provider_id']).toBe('web');
+      expect(body['workspace_id']).toBe('default');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      // the config is stored PLAINTEXT with empty iv/tag (no encryption, no vault)
+      expect(stored?.credentials_iv).toBe('');
+      expect(stored?.credentials_tag).toBe('');
+      const cfg = JSON.parse(stored?.encrypted_credentials ?? '{}') as Record<string, unknown>;
+      expect(cfg['seedUrl']).toBe('https://example.com/docs');
+      expect(cfg['maxDepth']).toBe(3);
+      expect(cfg['maxPages']).toBe(100);
+    } finally {
+      if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+    }
+  });
+
+  it('test_web_connect_requires_rag_write', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+    const res = await app.request('/v1/connectors/web/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', seed_url: 'https://example.com/' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('test_web_connect_rejects_foreign_collection', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+    const res = await app.request('/v1/connectors/web/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_not_mine', seed_url: 'https://example.com/' }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
+  });
+
+  it('test_web_connect_rejects_invalid_seed_url (422)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    // a non-http(s) scheme is rejected by the SSRF guard at the boundary
+    const res = await app.request('/v1/connectors/web/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'c', seed_url: 'file:///etc/passwd' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_seed_url');
+  });
+
+  it('test_web_connect_rejects_ssrf_seed (422 — private host blocked)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    // a seed whose host is a literal private/loopback IP is blocked (resolves to itself)
+    const res = await app.request('/v1/connectors/web/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'c', seed_url: 'http://169.254.169.254/latest/meta-data/' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_seed_url');
+  });
+
 });

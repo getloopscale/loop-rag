@@ -17,6 +17,7 @@ import type PgBoss from 'pg-boss';
 import type { CredentialVault } from '../connectors/credential-vault.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
+import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -46,6 +47,23 @@ interface ConnectBody {
   readonly region?: unknown;
   readonly bucket?: unknown;
   readonly prefix?: unknown;
+  /** M16: Web-crawler config (no credential). */
+  readonly seed_url?: unknown;
+  readonly max_depth?: unknown;
+  readonly max_pages?: unknown;
+}
+
+/** M16 crawl-config ceilings (a runaway crawl is a resource-exhaustion bug). */
+const WEB_MAX_DEPTH_CAP = 5;
+const WEB_MAX_PAGES_CAP = 500;
+const WEB_DEFAULT_DEPTH = 2;
+const WEB_DEFAULT_PAGES = 50;
+
+/** Coerce an optional numeric body field to an int within [min, max], or the default. */
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' ? Math.floor(value) : fallback;
+  if (Number.isNaN(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
 }
 
 /** Far-future expiry so the OAuth service never refreshes a no-refresh (Notion) token. */
@@ -233,6 +251,50 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // M16: Web-crawler connect (NO credential / no OAuth). Stores only the crawl config
+  // (seed URL + bounds) as PLAINTEXT in the connection blob with empty iv/tag — the
+  // vault is OPTIONAL for a no-credential source. The seed URL is SSRF-validated at the
+  // boundary (a private/loopback/metadata host is rejected 422) so a tenant cannot
+  // register a connection that would crawl internal infrastructure.
+  app.post('/v1/connectors/web/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.seed_url !== 'string' || body.seed_url === '') {
+      return c.json({ error: 'invalid_seed_url', detail: 'a seed_url is required' }, 422);
+    }
+    // Seed must be a well-formed http(s) URL AND pass the SSRF guard (blocks private/
+    // loopback/metadata hosts + non-http(s) schemes) — fail-fast at the boundary.
+    try {
+      await assertPublicUrl(body.seed_url);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        return c.json({ error: 'invalid_seed_url', detail: 'seed_url is not a permitted public http(s) URL' }, 422);
+      }
+      throw err;
+    }
+    const maxDepth = clampInt(body.max_depth, WEB_DEFAULT_DEPTH, 1, WEB_MAX_DEPTH_CAP);
+    const maxPages = clampInt(body.max_pages, WEB_DEFAULT_PAGES, 1, WEB_MAX_PAGES_CAP);
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    // Store the crawl config PLAINTEXT (non-secret) with empty iv/tag → the sync reads
+    // it without the vault (M16 ADR-1). No `deps.vault` access here.
+    const config = JSON.stringify({ seedUrl: body.seed_url, maxDepth, maxPages });
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'web',
+      encrypted_credentials: config,
+      credentials_iv: '',
+      credentials_tag: '',
     });
     return c.json(presentConnection(conn), 201);
   });
