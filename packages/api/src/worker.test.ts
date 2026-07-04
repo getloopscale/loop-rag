@@ -158,7 +158,7 @@ describe('createIngestJobHandler', () => {
 
   it('propagates executeStage throw → handler throws (so pg-boss DLQs at retryLimit:0)', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
-    (docsRepo.get as ReturnType<typeof vi.fn>).mockResolvedValue(makeDoc({ status: 'pending' }));
+    (docsRepo.get as ReturnType<typeof vi.fn>).mockResolvedValue(makeDoc({ status: 'processing' }));
     const boom = new Error('PipelineError: parse failed');
     const executeStage = vi.fn(async () => {
       throw boom;
@@ -299,7 +299,7 @@ describe('createIngestJobHandler', () => {
 
   it('T3.2 — handler creates AbortController per job AND threads signal to executeStage', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
-    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing' }));
     const signals: (AbortSignal | undefined)[] = [];
     const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
       signals.push(opts?.signal);
@@ -324,7 +324,7 @@ describe('createIngestJobHandler', () => {
     vi.useFakeTimers();
     try {
       const { docsRepo, checkpointsRepo } = makeRepos();
-      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing' }));
       const executeStage = vi.fn(async () => {
         // Stall stage execution so the poll has time to tick.
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -360,7 +360,7 @@ describe('createIngestJobHandler', () => {
     vi.useFakeTimers();
     try {
       const { docsRepo, checkpointsRepo } = makeRepos();
-      let observedStatus: 'pending' | 'deleting' = 'pending';
+      let observedStatus: 'processing' | 'deleting' = 'processing';
       vi.mocked(docsRepo.get).mockImplementation(() =>
         Promise.resolve(makeDoc({ status: observedStatus })),
       );
@@ -401,7 +401,7 @@ describe('createIngestJobHandler', () => {
         // Calls 1 (entry) + 2 (stage-loop iter) return doc; call 3+ is
         // the poll firing at t=500ms while the stage is mid-await — that
         // poll observes undefined.
-        return Promise.resolve(getCalls <= 2 ? makeDoc({ status: 'pending' }) : undefined);
+        return Promise.resolve(getCalls <= 2 ? makeDoc({ status: 'processing' }) : undefined);
       });
       let capturedSignal: AbortSignal | undefined;
       const executeStage = vi.fn<ExecuteStageFn>(async (_stage, _doc, _ctx, opts) => {
@@ -439,9 +439,9 @@ describe('createIngestJobHandler', () => {
         // Calls 1 + 2 are entry + stage-loop iter (must succeed). Call 3+
         // is the poll firing during the stage await — first poll rejects
         // (transient pg); subsequent polls return doc (interval alive).
-        if (getCalls <= 2) return Promise.resolve(makeDoc({ status: 'pending' }));
+        if (getCalls <= 2) return Promise.resolve(makeDoc({ status: 'processing' }));
         if (getCalls === 3) return Promise.reject(new Error('transient pg blip'));
-        return Promise.resolve(makeDoc({ status: 'pending' }));
+        return Promise.resolve(makeDoc({ status: 'processing' }));
       });
       const executeStage = vi.fn(async () => {
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -475,7 +475,7 @@ describe('createIngestJobHandler', () => {
     const clearSpy = vi.spyOn(globalThis, 'clearInterval');
     try {
       const { docsRepo, checkpointsRepo } = makeRepos();
-      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing' }));
       const executeStage = vi.fn(async () => ({ outputRef: null, ctx: {} }));
       const handler = createIngestJobHandler({
         docsRepo,
@@ -498,7 +498,7 @@ describe('createIngestJobHandler', () => {
     const clearSpy = vi.spyOn(globalThis, 'clearInterval');
     try {
       const { docsRepo, checkpointsRepo } = makeRepos();
-      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+      vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing' }));
       const executeStage = vi.fn(async () => {
         throw new Error('boom');
       });
@@ -524,7 +524,7 @@ describe('createIngestJobHandler', () => {
     vi.useFakeTimers();
     try {
       const { docsRepo, checkpointsRepo } = makeRepos();
-      let observedStatus: 'pending' | 'ready' = 'pending';
+      let observedStatus: 'processing' | 'ready' = 'processing';
       vi.mocked(docsRepo.get).mockImplementation(() =>
         Promise.resolve(makeDoc({ status: observedStatus })),
       );
@@ -559,7 +559,7 @@ describe('createIngestJobHandler', () => {
     vi.useFakeTimers();
     try {
       const { docsRepo, checkpointsRepo } = makeRepos();
-      let observedStatus: 'pending' | 'failed' = 'pending';
+      let observedStatus: 'processing' | 'failed' = 'processing';
       vi.mocked(docsRepo.get).mockImplementation(() =>
         Promise.resolve(makeDoc({ status: observedStatus })),
       );
@@ -593,7 +593,7 @@ describe('createIngestJobHandler', () => {
   it('F-inf-2 — on stage throw, handler transitions doc to status="failed" and emits webhook', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();
     const docsUpdateSpy = vi.mocked(docsRepo.update);
-    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'pending' }));
+    vi.mocked(docsRepo.get).mockResolvedValue(makeDoc({ status: 'processing' }));
     const executeStage = vi.fn(async () => {
       throw new Error('stage exploded');
     });
