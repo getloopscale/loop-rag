@@ -19,6 +19,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.57] - 2026-07-04
+
+### Fixed
+- Re-ingest via PUT `/v1/documents/:id/file` is now at optimistic-concurrency parity with `/raw` and `/url`: the content-replacement write goes through the same compare-and-set (writes only while the observed `(status, job_id)` still holds), so two concurrent file re-ingests no longer lost-update each other's `job_id` or double-enqueue — the loser gets `409 document_conflict` and does not enqueue. Proven against real Postgres. (#76)
+- Re-ingest of a non-`ready` document no longer fails: PUT `/v1/documents/:id/raw` and `/:id/url` on a document that is currently `pending`, `processing`, or `failed` now correctly cancel any in-flight job, replace the content, and re-queue exactly one fresh ingest job — instead of returning a 500 (`processing`/`failed`, an invalid state-machine transition) or silently stranding the document with a cancelled job and none enqueued (`pending`/`processing`). Re-ingesting a document that is being deleted returns a typed `409 document_deleting`, never a 500. Proven against real Postgres for every source state. (#74)
+
 ## [0.0.0-rc.56] - 2026-07-03
 
 ### Changed
