@@ -320,7 +320,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
      framework across BOTH auth axes: OAuth-refresh (M14/M17/M18), non-OAuth API-key/IAM
      (M15), and no-auth crawl (M16). Sequenced by demand × auth-model coverage. -->
 
-## M14 — [ ] Microsoft 365 connector (SharePoint + OneDrive via MS Graph)
+## M14 — [x] Microsoft 365 connector (SharePoint + OneDrive via MS Graph)
 
 **Objective:** Add a **Microsoft 365** connector (one MS Graph OAuth app covering **both OneDrive and SharePoint**) reusing the M12 `Connector` foundation UNCHANGED — a `Microsoft365Connector` adapter + a `microsoft365` provider descriptor + the Microsoft Entra OAuth token exchange. Files map to documents by Graph `driveItem.id` (= `external_id`) via the M11 re-ingest primitive; incremental sync via the Graph **delta query** (`/delta` link ≈ Drive's `changes` cursor). This is the #1 enterprise-demanded source in the research (present in every selective cloud-RAG product — AWS/Azure/Google) and the same OAuth2-refresh pattern as Google Drive, so the framework risk is near-zero.
 
@@ -340,7 +340,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M15 — [ ] Amazon S3 connector — prove the framework generalizes to NON-OAuth (IAM/API-key) auth
+## M15 — [x] Amazon S3 connector — prove the framework generalizes to NON-OAuth (IAM/API-key) auth
 
 **Objective:** Add an **Amazon S3** source connector reusing the M12 sync/`resolveIngest`/isolation foundation, but authenticated by **IAM access-key/secret (or role ARN) — NOT OAuth**. This proves the `Connector` framework generalizes across the *other* auth axis (M13 proved OAuth-no-refresh; this proves no-OAuth-at-all: the `OAuthTokenService` + `TokenRefresher` become optional, the vault stores static credentials). Objects map to documents by S3 key (= `external_id`); incremental sync via object `ETag`/`LastModified` listing (`ListObjectsV2` continuation token = cursor). S3 is a table-stakes "dump your docs in a bucket" source present across AWS/Glean/Sana/Unstructured/Vectorize.
 
