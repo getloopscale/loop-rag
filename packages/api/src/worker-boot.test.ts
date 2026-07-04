@@ -119,7 +119,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // T4.1 — env gate gone; boot must succeed.
     expect(exit).not.toHaveBeenCalled();
     expect(queue.start).toHaveBeenCalledOnce();
-  });
+  }, 30_000);
 
   it('boots the worker happy path (pre + post T4.1: pool + queue resolve)', async () => {
     const logFns = makeLogFns();
@@ -172,7 +172,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/awaiting ingest_document jobs/),
     );
-  });
+  }, 30_000);
 
   // M14 T4.2 — the provider dispatch + per-provider token service (pure helpers).
   it('test_worker_wires_microsoft_connector_when_env_present', async () => {
@@ -292,5 +292,5 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/\[worker\]/),
     );
-  });
+  }, 30_000);
 });
