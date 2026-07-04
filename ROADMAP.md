@@ -400,7 +400,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M18 — [ ] Atlassian connector (Confluence + Jira) — one OAuth app, two content types
+## M18 — [x] Atlassian connector (Confluence + Jira) — one OAuth app, two content types
 
 **Objective:** Add an **Atlassian** connector covering **both Confluence (pages/spaces) and Jira (issues)** behind ONE Atlassian OAuth 2.0 (3LO) app, reusing the M12 foundation. A `ConfluenceConnector` + `JiraConnector` (or one `AtlassianConnector` with a content-type switch) implementing the `Connector` port; Confluence pages → text (storage-format → plain), Jira issues → text (summary+description+comments). `external_id` = page id / issue key; incremental via Confluence `lastModified` / Jira `updated` (CQL/JQL `updated >= watermark`). Confluence is a table-stakes enterprise wiki; Jira is the paired issue source — both in the top tier across all three research segments.
 
