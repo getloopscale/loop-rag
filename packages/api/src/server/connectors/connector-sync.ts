@@ -37,6 +37,23 @@ import {
 
 const syncLog = createJsonLogger();
 
+/**
+ * M15 — a source that existed at discovery time but is gone at fetch time (e.g. an
+ * S3 object deleted between the `ListObjectsV2` page and the `GetObject`). A
+ * connector's `fetch` throws this to signal "skip THIS source, keep syncing the
+ * rest" — a generic per-source resilience signal (any connector may use it),
+ * distinct from a real failure which fails the whole run fail-closed.
+ */
+export class SourceUnavailableError extends Error {
+  readonly externalId: string;
+  constructor(externalId: string, cause?: unknown) {
+    super(`source unavailable at fetch time: ${externalId}`);
+    this.name = 'SourceUnavailableError';
+    this.externalId = externalId;
+    if (cause !== undefined) this.cause = cause;
+  }
+}
+
 export interface ConnectorSyncDeps {
   readonly connectionsRepo: ConnectionsRepository;
   readonly documentsRepo: DocumentsRepository;
@@ -146,7 +163,21 @@ export async function syncConnection(
         }
         continue;
       }
-      const content = await connector.fetch(src);
+      let content;
+      try {
+        content = await connector.fetch(src);
+      } catch (err) {
+        // M15: a source that vanished between discovery and fetch is skipped (the
+        // sweep continues); any other error propagates and fails the run fail-closed.
+        if (err instanceof SourceUnavailableError) {
+          syncLog.info(
+            { connection_id: connectionId, workspace_id: workspaceId, external_id: src.externalId },
+            'connector.sync.source_skipped',
+          );
+          continue;
+        }
+        throw err;
+      }
       const outcome = await resolveIngest(
         {
           repository: deps.documentsRepo,
