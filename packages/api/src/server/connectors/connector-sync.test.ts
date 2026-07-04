@@ -19,6 +19,8 @@ import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
 import { createS3Connector } from './s3-connector.js';
 import { createS3Client, parseS3Config, S3ApiError, S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
+import { createWebCrawlerConnector, parseWebConfig } from './web-crawler-connector.js';
+import type { PageFetcher as WebPageFetcher } from './web-page-fetcher.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
 
@@ -602,5 +604,72 @@ describe('connector-sync (M12 T4.2)', () => {
     await expect(syncConnection(d, WS, conn.id)).rejects.toBeInstanceOf(S3ApiError);
     // the connection is 'error' (recoverable via retry) — NOT stuck in 'syncing' forever.
     expect((await connectionsRepo.get(WS, conn.id))?.status).toBe('error');
+  });
+
+  // M16 (T5.1) — the WEB (no-credential) sync path end-to-end: empty iv/tag → plaintext
+  // config → no vault/token → the real WebCrawlerConnector via connectorFactory('web').
+  it('T5.1 — a web sync crawls a fake site and ingests pages by external_id=url; vault+token skipped', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A web crawl config stored PLAINTEXT (empty iv/tag).
+    const config = JSON.stringify({ seedUrl: 'https://site.test/', maxDepth: 2, maxPages: 50 });
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'web',
+      encrypted_credentials: config, credentials_iv: '', credentials_tag: '',
+    });
+    // A fake 2-page site (seed links to /a). The vault decrypt would THROW if called.
+    const pages: Record<string, string> = {
+      'https://site.test/': '<html><body><a href="/a">A</a></body></html>',
+      'https://site.test/a': '<html><body>page a content</body></html>',
+    };
+    const fetcher: WebPageFetcher = {
+      fetchPage: vi.fn(async (url: string) => {
+        const body = pages[url.replace(/\/$/, '') === 'https://site.test' ? 'https://site.test/' : url];
+        return body === undefined ? null : { status: 200, contentType: 'text/html', body };
+      }),
+    };
+    const decryptSpy = vi.fn(() => { throw new Error('decrypt MUST NOT be called for web'); });
+    const tokenSpy = vi.fn(() => undefined);
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo,
+      vault: { ...vault, decrypt: decryptSpy },
+      tokenService: tokenSpy,
+      connectorFactory: (providerId, cred) =>
+        providerId === 'web'
+          ? createWebCrawlerConnector(parseWebConfig(cred), { fetcher, robotsFor: async () => ({ isAllowed: () => true }) })
+          : createGoogleDriveConnector(fakeDrive()),
+    };
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(2); // seed + /a
+    expect(await documentsRepo.checkExternalId(WS, COL, 'https://site.test/')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'https://site.test/a')).toBeDefined();
+    // the no-credential seam: no vault decrypt, no token service consulted.
+    expect(decryptSpy).not.toHaveBeenCalled();
+    expect(tokenSpy).not.toHaveBeenCalled();
+  });
+
+  it('T5.1 — an unchanged web re-crawl is a no-op (content-addressed dedup)', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const config = JSON.stringify({ seedUrl: 'https://site.test/', maxDepth: 1, maxPages: 10 });
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'web',
+      encrypted_credentials: config, credentials_iv: '', credentials_tag: '',
+    });
+    const fetcher: WebPageFetcher = {
+      fetchPage: vi.fn(async () => ({ status: 200, contentType: 'text/html', body: '<html><body>same content</body></html>' })),
+    };
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, tokenService: () => undefined,
+      connectorFactory: (providerId, cred) =>
+        providerId === 'web'
+          ? createWebCrawlerConnector(parseWebConfig(cred), { fetcher, robotsFor: async () => ({ isAllowed: () => true }) })
+          : createGoogleDriveConnector(fakeDrive()),
+    };
+    await syncConnection(d, WS, conn.id);
+    const v1 = (await documentsRepo.checkExternalId(WS, COL, 'https://site.test/'))?.version;
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.bumped).toBe(0); // unchanged content → no version bump
+    expect((await documentsRepo.checkExternalId(WS, COL, 'https://site.test/'))?.version).toBe(v1);
   });
 });
