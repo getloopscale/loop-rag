@@ -40,9 +40,11 @@
  * @see T3.2 PostgresDocumentsRepository
  * @see T3.3 PostgresCheckpointsRepository
  */
+import type { Connector } from 'looprag/connectors';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
   nextStage,
@@ -526,6 +528,48 @@ function redactCredentialKeys(obj: unknown): unknown {
   return masked;
 }
 
+/**
+ * Per-provider connector builder set — each builder closes over its own typed
+ * client + connector constructors at the call site (so the dispatch stays a
+ * pure, unit-testable function, F-arch-12 pattern). Keyed by `provider_id`.
+ */
+export interface ConnectorBuilderSet {
+  readonly 'google-drive': (accessToken: string) => Connector;
+  readonly notion: (accessToken: string) => Connector;
+  readonly 'microsoft-365': (accessToken: string) => Connector;
+}
+
+/**
+ * Dispatch a `Connector` by `provider_id` (M13 notion + M14 microsoft-365;
+ * google-drive is the default). Pure — no env, no I/O.
+ */
+export function buildConnectorFactory(
+  builders: ConnectorBuilderSet,
+): (providerId: string, accessToken: string) => Connector {
+  return (providerId, accessToken) => {
+    const build =
+      providerId === 'notion'
+        ? builders.notion
+        : providerId === 'microsoft-365'
+          ? builders['microsoft-365']
+          : builders['google-drive'];
+    return build(accessToken);
+  };
+}
+
+/**
+ * Per-provider token service (M14 ADR-3). `microsoft-365` uses the Entra
+ * refresher when it was wired (env-gated); otherwise the google (refresh)
+ * service serves google-drive + the never-refreshing notion token. Pure.
+ */
+export function buildTokenServiceFor(services: {
+  readonly google: OAuthTokenService;
+  readonly microsoft?: OAuthTokenService;
+}): (providerId: string) => OAuthTokenService {
+  return (providerId) =>
+    providerId === 'microsoft-365' && services.microsoft !== undefined ? services.microsoft : services.google;
+}
+
 export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const log = deps.logFns ?? {
     info: (msg, ...args) => console.log(msg, ...args),
@@ -616,6 +660,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const vaultKey = deps.env['CONNECTOR_VAULT_KEY'];
   const gClientId = deps.env['GOOGLE_OAUTH_CLIENT_ID'];
   const gClientSecret = deps.env['GOOGLE_OAUTH_CLIENT_SECRET'];
+  // M14: the Microsoft Entra OAuth app credentials — env-gated, independent of Google.
+  const mClientId = deps.env['MICROSOFT_OAUTH_CLIENT_ID'];
+  const mClientSecret = deps.env['MICROSOFT_OAUTH_CLIENT_SECRET'];
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
@@ -624,7 +671,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     gClientId != null && gClientId !== '' &&
     gClientSecret != null && gClientSecret !== ''
   ) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -633,6 +680,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/google-drive-connector.js'),
         import('./server/connectors/notion-client.js'),
         import('./server/connectors/notion-connector.js'),
+        import('./server/connectors/microsoft365-token-refresher.js'),
+        import('./server/connectors/microsoft365-client.js'),
+        import('./server/connectors/microsoft365-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -644,6 +694,15 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     const tokenService = createOAuthTokenService({
       refresher: createGoogleTokenRefresher({ clientId: gClientId, clientSecret: gClientSecret }),
     });
+    // M14 (env-gated): the Entra-backed token service is wired only when the
+    // Microsoft OAuth app credentials are present. Absent → microsoft-365
+    // connections fall back to the google service (graceful; no MS refresh).
+    const mTokenService =
+      mClientId != null && mClientId !== '' && mClientSecret != null && mClientSecret !== ''
+        ? createOAuthTokenService({
+            refresher: createMicrosoft365TokenRefresher({ clientId: mClientId, clientSecret: mClientSecret }),
+          })
+        : undefined;
     const connectionsRepo = createPostgresConnectionsRepository(pool);
     const chunksRepo = createPostgresChunksRepository(pool);
     // M12 (review M12-WIRE-03): connector-driven version bumps emit the same
@@ -663,15 +722,19 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         // best-effort delivery (per ADR D3); a webhook failure never fails the sync.
       }
     };
-    // M13 generalization: dispatch the Connector by provider_id (google-drive / notion).
-    const connectorFactory = (providerId: string, accessToken: string) =>
-      providerId === 'notion'
-        ? createNotionConnector(createNotionClient(accessToken))
-        : createGoogleDriveConnector(createGoogleDriveClient(accessToken));
-    // M14 (ADR-3): per-provider token service factory (mirrors connectorFactory).
-    // The Microsoft branch is added in T4.2; today Google serves google-drive +
-    // (never-refreshing) notion.
-    const tokenServiceFor = (): typeof tokenService => tokenService;
+    // M13/M14: dispatch the Connector by provider_id (google-drive / notion /
+    // microsoft-365) via the pure, unit-tested factory.
+    const connectorFactory = buildConnectorFactory({
+      'google-drive': (t) => createGoogleDriveConnector(createGoogleDriveClient(t)),
+      notion: (t) => createNotionConnector(createNotionClient(t)),
+      'microsoft-365': (t) => createMicrosoft365Connector(createMicrosoft365Client(t)),
+    });
+    // M14 (ADR-3): per-provider token service — microsoft-365 uses the Entra
+    // refresher when wired; google serves the rest (incl. never-refreshing notion).
+    const tokenServiceFor = buildTokenServiceFor({
+      google: tokenService,
+      ...(mTokenService !== undefined ? { microsoft: mTokenService } : {}),
+    });
     connectorSync = (payload): Promise<void> =>
       syncConnection(
         { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService: tokenServiceFor, emitVersionCreated, connectorFactory },
