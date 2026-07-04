@@ -541,6 +541,8 @@ export interface ConnectorBuilderSet {
   readonly s3: (credentialMaterial: string) => Connector;
   /** M16: the web builder receives the raw plaintext crawl config (no credential). */
   readonly web: (credentialMaterial: string) => Connector;
+  /** M17: the slack builder receives the resolved (never-refreshing) bot token. */
+  readonly slack: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -564,7 +566,9 @@ export function buildConnectorFactory(
               ? builders.s3
               : providerId === 'web'
                 ? builders.web
-                : undefined;
+                : providerId === 'slack'
+                  ? builders.slack
+                  : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -724,7 +728,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -740,6 +744,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/s3-connector.js'),
         import('./server/connectors/web-crawler-connector.js'),
         import('./server/connectors/web-page-fetcher.js'),
+        import('./server/connectors/slack-connector.js'),
+        import('./server/connectors/slack-client.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -800,6 +806,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           // The robots UA token must equal the wire UA (one constant, no drift).
           robotsFor: (origin) => createRobotsChecker(origin, WEB_USER_AGENT, { rawFetch: webRawFetch }),
           onSkip: (e) => log.info('connector.web.page_skipped', e),
+        }),
+      // M17: slack receives the resolved (never-refreshing) bot token; per-channel
+      // skips are logged for auditability.
+      slack: (token) =>
+        createSlackConnector(createSlackClient(token), {
+          onSkip: (e) => log.info('connector.slack.channel_skipped', e),
         }),
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
