@@ -12,7 +12,7 @@ import {
 } from './microsoft365-client.js';
 
 /** Build a fake fetch that maps URL → a queued response (by call order per URL prefix). */
-function routeFetch(routes: Array<{ match: (url: string) => boolean; res: FakeRes | FakeRes[] }>): MicrosoftFetch {
+function routeFetch(routes: { match: (url: string) => boolean; res: FakeRes | FakeRes[] }[]): MicrosoftFetch {
   const counters = new Map<number, number>();
   return vi.fn(async (url: string) => {
     for (let i = 0; i < routes.length; i++) {
