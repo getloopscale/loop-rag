@@ -320,7 +320,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
      framework across BOTH auth axes: OAuth-refresh (M14/M17/M18), non-OAuth API-key/IAM
      (M15), and no-auth crawl (M16). Sequenced by demand × auth-model coverage. -->
 
-## M14 — [ ] Microsoft 365 connector (SharePoint + OneDrive via MS Graph)
+## M14 — [x] Microsoft 365 connector (SharePoint + OneDrive via MS Graph)
 
 **Objective:** Add a **Microsoft 365** connector (one MS Graph OAuth app covering **both OneDrive and SharePoint**) reusing the M12 `Connector` foundation UNCHANGED — a `Microsoft365Connector` adapter + a `microsoft365` provider descriptor + the Microsoft Entra OAuth token exchange. Files map to documents by Graph `driveItem.id` (= `external_id`) via the M11 re-ingest primitive; incremental sync via the Graph **delta query** (`/delta` link ≈ Drive's `changes` cursor). This is the #1 enterprise-demanded source in the research (present in every selective cloud-RAG product — AWS/Azure/Google) and the same OAuth2-refresh pattern as Google Drive, so the framework risk is near-zero.
 
