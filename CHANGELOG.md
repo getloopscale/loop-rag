@@ -10,17 +10,24 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
-- CI: the integration suite (105 tests against real Postgres, incl. the #60/#61 tenant-isolation regression guards) now runs in CI — a new `integration.yml` workflow provisions a `pgvector` service, applies the schema, and runs `test:integration` on every PR + push. A `REQUIRE_INTEGRATION=true` fail-loud guard makes a required lane with an unreachable DB fail red instead of skipping green. Previously the suite was silently skipped in CI (no DB service). (#73)
-- Documentation: ADR 0005 invariant-2 parity caveat closed — `chunks`/`elements`/`document_checkpoints` store-layer `workspace_id` backstop (#60) + retriever 2nd layer (#61) are shipped; looprag now matches loopmem's two-layer tenant isolation on every entity + the retrieval path. (#60, #61)
 
 ### Deprecated
 
 ### Removed
 
 ### Fixed
-- Re-ingest concurrency: two simultaneous re-ingests of the same document (PUT `/v1/documents/:id/raw` or `/:id/url`) no longer race to double-enqueue or clobber each other's `job_id` (lost update). The store now offers an optimistic compare-and-set (`updateIfUnchanged`) that writes only when the row still matches the observed `(status, job_id)`; under `SELECT … FOR UPDATE` the two callers strictly serialize — exactly one wins, the loser gets `409 document_conflict` and never enqueues. Proven with a real two-connection Postgres race. (#71)
 
 ### Security
+
+## [0.0.0-rc.56] - 2026-07-03
+
+### Changed
+- CI: the integration suite (105 tests against real Postgres, incl. the #60/#61 tenant-isolation regression guards) now runs in CI — a new `integration.yml` workflow provisions a `pgvector` service, applies the schema, and runs `test:integration` on every PR + push. A `REQUIRE_INTEGRATION=true` fail-loud guard makes a required lane with an unreachable DB fail red instead of skipping green. Previously the suite was silently skipped in CI (no DB service). (#73)
+- Documentation: ADR 0005 invariant-2 parity caveat closed — `chunks`/`elements`/`document_checkpoints` store-layer `workspace_id` backstop (#60) + retriever 2nd layer (#61) are shipped; looprag now matches loopmem's two-layer tenant isolation on every entity + the retrieval path. (#60, #61)
+
+
+### Fixed
+- Re-ingest concurrency: two simultaneous re-ingests of the same document (PUT `/v1/documents/:id/raw` or `/:id/url`) no longer race to double-enqueue or clobber each other's `job_id` (lost update). The store now offers an optimistic compare-and-set (`updateIfUnchanged`) that writes only when the row still matches the observed `(status, job_id)`; under `SELECT … FOR UPDATE` the two callers strictly serialize — exactly one wins, the loser gets `409 document_conflict` and never enqueues. Proven with a real two-connection Postgres race. (#71)
 
 ## [0.0.0-rc.55] - 2026-07-03
 
