@@ -27,7 +27,7 @@ const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 function fakeClient(overrides: Partial<Microsoft365Client> = {}): Microsoft365Client {
   return {
     listDrives: vi.fn(async () => [] as DriveDescriptor[]),
-    delta: vi.fn(async () => ({ items: [] }) as DeltaResult),
+    delta: vi.fn(async (): Promise<DeltaResult> => ({ items: [] })),
     downloadContent: vi.fn(async () => Buffer.from('')),
     ...overrides,
   };
