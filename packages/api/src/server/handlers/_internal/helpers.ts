@@ -13,8 +13,11 @@ import type PgBoss from 'pg-boss';
 import type { ZodType } from 'zod';
 
 import { isCancellable, type DocumentStatus } from '../../ingest/ingest-state-machine.js';
+import { enqueueIngestJob } from '../../ingest/resolve-ingest.js';
+import { getPrincipal } from '../../middleware/auth.js';
 import { JOB_NAMES } from '../../queue/queue.js';
 import { isInfraRetrieverError } from '../../shared/handler-errors.js';
+import type { DocumentsRepository } from '../../store/documents-store.js';
 
 /**
  * Parse and return the JSON body from a Hono Context.
@@ -148,4 +151,72 @@ export function mapDomainErrorToResponse(
     );
   }
   return undefined;
+}
+
+// ---------- Re-ingest optimistic-concurrency helpers (issue #71/#74/#76) ----------
+// Shared by every re-ingest path (PUT /raw, /url, /file) so all three enforce
+// the same CAS + reset semantics (DRY — Rule 12).
+
+/**
+ * Issue #71: the re-ingest optimistic-concurrency loser. Returned when the store
+ * CAS reports `conflict` — a concurrent re-ingest already mutated the document's
+ * (status, job_id) since this request observed it.
+ */
+export function documentConflict(c: Context, id: string): Response {
+  return c.json(
+    { error: 'document_conflict', id, detail: 'the document was modified by a concurrent re-ingest; retry' },
+    409,
+  );
+}
+
+/**
+ * Issue #74 (EC-1): re-ingest was attempted on a document being deleted.
+ * `deleting→pending` is forbidden; validated at the boundary (fail-fast) → typed 409.
+ */
+export function documentDeleting(c: Context, id: string): Response {
+  return c.json(
+    { error: 'document_deleting', id, detail: 'the document is being deleted and cannot be re-ingested' },
+    409,
+  );
+}
+
+/** The `job_id` a re-ingest CAS conditions on, or null when none is recorded (issue #71). */
+export function observedJobId(metadata: Readonly<Record<string, unknown>>): string | null {
+  return typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
+}
+
+/**
+ * Build the metadata a re-ingest reset writes: existing metadata + new fields,
+ * with `job_id` CLEARED (issue #74 CONC-01) so a reset row `{pending, null}` is
+ * distinguishable from an entry-write throw `{pending, <this job>}` — a stale
+ * worker cannot mistake the re-ingested doc for its own. The fresh `job_id` is
+ * stamped by `enqueueFreshIngestJob`.
+ */
+export function reingestMetadata(
+  existing: Readonly<Record<string, unknown>>,
+  extra: Record<string, unknown>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...existing, ...extra };
+  delete next['job_id'];
+  return next;
+}
+
+/**
+ * Issue #74: enqueue exactly one fresh ingest job for a document a winning
+ * re-ingest just reset to `pending`. Re-reads the post-CAS row so
+ * `enqueueIngestJob` stamps the fresh `job_id` onto current state. Shared by all
+ * three re-ingest paths (#76). `queue` is guaranteed present by the caller's
+ * queue guard; the check is defensive.
+ */
+export async function enqueueFreshIngestJob(
+  c: Context,
+  repository: DocumentsRepository,
+  queue: PgBoss | undefined,
+  id: string,
+): Promise<void> {
+  if (queue === undefined) return;
+  const pending = await repository.get(getPrincipal(c).workspaceId, id);
+  if (pending !== undefined) {
+    await enqueueIngestJob(getPrincipal(c).workspaceId, queue, repository, pending);
+  }
 }
