@@ -7,12 +7,13 @@
  *
  * Requires: LOOPRAG_PG_URI (real pgvector + pg-boss).
  */
-import { describe, expect, it, beforeEach, afterAll } from 'vitest';
+import { expect, it, beforeEach, afterAll } from 'vitest';
 
 import { createTestApp as createApp } from './_helpers/auth.js';
 import { getPool, setupCleanDb } from './_helpers/db.js';
-
-const describeIntegration = process.env['LOOPRAG_PG_URI'] ? describe : describe.skip;
+// Shared gate (issue #73): the fail-loud guard lives in env.js, so use it here
+// instead of an inline `describe.skip` that would silently skip in a required lane.
+import { describeIntegration } from './_helpers/env.js';
 
 describeIntegration('Webhook CRUD + delivery integration (R4.1.6)', () => {
   setupCleanDb({ beforeEach, afterAll });

@@ -782,3 +782,82 @@ describe('PUT /v1/documents/:id/url — cancel only after a successful fetch (is
     expect(queue.cancel).toHaveBeenCalledWith('ingest_document', 'job-abc');
   });
 });
+
+// Issue #71 — a concurrent re-ingest loser (the store CAS reports `conflict`)
+// gets 409 document_conflict and never enqueues; the winner still returns 202
+// with exactly one enqueue. The store-level two-connection race is proven in the
+// integration suite (documents-reingest-pg); here we assert the handler wiring
+// on each CAS outcome.
+describe('PUT /:id/raw + /:id/url — 409 on optimistic-concurrency conflict (issue #71)', () => {
+  async function appWith(repo: ReturnType<typeof createInMemoryDocumentsRepository>, queue: PgBoss, fetcher: (u: string) => Promise<string>) {
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import('../../src/server/handlers/documents.js');
+    registerDocumentsRoutes(app, { repository: repo, queue, fetcher, dnsResolver: fakeDns(['93.184.216.34']) });
+    return app;
+  }
+  async function seedReady(): Promise<{ repo: ReturnType<typeof createInMemoryDocumentsRepository>; id: string }> {
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    await repo.update('default', doc.id, { status: 'ready' });
+    return { repo, id: doc.id };
+  }
+
+  it('PUT /:id/raw → 409 document_conflict when the CAS reports conflict, no enqueue', async () => {
+    const { repo, id } = await seedReady();
+    vi.spyOn(repo, 'updateIfUnchanged').mockResolvedValue({ outcome: 'conflict' });
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'new raw body' }),
+    });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_conflict');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
+  it('PUT /:id/url → 409 document_conflict when the CAS reports conflict (after a successful fetch), no enqueue', async () => {
+    const { repo, id } = await seedReady();
+    vi.spyOn(repo, 'updateIfUnchanged').mockResolvedValue({ outcome: 'conflict' });
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('fetched body'));
+    const res = await app.request(`/v1/documents/${id}/url`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/doc' }),
+    });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_conflict');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
+  it('PUT /:id/raw → 404 document_not_found when the CAS reports not_found (row deleted mid-flight)', async () => {
+    const { repo, id } = await seedReady();
+    vi.spyOn(repo, 'updateIfUnchanged').mockResolvedValue({ outcome: 'not_found' });
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'new raw body' }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('document_not_found');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
+  it('PUT /:id/raw success path — CAS reports updated → 202 with exactly one enqueue (no regression)', async () => {
+    const { repo, id } = await seedReady();
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'new raw body' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.send).toHaveBeenCalledOnce();
+  });
+});
