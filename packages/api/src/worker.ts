@@ -724,7 +724,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -786,7 +786,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     // M13/M14/M15: dispatch the Connector by provider_id via the pure, unit-tested
     // factory. OAuth builders receive a resolved access token; the s3 builder
     // receives the raw decrypted credential JSON (parsed + validated into an S3 config).
-    // M16: one SSRF-pinned raw-fetch transport shared by the web fetcher + robots.
+    // M16: ONE SSRF-pinned raw-fetch transport genuinely shared by the page fetcher
+    // AND the robots checker (the same undici Agent — one IP-pinning transport).
     const webRawFetch = createUndiciRawFetch();
     const connectorFactory = buildConnectorFactory({
       'google-drive': (t) => createGoogleDriveConnector(createGoogleDriveClient(t)),
@@ -795,8 +796,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       s3: (cred) => createS3Connector(createS3Client(parseS3Config(cred))),
       web: (cfg) =>
         createWebCrawlerConnector(parseWebConfig(cfg), {
-          fetcher: createUndiciPageFetcher(),
-          robotsFor: (origin) => createRobotsChecker(origin, 'TheoRAGBot/1.0', { rawFetch: webRawFetch }),
+          fetcher: createUndiciPageFetcher(webRawFetch),
+          // The robots UA token must equal the wire UA (one constant, no drift).
+          robotsFor: (origin) => createRobotsChecker(origin, WEB_USER_AGENT, { rawFetch: webRawFetch }),
+          onSkip: (e) => log.info('connector.web.page_skipped', e),
         }),
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
