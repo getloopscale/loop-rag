@@ -10,7 +10,7 @@ import type { SourceRef } from 'looprag/connectors';
 
 import { SourceUnavailableError } from './connector-sync.js';
 import { createS3Connector } from './s3-connector.js';
-import { S3ObjectNotFoundError, type S3ListResult, type S3SourceClient } from './s3-client.js';
+import { S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
 
 function fakeClient(over: Partial<S3SourceClient> = {}): S3SourceClient {
   return {
@@ -79,6 +79,33 @@ describe('S3Connector', () => {
     await expect(
       conn.fetch({ externalId: 'gone.txt', name: 'gone.txt', mimeType: 'text/plain' }),
     ).rejects.toBeInstanceOf(SourceUnavailableError);
+  });
+
+  it('an OVERSIZED object surfaces a per-source skip (poison-pill guard, not a whole-run failure)', async () => {
+    const fetch = vi.fn(async () => { throw new S3ObjectTooLargeError('big.txt', 999, 100); });
+    const conn = createS3Connector(fakeClient({ fetch }));
+    await expect(
+      conn.fetch({ externalId: 'big.txt', name: 'big.txt', mimeType: 'text/plain' }),
+    ).rejects.toBeInstanceOf(SourceUnavailableError);
+  });
+
+  it('an UNPARSEABLE object (FileParseError) surfaces a per-source skip', async () => {
+    // a .pdf key whose bytes are not a valid PDF → fileToText throws FileParseError.
+    const fetch = vi.fn(async () => Buffer.from('not a pdf'));
+    const conn = createS3Connector(fakeClient({ fetch }));
+    await expect(
+      conn.fetch({ externalId: 'corrupt.pdf', name: 'corrupt.pdf', mimeType: 'application/pdf' }),
+    ).rejects.toBeInstanceOf(SourceUnavailableError);
+  });
+
+  it('a CONNECTION-scoped error (not object-scoped) still propagates (fail-closed)', async () => {
+    // A generic error (e.g. a throttle/auth failure surfaced by the client) is NOT a
+    // per-source skip — it must fail the whole run so the cursor is not advanced.
+    const fetch = vi.fn(async () => { throw new Error('boom'); });
+    const conn = createS3Connector(fakeClient({ fetch }));
+    await expect(
+      conn.fetch({ externalId: 'a.txt', name: 'a.txt', mimeType: 'text/plain' }),
+    ).rejects.not.toBeInstanceOf(SourceUnavailableError);
   });
 
   it('test_discover_empty_bucket', async () => {

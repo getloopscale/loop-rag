@@ -18,7 +18,7 @@ import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microso
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
 import { createS3Connector } from './s3-connector.js';
-import { S3ObjectNotFoundError, type S3ListResult, type S3SourceClient } from './s3-client.js';
+import { createS3Client, parseS3Config, S3ApiError, S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
 
@@ -362,11 +362,16 @@ describe('connector-sync (M12 T4.2)', () => {
       collection_id: COL, provider_id: 's3',
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
-    const oauthSvc = fakeTokenService();
+    // A tokenService factory SPY that records the provider it was asked about and
+    // returns undefined for the non-OAuth provider (the seam under test). If the seam
+    // regressed and tried to resolve a token, `resolveAccessToken` on this would fire.
+    const resolveSpy = vi.fn(async (): Promise<{ accessToken: string }> => ({ accessToken: 'SHOULD-NOT-BE-USED' }));
+    const oauthStub: OAuthTokenService = { resolveAccessToken: resolveSpy };
+    const tokenServiceSpy = vi.fn((providerId: string) => (providerId === 's3' ? undefined : oauthStub));
     let receivedCredential: string | undefined;
     const d: ConnectorSyncDeps = {
       connectionsRepo, documentsRepo, vault,
-      tokenService: () => undefined, // non-OAuth provider
+      tokenService: tokenServiceSpy,
       connectorFactory: (_providerId, credentialMaterial) => {
         receivedCredential = credentialMaterial;
         // a trivial connector that discovers nothing (we only assert the credential wiring)
@@ -378,10 +383,12 @@ describe('connector-sync (M12 T4.2)', () => {
       },
     };
     await syncConnection(d, WS, conn.id);
-    // the connector got the RAW decrypted credential, not a resolved access token
+    // the token service factory WAS consulted for 's3' (and returned undefined)...
+    expect(tokenServiceSpy).toHaveBeenCalledWith('s3');
+    // ...the connector got the RAW decrypted credential, not a resolved access token...
     expect(receivedCredential).toBe(rawCred);
-    // the OAuth token service was NEVER invoked
-    expect(oauthSvc.resolveAccessToken).not.toHaveBeenCalled();
+    // ...and no token was ever resolved (the OAuth step was genuinely skipped).
+    expect(resolveSpy).not.toHaveBeenCalled();
   });
 
   it('test_oauth_provider_still_resolves_token_unchanged', async () => {
@@ -484,12 +491,17 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(tokenSpy).toHaveBeenCalledWith('s3');
   });
 
-  it('T5.1 — an unchanged S3 re-sync is a no-op; a changed object version-bumps', async () => {
+  it('T5.1 — an unchanged S3 re-sync is a no-op (content-addressed dedup)', async () => {
     const { conn, documentsRepo, depsFor } = await seedS3();
     await syncConnection(depsFor(fakeS3(oneObjectList(), 'same body')), WS, conn.id);
     const unchanged = await syncConnection(depsFor(fakeS3(oneObjectList(), 'same body')), WS, conn.id);
     expect(unchanged.bumped).toBe(0);
     expect((await documentsRepo.checkExternalId(WS, COL, S3_KEY))?.version).toBe(1);
+  });
+
+  it('T5.1 — a changed S3 object version-bumps', async () => {
+    const { conn, documentsRepo, depsFor } = await seedS3();
+    await syncConnection(depsFor(fakeS3(oneObjectList(), 'v1 body')), WS, conn.id);
     const changed = await syncConnection(depsFor(fakeS3(oneObjectList(), 'CHANGED body')), WS, conn.id);
     expect(changed.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, S3_KEY))?.version).toBe(2);
@@ -510,8 +522,48 @@ describe('connector-sync (M12 T4.2)', () => {
     const res = await syncConnection(depsFor(fakeS3(list, '', { fetch })), WS, conn.id);
     // the vanished object is skipped; the other is ingested; the run does NOT fail
     expect(res.ingested).toBe(1);
+    expect(res.skippedSources).toBe(1);
     expect(res.status).toBe('active');
     expect(await documentsRepo.checkExternalId(WS, COL, 'gone.txt')).toBeUndefined();
     expect(await documentsRepo.checkExternalId(WS, COL, 'ok.txt')).toBeDefined();
+  });
+
+  it('T5.1 (PIPE-01) — an OVERSIZED object is skipped (poison-pill guard); the sweep completes active', async () => {
+    const { conn, documentsRepo, depsFor } = await seedS3();
+    const list = vi.fn(async (): Promise<S3ListResult> => ({
+      objects: [{ key: 'huge.txt', size: 9_999_999 }, { key: 'ok.txt', size: 2 }],
+    }));
+    let call = 0;
+    const fetch = vi.fn(async () => {
+      call += 1;
+      if (call === 1) throw new S3ObjectTooLargeError('huge.txt', 9_999_999, 100);
+      return Buffer.from('ok body');
+    });
+    const res = await syncConnection(depsFor(fakeS3(list, '', { fetch })), WS, conn.id);
+    expect(res.ingested).toBe(1);
+    expect(res.skippedSources).toBe(1);
+    expect(res.status).toBe('active'); // one bad object did NOT wedge the whole sweep
+    expect(await documentsRepo.checkExternalId(WS, COL, 'ok.txt')).toBeDefined();
+  });
+
+  it('T5.1 (PIPE-02) — a corrupt stored S3 credential flips the connection to error, never stuck in syncing', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A malformed credential blob (not valid JSON) → parseS3Config throws at factory time.
+    const enc = vault.encrypt('this-is-not-json');
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 's3',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault,
+      tokenService: () => undefined,
+      // the REAL factory: parseS3Config throws on the corrupt blob.
+      connectorFactory: (providerId, cred) =>
+        providerId === 's3' ? createS3Connector(createS3Client(parseS3Config(cred))) : createGoogleDriveConnector(fakeDrive()),
+    };
+    await expect(syncConnection(d, WS, conn.id)).rejects.toBeInstanceOf(S3ApiError);
+    // the connection is 'error' (recoverable via retry) — NOT stuck in 'syncing' forever.
+    expect((await connectionsRepo.get(WS, conn.id))?.status).toBe('error');
   });
 });
