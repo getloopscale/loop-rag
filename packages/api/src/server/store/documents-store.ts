@@ -186,6 +186,8 @@ function rejectIfIllegalTransition(
     assertTransition(from, to, context);
     return undefined;
   } catch (err) {
+    // assertTransition only ever throws Error; the narrowing satisfies
+    // @typescript-eslint/prefer-promise-reject-errors (err is `unknown` here).
     return Promise.reject(err instanceof Error ? err : new Error(String(err)));
   }
 }

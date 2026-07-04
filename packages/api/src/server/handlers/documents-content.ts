@@ -136,6 +136,11 @@ export function registerDocumentsContentRoutes(
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
+    // Issue #74 (EC-1): fail-fast reject a doc being deleted — `deleting→pending`
+    // is forbidden; return a typed 409 rather than a 500 (parity with PUT /raw + /url).
+    if (doc.status === 'deleting') {
+      return c.json({ error: 'document_deleting', id, detail: 'the document is being deleted and cannot be re-ingested' }, 409);
+    }
 
     const body = await c.req.parseBody();
     const file = body['file'];
@@ -163,8 +168,8 @@ export function registerDocumentsContentRoutes(
       throw err;
     }
 
-    // EC-3: cancel active job (DRY via tryCancelActiveJob)
-    await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
+    // EC-3: best-effort cancel active job (DRY via tryCancelActiveJob)
+    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
     // EC-2: delete old chunks
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);

@@ -87,7 +87,10 @@ const TRANSITIONS: Readonly<Record<DocumentStatus, ReadonlySet<DocumentStatus>>>
   });
 
 // EC-1: ready removed from TERMINAL — it now has ready→pending for content
-// replacement. failed stays terminal (retry uses failed→processing, not pending).
+// replacement. `failed` stays in TERMINAL for the worker's idempotent-skip
+// semantics (isTerminal), but is NOT a dead-end: it has out-edges failed→
+// processing (retry, same content) and, since #74, failed→pending (re-ingest
+// reset, new content).
 const TERMINAL: ReadonlySet<DocumentStatus> = Object.freeze(
   new Set<DocumentStatus>(['failed', 'deleting']),
 );
@@ -114,10 +117,14 @@ export function canTransition(from: DocumentStatus, to: DocumentStatus): boolean
  * transition). `context` is the caller's identity (e.g.
  * `PostgresDocumentsRepository.update`) so the message pinpoints the source.
  *
- * #74: this is the single enforcement point shared by BOTH the Postgres and the
- * in-memory stores — the in-memory double being more permissive than PG is what
- * let the re-ingest 500 (and the stuck-in-pending) ship undetected. DRY: 2 PG
- * call-sites + 2 in-memory call-sites route through here.
+ * #74: the shared enforcement point for the `update` / `updateIfUnchanged` write
+ * paths of BOTH the Postgres and the in-memory stores — the in-memory double
+ * being more permissive than PG is what let the re-ingest 500 (and the
+ * stuck-in-pending) ship undetected. DRY: 2 PG call-sites + 2 in-memory
+ * call-sites route through here. (The M11 `updateWithVersionBump` external_id
+ * path resets to `pending` directly and is intentionally not routed through
+ * here — all `*→pending` reset edges except `deleting` are legal, and that path
+ * has its own idempotency semantics.)
  */
 export function assertTransition(
   from: DocumentStatus,
