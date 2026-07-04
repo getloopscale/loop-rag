@@ -140,4 +140,39 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toBe('document_deleting');
   });
+
+  // Issue #76 — PUT /file at #71 optimistic-concurrency parity: a concurrent
+  // re-ingest loser (CAS reports conflict) gets 409 and does NOT enqueue.
+  it('re-ingest whose CAS reports conflict → 409 document_conflict, no enqueue (#76)', async () => {
+    const { vi } = await import('vitest');
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    await repo.update('default', doc.id, { status: 'processing' });
+    await repo.update('default', doc.id, { status: 'ready' });
+    vi.spyOn(repo, 'updateIfUnchanged').mockResolvedValue({ outcome: 'conflict' });
+    const send = vi.fn(async () => 'j');
+    const app = makeApp({ queue: { send } as never, documentsRepository: repo });
+    const form = new FormData();
+    form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
+    const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_conflict');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('re-ingest success → 202 with exactly one enqueue via the CAS (#76 no regression)', async () => {
+    const { vi } = await import('vitest');
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    await repo.update('default', doc.id, { status: 'processing' });
+    await repo.update('default', doc.id, { status: 'ready' });
+    const send = vi.fn(async () => 'jfresh');
+    const app = makeApp({ queue: { send } as never, documentsRepository: repo });
+    const form = new FormData();
+    form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
+    const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
+    expect(res.status).toBe(202);
+    expect(send).toHaveBeenCalledOnce();
+    expect((await repo.get('default', doc.id))?.status).toBe('pending');
+  });
 });
