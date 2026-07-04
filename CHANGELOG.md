@@ -8,8 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Slack connector (OAuth2 bot token — conversational knowledge): `POST /v1/connectors/slack/connect` stores an encrypted, workspace-scoped bot token (long-lived, no refresh — the same no-refresh pattern as Notion), and background sync incrementally ingests messages + threads from the channels the bot is a member of. Each thread (root + replies) or standalone message is ingested by `{channel}:{ts}`, mention/link syntax is rendered to readable text, and the sync is resilient to Slack throttling (honors `Retry-After`), a removed-from-channel bot (skips that channel), and a revoked token (fails closed). Requires a Slack bot token with `channels:history`/`channels:read` scopes. (#M17)
-- Web-crawler (`web`) connector — the first NO-AUTH source: `POST /v1/connectors/web/connect` stores only a crawl config (seed URL + depth/page bounds) with NO credential and NO vault required, and background sync crawls a bounded, same-host BFS frontier from the seed (respecting `robots.txt`), ingesting each page by URL. A load-bearing SSRF guard blocks private/loopback/link-local/cloud-metadata IPs on every fetch and every redirect hop (IP-pinned via undici to defeat DNS rebinding); per-page 404/timeout/non-HTML/oversized pages are skipped without aborting the crawl. Proves the connector framework is auth-model-agnostic across all three axes (oauth2 / api-key / none) — the sync skips both the token service AND credential decryption for no-credential providers. (#M16)
 
 ### Changed
 
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.59] - 2026-07-04
+
+### Added
+- Slack connector (OAuth2 bot token — conversational knowledge): `POST /v1/connectors/slack/connect` stores an encrypted, workspace-scoped bot token (long-lived, no refresh — the same no-refresh pattern as Notion), and background sync incrementally ingests messages + threads from the channels the bot is a member of. Each thread (root + replies) or standalone message is ingested by `{channel}:{ts}`, mention/link syntax is rendered to readable text, and the sync is resilient to Slack throttling (honors `Retry-After`), a removed-from-channel bot (skips that channel), and a revoked token (fails closed). Requires a Slack bot token with `channels:history`/`channels:read` scopes. (#M17)
+- Web-crawler (`web`) connector — the first NO-AUTH source: `POST /v1/connectors/web/connect` stores only a crawl config (seed URL + depth/page bounds) with NO credential and NO vault required, and background sync crawls a bounded, same-host BFS frontier from the seed (respecting `robots.txt`), ingesting each page by URL. A load-bearing SSRF guard blocks private/loopback/link-local/cloud-metadata IPs on every fetch and every redirect hop (IP-pinned via undici to defeat DNS rebinding); per-page 404/timeout/non-HTML/oversized pages are skipped without aborting the crawl. Proves the connector framework is auth-model-agnostic across all three axes (oauth2 / api-key / none) — the sync skips both the token service AND credential decryption for no-credential providers. (#M16)
 
 ## [0.0.0-rc.58] - 2026-07-04
 
