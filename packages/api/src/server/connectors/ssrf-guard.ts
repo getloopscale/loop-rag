@@ -29,13 +29,13 @@ export class SsrfBlockedError extends Error {
 }
 
 /** Resolve a host to its addresses (injected for hermetic tests; default = `dns.lookup`). */
-export type HostResolver = (host: string) => Promise<{ address: string }[]>;
+export type HostResolver = (host: string) => Promise<{ address: string; family?: number }[]>;
 
-const defaultResolve: HostResolver = (host) =>
+export const defaultResolve: HostResolver = (host) =>
   new Promise((resolve, reject) => {
     dnsLookup(host, { all: true }, (err, addresses) => {
       if (err) reject(err);
-      else resolve(addresses.map((a) => ({ address: a.address })));
+      else resolve(addresses.map((a) => ({ address: a.address, family: a.family })));
     });
   });
 

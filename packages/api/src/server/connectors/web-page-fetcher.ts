@@ -12,14 +12,32 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/web-crawler-connector-blueprint.md § 5-6
  */
-import { lookup as dnsLookup } from 'node:dns';
-
 import robotsParser from 'robots-parser';
 import { Agent } from 'undici';
 
-import { assertPublicUrl, isPublicIp, SsrfBlockedError, type HostResolver } from './ssrf-guard.js';
+import { assertPublicUrl, defaultResolve, isPublicIp, SsrfBlockedError, type HostResolver } from './ssrf-guard.js';
 
 export { SsrfBlockedError } from './ssrf-guard.js';
+
+/** A page whose body exceeded the byte cap — typed so the crawler can skip it (not abort). */
+export class PageTooLargeError extends Error {
+  readonly url: string;
+  constructor(url: string, cap: number) {
+    super(`page body too large (> ${cap} bytes): ${url}`);
+    this.name = 'PageTooLargeError';
+    this.url = url;
+  }
+}
+
+/** A page whose redirect chain exceeded the hop cap — typed so the crawler can skip it. */
+export class TooManyRedirectsError extends Error {
+  readonly url: string;
+  constructor(url: string, cap: number) {
+    super(`too many redirects (> ${cap}): ${url}`);
+    this.name = 'TooManyRedirectsError';
+    this.url = url;
+  }
+}
 
 const USER_AGENT = 'TheoRAGBot/1.0 (+https://usetheo.dev/bot)';
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024; // 5 MiB per page (OOM guard)
@@ -95,7 +113,7 @@ export async function fetchPageVia(startUrl: string, opts: FetchPageOpts): Promi
       return null; // non-HTML — skip (binary/pdf/etc.)
     }
 
-    const body = await readCapped(res.body, maxBytes);
+    const body = await readCapped(res.body, maxBytes, url);
     return {
       status: res.status,
       contentType,
@@ -103,13 +121,14 @@ export async function fetchPageVia(startUrl: string, opts: FetchPageOpts): Promi
       ...(res.headers.get('last-modified') !== null ? { lastModified: res.headers.get('last-modified') as string } : {}),
     };
   }
-  throw new Error(`too many redirects (> ${maxRedirects}) starting from ${startUrl}`);
+  throw new TooManyRedirectsError(startUrl, maxRedirects);
 }
 
 /** Stream the body, aborting once cumulative bytes exceed the cap (never trust Content-Length). */
 async function readCapped(
   body: Awaited<ReturnType<RawFetch>>['body'],
   maxBytes: number,
+  url = '',
 ): Promise<string> {
   if (body === null) return '';
   const reader = body.getReader();
@@ -121,7 +140,7 @@ async function readCapped(
       if (done || value === undefined) break;
       received += value.byteLength;
       if (received > maxBytes) {
-        throw new Error(`page body too large (> ${maxBytes} bytes)`);
+        throw new PageTooLargeError(url, maxBytes);
       }
       chunks.push(value);
     }
@@ -138,17 +157,20 @@ async function readCapped(
 export async function createRobotsChecker(
   origin: string,
   userAgent: string,
-  deps: { rawFetch: RawFetch },
+  deps: { rawFetch: RawFetch; resolve?: HostResolver },
 ): Promise<RobotsChecker> {
   const robotsUrl = new URL('/robots.txt', origin).href;
   let status = 0;
   let text = '';
   try {
+    // SSRF-guard the robots.txt fetch too (parity with page fetches) — the very
+    // first origin request of a sweep must not skip the strict guard.
+    await assertPublicUrl(robotsUrl, deps.resolve !== undefined ? { resolve: deps.resolve } : {});
     const res = await deps.rawFetch(robotsUrl);
     status = res.status;
     text = res.body === null ? '' : await readCapped(res.body, 512 * 1024);
   } catch {
-    status = 599; // treat a fetch failure as a server error → conservative disallow
+    status = 599; // treat a fetch/guard failure as a server error → conservative disallow
   }
   if (status === 404) {
     return { isAllowed: () => true }; // no robots.txt ⇒ allow all
@@ -163,28 +185,45 @@ export async function createRobotsChecker(
 }
 
 /**
+ * The undici `connect.lookup` callback: resolve the host, reject if ANY resolved
+ * address is non-public (mirrors `assertPublicUrl`'s strict mixed-record policy), and
+ * PIN a validated public address (closes the DNS-rebind TOCTOU — fetch does no second
+ * lookup). Injectable resolver for hermetic tests. Pure of `fetch`.
+ */
+export async function pinPublicIp(
+  host: string,
+  resolve: HostResolver,
+): Promise<{ address: string; family: number }> {
+  const answers = await resolve(host);
+  if (answers.length === 0) {
+    throw new SsrfBlockedError(`host does not resolve: ${host}`, host);
+  }
+  // strict: reject if ANY answer is non-public (a mixed public+private record set).
+  for (const { address } of answers) {
+    if (!isPublicIp(address)) {
+      throw new SsrfBlockedError(`host resolves to a non-public IP (${address}): ${host}`, host);
+    }
+  }
+  const first = answers[0]!;
+  return { address: first.address, family: first.family ?? (first.address.includes(':') ? 6 : 4) };
+}
+
+/**
  * Production `RawFetch`: native fetch through an undici Agent whose `connect.lookup`
  * resolves + validates + PINS the IP (defense in depth beyond `assertPublicUrl` — it
  * closes the DNS-rebind TOCTOU window by eliminating fetch's second lookup). Manual
- * redirects (`redirect:'manual'`) + a per-request timeout.
+ * redirects (`redirect:'manual'`) + a per-request timeout. The resolver is injectable
+ * for hermetic tests of the pinning callback.
  */
-export function createUndiciRawFetch(): RawFetch {
+export function createUndiciRawFetch(deps: { resolve?: HostResolver } = {}): RawFetch {
+  const resolve = deps.resolve ?? defaultResolve;
   const agent = new Agent({
     connect: {
-      // validate + pin every resolved address before the socket connects.
       lookup: (host, _options, callback) => {
-        dnsLookup(host, { all: true }, (err, addresses) => {
-          if (err) {
-            callback(err, '', 0);
-            return;
-          }
-          const safe = addresses.find((a) => isPublicIp(a.address));
-          if (safe === undefined) {
-            callback(new SsrfBlockedError(`no public IP for ${host}`, host), '', 0);
-            return;
-          }
-          callback(null, safe.address, safe.family);
-        });
+        pinPublicIp(host, resolve).then(
+          ({ address, family }) => callback(null, address, family),
+          (err: Error) => callback(err, '', 0),
+        );
       },
     },
   });
@@ -205,9 +244,8 @@ export function createUndiciRawFetch(): RawFetch {
   };
 }
 
-/** The production `PageFetcher` bound to the SSRF-pinned undici transport. */
-export function createUndiciPageFetcher(): PageFetcher {
-  const rawFetch = createUndiciRawFetch();
+/** The production `PageFetcher` bound to a shared SSRF-pinned undici transport. */
+export function createUndiciPageFetcher(rawFetch: RawFetch = createUndiciRawFetch()): PageFetcher {
   return { fetchPage: (url: string) => fetchPageVia(url, { rawFetch }) };
 }
 

@@ -28,6 +28,10 @@ describe('isPublicIp', () => {
     expect(isPublicIp('fe80::1')).toBe(false); // ipv6 link-local
     expect(isPublicIp('::ffff:127.0.0.1')).toBe(false); // IPv4-mapped loopback (un-mapped + re-checked)
     expect(isPublicIp('::ffff:8.8.8.8')).toBe(true); // IPv4-mapped public
+    expect(isPublicIp('2606:4700:4700::1111')).toBe(true); // native public IPv6
+    expect(isPublicIp('0.0.0.0')).toBe(false); // unspecified
+    expect(isPublicIp('255.255.255.255')).toBe(false); // broadcast
+    expect(isPublicIp('224.0.0.1')).toBe(false); // multicast
     expect(isPublicIp('not-an-ip')).toBe(false); // unparseable → deny
   });
 });
@@ -73,6 +77,20 @@ describe('assertPublicUrl', () => {
   it('test_ssrf_blocks_when_host_does_not_resolve', async () => {
     await expect(assertPublicUrl('http://nxdomain.test/', { resolve: fakeResolve([]) }))
       .rejects.toBeInstanceOf(SsrfBlockedError);
+  });
+
+  it('test_ssrf_blocks_malformed_url', async () => {
+    await expect(assertPublicUrl('ht tp://[', { resolve: fakeResolve(['8.8.8.8']) }))
+      .rejects.toThrow(/malformed URL/);
+  });
+
+  it('the SsrfBlockedError message distinguishes the block reason + carries the url', async () => {
+    await expect(assertPublicUrl('file:///x', { resolve: fakeResolve(['8.8.8.8']) })).rejects.toThrow(/scheme not allowed/);
+    await expect(assertPublicUrl('http://h/', { resolve: fakeResolve(['10.0.0.1']) })).rejects.toThrow(/non-public IP/);
+    await expect(assertPublicUrl('http://h/', { resolve: fakeResolve([]) })).rejects.toThrow(/does not resolve/);
+    await assertPublicUrl('http://h/', { resolve: fakeResolve(['10.0.0.1']) }).catch((e: SsrfBlockedError) => {
+      expect(e.url).toBe('http://h/');
+    });
   });
 
   it('test_ssrf_allows_public', async () => {
