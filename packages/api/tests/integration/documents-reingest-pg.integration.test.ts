@@ -184,3 +184,115 @@ describeIntegration('issue #71 — updateIfUnchanged optimistic concurrency', ()
     expect(['JA', 'JB']).toContain(persistedJobId);
   });
 });
+
+// Issue #74 — re-ingest of a non-`ready` document against REAL Postgres: every
+// source state ends in `pending` with one FRESH job (never 500, never stuck);
+// `deleting` is a typed 409. HTTP-level via createApp so the handler enqueue
+// policy + the deleting fail-fast are proven end-to-end on real PG — the exact
+// path the in-memory suite masked.
+describeIntegration('issue #74 — PUT re-ingest of a non-ready doc → Postgres', () => {
+  setupCleanDb({ beforeEach, afterAll });
+
+  const DOC = 'doc_reingest74';
+  async function seedState(status: 'pending' | 'processing' | 'failed' | 'deleting', jobId: string | null): Promise<void> {
+    await seedCollection('col_r74');
+    const pool = await getPool();
+    const meta = jobId === null ? {} : { job_id: jobId };
+    await pool.query(
+      "INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type, metadata) VALUES ($1,'default','col_r74',$2,'d','raw',$3::jsonb)",
+      [DOC, status, JSON.stringify(meta)],
+    );
+  }
+  async function persistedJobId(): Promise<unknown> {
+    const row = await (await getPool()).query<{ metadata: { job_id?: string } }>(
+      'SELECT metadata FROM documents WHERE id = $1',
+      [DOC],
+    );
+    return row.rows[0]?.metadata.job_id;
+  }
+
+  it('re-ingest of a `processing` doc → 202, cancels the in-flight job, ends `pending` with one fresh non-empty job_id', async () => {
+    await seedState('processing', 'job-old');
+    const queue = makeFakeQueue();
+    const app = createApp({ pool: await getPool(), queue });
+    const res = await app.request(`/v1/documents/${DOC}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'fresh real-pg content' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.cancel).toHaveBeenCalledWith('ingest_document', 'job-old');
+    expect(queue.send).toHaveBeenCalledOnce();
+    const pool = await getPool();
+    const row = await pool.query('SELECT status FROM documents WHERE id = $1', [DOC]);
+    expect(row.rows[0].status).toBe('pending');
+    const jid = await persistedJobId();
+    expect(typeof jid).toBe('string');
+    expect((jid as string).length).toBeGreaterThan(0); // EC-2: never a null job_id
+  });
+
+  it('re-ingest of a `failed` doc carrying a stale job_id → 202, no cancel, one fresh job overwrites the stale id (EC-3)', async () => {
+    await seedState('failed', 'stale-old');
+    const queue = makeFakeQueue();
+    const app = createApp({ pool: await getPool(), queue });
+    const res = await app.request(`/v1/documents/${DOC}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'retry content' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.cancel).not.toHaveBeenCalled(); // failed is not cancellable
+    expect(queue.send).toHaveBeenCalledOnce();
+    const jid = await persistedJobId();
+    expect(jid).not.toBe('stale-old'); // overwritten by the fresh job
+    expect(typeof jid).toBe('string');
+  });
+
+  it('re-ingest of a `pending` doc via /url → 202, ends `pending` with one fresh job', async () => {
+    await seedState('pending', 'job-queued');
+    const queue = makeFakeQueue();
+    // Inject a resolving fetcher + fake DNS so the /url path is deterministic
+    // and sandbox-independent (the real network can't reach example.com here).
+    const app = createApp({
+      pool: await getPool(),
+      queue,
+      documentsFetcher: () => Promise.resolve('fetched real-pg content'),
+      documentsDnsResolver: { resolve4: () => Promise.resolve(['93.184.216.34']), resolve6: () => Promise.resolve([]) },
+    });
+    const res = await app.request(`/v1/documents/${DOC}/url`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/doc' }),
+    });
+    expect(res.status).toBe(202);
+    expect(queue.send).toHaveBeenCalledOnce();
+    const pool = await getPool();
+    const row = await pool.query('SELECT status FROM documents WHERE id = $1', [DOC]);
+    expect(row.rows[0].status).toBe('pending');
+  });
+
+  it('re-ingest of a `deleting` doc → 409 document_deleting, no cancel, no enqueue, NEVER a 500 (EC-1)', async () => {
+    await seedState('deleting', null);
+    const queue = makeFakeQueue();
+    const app = createApp({ pool: await getPool(), queue });
+    const res = await app.request(`/v1/documents/${DOC}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'no-op' }),
+    });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_deleting');
+    expect(queue.send).not.toHaveBeenCalled();
+    expect(queue.cancel).not.toHaveBeenCalled();
+  });
+
+  it('CONCURRENCY (EC-4): two racing re-ingests of a `processing` doc → exactly one updated, one conflict (FOR UPDATE serializes the new edge)', async () => {
+    await seedState('processing', 'job-old');
+    const repo = createPostgresDocumentsRepository(await getPool());
+    const [a, b] = await Promise.all([
+      repo.updateIfUnchanged('default', DOC, { status: 'pending', metadata: { job_id: 'JA' } }, { status: 'processing', jobId: 'job-old' }),
+      repo.updateIfUnchanged('default', DOC, { status: 'pending', metadata: { job_id: 'JB' } }, { status: 'processing', jobId: 'job-old' }),
+    ]);
+    expect([a.outcome, b.outcome].sort()).toEqual(['conflict', 'updated']);
+  });
+});
