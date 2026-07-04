@@ -8,8 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Amazon S3 connector (static IAM access-key/secret — the first NON-OAuth source): `POST /v1/connectors/s3/connect` stores encrypted, workspace-scoped S3 credentials + bucket/prefix config, and background sync incrementally ingests bucket objects (paginated via the S3 continuation token) into the collection, extracting each supported object to text. Objects map to documents by S3 key; unchanged objects are a no-op (content-addressed dedup), changed objects version-bump, and an object deleted mid-sync is skipped gracefully. Proves the connector framework is auth-model-agnostic — the OAuth token step is skipped for API-key providers. Requires only `CONNECTOR_VAULT_KEY` (no OAuth app env). (#M15)
-- Microsoft 365 connector (SharePoint + OneDrive via Microsoft Graph): `POST /v1/connectors/microsoft-365/connect` stores an encrypted, workspace-scoped OAuth `refresh_token`, and background sync incrementally ingests documents across the user's OneDrive plus every connected SharePoint document library using Graph delta queries. New / changed files are ingested and extracted to text; removed files are deleted from the collection; the sync is resilient to Microsoft throttling (honors `Retry-After`) and token rotation. Requires `MICROSOFT_OAUTH_CLIENT_ID` + `MICROSOFT_OAUTH_CLIENT_SECRET`. (#M14)
 
 ### Changed
 
@@ -20,6 +18,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.58] - 2026-07-04
+
+### Added
+- Amazon S3 connector (static IAM access-key/secret — the first NON-OAuth source): `POST /v1/connectors/s3/connect` stores encrypted, workspace-scoped S3 credentials + bucket/prefix config, and background sync incrementally ingests bucket objects (paginated via the S3 continuation token) into the collection, extracting each supported object to text. Objects map to documents by S3 key; unchanged objects are a no-op (content-addressed dedup), changed objects version-bump, and an object deleted mid-sync is skipped gracefully. Proves the connector framework is auth-model-agnostic — the OAuth token step is skipped for API-key providers. Requires only `CONNECTOR_VAULT_KEY` (no OAuth app env). (#M15)
+- Microsoft 365 connector (SharePoint + OneDrive via Microsoft Graph): `POST /v1/connectors/microsoft-365/connect` stores an encrypted, workspace-scoped OAuth `refresh_token`, and background sync incrementally ingests documents across the user's OneDrive plus every connected SharePoint document library using Graph delta queries. New / changed files are ingested and extracted to text; removed files are deleted from the collection; the sync is resilient to Microsoft throttling (honors `Retry-After`) and token rotation. Requires `MICROSOFT_OAUTH_CLIENT_ID` + `MICROSOFT_OAUTH_CLIENT_SECRET`. (#M14)
 
 ## [0.0.0-rc.57] - 2026-07-04
 
