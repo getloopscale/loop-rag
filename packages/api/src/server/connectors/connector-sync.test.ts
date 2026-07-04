@@ -19,6 +19,10 @@ import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
 import { createS3Connector } from './s3-connector.js';
 import { createS3Client, parseS3Config, S3ApiError, S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
+import { createSlackConnector } from './slack-connector.js';
+import type { SlackClient, SlackMessage } from './slack-client.js';
+import { createWebCrawlerConnector, parseWebConfig } from './web-crawler-connector.js';
+import type { PageFetcher as WebPageFetcher } from './web-page-fetcher.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
 
@@ -391,6 +395,43 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(resolveSpy).not.toHaveBeenCalled();
   });
 
+  // M16 (T1.2) — the credential-less seam: a connection with EMPTY iv/tag stores a
+  // PLAINTEXT config; the sync skips BOTH the vault decrypt AND the token service.
+  it('test_credential_less_provider_skips_decrypt_and_token_service', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A web crawl config stored PLAINTEXT (empty iv/tag) — NOT encrypted.
+    const plaintextConfig = JSON.stringify({ seedUrl: 'https://example.com', maxDepth: 2, maxPages: 50 });
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'web',
+      encrypted_credentials: plaintextConfig, credentials_iv: '', credentials_tag: '',
+    });
+    // A vault whose decrypt would THROW if called (proves the sync never decrypts).
+    const decryptSpy = vi.fn(() => { throw new Error('decrypt MUST NOT be called for a credential-less connection'); });
+    const spyVault = { ...vault, decrypt: decryptSpy } as unknown as typeof vault;
+    const tokenServiceSpy = vi.fn(() => undefined);
+    let receivedCredential: string | undefined;
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault: spyVault,
+      tokenService: tokenServiceSpy,
+      connectorFactory: (_providerId, credentialMaterial) => {
+        receivedCredential = credentialMaterial;
+        return {
+          providerId: 'web',
+          discover: () => Promise.resolve({ sources: (async function* () { /* none */ })(), nextCursor: '' }),
+          fetch: () => Promise.resolve({ text: '', mimeType: '' }),
+        };
+      },
+    };
+    await syncConnection(d, WS, conn.id);
+    // the connector got the RAW plaintext config...
+    expect(receivedCredential).toBe(plaintextConfig);
+    // ...the vault decrypt was NEVER called (no credential to decrypt)...
+    expect(decryptSpy).not.toHaveBeenCalled();
+    // ...and the token service was NEVER consulted (no OAuth for a credential-less provider).
+    expect(tokenServiceSpy).not.toHaveBeenCalled();
+  });
+
   it('test_oauth_provider_still_resolves_token_unchanged', async () => {
     // Regression: an OAuth provider (tokenService returns a real service) still resolves
     // + passes the ACCESS TOKEN (not the raw credential) — the seam did not regress OAuth.
@@ -565,5 +606,114 @@ describe('connector-sync (M12 T4.2)', () => {
     await expect(syncConnection(d, WS, conn.id)).rejects.toBeInstanceOf(S3ApiError);
     // the connection is 'error' (recoverable via retry) — NOT stuck in 'syncing' forever.
     expect((await connectionsRepo.get(WS, conn.id))?.status).toBe('error');
+  });
+
+  // M16 (T5.1) — the WEB (no-credential) sync path end-to-end: empty iv/tag → plaintext
+  // config → no vault/token → the real WebCrawlerConnector via connectorFactory('web').
+  it('T5.1 — a web sync crawls a fake site and ingests pages by external_id=url; vault+token skipped', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A web crawl config stored PLAINTEXT (empty iv/tag).
+    const config = JSON.stringify({ seedUrl: 'https://site.test/', maxDepth: 2, maxPages: 50 });
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'web',
+      encrypted_credentials: config, credentials_iv: '', credentials_tag: '',
+    });
+    // A fake 2-page site (seed links to /a). The vault decrypt would THROW if called.
+    const pages: Record<string, string> = {
+      'https://site.test/': '<html><body><a href="/a">A</a></body></html>',
+      'https://site.test/a': '<html><body>page a content</body></html>',
+    };
+    const fetcher: WebPageFetcher = {
+      fetchPage: vi.fn(async (url: string) => {
+        const body = pages[url.replace(/\/$/, '') === 'https://site.test' ? 'https://site.test/' : url];
+        return body === undefined ? null : { status: 200, contentType: 'text/html', body };
+      }),
+    };
+    const decryptSpy = vi.fn(() => { throw new Error('decrypt MUST NOT be called for web'); });
+    const tokenSpy = vi.fn(() => undefined);
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo,
+      vault: { ...vault, decrypt: decryptSpy },
+      tokenService: tokenSpy,
+      connectorFactory: (providerId, cred) =>
+        providerId === 'web'
+          ? createWebCrawlerConnector(parseWebConfig(cred), { fetcher, robotsFor: async () => ({ isAllowed: () => true }) })
+          : createGoogleDriveConnector(fakeDrive()),
+    };
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(2); // seed + /a
+    expect(await documentsRepo.checkExternalId(WS, COL, 'https://site.test/')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'https://site.test/a')).toBeDefined();
+    // the no-credential seam: no vault decrypt, no token service consulted.
+    expect(decryptSpy).not.toHaveBeenCalled();
+    expect(tokenSpy).not.toHaveBeenCalled();
+  });
+
+  it('T5.1 — an unchanged web re-crawl is a no-op (content-addressed dedup)', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const config = JSON.stringify({ seedUrl: 'https://site.test/', maxDepth: 1, maxPages: 10 });
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'web',
+      encrypted_credentials: config, credentials_iv: '', credentials_tag: '',
+    });
+    const fetcher: WebPageFetcher = {
+      fetchPage: vi.fn(async () => ({ status: 200, contentType: 'text/html', body: '<html><body>same content</body></html>' })),
+    };
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, tokenService: () => undefined,
+      connectorFactory: (providerId, cred) =>
+        providerId === 'web'
+          ? createWebCrawlerConnector(parseWebConfig(cred), { fetcher, robotsFor: async () => ({ isAllowed: () => true }) })
+          : createGoogleDriveConnector(fakeDrive()),
+    };
+    await syncConnection(d, WS, conn.id);
+    const v1 = (await documentsRepo.checkExternalId(WS, COL, 'https://site.test/'))?.version;
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.bumped).toBe(0); // unchanged content → no version bump
+    expect((await documentsRepo.checkExternalId(WS, COL, 'https://site.test/'))?.version).toBe(v1);
+  });
+
+  // M17 (T5.1) — the SLACK (oauth2 no-refresh) sync path end-to-end: the token service is
+  // consulted but NEVER refreshes (far-future expiry, M13 pattern), a thread is ingested by
+  // external_id={channel}:{thread_ts} via the real SlackConnector.
+  it('T5.1 — a slack sync ingests a thread by external_id; the token is resolved but NEVER refreshed', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A Slack bot token stored with a far-future expiry (no refresh — M13 pattern).
+    const cred: OAuthCredential = { accessToken: 'xoxb-bot', refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'slack',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const slackClient: SlackClient = {
+      listChannels: vi.fn(async () => ({ channels: [{ id: 'C1', name: 'general', isMember: true }], nextCursor: '' })),
+      getHistory: vi.fn(async () => ({ messages: [{ ts: 'T1', threadTs: 'T1', text: 'decision <@U1>', replyCount: 1 }] as SlackMessage[], nextCursor: '' })),
+      getReplies: vi.fn(async () => ({ messages: [{ ts: 'T1', threadTs: 'T1', text: 'decision <@U1>' }, { ts: 'R1', threadTs: 'T1', text: 'agreed' }] as SlackMessage[], nextCursor: '' })),
+    };
+    // A NO-REFRESH token service (far-future expiry → returns the token, never refreshes).
+    const resolveSpy = vi.fn(async (c: OAuthCredential): Promise<{ accessToken: string }> => ({ accessToken: c.accessToken }));
+    const tokenSvc: OAuthTokenService = { resolveAccessToken: resolveSpy };
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault, tokenService: () => tokenSvc,
+      connectorFactory: (providerId) =>
+        providerId === 'slack' ? createSlackConnector(slackClient) : createGoogleDriveConnector(fakeDrive()),
+    };
+    const res = await syncConnection(d, WS, conn.id);
+    expect(res.ingested).toBe(1);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'C1:T1')).toBeDefined();
+    // XVAL-F1 — an unchanged re-sync is a no-op (sha256 content-dedup), parity with s3/web T5.1.
+    const v1 = (await documentsRepo.checkExternalId(WS, COL, 'C1:T1'))?.version;
+    const res2 = await syncConnection(d, WS, conn.id);
+    expect(res2.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'C1:T1'))?.version).toBe(v1);
+    // the token WAS resolved on EACH sync (2×) with the far-future-expiry credential — the M13
+    // no-refresh contract means resolveAccessToken sees MAX_SAFE_INTEGER and never rotates it.
+    expect(resolveSpy).toHaveBeenCalledTimes(2);
+    expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: Number.MAX_SAFE_INTEGER }));
+    // no refresh → the stored credential was never re-encrypted (ciphertext unchanged across both syncs).
+    expect((await connectionsRepo.get(WS, conn.id))?.encrypted_credentials).toBe(enc.ciphertext);
   });
 });
