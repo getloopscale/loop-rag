@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor } from './connector.js';
+import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -34,6 +34,16 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(microsoft365Descriptor.defaultScopes).toContain('offline_access');
     expect(microsoft365Descriptor.defaultScopes).toContain('Files.Read.All');
     expect(microsoft365Descriptor.defaultScopes).toContain('Sites.Read.All');
+  });
+
+  // M15 (T1.1) — S3 descriptor: the NON-OAuth (api-key) auth axis. No OAuth endpoints.
+  it('test_s3_descriptor_declares_api_key_auth_no_oauth_endpoints', () => {
+    expect(s3Descriptor.providerId).toBe('s3');
+    expect(s3Descriptor.authMode).toBe('api-key');
+    // S3 has no OAuth flow — no authorize/token endpoints, no scopes.
+    expect(s3Descriptor.authorizationUrl).toBe('');
+    expect(s3Descriptor.tokenUrl).toBe('');
+    expect(s3Descriptor.defaultScopes).toHaveLength(0);
   });
 
   it('declares the OAuth2 endpoints + a Drive read scope', () => {

@@ -58,11 +58,16 @@ export interface OAuthAuthorizeParams {
   readonly prompt?: 'consent' | 'select_account' | 'none';
 }
 
-/** Declarative provider descriptor — auth mode + endpoints + scopes + base URL. */
+/**
+ * Declarative provider descriptor — auth mode + endpoints + scopes + base URL.
+ * `authMode` spans the two auth axes: `oauth2` (google-drive / notion /
+ * microsoft-365) and `api-key` (M15 — s3, static IAM credentials; the OAuth
+ * endpoint/scope fields are empty for these providers).
+ */
 export interface ProviderDescriptor {
   readonly providerId: string;
   readonly displayName: string;
-  readonly authMode: 'oauth2';
+  readonly authMode: 'oauth2' | 'api-key';
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly authorizeParams: OAuthAuthorizeParams;
@@ -135,4 +140,22 @@ export const microsoft365Descriptor: ProviderDescriptor = {
   },
   defaultScopes: ['offline_access', 'Files.Read.All', 'Sites.Read.All'],
   apiBaseUrl: 'https://graph.microsoft.com',
+};
+
+/**
+ * M15 — Amazon S3 provider descriptor. The NON-OAuth (api-key) auth axis: the
+ * connection stores static IAM access-key/secret credentials in the vault, so
+ * there is NO OAuth authorize/token flow (the endpoint + scope fields are empty).
+ * This proves the `Connector` framework generalizes off the OAuth axis — the
+ * `OAuthTokenService` / `TokenRefresher` step is skipped for `api-key` providers.
+ */
+export const s3Descriptor: ProviderDescriptor = {
+  providerId: 's3',
+  displayName: 'Amazon S3',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: 'https://s3.amazonaws.com',
 };
