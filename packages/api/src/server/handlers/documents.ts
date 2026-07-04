@@ -250,6 +250,23 @@ function observedJobId(metadata: Readonly<Record<string, unknown>>): string | nu
 }
 
 /**
+ * Build the metadata a re-ingest reset writes: the existing metadata plus the
+ * new fields, but with `job_id` CLEARED (issue #74 CONC-01). Clearing it makes a
+ * reset row `{status:pending, job_id:null}` — distinguishable from an entry-write
+ * throw `{status:pending, job_id:<this job>}`, so a stale worker that throws in
+ * the reset→re-enqueue window does NOT mistake the re-ingested doc for its own
+ * and mark it `failed`. The fresh `job_id` is stamped by `enqueueFreshIngestJob`.
+ */
+function reingestMetadata(
+  existing: Readonly<Record<string, unknown>>,
+  extra: Record<string, unknown>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...existing, ...extra };
+  delete next['job_id'];
+  return next;
+}
+
+/**
  * F#15 (code review 2026-06-13): boundary validation for `name`. Returns a
  * 422 Response when invalid, undefined when acceptable. The DocumentSchema
  * invariant is `name: z.string().min(1)` — a missing/blank name must be
@@ -694,7 +711,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', metadata: { ...doc.metadata, raw_content: body.content } },
+      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: body.content }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
@@ -766,7 +783,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', source_uri: safeUrl.toString(), metadata: { ...doc.metadata, raw_content: content } },
+      { status: 'pending', source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);

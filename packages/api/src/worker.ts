@@ -356,12 +356,16 @@ export function createIngestJobHandler(
       // stage error is still re-thrown below so pg-boss retires THIS job.
       try {
         const cur = await deps.docsRepo.get(workspaceId, docId);
-        // Ownership here is by job_id ONLY (null-tolerant), NOT status: the
-        // entry-write-throw path (F-arch-pass2-1) leaves the doc `pending` and
-        // MUST still be marked failed by this job, whereas a re-ingest that
-        // handed the row to a fresh job (job_id changed) must be left alone.
+        // Ownership here is by EXACT job_id, NOT status: the entry-write-throw
+        // path (F-arch-pass2-1) leaves the doc `{pending, this job's id}` and
+        // MUST still be marked failed. A re-ingest RESET clears job_id to null
+        // (#74 CONC-01, reingestMetadata) — so `{pending, null}` is NOT this
+        // job's and is correctly left for the fresh job (never marked failed).
+        // A re-ingest that already handed the row to a fresh job (`job_id`
+        // changed) is likewise not owned. No null-tolerance: a null job_id is
+        // never THIS job's.
         const curJid = cur === undefined ? null : docJobId(cur.metadata);
-        const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && (curJid === null || curJid === job.id);
+        const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && curJid === job.id;
         if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
         if (owned && deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
