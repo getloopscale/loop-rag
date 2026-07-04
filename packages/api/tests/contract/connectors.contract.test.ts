@@ -505,4 +505,90 @@ describe('connectors routes (M12 T4.3)', () => {
     }
   });
 
+  // M18 — the two Atlassian connect routes (confluence + jira) share the refresh-axis body.
+  describe.each(['confluence', 'jira'] as const)('/v1/connectors/%s/connect (M18)', (provider) => {
+    it('stores the encrypted refresh_token and never echoes it', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await app.request(`/v1/connectors/${provider}/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ collection_id: col.id, refresh_token: 'atl-super-secret-refresh' }),
+      });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super-secret');
+      expect(body['provider_id']).toBe(provider);
+      expect(body['workspace_id']).toBe('default');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super-secret');
+      expect(stored?.credentials_iv).toBeTruthy();
+    });
+
+    it('requires rag:write (403 for a read key)', async () => {
+      const principals: Record<string, Principal> = {
+        'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request(`/v1/connectors/${provider}/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it('rejects a foreign collection (404)', async () => {
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+      const res = await app.request(`/v1/connectors/${provider}/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ collection_id: 'col_not_mine', refresh_token: 'r' }),
+      });
+      expect(res.status).toBe(404);
+      expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
+    });
+
+    it('rejects a missing refresh_token (422)', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await app.request(`/v1/connectors/${provider}/connect`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ collection_id: 'c' }),
+      });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+    });
+
+    it('fails closed without a vault (503)', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = {
+          'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+        };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({
+          queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier,
+          connectionsRepository: createInMemoryConnectionsRepository(),
+          collectionsRepository: createInMemoryCollectionsRepository(),
+        });
+        const res = await app.request(`/v1/connectors/${provider}/connect`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', refresh_token: 'atl-real' }),
+        });
+        expect(res.status).toBe(503);
+        expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
+  });
+
 });
