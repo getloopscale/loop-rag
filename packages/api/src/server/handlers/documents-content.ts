@@ -174,10 +174,15 @@ export function registerDocumentsContentRoutes(
     // EC-2: delete old chunks
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
 
-    // EC-1: ready→pending transition + re-ingest
+    // EC-1: ready→pending transition + re-ingest. #74 CONC-01: clear job_id on
+    // reset so a stale in-flight worker cannot mistake the re-ingested doc for
+    // its own (see documents.ts reingestMetadata). The fresh job_id is written
+    // by the enqueue below.
+    const resetMeta: Record<string, unknown> = { ...doc.metadata, raw_content: content };
+    delete resetMeta['job_id'];
     await deps.repository.update(getPrincipal(c).workspaceId, id, {
       status: 'pending',
-      metadata: { ...doc.metadata, raw_content: content },
+      metadata: resetMeta,
     });
 
     const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
