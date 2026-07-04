@@ -74,8 +74,11 @@ export function renderSlackText(raw: string): string {
     if (pipe >= 0) return inner.slice(pipe + 1); // <#C1|name> / <https://x|label> → label
     return inner; // <@U1> → @U1 (the `@` is already part of inner); <https://x> → https://x
   });
-  // Unescape LAST (Slack escapes only these three).
-  return stripped.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  // Unescape LAST, and `&amp;` LAST OF ALL — Slack encodes `&`→`&amp;` first, then
+  // `<`→`&lt;` / `>`→`&gt;`, so decoding MUST reverse that order (angle entities first,
+  // ampersand last). Decoding `&amp;` first would turn a user-typed literal `&lt;`
+  // (on the wire as `&amp;lt;`) into `<` — a double-unescape that reconstructs tags.
+  return stripped.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 
 /** A cached message's fetch material (avoids re-fetching a standalone message). */
@@ -178,6 +181,9 @@ export function createSlackConnector(client: SlackClient, deps: SlackConnectorDe
 
     async fetch(ref: SourceRef): Promise<SourceContent> {
       const idx = ref.externalId.indexOf(':');
+      // Fail fast on a malformed ref (mirrors the M14 sibling) — a colon-less id would
+      // silently corrupt channel/ts (slice(0,-1)) rather than surfacing the bad input.
+      if (idx < 0) throw new Error(`slack: malformed externalId "${ref.externalId}" (expected "{channel}:{ts}")`);
       const channel = ref.externalId.slice(0, idx);
       const ts = ref.externalId.slice(idx + 1);
       const cached = cache.get(ref.externalId);
