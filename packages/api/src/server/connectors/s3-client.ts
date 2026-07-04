@@ -24,7 +24,15 @@ const LIST_PAGE_SIZE = 1000;
 /** Default per-object byte cap (OOM guard, ADR-2 / M15 risk R3) — 50 MiB. */
 const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
-/** Static-credential + bucket config for one S3 connection. */
+/**
+ * Static-credential + bucket config for one S3 connection.
+ *
+ * NOTE: an S3-compatible endpoint override (e.g. MinIO) is DELIBERATELY NOT
+ * accepted here — a tenant-supplied endpoint URL is an SSRF vector (the worker
+ * would send SigV4-signed requests + reflect the body into the tenant's
+ * collection; CWE-918). S3-compatible endpoints are deferred to a future
+ * milestone behind an operator egress allowlist, never a tenant request field.
+ */
 export interface S3ConnectorConfig {
   readonly accessKeyId: string;
   readonly secretAccessKey: string;
@@ -32,8 +40,6 @@ export interface S3ConnectorConfig {
   readonly region: string;
   readonly bucket: string;
   readonly prefix?: string;
-  /** S3-compatible endpoint override (e.g. MinIO); omit for AWS. */
-  readonly endpointUrl?: string;
 }
 
 /** One object in a bucket listing (the fields M15 consumes). */
@@ -116,6 +122,22 @@ function mapS3Error(err: unknown, key?: string): never {
 }
 
 /**
+ * Serialize an `S3ConnectorConfig` to the credential JSON stored in the vault.
+ * Paired with `parseS3Config` so the credential-blob contract lives in ONE module
+ * (DRY) — adding a field fails to compile on both the write and read paths.
+ */
+export function serializeS3Config(config: S3ConnectorConfig): string {
+  return JSON.stringify({
+    accessKeyId: config.accessKeyId,
+    secretAccessKey: config.secretAccessKey,
+    region: config.region,
+    bucket: config.bucket,
+    ...(config.prefix !== undefined ? { prefix: config.prefix } : {}),
+    ...(config.sessionToken !== undefined ? { sessionToken: config.sessionToken } : {}),
+  });
+}
+
+/**
  * Parse + validate a decrypted credential JSON string into an `S3ConnectorConfig`.
  * Fails LOUD (typed) on malformed JSON or a missing required field — defense in
  * depth at the composition root (the connect route already validated on write).
@@ -143,7 +165,6 @@ export function parseS3Config(json: string): S3ConnectorConfig {
     bucket: r['bucket'] as string,
     ...(typeof r['prefix'] === 'string' ? { prefix: r['prefix'] } : {}),
     ...(typeof r['sessionToken'] === 'string' ? { sessionToken: r['sessionToken'] } : {}),
-    ...(typeof r['endpointUrl'] === 'string' ? { endpointUrl: r['endpointUrl'] } : {}),
   };
 }
 
@@ -160,14 +181,11 @@ export function createS3Client(
       secretAccessKey: config.secretAccessKey,
       ...(config.sessionToken !== undefined ? { sessionToken: config.sessionToken } : {}),
     },
-    ...(config.endpointUrl !== undefined ? { endpoint: config.endpointUrl, forcePathStyle: true } : {}),
     maxAttempts: 5,
     retryMode: 'adaptive',
   });
-  // `instanceof` narrows the command so each `send` resolves the right SDK overload.
-  const defaultSend: S3Send = (command) =>
-    command instanceof GetObjectCommand ? client.send(command) : client.send(command);
-  const send = deps.send ?? defaultSend;
+  // The command union resolves the right SDK overload via the GetObjectCommand narrow.
+  const send = deps.send ?? ((command) => client.send(command as GetObjectCommand));
 
   return {
     async list(input: { cursor?: string }): Promise<S3ListResult> {
@@ -210,6 +228,7 @@ export function createS3Client(
       } catch (err) {
         mapS3Error(err, key);
       }
+      // Fail-fast on the server-reported size (avoids buffering a huge object)...
       const size = out.ContentLength ?? 0;
       if (size > maxBytes) {
         throw new S3ObjectTooLargeError(key, size, maxBytes);
@@ -218,6 +237,11 @@ export function createS3Client(
         throw new S3ApiError(`S3 GetObject for ${key} returned no body`, 0);
       }
       const bytes = await (out.Body as unknown as TransformableBody).transformToByteArray();
+      // ...and re-check the ACTUAL byte length (a server that under-reports or omits
+      // ContentLength must not bypass the OOM guard — CWE-770 defense in depth).
+      if (bytes.byteLength > maxBytes) {
+        throw new S3ObjectTooLargeError(key, bytes.byteLength, maxBytes);
+      }
       return Buffer.from(bytes);
     },
   };

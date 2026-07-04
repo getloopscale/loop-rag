@@ -16,6 +16,7 @@ import type PgBoss from 'pg-boss';
 
 import type { CredentialVault } from '../connectors/credential-vault.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
+import { serializeS3Config } from '../connectors/s3-client.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -45,7 +46,6 @@ interface ConnectBody {
   readonly region?: unknown;
   readonly bucket?: unknown;
   readonly prefix?: unknown;
-  readonly endpoint_url?: unknown;
 }
 
 /** Far-future expiry so the OAuth service never refreshes a no-refresh (Notion) token. */
@@ -213,17 +213,20 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
       }
     }
     // The credential blob carries the static creds + non-secret bucket config
-    // (encrypted at rest → no schema migration for bucket/region/prefix).
-    const cred = {
-      accessKeyId: body.access_key_id,
-      secretAccessKey: body.secret_access_key,
-      region: body.region,
-      bucket: body.bucket,
-      ...(typeof body.prefix === 'string' && body.prefix !== '' ? { prefix: body.prefix } : {}),
-      ...(typeof body.session_token === 'string' && body.session_token !== '' ? { sessionToken: body.session_token } : {}),
-      ...(typeof body.endpoint_url === 'string' && body.endpoint_url !== '' ? { endpointUrl: body.endpoint_url } : {}),
-    };
-    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    // (encrypted at rest → no schema migration for bucket/region/prefix). Built via
+    // the shared `serializeS3Config` so the write path and `parseS3Config` (read
+    // path) cannot drift on the credential-blob contract (DRY). The fields validated
+    // above are strings; the connect body's `unknown` types are narrowed there.
+    const enc = deps.vault.encrypt(
+      serializeS3Config({
+        accessKeyId: body.access_key_id as string,
+        secretAccessKey: body.secret_access_key as string,
+        region: body.region as string,
+        bucket: body.bucket as string,
+        ...(typeof body.prefix === 'string' && body.prefix !== '' ? { prefix: body.prefix } : {}),
+        ...(typeof body.session_token === 'string' && body.session_token !== '' ? { sessionToken: body.session_token } : {}),
+      }),
+    );
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 's3',
