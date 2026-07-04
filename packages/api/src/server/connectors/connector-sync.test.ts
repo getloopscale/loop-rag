@@ -17,6 +17,8 @@ import { createGoogleDriveConnector, type DriveClient, type DriveChange, type Dr
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
+import { createS3Connector } from './s3-connector.js';
+import { S3ObjectNotFoundError, type S3ListResult, type S3SourceClient } from './s3-client.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
 
@@ -436,5 +438,80 @@ describe('connector-sync (M12 T4.2)', () => {
     const res = await syncConnection(depsFor(msClient(deletedDelta, '')), WS, conn.id);
     expect(res.deleted).toBe(1);
     expect(await documentsRepo.checkExternalId(WS, COL, MS_EXTERNAL_ID)).toBeUndefined();
+  });
+
+  // M15 (T5.1) — the S3 (non-OAuth) sync path end-to-end: tokenService('s3')===undefined,
+  // a fake S3SourceClient → the real S3Connector via connectorFactory('s3', rawCred).
+  const S3_KEY = 'docs/report.txt';
+  function fakeS3(list: S3SourceClient['list'], body: string, over: Partial<S3SourceClient> = {}): S3SourceClient {
+    return { list, fetch: vi.fn(async () => Buffer.from(body)), ...over };
+  }
+  const oneObjectList = (): S3SourceClient['list'] =>
+    vi.fn(async (): Promise<S3ListResult> => ({ objects: [{ key: S3_KEY, size: 8 }] }));
+
+  async function seedS3(): Promise<{
+    conn: { id: string };
+    documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository>;
+    tokenSpy: ReturnType<typeof vi.fn>;
+    depsFor: (client: S3SourceClient) => ConnectorSyncDeps;
+  }> {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A NON-OAuth (S3 static) credential blob.
+    const rawCred = JSON.stringify({ accessKeyId: 'AKIA', secretAccessKey: 's', region: 'us-east-1', bucket: 'b' });
+    const enc = vault.encrypt(rawCred);
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 's3',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    // The token service factory must NEVER be invoked for a non-OAuth provider.
+    const tokenSpy = vi.fn(() => undefined);
+    const depsFor = (client: S3SourceClient): ConnectorSyncDeps => ({
+      connectionsRepo, documentsRepo, vault, tokenService: tokenSpy,
+      connectorFactory: (providerId) =>
+        providerId === 's3' ? createS3Connector(client) : createGoogleDriveConnector(fakeDrive()),
+    });
+    return { conn, documentsRepo, tokenSpy, depsFor };
+  }
+
+  it('T5.1 — a first S3 sync ingests an object by external_id=Key; the OAuth token step is SKIPPED', async () => {
+    const { conn, documentsRepo, tokenSpy, depsFor } = await seedS3();
+    const res = await syncConnection(depsFor(fakeS3(oneObjectList(), 'v1 body')), WS, conn.id);
+    expect(res.ingested).toBe(1);
+    const doc = await documentsRepo.checkExternalId(WS, COL, S3_KEY);
+    expect(doc?.version).toBe(1);
+    // the non-OAuth seam: tokenService was consulted (returned undefined) but never resolved a token
+    expect(tokenSpy).toHaveBeenCalledWith('s3');
+  });
+
+  it('T5.1 — an unchanged S3 re-sync is a no-op; a changed object version-bumps', async () => {
+    const { conn, documentsRepo, depsFor } = await seedS3();
+    await syncConnection(depsFor(fakeS3(oneObjectList(), 'same body')), WS, conn.id);
+    const unchanged = await syncConnection(depsFor(fakeS3(oneObjectList(), 'same body')), WS, conn.id);
+    expect(unchanged.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, S3_KEY))?.version).toBe(1);
+    const changed = await syncConnection(depsFor(fakeS3(oneObjectList(), 'CHANGED body')), WS, conn.id);
+    expect(changed.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, S3_KEY))?.version).toBe(2);
+  });
+
+  it('T5.1 — an object deleted mid-sync (NoSuchKey on fetch) is skipped; the sweep completes', async () => {
+    const { conn, documentsRepo, depsFor } = await seedS3();
+    // list returns two objects; the first vanishes at fetch time (NoSuchKey).
+    const list = vi.fn(async (): Promise<S3ListResult> => ({
+      objects: [{ key: 'gone.txt', size: 1 }, { key: 'ok.txt', size: 2 }],
+    }));
+    let call = 0;
+    const fetch = vi.fn(async () => {
+      call += 1;
+      if (call === 1) throw new S3ObjectNotFoundError('gone.txt');
+      return Buffer.from('ok body');
+    });
+    const res = await syncConnection(depsFor(fakeS3(list, '', { fetch })), WS, conn.id);
+    // the vanished object is skipped; the other is ingested; the run does NOT fail
+    expect(res.ingested).toBe(1);
+    expect(res.status).toBe('active');
+    expect(await documentsRepo.checkExternalId(WS, COL, 'gone.txt')).toBeUndefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'ok.txt')).toBeDefined();
   });
 });
