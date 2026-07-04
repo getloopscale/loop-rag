@@ -77,27 +77,26 @@ describe('SlackClient', () => {
     expect((fetchImpl as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toContain('ts=T1');
   });
 
-  it('test_ok_false_token_revoked_is_fatal', async () => {
-    const fetchImpl = fakeFetch(() => ({ body: { ok: false, error: 'token_revoked' } }));
-    const client = createSlackClient(TOKEN, fetchImpl);
-    await client.listChannels().catch((e: SlackApiError) => {
-      expect(e).toBeInstanceOf(SlackApiError);
-      expect(e.slackError).toBe('token_revoked');
-      expect(e.fatal).toBe(true);
-      expect(e.retryable).toBe(false);
-    });
-    await expect(client.listChannels()).rejects.toBeInstanceOf(SlackApiError);
+  // TQ-03 — the FULL fatal/skippable taxonomy (every code, not a sample) so removing a code
+  // from either Set (fail-OPEN regression) fails a test.
+  it.each([
+    'invalid_auth', 'token_revoked', 'account_inactive', 'not_authed', 'token_expired', 'missing_scope',
+  ])('classifies %s as FATAL (non-retryable, non-skippable)', async (code) => {
+    const client = createSlackClient(TOKEN, fakeFetch(() => ({ body: { ok: false, error: code } })));
+    await expect(client.listChannels()).rejects.toMatchObject({ slackError: code, fatal: true, skippable: false, retryable: false });
   });
 
-  it('test_ok_false_not_in_channel_is_skippable', async () => {
-    const fetchImpl = fakeFetch(() => ({ body: { ok: false, error: 'not_in_channel' } }));
-    const client = createSlackClient(TOKEN, fetchImpl);
-    await client.getHistory('C1', {}).catch((e: SlackApiError) => {
-      expect(e.slackError).toBe('not_in_channel');
-      expect(e.skippable).toBe(true);
-      expect(e.fatal).toBe(false);
-    });
-    await expect(client.getHistory('C1', {})).rejects.toBeInstanceOf(SlackApiError);
+  it.each(['not_in_channel', 'channel_not_found', 'is_archived'])(
+    'classifies %s as SKIPPABLE (non-fatal, non-retryable)',
+    async (code) => {
+      const client = createSlackClient(TOKEN, fakeFetch(() => ({ body: { ok: false, error: code } })));
+      await expect(client.getHistory('C1', {})).rejects.toMatchObject({ slackError: code, skippable: true, fatal: false, retryable: false });
+    },
+  );
+
+  it('classifies an unknown error code as non-fatal non-skippable (surfaced, not swallowed)', async () => {
+    const client = createSlackClient(TOKEN, fakeFetch(() => ({ body: { ok: false, error: 'weird_new_code' } })));
+    await expect(client.listChannels()).rejects.toMatchObject({ slackError: 'weird_new_code', fatal: false, skippable: false });
   });
 
   it('test_429_http_status_is_retryable_with_retry_after', async () => {
@@ -116,5 +115,34 @@ describe('SlackClient', () => {
     const fetchImpl = fakeFetch(() => ({ status: 429, body: {} }));
     const client = createSlackClient(TOKEN, fetchImpl);
     await expect(client.listChannels()).rejects.toMatchObject({ retryAfter: 1 });
+  });
+
+  // SLACK-SEC-02 — an absurd Retry-After cannot wedge the worker for days; it is capped.
+  it('caps an oversized Retry-After at 60 seconds', async () => {
+    const fetchImpl = fakeFetch(() => ({ status: 429, headers: { 'retry-after': '999999' }, body: {} }));
+    const client = createSlackClient(TOKEN, fetchImpl);
+    await expect(client.listChannels()).rejects.toMatchObject({ retryAfter: 60 });
+  });
+
+  // ARCH-M17-02 — a 5xx (Slack outage) is a transient throttle → retryable (parity with M14),
+  // and the body is NOT parsed (may be non-JSON HTML), so this never throws a raw SyntaxError.
+  it('treats a 5xx as a retryable throttle without parsing a (possibly non-JSON) body', async () => {
+    const fetchImpl = fakeFetch(() => ({
+      status: 503, headers: { 'retry-after': '2' },
+      body: { throw: () => { throw new Error('json() must not be called on 5xx'); } }, // sentinel — json() unused
+    }));
+    const client = createSlackClient(TOKEN, fetchImpl);
+    await expect(client.listChannels()).rejects.toMatchObject({ name: 'SlackApiError', slackError: 'server_error', retryable: true, retryAfter: 2 });
+  });
+
+  // SLACK-INFO-01 — a non-JSON body on a non-throttle status surfaces as a TYPED error, never a raw SyntaxError.
+  it('maps a non-JSON body (json() throws) to a typed non-retryable error', async () => {
+    const fetchImpl: SlackFetch = vi.fn(async () => ({
+      status: 200,
+      headers: { get: () => null },
+      json: async () => { throw new SyntaxError('Unexpected token < in JSON'); },
+    }));
+    const client = createSlackClient(TOKEN, fetchImpl);
+    await expect(client.listChannels()).rejects.toMatchObject({ name: 'SlackApiError', slackError: 'invalid_response', retryable: false });
   });
 });

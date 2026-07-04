@@ -40,6 +40,16 @@ describe('renderSlackText', () => {
     expect(renderSlackText('<!here> ping <!channel>')).toBe('@here ping @channel');
     expect(renderSlackText('a &amp; b &lt;c&gt;')).toBe('a & b <c>');
   });
+
+  // Regression (SLACK-SEC-01 / CWE-116): `&amp;` MUST be unescaped LAST OF ALL, else a
+  // user-typed literal `&lt;` (on the wire as `&amp;lt;`) is double-decoded into `<`,
+  // reconstructing live tags (latent stored-injection into RAG-ingested text).
+  it('unescapes &amp; LAST — a literal escaped entity is not double-decoded into a tag', () => {
+    expect(renderSlackText('&amp;lt;')).toBe('&lt;'); // NOT '<'
+    expect(renderSlackText('&amp;gt;')).toBe('&gt;'); // NOT '>'
+    expect(renderSlackText('&amp;lt;img src=x onerror=alert(1)&amp;gt;')).toBe('&lt;img src=x onerror=alert(1)&gt;');
+    expect(renderSlackText('&lt;@U1&gt;')).toBe('<@U1>'); // an escaped (non-)mention stays literal after decode
+  });
 });
 
 describe('SlackConnector', () => {
@@ -89,9 +99,28 @@ describe('SlackConnector', () => {
     });
     const skips: string[] = [];
     const conn = createSlackConnector(fakeClient({ listChannels, getHistory }), { ...noSleep, onSkip: (e) => skips.push(e.channel) });
-    const refs = await collect((await conn.discover()).sources);
+    // seed C1 with a prior watermark to prove a SKIP leaves it UNADVANCED (no data loss).
+    const { sources, nextCursor } = await conn.discover(JSON.stringify({ C1: '3.0' }));
+    const refs = await collect(sources);
     expect(refs.map((r) => r.externalId)).toEqual(['C2:5.0']); // C1 skipped, C2 emitted
     expect(skips).toContain('C1');
+    // TQ-01 data-loss invariant: the skipped channel keeps its PRIOR watermark (retried next
+    // run); only the drained channel advanced. A regression advancing C1 past un-ingested
+    // messages would be SILENT data loss — this assertion locks it.
+    expect(JSON.parse(nextCursor)).toEqual({ C1: '3.0', C2: '5.0' });
+  });
+
+  it('advances BOTH member channels independently in the watermark map (per-channel cursor)', async () => {
+    const listChannels = vi.fn(async () => ({
+      channels: [{ id: 'C1', name: 'a', isMember: true }, { id: 'C2', name: 'b', isMember: true }],
+      nextCursor: '',
+    }));
+    const getHistory = vi.fn(async (ch: string) => ({
+      messages: [{ ts: ch === 'C1' ? '10.0' : '20.0', text: 'x' }] as SlackMessage[], nextCursor: '',
+    }));
+    const conn = createSlackConnector(fakeClient({ listChannels, getHistory }), noSleep);
+    const { nextCursor } = await conn.discover();
+    expect(JSON.parse(nextCursor)).toEqual({ C1: '10.0', C2: '20.0' }); // both keys advance to their own newest ts
   });
 
   it('test_token_revoked_fails_closed', async () => {
@@ -120,6 +149,25 @@ describe('SlackConnector', () => {
     const always = vi.fn(async () => { throw throttled(); });
     const conn2 = createSlackConnector(fakeClient({ listChannels: oneChannel, getHistory: always }), noSleep);
     await expect(conn2.discover()).rejects.toBeInstanceOf(SlackApiError);
+  });
+
+  it('honors the Retry-After DURATION on a throttle (sleeps retryAfter*1000ms)', async () => {
+    // ADR-1 "Retry-After correctness" — assert the connector actually waits the advised time.
+    const sleepSpy = vi.fn(async () => undefined);
+    let calls = 0;
+    const getHistory = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new SlackApiError({ slackError: 'ratelimited', status: 429, fatal: false, skippable: false, retryable: true, retryAfter: 7 });
+      return { messages: [{ ts: '1.0', text: 'ok' }] as SlackMessage[], nextCursor: '' };
+    });
+    const conn = createSlackConnector(fakeClient({ listChannels: oneChannel, getHistory }), { sleep: sleepSpy });
+    await collect((await conn.discover()).sources);
+    expect(sleepSpy).toHaveBeenCalledWith(7000); // retryAfter (7s) → 7000ms, not a fixed backoff
+  });
+
+  it('fetch throws a typed error on a malformed externalId (no silent corruption)', async () => {
+    const conn = createSlackConnector(fakeClient(), noSleep);
+    await expect(conn.fetch({ externalId: 'no-colon', name: 'x', mimeType: 'text/plain' })).rejects.toThrow(/malformed externalId/);
   });
 
   it('test_fetch_thread_assembles_and_strips_mentions', async () => {

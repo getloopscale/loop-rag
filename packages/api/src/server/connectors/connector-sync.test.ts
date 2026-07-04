@@ -704,11 +704,16 @@ describe('connector-sync (M12 T4.2)', () => {
     const res = await syncConnection(d, WS, conn.id);
     expect(res.ingested).toBe(1);
     expect(await documentsRepo.checkExternalId(WS, COL, 'C1:T1')).toBeDefined();
-    // the token WAS resolved (once) with the far-future-expiry credential — the M13 no-refresh
-    // contract means resolveAccessToken sees MAX_SAFE_INTEGER and never rotates it.
-    expect(resolveSpy).toHaveBeenCalledOnce();
+    // XVAL-F1 — an unchanged re-sync is a no-op (sha256 content-dedup), parity with s3/web T5.1.
+    const v1 = (await documentsRepo.checkExternalId(WS, COL, 'C1:T1'))?.version;
+    const res2 = await syncConnection(d, WS, conn.id);
+    expect(res2.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'C1:T1'))?.version).toBe(v1);
+    // the token WAS resolved on EACH sync (2×) with the far-future-expiry credential — the M13
+    // no-refresh contract means resolveAccessToken sees MAX_SAFE_INTEGER and never rotates it.
+    expect(resolveSpy).toHaveBeenCalledTimes(2);
     expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: Number.MAX_SAFE_INTEGER }));
-    // no refresh → the stored credential was never re-encrypted (ciphertext unchanged).
+    // no refresh → the stored credential was never re-encrypted (ciphertext unchanged across both syncs).
     expect((await connectionsRepo.get(WS, conn.id))?.encrypted_credentials).toBe(enc.ciphertext);
   });
 });
