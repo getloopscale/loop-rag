@@ -67,7 +67,7 @@ export interface OAuthAuthorizeParams {
 export interface ProviderDescriptor {
   readonly providerId: string;
   readonly displayName: string;
-  readonly authMode: 'oauth2' | 'api-key';
+  readonly authMode: 'oauth2' | 'api-key' | 'none';
   readonly authorizationUrl: string;
   readonly tokenUrl: string;
   readonly authorizeParams: OAuthAuthorizeParams;
@@ -158,4 +158,22 @@ export const s3Descriptor: ProviderDescriptor = {
   authorizeParams: { responseType: 'code', accessType: 'online' },
   defaultScopes: [],
   apiBaseUrl: 'https://s3.amazonaws.com',
+};
+
+/**
+ * M16 — Web-crawler provider descriptor. The NO-AUTH (`none`) axis: a `web`
+ * connection stores only crawl config (seed URL + bounds) — NO OAuth flow AND NO
+ * stored credential (the vault is optional). This proves the `Connector` framework
+ * generalizes off the credential axis entirely — the sync skips BOTH the token
+ * service AND credential decryption for `authMode:'none'` providers.
+ */
+export const webDescriptor: ProviderDescriptor = {
+  providerId: 'web',
+  displayName: 'Web Crawler',
+  authMode: 'none',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: '',
 };
