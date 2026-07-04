@@ -178,6 +178,16 @@ function docJobId(metadata: Readonly<Record<string, unknown>>): string | null {
  * different-owner signal so a legacy/empty-metadata row is never wrongly aborted.
  */
 function isSupersededByReingest(doc: Document, ownerJobId: string): boolean {
+  // (a) a re-ingest reset the row to `pending` mid-run (the worker set it to
+  // `processing` at entry, so an observed `pending` means a re-ingest reset it —
+  // this closes the CAS-reset→fresh-enqueue window so a stale job never stores
+  // duplicate chunks), OR (b) a fresh job now owns the row (`job_id` changed).
+  // `ready`/`failed` are the job's OWN terminal transitions — NOT supersession
+  // (checked as `=== 'pending'`, not `!== 'processing'`, so the status poll does
+  // not abort a normally-completing job). A `null`/absent job_id is NOT a
+  // different owner (entry normally stamps it; a legacy/empty-metadata row is
+  // never wrongly aborted) — the pending window is caught by (a).
+  if (doc.status === 'pending') return true;
   const jid = docJobId(doc.metadata);
   return jid !== null && jid !== ownerJobId;
 }
@@ -346,7 +356,12 @@ export function createIngestJobHandler(
       // stage error is still re-thrown below so pg-boss retires THIS job.
       try {
         const cur = await deps.docsRepo.get(workspaceId, docId);
-        const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && !isSupersededByReingest(cur, job.id);
+        // Ownership here is by job_id ONLY (null-tolerant), NOT status: the
+        // entry-write-throw path (F-arch-pass2-1) leaves the doc `pending` and
+        // MUST still be marked failed by this job, whereas a re-ingest that
+        // handed the row to a fresh job (job_id changed) must be left alone.
+        const curJid = cur === undefined ? null : docJobId(cur.metadata);
+        const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && (curJid === null || curJid === job.id);
         if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
         if (owned && deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
