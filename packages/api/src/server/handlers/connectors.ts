@@ -340,6 +340,45 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     return c.json(presentConnection(conn), 201);
   });
 
+  // M18: the two Atlassian provider_ids (`confluence` + `jira`) share ONE OAuth app and
+  // the SAME refresh-axis connect body — an Atlassian rotating refresh_token, stored exactly
+  // like the Microsoft-365 route ({accessToken:'', refreshToken, expiresAt:0} → first sync
+  // refreshes). Both routes are byte-identical bar the provider_id, so they are registered
+  // by a loop (no duplicated block).
+  for (const providerId of ['confluence', 'jira'] as const) {
+    app.post(`/v1/connectors/${providerId}/connect`, requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+      if (deps.vault === undefined) {
+        return c.json(
+          { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+          503,
+        );
+      }
+      const body = await readJsonBody<ConnectBody>(c);
+      if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+        return c.json({ error: 'invalid_collection_id' }, 422);
+      }
+      if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+        return c.json({ error: 'invalid_refresh_token', detail: 'an Atlassian OAuth refresh_token is required' }, 422);
+      }
+      if (deps.collectionsRepo !== undefined) {
+        const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+        if (collection === undefined) {
+          return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+        }
+      }
+      const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+      const enc = deps.vault.encrypt(JSON.stringify(cred));
+      const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+        collection_id: body.collection_id,
+        provider_id: providerId,
+        encrypted_credentials: enc.ciphertext,
+        credentials_iv: enc.iv,
+        credentials_tag: enc.tag,
+      });
+      return c.json(presentConnection(conn), 201);
+    });
+  }
+
   app.post('/v1/connectors/:id/sync', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
     if (deps.queue === undefined) {
       return c.json({ error: 'queue_unavailable', detail: 'connector sync requires a configured queue' }, 503);

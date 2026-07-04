@@ -196,3 +196,32 @@ export const slackDescriptor: ProviderDescriptor = {
   defaultScopes: ['channels:read', 'channels:history', 'groups:read', 'groups:history'],
   apiBaseUrl: 'https://slack.com/api',
 };
+
+/**
+ * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
+ * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
+ * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`
+ * scope and rotates it on every refresh — `accessType:'offline'` for descriptor
+ * uniformity. Cloud REST is addressed per-site at `apiBaseUrl/ex/{jira|confluence}/
+ * {cloudId}/…` (cloudId resolved lazily from `/oauth/token/accessible-resources`).
+ * The read scopes cover Confluence content + Jira work. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (:1798-1817) + `providers.scopes.yaml`.
+ */
+export const atlassianDescriptor: ProviderDescriptor = {
+  providerId: 'atlassian',
+  displayName: 'Atlassian (Confluence + Jira)',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://auth.atlassian.com/authorize',
+  tokenUrl: 'https://auth.atlassian.com/oauth/token',
+  // Atlassian issues + rotates a refresh_token via the `offline_access` SCOPE (below);
+  // authorize also needs `audience=api.atlassian.com` + `prompt=consent` at the edge.
+  authorizeParams: { responseType: 'code', accessType: 'offline' },
+  defaultScopes: [
+    'offline_access',
+    'read:confluence-content.all',
+    'read:confluence-space.summary',
+    'read:jira-work',
+    'read:jira-user',
+  ],
+  apiBaseUrl: 'https://api.atlassian.com',
+};
