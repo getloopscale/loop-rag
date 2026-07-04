@@ -8,8 +8,10 @@
  *  - `db.transaction` + `SELECT FOR UPDATE` in `update` for lost-update
  *    safety (status changes are concurrency-sensitive at the EC-3 cancel
  *    path).
- *  - Pure helpers (`_mapRow`, `_validateStateTransition`) exported with
- *    `_` prefix for unit-test access without mocking Drizzle.
+ *  - Pure helper (`_mapRow`) exported with `_` prefix for unit-test access
+ *    without mocking Drizzle. Transition validation is enforced by
+ *    `assertTransition` from the state machine (#74 — shared with the in-memory
+ *    store; tested in ingest-state-machine.test.ts).
  *
  * Slice-mínimo Document shape (T3.1) is a subset of the DB schema. Extra
  * DB columns (current_step, external_id, size_bytes, page_count,
@@ -19,7 +21,7 @@
  *
  * @see ADR D4 + D5 (idempotency on (collection_id, sha256_hash))
  * @see T1.2 schema additions (sha256_hash sentinel + partial idxs)
- * @see T2.4 state machine (canTransition source — wrapped by _validateStateTransition)
+ * @see T2.4 state machine (canTransition + assertTransition — shared validator)
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
 import { createId } from '@paralleldrive/cuid2';
@@ -28,7 +30,7 @@ import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
-import { canTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
+import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import type {
   CreateDocumentInput,
@@ -66,20 +68,6 @@ export function _mapRow(row: DocumentRow): Document {
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   };
-}
-
-/**
- * Pure-function status transition validator. Wraps `canTransition` from
- * T2.4 state machine — kept as a thin helper here so `documents-store-pg`
- * tests can pin the contract without importing the state machine directly
- * from the test seam. Returns boolean (not throws) — caller (the `update`
- * method) decides 422 vs HALT semantics.
- */
-export function _validateStateTransition(
-  from: DocumentStatus,
-  to: DocumentStatus,
-): boolean {
-  return canTransition(from, to);
 }
 
 export function createPostgresDocumentsRepository(pool: Pool): DocumentsRepository {
@@ -163,7 +151,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
     ): Promise<Document | undefined> {
       // SELECT FOR UPDATE serializes concurrent PATCHes on the same row;
       // mirrors collections-store-pg pattern. Status transitions validated
-      // via _validateStateTransition before the UPDATE fires.
+      // via assertTransition before the UPDATE fires.
       return db.transaction(async (tx) => {
         const existing = await tx
           .select()
@@ -174,13 +162,11 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         const existingRow = existing[0];
         if (existingRow === undefined) return undefined;
 
-        if (
-          input.status !== undefined &&
-          input.status !== (existingRow.status as DocumentStatus) &&
-          !_validateStateTransition(existingRow.status as DocumentStatus, input.status)
-        ) {
-          throw new Error(
-            `PostgresDocumentsRepository.update: invalid transition ${existingRow.status} -> ${input.status}`,
+        if (input.status !== undefined) {
+          assertTransition(
+            existingRow.status as DocumentStatus,
+            input.status,
+            'PostgresDocumentsRepository.update',
           );
         }
 
@@ -228,13 +214,11 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           return { outcome: 'conflict' };
         }
 
-        if (
-          input.status !== undefined &&
-          input.status !== (existingRow.status as DocumentStatus) &&
-          !_validateStateTransition(existingRow.status as DocumentStatus, input.status)
-        ) {
-          throw new Error(
-            `PostgresDocumentsRepository.updateIfUnchanged: invalid transition ${existingRow.status} -> ${input.status}`,
+        if (input.status !== undefined) {
+          assertTransition(
+            existingRow.status as DocumentStatus,
+            input.status,
+            'PostgresDocumentsRepository.updateIfUnchanged',
           );
         }
 

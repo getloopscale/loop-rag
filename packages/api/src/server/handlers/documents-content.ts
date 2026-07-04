@@ -11,12 +11,18 @@ import type PgBoss from 'pg-boss';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
-import { tryCancelActiveJob } from './_internal/helpers.js';
-import { MAX_RAW_CONTENT_BYTES } from './_internal/helpers.js';
+import {
+  MAX_RAW_CONTENT_BYTES,
+  documentConflict,
+  documentDeleting,
+  enqueueFreshIngestJob,
+  observedJobId,
+  reingestMetadata,
+  tryCancelActiveJob,
+} from './_internal/helpers.js';
 const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
 
 export interface DocumentsContentDeps {
@@ -136,6 +142,9 @@ export function registerDocumentsContentRoutes(
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return c.json({ error: 'document_not_found', id }, 404);
+    // Issue #74 (EC-1): fail-fast reject a doc being deleted — `deleting→pending`
+    // is forbidden; return a typed 409 rather than a 500 (parity with PUT /raw + /url).
+    if (doc.status === 'deleting') return documentDeleting(c, id);
 
     const body = await c.req.parseBody();
     const file = body['file'];
@@ -163,25 +172,26 @@ export function registerDocumentsContentRoutes(
       throw err;
     }
 
-    // EC-3: cancel active job (DRY via tryCancelActiveJob)
-    await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
+    // Issue #76: optimistic compare-and-set at #71/#74 parity. Write ONLY while
+    // the row still matches the (status, job_id) observed above — a concurrent
+    // re-ingest that already flipped the row loses the CAS and gets 409 (never
+    // double-enqueues / clobbers job_id). #74 CONC-01: the reset clears job_id so
+    // a stale in-flight worker cannot mistake the re-ingested doc for its own.
+    const outcome = await deps.repository.updateIfUnchanged(
+      getPrincipal(c).workspaceId,
+      id,
+      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: content }) },
+      { status: doc.status, jobId: observedJobId(doc.metadata) },
+    );
+    if (outcome.outcome === 'not_found') return c.json({ error: 'document_not_found', id }, 404);
+    if (outcome.outcome === 'conflict') return documentConflict(c, id);
 
-    // EC-2: delete old chunks
+    // EC-3: best-effort cancel the (now-confirmed-current) active job.
+    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
+    // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-
-    // EC-1: ready→pending transition + re-ingest
-    await deps.repository.update(getPrincipal(c).workspaceId, id, {
-      status: 'pending',
-      metadata: { ...doc.metadata, raw_content: content },
-    });
-
-    const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
-    if (pending !== undefined) {
-      const jobId = await deps.queue.send(JOB_NAMES.INGEST_DOCUMENT, { doc_id: id, workspace_id: getPrincipal(c).workspaceId }, INGEST_SEND_OPTIONS);
-      if (jobId !== null) {
-        await deps.repository.update(getPrincipal(c).workspaceId, id, { metadata: { ...pending.metadata, job_id: jobId } });
-      }
-    }
+    // Issue #74/#76: always enqueue exactly one fresh job (shared helper).
+    await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
     // r4-api-elements T4.2: replace stale elements with a fresh extraction over
     // the new file (PDF → bbox from the buffer; other formats → char_index text).
     // Best-effort (D4): never turn the 202 into a 500.

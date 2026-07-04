@@ -72,3 +72,48 @@ describe('documents-store (in-memory) — M11 version + external_id', () => {
     expect(await repo.updateWithVersionBump('ws_other', created.id, input())).toBeUndefined();
   });
 });
+
+// #74 (ADR-3) — the in-memory double MUST enforce the same status-transition
+// validation as the Postgres store, so contract tests can no longer be greener
+// than production. A freshly-created doc is `pending`; pending→ready is an
+// illegal transition and must throw the same-shaped error as PG.
+describe('documents-store (in-memory) — transition fidelity with Postgres (#74)', () => {
+  it('update REJECTS an illegal status transition (pending → ready), parity with PG', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const created = await repo.create(WS, input());
+    expect(created.status).toBe('pending');
+    await expect(repo.update(WS, created.id, { status: 'ready' })).rejects.toThrow(/invalid transition pending -> ready/);
+  });
+
+  it('updateIfUnchanged REJECTS an illegal status transition (deleting → pending), parity with PG', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const created = await repo.create(WS, input());
+    // drive to a legal deleting state first, then attempt the forbidden re-ingest resurrection
+    await repo.update(WS, created.id, { status: 'deleting' });
+    await expect(
+      repo.updateIfUnchanged(WS, created.id, { status: 'pending' }, { status: 'deleting', jobId: null }),
+    ).rejects.toThrow(/invalid transition deleting -> pending/);
+  });
+
+  it('updateIfUnchanged ALLOWS the #74 re-ingest reset edges (processing → pending, failed → pending)', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const created = await repo.create(WS, input());
+    await repo.update(WS, created.id, { status: 'processing' }); // pending→processing legal
+    const r1 = await repo.updateIfUnchanged(WS, created.id, { status: 'pending' }, { status: 'processing', jobId: null });
+    expect(r1.outcome).toBe('updated');
+    if (r1.outcome === 'updated') expect(r1.document.status).toBe('pending');
+
+    // failed→pending
+    await repo.update(WS, created.id, { status: 'processing' });
+    await repo.update(WS, created.id, { status: 'failed' });
+    const r2 = await repo.updateIfUnchanged(WS, created.id, { status: 'pending' }, { status: 'failed', jobId: null });
+    expect(r2.outcome).toBe('updated');
+  });
+
+  it('update ALLOWS a legal transition (pending → processing) — no false rejection', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const created = await repo.create(WS, input());
+    const updated = await repo.update(WS, created.id, { status: 'processing' });
+    expect(updated?.status).toBe('processing');
+  });
+});
