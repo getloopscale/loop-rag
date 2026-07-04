@@ -309,16 +309,27 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(googleSvc.resolveAccessToken).not.toHaveBeenCalled();
   });
 
-  it('T5.1 — a Microsoft 365 sync ingests a driveItem by external_id "{driveId}:{itemId}"; unchanged=no-op, changed=bump, deleted=delete, cursor advances (framework reuse)', async () => {
-    const TXT = 'text/plain';
-    const EXTERNAL_ID = 'd1:i1';
-    // Build a fake Microsoft365Client whose delta + downloadContent are scripted per sync.
-    const msClient = (delta: Microsoft365Client['delta'], body: string): Microsoft365Client => ({
+  // T5.1 — Microsoft 365 sync lifecycle, one behavior per test (shared setup helper).
+  const MS_TXT = 'text/plain';
+  const MS_EXTERNAL_ID = 'd1:i1';
+  /** A fake Microsoft365Client with scripted delta + downloadContent. */
+  function msClient(delta: Microsoft365Client['delta'], body: string): Microsoft365Client {
+    return {
       listDrives: vi.fn(async (): Promise<DriveDescriptor[]> => [{ id: 'd1', name: 'OneDrive' }]),
       delta,
       downloadContent: vi.fn(async () => Buffer.from(body)),
-    });
+    };
+  }
+  const oneItemDelta = (link: string): Microsoft365Client['delta'] =>
+    vi.fn(async (): Promise<DeltaResult> => ({ items: [{ id: 'i1', name: 'a.txt', file: { mimeType: MS_TXT } }], deltaLink: link }));
 
+  /** Seed a microsoft-365 connection + repos; return the deps-builder and handles. */
+  async function seedMs(): Promise<{
+    conn: { id: string };
+    connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>;
+    documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository>;
+    depsFor: (client: Microsoft365Client) => ConnectorSyncDeps;
+  }> {
     const connectionsRepo = createInMemoryConnectionsRepository();
     const documentsRepo = createInMemoryDocumentsRepository();
     const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
@@ -327,50 +338,48 @@ describe('connector-sync (M12 T4.2)', () => {
       collection_id: COL, provider_id: 'microsoft-365',
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
-    const baseDeps = (client: Microsoft365Client): ConnectorSyncDeps => ({
+    const depsFor = (client: Microsoft365Client): ConnectorSyncDeps => ({
       connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
       connectorFactory: (providerId) =>
         providerId === 'microsoft-365'
           ? createMicrosoft365Connector(client, { sleep: async (): Promise<void> => undefined })
           : createGoogleDriveConnector(fakeDrive()),
     });
+    return { conn, connectionsRepo, documentsRepo, depsFor };
+  }
 
-    // 1) First sync: one docx item → ingested by composite external_id; cursor advances to the JSON delta map.
-    const delta1 = vi.fn(async (): Promise<DeltaResult> => ({
-      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: TXT } }],
-      deltaLink: 'link-d1-v1',
-    }));
-    const res1 = await syncConnection(baseDeps(msClient(delta1, 'v1 body')), WS, conn.id);
-    expect(res1.ingested).toBe(1);
-    const doc = await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID);
-    expect(doc?.version).toBe(1);
+  it('T5.1 — a first Microsoft 365 sync ingests a driveItem by external_id "{driveId}:{itemId}" and advances the JSON cursor', async () => {
+    const { conn, connectionsRepo, documentsRepo, depsFor } = await seedMs();
+    const res = await syncConnection(depsFor(msClient(oneItemDelta('link-d1-v1'), 'v1 body')), WS, conn.id);
+    expect(res.ingested).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, MS_EXTERNAL_ID))?.version).toBe(1);
     expect(JSON.parse((await connectionsRepo.get(WS, conn.id))?.cursor ?? '{}')).toEqual({ d1: 'link-d1-v1' });
+  });
 
-    // 2) Unchanged re-sync (same content) → no-op (M11 content-addressed dedup).
-    const delta2 = vi.fn(async (): Promise<DeltaResult> => ({
-      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: TXT } }],
-      deltaLink: 'link-d1-v2',
-    }));
-    const res2 = await syncConnection(baseDeps(msClient(delta2, 'v1 body')), WS, conn.id);
-    expect(res2.bumped).toBe(0);
-    expect((await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID))?.version).toBe(1);
+  it('T5.1 — an unchanged re-sync is a no-op (M11 content-addressed dedup)', async () => {
+    const { conn, documentsRepo, depsFor } = await seedMs();
+    await syncConnection(depsFor(msClient(oneItemDelta('l1'), 'same body')), WS, conn.id);
+    const res = await syncConnection(depsFor(msClient(oneItemDelta('l2'), 'same body')), WS, conn.id);
+    expect(res.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, MS_EXTERNAL_ID))?.version).toBe(1);
+  });
 
-    // 3) Changed content → version bump.
-    const delta3 = vi.fn(async (): Promise<DeltaResult> => ({
-      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: TXT } }],
-      deltaLink: 'link-d1-v3',
-    }));
-    const res3 = await syncConnection(baseDeps(msClient(delta3, 'v2 CHANGED body')), WS, conn.id);
-    expect(res3.bumped).toBe(1);
-    expect((await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID))?.version).toBe(2);
+  it('T5.1 — a changed driveItem version-bumps the document', async () => {
+    const { conn, documentsRepo, depsFor } = await seedMs();
+    await syncConnection(depsFor(msClient(oneItemDelta('l1'), 'v1 body')), WS, conn.id);
+    const res = await syncConnection(depsFor(msClient(oneItemDelta('l2'), 'v2 CHANGED body')), WS, conn.id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, MS_EXTERNAL_ID))?.version).toBe(2);
+  });
 
-    // 4) A `deleted` tombstone → the looprag document is deleted.
-    const delta4 = vi.fn(async (): Promise<DeltaResult> => ({
-      items: [{ id: 'i1', name: '', deleted: { state: 'deleted' } }],
-      deltaLink: 'link-d1-v4',
+  it('T5.1 — a deleted tombstone deletes the looprag document', async () => {
+    const { conn, documentsRepo, depsFor } = await seedMs();
+    await syncConnection(depsFor(msClient(oneItemDelta('l1'), 'v1 body')), WS, conn.id);
+    const deletedDelta = vi.fn(async (): Promise<DeltaResult> => ({
+      items: [{ id: 'i1', name: '', deleted: { state: 'deleted' } }], deltaLink: 'l2',
     }));
-    const res4 = await syncConnection(baseDeps(msClient(delta4, '')), WS, conn.id);
-    expect(res4.deleted).toBe(1);
-    expect(await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID)).toBeUndefined();
+    const res = await syncConnection(depsFor(msClient(deletedDelta, '')), WS, conn.id);
+    expect(res.deleted).toBe(1);
+    expect(await documentsRepo.checkExternalId(WS, COL, MS_EXTERNAL_ID)).toBeUndefined();
   });
 });
