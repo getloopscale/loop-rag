@@ -217,14 +217,19 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(msOnly('notion')).toBe(microsoft);
     expect(msOnly('google-drive')).toBe(microsoft); // fallback (no google-drive conns in an MS-only deploy)
 
-    // M15: s3 is intrinsically non-OAuth → always undefined (the sync skips the token step).
+    // M15: s3 is intrinsically non-OAuth (api-key) → always undefined (sync skips the token step).
     expect(wired('s3')).toBeUndefined();
     expect(msOnly('s3')).toBeUndefined();
     // S3-ONLY deployment (no OAuth service configured at all): valid, does NOT throw;
-    // s3 → undefined (before any fallback is needed).
+    // s3 → undefined (short-circuits before any OAuth service is needed).
     const s3Only = buildTokenServiceFor({});
     expect(s3Only('s3')).toBeUndefined();
-    expect(s3Only('notion')).toBeUndefined(); // no OAuth service → undefined (no OAuth conns in an S3-only deploy)
+    // ARCH-01 invariant: `undefined` ⟺ api-key. An OAuth provider with NO configured
+    // service FAILS LOUD (Rule 8) — never silently returns undefined (which would
+    // hand its encrypted refresh-token JSON to the connector as raw material).
+    expect(() => s3Only('notion')).toThrow(/no configured token service/);
+    expect(() => s3Only('google-drive')).toThrow(/no configured token service/);
+    expect(() => s3Only('microsoft-365')).toThrow(/no configured token service/);
   });
 
   it('test_worker_gate_opens_on_vault_only (M15 — S3 needs no OAuth env)', () => {

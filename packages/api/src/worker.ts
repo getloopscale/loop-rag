@@ -569,12 +569,22 @@ export function buildConnectorFactory(
 }
 
 /**
- * Per-provider token service (M14 ADR-3 + M15 ADR-1). An OAuth provider uses its own
- * refresher when wired; `notion` (never-refreshing) uses whichever OAuth service
- * exists (the `fallback`). A NON-OAuth provider (`s3`) returns `undefined` — the
- * sync SKIPS the token step and passes the raw credential. An S3-only deployment
- * (no OAuth service configured) is valid: `s3` returns `undefined` before any
- * fallback is needed. Pure.
+ * The intrinsically non-OAuth (`api-key`) providers — `tokenService` returns
+ * `undefined` for these so the sync SKIPS the OAuth token step (M15 ADR-1). The
+ * invariant "`undefined` ⟺ api-key provider" is what `connector-sync` relies on;
+ * an OAuth provider whose service is unconfigured FAILS LOUD instead (see below).
+ */
+const API_KEY_PROVIDERS = new Set(['s3']);
+
+/**
+ * Per-provider token service (M14 ADR-3 + M15 ADR-1). An `api-key` provider (`s3`)
+ * returns `undefined` — the sync skips the token step and passes the raw credential.
+ * An OAuth provider uses its own refresher when wired; `notion` (never-refreshing)
+ * uses whichever OAuth service exists. An OAuth provider with NO configured service
+ * THROWS (fail-fast, Rule 8) rather than silently returning `undefined` — that would
+ * misclassify it as api-key and hand its encrypted refresh-token JSON to the
+ * connector as raw material. An S3-only deployment is valid: `s3` short-circuits to
+ * `undefined` before any OAuth service is needed. Pure.
  */
 export function buildTokenServiceFor(services: {
   readonly google?: OAuthTokenService;
@@ -582,10 +592,19 @@ export function buildTokenServiceFor(services: {
 }): (providerId: string) => OAuthTokenService | undefined {
   const fallback = services.google ?? services.microsoft;
   return (providerId) => {
-    if (providerId === 's3') return undefined; // intrinsically non-OAuth (api-key)
-    if (providerId === 'microsoft-365') return services.microsoft ?? fallback;
-    if (providerId === 'google-drive') return services.google ?? fallback;
-    return fallback; // notion (never refreshes) + any other OAuth provider
+    if (API_KEY_PROVIDERS.has(providerId)) return undefined; // intrinsically non-OAuth
+    const service =
+      providerId === 'microsoft-365'
+        ? services.microsoft ?? fallback
+        : providerId === 'google-drive'
+          ? services.google ?? fallback
+          : fallback; // notion (never refreshes) + any other OAuth provider
+    if (service === undefined) {
+      throw new Error(
+        `buildTokenServiceFor: OAuth provider "${providerId}" has no configured token service`,
+      );
+    }
+    return service;
   };
 }
 
