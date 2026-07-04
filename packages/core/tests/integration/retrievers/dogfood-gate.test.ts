@@ -23,8 +23,10 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createVectorRetriever } from '../../../src/domain/retrievers/index.js';
+import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/domain/retrievers/index.js';
 import { createStubEmbedder } from '../../../src/domain/embedders/stub-embedder.js';
+import { createOpenAIEmbedder } from '../../../src/domain/embedders/index.js';
+import type { Embedder } from '../../../src/domain/embedders/index.js';
 import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
@@ -90,6 +92,45 @@ async function seedCorpus(
   return chunkIds;
 }
 
+/**
+ * #64: seed the corpus with REAL embeddings from the given embedder (the OpenAI
+ * semantic gate). The stub path (`seedCorpus`) stores near-orthogonal SHA-256
+ * vectors with no semantics, so a query that differs from the fact recalls an
+ * arbitrary chunk — which is why the old exact-top-1 assertion was flaky. Real
+ * embeddings give genuine semantic recall, asserted on relevance (source in
+ * top-k + score floor), not an exact rank that drifts across model revisions.
+ */
+async function seedCorpusEmbedded(
+  collectionName: string,
+  corpus: CorpusEntry[],
+  embedder: Embedder,
+): Promise<string[]> {
+  const pool = await getPool();
+  const col = makeCollectionRow({ name: collectionName });
+  await pool.query('INSERT INTO collections (id, name) VALUES ($1, $2)', [col.id, col.name]);
+  const doc = makeDocumentRow(col.id as string);
+  await pool.query(
+    "INSERT INTO documents (id, collection_id, status, name, source_type) VALUES ($1, $2, 'ready', $3, 'raw')",
+    [doc.id, doc.collection_id, doc.name],
+  );
+  const chunkIds: string[] = [];
+  for (let i = 0; i < corpus.length; i++) {
+    const entry = corpus[i]!;
+    const ch = makeChunkRow(doc.id as string, col.id as string, i, entry.fact, { metadata: entry.metadata });
+    await pool.query(
+      'INSERT INTO chunks (id, document_id, collection_id, index, text, metadata) VALUES ($1, $2, $3, $4, $5, $6)',
+      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text, ch.metadata],
+    );
+    const vec = await embedder.embed(entry.fact);
+    await pool.query(
+      'INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1, $2, $3, $4, $5, $6)',
+      [makeEmbeddingRow(ch.id as string, entry.fact)['id'], ch.id, 'openai', 'text-embedding-3-small', vec.length, `[${vec.join(',')}]`],
+    );
+    chunkIds.push(ch.id as string);
+  }
+  return chunkIds;
+}
+
 describeIntegration('dogfood gate: stub identity (T4.1 EC-1)', () => {
   setupCleanDb({ beforeEach, afterAll });
 
@@ -138,26 +179,36 @@ describeIntegration('dogfood gate: stub identity (T4.1 EC-1)', () => {
 describeIntegration('dogfood gate: openai semantic (T4.1 EC-1, gated)', () => {
   setupCleanDb({ beforeEach, afterAll });
 
+  // #64: assert on RELEVANCE, not an exact top-1 chunk id. Real embeddings can
+  // rerank near-tie chunks across model revisions, so a hardcoded top-1 id is
+  // inherently flaky. A semantic-recall gate is honestly expressed as: the
+  // source chunk is recalled within top-k AND is genuinely relevant (score
+  // above a floor). Uses REAL OpenAI embeddings (the gate always intended
+  // this — the old stub had no semantics, making the assertion coincidental).
+  const RECALL_K = 3;
+  const RELEVANCE_FLOOR = 0.25; // clear Q&A pairs score well above this; unrelated ~0.1
   it.skipIf(!process.env['OPENAI_API_KEY'])(
-    'dogfood gate openai top1_semantic_recall: query=expected_query returns source chunk score>=0.7',
+    'dogfood gate openai semantic_recall_at_k: expected_query recalls the source chunk within top-k with a relevant score',
     async () => {
       const corpus = await loadCorpus();
-      const chunkIds = await seedCorpus('dogfood_openai', corpus);
+      const embedder = createOpenAIEmbedder({ dimensions: EMBEDDINGS_DIM });
+      const chunkIds = await seedCorpusEmbedded('dogfood_openai', corpus, embedder);
       const pool = await getPool();
-      // Use the embedded stub for storage but the test asserts only on
-      // semantic recall path; for real semantic gate the consumer should
-      // re-seed with OpenAI embeddings. For R1.4 scope we cover the
-      // PATH; production R1.5 orchestrates real embeddings end-to-end.
-      const embedder = createStubEmbedder();
       const retriever = createVectorRetriever({ pool, embedder });
       for (let i = 0; i < corpus.length; i++) {
         const params = RetrieveParamsSchema.parse({
           query: corpus[i]!.expected_query,
-          top_k: 1,
+          top_k: RECALL_K,
         });
         const results = await retriever.retrieve(params);
-        expect(results).toHaveLength(1);
-        expect(results[0]?.id).toBe(chunkIds[i]);
+        // Semantic recall @k: the source chunk for this fact is among the top-k.
+        const hit = results.find((r) => r.id === chunkIds[i]);
+        expect(
+          hit,
+          `entry #${i} ("${corpus[i]!.expected_query}") did not recall its source chunk in top-${RECALL_K}; got [${results.map((r) => r.id).join(', ')}]`,
+        ).toBeDefined();
+        // Relevance floor: the recalled source is genuinely close, not filler.
+        expect(hit!.score).toBeGreaterThanOrEqual(RELEVANCE_FLOOR);
       }
     },
     120000,
