@@ -700,9 +700,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (outcome.outcome === 'not_found') return notFound(c, id);
     if (outcome.outcome === 'conflict') return documentConflict(c, id);
 
-    // EC-3: cancel the (now-confirmed-current) active job if cancellable.
-    const cancelErr = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
-    if (cancelErr !== undefined) return cancelErr;
+    // EC-3: best-effort cancel the (now-confirmed-current) active job. #74
+    // (CONC-02): a cancel failure never strands the doc — we always enqueue
+    // below and the stale job fences itself out (worker #74).
+    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
@@ -771,9 +772,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (outcome.outcome === 'not_found') return notFound(c, id);
     if (outcome.outcome === 'conflict') return documentConflict(c, id);
 
-    // EC-3 + issue #70: cancel the (now-confirmed-current) active job.
-    const cancelErr2 = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
-    if (cancelErr2 !== undefined) return cancelErr2;
+    // EC-3 + issue #70: best-effort cancel the (now-confirmed-current) active
+    // job (see PUT /raw — #74 CONC-02: a cancel failure never strands the doc).
+    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);

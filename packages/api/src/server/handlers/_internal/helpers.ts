@@ -80,30 +80,30 @@ export const MAX_RAW_CONTENT_BYTES = Number(
 // ---------- DRY helpers (T1.3 CC reduction) ----------
 
 /**
- * Cancel an active ingest job if the document is in a cancellable state.
- * Returns 409 Response if cancel fails on a processing doc; undefined otherwise.
- * Extracted from 4 duplicate sites in documents.ts + documents-content.ts.
+ * Best-effort cancel of an active ingest job when the document is in a
+ * cancellable state. Extracted from duplicate sites in documents.ts +
+ * documents-content.ts.
+ *
+ * #74 (CONC-02): a cancel FAILURE no longer strands the doc. The re-ingest
+ * callers reset the row to `pending` and enqueue a FRESH job regardless; the
+ * stale (un-cancelled, still-running) job fences ITSELF out via its `job_id`
+ * (worker #74 CONC-01). So this is void + swallows the cancel error — there is
+ * no state in which blocking the re-ingest on a cancel failure is correct.
  */
 export async function tryCancelActiveJob(
-  c: Context,
   status: DocumentStatus,
   metadata: Readonly<Record<string, unknown>>,
   queue: Pick<PgBoss, 'cancel'> | undefined,
-): Promise<Response | undefined> {
-  if (!isCancellable(status) || queue === undefined) return undefined;
+): Promise<void> {
+  if (!isCancellable(status) || queue === undefined) return;
   const jobId = typeof metadata['job_id'] === 'string' ? metadata['job_id'] : undefined;
-  if (jobId === undefined) return undefined;
+  if (jobId === undefined) return;
   try {
     await queue.cancel(JOB_NAMES.INGEST_DOCUMENT, jobId);
   } catch {
-    if (status === 'processing') {
-      return c.json(
-        { error: 'document_processing', detail: 'active job cancel failed; retry later' },
-        409,
-      );
-    }
+    // best-effort — the stale job fences itself out (worker #74); the fresh
+    // job the caller enqueues owns the doc.
   }
-  return undefined;
 }
 
 /**
