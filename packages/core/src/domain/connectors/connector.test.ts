@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDriveDescriptor, notionDescriptor } from './connector.js';
+import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -21,6 +21,29 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(notionDescriptor.tokenUrl).toContain('api.notion.com');
     expect(notionDescriptor.authorizeParams.accessType).toBe('online');
     expect(notionDescriptor.defaultScopes).toHaveLength(0);
+  });
+
+  // M14 (T1.1 AC-3) — Microsoft 365 descriptor: Entra OAuth2 endpoints + offline
+  // access (issues a refresh_token) + the Files/Sites read scopes.
+  it('declares the Microsoft 365 Entra endpoints with offline access + Files/Sites read scopes', () => {
+    expect(microsoft365Descriptor.providerId).toBe('microsoft-365');
+    expect(microsoft365Descriptor.authMode).toBe('oauth2');
+    expect(microsoft365Descriptor.authorizationUrl).toContain('login.microsoftonline.com');
+    expect(microsoft365Descriptor.tokenUrl).toContain('login.microsoftonline.com');
+    expect(microsoft365Descriptor.authorizeParams.accessType).toBe('offline');
+    expect(microsoft365Descriptor.defaultScopes).toContain('offline_access');
+    expect(microsoft365Descriptor.defaultScopes).toContain('Files.Read.All');
+    expect(microsoft365Descriptor.defaultScopes).toContain('Sites.Read.All');
+  });
+
+  // M15 (T1.1) — S3 descriptor: the NON-OAuth (api-key) auth axis. No OAuth endpoints.
+  it('test_s3_descriptor_declares_api_key_auth_no_oauth_endpoints', () => {
+    expect(s3Descriptor.providerId).toBe('s3');
+    expect(s3Descriptor.authMode).toBe('api-key');
+    // S3 has no OAuth flow — no authorize/token endpoints, no scopes.
+    expect(s3Descriptor.authorizationUrl).toBe('');
+    expect(s3Descriptor.tokenUrl).toBe('');
+    expect(s3Descriptor.defaultScopes).toHaveLength(0);
   });
 
   it('declares the OAuth2 endpoints + a Drive read scope', () => {
