@@ -45,18 +45,21 @@ export interface ConnectorSyncDeps {
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
   readonly vault: CredentialVault;
   /**
-   * M14 (ADR-3): per-provider token service. Google + Microsoft each refresh
-   * against their own endpoint, so the token service is selected by provider —
-   * mirroring `connectorFactory`. `OAuthTokenService` + `resolveAccessToken` are
-   * unchanged (Notion, no-refresh, routes to any service and never refreshes).
+   * M14 (ADR-3) + M15 (ADR-1): per-provider token service. OAuth providers
+   * (google-drive / notion / microsoft-365) return a service; a NON-OAuth
+   * provider (s3, api-key) returns `undefined` → the OAuth token step is SKIPPED
+   * and the connector receives the raw decrypted credential. The composition root
+   * guarantees `undefined` ⟺ an intrinsically non-OAuth provider (never an
+   * OAuth-but-unconfigured one), so the signal is unambiguous.
    */
-  readonly tokenService: (providerId: string) => OAuthTokenService;
+  readonly tokenService: (providerId: string) => OAuthTokenService | undefined;
   /**
-   * M13 generalization: builds a `Connector` for a provider + access token
-   * (dispatches google-drive / notion / microsoft-365). Replaces the M12
-   * Drive-specific factory — proves the `Connector` port generalizes.
+   * M13/M15: builds a `Connector` for a provider + credential MATERIAL — a
+   * resolved access token for OAuth providers, or the raw decrypted credential
+   * JSON for api-key providers (s3). Dispatches google-drive / notion /
+   * microsoft-365 / s3.
    */
-  readonly connectorFactory: (providerId: string, accessToken: string) => Connector;
+  readonly connectorFactory: (providerId: string, credentialMaterial: string) => Connector;
 }
 
 export interface SyncResult {
@@ -90,23 +93,33 @@ export async function syncConnection(
     return { skipped: true, ingested: 0, deleted: 0, bumped: 0, status: conn.status };
   }
 
-  // Resolve a fresh access token (refresh before expiry; persist a rotation).
-  let accessToken: string;
+  // Resolve the credential MATERIAL for the connector: for an OAuth provider,
+  // refresh the access token before expiry (persist a rotation); for a NON-OAuth
+  // provider (tokenService → undefined, M15 ADR-1), skip the token step and pass
+  // the raw decrypted credential JSON through unchanged.
+  let credentialMaterial: string;
   try {
-    const cred = JSON.parse(deps.vault.decrypt({
+    const decrypted = deps.vault.decrypt({
       ciphertext: conn.encrypted_credentials,
       iv: conn.credentials_iv,
       tag: conn.credentials_tag,
-    })) as OAuthCredential;
-    const resolved = await deps.tokenService(conn.provider_id).resolveAccessToken(cred);
-    accessToken = resolved.accessToken;
-    if (resolved.updated !== undefined) {
-      const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
-      await deps.connectionsRepo.updateCredential(workspaceId, connectionId, {
-        encrypted_credentials: enc.ciphertext,
-        credentials_iv: enc.iv,
-        credentials_tag: enc.tag,
-      });
+    });
+    const oauthService = deps.tokenService(conn.provider_id);
+    if (oauthService === undefined) {
+      // Non-OAuth (api-key): the credential IS the material the connector needs.
+      credentialMaterial = decrypted;
+    } else {
+      const cred = JSON.parse(decrypted) as OAuthCredential;
+      const resolved = await oauthService.resolveAccessToken(cred);
+      credentialMaterial = resolved.accessToken;
+      if (resolved.updated !== undefined) {
+        const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
+        await deps.connectionsRepo.updateCredential(workspaceId, connectionId, {
+          encrypted_credentials: enc.ciphertext,
+          credentials_iv: enc.iv,
+          credentials_tag: enc.tag,
+        });
+      }
     }
   } catch (err) {
     if (err instanceof OAuthRevokedError) {
@@ -117,7 +130,7 @@ export async function syncConnection(
     throw err;
   }
 
-  const connector = deps.connectorFactory(conn.provider_id, accessToken);
+  const connector = deps.connectorFactory(conn.provider_id, credentialMaterial);
   let ingested = 0;
   let deleted = 0;
   let bumped = 0;
