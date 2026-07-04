@@ -3,6 +3,7 @@
  * connect stores an encrypted credential scoped to the workspace (no token in
  * the response); both routes are rag:write; sync enqueues CONNECTOR_SYNC.
  */
+import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -152,6 +153,96 @@ describe('connectors routes (M12 T4.3)', () => {
       body: JSON.stringify({ collection_id: 'c', token: 't' }),
     });
     expect(res.status).toBe(403);
+  });
+
+  // M14 T4.1 — Microsoft 365 connect stores the refresh_token encrypted, workspace-scoped.
+  it('test_ms_connect_stores_encrypted_never_echoes_token', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await app.request('/v1/connectors/microsoft-365/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col.id, refresh_token: '0.AXsA-microsoft-secret-refresh' }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(JSON.stringify(body)).not.toContain('microsoft-secret');
+    expect(body['provider_id']).toBe('microsoft-365');
+    expect(body['workspace_id']).toBe('default');
+    const stored = await connectionsRepository.get('default', body['id'] as string);
+    expect(stored?.encrypted_credentials).not.toContain('microsoft-secret');
+    expect(stored?.credentials_iv).toBeTruthy();
+  });
+
+  it('test_ms_connect_requires_rag_write', async () => {
+    const principals: Record<string, Principal> = {
+      'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+    };
+    const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+    const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+    const res = await app.request('/v1/connectors/microsoft-365/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+      body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('test_ms_connect_rejects_foreign_collection', async () => {
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+    const res = await app.request('/v1/connectors/microsoft-365/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_not_mine', refresh_token: 'r' }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('collection_not_found');
+  });
+
+  it('test_ms_connect_rejects_missing_refresh_token (422)', async () => {
+    const app = createApp({ queue: makeFakeQueue() });
+    const res = await app.request('/v1/connectors/microsoft-365/connect', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'c' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+  });
+
+  it('test_ms_connect_fail_closed_without_vault (503)', async () => {
+    // A pool present with NO CONNECTOR_VAULT_KEY → vault resolves undefined (fail-closed):
+    // refuse to accept a credential rather than encrypt it under a predictable key.
+    const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+    delete process.env['CONNECTOR_VAULT_KEY'];
+    try {
+      const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+      // A pool present flips auth to multi-tenant (fail-closed) — supply a write key
+      // so the request reaches the vault guard (the subject under test) not a 401.
+      const principals: Record<string, Principal> = {
+        'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+      };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({
+        queue: makeFakeQueue(),
+        pool: fakePool,
+        authVerifier: verifier,
+        connectionsRepository: createInMemoryConnectionsRepository(),
+        collectionsRepository: createInMemoryCollectionsRepository(),
+      });
+      const res = await app.request('/v1/connectors/microsoft-365/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+      });
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+    } finally {
+      if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+    }
   });
 
 });
