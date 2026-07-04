@@ -53,7 +53,7 @@ import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES } from './server/queue/queue.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
-import type { DocumentsRepository } from './server/store/documents-store.js';
+import type { Document, DocumentsRepository } from './server/store/documents-store.js';
 // r5 L2: types now live in worker-types.ts (breaks the worker<->stage-executor
 // type cycle). Re-exported here so existing `from './worker.js'` importers
 // (tests, integration) keep resolving unchanged.
@@ -157,10 +157,36 @@ interface IngestJobDeps {
  *  - EC-3 propagation: storeStage may return `aborted: true` via ctx;
  *    worker skips final `status='ready'` transition (row is gone).
  */
-/** Background status poll — aborts on status='deleting' OR row absence (CC extraction from handler). */
+/** The `job_id` a document row currently points at, or null when unset. */
+function docJobId(metadata: Readonly<Record<string, unknown>>): string | null {
+  return typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
+}
+
+/**
+ * #74 fencing: a running job is SUPERSEDED once a concurrent re-ingest enqueued a
+ * FRESH job — the row's `job_id` then points at that newer job, not this one.
+ * pg-boss `cancel` does not preempt an active handler, so the stale job must
+ * fence itself out (abort mid-stage) — otherwise it writes stale/duplicate
+ * chunks and races the fresh job to a terminal state. The worker stamps its own
+ * `job.id` at the entry transition, so during normal processing the row points
+ * at this job.
+ *
+ * A `null`/absent `job_id` is treated as NOT superseded (benefit of the doubt) —
+ * the reset→pending window before the fresh `job_id` lands is caught atomically
+ * by the FENCED final CAS (`updateIfUnchanged` expecting `{processing, job.id}`),
+ * which also covers the status side; here we only need the definitive
+ * different-owner signal so a legacy/empty-metadata row is never wrongly aborted.
+ */
+function isSupersededByReingest(doc: Document, ownerJobId: string): boolean {
+  const jid = docJobId(doc.metadata);
+  return jid !== null && jid !== ownerJobId;
+}
+
+/** Background status poll — aborts on status='deleting', supersession (#74), OR row absence. */
 function createStatusPoll(
   workspaceId: string,
   docId: string,
+  ownerJobId: string,
   deps: Pick<IngestJobDeps, 'docsRepo' | 'logger'>,
 ): { controller: AbortController; pollTimer: ReturnType<typeof setInterval> } {
   const controller = new AbortController();
@@ -171,7 +197,7 @@ function createStatusPoll(
     void (async () => {
       try {
         const fresh = await deps.docsRepo.get(workspaceId, docId);
-        if (fresh === undefined || fresh.status === 'deleting') {
+        if (fresh === undefined || fresh.status === 'deleting' || isSupersededByReingest(fresh, ownerJobId)) {
           controller.abort();
         }
       } catch (err) {
@@ -196,7 +222,7 @@ export function createIngestJobHandler(
     if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
 
     // T3.2 — per-job AbortController + background status poll (extracted for CC).
-    const { controller, pollTimer } = createStatusPoll(workspaceId, docId, deps);
+    const { controller, pollTimer } = createStatusPoll(workspaceId, docId, job.id, deps);
 
     try {
       // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): the
@@ -206,7 +232,13 @@ export function createIngestJobHandler(
       // lane (was previously OUTSIDE the try → leaked rows stuck in
       // 'pending' or 'processing' on entry-write failure).
       if (initial.status === 'pending') {
-        await deps.docsRepo.update(workspaceId, docId, { status: 'processing' });
+        // #74: stamp this job's id as the row owner while claiming it. In the
+        // normal case `job.id` already equals the enqueue-written `job_id`; the
+        // stamp closes the enqueue-window and makes the fence below reliable.
+        await deps.docsRepo.update(workspaceId, docId, {
+          status: 'processing',
+          metadata: { ...initial.metadata, job_id: job.id },
+        });
         if (deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,
@@ -225,6 +257,9 @@ export function createIngestJobHandler(
         if (doc === undefined) return;
         if (doc.status === 'deleting') return; // EC-3 mid-stage abort
         if (isTerminal(doc.status)) return;
+        // #74: a concurrent re-ingest superseded this job — abort BEFORE the
+        // store stage writes stale chunks; the fresh job owns the doc now.
+        if (isSupersededByReingest(doc, job.id)) return;
 
         // T3.1 — executeStage closure routes by stage name; receives ctx
         // from previous iteration; returns updated ctx. Signal threaded
@@ -264,11 +299,19 @@ export function createIngestJobHandler(
         }
       }
 
-      // F-db-3 fix: guard terminal transition.
-      const finalDoc = await deps.docsRepo.get(workspaceId, docId);
-      if (finalDoc === undefined) return;
-      if (isTerminal(finalDoc.status)) return;
-      await deps.docsRepo.update(workspaceId, docId, { status: 'ready' });
+      // F-db-3 fix + #74: complete via a FENCED compare-and-set. Write `ready`
+      // ONLY while the doc is still `processing` under THIS job's id. If a
+      // concurrent re-ingest reset it (status→pending) or handed it to a fresh
+      // job (job_id changed), the CAS reports `conflict`/`not_found` and this
+      // stale job aborts cleanly — instead of the old blind `update('ready')`
+      // that threw `pending→ready` and drove the doc to `failed` (CONC-01).
+      const finalOutcome = await deps.docsRepo.updateIfUnchanged(
+        workspaceId,
+        docId,
+        { status: 'ready' },
+        { status: 'processing', jobId: job.id },
+      );
+      if (finalOutcome.outcome !== 'updated') return; // superseded / deleted — the fresh job owns it
       if (deps.webhookWriter !== undefined) {
         await deps.webhookWriter.recordStatusTransition({
           doc_id: docId,
@@ -294,9 +337,18 @@ export function createIngestJobHandler(
       // terminology cleanup absorbed). Best-effort: update + webhook
       // are wrapped in try/catch so a transient pg failure during the
       // status write does not mask the original stage error.
+      // #74: FENCE the failed-transition on OWNERSHIP (job_id), not status —
+      // it must cover BOTH the entry-throw path (doc still `pending`, F-arch-
+      // pass2-1) AND a stage error (doc `processing`), yet SKIP a doc a
+      // concurrent re-ingest handed to a fresh job. So mark failed only while
+      // this job still owns the row (`job_id === job.id`) and it is not already
+      // terminal/deleting. Best-effort (matches the surrounding try/catch); the
+      // stage error is still re-thrown below so pg-boss retires THIS job.
       try {
-        await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
-        if (deps.webhookWriter !== undefined) {
+        const cur = await deps.docsRepo.get(workspaceId, docId);
+        const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && !isSupersededByReingest(cur, job.id);
+        if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
+        if (owned && deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,
             workspace_id: workspaceId,
