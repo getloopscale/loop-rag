@@ -340,7 +340,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M15 — [ ] Amazon S3 connector — prove the framework generalizes to NON-OAuth (IAM/API-key) auth
+## M15 — [x] Amazon S3 connector — prove the framework generalizes to NON-OAuth (IAM/API-key) auth
 
 **Objective:** Add an **Amazon S3** source connector reusing the M12 sync/`resolveIngest`/isolation foundation, but authenticated by **IAM access-key/secret (or role ARN) — NOT OAuth**. This proves the `Connector` framework generalizes across the *other* auth axis (M13 proved OAuth-no-refresh; this proves no-OAuth-at-all: the `OAuthTokenService` + `TokenRefresher` become optional, the vault stores static credentials). Objects map to documents by S3 key (= `external_id`); incremental sync via object `ETag`/`LastModified` listing (`ListObjectsV2` continuation token = cursor). S3 is a table-stakes "dump your docs in a bucket" source present across AWS/Glean/Sana/Unstructured/Vectorize.
 
