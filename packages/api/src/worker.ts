@@ -534,20 +534,23 @@ function redactCredentialKeys(obj: unknown): unknown {
  * pure, unit-testable function, F-arch-12 pattern). Keyed by `provider_id`.
  */
 export interface ConnectorBuilderSet {
-  readonly 'google-drive': (accessToken: string) => Connector;
-  readonly notion: (accessToken: string) => Connector;
-  readonly 'microsoft-365': (accessToken: string) => Connector;
+  readonly 'google-drive': (credentialMaterial: string) => Connector;
+  readonly notion: (credentialMaterial: string) => Connector;
+  readonly 'microsoft-365': (credentialMaterial: string) => Connector;
+  /** M15: the S3 builder receives the raw decrypted credential JSON (non-OAuth). */
+  readonly s3: (credentialMaterial: string) => Connector;
 }
 
 /**
- * Dispatch a `Connector` by `provider_id` (google-drive / notion / microsoft-365).
- * Fails LOUD on an unrecognized provider_id (Rule 8 fail-fast) rather than
- * silently mis-dispatching to a default connector. Pure — no env, no I/O.
+ * Dispatch a `Connector` by `provider_id` (google-drive / notion / microsoft-365 /
+ * s3). Fails LOUD on an unrecognized provider_id (Rule 8 fail-fast) rather than
+ * silently mis-dispatching. The second arg is the credential MATERIAL — a resolved
+ * access token (OAuth) or the raw credential JSON (s3, api-key). Pure — no env, no I/O.
  */
 export function buildConnectorFactory(
   builders: ConnectorBuilderSet,
-): (providerId: string, accessToken: string) => Connector {
-  return (providerId, accessToken) => {
+): (providerId: string, credentialMaterial: string) => Connector {
+  return (providerId, credentialMaterial) => {
     const build =
       providerId === 'google-drive'
         ? builders['google-drive']
@@ -555,33 +558,44 @@ export function buildConnectorFactory(
           ? builders.notion
           : providerId === 'microsoft-365'
             ? builders['microsoft-365']
-            : undefined;
+            : providerId === 's3'
+              ? builders.s3
+              : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
-    return build(accessToken);
+    return build(credentialMaterial);
   };
 }
 
 /**
- * Per-provider token service (M14 ADR-3). Each provider uses its own refresher
- * when wired (env-gated). `notion` never refreshes (far-future expiry), so any
- * configured service serves it — hence the `fallback`. At least one provider's
- * service MUST be configured (else the caller would not have entered the block). Pure.
+ * Per-provider token service (M14 ADR-3 + M15 ADR-1). An OAuth provider uses its own
+ * refresher when wired; `notion` (never-refreshing) uses whichever OAuth service
+ * exists (the `fallback`). A NON-OAuth provider (`s3`) returns `undefined` — the
+ * sync SKIPS the token step and passes the raw credential. An S3-only deployment
+ * (no OAuth service configured) is valid: `s3` returns `undefined` before any
+ * fallback is needed. Pure.
  */
 export function buildTokenServiceFor(services: {
   readonly google?: OAuthTokenService;
   readonly microsoft?: OAuthTokenService;
-}): (providerId: string) => OAuthTokenService {
+}): (providerId: string) => OAuthTokenService | undefined {
   const fallback = services.google ?? services.microsoft;
-  if (fallback === undefined) {
-    throw new Error('buildTokenServiceFor: at least one provider token service must be configured');
-  }
   return (providerId) => {
+    if (providerId === 's3') return undefined; // intrinsically non-OAuth (api-key)
     if (providerId === 'microsoft-365') return services.microsoft ?? fallback;
     if (providerId === 'google-drive') return services.google ?? fallback;
-    return fallback; // notion (never refreshes) + any other
+    return fallback; // notion (never refreshes) + any other OAuth provider
   };
+}
+
+/**
+ * M15: the connector-sync consumer is enabled by the vault key ALONE. S3 (api-key)
+ * needs no OAuth app env, so a vault-only deployment can sync S3 connections; OAuth
+ * token services are still built conditionally on their own env inside the block.
+ */
+export function connectorsEnabled(vaultKey: string | undefined): vaultKey is string {
+  return vaultKey != null && vaultKey !== '';
 }
 
 export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
@@ -677,13 +691,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const gClientSecret = deps.env['GOOGLE_OAUTH_CLIENT_SECRET'];
   const mClientId = deps.env['MICROSOFT_OAUTH_CLIENT_ID'];
   const mClientSecret = deps.env['MICROSOFT_OAUTH_CLIENT_SECRET'];
-  const gConfigured = gClientId != null && gClientId !== '' && gClientSecret != null && gClientSecret !== '';
-  const mConfigured = mClientId != null && mClientId !== '' && mClientSecret != null && mClientSecret !== '';
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
-  if (vaultKey != null && vaultKey !== '' && (gConfigured || mConfigured)) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+  // M15: the connector-sync consumer is wired when the vault key is present — S3
+  // (api-key) needs NO OAuth app env, so a vault-only deployment can sync S3
+  // connections. OAuth token services are still built conditionally on their own env.
+  if (connectorsEnabled(vaultKey)) {
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -695,6 +710,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/microsoft365-token-refresher.js'),
         import('./server/connectors/microsoft365-client.js'),
         import('./server/connectors/microsoft365-connector.js'),
+        import('./server/connectors/s3-client.js'),
+        import('./server/connectors/s3-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -736,12 +753,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         // best-effort delivery (per ADR D3); a webhook failure never fails the sync.
       }
     };
-    // M13/M14: dispatch the Connector by provider_id (google-drive / notion /
-    // microsoft-365) via the pure, unit-tested factory.
+    // M13/M14/M15: dispatch the Connector by provider_id via the pure, unit-tested
+    // factory. OAuth builders receive a resolved access token; the s3 builder
+    // receives the raw decrypted credential JSON (parsed + validated into an S3 config).
     const connectorFactory = buildConnectorFactory({
       'google-drive': (t) => createGoogleDriveConnector(createGoogleDriveClient(t)),
       notion: (t) => createNotionConnector(createNotionClient(t)),
       'microsoft-365': (t) => createMicrosoft365Connector(createMicrosoft365Client(t)),
+      s3: (cred) => createS3Connector(createS3Client(parseS3Config(cred))),
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
     // Google refresher when wired; notion (never-refreshing) uses whichever exists.

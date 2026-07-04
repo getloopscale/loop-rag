@@ -18,6 +18,7 @@ import {
   bootWorker,
   buildConnectorFactory,
   buildTokenServiceFor,
+  connectorsEnabled,
   type BootWorkerDeps,
 } from './worker.js';
 
@@ -182,12 +183,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       'google-drive': () => mk('google-drive'),
       notion: () => mk('notion'),
       'microsoft-365': () => mk('microsoft-365'),
+      s3: () => mk('s3'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
     expect(factory('microsoft-365', 'tok').providerId).toBe('microsoft-365');
     expect(factory('notion', 'tok').providerId).toBe('notion');
     expect(factory('google-drive', 'tok').providerId).toBe('google-drive');
+    // M15: s3 dispatches to the S3 connector (non-OAuth); credential material is the raw JSON.
+    expect(factory('s3', '{"bucket":"b"}').providerId).toBe('s3');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -213,8 +217,22 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(msOnly('notion')).toBe(microsoft);
     expect(msOnly('google-drive')).toBe(microsoft); // fallback (no google-drive conns in an MS-only deploy)
 
-    // no provider configured at all → fail loud.
-    expect(() => buildTokenServiceFor({})).toThrow(/at least one provider/);
+    // M15: s3 is intrinsically non-OAuth → always undefined (the sync skips the token step).
+    expect(wired('s3')).toBeUndefined();
+    expect(msOnly('s3')).toBeUndefined();
+    // S3-ONLY deployment (no OAuth service configured at all): valid, does NOT throw;
+    // s3 → undefined (before any fallback is needed).
+    const s3Only = buildTokenServiceFor({});
+    expect(s3Only('s3')).toBeUndefined();
+    expect(s3Only('notion')).toBeUndefined(); // no OAuth service → undefined (no OAuth conns in an S3-only deploy)
+  });
+
+  it('test_worker_gate_opens_on_vault_only (M15 — S3 needs no OAuth env)', () => {
+    // The connector-sync consumer is wired by the vault key ALONE — an S3-only
+    // deployment (no GOOGLE_/MICROSOFT_ env) still gets a sync consumer.
+    expect(connectorsEnabled('a-vault-key')).toBe(true);
+    expect(connectorsEnabled(undefined)).toBe(false);
+    expect(connectorsEnabled('')).toBe(false);
   });
 
   it('redacts credential-shaped keys in logger calls (F-dom-13)', async () => {
