@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -65,6 +65,19 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     // long-lived bot token, no refresh_token (online access — same axis as Notion).
     expect(slackDescriptor.authorizeParams.accessType).toBe('online');
     expect(slackDescriptor.defaultScopes).toContain('channels:history');
+  });
+
+  it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {
+    expect(atlassianDescriptor.providerId).toBe('atlassian');
+    expect(atlassianDescriptor.authMode).toBe('oauth2');
+    expect(atlassianDescriptor.authorizationUrl).toBe('https://auth.atlassian.com/authorize');
+    expect(atlassianDescriptor.tokenUrl).toBe('https://auth.atlassian.com/oauth/token');
+    expect(atlassianDescriptor.apiBaseUrl).toBe('https://api.atlassian.com');
+    // rotating-refresh axis (like Microsoft 365): offline access → refresh_token.
+    expect(atlassianDescriptor.authorizeParams.accessType).toBe('offline');
+    expect(atlassianDescriptor.defaultScopes).toContain('offline_access');
+    expect(atlassianDescriptor.defaultScopes).toContain('read:confluence-content.all');
+    expect(atlassianDescriptor.defaultScopes).toContain('read:jira-work');
   });
 
   it('declares the OAuth2 endpoints + a Drive read scope', () => {
