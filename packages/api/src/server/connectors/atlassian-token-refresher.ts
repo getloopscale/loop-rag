@@ -51,13 +51,20 @@ export function createAtlassianTokenRefresher(deps: AtlassianTokenRefresherDeps)
         headers: { 'Content-Type': 'application/json' },
         body,
       });
-      const data = (await res.json()) as {
+      // Guard the parse: a non-JSON body (e.g. an HTML 5xx from an upstream proxy) must
+      // become a typed OAuthRevokedError, never a raw SyntaxError.
+      let data: {
         access_token?: string;
         expires_in?: number;
         refresh_token?: string;
         error?: string;
         error_description?: string;
       };
+      try {
+        data = (await res.json()) as typeof data;
+      } catch {
+        throw new OAuthRevokedError(`Atlassian token refresh returned a non-JSON body (${res.status})`, 'error');
+      }
 
       if (!res.ok) {
         // `invalid_grant` ⇒ the (rotated/spent/revoked) refresh_token is dead → fail-closed.

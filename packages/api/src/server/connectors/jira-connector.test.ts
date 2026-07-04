@@ -82,7 +82,7 @@ describe('JiraConnector', () => {
     const conn = createJiraConnector(fakeClient({ getIssue }), noSleep);
     const content = await conn.fetch({ externalId: '10', name: 'P-1', mimeType: 'text/plain' });
     expect(content.text).toBe('Login broken\n\ncannot log in\n\nreproduced');
-    expect(getIssue).toHaveBeenCalledWith('P-1'); // fetched by human key
+    expect(getIssue).toHaveBeenCalledWith('10'); // fetched by the IMMUTABLE id (rename-resilient), not the key
   });
 
   it('fetch tolerates a null description and no comments', async () => {

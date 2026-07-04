@@ -65,6 +65,11 @@ describe('ConfluenceClient', () => {
     await expect(client.searchPages({ cql: 'x' })).rejects.toMatchObject({ name: 'AtlassianApiError', fatal: true, retryable: false });
   });
 
+  it('maps a 403 (permission lost) to a fatal AtlassianApiError', async () => {
+    const client = createConfluenceClient(TOKEN, fakeFetch(() => ({ status: 403, body: {} })));
+    await expect(client.searchPages({ cql: 'x' })).rejects.toMatchObject({ name: 'AtlassianApiError', fatal: true, retryable: false });
+  });
+
   it('maps a 404 to a skippable AtlassianApiError', async () => {
     const client = createConfluenceClient(TOKEN, fakeFetch(() => ({ status: 404, body: {} })));
     await expect(client.getPageBody('gone')).rejects.toMatchObject({ name: 'AtlassianApiError', skippable: true });

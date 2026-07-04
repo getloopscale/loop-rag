@@ -17,6 +17,7 @@ import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'loopra
 
 import { fileToText } from '../ingest/file-to-text.js';
 
+import { parseSince } from './atlassian-cursor.js';
 import { AtlassianApiError } from './atlassian-error.js';
 import { type ConfluenceClient } from './confluence-client.js';
 import { SourceUnavailableError } from './connector-sync.js';
@@ -25,21 +26,6 @@ import { SourceUnavailableError } from './connector-sync.js';
 export interface ConfluenceConnectorDeps {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly maxRetries?: number;
-}
-
-/** A `{since: watermark}` cursor. Empty/unparseable/non-object → `{}` (first sync). */
-function parseSince(cursor: string | undefined): string | undefined {
-  if (cursor === undefined || cursor === '') return undefined;
-  try {
-    const parsed: unknown = JSON.parse(cursor);
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const since = (parsed as Record<string, unknown>)['since'];
-      if (typeof since === 'string' && since !== '') return since;
-    }
-  } catch {
-    /* fall through to first-sync */
-  }
-  return undefined;
 }
 
 async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
@@ -87,6 +73,10 @@ export function createConfluenceConnector(client: ConfluenceClient, deps: Conflu
             name: p.title,
             mimeType: 'text/html',
             ...(p.lastModified !== '' ? { modifiedTime: p.lastModified } : {}),
+            // KNOWN LIMITATION: CQL search never returns DELETED pages, so this connector
+            // cannot emit tombstones (unlike the Drive/MS-365 delta axis). A page deleted at
+            // the origin lingers in the index. Deferred — deletion detection on the search
+            // axis needs a separate reconcile pass (backlog).
             removed: false,
           });
           if (p.lastModified !== '' && (newest === undefined || p.lastModified > newest)) newest = p.lastModified;

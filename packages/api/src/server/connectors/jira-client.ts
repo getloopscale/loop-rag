@@ -64,7 +64,8 @@ export function createJiraClient(accessToken: string, fetchImpl?: AtlassianFetch
 
   async function base(): Promise<string> {
     site ??= await resolveCloudId(doFetch, accessToken);
-    return `${JIRA_BASE}/${site.cloudId}/rest/api/3`;
+    // cloudId is a server-supplied UUID; encode it defensively so it stays a single path segment.
+    return `${JIRA_BASE}/${encodeURIComponent(site.cloudId)}/rest/api/3`;
   }
 
   async function call(path: string): Promise<unknown> {
@@ -96,7 +97,7 @@ export function createJiraClient(accessToken: string, fetchImpl?: AtlassianFetch
       return {
         summary: f.summary ?? '',
         description: f.description ?? null,
-        comments: (f.comment?.comments ?? []).map((c) => c.body ?? '').filter((b): b is AdfNode | string => b !== undefined),
+        comments: (f.comment?.comments ?? []).map((c) => c.body ?? ''),
       };
     },
   };
