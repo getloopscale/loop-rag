@@ -1,0 +1,77 @@
+/**
+ * M18 (T1.2) — adfToText unit tests. Edge cases (valid ADF shapes) + negative cases
+ * (unknown node never throws, legacy string passthrough, null/undefined → '').
+ */
+import { describe, expect, it } from 'vitest';
+
+import { adfToText, type AdfNode } from './adf-to-text.js';
+
+describe('adfToText', () => {
+  it('extracts a text leaf', () => {
+    expect(adfToText({ type: 'text', text: 'hi' })).toBe('hi');
+  });
+
+  it('flattens a doc of paragraphs to newline-separated text', () => {
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'first' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'second' }] },
+      ],
+    };
+    expect(adfToText(doc)).toBe('first\nsecond');
+  });
+
+  it('renders a heading + bullet list items', () => {
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [
+        { type: 'heading', content: [{ type: 'text', text: 'Title' }] },
+        {
+          type: 'bulletList',
+          content: [
+            { type: 'listItem', content: [{ type: 'text', text: 'a' }] },
+            { type: 'listItem', content: [{ type: 'text', text: 'b' }] },
+          ],
+        },
+      ],
+    };
+    expect(adfToText(doc)).toBe('Title\na\nb');
+  });
+
+  it('maps hardBreak to a newline and mention/emoji to their attrs.text', () => {
+    const doc: AdfNode = {
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: 'ping ' },
+        { type: 'mention', attrs: { text: '@alice' } },
+        { type: 'hardBreak' },
+        { type: 'emoji', attrs: { text: ':tada:' } },
+      ],
+    };
+    expect(adfToText(doc)).toBe('ping @alice\n:tada:');
+  });
+
+  // NEGATIVE — an unknown node kind must degrade to its children, never throw.
+  it('concatenates the children of an unknown node without throwing', () => {
+    const doc: AdfNode = {
+      type: 'someFutureNode',
+      content: [{ type: 'text', text: 'x' }, { type: 'text', text: 'y' }],
+    };
+    expect(() => adfToText(doc)).not.toThrow();
+    expect(adfToText(doc)).toBe('xy');
+  });
+
+  // NEGATIVE — a legacy rendered string (non-ADF) is passed through unchanged.
+  it('passes a legacy string body through unchanged', () => {
+    expect(adfToText('already plain text')).toBe('already plain text');
+  });
+
+  // NEGATIVE — null / undefined / empty content → empty string (fail-safe).
+  it('returns empty string for null, undefined, or an empty doc', () => {
+    expect(adfToText(null)).toBe('');
+    expect(adfToText(undefined)).toBe('');
+    expect(adfToText({ type: 'doc', content: [] })).toBe('');
+    expect(adfToText({ type: 'text' })).toBe(''); // text node with no text
+  });
+});
