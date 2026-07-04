@@ -44,11 +44,17 @@ export interface ConnectorSyncDeps {
   readonly queue?: PgBoss | undefined;
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
   readonly vault: CredentialVault;
-  readonly tokenService: OAuthTokenService;
+  /**
+   * M14 (ADR-3): per-provider token service. Google + Microsoft each refresh
+   * against their own endpoint, so the token service is selected by provider —
+   * mirroring `connectorFactory`. `OAuthTokenService` + `resolveAccessToken` are
+   * unchanged (Notion, no-refresh, routes to any service and never refreshes).
+   */
+  readonly tokenService: (providerId: string) => OAuthTokenService;
   /**
    * M13 generalization: builds a `Connector` for a provider + access token
-   * (dispatches google-drive / notion). Replaces the M12 Drive-specific factory
-   * — the one core edit that proves the `Connector` port generalizes.
+   * (dispatches google-drive / notion / microsoft-365). Replaces the M12
+   * Drive-specific factory — proves the `Connector` port generalizes.
    */
   readonly connectorFactory: (providerId: string, accessToken: string) => Connector;
 }
@@ -92,7 +98,7 @@ export async function syncConnection(
       iv: conn.credentials_iv,
       tag: conn.credentials_tag,
     })) as OAuthCredential;
-    const resolved = await deps.tokenService.resolveAccessToken(cred);
+    const resolved = await deps.tokenService(conn.provider_id).resolveAccessToken(cred);
     accessToken = resolved.accessToken;
     if (resolved.updated !== undefined) {
       const enc = deps.vault.encrypt(JSON.stringify(resolved.updated));
