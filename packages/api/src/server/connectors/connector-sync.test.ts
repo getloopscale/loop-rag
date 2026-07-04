@@ -348,6 +348,61 @@ describe('connector-sync (M12 T4.2)', () => {
     return { conn, connectionsRepo, documentsRepo, depsFor };
   }
 
+  // M15 (T1.2) — the auth seam: a non-OAuth provider (tokenService → undefined) skips
+  // the OAuth token resolution and the connector receives the RAW decrypted credential.
+  it('test_non_oauth_provider_skips_token_resolution_and_passes_raw_credential', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A non-OAuth credential shape (S3 static creds) — NOT an OAuthCredential.
+    const rawCred = JSON.stringify({ accessKeyId: 'AKIA', secretAccessKey: 'skritt', region: 'us-east-1', bucket: 'b' });
+    const enc = vault.encrypt(rawCred);
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 's3',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const oauthSvc = fakeTokenService();
+    let receivedCredential: string | undefined;
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault,
+      tokenService: () => undefined, // non-OAuth provider
+      connectorFactory: (_providerId, credentialMaterial) => {
+        receivedCredential = credentialMaterial;
+        // a trivial connector that discovers nothing (we only assert the credential wiring)
+        return {
+          providerId: 's3',
+          discover: () => Promise.resolve({ sources: (async function* () { /* none */ })(), nextCursor: '' }),
+          fetch: () => Promise.resolve({ text: '', mimeType: '' }),
+        };
+      },
+    };
+    await syncConnection(d, WS, conn.id);
+    // the connector got the RAW decrypted credential, not a resolved access token
+    expect(receivedCredential).toBe(rawCred);
+    // the OAuth token service was NEVER invoked
+    expect(oauthSvc.resolveAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('test_oauth_provider_still_resolves_token_unchanged', async () => {
+    // Regression: an OAuth provider (tokenService returns a real service) still resolves
+    // + passes the ACCESS TOKEN (not the raw credential) — the seam did not regress OAuth.
+    const svc: OAuthTokenService = { resolveAccessToken: vi.fn(async () => ({ accessToken: 'resolved-at' })) };
+    let received: string | undefined;
+    const { d, connectionsRepo } = deps(
+      {
+        tokenService: () => svc,
+        connectorFactory: (_p, cred) => {
+          received = cred;
+          return createGoogleDriveConnector(fakeDrive());
+        },
+      },
+      svc,
+    );
+    const id = await seedConnection(connectionsRepo); // google-drive connection
+    await syncConnection(d, WS, id);
+    expect(svc.resolveAccessToken).toHaveBeenCalled();
+    expect(received).toBe('resolved-at'); // the resolved access token, NOT the raw OAuthCredential JSON
+  });
+
   it('T5.1 — a first Microsoft 365 sync ingests a driveItem by external_id "{driveId}:{itemId}" and advances the JSON cursor', async () => {
     const { conn, connectionsRepo, documentsRepo, depsFor } = await seedMs();
     const res = await syncConnection(depsFor(msClient(oneItemDelta('link-d1-v1'), 'v1 body')), WS, conn.id);
