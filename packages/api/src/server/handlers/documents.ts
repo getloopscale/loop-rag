@@ -211,6 +211,39 @@ function documentConflict(c: Context, id: string): Response {
   );
 }
 
+/**
+ * Issue #74 (EC-1): re-ingest was attempted on a document that is being deleted.
+ * `deleting→pending` is a forbidden transition; the handler validates this at the
+ * boundary (fail-fast) and returns a typed 409 rather than a 500.
+ */
+function documentDeleting(c: Context, id: string): Response {
+  return c.json(
+    { error: 'document_deleting', id, detail: 'the document is being deleted and cannot be re-ingested' },
+    409,
+  );
+}
+
+/**
+ * Issue #74: enqueue exactly one fresh ingest job for a document that a winning
+ * re-ingest just reset to `pending`. Shared by both PUT /raw and /url — the
+ * winner ALWAYS re-queues (it cancelled any prior job), replacing the old
+ * `skipEnqueue` optimization that stranded pending/processing docs. Re-reads the
+ * post-CAS row so `enqueueIngestJob` writes the fresh `job_id` onto current
+ * state. `deps.queue` is guaranteed present by the caller's queue guard; the
+ * check is defensive.
+ */
+async function enqueueFreshIngestJob(
+  c: Context,
+  deps: DocumentsRoutesDeps,
+  id: string,
+): Promise<void> {
+  if (deps.queue === undefined) return;
+  const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
+  if (pending !== undefined) {
+    await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
+  }
+}
+
 /** The `job_id` a re-ingest CAS conditions on, or null when none is recorded (issue #71). */
 function observedJobId(metadata: Readonly<Record<string, unknown>>): string | null {
   return typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
@@ -636,6 +669,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
+    // Issue #74 (EC-1): fail-fast reject a doc being deleted — `deleting→pending`
+    // is (correctly) forbidden by the state machine, so validate the boundary
+    // here and return a typed 409 rather than letting the CAS transition-throw
+    // escape as a 500.
+    if (doc.status === 'deleting') return documentDeleting(c, id);
 
     const body = await readJsonBody<{ content?: string; content_format?: 'markdown' | 'html' | 'text' }>(c);
     if (typeof body.content !== 'string' || body.content.trim().length === 0) {
@@ -647,10 +685,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         413,
       );
     }
-
-    // T1.6 idempotency guard: if doc is already pending/processing, a concurrent
-    // PUT already enqueued an ingest job. Skip to avoid redundant jobs.
-    const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
     // Issue #71: optimistic compare-and-set. Write ONLY while the row still
     // matches the (status, job_id) we observed above; a concurrent re-ingest
@@ -666,18 +700,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (outcome.outcome === 'not_found') return notFound(c, id);
     if (outcome.outcome === 'conflict') return documentConflict(c, id);
 
-    // EC-3: cancel the (now-confirmed-current) active job if processing.
+    // EC-3: cancel the (now-confirmed-current) active job if cancellable.
     const cancelErr = await tryCancelActiveJob(c, doc.status, doc.metadata, deps.queue);
     if (cancelErr !== undefined) return cancelErr;
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-    if (!skipEnqueue) {
-      const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
-      if (pending !== undefined) {
-        await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
-      }
-    }
+    // Issue #74: ALWAYS enqueue a fresh job. The winning re-ingest reset the doc
+    // to `pending` and cancelled any prior job (above), so exactly one fresh job
+    // is required — the old `skipEnqueue` optimization (pre-#70) stranded
+    // pending/processing docs once #70 started cancelling their in-flight job.
+    await enqueueFreshIngestJob(c, deps, id);
     // T4.2: replace stale elements with a fresh extraction over the new content.
     await reextractElements(deps, getPrincipal(c).workspaceId, id, doc.collection_id, body.content, body.content_format ?? 'text');
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
@@ -691,14 +724,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const id = c.req.param('id');
     const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
     if (doc === undefined) return notFound(c, id);
+    // Issue #74 (EC-1): fail-fast reject a doc being deleted (see PUT /raw).
+    if (doc.status === 'deleting') return documentDeleting(c, id);
 
     const body = await readJsonBody<{ url?: string }>(c);
     if (typeof body.url !== 'string' || body.url === '') {
       return c.json({ error: 'invalid_url', detail: 'url must be a non-empty string' }, 422);
     }
-
-    // T1.6 idempotency guard (same as PUT /raw — see grill Q2)
-    const skipEnqueue = doc.status === 'pending' || doc.status === 'processing';
 
     // SSRF guard — pinned DNS (T1.6: keep pinnedResult in scope for fetcher)
     let pinned: PinnedUrl;
@@ -745,12 +777,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
     // EC-2: delete old chunks before re-ingest
     if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-    if (!skipEnqueue) {
-      const pending = await deps.repository.get(getPrincipal(c).workspaceId, id);
-      if (pending !== undefined) {
-        await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, pending);
-      }
-    }
+    // Issue #74: always enqueue one fresh job (see PUT /raw for the rationale).
+    await enqueueFreshIngestJob(c, deps, id);
     // T4.2: re-extract elements over the freshly-fetched content.
     await reextractElements(deps, getPrincipal(c).workspaceId, id, doc.collection_id, content, 'text');
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
