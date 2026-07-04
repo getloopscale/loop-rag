@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, webDescriptor } from './connector.js';
+import { googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -54,6 +54,17 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(webDescriptor.authorizationUrl).toBe('');
     expect(webDescriptor.tokenUrl).toBe('');
     expect(webDescriptor.defaultScopes).toHaveLength(0);
+  });
+
+  // M17 (T1.1) — Slack descriptor: OAuth2 with a long-lived bot token (no refresh, like Notion).
+  it('test_slack_descriptor_declares_oauth2_no_refresh', () => {
+    expect(slackDescriptor.providerId).toBe('slack');
+    expect(slackDescriptor.authMode).toBe('oauth2');
+    expect(slackDescriptor.authorizationUrl).toContain('slack.com');
+    expect(slackDescriptor.tokenUrl).toContain('slack.com');
+    // long-lived bot token, no refresh_token (online access — same axis as Notion).
+    expect(slackDescriptor.authorizeParams.accessType).toBe('online');
+    expect(slackDescriptor.defaultScopes).toContain('channels:history');
   });
 
   it('declares the OAuth2 endpoints + a Drive read scope', () => {
