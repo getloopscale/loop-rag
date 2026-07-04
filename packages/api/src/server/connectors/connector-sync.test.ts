@@ -14,6 +14,8 @@ import { createInMemoryDocumentsRepository } from '../store/documents-store.js';
 import { syncConnection, type ConnectorSyncDeps } from './connector-sync.js';
 import { createCredentialVault } from './credential-vault.js';
 import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
+import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
+import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
 import type { NotionBlockChildren, NotionClient, NotionSearchResult } from './notion-client.js';
 import type { OAuthCredential, OAuthTokenService } from './oauth-token-service.js';
@@ -305,5 +307,70 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(tokenServiceFor).toHaveBeenCalledWith('microsoft-365');
     expect(msSvc.resolveAccessToken).toHaveBeenCalled();
     expect(googleSvc.resolveAccessToken).not.toHaveBeenCalled();
+  });
+
+  it('T5.1 — a Microsoft 365 sync ingests a driveItem by external_id "{driveId}:{itemId}"; unchanged=no-op, changed=bump, deleted=delete, cursor advances (framework reuse)', async () => {
+    const TXT = 'text/plain';
+    const EXTERNAL_ID = 'd1:i1';
+    // Build a fake Microsoft365Client whose delta + downloadContent are scripted per sync.
+    const msClient = (delta: Microsoft365Client['delta'], body: string): Microsoft365Client => ({
+      listDrives: vi.fn(async (): Promise<DriveDescriptor[]> => [{ id: 'd1', name: 'OneDrive' }]),
+      delta,
+      downloadContent: vi.fn(async () => Buffer.from(body)),
+    });
+
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+    const enc = vault.encrypt(JSON.stringify(cred));
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'microsoft-365',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    const baseDeps = (client: Microsoft365Client): ConnectorSyncDeps => ({
+      connectionsRepo, documentsRepo, vault, tokenService: () => fakeTokenService(),
+      connectorFactory: (providerId) =>
+        providerId === 'microsoft-365'
+          ? createMicrosoft365Connector(client, { sleep: async (): Promise<void> => undefined })
+          : createGoogleDriveConnector(fakeDrive()),
+    });
+
+    // 1) First sync: one docx item → ingested by composite external_id; cursor advances to the JSON delta map.
+    const delta1 = vi.fn(async (): Promise<DeltaResult> => ({
+      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: TXT } }],
+      deltaLink: 'link-d1-v1',
+    }));
+    const res1 = await syncConnection(baseDeps(msClient(delta1, 'v1 body')), WS, conn.id);
+    expect(res1.ingested).toBe(1);
+    const doc = await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID);
+    expect(doc?.version).toBe(1);
+    expect(JSON.parse((await connectionsRepo.get(WS, conn.id))?.cursor ?? '{}')).toEqual({ d1: 'link-d1-v1' });
+
+    // 2) Unchanged re-sync (same content) → no-op (M11 content-addressed dedup).
+    const delta2 = vi.fn(async (): Promise<DeltaResult> => ({
+      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: TXT } }],
+      deltaLink: 'link-d1-v2',
+    }));
+    const res2 = await syncConnection(baseDeps(msClient(delta2, 'v1 body')), WS, conn.id);
+    expect(res2.bumped).toBe(0);
+    expect((await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID))?.version).toBe(1);
+
+    // 3) Changed content → version bump.
+    const delta3 = vi.fn(async (): Promise<DeltaResult> => ({
+      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: TXT } }],
+      deltaLink: 'link-d1-v3',
+    }));
+    const res3 = await syncConnection(baseDeps(msClient(delta3, 'v2 CHANGED body')), WS, conn.id);
+    expect(res3.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID))?.version).toBe(2);
+
+    // 4) A `deleted` tombstone → the looprag document is deleted.
+    const delta4 = vi.fn(async (): Promise<DeltaResult> => ({
+      items: [{ id: 'i1', name: '', deleted: { state: 'deleted' } }],
+      deltaLink: 'link-d1-v4',
+    }));
+    const res4 = await syncConnection(baseDeps(msClient(delta4, '')), WS, conn.id);
+    expect(res4.deleted).toBe(1);
+    expect(await documentsRepo.checkExternalId(WS, COL, EXTERNAL_ID)).toBeUndefined();
   });
 });
