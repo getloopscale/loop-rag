@@ -188,7 +188,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('microsoft-365', 'tok').providerId).toBe('microsoft-365');
     expect(factory('notion', 'tok').providerId).toBe('notion');
     expect(factory('google-drive', 'tok').providerId).toBe('google-drive');
-    expect(factory('unknown-provider', 'tok').providerId).toBe('google-drive'); // default
+    // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
+    expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
 
   it('test_microsoft_token_service_is_env_gated (present → entra service; absent → graceful fallback)', async () => {
@@ -204,6 +205,16 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // env absent → microsoft-365 gracefully falls back to the google service.
     const unwired = buildTokenServiceFor({ google });
     expect(unwired('microsoft-365')).toBe(google);
+
+    // Microsoft-ONLY deployment (no Google creds): microsoft-365 uses the Entra
+    // service and notion (never-refreshing) falls back to it — no Google required.
+    const msOnly = buildTokenServiceFor({ microsoft });
+    expect(msOnly('microsoft-365')).toBe(microsoft);
+    expect(msOnly('notion')).toBe(microsoft);
+    expect(msOnly('google-drive')).toBe(microsoft); // fallback (no google-drive conns in an MS-only deploy)
+
+    // no provider configured at all → fail loud.
+    expect(() => buildTokenServiceFor({})).toThrow(/at least one provider/);
   });
 
   it('redacts credential-shaped keys in logger calls (F-dom-13)', async () => {
