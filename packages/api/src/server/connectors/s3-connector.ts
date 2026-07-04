@@ -10,6 +10,12 @@
  * detection is delegated to the sha-dedup, so the connector carries NO watermark.
  * A vanished object (`NoSuchKey`) at fetch time → a per-source skip (ADR-5).
  *
+ * KNOWN LIMITATION (ADR-5, deferred): bucket DELETIONS are not propagated — an
+ * object removed from the bucket leaves its already-ingested document in the
+ * collection (S3 has no changes-since API; detecting removals needs a full-sweep
+ * external_id set-diff, deferred to a follow-up). Erasure/retention of deleted
+ * source content is therefore a documented follow-up, not an M15 guarantee.
+ *
  * @see .claude/knowledge-base/discoveries/blueprints/s3-connector-blueprint.md § 1
  */
 import { extname, basename } from 'node:path';
@@ -21,10 +27,10 @@ import type {
   SourceRef,
 } from '@usetheo/rag/connectors';
 
-import { fileToText } from '../ingest/file-to-text.js';
+import { fileToText, FileParseError } from '../ingest/file-to-text.js';
 
 import { SourceUnavailableError } from './connector-sync.js';
-import { S3ObjectNotFoundError, type S3SourceClient } from './s3-client.js';
+import { S3ObjectNotFoundError, S3ObjectTooLargeError, type S3SourceClient } from './s3-client.js';
 
 /**
  * Extension → MIME map for the M8-supported formats (S3 `ListObjectsV2` does NOT
@@ -80,19 +86,26 @@ export function createS3Connector(client: S3SourceClient): Connector {
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {
-      let buf: Buffer;
+      // A single bad OBJECT must not poison the whole sweep (it would freeze the
+      // cursor + re-hit the same object every run). Object-scoped failures — a
+      // vanished object (NoSuchKey), an oversized object, or an unparseable object —
+      // are downgraded to a per-source skip (SourceUnavailableError); the sync loop
+      // continues. Connection-scoped failures (403/NoSuchBucket/throttle) still
+      // propagate and fail the run fail-closed (cursor intact for a retry).
       try {
-        buf = await client.fetch(ref.externalId);
+        const buf = await client.fetch(ref.externalId);
+        const text = await fileToText(buf, ref.mimeType, ref.name);
+        return { text, mimeType: ref.mimeType };
       } catch (err) {
-        // An object deleted between the listing and this fetch → skip this source
-        // (the sweep continues); the sync loop treats SourceUnavailableError as a skip.
-        if (err instanceof S3ObjectNotFoundError) {
+        if (
+          err instanceof S3ObjectNotFoundError ||
+          err instanceof S3ObjectTooLargeError ||
+          err instanceof FileParseError
+        ) {
           throw new SourceUnavailableError(ref.externalId, err);
         }
         throw err;
       }
-      const text = await fileToText(buf, ref.mimeType, ref.name);
-      return { text, mimeType: ref.mimeType };
     },
   };
 }
