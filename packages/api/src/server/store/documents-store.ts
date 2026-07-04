@@ -14,6 +14,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 
+import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 const ID_PREFIX = 'doc_';
@@ -236,23 +237,35 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       );
       return Promise.resolve(sorted);
     },
-    update(workspaceId, id, input) {
+    // async so an illegal-transition throw surfaces as a rejected promise —
+    // parity with the PG store (whose transaction body is async). #74.
+    async update(workspaceId, id, input) {
       const existing = owned(workspaceId, id);
-      if (existing === undefined) return Promise.resolve(undefined);
-      const updated = applyUpdate(existing, input);
-      store.set(id, updated);
-      return Promise.resolve(updated);
-    },
-    updateIfUnchanged(workspaceId, id, input, expected) {
-      const existing = owned(workspaceId, id);
-      if (existing === undefined) return Promise.resolve({ outcome: 'not_found' });
-      const curJobId = typeof existing.metadata['job_id'] === 'string' ? existing.metadata['job_id'] : null;
-      if (existing.status !== expected.status || curJobId !== expected.jobId) {
-        return Promise.resolve({ outcome: 'conflict' });
+      if (existing === undefined) return undefined;
+      // #74: enforce the same transition validation as the PG store so the
+      // in-memory double cannot be greener than production.
+      if (input.status !== undefined) {
+        assertTransition(existing.status, input.status, 'InMemoryDocumentsRepository.update');
       }
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
-      return Promise.resolve({ outcome: 'updated', document: updated });
+      return updated;
+    },
+    async updateIfUnchanged(workspaceId, id, input, expected) {
+      const existing = owned(workspaceId, id);
+      if (existing === undefined) return { outcome: 'not_found' };
+      const curJobId = typeof existing.metadata['job_id'] === 'string' ? existing.metadata['job_id'] : null;
+      if (existing.status !== expected.status || curJobId !== expected.jobId) {
+        return { outcome: 'conflict' };
+      }
+      // #74: transition validation (parity with PG) AFTER the CAS predicate — an
+      // illegal reset (e.g. deleting→pending) rejects rather than silently writing.
+      if (input.status !== undefined) {
+        assertTransition(existing.status, input.status, 'InMemoryDocumentsRepository.updateIfUnchanged');
+      }
+      const updated = applyUpdate(existing, input);
+      store.set(id, updated);
+      return { outcome: 'updated', document: updated };
     },
     delete(workspaceId, id) {
       if (owned(workspaceId, id) === undefined) return Promise.resolve(false);

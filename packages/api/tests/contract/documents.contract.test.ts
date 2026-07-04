@@ -799,6 +799,10 @@ describe('PUT /:id/raw + /:id/url — 409 on optimistic-concurrency conflict (is
   async function seedReady(): Promise<{ repo: ReturnType<typeof createInMemoryDocumentsRepository>; id: string }> {
     const repo = createInMemoryDocumentsRepository();
     const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    // #74: drive to `ready` via the LEGAL path (pending→processing→ready) — the
+    // in-memory double now enforces transitions, so a direct pending→ready seed
+    // is (correctly) rejected.
+    await repo.update('default', doc.id, { status: 'processing' });
     await repo.update('default', doc.id, { status: 'ready' });
     return { repo, id: doc.id };
   }
