@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   createS3Client,
+  parseS3Config,
   S3ApiError,
   S3ObjectNotFoundError,
   S3ObjectTooLargeError,
@@ -119,6 +120,27 @@ describe('S3SourceClient', () => {
     const send = vi.fn(async () => { throw s3Error('NoSuchKey', 404); });
     const client = createS3Client(CONFIG, { send });
     await expect(client.fetch('gone.txt')).rejects.toBeInstanceOf(S3ObjectNotFoundError);
+  });
+
+  describe('parseS3Config', () => {
+    it('parses a valid credential JSON with optional fields', () => {
+      const cfg = parseS3Config(JSON.stringify({
+        accessKeyId: 'AKIA', secretAccessKey: 's', region: 'us-east-1', bucket: 'b',
+        prefix: 'docs/', sessionToken: 'tok', endpointUrl: 'https://minio.local',
+      }));
+      expect(cfg).toEqual({
+        accessKeyId: 'AKIA', secretAccessKey: 's', region: 'us-east-1', bucket: 'b',
+        prefix: 'docs/', sessionToken: 'tok', endpointUrl: 'https://minio.local',
+      });
+    });
+
+    it('throws a typed error on malformed JSON', () => {
+      expect(() => parseS3Config('not-json')).toThrow(S3ApiError);
+    });
+
+    it('throws a typed error when a required field is missing', () => {
+      expect(() => parseS3Config(JSON.stringify({ accessKeyId: 'a', secretAccessKey: 's', region: 'r' }))).toThrow(/bucket/);
+    });
   });
 
   it('applies the prefix to the list command', async () => {

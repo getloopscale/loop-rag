@@ -115,6 +115,38 @@ function mapS3Error(err: unknown, key?: string): never {
   throw new S3ApiError(`S3 API error (${name || status}): ${e.name ?? 'unknown'}`, status, retryable);
 }
 
+/**
+ * Parse + validate a decrypted credential JSON string into an `S3ConnectorConfig`.
+ * Fails LOUD (typed) on malformed JSON or a missing required field — defense in
+ * depth at the composition root (the connect route already validated on write).
+ */
+export function parseS3Config(json: string): S3ConnectorConfig {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new S3ApiError('malformed S3 credential JSON', 0);
+  }
+  if (raw === null || typeof raw !== 'object') {
+    throw new S3ApiError('S3 credential is not an object', 0);
+  }
+  const r = raw as Record<string, unknown>;
+  for (const field of ['accessKeyId', 'secretAccessKey', 'region', 'bucket'] as const) {
+    if (typeof r[field] !== 'string' || r[field] === '') {
+      throw new S3ApiError(`S3 credential missing required field: ${field}`, 0);
+    }
+  }
+  return {
+    accessKeyId: r['accessKeyId'] as string,
+    secretAccessKey: r['secretAccessKey'] as string,
+    region: r['region'] as string,
+    bucket: r['bucket'] as string,
+    ...(typeof r['prefix'] === 'string' ? { prefix: r['prefix'] } : {}),
+    ...(typeof r['sessionToken'] === 'string' ? { sessionToken: r['sessionToken'] } : {}),
+    ...(typeof r['endpointUrl'] === 'string' ? { endpointUrl: r['endpointUrl'] } : {}),
+  };
+}
+
 export function createS3Client(
   config: S3ConnectorConfig,
   deps: { send?: S3Send; maxBytes?: number } = {},
