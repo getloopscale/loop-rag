@@ -170,5 +170,17 @@ describeIntegration('issue #71 — updateIfUnchanged optimistic concurrency', ()
       repo.updateIfUnchanged('default', id, { status: 'pending', metadata: { job_id: 'JB' } }, { status: 'ready', jobId: null }),
     ]);
     expect([a.outcome, b.outcome].sort()).toEqual(['conflict', 'updated']);
+
+    // No partial clobber: the persisted job_id is EXACTLY the winner's — the
+    // loser's write never fired (its 'conflict' means the UPDATE was skipped).
+    const winner = a.outcome === 'updated' ? a : b;
+    if (winner.outcome !== 'updated') throw new Error('unreachable: no winner');
+    const row = await (await getPool()).query<{ metadata: { job_id?: string } }>(
+      'SELECT metadata FROM documents WHERE id = $1',
+      [id],
+    );
+    const persistedJobId = row.rows[0]?.metadata.job_id;
+    expect(persistedJobId).toBe((winner.document.metadata as { job_id?: string }).job_id);
+    expect(['JA', 'JB']).toContain(persistedJobId);
   });
 });

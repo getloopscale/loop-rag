@@ -833,6 +833,21 @@ describe('PUT /:id/raw + /:id/url — 409 on optimistic-concurrency conflict (is
     expect(queue.send).not.toHaveBeenCalled();
   });
 
+  it('PUT /:id/raw → 404 document_not_found when the CAS reports not_found (row deleted mid-flight)', async () => {
+    const { repo, id } = await seedReady();
+    vi.spyOn(repo, 'updateIfUnchanged').mockResolvedValue({ outcome: 'not_found' });
+    const queue = makeFakeQueue();
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'new raw body' }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('document_not_found');
+    expect(queue.send).not.toHaveBeenCalled();
+  });
+
   it('PUT /:id/raw success path — CAS reports updated → 202 with exactly one enqueue (no regression)', async () => {
     const { repo, id } = await seedReady();
     const queue = makeFakeQueue();
