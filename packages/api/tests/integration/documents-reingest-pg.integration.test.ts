@@ -295,4 +295,25 @@ describeIntegration('issue #74 — PUT re-ingest of a non-ready doc → Postgres
     ]);
     expect([a.outcome, b.outcome].sort()).toEqual(['conflict', 'updated']);
   });
+
+  // Issue #76 — PUT /file at #71/#74 parity, proven end-to-end against real PG:
+  // re-ingest a `processing` doc via multipart /file → 202, cancels the in-flight
+  // job, ends `pending` with one fresh non-empty job_id (via the CAS + clear).
+  it('PUT /file re-ingest of a `processing` doc → 202, ends `pending` with one fresh job (#76)', async () => {
+    await seedState('processing', 'job-old');
+    const queue = makeFakeQueue();
+    const app = createApp({ pool: await getPool(), queue });
+    const form = new FormData();
+    form.append('file', new Blob(['fresh file content'], { type: 'text/plain' }), 'u.txt');
+    const res = await app.request(`/v1/documents/${DOC}/file`, { method: 'PUT', body: form });
+    expect(res.status).toBe(202);
+    expect(queue.cancel).toHaveBeenCalledWith('ingest_document', 'job-old');
+    expect(queue.send).toHaveBeenCalledOnce();
+    const pool = await getPool();
+    const row = await pool.query('SELECT status FROM documents WHERE id = $1', [DOC]);
+    expect(row.rows[0].status).toBe('pending');
+    const jid = await persistedJobId();
+    expect(typeof jid).toBe('string');
+    expect((jid as string).length).toBeGreaterThan(0);
+  });
 });
