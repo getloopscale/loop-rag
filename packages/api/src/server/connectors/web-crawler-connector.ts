@@ -39,7 +39,33 @@ export interface WebCrawlConfig {
 
 export interface WebCrawlerDeps {
   readonly fetcher: PageFetcher;
-  readonly robots: RobotsChecker;
+  /**
+   * Build the robots.txt policy for an origin — async because it fetches
+   * `/robots.txt` (through the SSRF-guarded fetcher). Resolved once at discover-time.
+   */
+  readonly robotsFor: (origin: string) => Promise<RobotsChecker>;
+}
+
+/** Parse + validate the plaintext crawl config stored on a `web` connection. */
+export function parseWebConfig(json: string): WebCrawlConfig {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error('malformed web crawl config JSON');
+  }
+  if (raw === null || typeof raw !== 'object') {
+    throw new Error('web crawl config is not an object');
+  }
+  const r = raw as Record<string, unknown>;
+  if (typeof r['seedUrl'] !== 'string' || r['seedUrl'] === '') {
+    throw new Error('web crawl config missing seedUrl');
+  }
+  return {
+    seedUrl: r['seedUrl'],
+    maxDepth: typeof r['maxDepth'] === 'number' ? r['maxDepth'] : 2,
+    maxPages: typeof r['maxPages'] === 'number' ? r['maxPages'] : 50,
+  };
 }
 
 /**
@@ -91,6 +117,8 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
   const pageCache = new Map<string, string>();
 
   async function* crawl(): AsyncIterable<SourceRef> {
+    // Fetch + parse the origin's robots.txt once at the start of the sweep.
+    const robots = await deps.robotsFor(new URL(seedNorm).origin);
     const frontier: { url: string; depth: number }[] = [{ url: seedNorm, depth: 0 }];
     const visited = new Set<string>([seedNorm]);
 
@@ -98,7 +126,7 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
       const { url, depth } = frontier.shift()!;
 
       // robots.txt gate (skip a disallowed URL — not an error).
-      if (!deps.robots.isAllowed(url)) continue;
+      if (!robots.isAllowed(url)) continue;
 
       let page;
       try {

@@ -60,7 +60,13 @@ export interface ConnectorSyncDeps {
   readonly chunksRepo?: ChunksRepository | undefined;
   readonly queue?: PgBoss | undefined;
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
-  readonly vault: CredentialVault;
+  /**
+   * M16: the credential vault is OPTIONAL — a credential-less (`web`) connection
+   * (empty iv/tag) never touches it, so a web-only deployment needs no vault. A
+   * credential-bearing connection in a vault-less deployment fails-closed at sync
+   * time (a misconfiguration).
+   */
+  readonly vault?: CredentialVault | undefined;
   /**
    * M14 (ADR-3) + M15 (ADR-1): per-provider token service. OAuth providers
    * (google-drive / notion / microsoft-365) return a service; a NON-OAuth
@@ -125,6 +131,10 @@ export async function syncConnection(
       // No encryption ⇒ the stored blob IS the material (plaintext config). No vault.
       credentialMaterial = conn.encrypted_credentials;
     } else {
+    if (deps.vault === undefined) {
+      // A credential-bearing connection needs a vault — fail-closed on a misconfigured deploy.
+      throw new Error(`connection ${connectionId} has an encrypted credential but no vault is configured`);
+    }
     const decrypted = deps.vault.decrypt({
       ciphertext: conn.encrypted_credentials,
       iv: conn.credentials_iv,

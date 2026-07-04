@@ -46,7 +46,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/a': '<html><body>page a</body></html>',
       'https://example.com/b': '<html><body>page b</body></html>',
     });
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const { sources, nextCursor } = await conn.discover();
     const refs = await collect(sources);
     expect(refs.map((r) => r.externalId).sort()).toEqual([
@@ -62,7 +62,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/d1': '<a href="/d2">2</a>',
       'https://example.com/d2': 'deep',
     });
-    const conn = createWebCrawlerConnector(cfg({ maxDepth: 1 }), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg({ maxDepth: 1 }), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     // depth 0 (seed) + depth 1 (d1); d2 is depth 2 > maxDepth=1 → not crawled
     expect(refs.map((r) => r.externalId).sort()).toEqual(['https://example.com/', 'https://example.com/d1']);
@@ -73,7 +73,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/': '<a href="/p1">1</a><a href="/p2">2</a><a href="/p3">3</a>',
       'https://example.com/p1': 'x', 'https://example.com/p2': 'x', 'https://example.com/p3': 'x',
     });
-    const conn = createWebCrawlerConnector(cfg({ maxPages: 2 }), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg({ maxPages: 2 }), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     expect(refs.length).toBe(2); // capped at maxPages
   });
@@ -83,7 +83,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/': '<a href="https://evil.com/x">off</a><a href="/in">in</a>',
       'https://example.com/in': 'in',
     });
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     expect(refs.map((r) => r.externalId).sort()).toEqual(['https://example.com/', 'https://example.com/in']);
   });
@@ -93,7 +93,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/': '<a href="/a">1</a><a href="/a#frag">2</a><a href="/a/">3</a>',
       'https://example.com/a': 'a',
     });
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     // /a, /a#frag, /a/ all normalize to the same page → crawled once
     const a = refs.filter((r) => r.externalId.includes('/a'));
@@ -106,7 +106,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/private': 'secret', 'https://example.com/ok': 'ok',
     });
     const robots: RobotsChecker = { isAllowed: (url) => !url.includes('/private') };
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => robots });
     const refs = await collect((await conn.discover()).sources);
     expect(refs.map((r) => r.externalId)).not.toContain('https://example.com/private');
     expect(refs.map((r) => r.externalId)).toContain('https://example.com/ok');
@@ -120,7 +120,7 @@ describe('WebCrawlerConnector', () => {
         return { status: 200, contentType: 'text/html', body: 'ok' };
       }),
     };
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     // the SSRF-blocked link is skipped; the seed + /ok are still yielded
     expect(refs.map((r) => r.externalId).sort()).toEqual(['https://example.com/', 'https://example.com/ok']);
@@ -132,7 +132,7 @@ describe('WebCrawlerConnector', () => {
       'https://example.com/ok': 'ok',
       // /missing is absent → fetchPage throws SourceUnavailableError
     });
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     expect(refs.map((r) => r.externalId)).not.toContain('https://example.com/missing');
     expect(refs.map((r) => r.externalId)).toContain('https://example.com/ok');
@@ -144,14 +144,14 @@ describe('WebCrawlerConnector', () => {
         url === SEED ? { status: 200, contentType: 'text/html', body: '<a href="/x.pdf">pdf</a>' } : null,
       ), // /x.pdf → null (non-HTML)
     };
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const refs = await collect((await conn.discover()).sources);
     expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/']); // pdf skipped
   });
 
   it('test_fetch_returns_cached_page_text', async () => {
     const site = fakeSite({ 'https://example.com/': '<html><body>Hello Crawler</body></html>' });
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     const { sources } = await conn.discover();
     const [seed] = await collect(sources);
     const content = await conn.fetch(seed!);
@@ -163,7 +163,7 @@ describe('WebCrawlerConnector', () => {
 
   it('test_empty_crawl_seed_unavailable', async () => {
     const site: PageFetcher = { fetchPage: vi.fn(async (url: string) => { throw new SourceUnavailableError(url); }) };
-    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robots: allowAllRobots });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
     // the seed itself is unavailable → the sweep yields nothing (fail-closed handled at the sync layer)
     const refs = await collect((await conn.discover()).sources);
     expect(refs).toHaveLength(0);
