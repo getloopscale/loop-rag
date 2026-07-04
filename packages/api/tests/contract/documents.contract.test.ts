@@ -941,6 +941,22 @@ describe('PUT /:id/raw + /:id/url — re-ingest of a non-ready doc: one fresh jo
     expect((await repo.get('default', id))?.status).toBe('pending');
   });
 
+  it('PUT /:id/raw re-ingest of a `processing` doc whose cancel FAILS → still 202 + one fresh job, doc not stranded (CONC-02)', async () => {
+    const { repo, id } = await seed('processing', 'job-old');
+    const queue = makeFakeQueue();
+    // cancel rejects (pg-boss couldn't stop the in-flight job) — must NOT strand.
+    (queue.cancel as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('cancel failed'));
+    const app = await appWith(repo, queue, () => Promise.resolve('x'));
+    const res = await app.request(`/v1/documents/${id}/raw`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'fresh content' }),
+    });
+    expect(res.status).toBe(202); // NOT a 409 document_processing / not a 500
+    expect(queue.send).toHaveBeenCalledOnce(); // a fresh job WAS enqueued
+    expect((await repo.get('default', id))?.status).toBe('pending'); // reset, with a fresh job
+  });
+
   it('PUT /:id/raw re-ingest of a `deleting` doc → 409 document_deleting, no cancel, no enqueue, NO 500 (EC-1)', async () => {
     const { repo, id } = await seed('deleting', null);
     const queue = makeFakeQueue();

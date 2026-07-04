@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 
 describe('GET /v1/documents/:id/content (M1)', () => {
   function makeApp() { return createApp({}); }
@@ -124,5 +125,19 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
       body: form,
     });
     expect([422, 503]).toContain(res.status);
+  });
+
+  // Issue #74 (EC-1) — PUT /file is a third re-ingest path; re-ingesting a doc
+  // being deleted must be a typed 409, never a 500 (parity with PUT /raw + /url).
+  it('re-ingest of a `deleting` doc → 409 document_deleting, NO 500 (#74)', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'raw', sha256_hash: 'h' });
+    await repo.update('default', doc.id, { status: 'deleting' }); // legal pending→deleting
+    const app = makeApp({ queue: { send: async () => 'j' } as never, documentsRepository: repo });
+    const form = new FormData();
+    form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
+    const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe('document_deleting');
   });
 });
