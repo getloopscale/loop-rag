@@ -112,3 +112,27 @@ export const notionDescriptor: ProviderDescriptor = {
   defaultScopes: [],
   apiBaseUrl: 'https://api.notion.com',
 };
+
+/**
+ * M14 — Microsoft 365 (SharePoint + OneDrive via MS Graph) provider descriptor.
+ * Same OAuth2-refresh axis as Google Drive: the `offline_access` scope issues a
+ * (rotating) refresh_token so the connection survives the ~1h access-token
+ * lifetime. `Files.Read.All` + `Sites.Read.All` cover OneDrive + SharePoint
+ * document libraries. Endpoints are the Microsoft Entra v2.0 common endpoints.
+ * Grounded in the discovery blueprint (Entra token doc + Graph delta/drive docs).
+ */
+export const microsoft365Descriptor: ProviderDescriptor = {
+  providerId: 'microsoft-365',
+  displayName: 'Microsoft 365',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+  tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
+  authorizeParams: {
+    responseType: 'code',
+    // Microsoft issues a refresh_token via the `offline_access` SCOPE (below),
+    // not a URL param — `accessType:'offline'` is kept for descriptor uniformity.
+    accessType: 'offline',
+  },
+  defaultScopes: ['offline_access', 'Files.Read.All', 'Sites.Read.All'],
+  apiBaseUrl: 'https://graph.microsoft.com',
+};
