@@ -1,15 +1,33 @@
-# Code-Quality Audit: fix-reingest-nonready-state (#74) — post concurrency-hardening
+# Code Quality Audit: fix-reingest-nonready-state
 
 **Date:** 2026-07-04
 **Mode:** plan-bound
-**Verdict:** PASS · cap 100 · hard_caps: []
+**Verdict:** PASS
+**Score cap:** 100
+**Hard caps triggered:** _none_
 
-## Detectors
-- D1 dead code: clean — removed `_validateStateTransition` fully; all new symbols have callers.
-- D2 symbol fabrication: none — `assertTransition`, `reingestMetadata`, `isSupersededByReingest`, `docJobId`, `enqueueFreshIngestJob`, `documentDeleting`, `rejectIfIllegalTransition` all resolve.
-- D3 wiring: new symbols wired (state machine, both stores, both handler modules, worker).
+## Summary
 
-## Gates
-- unit+contract 870 passed | 3 todo; integration 118 passed (real pgvector); typecheck 0; lint 0 errors.
+- Languages audited: _none_
+- Languages skipped: _none_
+- Total findings: 0 (0 HARD, 0 SOFT_CAP, 0 SOFT_FLOOR, 0 INFO)
 
-PASS — clears the /review gate.
+## Findings by detector
+
+### D1 — Dead code
+_No findings._
+
+### D2 — Symbol fabrication
+_No findings._
+
+### D3 — Cross-package orphan exports
+_No findings._
+
+### D4 — Mutation testing
+_No findings._
+
+## Related
+
+- Golden rule: [`.claude/rules/code-quality-golden-rule.md`](../../rules/code-quality-golden-rule.md)
+- Allowlist: [`.claude/rules/code-quality-allowlist.txt`](../../rules/code-quality-allowlist.txt)
+- Thresholds: [`.claude/rules/code-quality-thresholds.txt`](../../rules/code-quality-thresholds.txt)
