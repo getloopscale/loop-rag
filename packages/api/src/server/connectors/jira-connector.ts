@@ -16,6 +16,7 @@
 import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
 
 import { adfToText } from './adf-to-text.js';
+import { parseSince } from './atlassian-cursor.js';
 import { AtlassianApiError } from './atlassian-error.js';
 import { SourceUnavailableError } from './connector-sync.js';
 import { type JiraClient } from './jira-client.js';
@@ -24,21 +25,6 @@ import { type JiraClient } from './jira-client.js';
 export interface JiraConnectorDeps {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly maxRetries?: number;
-}
-
-/** A `{since: watermark}` cursor. Empty/unparseable/non-object → undefined (first sync). */
-function parseSince(cursor: string | undefined): string | undefined {
-  if (cursor === undefined || cursor === '') return undefined;
-  try {
-    const parsed: unknown = JSON.parse(cursor);
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const since = (parsed as Record<string, unknown>)['since'];
-      if (typeof since === 'string' && since !== '') return since;
-    }
-  } catch {
-    /* fall through to first-sync */
-  }
-  return undefined;
 }
 
 async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
@@ -84,6 +70,9 @@ export function createJiraConnector(client: JiraClient, deps: JiraConnectorDeps 
             name: issue.key,
             mimeType: 'text/plain',
             ...(issue.updated !== '' ? { modifiedTime: issue.updated } : {}),
+            // KNOWN LIMITATION: JQL search never returns DELETED issues, so this connector
+            // cannot emit tombstones. A deleted issue lingers in the index. Deferred —
+            // deletion detection on the search axis needs a separate reconcile pass (backlog).
             removed: false,
           });
           if (issue.updated !== '' && (newest === undefined || issue.updated > newest)) newest = issue.updated;
@@ -97,11 +86,12 @@ export function createJiraConnector(client: JiraClient, deps: JiraConnectorDeps 
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {
-      // fetch by the human key (name) when present, else the id (external_id).
-      const key = ref.name !== '' ? ref.name : ref.externalId;
+      // Fetch by the IMMUTABLE issue id (external_id) — Jira REST accepts both id and key,
+      // and the id is rename-resilient (a project-key rename between discover and fetch would
+      // 404 the old key but never the id).
       let issue;
       try {
-        issue = await withRetry(() => client.getIssue(key));
+        issue = await withRetry(() => client.getIssue(ref.externalId));
       } catch (err) {
         if (err instanceof AtlassianApiError && err.skippable) {
           throw new SourceUnavailableError(ref.externalId, err);

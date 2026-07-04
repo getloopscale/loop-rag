@@ -10,7 +10,7 @@
  * @see .claude/knowledge-base/discoveries/blueprints/atlassian-connector-blueprint.md § 4 (ADR-5)
  * @see references/nango/packages/server/lib/hooks/connection/providers/jira/post-connection.ts:18-72
  */
-import { type AtlassianFetch } from './atlassian-error.js';
+import { atlassianError, type AtlassianFetch } from './atlassian-error.js';
 
 const ACCESSIBLE_RESOURCES_URL = 'https://api.atlassian.com/oauth/token/accessible-resources';
 
@@ -42,8 +42,12 @@ export async function resolveCloudId(doFetch: AtlassianFetch, accessToken: strin
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
   });
+  // A non-2xx at the FIRST call of every sync must join the shared typed taxonomy so the
+  // failure classifies correctly downstream: a 401 → fatal (fail-closed→revoked), a 429/5xx
+  // → retryable (bounded retry), a 404 → skippable. AtlassianNoResourceError is reserved ONLY
+  // for the genuine empty-list case below (a 2xx that grants access to no site).
   if (res.status < 200 || res.status >= 300) {
-    throw new AtlassianNoResourceError(`accessible-resources returned HTTP ${res.status}`);
+    throw atlassianError(res.status, 'GET /oauth/token/accessible-resources', res.headers);
   }
   const body = await res.json();
   const sites: AccessibleResource[] = Array.isArray(body) ? (body as AccessibleResource[]) : [];
