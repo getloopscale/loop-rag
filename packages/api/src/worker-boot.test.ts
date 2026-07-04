@@ -222,19 +222,25 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(msOnly('notion')).toBe(microsoft);
     expect(msOnly('google-drive')).toBe(microsoft); // fallback (no google-drive conns in an MS-only deploy)
 
-    // M15/M16: s3 (api-key) + web (none) are intrinsically non-OAuth → always undefined
-    // (the sync skips the token step for both).
-    expect(wired('s3')).toBeUndefined();
-    expect(wired('web')).toBeUndefined();
-    expect(msOnly('s3')).toBeUndefined();
-    // S3/web-ONLY deployment (no OAuth service configured at all): valid, does NOT throw;
-    // s3/web → undefined (short-circuits before any OAuth service is needed).
+  });
+
+  it('non-OAuth providers (s3 api-key, web none) always resolve to an undefined token service', () => {
+    const google = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    const microsoft = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    // regardless of which OAuth services are wired, s3 + web are intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('s3')).toBeUndefined();
+    expect(buildTokenServiceFor({ google, microsoft })('web')).toBeUndefined();
+    expect(buildTokenServiceFor({ microsoft })('s3')).toBeUndefined();
+    // S3/web-ONLY deployment (no OAuth service at all): valid, does NOT throw.
     const nonOauthOnly = buildTokenServiceFor({});
     expect(nonOauthOnly('s3')).toBeUndefined();
     expect(nonOauthOnly('web')).toBeUndefined();
-    // ARCH-01 invariant: `undefined` ⟺ non-OAuth provider. An OAuth provider with NO
-    // configured service FAILS LOUD (Rule 8) — never silently returns undefined (which
-    // would hand its encrypted refresh-token JSON to the connector as raw material).
+  });
+
+  it('ARCH-01 invariant — an OAuth provider with NO configured service FAILS LOUD (never silent undefined)', () => {
+    // undefined ⟺ non-OAuth provider ONLY. An unconfigured OAuth provider must throw
+    // (never return undefined — which would hand its refresh-token JSON to the connector).
+    const nonOauthOnly = buildTokenServiceFor({});
     expect(() => nonOauthOnly('notion')).toThrow(/no configured token service/);
     expect(() => nonOauthOnly('google-drive')).toThrow(/no configured token service/);
     expect(() => nonOauthOnly('microsoft-365')).toThrow(/no configured token service/);
