@@ -165,6 +165,74 @@ describe('Microsoft365Connector', () => {
     expect(nextCursor).toBe('{}'); // valid empty cursor, no crash
   });
 
+  it('XVAL-01: a 403 on ONE drive is skipped (warned); the other drives continue', async () => {
+    const listDrives = vi.fn(async () => [
+      { id: 'd1', name: 'Forbidden' },
+      { id: 'd2', name: 'OK' },
+    ]);
+    const delta = vi.fn(async (driveId: string): Promise<DeltaResult> => {
+      if (driveId === 'd1') throw new Microsoft365ApiError('forbidden', 403);
+      return { items: [{ id: 'i2', name: 'b.txt', file: { mimeType: 'text/plain' } }], deltaLink: 'l2' };
+    });
+    const warnings: string[] = [];
+    const conn = createMicrosoft365Connector(fakeClient({ listDrives, delta }), {
+      ...noSleep,
+      onWarn: (m) => warnings.push(m),
+    });
+
+    const { sources, nextCursor } = await conn.discover();
+    const refs = await collect(sources);
+
+    // d1 skipped (warned, cursor untouched); d2's item emitted + its link recorded.
+    expect(refs.map((r) => r.externalId)).toEqual(['d2:i2']);
+    expect(JSON.parse(nextCursor)).toEqual({ d2: 'l2' }); // d1 not present
+    expect(warnings.some((w) => w.includes('d1') && w.includes('403'))).toBe(true);
+  });
+
+  it('XVAL-01b: a NON-403 delta error fails the whole sync closed (propagates)', async () => {
+    const listDrives = vi.fn(async () => [{ id: 'd1', name: 'OneDrive' }]);
+    const delta = vi.fn(async (): Promise<DeltaResult> => {
+      throw new Microsoft365ApiError('server error', 500);
+    });
+    const conn = createMicrosoft365Connector(fakeClient({ listDrives, delta }), noSleep);
+    await expect(conn.discover()).rejects.toBeInstanceOf(Microsoft365ApiError);
+  });
+
+  it('DOM-01: a driveId containing a colon fails loud at externalId build (invariant guard)', async () => {
+    const listDrives = vi.fn(async () => [{ id: 'bad:drive', name: 'X' }]);
+    const delta = vi.fn(async (): Promise<DeltaResult> => ({
+      items: [{ id: 'i1', name: 'a.txt', file: { mimeType: 'text/plain' } }],
+      deltaLink: 'l',
+    }));
+    const conn = createMicrosoft365Connector(fakeClient({ listDrives, delta }), noSleep);
+    await expect(conn.discover()).rejects.toThrow(/driveId must not contain/);
+  });
+
+  it('fetch: a malformed (colon-less) externalId fails loud', async () => {
+    const conn = createMicrosoft365Connector(fakeClient(), noSleep);
+    await expect(
+      conn.fetch({ externalId: 'no-colon-here', name: 'f.txt', mimeType: 'text/plain' }),
+    ).rejects.toThrow(/malformed externalId/);
+  });
+
+  it('TQ-03: the bounded retry sleeps for Retry-After and stops at maxRetries on persistent throttle', async () => {
+    const listDrives = vi.fn(async () => [{ id: 'd1', name: 'OneDrive' }]);
+    const alwaysThrottled = vi.fn(async (): Promise<DeltaResult> => {
+      throw new Microsoft365ApiError('throttled', 429, 7);
+    });
+    const sleeps: number[] = [];
+    const conn = createMicrosoft365Connector(fakeClient({ listDrives, delta: alwaysThrottled }), {
+      sleep: async (ms: number): Promise<void> => {
+        sleeps.push(ms);
+      },
+      maxRetries: 4,
+    });
+    await expect(conn.discover()).rejects.toBeInstanceOf(Microsoft365ApiError);
+    // 4 attempts → 3 sleeps, each honoring Retry-After (7s → 7000ms).
+    expect(alwaysThrottled).toHaveBeenCalledTimes(4);
+    expect(sleeps).toEqual([7000, 7000, 7000]);
+  });
+
   it('test_throttle_retry_then_typed_error', async () => {
     const listDrives = vi.fn(async () => [{ id: 'd1', name: 'OneDrive' }]);
     // 429 twice then success → discover completes (bounded retry).

@@ -27,11 +27,13 @@ import {
   type Microsoft365Client,
 } from './microsoft365-client.js';
 
-/** Injected sleep + retry bound (deterministic in tests). */
+/** Injected sleep + retry bound + warn hook (deterministic in tests). */
 export interface Microsoft365ConnectorDeps {
   readonly sleep?: (ms: number) => Promise<void>;
   /** Max delta attempts per drive before a throttle propagates (default 4). */
   readonly maxRetries?: number;
+  /** Called when a drive is skipped mid-sync (e.g. permission lost) so ops can see it. */
+  readonly onWarn?: (message: string) => void;
 }
 
 /** A `{driveId: deltaLink}` cursor. Empty/unparseable/non-object → `{}` (first sync, EC-3). */
@@ -57,6 +59,12 @@ async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
 
 /** Map a Graph driveItem to a SourceRef, or `null` when it must be skipped. */
 function toSourceRef(driveId: string, item: GraphDriveItem): SourceRef | null {
+  // The composite externalId "{driveId}:{itemId}" is split on the FIRST colon in
+  // fetch() — so the driveId MUST NOT contain a colon (itemId may). Graph drive
+  // IDs are colon-free in practice; fail loud if that invariant is ever violated.
+  if (driveId.includes(':')) {
+    throw new Error(`microsoft-365: driveId must not contain ':' (got "${driveId}")`);
+  }
   const externalId = `${driveId}:${item.id}`;
   if (item.deleted !== undefined) {
     // A tombstone carries no usable content — emit a removal, empty name/mime.
@@ -80,6 +88,7 @@ export function createMicrosoft365Connector(
 ): Connector {
   const sleep = deps.sleep ?? ((ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)));
   const maxRetries = deps.maxRetries ?? 4;
+  const warn = deps.onWarn ?? ((): void => undefined);
 
   /** One delta pass with a bounded Retry-After retry on 429/503. */
   async function deltaWithRetry(driveId: string, deltaLink?: string): Promise<DeltaResult> {
@@ -109,7 +118,19 @@ export function createMicrosoft365Connector(
 
       const drives = await client.listDrives();
       for (const drive of drives) {
-        const result = await deltaWithRetry(drive.id, cursorMap[drive.id]);
+        let result: DeltaResult;
+        try {
+          result = await deltaWithRetry(drive.id, cursorMap[drive.id]);
+        } catch (err) {
+          // A permission loss on ONE drive (403) skips that drive; the others
+          // continue (its cursor is left untouched → retried next run). Any other
+          // error fails the whole sync closed (cursor not advanced).
+          if (err instanceof Microsoft365ApiError && err.status === 403) {
+            warn(`microsoft-365: drive ${drive.id} skipped (403 forbidden — permission lost?)`);
+            continue;
+          }
+          throw err;
+        }
         if (result.resync) {
           // 410 Gone: the stored token is too old — drop it so next run re-enumerates fully.
           delete nextMap[drive.id];
@@ -128,6 +149,9 @@ export function createMicrosoft365Connector(
     async fetch(ref: SourceRef): Promise<SourceContent> {
       // Split the composite id on the FIRST colon — the itemId may contain colons (EC-1).
       const idx = ref.externalId.indexOf(':');
+      if (idx < 0) {
+        throw new Error(`microsoft-365: malformed externalId "${ref.externalId}" (expected "{driveId}:{itemId}")`);
+      }
       const driveId = ref.externalId.slice(0, idx);
       const itemId = ref.externalId.slice(idx + 1);
       const buf = await client.downloadContent(driveId, itemId);
