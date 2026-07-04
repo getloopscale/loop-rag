@@ -89,8 +89,12 @@ export function createMicrosoft365Connector(
       } catch (err) {
         const throttled =
           err instanceof Microsoft365ApiError && (err.status === 429 || err.status === 503);
-        if (!throttled || attempt >= maxRetries) throw err;
-        await sleep((err as Microsoft365ApiError).retryAfter * 1000);
+        // `instanceof` in the guard narrows `err` → no cast needed for `.retryAfter`.
+        if (throttled && attempt < maxRetries) {
+          await sleep(err.retryAfter * 1000);
+          continue;
+        }
+        throw err;
       }
     }
   }
