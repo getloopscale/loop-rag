@@ -539,6 +539,8 @@ export interface ConnectorBuilderSet {
   readonly 'microsoft-365': (credentialMaterial: string) => Connector;
   /** M15: the S3 builder receives the raw decrypted credential JSON (non-OAuth). */
   readonly s3: (credentialMaterial: string) => Connector;
+  /** M16: the web builder receives the raw plaintext crawl config (no credential). */
+  readonly web: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -560,7 +562,9 @@ export function buildConnectorFactory(
             ? builders['microsoft-365']
             : providerId === 's3'
               ? builders.s3
-              : undefined;
+              : providerId === 'web'
+                ? builders.web
+                : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -574,7 +578,7 @@ export function buildConnectorFactory(
  * invariant "`undefined` ⟺ api-key provider" is what `connector-sync` relies on;
  * an OAuth provider whose service is unconfigured FAILS LOUD instead (see below).
  */
-const API_KEY_PROVIDERS = new Set(['s3']);
+const NON_OAUTH_PROVIDERS = new Set(['s3', 'web']); // s3=api-key, web=none — both skip the token service
 
 /**
  * Per-provider token service (M14 ADR-3 + M15 ADR-1). An `api-key` provider (`s3`)
@@ -592,7 +596,7 @@ export function buildTokenServiceFor(services: {
 }): (providerId: string) => OAuthTokenService | undefined {
   const fallback = services.google ?? services.microsoft;
   return (providerId) => {
-    if (API_KEY_PROVIDERS.has(providerId)) return undefined; // intrinsically non-OAuth
+    if (NON_OAUTH_PROVIDERS.has(providerId)) return undefined; // intrinsically non-OAuth
     const service =
       providerId === 'microsoft-365'
         ? services.microsoft ?? fallback
@@ -609,12 +613,15 @@ export function buildTokenServiceFor(services: {
 }
 
 /**
- * M15: the connector-sync consumer is enabled by the vault key ALONE. S3 (api-key)
- * needs no OAuth app env, so a vault-only deployment can sync S3 connections; OAuth
- * token services are still built conditionally on their own env inside the block.
+ * M16: the connector-sync consumer ALWAYS wires when the worker boots — the `web`
+ * (no-credential) provider needs neither a vault nor OAuth env, so there is always a
+ * provider to serve. The vault and the per-provider OAuth token services are built
+ * conditionally on their own env INSIDE the block; a credential-bearing connection in
+ * a vault-less deploy fails-closed at sync time. (Prior M15 semantics gated on the
+ * vault key; M16 opens the gate so a web-only deploy also gets the consumer.)
  */
-export function connectorsEnabled(vaultKey: string | undefined): vaultKey is string {
-  return vaultKey != null && vaultKey !== '';
+export function connectorsEnabled(): boolean {
+  return true;
 }
 
 export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
@@ -713,11 +720,11 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
-  // M15: the connector-sync consumer is wired when the vault key is present — S3
-  // (api-key) needs NO OAuth app env, so a vault-only deployment can sync S3
-  // connections. OAuth token services are still built conditionally on their own env.
-  if (connectorsEnabled(vaultKey)) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+  // M16: the connector-sync consumer always wires (the `web` provider needs no
+  // credential). The vault + OAuth token services are built conditionally on their
+  // own env inside; a web-only deploy runs with neither.
+  if (connectorsEnabled()) {
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -731,6 +738,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/microsoft365-connector.js'),
         import('./server/connectors/s3-client.js'),
         import('./server/connectors/s3-connector.js'),
+        import('./server/connectors/web-crawler-connector.js'),
+        import('./server/connectors/web-page-fetcher.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -738,7 +747,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/webhooks/webhook-enqueuer.js'),
         import('@paralleldrive/cuid2'),
       ]);
-    const vault = createCredentialVault(vaultKey);
+    // M16: the vault is OPTIONAL — built only when a key is configured; credential-
+    // bearing providers fail-closed at sync time without it, web needs none.
+    const vault = vaultKey != null && vaultKey !== '' ? createCredentialVault(vaultKey) : undefined;
     // Each provider's refresh-backed token service is built only when its own
     // OAuth app credentials are present (inline checks narrow the env strings).
     const gTokenService =
@@ -775,11 +786,18 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     // M13/M14/M15: dispatch the Connector by provider_id via the pure, unit-tested
     // factory. OAuth builders receive a resolved access token; the s3 builder
     // receives the raw decrypted credential JSON (parsed + validated into an S3 config).
+    // M16: one SSRF-pinned raw-fetch transport shared by the web fetcher + robots.
+    const webRawFetch = createUndiciRawFetch();
     const connectorFactory = buildConnectorFactory({
       'google-drive': (t) => createGoogleDriveConnector(createGoogleDriveClient(t)),
       notion: (t) => createNotionConnector(createNotionClient(t)),
       'microsoft-365': (t) => createMicrosoft365Connector(createMicrosoft365Client(t)),
       s3: (cred) => createS3Connector(createS3Client(parseS3Config(cred))),
+      web: (cfg) =>
+        createWebCrawlerConnector(parseWebConfig(cfg), {
+          fetcher: createUndiciPageFetcher(),
+          robotsFor: (origin) => createRobotsChecker(origin, 'TheoRAGBot/1.0', { rawFetch: webRawFetch }),
+        }),
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
     // Google refresher when wired; notion (never-refreshing) uses whichever exists.
