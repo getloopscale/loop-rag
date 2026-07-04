@@ -16,6 +16,8 @@
 const API_BASE = 'https://slack.com/api';
 const DEFAULT_HISTORY_LIMIT = 200;
 const DEFAULT_RETRY_AFTER_S = 1;
+/** Upper bound on an honored `Retry-After` — a hostile/buggy upstream cannot wedge the worker for days. */
+const MAX_RETRY_AFTER_S = 60;
 
 /** Slack `error` codes that mean the token cannot operate (fail-closed, non-retryable). */
 const FATAL_ERRORS = new Set([
@@ -39,12 +41,6 @@ export interface SlackMessage {
   readonly user?: string;
   readonly replyCount?: number;
   readonly subtype?: string;
-}
-
-/** One cursor-paginated page. */
-export interface SlackPage<T> {
-  readonly items: T[];
-  readonly nextCursor: string;
 }
 
 /** Raised on a Slack API failure — typed, classified, never a bare crash. */
@@ -95,12 +91,13 @@ function parseRetryAfter(headers: { get(name: string): string | null }): number 
   const raw = headers.get('Retry-After');
   if (raw === null) return DEFAULT_RETRY_AFTER_S;
   const n = Number.parseInt(raw, 10);
-  return Number.isNaN(n) || n <= 0 ? DEFAULT_RETRY_AFTER_S : n;
+  if (Number.isNaN(n) || n <= 0) return DEFAULT_RETRY_AFTER_S;
+  return Math.min(n, MAX_RETRY_AFTER_S); // cap: a bogus `Retry-After: 999999` cannot stall the worker for days
 }
 
 /** Map a Slack failure (HTTP 429 or `{ok:false, error}`) to a typed, classified error. */
 function slackError(code: string, status: number, retryAfter: number): SlackApiError {
-  const retryable = code === 'ratelimited' || status === 429;
+  const retryable = code === 'ratelimited' || status === 429 || status >= 500;
   return new SlackApiError({
     slackError: code,
     status,
@@ -125,7 +122,18 @@ export function createSlackClient(botToken: string, fetchImpl?: SlackFetch): Sla
     if (res.status === 429) {
       throw slackError('ratelimited', 429, parseRetryAfter(res.headers));
     }
-    const body = (await res.json()) as SlackEnvelope;
+    // A 5xx (Slack outage / edge error) is a transient throttle too — retry with backoff
+    // (parity with the M14 sibling). The body may be non-JSON HTML, so decide BEFORE parsing.
+    if (res.status >= 500) {
+      throw slackError('server_error', res.status, parseRetryAfter(res.headers));
+    }
+    // A non-JSON body on a non-throttle status is a typed, non-retryable failure — never a raw SyntaxError.
+    let body: SlackEnvelope;
+    try {
+      body = (await res.json()) as SlackEnvelope;
+    } catch {
+      throw slackError('invalid_response', res.status, DEFAULT_RETRY_AFTER_S);
+    }
     if (body.ok === false) {
       // Slack surfaces API errors as HTTP 200 + {ok:false, error} (incl. ratelimited).
       throw slackError(body.error ?? 'unknown_error', res.status, parseRetryAfter(res.headers));
