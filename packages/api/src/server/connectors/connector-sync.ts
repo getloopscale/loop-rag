@@ -113,12 +113,18 @@ export async function syncConnection(
     return { skipped: true, ingested: 0, deleted: 0, bumped: 0, skippedSources: 0, status: conn.status };
   }
 
-  // Resolve the credential MATERIAL for the connector: for an OAuth provider,
-  // refresh the access token before expiry (persist a rotation); for a NON-OAuth
-  // provider (tokenService → undefined, M15 ADR-1), skip the token step and pass
-  // the raw decrypted credential JSON through unchanged.
+  // Resolve the credential MATERIAL for the connector:
+  //  - CREDENTIAL-LESS (M16 ADR-1): empty iv/tag ⇒ the blob is a PLAINTEXT config
+  //    (a `web` crawl config — non-secret); skip the vault decrypt AND the token
+  //    step entirely (the vault is optional for a no-credential provider).
+  //  - api-key (M15): decrypt, no token step (tokenService → undefined).
+  //  - OAuth: decrypt, refresh the access token before expiry (persist a rotation).
   let credentialMaterial: string;
   try {
+    if (conn.credentials_iv === '' && conn.credentials_tag === '') {
+      // No encryption ⇒ the stored blob IS the material (plaintext config). No vault.
+      credentialMaterial = conn.encrypted_credentials;
+    } else {
     const decrypted = deps.vault.decrypt({
       ciphertext: conn.encrypted_credentials,
       iv: conn.credentials_iv,
@@ -140,6 +146,7 @@ export async function syncConnection(
           credentials_tag: enc.tag,
         });
       }
+    }
     }
   } catch (err) {
     if (err instanceof OAuthRevokedError) {

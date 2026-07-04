@@ -391,6 +391,43 @@ describe('connector-sync (M12 T4.2)', () => {
     expect(resolveSpy).not.toHaveBeenCalled();
   });
 
+  // M16 (T1.2) — the credential-less seam: a connection with EMPTY iv/tag stores a
+  // PLAINTEXT config; the sync skips BOTH the vault decrypt AND the token service.
+  it('test_credential_less_provider_skips_decrypt_and_token_service', async () => {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    // A web crawl config stored PLAINTEXT (empty iv/tag) — NOT encrypted.
+    const plaintextConfig = JSON.stringify({ seedUrl: 'https://example.com', maxDepth: 2, maxPages: 50 });
+    const conn = await connectionsRepo.create(WS, {
+      collection_id: COL, provider_id: 'web',
+      encrypted_credentials: plaintextConfig, credentials_iv: '', credentials_tag: '',
+    });
+    // A vault whose decrypt would THROW if called (proves the sync never decrypts).
+    const decryptSpy = vi.fn(() => { throw new Error('decrypt MUST NOT be called for a credential-less connection'); });
+    const spyVault = { ...vault, decrypt: decryptSpy } as unknown as typeof vault;
+    const tokenServiceSpy = vi.fn(() => undefined);
+    let receivedCredential: string | undefined;
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault: spyVault,
+      tokenService: tokenServiceSpy,
+      connectorFactory: (_providerId, credentialMaterial) => {
+        receivedCredential = credentialMaterial;
+        return {
+          providerId: 'web',
+          discover: () => Promise.resolve({ sources: (async function* () { /* none */ })(), nextCursor: '' }),
+          fetch: () => Promise.resolve({ text: '', mimeType: '' }),
+        };
+      },
+    };
+    await syncConnection(d, WS, conn.id);
+    // the connector got the RAW plaintext config...
+    expect(receivedCredential).toBe(plaintextConfig);
+    // ...the vault decrypt was NEVER called (no credential to decrypt)...
+    expect(decryptSpy).not.toHaveBeenCalled();
+    // ...and the token service was NEVER consulted (no OAuth for a credential-less provider).
+    expect(tokenServiceSpy).not.toHaveBeenCalled();
+  });
+
   it('test_oauth_provider_still_resolves_token_unchanged', async () => {
     // Regression: an OAuth provider (tokenService returns a real service) still resolves
     // + passes the ACCESS TOKEN (not the raw credential) — the seam did not regress OAuth.
