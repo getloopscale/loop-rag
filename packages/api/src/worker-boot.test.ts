@@ -188,6 +188,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       s3: () => mk('s3'),
       web: () => mk('web'),
       slack: () => mk('slack'),
+      confluence: () => mk('confluence'),
+      jira: () => mk('jira'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -200,6 +202,9 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('web', '{"seedUrl":"https://x.com"}').providerId).toBe('web');
     // M17: slack dispatches to the Slack connector (oauth2 no-refresh); material is the bot token.
     expect(factory('slack', 'xoxb-t').providerId).toBe('slack');
+    // M18: confluence + jira dispatch to their own connectors (Atlassian refresh axis).
+    expect(factory('confluence', 'atl-tok').providerId).toBe('confluence');
+    expect(factory('jira', 'atl-tok').providerId).toBe('jira');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -216,6 +221,16 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // M17: slack (oauth2 no-refresh) routes to the fallback OAuth service like notion —
     // the far-future expiry means resolveAccessToken returns the bot token without refreshing.
     expect(wired('slack')).toBe(google);
+
+    // M18 (R5 — load-bearing): confluence + jira share the ONE Atlassian service, NOT the
+    // google fallback (which would use the wrong token endpoint → every refresh fails).
+    const atlassian = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    const atl = buildTokenServiceFor({ google, microsoft, atlassian });
+    expect(atl('confluence')).toBe(atlassian);
+    expect(atl('jira')).toBe(atlassian);
+    expect(atl('confluence')).not.toBe(google); // explicitly NOT the fallback
+    // env absent → confluence/jira gracefully fall back (a deploy without Atlassian creds).
+    expect(buildTokenServiceFor({ google })('confluence')).toBe(google);
 
     // env absent → microsoft-365 gracefully falls back to the google service.
     const unwired = buildTokenServiceFor({ google });
