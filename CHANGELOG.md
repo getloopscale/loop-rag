@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Microsoft 365 connector (SharePoint + OneDrive via Microsoft Graph): `POST /v1/connectors/microsoft-365/connect` stores an encrypted, workspace-scoped OAuth `refresh_token`, and background sync incrementally ingests documents across the user's OneDrive plus every connected SharePoint document library using Graph delta queries. New / changed files are ingested and extracted to text; removed files are deleted from the collection; the sync is resilient to Microsoft throttling (honors `Retry-After`) and token rotation. Requires `MICROSOFT_OAUTH_CLIENT_ID` + `MICROSOFT_OAUTH_CLIENT_SECRET`. (#M14)
 
 ### Changed
 
