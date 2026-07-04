@@ -671,7 +671,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     // M14 (ADR-3): per-provider token service factory (mirrors connectorFactory).
     // The Microsoft branch is added in T4.2; today Google serves google-drive +
     // (never-refreshing) notion.
-    const tokenServiceFor = (_providerId: string): typeof tokenService => tokenService;
+    const tokenServiceFor = (): typeof tokenService => tokenService;
     connectorSync = (payload): Promise<void> =>
       syncConnection(
         { connectionsRepo, documentsRepo: docsRepo, chunksRepo, queue, vault, tokenService: tokenServiceFor, emitVersionCreated, connectorFactory },
