@@ -172,6 +172,45 @@ describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-han
     for (const r of plain.rows) expect(r.content_type).toBe('text');
   });
 
+  // ROADMAP-v2 M0 (re-verify fix) — re-ingesting an image doc as text resets the
+  // modality: the worker re-tags the (ON CONFLICT) chunks 'text', not stale 'image'.
+  it('M0 — re-ingest with a reset content_type re-tags chunks (image → text)', async () => {
+    const pool = await getPool();
+    await seedCollection('col_wpr');
+    const handler = createIngestJobHandler({
+      docsRepo: createPostgresDocumentsRepository(pool),
+      checkpointsRepo: createPostgresCheckpointsRepository(pool),
+      executeStage: buildDefaultStageExecutor({
+        pool,
+        env: { ...process.env, OPENAI_API_KEY: undefined } as NodeJS.ProcessEnv,
+        logger: silentLogger(),
+      }),
+      logger: silentLogger(),
+    });
+    // 1) first ingest as image
+    await pool.query(
+      `INSERT INTO documents (id, collection_id, status, current_step, name, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
+       VALUES ('doc_wpr', $1, 'pending', 'ingest', 'scan.png', 'raw', 'integration://wpr', 0, NULL, 0, $2, ARRAY[]::text[], 'sha-wpr', NULL)`,
+      ['col_wpr', JSON.stringify({ raw_content: 'first content as an image scan', content_type: 'image' })],
+    );
+    await handler({ id: 'job_wpr1', data: { doc_id: 'doc_wpr', workspace_id: 'default' } });
+    const img = await pool.query<{ content_type: string }>(
+      `SELECT DISTINCT content_type FROM chunks WHERE document_id = 'doc_wpr'`,
+    );
+    expect(img.rows.map((r) => r.content_type)).toEqual(['image']);
+
+    // 2) re-ingest as text (the handler's reingestMetadata now resets content_type='text')
+    await pool.query(
+      `UPDATE documents SET status='pending', current_step='ingest', metadata = $1 WHERE id = 'doc_wpr'`,
+      [JSON.stringify({ raw_content: 'replacement plain text body', content_type: 'text' })],
+    );
+    await handler({ id: 'job_wpr2', data: { doc_id: 'doc_wpr', workspace_id: 'default' } });
+    const txt = await pool.query<{ content_type: string }>(
+      `SELECT DISTINCT content_type FROM chunks WHERE document_id = 'doc_wpr'`,
+    );
+    expect(txt.rows.map((r) => r.content_type)).toEqual(['text']);
+  });
+
   it('EC-3 pre-handler skip — when doc is already status="deleting" at entry, handler returns without executing stages', async () => {
     // F-tests-3 absorbed (review HIGH): renamed to honestly reflect what
     // this test exercises. The T5.2 mid-stage abort + setInterval(500)
