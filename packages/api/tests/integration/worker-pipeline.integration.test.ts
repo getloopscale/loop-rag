@@ -125,6 +125,53 @@ describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-han
     expect(Number(embedCount.rows[0]?.count ?? 0)).toBeGreaterThan(0);
   });
 
+  // ROADMAP-v2 M0 (wiring proof) — the REAL production worker (buildDefaultStageExecutor,
+  // TXT loader) tags chunks with the document's modality when the upload persisted
+  // metadata.content_type (as the multipart handler now does for an image upload).
+  it('M0 — worker applies document metadata.content_type to chunks (image upload lands image)', async () => {
+    const pool = await getPool();
+    await seedCollection('col_wpm');
+    const sampleContent = 'Scanned invoice text extracted from an uploaded PNG. Total 42.';
+    // The multipart handler stores { raw_content, content_type } — mirror it here.
+    await pool.query(
+      `INSERT INTO documents (id, collection_id, status, current_step, name, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
+       VALUES ('doc_wpm', $1, 'pending', 'ingest', 'scan.png', 'raw', 'integration://wpm', 0, NULL, 0, $2, ARRAY[]::text[], 'sha-wpm', NULL)`,
+      ['col_wpm', JSON.stringify({ raw_content: sampleContent, content_type: 'image' })],
+    );
+
+    const handler = createIngestJobHandler({
+      docsRepo: createPostgresDocumentsRepository(pool),
+      checkpointsRepo: createPostgresCheckpointsRepository(pool),
+      executeStage: buildDefaultStageExecutor({
+        pool,
+        env: { ...process.env, OPENAI_API_KEY: undefined } as NodeJS.ProcessEnv,
+        logger: silentLogger(),
+      }),
+      logger: silentLogger(),
+    });
+    await handler({ id: 'job_wpm', data: { doc_id: 'doc_wpm', workspace_id: 'default' } });
+
+    const rows = await pool.query<{ content_type: string }>(
+      `SELECT content_type FROM chunks WHERE document_id = $1`,
+      ['doc_wpm'],
+    );
+    expect(rows.rows.length).toBeGreaterThan(0);
+    for (const r of rows.rows) expect(r.content_type).toBe('image');
+
+    // Control: a plain doc (no content_type in metadata) defaults to 'text'.
+    await pool.query(
+      `INSERT INTO documents (id, collection_id, status, current_step, name, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
+       VALUES ('doc_wpt', $1, 'pending', 'ingest', 'note.txt', 'raw', 'integration://wpt', 0, NULL, 0, $2, ARRAY[]::text[], 'sha-wpt', NULL)`,
+      ['col_wpm', JSON.stringify({ raw_content: 'plain text note about trade.' })],
+    );
+    await handler({ id: 'job_wpt', data: { doc_id: 'doc_wpt', workspace_id: 'default' } });
+    const plain = await pool.query<{ content_type: string }>(
+      `SELECT content_type FROM chunks WHERE document_id = 'doc_wpt'`,
+    );
+    expect(plain.rows.length).toBeGreaterThan(0);
+    for (const r of plain.rows) expect(r.content_type).toBe('text');
+  });
+
   it('EC-3 pre-handler skip — when doc is already status="deleting" at entry, handler returns without executing stages', async () => {
     // F-tests-3 absorbed (review HIGH): renamed to honestly reflect what
     // this test exercises. The T5.2 mid-stage abort + setInterval(500)

@@ -35,7 +35,7 @@ import { z } from 'zod';
 
 import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
+import { FileParseError, fileToText, isSupportedMime, mimeToContentType, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
@@ -162,7 +162,7 @@ const PatchDocumentSchema = z.object({
 async function parseMultipartUpload(
   c: Context,
   body: Record<string, unknown>,
-): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null }> {
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null; contentType: string }> {
   const file = body['file'];
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
@@ -202,7 +202,10 @@ async function parseMultipartUpload(
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.
   const externalId = typeof body['external_id'] === 'string' && body['external_id'] !== '' ? body['external_id'] : null;
-  return { collectionId, name, content, hash, metadata, externalId };
+  // ROADMAP-v2 M0 — derive modality from the upload MIME so the worker can tag
+  // chunks (a real image upload lands content_type='image', not 'text').
+  const contentType = mimeToContentType(mime);
+  return { collectionId, name, content, hash, metadata, externalId, contentType };
 }
 
 function notFound(c: Context, id: string): Response {
@@ -605,7 +608,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_type: 'raw',
       sha256_hash: parsed.hash,
       external_id: parsed.externalId,
-      metadata: { ...parsed.metadata, raw_content: parsed.content },
+      // ROADMAP-v2 M0 — persist the upload modality alongside raw_content so the
+      // worker tags chunks (`content_type='image'` for an image upload).
+      metadata: { ...parsed.metadata, raw_content: parsed.content, content_type: parsed.contentType },
     };
     // r4-api-elements (D4): multipart content is already flattened to text by
     // fileToText (above), and unpdf's extractText (used there for PDF) cannot
