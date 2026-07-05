@@ -66,6 +66,7 @@ interface RawRetrievalRow {
   text: string;
   index: number;
   metadata: unknown;
+  content_type: string | null;
   document_id: string;
   created_at: Date | string;
   document_name: string;
@@ -194,7 +195,9 @@ function mapRow(row: RawRetrievalRow): ScoredChunk {
     document_name: row.document_name,
     document_metadata: row.document_metadata ?? {},
     links: {},
-    content_type: extractContentType(row.metadata),
+    // ROADMAP-v2 M0 (ADR D3) — the column is the modality authority; the
+    // metadata resolver is the legacy fallback for rows written before the column.
+    content_type: row.content_type ?? extractContentType(row.metadata),
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {
