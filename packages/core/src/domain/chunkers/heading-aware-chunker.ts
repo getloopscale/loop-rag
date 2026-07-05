@@ -58,6 +58,8 @@ interface Group {
   headingPath: string[] | undefined;
   sourceUri: string;
   pageNumber?: number;
+  /** ROADMAP-v2 M0 — modality of the group's chunks (uniform per load). */
+  contentType?: string;
   chunks: LoadedChunk[];
 }
 
@@ -104,6 +106,9 @@ export function createHeadingAwareChunker(
             ...(chunk.meta.pageNumber !== undefined
               ? { pageNumber: chunk.meta.pageNumber }
               : {}),
+            ...(chunk.meta.contentType !== undefined
+              ? { contentType: chunk.meta.contentType }
+              : {}),
             chunks: [chunk],
           };
         }
@@ -129,6 +134,9 @@ export function createHeadingAwareChunker(
               ...(group.headingPath !== undefined
                 ? { headingPath: group.headingPath }
                 : {}),
+              ...(group.contentType !== undefined
+                ? { contentType: group.contentType }
+                : {}),
             },
           };
           outIndex++;
@@ -150,6 +158,9 @@ export function createHeadingAwareChunker(
                 : {}),
               ...(group.headingPath !== undefined
                 ? { headingPath: group.headingPath }
+                : {}),
+              ...(group.contentType !== undefined
+                ? { contentType: group.contentType }
                 : {}),
               ...(sub.meta.oversize_atomic === true
                 ? { oversize_atomic: true }

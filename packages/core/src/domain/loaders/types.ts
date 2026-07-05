@@ -15,6 +15,13 @@ export interface LoadedChunkMeta {
   pageNumber?: number;
   /** Stack of heading titles active when the chunk was emitted (MD, HTML). */
   headingPath?: string[];
+  /**
+   * ROADMAP-v2 M0 — per-chunk modality (`text|image|audio|video|table`). A loader
+   * sets this when its output is a non-text modality (e.g. the OCR loader emits
+   * `image`). Propagated through the chunker to `ChunkedFragmentMeta.contentType`
+   * and persisted in the `chunks.content_type` column. Absent ⇒ `text`.
+   */
+  contentType?: string;
 }
 
 /** A single piece of extracted text plus its provenance. */

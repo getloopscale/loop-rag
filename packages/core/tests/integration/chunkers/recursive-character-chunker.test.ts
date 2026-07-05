@@ -41,6 +41,30 @@ describe('createRecursiveCharacterChunker (T2.1)', () => {
     tokenizer.dispose?.();
   });
 
+  it('propagates LoadedChunk.meta.contentType to every fragment (ROADMAP-v2 M0)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer, chunkSize: 8, chunkOverlap: 2 });
+    async function* imageInput(): AsyncIterable<LoadedChunk> {
+      yield {
+        text: 'alpha beta gamma delta epsilon zeta eta theta',
+        meta: { sourceUri: 'memory://img', chunkIndex: 0, contentType: 'image' },
+      };
+    }
+    const chunks = await collect(chunker.chunk(imageInput()));
+    expect(chunks.length).toBeGreaterThan(1); // proves propagation survives splitting
+    for (const c of chunks) expect(c.meta.contentType).toBe('image');
+    tokenizer.dispose?.();
+  });
+
+  it('omits contentType when the loader did not set one (defaults to text downstream)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer });
+    const chunks = await collect(chunker.chunk(fromString('plain text chunk')));
+    expect(chunks.length).toBeGreaterThan(0);
+    for (const c of chunks) expect(c.meta.contentType).toBeUndefined();
+    tokenizer.dispose?.();
+  });
+
   it('text below chunkSize emits exactly one chunk (D7 default)', async () => {
     const tokenizer = createTiktokenTokenizer();
     const chunker = createRecursiveCharacterChunker({ tokenizer });
