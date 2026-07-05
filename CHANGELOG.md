@@ -8,7 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Per-chunk `content_type` persistence — a typed `chunks.content_type` column (`text|image|audio|video|table`, default `text`) so retrieval reports true modality and callers can filter by it (`filter={content_type:{$eq|$in}}`). OCR-ingested images are now tagged `image`. Foundation for multimodal ingestion (ROADMAP-v2 M0). (#M0-v2)
+- Per-chunk `content_type` persistence — a typed `chunks.content_type` column (`text|image|audio|video|table`, default `text`) so retrieval reports true modality and callers can filter by it (`filter={content_type:{$eq|$in|$ne|$nin}}` and `{$not:{content_type:…}}`). An uploaded image (`image/png` / `image/jpeg`) is tagged `content_type='image'` end-to-end through the real ingest worker; text/pdf/office/csv uploads stay `text`. Foundation for multimodal ingestion (ROADMAP-v2 M0). (#M0-v2)
 
 ### Changed
 
