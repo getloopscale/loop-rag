@@ -39,9 +39,9 @@ describe('createOcrLoader', () => {
 
   it('tags the emitted chunk contentType="image" (ROADMAP-v2 M0)', async () => {
     const loader = createOcrLoader({ recognize: () => Promise.resolve('scanned words') });
-    const out: { text: string; meta: { contentType?: string } }[] = [];
+    const out = [];
     for await (const c of loader.load(Buffer.from('png-bytes'))) {
-      out.push(c as { text: string; meta: { contentType?: string } });
+      out.push(c);
     }
     expect(out).toHaveLength(1);
     expect(out[0]!.meta.contentType).toBe('image');

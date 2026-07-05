@@ -52,7 +52,6 @@ function testEmbedder(): Embedder {
 /** A text loader that yields one plain-text chunk (content_type unset ⇒ text). */
 function textLoader(): Loader<string> {
   return {
-    // eslint-disable-next-line @typescript-eslint/require-await
     async *load(input: string): AsyncGenerator<LoadedChunk> {
       yield { text: input, meta: { sourceUri: 'inline://text', chunkIndex: 0 } };
     },
