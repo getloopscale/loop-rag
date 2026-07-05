@@ -148,6 +148,7 @@ interface CollectedInput {
   sourceUris: Set<string>;
   pageNumber: number | undefined;
   headingPath: string[] | undefined;
+  contentType: string | undefined;
 }
 
 async function collectInput(
@@ -157,6 +158,7 @@ async function collectInput(
   const sourceUris = new Set<string>();
   let pageNumber: number | undefined;
   let headingPath: string[] | undefined;
+  let contentType: string | undefined;
   for await (const chunk of input) {
     sourceUris.add(chunk.meta.sourceUri);
     if (sourceUris.size > 1) {
@@ -169,8 +171,10 @@ async function collectInput(
     parts.push(chunk.text);
     if (pageNumber === undefined) pageNumber = chunk.meta.pageNumber;
     if (headingPath === undefined) headingPath = chunk.meta.headingPath;
+    // ROADMAP-v2 M0 — a single load invocation is one modality; first non-empty wins.
+    if (contentType === undefined) contentType = chunk.meta.contentType;
   }
-  return { text: parts.join('\n\n'), sourceUris, pageNumber, headingPath };
+  return { text: parts.join('\n\n'), sourceUris, pageNumber, headingPath, contentType };
 }
 
 export function createRecursiveCharacterChunker(
@@ -197,7 +201,7 @@ export function createRecursiveCharacterChunker(
       input: AsyncIterable<LoadedChunk>,
       opts?: ChunkOptions,
     ): AsyncIterable<ChunkedFragment> {
-      const { text, sourceUris, pageNumber, headingPath } =
+      const { text, sourceUris, pageNumber, headingPath, contentType } =
         await collectInput(input);
       if (text.length === 0) return;
       const resolvedSourceUri =
@@ -217,6 +221,7 @@ export function createRecursiveCharacterChunker(
             chunkIndex,
             ...(pageNumber !== undefined ? { pageNumber } : {}),
             ...(headingPath !== undefined ? { headingPath } : {}),
+            ...(contentType !== undefined ? { contentType } : {}),
             ...(tokenCount > internal.chunkSize
               ? { oversize_atomic: true }
               : {}),
