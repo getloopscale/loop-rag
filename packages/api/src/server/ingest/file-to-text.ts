@@ -54,6 +54,23 @@ export function isSupportedMime(mime: string): boolean {
   return SUPPORTED_MIME_SET.has(mime);
 }
 
+/**
+ * ROADMAP-v2 M0 — map an upload MIME to the per-chunk modality persisted in
+ * `chunks.content_type`. The upload MIME is the modality authority at the API
+ * boundary (the handler extracts text via `fileToText`, collapsing the loader's
+ * own `meta.contentType`, so the worker cannot recover modality from the stored
+ * raw text — it must be threaded from here). Image MIMEs → `image`; everything
+ * else → `text`. M1/M2/M3 extend this map (audio / video / table).
+ */
+const MODALITY_BY_MIME: Record<string, string> = {
+  'image/png': 'image',
+  'image/jpeg': 'image',
+};
+
+export function mimeToContentType(mime: string): string {
+  return MODALITY_BY_MIME[mime] ?? 'text';
+}
+
 export async function fileToText(buf: Buffer, mime: string, filename: string): Promise<string> {
   const factory = MIME_TO_LOADER[mime];
   if (factory === undefined) {

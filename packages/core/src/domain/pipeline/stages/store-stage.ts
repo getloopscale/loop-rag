@@ -30,6 +30,10 @@ export interface StoreStageDeps {
 export interface StoreStageTarget {
   readonly doc_id: string;
   readonly collection_id: string;
+  /** ROADMAP-v2 M0 — document-level modality (`text|image|audio|video|table`)
+   * applied to chunks whose fragment meta carries no per-chunk contentType.
+   * Threaded from the API upload MIME so a real image upload lands `image`. */
+  readonly content_type?: string;
 }
 
 export async function storeStage(
@@ -50,6 +54,7 @@ export async function storeStage(
           embedded.vectors,
           embedded.provider,
           embedded.model,
+          target.content_type,
         );
         await client.query('COMMIT');
       } catch (innerErr) {
