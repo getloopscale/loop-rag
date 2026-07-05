@@ -43,6 +43,39 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     expect(b.getParams()).toEqual(['dept', 'sales']);
   });
 
+  // ROADMAP-v2 M0 (ADR D4) — content_type promotes to the dedicated column.
+  it('content_type bare value targets the c.content_type column (not metadata)', () => {
+    const b = freshBuilder();
+    const r = composeFilter({ content_type: 'image' }, b);
+    expect(r.where).toBe('c.content_type = $1::text');
+    // only the VALUE is bound — the column name is a literal (not a param)
+    expect(b.getParams()).toEqual(['image']);
+  });
+
+  it('content_type $eq targets the column; value stays bound (injection defense)', () => {
+    const b = freshBuilder();
+    const evil = "x'; DROP TABLE chunks;--";
+    const r = composeFilter({ content_type: { $eq: evil } }, b);
+    expect(r.where).toBe('c.content_type = $1::text');
+    // the malicious string is a bound param, never interpolated into the SQL
+    expect(r.where).not.toContain('DROP TABLE');
+    expect(b.getParams()).toEqual([evil]);
+  });
+
+  it('content_type $in targets the column with a bound text[] array', () => {
+    const b = freshBuilder();
+    const r = composeFilter({ content_type: { $in: ['image', 'text'] } }, b);
+    expect(r.where).toBe('c.content_type = ANY($1::text[])');
+    expect(b.getParams()).toEqual([['image', 'text']]);
+  });
+
+  it('content_type $ne is a NOT-NULL-safe column negation (no metadata NULL guard)', () => {
+    const b = freshBuilder();
+    const r = composeFilter({ content_type: { $ne: 'text' } }, b);
+    expect(r.where).toBe('c.content_type IS DISTINCT FROM $1::text');
+    expect(b.getParams()).toEqual(['text']);
+  });
+
   it('$ne emits NULL-safe negation (M4 ADR D2 — absent-key row matches)', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: { $ne: 'mkt' } }, b);
