@@ -27,7 +27,7 @@ export interface LoadedChunkMeta {
    * audio loader's provider returns them (whisper-1 verbose_json). Carried on the
    * loader's emitted chunk; segment-boundary chunking is a documented followup.
    */
-  segments?: Array<{ start: number; end: number; text: string }>;
+  segments?: { start: number; end: number; text: string }[];
 }
 
 /** A single piece of extracted text plus its provenance. */
