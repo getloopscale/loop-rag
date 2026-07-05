@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Audio ingestion — upload an audio file (`mp3` / `wav` / `m4a` / `webm` / `ogg` / `flac`) and it is transcribed to searchable text (OpenAI Whisper via a stubbable `TranscriptionProvider` port) and tagged `content_type='audio'`, retrievable and modality-filterable like any other chunk. Transcription failures surface as a typed `422`, never a `500`. **Zero new runtime dependencies** (the existing `openai` SDK). Multimodal ingestion (ROADMAP-v2 M1). (#M1-v2)
 - Per-chunk `content_type` persistence — a typed `chunks.content_type` column (`text|image|audio|video|table`, default `text`) so retrieval reports true modality and callers can filter by it (`filter={content_type:{$eq|$in|$ne|$nin}}` and `{$not:{content_type:…}}`). An uploaded image (`image/png` / `image/jpeg`) is tagged `content_type='image'` end-to-end through the real ingest worker; text/pdf/office/csv uploads stay `text`. Foundation for multimodal ingestion (ROADMAP-v2 M0). (#M0-v2)
 
 ### Changed

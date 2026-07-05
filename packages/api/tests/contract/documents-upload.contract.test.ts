@@ -106,6 +106,8 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
     // the new M8 formats are advertised as supported
     expect(body.supported).toContain('text/csv');
     expect(body.supported).toContain('image/png');
+    // ROADMAP-v2 M1 — audio ingest is advertised at the HTTP boundary
+    expect(body.supported).toContain('audio/mpeg');
   });
 
   // EC-4: file field validation — tested via isSupportedMime unit test
