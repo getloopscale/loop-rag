@@ -29,6 +29,24 @@ describeIntegration('schema introspection', () => {
     );
   });
 
+  it('chunks.content_type column exists — text NOT NULL DEFAULT text (ROADMAP-v2 M0)', async () => {
+    const pool = await getPool();
+    const r = await pool.query<{
+      data_type: string;
+      is_nullable: string;
+      column_default: string | null;
+    }>(
+      `SELECT data_type, is_nullable, column_default
+         FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='chunks' AND column_name='content_type'`,
+    );
+    expect(r.rows.length).toBe(1);
+    expect(r.rows[0]?.data_type).toBe('text');
+    expect(r.rows[0]?.is_nullable).toBe('NO');
+    // Postgres renders the default as `'text'::text`
+    expect(r.rows[0]?.column_default).toContain("'text'");
+  });
+
   it('embeddings.vector column has 1536 dimensions', async () => {
     const pool = await getPool();
     const r = await pool.query<{ atttypmod: number }>(
