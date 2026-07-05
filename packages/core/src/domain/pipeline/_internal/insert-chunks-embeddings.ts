@@ -31,6 +31,13 @@ export async function insertChunksAndEmbeddings(
   vectors: number[][],
   provider: string,
   model: string,
+  // ROADMAP-v2 M0 — document-level modality fallback. The direct pipeline path
+  // carries per-fragment `meta.contentType` (e.g. the OCR loader). The API
+  // upload→worker path collapses the file to text at the handler (the worker
+  // re-loads via the TXT loader, so fragments carry no modality), then threads
+  // the document's modality (derived from the upload MIME) here. Precedence:
+  // fragment meta → doc-level → 'text'.
+  docContentType?: string,
 ): Promise<void> {
   // issue #60 — resolve the chunk workspace from the authoritative parent document
   // ONCE (not a per-row subquery). If the doc was concurrently DELETE-d (EC-3), the
@@ -75,7 +82,7 @@ export async function insertChunksAndEmbeddings(
         fragment.tokenCount,
         fragment.meta.pageNumber ?? null,
         fragment.meta.headingPath?.join(' > ') ?? null,
-        fragment.meta.contentType ?? 'text',
+        fragment.meta.contentType ?? docContentType ?? 'text',
       ],
     );
     const chunkId = chunkResult.rows[0]!.id;

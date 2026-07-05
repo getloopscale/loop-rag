@@ -3,7 +3,26 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from './file-to-text.js';
+import {
+  FileParseError,
+  fileToText,
+  isSupportedMime,
+  mimeToContentType,
+  SUPPORTED_MIMES,
+} from './file-to-text.js';
+
+describe('mimeToContentType (ROADMAP-v2 M0)', () => {
+  it('maps image MIMEs to "image"', () => {
+    expect(mimeToContentType('image/png')).toBe('image');
+    expect(mimeToContentType('image/jpeg')).toBe('image');
+  });
+  it('maps text/document MIMEs (and unknowns) to "text"', () => {
+    expect(mimeToContentType('text/plain')).toBe('text');
+    expect(mimeToContentType('application/pdf')).toBe('text');
+    expect(mimeToContentType('text/csv')).toBe('text');
+    expect(mimeToContentType('application/octet-stream')).toBe('text');
+  });
+});
 
 describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
   it('converts text/plain to string', async () => {

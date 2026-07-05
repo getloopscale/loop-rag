@@ -199,10 +199,20 @@ export function buildDefaultStageExecutor(
             `[worker] storing stage requires ctx.embedded (run embedding first)`,
           );
         }
+        // ROADMAP-v2 M0 — thread the document's modality (persisted at upload
+        // from the file MIME, e.g. `image`) so the worker tags chunks. Absent ⇒
+        // insert defaults to 'text' (raw / url / text uploads).
+        const docContentType = doc.metadata['content_type'];
         const stored = await storeStage(
           { pool: deps.pool },
           ctx.embedded as EmbeddedDoc,
-          { doc_id: doc.id, collection_id: doc.collection_id },
+          {
+            doc_id: doc.id,
+            collection_id: doc.collection_id,
+            ...(typeof docContentType === 'string' && docContentType !== ''
+              ? { content_type: docContentType }
+              : {}),
+          },
         );
         const nextCtx: PipelineCtx = {
           ...ctx,

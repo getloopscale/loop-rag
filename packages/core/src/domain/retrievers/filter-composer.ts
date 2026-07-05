@@ -200,6 +200,15 @@ function composeNot(raw: unknown, builder: ParamBuilder, depth: number): string 
   if (keys.length === 1) {
     const key = keys[0]!;
     if (!key.startsWith('$')) {
+      // ROADMAP-v2 M0 (ADR D4) — a promoted column is NOT NULL, so its negation
+      // needs no metadata NULL guard. Emitting the jsonb guard here would compare
+      // `c.metadata->>'content_type'` (always NULL, the value lives in the column),
+      // making the guard always TRUE → `$not` would match every row (silent
+      // over-retrieval). Emit a plain `NOT (pred)` against the column instead.
+      if (PROMOTED_COLUMNS.has(key)) {
+        const innerPred = composeField(key, obj[key], builder);
+        return `NOT (${innerPred})`;
+      }
       const nullKeyPh = builder.bind(key);
       const innerPred = composeField(key, obj[key], builder);
       return `(c.metadata->>${nullKeyPh}::text IS NULL OR NOT (${innerPred}))`;

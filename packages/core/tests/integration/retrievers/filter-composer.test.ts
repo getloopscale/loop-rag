@@ -76,6 +76,43 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
     expect(b.getParams()).toEqual(['text']);
   });
 
+  it('content_type $nin targets the column with a negated ANY (NOT NULL — no guard)', () => {
+    const b = freshBuilder();
+    const r = composeFilter({ content_type: { $nin: ['image', 'video'] } }, b);
+    expect(r.where).toBe('NOT (c.content_type = ANY($1::text[]))');
+    expect(b.getParams()).toEqual([['image', 'video']]);
+  });
+
+  // Review fix (M0 $not promoted-column bug): $not over a promoted column MUST
+  // emit a plain column negation — NOT a metadata NULL guard (which is always
+  // NULL for the column and would make $not match every row).
+  it('$not {content_type} emits a plain column negation, no metadata NULL guard', () => {
+    const b = freshBuilder();
+    const r = composeFilter({ $not: { content_type: 'image' } }, b);
+    expect(r.where).toBe('NOT (c.content_type = $1::text)');
+    expect(r.where).not.toContain('c.metadata');
+    expect(b.getParams()).toEqual(['image']);
+  });
+
+  // Negative cases (§4.1) — typed errors on the text modality column.
+  it('numeric op on content_type throws a typed RetrieverError (text column)', () => {
+    expect(() => composeFilter({ content_type: { $gt: 1 } }, freshBuilder())).toThrowError(
+      /not valid on the text column/i,
+    );
+  });
+
+  it('content_type $in with a non-array throws a typed error', () => {
+    expect(() =>
+      composeFilter({ content_type: { $in: 'notarray' } } as never, freshBuilder()),
+    ).toThrowError(RetrieverError);
+  });
+
+  it('content_type $in with an empty array throws a typed error', () => {
+    expect(() => composeFilter({ content_type: { $in: [] } }, freshBuilder())).toThrowError(
+      /non-empty/i,
+    );
+  });
+
   it('$ne emits NULL-safe negation (M4 ADR D2 — absent-key row matches)', () => {
     const b = freshBuilder();
     const r = composeFilter({ dept: { $ne: 'mkt' } }, b);

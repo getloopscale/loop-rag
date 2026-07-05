@@ -20,7 +20,8 @@ import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { createTiktokenTokenizer, createRecursiveCharacterChunker } from '@usetheo/rag/chunkers';
 import { createStubLlmProvider } from '@usetheo/rag/llm-providers';
 import { createAnswerPipeline, type PipelineDeps } from '@usetheo/rag/pipeline';
-import { createVectorRetriever } from '@usetheo/rag/retrievers';
+import { createVectorRetriever, createKeywordRetriever } from '@usetheo/rag/retrievers';
+import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
 
 import { makeId } from '../../../src/contract/_shared/id.js';
 import { createOcrLoader } from '../../../src/domain/loaders/ocr-loader.js';
@@ -187,6 +188,35 @@ describeIntegration('content-type foundation e2e (ROADMAP-v2 M0 T3.1)', () => {
     const types = new Set(hits.map((h) => h.content_type));
     expect(types.has('image')).toBe(true);
     expect(types.has('text')).toBe(true);
+  });
+
+  it('$not {content_type:image} excludes image chunks (review-fix: no over-retrieval)', async () => {
+    await ingestImage();
+    await ingestText();
+    const pipeline = await pipelineWith(textLoader() as unknown as Loader<unknown>);
+    const hits = await pipeline.query('Atlantis Byzantine', {
+      collection: collectionId,
+      top_k: 20,
+      filter: { $not: { content_type: 'image' } },
+    });
+    expect(hits.length).toBeGreaterThan(0);
+    for (const h of hits) expect(h.content_type).not.toBe('image'); // images excluded
+  });
+
+  it('keyword retriever reads content_type from the column (both retrievers, T2.1)', async () => {
+    const pool = await getPool();
+    await ingestImage();
+    const kw = createKeywordRetriever({ pool });
+    const out = await kw.retrieve(
+      RetrieveParamsSchema.parse({
+        query: 'Atlantis Poseidonia',
+        top_k: 10,
+        collection: collectionId,
+        filter: { content_type: { $eq: 'image' } },
+      }),
+    );
+    expect(out.length).toBeGreaterThan(0);
+    for (const c of out) expect(c.content_type).toBe('image');
   });
 
   it('the column is authority: metadata says image but column says text ⇒ text (ADR D3)', async () => {
