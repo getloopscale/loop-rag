@@ -22,6 +22,12 @@ export interface LoadedChunkMeta {
    * and persisted in the `chunks.content_type` column. Absent ⇒ `text`.
    */
   contentType?: string;
+  /**
+   * ROADMAP-v2 M1 — transcript segment timestamps (`{start,end,text}[]`) when an
+   * audio loader's provider returns them (whisper-1 verbose_json). Carried on the
+   * loader's emitted chunk; segment-boundary chunking is a documented followup.
+   */
+  segments?: Array<{ start: number; end: number; text: string }>;
 }
 
 /** A single piece of extracted text plus its provenance. */
