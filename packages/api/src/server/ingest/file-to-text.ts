@@ -7,6 +7,7 @@
  */
 import type { Loader } from '@usetheo/rag/loaders';
 import {
+  createAudioLoader,
   createCsvLoader,
   createOcrLoader,
   createOfficeLoader,
@@ -42,6 +43,16 @@ const MIME_TO_LOADER: Record<string, () => AnyLoader> = {
   'text/csv': createCsvLoader,
   'image/png': createOcrLoader,
   'image/jpeg': createOcrLoader,
+  // ROADMAP-v2 M1 — audio ingest via Whisper transcription. OpenAI accepts
+  // flac/mp3/mp4/mpeg/m4a/ogg/wav/webm; these are the common browser/upload MIMEs.
+  'audio/mpeg': createAudioLoader, // mp3
+  'audio/wav': createAudioLoader,
+  'audio/x-wav': createAudioLoader,
+  'audio/mp4': createAudioLoader, // m4a
+  'audio/x-m4a': createAudioLoader,
+  'audio/webm': createAudioLoader,
+  'audio/ogg': createAudioLoader,
+  'audio/flac': createAudioLoader,
 };
 
 const SUPPORTED_MIME_SET = new Set(Object.keys(MIME_TO_LOADER));
@@ -65,6 +76,15 @@ export function isSupportedMime(mime: string): boolean {
 const MODALITY_BY_MIME: Record<string, string> = {
   'image/png': 'image',
   'image/jpeg': 'image',
+  // ROADMAP-v2 M1 — audio uploads are transcribed; their chunks are `audio`.
+  'audio/mpeg': 'audio',
+  'audio/wav': 'audio',
+  'audio/x-wav': 'audio',
+  'audio/mp4': 'audio',
+  'audio/x-m4a': 'audio',
+  'audio/webm': 'audio',
+  'audio/ogg': 'audio',
+  'audio/flac': 'audio',
 };
 
 export function mimeToContentType(mime: string): string {
