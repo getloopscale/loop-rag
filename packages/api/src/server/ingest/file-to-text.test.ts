@@ -22,6 +22,36 @@ describe('mimeToContentType (ROADMAP-v2 M0)', () => {
     expect(mimeToContentType('text/csv')).toBe('text');
     expect(mimeToContentType('application/octet-stream')).toBe('text');
   });
+  it('maps audio MIMEs to "audio" (ROADMAP-v2 M1)', () => {
+    expect(mimeToContentType('audio/mpeg')).toBe('audio');
+    expect(mimeToContentType('audio/wav')).toBe('audio');
+    expect(mimeToContentType('audio/mp4')).toBe('audio');
+    expect(mimeToContentType('audio/webm')).toBe('audio');
+  });
+});
+
+describe('audio ingest registration (ROADMAP-v2 M1)', () => {
+  it('accepts audio MIMEs (isSupportedMime + SUPPORTED_MIMES)', () => {
+    for (const m of ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm', 'audio/ogg', 'audio/flac']) {
+      expect(isSupportedMime(m), m).toBe(true);
+      expect(SUPPORTED_MIMES).toContain(m);
+    }
+  });
+
+  it('audio transcription failure is a typed FileParseError, never a raw throw (→ 422, ADR D4)', async () => {
+    // With no OPENAI_API_KEY, the audio loader's default provider throws a typed
+    // TranscriptionError at construct → fileToText wraps it into FileParseError,
+    // which the handler maps to 422 file_parse_error (never a 500).
+    const prev = process.env['OPENAI_API_KEY'];
+    delete process.env['OPENAI_API_KEY'];
+    try {
+      await expect(fileToText(Buffer.from('fake-mp3'), 'audio/mpeg', 'clip.mp3')).rejects.toBeInstanceOf(
+        FileParseError,
+      );
+    } finally {
+      if (prev !== undefined) process.env['OPENAI_API_KEY'] = prev;
+    }
+  });
 });
 
 describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
