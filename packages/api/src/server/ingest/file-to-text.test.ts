@@ -38,20 +38,13 @@ describe('audio ingest registration (ROADMAP-v2 M1)', () => {
     }
   });
 
-  it('audio transcription failure is a typed FileParseError, never a raw throw (→ 422, ADR D4)', async () => {
-    // With no OPENAI_API_KEY, the audio loader's default provider throws a typed
-    // TranscriptionError at construct → fileToText wraps it into FileParseError,
-    // which the handler maps to 422 file_parse_error (never a 500).
-    const prev = process.env['OPENAI_API_KEY'];
-    delete process.env['OPENAI_API_KEY'];
-    try {
-      await expect(fileToText(Buffer.from('fake-mp3'), 'audio/mpeg', 'clip.mp3')).rejects.toBeInstanceOf(
-        FileParseError,
-      );
-    } finally {
-      if (prev !== undefined) process.env['OPENAI_API_KEY'] = prev;
-    }
-  });
+  // Audio fail-fast (ADR D4 — typed error → 422, never 500) is proven WITHOUT
+  // mutating the global OPENAI_API_KEY (which would race parallel tests):
+  //  - the audio loader throws a typed TranscriptionError on transcribe failure /
+  //    empty transcript — `packages/core/src/domain/loaders/audio-loader.test.ts`.
+  //  - `fileToText` wraps ANY loader throw into `FileParseError` (loader-agnostic)
+  //    — the "corrupted PDF" test below (`throws FileParseError with cause`).
+  // Together: an audio transcription failure → FileParseError → 422.
 });
 
 describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
