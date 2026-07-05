@@ -9,7 +9,7 @@ import type { Pipeline } from '@usetheo/rag/pipeline';
 import type PgBoss from 'pg-boss';
 
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
+import { FileParseError, fileToText, isSupportedMime, mimeToContentType } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
@@ -180,7 +180,9 @@ export function registerDocumentsContentRoutes(
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: content }) },
+      // ROADMAP-v2 M0 — re-derive modality from the re-uploaded file's MIME so a
+      // file re-ingest re-tags chunks (image↔text) instead of keeping the stale value.
+      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: mimeToContentType(mime) }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return c.json({ error: 'document_not_found', id }, 404);

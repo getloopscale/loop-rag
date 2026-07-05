@@ -659,7 +659,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: body.content }) },
+      // ROADMAP-v2 M0 — reset modality: a raw (text) re-ingest of a doc previously
+      // uploaded as another modality must re-tag chunks as `text` (override the stale
+      // metadata.content_type), not keep the old `image`.
+      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: body.content, content_type: 'text' }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
@@ -731,7 +734,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content }) },
+      // ROADMAP-v2 M0 — url re-ingest is text; reset modality to `text` (override any stale value).
+      { status: 'pending', source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: 'text' }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
