@@ -61,6 +61,16 @@ const NUMERIC_SQL_OPS: Record<string, string> = {
   $lte: '<=',
 };
 
+/**
+ * ROADMAP-v2 M0 (ADR D4) — filter keys promoted to a dedicated `chunks` column
+ * instead of the `metadata` jsonb. The column is a typed, indexable modality
+ * discriminator; filtering it via `c.<col>` (not `c.metadata->>`) is both correct
+ * (immune to the reserved-key shadow) and index-ready. The column identifier comes
+ * from THIS fixed compile-time allowlist — never user input — so emitting `c.<key>`
+ * as a literal carries no injection risk; the compared VALUE stays a bound param.
+ */
+const PROMOTED_COLUMNS = new Set(['content_type']);
+
 /** Top-level entry. The caller supplies the `ParamBuilder` it is using for
  * its own SQL composition; this composer binds values directly into it so
  * that placeholder numbering remains globally consistent. Returns the
@@ -219,6 +229,10 @@ function composeField(
     );
   }
   // Bare value — implicit `$eq`.
+  if (PROMOTED_COLUMNS.has(key)) {
+    // key is a fixed-allowlist column literal; value stays bound.
+    return `c.${key} = ${builder.bind(rawValue)}::text`;
+  }
   const keyPh = builder.bind(key);
   const valPh = builder.bind(rawValue);
   return `c.metadata->>${keyPh}::text = ${valPh}::text`;
@@ -247,6 +261,10 @@ function composeOperator(
   val: unknown,
   builder: ParamBuilder,
 ): string {
+  // ROADMAP-v2 M0 (ADR D4) — promoted-column fields compare against `c.<col>`.
+  if (PROMOTED_COLUMNS.has(key)) {
+    return composePromotedOperator(key, op, val, builder);
+  }
   const keyPh = builder.bind(key);
 
   if (op === '$eq') {
@@ -306,6 +324,51 @@ function composeOperator(
     key,
     operator: op,
   });
+}
+
+/**
+ * ROADMAP-v2 M0 (ADR D4) — operator emit for a promoted `chunks` column
+ * (`content_type`). The column is `NOT NULL text`, so negations need no
+ * NULL-safety (unlike the metadata jsonb path, where an absent key is NULL).
+ * The column name is a fixed-allowlist literal; only the VALUE is bound.
+ * Numeric operators are a caller error on a text modality column — fail fast.
+ */
+function composePromotedOperator(
+  key: string,
+  op: string,
+  val: unknown,
+  builder: ParamBuilder,
+): string {
+  const col = `c.${key}`;
+  if (op === '$eq') {
+    return `${col} = ${builder.bind(val)}::text`;
+  }
+  if (op === '$ne') {
+    return `${col} IS DISTINCT FROM ${builder.bind(val)}::text`;
+  }
+  if (op === '$in' || op === '$nin') {
+    if (!Array.isArray(val)) {
+      throw new RetrieverError(`${op} expects an array`, null, {
+        key,
+        operator: op,
+        received: typeof val,
+      });
+    }
+    if ((val as MetadataValue[]).length === 0) {
+      throw new RetrieverError(`${op} array must be non-empty`, null, {
+        key,
+        operator: op,
+      });
+    }
+    const vPh = builder.bind(val as MetadataValue[]);
+    const inExpr = `${col} = ANY(${vPh}::text[])`;
+    return op === '$in' ? inExpr : `NOT (${inExpr})`;
+  }
+  throw new RetrieverError(
+    `operator ${op} is not valid on the text column '${key}'`,
+    null,
+    { key, operator: op },
+  );
 }
 
 /** Wrap a positive predicate as a NULL-safe negation: an absent-key row

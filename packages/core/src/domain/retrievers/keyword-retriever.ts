@@ -31,6 +31,7 @@ interface RawKeywordRow {
   score: number | string;
   index: number;
   metadata: Record<string, unknown> | null;
+  content_type: string | null;
   document_id: string;
   document_name: string;
   document_metadata: Record<string, unknown> | null;
@@ -83,7 +84,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
       const sql = `
         SELECT
-          c.id, c.text, c.index, c.metadata,
+          c.id, c.text, c.index, c.metadata, c.content_type,
           c.document_id, d.name AS document_name, d.metadata AS document_metadata,
           ts_rank(c.text_search, ${tsQueryExpr}) AS score
         FROM chunks c
@@ -120,7 +121,8 @@ function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
     document_name: row.document_name,
     document_metadata: row.document_metadata ?? {},
     links: {},
-    content_type: extractContentType(row.metadata),
+    // ROADMAP-v2 M0 (ADR D3) — column authority; metadata resolver is the fallback.
+    content_type: row.content_type ?? extractContentType(row.metadata),
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {
