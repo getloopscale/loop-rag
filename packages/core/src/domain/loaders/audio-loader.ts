@@ -26,12 +26,21 @@ export interface AudioLoaderOptions {
   transcribe?: (
     input: Buffer,
   ) => Promise<{ text: string; segments?: TranscriptSegment[] }>;
+  /** Filename hint (with the real extension) for the default provider's `toFile`
+   * so a wav/m4a/flac upload is not sent to Whisper as mp3 (ADR D6). */
+  filename?: string;
+  /** MIME type hint passed to the default provider's `toFile({ type })` (ADR D6). */
+  mimeType?: string;
 }
 
 export function createAudioLoader(opts: AudioLoaderOptions = {}): Loader<Buffer> {
   const transcribe =
     opts.transcribe ??
-    ((input: Buffer) => createOpenAITranscriptionProvider().transcribe(input));
+    ((input: Buffer) =>
+      createOpenAITranscriptionProvider({
+        ...(opts.filename !== undefined ? { filename: opts.filename } : {}),
+        ...(opts.mimeType !== undefined ? { mimeType: opts.mimeType } : {}),
+      }).transcribe(input));
 
   return {
     async *load(input: Buffer, loadOpts?: LoadOptions): AsyncIterable<LoadedChunk> {
