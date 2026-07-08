@@ -31,7 +31,9 @@ describe('createStubTranscriptionProvider (M1 T1.1)', () => {
 });
 
 describe('createOpenAITranscriptionProvider (M1 T1.2)', () => {
-  function mockClient(create: (body: Record<string, unknown>) => Promise<unknown>): TranscriptionClientLike {
+  function mockClient(
+    create: (body: Record<string, unknown>, options?: { signal?: AbortSignal }) => Promise<unknown>,
+  ): TranscriptionClientLike {
     return { audio: { transcriptions: { create } } };
   }
 
@@ -90,5 +92,47 @@ describe('createOpenAITranscriptionProvider (M1 T1.2)', () => {
     });
     const p = createOpenAITranscriptionProvider({ client: mockClient(create) });
     await expect(p.transcribe(Buffer.from('x'))).rejects.toBe(abortErr);
+  });
+
+  // Review HIGH fix: `signal` must reach the SDK's RequestOptions (2nd arg), NOT the
+  // body — otherwise mid-flight cancellation is silently non-functional.
+  it('passes the AbortSignal in RequestOptions (2nd arg), never the body', async () => {
+    const create = vi.fn(
+      async (_body: Record<string, unknown>, _options?: { signal?: AbortSignal }) => ({ text: 'ok' }),
+    );
+    const p = createOpenAITranscriptionProvider({ client: mockClient(create) });
+    const ac = new AbortController();
+    await p.transcribe(Buffer.from('x'), { signal: ac.signal });
+    const [body, options] = create.mock.calls[0]!;
+    expect(options?.signal).toBe(ac.signal);
+    expect(body['signal']).toBeUndefined();
+  });
+
+  // Review MEDIUM fix: mapResponse malformed-shape branches (negative cases §4.1).
+  it('throws a typed error on a null/non-object SDK response', async () => {
+    const create = vi.fn(async (_body: Record<string, unknown>) => null);
+    const p = createOpenAITranscriptionProvider({ client: mockClient(create) });
+    await expect(p.transcribe(Buffer.from('x'))).rejects.toBeInstanceOf(TranscriptionError);
+  });
+
+  it('a missing text field maps to empty string (loader then fail-fasts on empty)', async () => {
+    const create = vi.fn(async (_body: Record<string, unknown>) => ({ duration: 3 }));
+    const p = createOpenAITranscriptionProvider({ client: mockClient(create) });
+    const r = await p.transcribe(Buffer.from('x'));
+    expect(r.text).toBe('');
+  });
+
+  it('drops malformed segments (missing end) rather than crashing', async () => {
+    const create = vi.fn(async (_body: Record<string, unknown>) => ({
+      text: 'hi',
+      segments: [
+        { start: 0, end: 1, text: 'hi' },
+        { start: 1, text: 'no-end' }, // malformed → dropped
+      ],
+    }));
+    const p = createOpenAITranscriptionProvider({ client: mockClient(create), model: 'whisper-1' });
+    const r = await p.transcribe(Buffer.from('x'));
+    expect(r.segments).toHaveLength(1);
+    expect(r.segments?.[0]).toEqual({ start: 0, end: 1, text: 'hi' });
   });
 });
