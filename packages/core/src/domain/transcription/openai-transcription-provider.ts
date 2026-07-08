@@ -45,8 +45,15 @@ export interface OpenAITranscriptionOptions {
   model?: string;
   /** SDK client retry count (native exponential backoff). Default 2. */
   maxRetries?: number;
-  /** Filename hint for `toFile` (extension helps the API pick the codec). */
+  /** Per-request timeout in ms (SECURITY: bounds a hung upstream — the SDK
+   * default is 10 min × retries). Defaults to `THEORAG_TRANSCRIPTION_TIMEOUT_MS`
+   * or 120_000. */
+  timeoutMs?: number;
+  /** Filename hint for `toFile` (extension helps the API pick the codec).
+   * Threaded from the upload MIME so a wav/m4a/flac upload is not sent as mp3 (ADR D6). */
   filename?: string;
+  /** MIME type hint passed to `toFile({ type })` (ADR D6). */
+  mimeType?: string;
 }
 
 /** verbose_json is only supported by whisper-1; gpt-4o-transcribe returns bare json. */
@@ -72,10 +79,17 @@ export function createOpenAITranscriptionProvider(
   // The real SDK client's `create` has strict typed params; we call it through the
   // narrow structural port (uniform with the injected test mock). The double
   // assertion is the single documented bridge between the concrete SDK and the seam.
+  const timeoutMs =
+    opts.timeoutMs ?? (Number(process.env['THEORAG_TRANSCRIPTION_TIMEOUT_MS'] ?? '') || 120_000);
   const client: TranscriptionClientLike =
     opts.client ??
-    (new OpenAI({ apiKey, maxRetries: opts.maxRetries ?? 2 }) as unknown as TranscriptionClientLike);
+    (new OpenAI({
+      apiKey,
+      maxRetries: opts.maxRetries ?? 2,
+      timeout: timeoutMs,
+    }) as unknown as TranscriptionClientLike);
   const filename = opts.filename ?? 'audio.mp3';
+  const mimeType = opts.mimeType;
   const responseFormat = supportsSegments(model) ? 'verbose_json' : 'json';
 
   return {
@@ -89,7 +103,7 @@ export function createOpenAITranscriptionProvider(
       }
       let raw: unknown;
       try {
-        const file = await toFile(audio, filename);
+        const file = await toFile(audio, filename, mimeType !== undefined ? { type: mimeType } : undefined);
         const body: Record<string, unknown> = {
           file,
           model,
