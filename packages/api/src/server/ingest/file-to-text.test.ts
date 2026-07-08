@@ -3,6 +3,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { createAudioLoader } from 'looprag/loaders';
+import { TranscriptionError } from 'looprag/transcription';
+
 import {
   FileParseError,
   fileToText,
@@ -38,13 +41,28 @@ describe('audio ingest registration (ROADMAP-v2 M1)', () => {
     }
   });
 
-  // Audio fail-fast (ADR D4 — typed error → 422, never 500) is proven WITHOUT
-  // mutating the global OPENAI_API_KEY (which would race parallel tests):
-  //  - the audio loader throws a typed TranscriptionError on transcribe failure /
-  //    empty transcript — `packages/core/src/domain/loaders/audio-loader.test.ts`.
-  //  - `fileToText` wraps ANY loader throw into `FileParseError` (loader-agnostic)
-  //    — the "corrupted PDF" test below (`throws FileParseError with cause`).
-  // Together: an audio transcription failure → FileParseError → 422.
+  // Audio fail-fast (ADR D4 — typed error → 422, never 500) — asserted directly
+  // through fileToText via the loaderMap DI seam (NO global env mutation, which
+  // would race parallel tests). This drives an actual audio/* MIME through the
+  // real dispatch+wrap path, closing the "audio failure → FileParseError → 422" gap.
+  it('audio transcription failure → FileParseError via fileToText (→422, never 500)', async () => {
+    await expect(
+      fileToText(Buffer.from('fake-mp3'), 'audio/mpeg', 'clip.mp3', {
+        'audio/mpeg': () =>
+          createAudioLoader({
+            transcribe: () => Promise.reject(new TranscriptionError('provider 502')),
+          }),
+      }),
+    ).rejects.toBeInstanceOf(FileParseError);
+  });
+
+  it('a successful audio transcription flows through fileToText to text (happy path)', async () => {
+    const text = await fileToText(Buffer.from('fake-mp3'), 'audio/mpeg', 'clip.mp3', {
+      'audio/mpeg': () =>
+        createAudioLoader({ transcribe: () => Promise.resolve({ text: 'transcribed words' }) }),
+    });
+    expect(text).toContain('transcribed words');
+  });
 });
 
 describe('fileToText (r4-api-documents-file-upload T1.1)', () => {

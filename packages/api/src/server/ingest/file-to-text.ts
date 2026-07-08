@@ -45,15 +45,23 @@ const MIME_TO_LOADER: Record<string, () => AnyLoader> = {
   'image/jpeg': createOcrLoader,
   // ROADMAP-v2 M1 — audio ingest via Whisper transcription. OpenAI accepts
   // flac/mp3/mp4/mpeg/m4a/ogg/wav/webm; these are the common browser/upload MIMEs.
-  'audio/mpeg': createAudioLoader, // mp3
-  'audio/wav': createAudioLoader,
-  'audio/x-wav': createAudioLoader,
-  'audio/mp4': createAudioLoader, // m4a
-  'audio/x-m4a': createAudioLoader,
-  'audio/webm': createAudioLoader,
-  'audio/ogg': createAudioLoader,
-  'audio/flac': createAudioLoader,
+  // ADR D6: thread the real extension + MIME to the loader so a wav/m4a/flac upload
+  // is not presented to Whisper as `audio.mp3`.
+  'audio/mpeg': audioLoaderFor('mp3', 'audio/mpeg'),
+  'audio/wav': audioLoaderFor('wav', 'audio/wav'),
+  'audio/x-wav': audioLoaderFor('wav', 'audio/x-wav'),
+  'audio/mp4': audioLoaderFor('m4a', 'audio/mp4'),
+  'audio/x-m4a': audioLoaderFor('m4a', 'audio/x-m4a'),
+  'audio/webm': audioLoaderFor('webm', 'audio/webm'),
+  'audio/ogg': audioLoaderFor('ogg', 'audio/ogg'),
+  'audio/flac': audioLoaderFor('flac', 'audio/flac'),
 };
+
+/** ADR D6 — build an audio loader whose default provider labels the file with the
+ * real extension + MIME (Whisper otherwise assumes mp3 from the default filename). */
+function audioLoaderFor(ext: string, mime: string): () => AnyLoader {
+  return () => createAudioLoader({ filename: `audio.${ext}`, mimeType: mime });
+}
 
 const SUPPORTED_MIME_SET = new Set(Object.keys(MIME_TO_LOADER));
 
@@ -91,8 +99,16 @@ export function mimeToContentType(mime: string): string {
   return MODALITY_BY_MIME[mime] ?? 'text';
 }
 
-export async function fileToText(buf: Buffer, mime: string, filename: string): Promise<string> {
-  const factory = MIME_TO_LOADER[mime];
+export async function fileToText(
+  buf: Buffer,
+  mime: string,
+  filename: string,
+  // Test seam (DI): override the loader dispatch map so a failure path (e.g. a
+  // throwing audio transcription) can be exercised deterministically WITHOUT
+  // mutating global env. Production callers omit it and use the real registry.
+  loaderMap: Record<string, () => AnyLoader> = MIME_TO_LOADER,
+): Promise<string> {
+  const factory = loaderMap[mime];
   if (factory === undefined) {
     throw new FileParseError(`Unsupported file type: ${mime} (file: ${filename})`);
   }

@@ -65,6 +65,19 @@ describe('createOpenAITranscriptionProvider (M1 T1.2)', () => {
     expect(r.segments?.[0]).toEqual({ start: 0, end: 2.5, text: 'the' });
   });
 
+  it('threads filename + mimeType into toFile (ADR D6 — not always audio.mp3)', async () => {
+    const create = vi.fn(async (_body: Record<string, unknown>) => ({ text: 'ok' }));
+    const p = createOpenAITranscriptionProvider({
+      client: mockClient(create),
+      filename: 'audio.wav',
+      mimeType: 'audio/wav',
+    });
+    await p.transcribe(Buffer.from('wav-bytes'));
+    const file = create.mock.calls[0]![0]['file'] as { name?: string; type?: string };
+    expect(file.name).toBe('audio.wav');
+    expect(file.type).toBe('audio/wav');
+  });
+
   it('a gpt-4o-transcribe model uses json (no segments)', async () => {
     const create = vi.fn(async (_body: Record<string, unknown>) => ({ text: 'plain' }));
     const p = createOpenAITranscriptionProvider({
