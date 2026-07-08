@@ -26,7 +26,12 @@ import type {
 export interface TranscriptionClientLike {
   audio: {
     transcriptions: {
-      create(body: Record<string, unknown>): Promise<unknown>;
+      // `signal` is a RequestOptions field (2nd arg), NOT a body param — passing it
+      // in the body would serialize it as a form field and never wire cancellation.
+      create(
+        body: Record<string, unknown>,
+        options?: { signal?: AbortSignal },
+      ): Promise<unknown>;
     };
   };
 }
@@ -91,8 +96,12 @@ export function createOpenAITranscriptionProvider(
           response_format: responseFormat,
         };
         if (tOpts?.language !== undefined) body['language'] = tOpts.language;
-        if (tOpts?.signal !== undefined) body['signal'] = tOpts.signal;
-        raw = await client.audio.transcriptions.create(body);
+        // `signal` goes in RequestOptions (2nd arg), matching the SDK + the embedder
+        // idiom (openai-embedder.ts) — so mid-flight cancellation actually aborts.
+        raw = await client.audio.transcriptions.create(
+          body,
+          tOpts?.signal !== undefined ? { signal: tOpts.signal } : undefined,
+        );
       } catch (err) {
         // AbortError propagates as-is (not wrapped) so callers can distinguish cancellation.
         if (err instanceof Error && err.name === 'AbortError') throw err;
