@@ -5,6 +5,7 @@
  * Per ADR D1: conversion happens at the handler level so the worker
  * receives raw text via the existing source_type='raw' path.
  */
+import type { VideoMode } from 'looprag/contract/document';
 import type { Loader } from 'looprag/loaders';
 import {
   createAudioLoader,
@@ -15,6 +16,7 @@ import {
   createRemarkMdLoader,
   createTxtLoader,
   createUnpdfLoader,
+  createVideoLoader,
 } from 'looprag/loaders';
 
 export class FileParseError extends Error {
@@ -55,12 +57,49 @@ const MIME_TO_LOADER: Record<string, () => AnyLoader> = {
   'audio/webm': audioLoaderFor('webm', 'audio/webm'),
   'audio/ogg': audioLoaderFor('ogg', 'audio/ogg'),
   'audio/flac': audioLoaderFor('flac', 'audio/flac'),
+  // ROADMAP-v2 M2 — video ingest: audio track → Whisper (accepts the container),
+  // visual track → ffmpeg frames → OCR. Default mode audio_video; the caller can
+  // override via the `video_mode` form field (threaded through the loaderMap seam).
+  'video/mp4': videoLoaderFor('video/mp4'),
+  'video/webm': videoLoaderFor('video/webm'),
+  'video/ogg': videoLoaderFor('video/ogg'),
+  'video/quicktime': videoLoaderFor('video/quicktime'),
+};
+
+/** Container extension per video MIME (for the audio track's Whisper filename hint). */
+const VIDEO_MIME_EXT: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/ogg': 'ogv',
+  'video/quicktime': 'mov',
 };
 
 /** ADR D6 — build an audio loader whose default provider labels the file with the
  * real extension + MIME (Whisper otherwise assumes mp3 from the default filename). */
 function audioLoaderFor(ext: string, mime: string): () => AnyLoader {
   return () => createAudioLoader({ filename: `audio.${ext}`, mimeType: mime });
+}
+
+/** ROADMAP-v2 M2 — build a video loader for a MIME, optionally with a caller mode
+ * (default `audio_video`), labelled with the real container ext + MIME for the audio
+ * track's Whisper call (ADR D5/D6). */
+function videoLoaderFor(mime: string, mode?: VideoMode): () => AnyLoader {
+  // ext resolved lazily inside the closure so this factory can be referenced in
+  // MIME_TO_LOADER before VIDEO_MIME_EXT is initialized (no TDZ at module load).
+  return () =>
+    createVideoLoader({
+      filename: `video.${VIDEO_MIME_EXT[mime] ?? 'mp4'}`,
+      mimeType: mime,
+      ...(mode !== undefined ? { mode } : {}),
+    });
+}
+
+/** ROADMAP-v2 M2 — a single-entry loader map that overrides one video MIME with a
+ * caller-selected `VideoMode`, threaded into `fileToText`'s `loaderMap` seam by the
+ * multipart handler. `fileToText` only looks up the uploaded MIME, so a one-entry map
+ * is sufficient. */
+export function videoLoaderMapFor(mime: string, mode: VideoMode): Record<string, () => AnyLoader> {
+  return { [mime]: videoLoaderFor(mime, mode) };
 }
 
 const SUPPORTED_MIME_SET = new Set(Object.keys(MIME_TO_LOADER));
@@ -93,6 +132,11 @@ const MODALITY_BY_MIME: Record<string, string> = {
   'audio/webm': 'audio',
   'audio/ogg': 'audio',
   'audio/flac': 'audio',
+  // ROADMAP-v2 M2 — video uploads are indexed (transcript + frame OCR); chunks are `video`.
+  'video/mp4': 'video',
+  'video/webm': 'video',
+  'video/ogg': 'video',
+  'video/quicktime': 'video',
 };
 
 export function mimeToContentType(mime: string): string {
