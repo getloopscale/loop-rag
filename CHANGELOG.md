@@ -21,6 +21,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+- Video frame sampling caps each extracted frame's largest dimension (default 1280px, `force_original_aspect_ratio=decrease`) so a small malformed container that declares a huge resolution cannot force `ffmpeg` to decode gigapixel frames into memory — bounding the decode-bomb surface of the visual track. (#M2-v2)
 
 ## [0.0.0-rc.60] - 2026-07-04
 

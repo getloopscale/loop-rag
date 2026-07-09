@@ -112,6 +112,52 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
     expect(body.supported).toContain('video/mp4');
   });
 
+  // ROADMAP-v2 M2 — an invalid `video_mode` is rejected at the boundary (422) BEFORE
+  // any loader runs (plan T2.2 AC). The safeParse fails ahead of fileToText, so this
+  // needs no ffmpeg/Whisper — a bogus mode on a video upload short-circuits to 422.
+  it('returns 422 invalid_video_mode for an unknown video_mode value', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'bad-video-mode-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+
+    const form = new FormData();
+    form.append('file', new Blob(['fake-mp4'], { type: 'video/mp4' }), 'clip.mp4');
+    form.append('collection_id', col.id);
+    form.append('video_mode', 'sideways'); // not audio_only|video_only|audio_video
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_video_mode');
+  });
+
+  // ROADMAP-v2 M2 — a valid `video_mode` on a NON-video upload is ignored (the override
+  // only applies when mimeToContentType(mime) === 'video'); the text file proceeds normally.
+  it('ignores video_mode for a non-video file (text upload is unaffected)', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'video-mode-on-text-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+
+    const form = new FormData();
+    form.append('file', new Blob(['hello world'], { type: 'text/plain' }), 'test.txt');
+    form.append('collection_id', col.id);
+    form.append('video_mode', 'audio_only'); // valid mode, but MIME is text → ignored
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    // proceeds past video-mode handling; not a 422 for the mode
+    expect([200, 201, 202, 503]).toContain(res.status);
+  });
+
   // EC-4: file field validation — tested via isSupportedMime unit test
   // M8: image/png is now SUPPORTED (OCR loader); assert a still-unsupported type.
   it('isSupportedMime correctly rejects an unsupported type', async () => {

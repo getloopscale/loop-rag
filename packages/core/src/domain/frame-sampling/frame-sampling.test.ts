@@ -66,9 +66,21 @@ describe('createFfmpegFrameSampler (M2 T1.2)', () => {
     expect(frames[0]!.toString()).toContain('frame-1');
     const argv = calls[0]!;
     expect(argv).toContain('-i');
-    expect(argv).toContain('fps=1');
     expect(argv).toContain('-frames:v');
     expect(argv[argv.indexOf('-frames:v') + 1]).toBe('3');
+    // the -vf value carries fps + a resolution cap (SECURITY: bound decode-bomb surface)
+    const vf = argv[argv.indexOf('-vf') + 1]!;
+    expect(vf).toContain('fps=1');
+    expect(vf).toContain('scale=');
+    expect(vf).toContain('force_original_aspect_ratio=decrease');
+  });
+
+  it('honors a custom maxDimension in the scale filter (resolution cap)', async () => {
+    const { spawn, calls } = successSpawn(1);
+    const s = createFfmpegFrameSampler({ spawn, maxDimension: 640 });
+    await s.sample(Buffer.from('mp4'), { maxFrames: 1 });
+    const vf = calls[0]![calls[0]!.indexOf('-vf') + 1]!;
+    expect(vf).toContain('scale=640:640');
   });
 
   it('cleans up the temp dir even on a non-zero exit (typed error)', async () => {
@@ -99,9 +111,11 @@ describe('createFfmpegFrameSampler (M2 T1.2)', () => {
     await expect(s.sample(Buffer.from('x'))).rejects.toBeInstanceOf(FrameExtractionError);
   });
 
-  it('times out and SIGKILLs a hung ffmpeg (typed error)', async () => {
+  it('times out and SIGKILLs a hung ffmpeg, and still cleans up the temp dir', async () => {
     let killed = false;
-    const spawn: SpawnLike = () => {
+    let outDir = '';
+    const spawn: SpawnLike = (_cmd, args) => {
+      outDir = dirname(args[args.length - 1]!);
       const child = new FakeChild();
       const realKill = child.kill.bind(child);
       child.kill = (sig?: string) => {
@@ -113,6 +127,8 @@ describe('createFfmpegFrameSampler (M2 T1.2)', () => {
     const s = createFfmpegFrameSampler({ spawn, timeoutMs: 30 });
     await expect(s.sample(Buffer.from('x'))).rejects.toBeInstanceOf(FrameExtractionError);
     expect(killed).toBe(true);
+    const { existsSync } = await import('node:fs');
+    expect(existsSync(outDir)).toBe(false); // finally cleanup runs on the timeout path too
   });
 
   it('rejects empty/non-buffer input before spawning', async () => {
