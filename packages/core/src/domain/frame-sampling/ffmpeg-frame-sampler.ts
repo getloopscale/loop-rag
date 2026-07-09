@@ -30,6 +30,11 @@ export interface FfmpegFrameSamplerOptions {
   ffmpegPath?: string;
   /** Default frame budget when the caller does not pass `maxFrames`. Default 8. */
   defaultMaxFrames?: number;
+  /** SECURITY — hard cap on each extracted frame's largest dimension (px). Bounds a
+   * decode-bomb: a small malformed container can declare a huge resolution, so ffmpeg
+   * downscales each frame to fit within `maxDimension`² (OCR needs no more than HD).
+   * Default 1280. */
+  maxDimension?: number;
   /** Extraction timeout in ms before SIGKILL. Default 60_000. */
   timeoutMs?: number;
   /** Input container extension for the temp file (hint only). Default `'mp4'`. */
@@ -105,6 +110,7 @@ function runFfmpeg(
 export function createFfmpegFrameSampler(opts: FfmpegFrameSamplerOptions = {}): FrameSampler {
   const ffmpegPath = opts.ffmpegPath ?? 'ffmpeg';
   const defaultMaxFrames = opts.defaultMaxFrames ?? 8;
+  const maxDimension = Math.max(16, opts.maxDimension ?? 1280);
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const inputExt = opts.inputExt ?? 'mp4';
   const spawn: SpawnLike = opts.spawn ?? nodeSpawn;
@@ -122,12 +128,14 @@ export function createFfmpegFrameSampler(opts: FfmpegFrameSamplerOptions = {}): 
       try {
         const inPath = join(dir, `input.${inputExt}`);
         await writeFile(inPath, video);
-        // 1 frame/sec, capped at maxFrames — bounded, deterministic for short clips.
+        // 1 frame/sec, capped at maxFrames; each frame downscaled to fit within
+        // maxDimension² (SECURITY — bounds a decode-bomb's per-frame surface).
         const outPattern = join(dir, 'f-%03d.png');
+        const vf = `fps=1,scale=${maxDimension}:${maxDimension}:force_original_aspect_ratio=decrease`;
         await runFfmpeg(
           spawn,
           ffmpegPath,
-          ['-loglevel', 'error', '-i', inPath, '-vf', 'fps=1', '-frames:v', String(maxFrames), '-y', outPattern],
+          ['-loglevel', 'error', '-i', inPath, '-vf', vf, '-frames:v', String(maxFrames), '-y', outPattern],
           timeoutMs,
           sampleOpts?.signal,
         );

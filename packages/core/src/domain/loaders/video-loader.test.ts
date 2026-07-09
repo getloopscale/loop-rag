@@ -84,6 +84,15 @@ describe('createVideoLoader (M2 T2.1)', () => {
     await expect(collect(loader, Buffer.from('mp4'))).rejects.toBeInstanceOf(TranscriptionError);
   });
 
+  it('THROWS with an "empty transcript" detail when audio_only yields no transcript (ADR D6)', async () => {
+    const loader = createVideoLoader({
+      mode: 'audio_only',
+      transcribe: stubTranscribe('   '), // whitespace-only → no chunk
+      sample: () => Promise.reject(new Error('should not sample in audio_only')),
+    });
+    await expect(collect(loader, Buffer.from('mp4'))).rejects.toThrow(/empty transcript/);
+  });
+
   it('propagates a FrameExtractionError from the sampler (fail-fast, video_only)', async () => {
     const loader = createVideoLoader({
       mode: 'video_only',
