@@ -3,8 +3,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createAudioLoader } from '@usetheo/rag/loaders';
+import { createAudioLoader, createVideoLoader } from '@usetheo/rag/loaders';
 import { TranscriptionError } from '@usetheo/rag/transcription';
+import { FrameExtractionError } from '@usetheo/rag/frame-sampling';
 
 import {
   FileParseError,
@@ -12,6 +13,7 @@ import {
   isSupportedMime,
   mimeToContentType,
   SUPPORTED_MIMES,
+  videoLoaderMapFor,
 } from './file-to-text.js';
 
 describe('mimeToContentType (ROADMAP-v2 M0)', () => {
@@ -30,6 +32,46 @@ describe('mimeToContentType (ROADMAP-v2 M0)', () => {
     expect(mimeToContentType('audio/wav')).toBe('audio');
     expect(mimeToContentType('audio/mp4')).toBe('audio');
     expect(mimeToContentType('audio/webm')).toBe('audio');
+  });
+  it('maps video MIMEs to "video" (ROADMAP-v2 M2)', () => {
+    expect(mimeToContentType('video/mp4')).toBe('video');
+    expect(mimeToContentType('video/webm')).toBe('video');
+    expect(mimeToContentType('video/quicktime')).toBe('video');
+  });
+});
+
+describe('video ingest registration + mode threading (ROADMAP-v2 M2)', () => {
+  it('accepts video MIMEs (isSupportedMime + SUPPORTED_MIMES)', () => {
+    for (const m of ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime']) {
+      expect(isSupportedMime(m), m).toBe(true);
+      expect(SUPPORTED_MIMES).toContain(m);
+    }
+  });
+
+  it('videoLoaderMapFor overrides one MIME with a mode-selected video loader', () => {
+    const map = videoLoaderMapFor('video/mp4', 'video_only');
+    expect(Object.keys(map)).toEqual(['video/mp4']);
+    expect(typeof map['video/mp4']).toBe('function');
+  });
+
+  it('a successful video transcription flows through fileToText (audio_only via loaderMap seam)', async () => {
+    const text = await fileToText(Buffer.from('mp4'), 'video/mp4', 'clip.mp4', {
+      'video/mp4': () =>
+        createVideoLoader({ mode: 'audio_only', transcribe: () => Promise.resolve({ text: 'the talk' }) }),
+    });
+    expect(text).toContain('the talk');
+  });
+
+  it('a video frame-extraction failure → FileParseError via fileToText (→422, never 500)', async () => {
+    await expect(
+      fileToText(Buffer.from('mp4'), 'video/mp4', 'clip.mp4', {
+        'video/mp4': () =>
+          createVideoLoader({
+            mode: 'video_only',
+            sample: () => Promise.reject(new FrameExtractionError('ffmpeg ENOENT')),
+          }),
+      }),
+    ).rejects.toBeInstanceOf(FileParseError);
   });
 });
 

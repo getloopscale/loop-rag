@@ -10,6 +10,8 @@ export { createOcrLoader } from './ocr-loader.js';
 export type { OcrLoaderOptions } from './ocr-loader.js';
 export { createAudioLoader } from './audio-loader.js';
 export type { AudioLoaderOptions } from './audio-loader.js';
+export { createVideoLoader } from './video-loader.js';
+export type { VideoLoaderOptions } from './video-loader.js';
 export type {
   LoadOptions,
   LoadedChunk,
