@@ -29,6 +29,7 @@
  * @see EC-1, EC-2, EC-3 absorbed (plan v1.1)
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import { VideoModeSchema } from '@usetheo/rag/contract/document';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 import { z } from 'zod';
@@ -36,7 +37,6 @@ import { z } from 'zod';
 import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToText, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
-import { VideoModeSchema } from '@usetheo/rag/contract/document';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
