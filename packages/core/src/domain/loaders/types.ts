@@ -28,6 +28,12 @@ export interface LoadedChunkMeta {
    * loader's emitted chunk; segment-boundary chunking is a documented followup.
    */
   segments?: { start: number; end: number; text: string }[];
+  /**
+   * ROADMAP-v2 M2 — for a `video` document, whether this chunk came from the
+   * transcribed audio track (`audio`) or an OCR'd visual frame (`visual`).
+   * Absent for non-video modalities. Carried on the loader's emitted chunk.
+   */
+  mediaTrack?: 'audio' | 'visual';
 }
 
 /** A single piece of extracted text plus its provenance. */

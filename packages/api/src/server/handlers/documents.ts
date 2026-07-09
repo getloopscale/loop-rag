@@ -35,7 +35,8 @@ import { z } from 'zod';
 
 import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime, mimeToContentType, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
+import { FileParseError, fileToText, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
+import { VideoModeSchema } from 'looprag/contract/document';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
@@ -178,9 +179,25 @@ async function parseMultipartUpload(
   if (buf.length > MAX_RAW_CONTENT_BYTES) {
     return c.json({ error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` }, 413);
   }
+  // ROADMAP-v2 M2 — optional video processing mode (audio_only|video_only|audio_video),
+  // threaded into fileToText's loaderMap seam. Only honored for video MIMEs; a video
+  // upload with no mode defaults to `audio_video`.
+  let videoLoaderOverride: ReturnType<typeof videoLoaderMapFor> | undefined;
+  if (typeof body['video_mode'] === 'string' && body['video_mode'] !== '') {
+    const parsedMode = VideoModeSchema.safeParse(body['video_mode']);
+    if (!parsedMode.success) {
+      return c.json(
+        { error: 'invalid_video_mode', detail: 'video_mode must be audio_only, video_only, or audio_video' },
+        422,
+      );
+    }
+    if (mimeToContentType(mime) === 'video') {
+      videoLoaderOverride = videoLoaderMapFor(mime, parsedMode.data);
+    }
+  }
   let content: string;
   try {
-    content = await fileToText(buf, mime, file.name);
+    content = await fileToText(buf, mime, file.name, videoLoaderOverride);
   } catch (err) {
     if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
     throw err;
