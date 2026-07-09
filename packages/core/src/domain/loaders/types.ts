@@ -34,6 +34,13 @@ export interface LoadedChunkMeta {
    * Absent for non-video modalities. Carried on the loader's emitted chunk.
    */
   mediaTrack?: 'audio' | 'visual';
+  /**
+   * ROADMAP-v2 M3 — for a `table` chunk, the structured row/col grid preserved
+   * alongside the markdown rendered into `text` (raw, unescaped cells). `columns`
+   * is the header row when the source distinguishes one. Absent for non-table
+   * chunks. Propagated through the chunker to `ChunkedFragmentMeta.table`.
+   */
+  table?: { rows: string[][]; columns?: string[] };
 }
 
 /** A single piece of extracted text plus its provenance. */
