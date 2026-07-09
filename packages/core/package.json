@@ -65,6 +65,10 @@
       "types": "./src/domain/transcription/index.ts",
       "default": "./src/domain/transcription/index.ts"
     },
+    "./frame-sampling": {
+      "types": "./src/domain/frame-sampling/index.ts",
+      "default": "./src/domain/frame-sampling/index.ts"
+    },
     "./caches": {
       "types": "./src/domain/caches/index.ts",
       "default": "./src/domain/caches/index.ts"
