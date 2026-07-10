@@ -136,7 +136,7 @@ loss, this milestone closes as "not needed — evidence shows the 2 chunkers suf
 
 **Dependencies:** M0, M1.
 
-## M4 — [x] PDF-layout hi_res backend (docling) — DEMAND-GATED (CLOSED: not needed, blueprint on-shelf)
+## M4 — [ ] PDF-layout hi_res backend (docling) — REOPENED 2026-07-10 (demand signal confirmed: difficult PDFs are a real use case)
 
 **Objective:** Deliver PDF table structure + layout + scanned-page understanding via the on-shelf
 docling hi_res backend blueprint — only when a demand signal justifies the GPU/service cost.
