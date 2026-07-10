@@ -15,7 +15,7 @@
  */
 
 import { createOcrLoader } from './ocr-loader.js';
-import { gridToMarkdown, isEmittableTable, tableNodeToGrid } from './office-table.js';
+import { gridToMarkdown, gridToText, isEmittableTable, tableNodeToGrid } from './office-table.js';
 import type { OfficeNodeLike } from './office-table.js';
 import { LoaderError } from './types.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
@@ -36,6 +36,10 @@ export interface OfficeLoaderOptions {
   parse?: (input: Buffer) => Promise<OfficeAstLike>;
   /** Image buffer → OCR text. Default: the M0 tesseract OCR loader. Injected in tests. */
   recognize?: (image: Buffer) => Promise<string>;
+  /** ROADMAP-v2 M4 — `fast` tier: skip the expensive hi-res work (attachment OCR) and fold tables
+   * into plain text (no `content_type='table'`/`'image'` chunks). Default `false` (full hi-res,
+   * the M3 behavior). This is the tier's cheap path that matches the pre-M3 latency. */
+  textOnly?: boolean;
   /** Max table chunks per document (EC-1 resource bound). Default 100. */
   maxTables?: number;
   /** Max embedded-image chunks per document (EC-1 resource bound). Default 50. */
@@ -94,6 +98,7 @@ function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
 export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffer> {
   const parse = opts.parse ?? defaultParse;
   const recognize = opts.recognize ?? defaultRecognize;
+  const textOnly = opts.textOnly ?? false;
   const maxTables = Math.max(0, opts.maxTables ?? 100);
   const maxImages = Math.max(0, opts.maxImages ?? 50);
 
@@ -128,6 +133,11 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           continue;
         }
         if (item.kind === 'table' && item.grid !== null && item.grid !== undefined) {
+          // M4 fast tier — fold the table into plain text (no structured table chunk).
+          if (textOnly) {
+            textBuffer.push(gridToText(item.grid));
+            continue;
+          }
           if (tablesEmitted >= maxTables) continue;
           yield* flushText(); // preserve document order: text before this table
           tablesEmitted++;
@@ -143,6 +153,9 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
         }
       }
       yield* flushText(); // trailing text
+
+      // M4 fast tier — skip embedded-image OCR entirely (the expensive path).
+      if (textOnly) return;
 
       // Embedded images (attachments) → OCR → image chunks (bounded, best-effort).
       let imagesEmitted = 0;
