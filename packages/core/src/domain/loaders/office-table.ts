@@ -69,6 +69,15 @@ function escapeCell(value: string): string {
 }
 
 /**
+ * ROADMAP-v2 M4 — flatten a table grid to PLAIN text (row cells space-joined, rows
+ * newline-joined). Used by the `fast` tier's text-only path so a table's content is
+ * preserved as text without the markdown/structure (which the hi-res tier keeps).
+ */
+export function gridToText(grid: TableGrid): string {
+  return grid.rows.map((r) => r.join(' ')).join('\n');
+}
+
+/**
  * Render a grid as a compact markdown table (llama-index format): the first row is
  * the header, a `---` separator follows, then the body rows. Cells are escaped;
  * the raw grid is what callers read from `meta.table`.
