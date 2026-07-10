@@ -21,16 +21,19 @@ export function mrr(retrieved: readonly string[], gold: readonly string[]): numb
 }
 
 /**
- * Precision@k: fraction of the top-k retrieved that are gold.
- * Denominator is the top-k slice size (positions), so empty retrieved / empty gold → 0 (never NaN).
+ * Precision@k: fraction of the UNIQUE top-k retrieved that are gold. Set
+ * semantics (matches `recallAtK` + llama-index `retrieval/metrics.py` Precision)
+ * — duplicate retrieved ids do not inflate the score. Empty retrieved / empty
+ * gold → 0 (never NaN).
  */
 export function precisionAtK(retrieved: readonly string[], gold: readonly string[], k: number): number {
   if (gold.length === 0) return 0;
-  const top = retrieved.slice(0, Math.max(0, k));
-  if (top.length === 0) return 0;
+  const top = new Set(retrieved.slice(0, Math.max(0, k)));
+  if (top.size === 0) return 0;
   const goldSet = new Set(gold);
-  const hits = top.filter((r) => goldSet.has(r)).length;
-  return hits / top.length;
+  let hits = 0;
+  for (const r of top) if (goldSet.has(r)) hits += 1;
+  return hits / top.size;
 }
 
 /** Hit-rate@k (success@k): 1 if any gold id is in the top-k, else 0. Empty gold → 0. */
@@ -48,7 +51,9 @@ export function ndcgAtK(retrieved: readonly string[], gold: readonly string[], k
   if (gold.length === 0) return 0;
   const kk = Math.max(0, k);
   const goldSet = new Set(gold);
-  const top = retrieved.slice(0, kk);
+  // Binary relevance with SET semantics: a duplicate retrieved id counts once,
+  // so DCG (and thus NDCG) can never exceed IDCG. Dedup the top-k, preserving rank.
+  const top = [...new Set(retrieved.slice(0, kk))];
   let dcg = 0;
   for (let i = 0; i < top.length; i++) {
     if (goldSet.has(top[i]!)) dcg += 1 / Math.log2(i + 2);
