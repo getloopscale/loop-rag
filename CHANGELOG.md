@@ -19,6 +19,17 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.67] - 2026-07-10
+
+### Added
+
+- Conector Dropbox: sincronize arquivos do Dropbox (OAuth2) para uma coleção, com sync incremental e isolamento por workspace (ROADMAP-v4 M0)
+- Conector Gmail: sincronize mensagens do Gmail (OAuth2) para uma coleção, com sync incremental por histórico e isolamento por workspace (ROADMAP-v4 M1)
+- Conector GitHub: sincronize arquivos de texto/markdown de repositórios configurados (PAT/token) para uma coleção, com isolamento por workspace (ROADMAP-v4 M2)
+- Conector Salesforce: sincronize registros de um sObject configurado (SOQL) para uma coleção, com sync incremental por SystemModstamp e isolamento por workspace (ROADMAP-v4 M3)
+- Conector Box: sincronize arquivos de texto/markdown da conta Box (OAuth2) para uma coleção, com isolamento por workspace (ROADMAP-v4 M4)
+- Conector Zendesk: sincronize artigos do Help Center (API token) para uma coleção, com isolamento por workspace (ROADMAP-v4 M5)
+
 ## [0.0.0-rc.66] - 2026-07-10
 
 ### Added

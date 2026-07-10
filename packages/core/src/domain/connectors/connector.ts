@@ -198,6 +198,114 @@ export const slackDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M0 — Dropbox provider descriptor. OAuth2-refresh axis (same as Google
+ * Drive): Dropbox issues a long-lived refresh_token when the authorize request sets
+ * `token_access_type=offline` (mapped to `accessType:'offline'` for descriptor
+ * uniformity), so the connection survives the ~4h access-token lifetime. The read
+ * scopes cover file metadata + content. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (Dropbox OAuth endpoints).
+ */
+export const dropboxDescriptor: ProviderDescriptor = {
+  providerId: 'dropbox',
+  displayName: 'Dropbox',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://www.dropbox.com/oauth2/authorize',
+  tokenUrl: 'https://api.dropboxapi.com/oauth2/token',
+  authorizeParams: { responseType: 'code', accessType: 'offline' },
+  defaultScopes: ['files.metadata.read', 'files.content.read'],
+  apiBaseUrl: 'https://api.dropboxapi.com',
+};
+
+/**
+ * ROADMAP-v4 M1 — Gmail provider descriptor. Reuses the SAME Google OAuth app as
+ * Google Drive (one app, incremental scopes — ADR-2); only the read scope differs
+ * (`gmail.readonly`). OAuth2-refresh axis (`accessType:'offline'`) so the connection
+ * survives the ~1h access-token lifetime. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (Google OAuth endpoints).
+ */
+export const gmailDescriptor: ProviderDescriptor = {
+  providerId: 'gmail',
+  displayName: 'Gmail',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
+  authorizeParams: { responseType: 'code', accessType: 'offline', prompt: 'consent' },
+  defaultScopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+  apiBaseUrl: 'https://gmail.googleapis.com',
+};
+
+/**
+ * ROADMAP-v4 M2 — GitHub provider descriptor. The NON-OAuth (api-key) axis (like S3):
+ * a GitHub PAT / installation token is a STATIC credential — no OAuth authorize/token
+ * flow (the endpoint + scope fields are empty). The connection stores an encrypted
+ * `{token, repos}` config blob; the sync skips the OAuth token service entirely.
+ */
+export const githubDescriptor: ProviderDescriptor = {
+  providerId: 'github',
+  displayName: 'GitHub',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: 'https://api.github.com',
+};
+
+/**
+ * ROADMAP-v4 M3 — Salesforce provider descriptor. The config axis: Salesforce is
+ * OAuth2-refresh, but each org's API base is a per-instance `instance_url` returned on
+ * every refresh — which does not fit the shared OAuth token service's bare-access-token
+ * material. So the connection stores an encrypted `{refreshToken, instanceUrl, object,
+ * fields}` config blob and the Salesforce client refreshes its OWN access token (ADR-1);
+ * the sync skips the shared token service (NON_OAUTH). No shared OAuth endpoints here.
+ */
+export const salesforceDescriptor: ProviderDescriptor = {
+  providerId: 'salesforce',
+  displayName: 'Salesforce',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: '',
+};
+
+/**
+ * ROADMAP-v4 M4 — Box provider descriptor. OAuth2-refresh with a ROTATING refresh_token
+ * (like Microsoft 365 / Atlassian) — the shared OAuth token service persists the rotated
+ * credential on each refresh. Box has a FIXED API base (`api.box.com`), so unlike Salesforce
+ * it fits the shared token service cleanly. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (Box OAuth endpoints).
+ */
+export const boxDescriptor: ProviderDescriptor = {
+  providerId: 'box',
+  displayName: 'Box',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://account.box.com/api/oauth2/authorize',
+  tokenUrl: 'https://api.box.com/oauth2/token',
+  authorizeParams: { responseType: 'code', accessType: 'offline' },
+  defaultScopes: [],
+  apiBaseUrl: 'https://api.box.com',
+};
+
+/**
+ * ROADMAP-v4 M5 — Zendesk provider descriptor. The NON-OAuth (api-key) axis (like S3/GitHub):
+ * a Zendesk API token is a STATIC credential (Basic auth `{email}/token:{apiToken}`) — no OAuth
+ * flow. The connection stores an encrypted `{subdomain, email, apiToken}` config blob; the sync
+ * skips the OAuth token service. The per-account base is `{subdomain}.zendesk.com`.
+ */
+export const zendeskDescriptor: ProviderDescriptor = {
+  providerId: 'zendesk',
+  displayName: 'Zendesk',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: '',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`

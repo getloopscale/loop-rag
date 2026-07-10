@@ -14,6 +14,13 @@ import { createInMemoryDocumentsRepository } from '../store/documents-store.js';
 import { syncConnection, type ConnectorSyncDeps } from './connector-sync.js';
 import { createCredentialVault } from './credential-vault.js';
 import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
+import { createDropboxConnector, type DropboxClient } from './dropbox-connector.js';
+import { createGmailConnector, type GmailClient } from './gmail-connector.js';
+import { createGithubConnector, parseGithubConfig, type GithubClient } from './github-connector.js';
+import { createSalesforceConnector, type SalesforceClient } from './salesforce-connector.js';
+import { createBoxConnector, type BoxClient } from './box-connector.js';
+import { createZendeskConnector, parseZendeskConfig, type ZendeskClient } from './zendesk-connector.js';
+import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
@@ -46,6 +53,122 @@ function fakeDrive(over: Partial<DriveClient> = {}): DriveClient {
     exportText: vi.fn(async (id: string) => `content-of-${id}`),
     ...over,
   };
+}
+
+function fakeDropbox(over: Partial<DropboxClient> = {}): DropboxClient {
+  return {
+    listFiles: vi.fn(async () => []),
+    getLatestCursor: vi.fn(async () => 'dbx-cur-1'),
+    listChanges: vi.fn(async () => ({ changes: [], newCursor: 'dbx-cur-2' })),
+    download: vi.fn(async (path: string) => Buffer.from(`content-of-${path}`)),
+    ...over,
+  };
+}
+
+async function seedDropboxConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+  const enc = vault.encrypt(JSON.stringify(cred));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'dropbox',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeGmail(over: Partial<GmailClient> = {}): GmailClient {
+  return {
+    listMessageIds: vi.fn(async () => []),
+    getLatestHistoryId: vi.fn(async () => 'H1'),
+    listHistory: vi.fn(async () => ({ addedIds: [], deletedIds: [], newHistoryId: 'H2' })),
+    getMessage: vi.fn(async (id: string) => ({ subject: `S-${id}`, from: 'a@b.c', date: 'd', body: `body-${id}`, bodyIsHtml: false })),
+    ...over,
+  };
+}
+
+async function seedGmailConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+  const enc = vault.encrypt(JSON.stringify(cred));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'gmail',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeGithub(over: Partial<GithubClient> = {}): GithubClient {
+  return {
+    listPaths: vi.fn(async () => []),
+    download: vi.fn(async (_repo: string, path: string) => Buffer.from(`content-of-${path}`)),
+    ...over,
+  };
+}
+
+async function seedGithubConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  // GitHub is api-key: the credential blob is a plaintext-ish config (still vault-encrypted).
+  const enc = vault.encrypt(JSON.stringify({ token: 'ghp_x', repos: ['o/r'] }));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'github',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeSalesforce(over: Partial<SalesforceClient> = {}): SalesforceClient {
+  return {
+    queryIds: vi.fn(async () => ({ ids: [], maxModstamp: '' })),
+    getRecordText: vi.fn(async (id: string) => `Subject: rec-${id}`),
+    ...over,
+  };
+}
+
+async function seedSalesforceConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  const enc = vault.encrypt(JSON.stringify({ refreshToken: 'r', instanceUrl: 'https://x.my', object: 'Case', fields: ['Subject'] }));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'salesforce',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeBox(over: Partial<BoxClient> = {}): BoxClient {
+  return { listFiles: vi.fn(async () => []), download: vi.fn(async (id: string) => Buffer.from(`content-of-${id}`)), ...over };
+}
+
+async function seedBoxConnection(connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>): Promise<string> {
+  const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+  const enc = vault.encrypt(JSON.stringify(cred));
+  const conn = await connectionsRepo.create(WS, { collection_id: COL, provider_id: 'box', encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag });
+  return conn.id;
+}
+
+function fakeZendesk(over: Partial<ZendeskClient> = {}): ZendeskClient {
+  return { listArticleIds: vi.fn(async () => []), getArticle: vi.fn(async (id: string) => ({ title: `T-${id}`, bodyHtml: `<p>b-${id}</p>` })), ...over };
+}
+
+async function seedZendeskConnection(connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>): Promise<string> {
+  const enc = vault.encrypt(JSON.stringify({ subdomain: 'acme', email: 'a@b.c', apiToken: 't' }));
+  const conn = await connectionsRepo.create(WS, { collection_id: COL, provider_id: 'zendesk', encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag });
+  return conn.id;
 }
 
 async function seedConnection(
@@ -794,5 +917,294 @@ describe('connector-sync (M12 T4.2)', () => {
     const res2 = await syncConnection(d, WS, conn.id);
     expect(res2.bumped).toBe(0);
     expect((await documentsRepo.checkExternalId(WS, COL, '10001'))?.version).toBe(v1);
+  });
+});
+
+describe('connector-sync — Dropbox (v4 M0 T2.3)', () => {
+  it('test_dropbox_sync_ingests_each_file_with_external_id', async () => {
+    const dbx = fakeDropbox({
+      listFiles: vi.fn(async () => [
+        { path: '/a.txt', name: 'a.txt' },
+        { path: '/b.md', name: 'b.md' },
+      ]),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createDropboxConnector(dbx) });
+    const id = await seedDropboxConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, '/a.txt')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, '/b.md')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('dbx-cur-1'); // baseline cursor persisted
+  });
+
+  it('test_dropbox_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const dbx1 = fakeDropbox({
+      listFiles: vi.fn(async () => [{ path: '/a.txt', name: 'a.txt' }]),
+      download: vi.fn(async () => Buffer.from('v1')),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createDropboxConnector(dbx1) });
+    const id = await seedDropboxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, '/a.txt'))?.version).toBe(1);
+
+    const dbx2 = fakeDropbox({
+      listChanges: vi.fn(async () => ({
+        changes: [{ path: '/a.txt', removed: false, file: { path: '/a.txt', name: 'a.txt' } }],
+        newCursor: 'dbx-cur-3',
+      })),
+      download: vi.fn(async () => Buffer.from('v2 CHANGED')),
+    });
+    const res = await syncConnection({ ...d, connectorFactory: () => createDropboxConnector(dbx2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, '/a.txt'))?.version).toBe(2);
+  });
+
+  it('test_dropbox_removed_source_deletes_document', async () => {
+    const dbx1 = fakeDropbox({ listFiles: vi.fn(async () => [{ path: '/a.txt', name: 'a.txt' }]) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createDropboxConnector(dbx1) });
+    const id = await seedDropboxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    const doc = await documentsRepo.checkExternalId(WS, COL, '/a.txt');
+    expect(doc).toBeDefined();
+
+    const dbx2 = fakeDropbox({
+      listChanges: vi.fn(async () => ({ changes: [{ path: '/a.txt', removed: true }], newCursor: 'dbx-cur-9' })),
+    });
+    const res = await syncConnection({ ...d, connectorFactory: () => createDropboxConnector(dbx2) }, WS, id);
+    expect(res.deleted).toBe(1);
+    expect(await documentsRepo.get(WS, doc!.id)).toBeUndefined();
+  });
+
+  it('test_dropbox_revoked_token_flips_status_and_skips', async () => {
+    const revokedSvc: OAuthTokenService = {
+      resolveAccessToken: vi.fn(async () => {
+        throw new OAuthRevokedError('refresh token revoked', 'revoked');
+      }),
+    };
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createDropboxConnector(fakeDropbox()) }, revokedSvc);
+    const id = await seedDropboxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked'); // fail-closed
+  });
+});
+
+describe('connector-sync — Gmail (v4 M1 T2.3)', () => {
+  it('test_gmail_sync_ingests_each_message_with_external_id', async () => {
+    const gm = fakeGmail({ listMessageIds: vi.fn(async () => ['m1', 'm2']), getLatestHistoryId: vi.fn(async () => 'H10') });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGmailConnector(gm) });
+    const id = await seedGmailConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'm1')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'm2')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('H10'); // historyId baseline persisted
+  });
+
+  it('test_gmail_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const gm1 = fakeGmail({
+      listMessageIds: vi.fn(async () => ['m1']),
+      getMessage: vi.fn(async () => ({ subject: 'S', from: 'a', date: 'd', body: 'v1', bodyIsHtml: false })),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGmailConnector(gm1) });
+    const id = await seedGmailConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'm1'))?.version).toBe(1);
+
+    const gm2 = fakeGmail({
+      listHistory: vi.fn(async () => ({ addedIds: ['m1'], deletedIds: [], newHistoryId: 'H3' })),
+      getMessage: vi.fn(async () => ({ subject: 'S', from: 'a', date: 'd', body: 'v2 CHANGED', bodyIsHtml: false })),
+    });
+    const res = await syncConnection({ ...d, connectorFactory: () => createGmailConnector(gm2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'm1'))?.version).toBe(2);
+  });
+
+  it('test_gmail_deleted_message_deletes_document', async () => {
+    const gm1 = fakeGmail({ listMessageIds: vi.fn(async () => ['m1']) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGmailConnector(gm1) });
+    const id = await seedGmailConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    const doc = await documentsRepo.checkExternalId(WS, COL, 'm1');
+    expect(doc).toBeDefined();
+
+    const gm2 = fakeGmail({ listHistory: vi.fn(async () => ({ addedIds: [], deletedIds: ['m1'], newHistoryId: 'H9' })) });
+    const res = await syncConnection({ ...d, connectorFactory: () => createGmailConnector(gm2) }, WS, id);
+    expect(res.deleted).toBe(1);
+    expect(await documentsRepo.get(WS, doc!.id)).toBeUndefined();
+  });
+
+  it('test_gmail_revoked_token_flips_status_and_skips', async () => {
+    const revokedSvc: OAuthTokenService = {
+      resolveAccessToken: vi.fn(async () => {
+        throw new OAuthRevokedError('google refresh revoked', 'revoked');
+      }),
+    };
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createGmailConnector(fakeGmail()) }, revokedSvc);
+    const id = await seedGmailConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
+  });
+});
+
+describe('connector-sync — GitHub (v4 M2 T2.3)', () => {
+  // GitHub is api-key: tokenService returns undefined for 'github'; the connector is built
+  // from the RAW decrypted config JSON (real parseGithubConfig + injected fake client).
+  function githubDeps(gh: GithubClient): { d: ConnectorSyncDeps; connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>; documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository> } {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const d: ConnectorSyncDeps = {
+      connectionsRepo,
+      documentsRepo,
+      vault,
+      tokenService: (pid) => (pid === 'github' ? undefined : fakeTokenService()),
+      connectorFactory: (_pid, cred) => createGithubConnector(gh, parseGithubConfig(cred).repos),
+    };
+    return { d, connectionsRepo, documentsRepo };
+  }
+
+  it('test_github_sync_ingests_each_file_with_external_id', async () => {
+    const gh = fakeGithub({ listPaths: vi.fn(async () => ['README.md', 'docs/guide.md']) });
+    const { d, connectionsRepo, documentsRepo } = githubDeps(gh);
+    const id = await seedGithubConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'o/r:docs/guide.md')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+
+  it('test_github_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const gh1 = fakeGithub({ listPaths: vi.fn(async () => ['README.md']), download: vi.fn(async () => Buffer.from('v1')) });
+    const { d, connectionsRepo, documentsRepo } = githubDeps(gh1);
+    const id = await seedGithubConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(1);
+
+    const gh2 = fakeGithub({ listPaths: vi.fn(async () => ['README.md']), download: vi.fn(async () => Buffer.from('v2 CHANGED')) });
+    const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => createGithubConnector(gh2, parseGithubConfig(cred).repos) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(2);
+  });
+});
+
+describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
+  // Config axis: tokenService returns undefined for 'salesforce'; the connector is built from
+  // the raw decrypted config (real parse handled inside the worker builder — here injected fake).
+  function sfDeps(sf: SalesforceClient): { d: ConnectorSyncDeps; connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>; documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository> } {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const d: ConnectorSyncDeps = {
+      connectionsRepo,
+      documentsRepo,
+      vault,
+      tokenService: (pid) => (pid === 'salesforce' ? undefined : fakeTokenService()),
+      connectorFactory: () => createSalesforceConnector(sf),
+    };
+    return { d, connectionsRepo, documentsRepo };
+  }
+
+  it('test_salesforce_sync_ingests_each_record_with_external_id', async () => {
+    const sf = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x', '002y'], maxModstamp: '2026-07-01T00:00:00Z' })) });
+    const { d, connectionsRepo, documentsRepo } = sfDeps(sf);
+    const id = await seedSalesforceConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, '001x')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, '002y')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('2026-07-01T00:00:00Z');
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+
+  it('test_salesforce_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const sf1 = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x'], maxModstamp: 'm1' })), getRecordText: vi.fn(async () => 'v1') });
+    const { d, connectionsRepo, documentsRepo } = sfDeps(sf1);
+    const id = await seedSalesforceConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(1);
+
+    const sf2 = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x'], maxModstamp: 'm2' })), getRecordText: vi.fn(async () => 'v2 CHANGED') });
+    const res = await syncConnection({ ...d, connectorFactory: () => createSalesforceConnector(sf2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(2);
+  });
+});
+
+describe('connector-sync — Box (v4 M4 T2.3)', () => {
+  it('test_box_sync_ingests_each_file_with_external_id', async () => {
+    const bx = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }, { id: 'f2', name: 'b.md' }]) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createBoxConnector(bx) });
+    const id = await seedBoxConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'f1')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+
+  it('test_box_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const bx1 = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }]), download: vi.fn(async () => Buffer.from('v1')) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createBoxConnector(bx1) });
+    const id = await seedBoxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'f1'))?.version).toBe(1);
+    const bx2 = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }]), download: vi.fn(async () => Buffer.from('v2 CHANGED')) });
+    const res = await syncConnection({ ...d, connectorFactory: () => createBoxConnector(bx2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'f1'))?.version).toBe(2);
+  });
+
+  it('test_box_rotated_refresh_token_is_persisted', async () => {
+    // Box rotates the refresh_token → the shared service returns `updated`; the sync must persist it.
+    const rotatingSvc: OAuthTokenService = {
+      resolveAccessToken: vi.fn(async () => ({ accessToken: 'at-2', updated: { accessToken: 'at-2', refreshToken: 'rt-ROTATED', expiresAt: Date.now() + 3_600_000 } })),
+    };
+    const bx = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }]) });
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createBoxConnector(bx) }, rotatingSvc);
+    const id = await seedBoxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    // the connection's encrypted credential was updated (rotated token persisted, not the seeded 'r').
+    const stored = await connectionsRepo.get(WS, id);
+    const decrypted = vault.decrypt({ ciphertext: stored!.encrypted_credentials, iv: stored!.credentials_iv, tag: stored!.credentials_tag });
+    expect(decrypted).toContain('rt-ROTATED');
+  });
+
+  it('test_box_revoked_token_flips_status_and_skips', async () => {
+    const revokedSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async () => { throw new OAuthRevokedError('box revoked', 'revoked'); }) };
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createBoxConnector(fakeBox()) }, revokedSvc);
+    const id = await seedBoxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
+  });
+});
+
+describe('connector-sync — Zendesk (v4 M5 T2.3)', () => {
+  function zdDeps(zd: ZendeskClient): { d: ConnectorSyncDeps; connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>; documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository> } {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault,
+      tokenService: (pid) => (pid === 'zendesk' ? undefined : fakeTokenService()),
+      connectorFactory: (_pid, cred) => { parseZendeskConfig(cred); return createZendeskConnector(zd); },
+    };
+    return { d, connectionsRepo, documentsRepo };
+  }
+  it('test_zendesk_sync_ingests_each_article_with_external_id', async () => {
+    const zd = fakeZendesk({ listArticleIds: vi.fn(async () => ['1', '2']) });
+    const { d, connectionsRepo, documentsRepo } = zdDeps(zd);
+    const id = await seedZendeskConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'article:1')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+  it('test_zendesk_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const zd1 = fakeZendesk({ listArticleIds: vi.fn(async () => ['1']), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v1</p>' })) });
+    const { d, connectionsRepo, documentsRepo } = zdDeps(zd1);
+    const id = await seedZendeskConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'article:1'))?.version).toBe(1);
+    const zd2 = fakeZendesk({ listArticleIds: vi.fn(async () => ['1']), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v2 CHANGED</p>' })) });
+    const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => { parseZendeskConfig(cred); return createZendeskConnector(zd2); } }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'article:1'))?.version).toBe(2);
   });
 });
