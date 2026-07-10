@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, salesforceDescriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, boxDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, salesforceDescriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -96,6 +96,14 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('test_salesforce_descriptor_declares_config_axis', () => {
     expect(salesforceDescriptor.authMode).toBe('api-key');
     expect(salesforceDescriptor.providerId).toBe('salesforce');
+  });
+
+  // ROADMAP-v4 M4 (T1.1) — Box descriptor: OAuth2-refresh (rotating refresh_token).
+  it('test_box_descriptor_is_oauth2_refresh', () => {
+    expect(boxDescriptor.authMode).toBe('oauth2');
+    expect(boxDescriptor.authorizationUrl).toContain('account.box.com');
+    expect(boxDescriptor.tokenUrl).toContain('box.com/oauth2/token');
+    expect(boxDescriptor.authorizeParams.accessType).toBe('offline');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {
