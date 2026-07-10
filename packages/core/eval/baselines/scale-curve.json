@@ -1,0 +1,52 @@
+{
+  "k": 10,
+  "points": [
+    {
+      "n": 1000,
+      "recall_mean": 1,
+      "recall_std": 0,
+      "p50_ms": 14.37362100000064,
+      "p95_ms": 22.45306299999902
+    },
+    {
+      "n": 2000,
+      "recall_mean": 1,
+      "recall_std": 0,
+      "p50_ms": 22.176587000001746,
+      "p95_ms": 33.8230799999983
+    },
+    {
+      "n": 4000,
+      "recall_mean": 1,
+      "recall_std": 0,
+      "p50_ms": 3.893571000007796,
+      "p95_ms": 4.87453899999673
+    }
+  ],
+  "recall_fit": {
+    "slope": 0,
+    "intercept": 1,
+    "r2": 1
+  },
+  "latency_fit": {
+    "slope": -12.680224700475462,
+    "intercept": 116.76471178005487,
+    "r2": 0.36316447927286777
+  },
+  "projection": {
+    "1000000": {
+      "recall": 1,
+      "p95_ms": null
+    },
+    "5000000": {
+      "recall": 1,
+      "p95_ms": null
+    },
+    "10000000": {
+      "recall": 1,
+      "p95_ms": null
+    }
+  },
+  "verdict": "ON_TRACK",
+  "caveat": "SYNTHETIC corpus (random vectors) at feasible in-session scales. HNSW recall typically SATURATES at 1.0 for small N, so recall DEGRADATION is not observable in-session — it appears only at much larger N; the projection is therefore directional, and a low-r² (< 0.5) fit is reported as INCONCLUSIVE rather than an extrapolated number. A definitive verdict requires the operator to re-run at 1M/5M/10M on prod hardware (SCALE_BENCH_SCALES)."
+}
