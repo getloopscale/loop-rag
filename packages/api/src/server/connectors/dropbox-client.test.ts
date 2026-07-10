@@ -71,11 +71,25 @@ describe('dropbox-client (M0 T1.2)', () => {
     expect(changes.find((c) => c.path === '/b.md')?.removed).toBe(false);
   });
 
+  it('test_get_latest_cursor_calls_endpoint_and_returns_cursor', async () => {
+    const mockFetch = vi.fn(async (url: string, _init?: RequestInit) => jsonResponse({ cursor: 'BASELINE' }));
+    const client = createDropboxClient({ accessToken: 'tok', fetchImpl: mockFetch as unknown as typeof fetch });
+    const cursor = await client.getLatestCursor();
+    expect(cursor).toBe('BASELINE');
+    expect(mockFetch.mock.calls[0]![0]).toContain('/2/files/list_folder/get_latest_cursor');
+  });
+
   it('test_429_maps_to_typed_DropboxApiError', async () => {
     const fetchImpl = vi.fn(async () => new Response('rate limited', { status: 429 })) as unknown as typeof fetch;
     const client = createDropboxClient({ accessToken: 'tok', fetchImpl });
     await expect(client.listFiles()).rejects.toBeInstanceOf(DropboxApiError);
     await expect(client.listFiles()).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('test_5xx_maps_to_typed_DropboxApiError', async () => {
+    const fetchImpl = vi.fn(async () => new Response('server error', { status: 503 })) as unknown as typeof fetch;
+    const client = createDropboxClient({ accessToken: 'tok', fetchImpl });
+    await expect(client.getLatestCursor()).rejects.toMatchObject({ status: 503 });
   });
 
   it('test_download_sends_path_arg_header_and_returns_bytes', async () => {
