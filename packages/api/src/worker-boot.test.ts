@@ -195,6 +195,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       github: () => mk('github'),
       salesforce: () => mk('salesforce'),
       box: () => mk('box'),
+      zendesk: () => mk('zendesk'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -220,6 +221,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('salesforce', 'sf-tok').providerId).toBe('salesforce');
     // ROADMAP-v4 M4: box dispatches to the Box connector (OAuth2-refresh).
     expect(factory('box', 'bx-tok').providerId).toBe('box');
+    // ROADMAP-v4 M5: zendesk dispatches to the Zendesk connector (api-key axis).
+    expect(factory('zendesk', 'z-tok').providerId).toBe('zendesk');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -286,6 +289,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(buildTokenServiceFor({ google, microsoft })('github')).toBeUndefined();
     // ROADMAP-v4 M3: salesforce is config axis (self-refresh) → intrinsically non-OAuth.
     expect(buildTokenServiceFor({ google, microsoft })('salesforce')).toBeUndefined();
+    // ROADMAP-v4 M5: zendesk is api-key (static token) → intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('zendesk')).toBeUndefined();
     expect(buildTokenServiceFor({ microsoft })('s3')).toBeUndefined();
     // S3/web-ONLY deployment (no OAuth service at all): valid, does NOT throw.
     const nonOauthOnly = buildTokenServiceFor({});

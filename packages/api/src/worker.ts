@@ -556,6 +556,8 @@ export interface ConnectorBuilderSet {
   readonly salesforce: (credentialMaterial: string) => Connector;
   /** ROADMAP-v4 M4: the box builder receives the resolved OAuth access token. */
   readonly box: (credentialMaterial: string) => Connector;
+  /** ROADMAP-v4 M5: the zendesk builder receives the raw decrypted config JSON (api-key axis). */
+  readonly zendesk: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -595,7 +597,9 @@ export function buildConnectorFactory(
                               ? builders.salesforce
                               : providerId === 'box'
                                 ? builders.box
-                                : undefined;
+                                : providerId === 'zendesk'
+                                  ? builders.zendesk
+                                  : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -609,7 +613,7 @@ export function buildConnectorFactory(
  * invariant "`undefined` ⟺ api-key provider" is what `connector-sync` relies on;
  * an OAuth provider whose service is unconfigured FAILS LOUD instead (see below).
  */
-const NON_OAUTH_PROVIDERS = new Set(['s3', 'web', 'github', 'salesforce']); // s3/github/salesforce=config, web=none — all skip the shared token service
+const NON_OAUTH_PROVIDERS = new Set(['s3', 'web', 'github', 'salesforce', 'zendesk']); // s3/github/salesforce=config, web=none — all skip the shared token service
 
 /**
  * Per-provider token service (M14 ADR-3 + M15 ADR-1). An `api-key` provider (`s3`)
@@ -775,7 +779,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { createZendeskClient }, { createZendeskConnector, parseZendeskConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -810,6 +814,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/box-token-refresher.js'),
         import('./server/connectors/box-client.js'),
         import('./server/connectors/box-connector.js'),
+        import('./server/connectors/zendesk-client.js'),
+        import('./server/connectors/zendesk-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -908,6 +914,11 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       gmail: (token) => createGmailConnector(createGmailClient(token)),
       // ROADMAP-v4 M4: box receives the resolved OAuth access token (rotating refresh).
       box: (token) => createBoxConnector(createBoxClient({ accessToken: token })),
+      // ROADMAP-v4 M5: zendesk receives the raw decrypted config JSON (api-key axis, like github).
+      zendesk: (cred) => {
+        const cfg = parseZendeskConfig(cred);
+        return createZendeskConnector(createZendeskClient(cfg));
+      },
       // ROADMAP-v4 M2: github receives the raw decrypted config JSON (api-key axis, like s3).
       github: (cred) => {
         const cfg = parseGithubConfig(cred);
