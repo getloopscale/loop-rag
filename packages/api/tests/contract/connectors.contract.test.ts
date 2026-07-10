@@ -591,4 +591,54 @@ describe('connectors routes (M12 T4.3)', () => {
     });
   });
 
+  // ROADMAP-v4 M0 — Dropbox connect route (OAuth2-refresh, same shape as Google Drive).
+  describe('dropbox connect (v4 M0)', () => {
+    async function dbxConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/dropbox/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('test_dropbox_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await dbxConnect(app, { collection_id: col.id, refresh_token: 'dbx-super-secret-refresh' });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super-secret'); // token never echoed
+      expect(body['provider_id']).toBe('dropbox');
+      expect(body['workspace_id']).toBe('default');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super-secret'); // encrypted at rest
+    });
+
+    it('test_dropbox_connect_missing_refresh_token_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await dbxConnect(app, { collection_id: 'col_1' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+    });
+
+    it('test_dropbox_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = {
+        'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      };
+      const verifier: AuthVerifier = {
+        resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null),
+        verify: (t) => Promise.resolve(t in principals),
+      };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/dropbox/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+      });
+      expect(res.status).toBe(403);
+    });
+  });
+
 });
