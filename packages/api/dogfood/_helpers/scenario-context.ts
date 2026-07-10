@@ -6,9 +6,9 @@
  * protocol. Additive/backward-compatible (ADR D2): existing scenarios destructure only
  * `{ baseUrl, fetch }` and ignore the extra fields.
  */
-import type { RagClient } from 'looprag-sdk';
+import { RagClient } from 'looprag-sdk';
 
-import type { McpInvoker } from './mcp-invoker.js';
+import { createMcpInvoker, type McpInvoker } from './mcp-invoker.js';
 
 export interface ScenarioContext {
   readonly baseUrl: string;
@@ -17,4 +17,19 @@ export interface ScenarioContext {
   readonly sdk: RagClient;
   /** In-process MCP protocol invoker over the same SDK. */
   readonly mcp: McpInvoker;
+}
+
+/**
+ * Assemble the multi-surface context (composition root, ADR D2). Constructs a real
+ * `RagClient` + an in-process MCP invoker over it. No network at build time — the SDK is
+ * only called when a scenario drives it; the MCP transports are in-memory.
+ */
+export async function buildScenarioContext(opts: {
+  readonly baseUrl: string;
+  readonly fetch: typeof fetch;
+  readonly apiKey: string;
+}): Promise<ScenarioContext> {
+  const sdk = new RagClient({ apiKey: opts.apiKey, baseURL: opts.baseUrl });
+  const mcp = await createMcpInvoker(sdk);
+  return { baseUrl: opts.baseUrl, fetch: opts.fetch, sdk, mcp };
 }
