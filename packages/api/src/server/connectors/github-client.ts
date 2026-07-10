@@ -19,6 +19,8 @@ interface TreeEntry {
 }
 interface TreeResponse {
   readonly tree?: readonly TreeEntry[];
+  /** GitHub sets this when the recursive tree exceeded its size limit (partial result). */
+  readonly truncated?: boolean;
 }
 interface ContentsResponse {
   readonly content?: string;
@@ -51,6 +53,12 @@ export function createGithubClient(deps: GithubClientDeps): GithubClient {
       const meta = await get<RepoMeta>(`/repos/${repo}`);
       const branch = meta.default_branch ?? 'main';
       const tree = await get<TreeResponse>(`/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+      // Fail LOUD on a truncated tree (Rule 8) — silently ingesting a PARTIAL file list would
+      // look complete while dropping data. The operator must scope the connector to fewer/smaller
+      // repos (per-path traversal for >100k-entry repos is a documented follow-up).
+      if (tree.truncated === true) {
+        throw new GithubApiError(`github repo ${repo} tree is truncated (too large) — scope the connector to fewer paths`, 0);
+      }
       return (tree.tree ?? []).filter((e) => e.type === 'blob' && e.path != null).map((e) => e.path as string);
     },
 
