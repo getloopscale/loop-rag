@@ -198,6 +198,25 @@ export const slackDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M0 — Dropbox provider descriptor. OAuth2-refresh axis (same as Google
+ * Drive): Dropbox issues a long-lived refresh_token when the authorize request sets
+ * `token_access_type=offline` (mapped to `accessType:'offline'` for descriptor
+ * uniformity), so the connection survives the ~4h access-token lifetime. The read
+ * scopes cover file metadata + content. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (Dropbox OAuth endpoints).
+ */
+export const dropboxDescriptor: ProviderDescriptor = {
+  providerId: 'dropbox',
+  displayName: 'Dropbox',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://www.dropbox.com/oauth2/authorize',
+  tokenUrl: 'https://api.dropboxapi.com/oauth2/token',
+  authorizeParams: { responseType: 'code', accessType: 'offline' },
+  defaultScopes: ['files.metadata.read', 'files.content.read'],
+  apiBaseUrl: 'https://api.dropboxapi.com',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`
