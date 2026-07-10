@@ -192,6 +192,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       jira: () => mk('jira'),
       dropbox: () => mk('dropbox'),
       gmail: () => mk('gmail'),
+      github: () => mk('github'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -211,6 +212,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('dropbox', 'dbx-tok').providerId).toBe('dropbox');
     // ROADMAP-v4 M1: gmail dispatches to the Gmail connector (Google OAuth2-refresh).
     expect(factory('gmail', 'g-tok').providerId).toBe('gmail');
+    // ROADMAP-v4 M2: github dispatches to the GitHub connector (api-key axis).
+    expect(factory('github', 'g-tok').providerId).toBe('github');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -268,6 +271,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // regardless of which OAuth services are wired, s3 + web are intrinsically non-OAuth.
     expect(buildTokenServiceFor({ google, microsoft })('s3')).toBeUndefined();
     expect(buildTokenServiceFor({ google, microsoft })('web')).toBeUndefined();
+    // ROADMAP-v4 M2: github is api-key (static token) → intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('github')).toBeUndefined();
     expect(buildTokenServiceFor({ microsoft })('s3')).toBeUndefined();
     // S3/web-ONLY deployment (no OAuth service at all): valid, does NOT throw.
     const nonOauthOnly = buildTokenServiceFor({});

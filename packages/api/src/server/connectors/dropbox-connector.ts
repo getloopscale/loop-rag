@@ -11,13 +11,14 @@
  * document delete). Dropbox `list_folder` returns no Content-Type, so the MIME is
  * derived from the file name (same approach as the S3 connector).
  */
-import { extname, basename } from 'node:path';
+import { basename } from 'node:path';
 
 import type { Connector, DiscoverResult, SourceContent, SourceRef } from '@usetheo/rag/connectors';
 
 import { fileToText, FileParseError } from '../ingest/file-to-text.js';
 
 import { SourceUnavailableError } from './connector-sync.js';
+import { mimeFromName } from './mime-from-name.js';
 
 /**
  * A Dropbox file entry (from `list_folder`). Identity is `path` (path_lower), NOT the
@@ -45,28 +46,6 @@ export interface DropboxClient {
   getLatestCursor(): Promise<string>;
   listChanges(cursor: string): Promise<{ changes: DropboxChange[]; newCursor: string }>;
   download(path: string): Promise<Buffer>;
-}
-
-/**
- * Extension → MIME map for the supported formats (Dropbox `list_folder` returns no
- * Content-Type). A tiny map (Rule 9 rung 4/5 — a `mime-types` dep is redundant); this is
- * the 2nd connector needing it (S3 is the 1st) — rule-of-three not yet triggered.
- */
-const EXT_TO_MIME: Record<string, string> = {
-  '.txt': 'text/plain',
-  '.md': 'text/markdown',
-  '.markdown': 'text/markdown',
-  '.html': 'text/html',
-  '.htm': 'text/html',
-  '.pdf': 'application/pdf',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.csv': 'text/csv',
-};
-
-function mimeFromName(name: string): string | undefined {
-  return EXT_TO_MIME[extname(name).toLowerCase()];
 }
 
 async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
