@@ -6,10 +6,12 @@
  * receives raw text via the existing source_type='raw' path.
  */
 import type { VideoMode } from '@usetheo/rag/contract/document';
-import type { Loader } from '@usetheo/rag/loaders';
+import type { DoclingConvert, Loader } from '@usetheo/rag/loaders';
 import {
   createAudioLoader,
   createCsvLoader,
+  createDoclingConvert,
+  createDoclingLoader,
   createOcrLoader,
   createOfficeLoader,
   createRehypeHtmlLoader,
@@ -18,6 +20,16 @@ import {
   createUnpdfLoader,
   createVideoLoader,
 } from '@usetheo/rag/loaders';
+
+/**
+ * ROADMAP-v3 M4 — the optional docling `hi_res` PDF backend. Returns a `convert` ONLY when
+ * `THEORAG_DOCLING_URL` is configured (opt-in); absent in dev / for non-adopters, so the PDF
+ * path is byte-for-byte unchanged. Injectable in tests.
+ */
+function defaultDoclingConvert(): DoclingConvert | undefined {
+  const url = process.env['THEORAG_DOCLING_URL'];
+  return url ? createDoclingConvert(url) : undefined;
+}
 
 export class FileParseError extends Error {
   constructor(
@@ -181,6 +193,19 @@ export interface LoadedChunkDto {
   table?: { rows: string[][]; columns?: string[] };
 }
 
+/** Collect a loader's chunks into the DTO shape (shared by the default + docling paths). */
+async function collectChunks(loader: AnyLoader, buf: Buffer): Promise<LoadedChunkDto[]> {
+  const out: LoadedChunkDto[] = [];
+  for await (const chunk of loader.load(buf)) {
+    out.push({
+      text: chunk.text,
+      ...(chunk.meta.contentType !== undefined ? { contentType: chunk.meta.contentType } : {}),
+      ...(chunk.meta.table !== undefined ? { table: chunk.meta.table } : {}),
+    });
+  }
+  return out;
+}
+
 export async function fileToChunks(
   buf: Buffer,
   mime: string,
@@ -188,22 +213,28 @@ export async function fileToChunks(
   loaderMap: Record<string, LoaderFactory> = MIME_TO_LOADER,
   // ROADMAP-v2 M4 — the fast tier requests the text-only loader path (skip OCR/images/tables).
   textOnly = false,
+  // ROADMAP-v3 M4 — optional docling hi_res backend for PDF (opt-in via THEORAG_DOCLING_URL).
+  doclingConvert: DoclingConvert | undefined = defaultDoclingConvert(),
 ): Promise<LoadedChunkDto[]> {
   const factory = loaderMap[mime];
   if (factory === undefined) {
     throw new FileParseError(`Unsupported file type: ${mime} (file: ${filename})`);
   }
   try {
-    const loader = factory(textOnly ? { textOnly: true } : undefined);
-    const out: LoadedChunkDto[] = [];
-    for await (const chunk of loader.load(buf)) {
-      out.push({
-        text: chunk.text,
-        ...(chunk.meta.contentType !== undefined ? { contentType: chunk.meta.contentType } : {}),
-        ...(chunk.meta.table !== undefined ? { table: chunk.meta.table } : {}),
-      });
+    // ROADMAP-v3 M4 — hi_res (non-textOnly) PDF routes to docling when configured; a docling
+    // failure DEGRADES to the default extraction (fail-soft, D4) — never a lost document.
+    if (!textOnly && mime === 'application/pdf' && doclingConvert !== undefined) {
+      try {
+        return await collectChunks(createDoclingLoader({ convert: doclingConvert }), buf);
+      } catch (doclingErr) {
+        // eslint-disable-next-line no-console -- stderr warning; non-fatal degrade to the default PDF path
+        console.error(
+          `[file-to-text] docling hi_res failed (${filename}), degrading to the default PDF path:`,
+          doclingErr instanceof Error ? doclingErr.message : String(doclingErr),
+        );
+      }
     }
-    return out;
+    return await collectChunks(factory(textOnly ? { textOnly: true } : undefined), buf);
   } catch (err) {
     if (err instanceof FileParseError) throw err;
     throw new FileParseError(
