@@ -12,10 +12,12 @@
 > plan carries `milestone_id: M<N>` in its frontmatter; `cycle-release` flips `[ ] → [x]`
 > post-merge and writes `.claude/knowledge-base/roadmap-runs/M<N>-{date}.md`.
 
-> **Progress (2026-07-10):** M0–M3 delivered and READY_TO_MERGE on `develop` (multimodal
-> chunk-typing, audio, video, and hi-res tables/images). **M4 (Fast vs Hi-res ingest tiers)
-> is the final remaining milestone** — it packages the M1–M3 heavy paths behind a caller-facing
-> `ingest_mode` knob.
+> **Progress (2026-07-10): ROADMAP-v2 COMPLETE — all of M0–M4 delivered and READY_TO_MERGE on
+> `develop`** (multimodal chunk-typing, audio, video, hi-res tables/images, and the Fast vs Hi-res
+> ingest-tier knob). The multimodal-ingestion gap identified in the Ragie teardown is closed:
+> theo-rag now ingests and modality-tags audio, video, tables, and images, with a caller-facing
+> `ingest_mode` (`fast`/`hi_res`) speed/quality tradeoff. Next: cut a release, or declare a v3
+> roadmap for the next competitive frontier.
 
 ## Why v2, why now
 
@@ -198,7 +200,7 @@ cloned**; discovery used `llama-index`/`r2r`/`anythingllm` + the installed `offi
 
 ---
 
-## M4 — [ ] Fast vs Hi-res ingest tiers — expose the speed/quality tradeoff
+## M4 — [x] Fast vs Hi-res ingest tiers — expose the speed/quality tradeoff
 
 **Objective:** Expose a per-document `ingest_mode` (`fast | hi_res`, default `fast`) on ingest
 (mirroring Ragie's Fast=text-optimized vs Hi-res=text+tables+images). `fast` runs the light
@@ -210,11 +212,11 @@ explicitly. **Zero new runtime dependencies** — it is a routing flag over the 
 against. It is the caller-facing knob that packages the whole multimodal capability.
 
 **Definition of Done:**
-- [ ] `ingest_mode` (`fast|hi_res`, default `fast`) accepted on all ingest surfaces (raw, url, file, connectors) + SDK + OpenAPI; resolved into the pipeline (routes to light vs heavy extraction).
-- [ ] `fast` path = M8 text-only (unchanged latency); `hi_res` = M3 (+ M1/M2 for AV) — both proven not to regress each other.
-- [ ] Metering/analytics distinguish tiers (extends M5 analytics) so the latency/cost tradeoff is measurable (north-star input).
-- [ ] Integration test (real PG): same document under `fast` vs `hi_res` → documented chunk-count/latency delta; default `fast` unchanged.
-- [ ] CHANGELOG; `/review` = READY_TO_MERGE.
+- [x] `ingest_mode` (`fast|hi_res`, default `fast`) accepted on all ingest surfaces (raw, url, file, connectors) + SDK + OpenAPI; resolved into the pipeline (routes to light vs heavy extraction).
+- [x] `fast` path = M8 text-only (unchanged latency); `hi_res` = M3 (+ M1/M2 for AV) — both proven not to regress each other.
+- [x] Metering/analytics distinguish tiers (extends M5 analytics) so the latency/cost tradeoff is measurable (north-star input).
+- [x] Integration test (real PG): same document under `fast` vs `hi_res` → documented chunk-count/latency delta; default `fast` unchanged.
+- [x] CHANGELOG; `/review` = READY_TO_MERGE.
 
 **Dependencies:** M3 (Hi-res path), M1 (audio), M2 (video).
 **milestone_id (for the plan):** `M4`
