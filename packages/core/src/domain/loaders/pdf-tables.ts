@@ -106,6 +106,15 @@ function isAllLongText(run: readonly PdfTextItem[][], realCols: readonly number[
   return realCols.every((k) => medianCellLen(run.map((r) => r[k]!.str)) >= LONG_TEXT_MEDIAN_CHARS);
 }
 
+/**
+ * Guard C (#91): a data column varies down the rows. A run whose every surviving column is
+ * constant carries no information (decoration / a marker glyph that escaped MARKER_RE) → reject.
+ * Defense-in-depth backstop to Guard A.
+ */
+function hasVaryingColumn(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
+  return realCols.some((k) => new Set(run.map((r) => r[k]!.str.trim())).size >= 2);
+}
+
 /** Detect aligned grids among the items and return them as reconstructed tables. */
 export function reconstructTables(
   items: readonly PdfTextItem[],
@@ -132,7 +141,12 @@ export function reconstructTables(
     // Guard B (#91): reject if EVERY surviving column is long-text prose (median ≥ threshold).
     // A rejected run pushes nothing → its items stay in the text stream (non-destructive, ADR-2).
     const realCols = realColumnIndices(run);
-    if (run.length >= minRows && realCols.length >= 2 && !isAllLongText(run, realCols)) {
+    if (
+      run.length >= minRows &&
+      realCols.length >= 2 &&
+      !isAllLongText(run, realCols) &&
+      hasVaryingColumn(run, realCols)
+    ) {
       const grid = run.map((r) => realCols.map((k) => r[k]!.str));
       tables.push({ rows: grid, items: run.flat() });
       i = j;
