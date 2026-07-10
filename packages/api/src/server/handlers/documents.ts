@@ -36,7 +36,7 @@ import { z } from 'zod';
 
 import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
+import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
@@ -196,8 +196,20 @@ async function parseMultipartUpload(
     }
   }
   let content: string;
+  // ROADMAP-v2 M3 — a hi-res MIME (office/pdf) is HETEROGENEOUS (text + table +
+  // image chunks). Run the loader once via fileToChunks and persist the structured
+  // chunks so the worker replays them (preserving per-chunk content_type); flattening
+  // to text would collapse tables/images to `text`. `content` stays the flattened
+  // text (raw_content — used for dedupe + element extraction, which are text-shaped).
+  let loadedChunksJson: string | undefined;
   try {
-    content = await fileToText(buf, mime, file.name, videoLoaderOverride);
+    if (isHiResMime(mime)) {
+      const chunks = await fileToChunks(buf, mime, file.name);
+      content = chunks.map((ch) => ch.text).join('\n');
+      loadedChunksJson = JSON.stringify(chunks);
+    } else {
+      content = await fileToText(buf, mime, file.name, videoLoaderOverride);
+    }
   } catch (err) {
     if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
     throw err;
@@ -215,6 +227,9 @@ async function parseMultipartUpload(
       return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
     }
   }
+  // Attach the structured chunks (hi-res only) so the worker's replay loader
+  // reconstructs per-chunk modality instead of re-parsing flattened text.
+  if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.

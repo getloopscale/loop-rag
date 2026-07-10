@@ -143,6 +143,66 @@ export function mimeToContentType(mime: string): string {
   return MODALITY_BY_MIME[mime] ?? 'text';
 }
 
+/**
+ * ROADMAP-v2 M3 — MIMEs whose loader emits a HETEROGENEOUS document (text +
+ * table and/or image chunks with per-chunk `content_type`). For these the upload
+ * MUST preserve the structured chunks (persisted + replayed by the worker) so the
+ * per-chunk modality survives; flattening to text would collapse them to `text`.
+ * Homogeneous modalities (image/audio/video) use the document-level `content_type`
+ * (MODALITY_BY_MIME) and need no structured sidecar.
+ */
+const HI_RES_MIMES: ReadonlySet<string> = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+export function isHiResMime(mime: string): boolean {
+  return HI_RES_MIMES.has(mime);
+}
+
+/**
+ * Run the MIME's loader and return the structured chunks (`{ text, contentType?,
+ * table? }[]`) — the loader's per-chunk modality is preserved (unlike `fileToText`
+ * which flattens). Used at upload for hi-res MIMEs; the worker replays these.
+ */
+export interface LoadedChunkDto {
+  text: string;
+  contentType?: string;
+  table?: { rows: string[][]; columns?: string[] };
+}
+
+export async function fileToChunks(
+  buf: Buffer,
+  mime: string,
+  filename: string,
+  loaderMap: Record<string, () => AnyLoader> = MIME_TO_LOADER,
+): Promise<LoadedChunkDto[]> {
+  const factory = loaderMap[mime];
+  if (factory === undefined) {
+    throw new FileParseError(`Unsupported file type: ${mime} (file: ${filename})`);
+  }
+  try {
+    const loader = factory();
+    const out: LoadedChunkDto[] = [];
+    for await (const chunk of loader.load(buf)) {
+      out.push({
+        text: chunk.text,
+        ...(chunk.meta.contentType !== undefined ? { contentType: chunk.meta.contentType } : {}),
+        ...(chunk.meta.table !== undefined ? { table: chunk.meta.table } : {}),
+      });
+    }
+    return out;
+  } catch (err) {
+    if (err instanceof FileParseError) throw err;
+    throw new FileParseError(
+      `Failed to parse ${filename} (${mime}): ${err instanceof Error ? err.message : String(err)}`,
+      err,
+    );
+  }
+}
+
 export async function fileToText(
   buf: Buffer,
   mime: string,
@@ -152,23 +212,6 @@ export async function fileToText(
   // mutating global env. Production callers omit it and use the real registry.
   loaderMap: Record<string, () => AnyLoader> = MIME_TO_LOADER,
 ): Promise<string> {
-  const factory = loaderMap[mime];
-  if (factory === undefined) {
-    throw new FileParseError(`Unsupported file type: ${mime} (file: ${filename})`);
-  }
-
-  try {
-    const loader = factory();
-    const parts: string[] = [];
-    for await (const chunk of loader.load(buf)) {
-      parts.push(chunk.text);
-    }
-    return parts.join('\n');
-  } catch (err) {
-    if (err instanceof FileParseError) throw err;
-    throw new FileParseError(
-      `Failed to parse ${filename} (${mime}): ${err instanceof Error ? err.message : String(err)}`,
-      err,
-    );
-  }
+  const chunks = await fileToChunks(buf, mime, filename, loaderMap);
+  return chunks.map((c) => c.text).join('\n');
 }

@@ -21,7 +21,7 @@ import { DEFAULT_EMBEDDING_DIM } from '@usetheo/rag/contract/_shared';
  * `BootWorkerDeps` to supply their own executor.
  */
 import type { Embedder } from '@usetheo/rag/embedders';
-import { createTxtLoader } from '@usetheo/rag/loaders';
+import { createReplayLoader, createTxtLoader } from '@usetheo/rag/loaders';
 import {
   parseStage,
   chunkStage,
@@ -89,6 +89,9 @@ export function buildDefaultStageExecutor(
 ): ExecuteStageFn {
   const tokenBucket = defaultBucket(deps.env);
   const loader = createTxtLoader();
+  // ROADMAP-v2 M3 — replays structured chunks persisted at upload for hi-res
+  // (office/pdf) docs, preserving per-chunk content_type (table/image).
+  const replayLoader = createReplayLoader();
   const tokenizer = createTiktokenTokenizer();
   const chunker = createRecursiveCharacterChunker({ tokenizer });
 
@@ -133,14 +136,24 @@ export function buildDefaultStageExecutor(
           );
         }
         const sourceUri = doc.source_uri ?? `inline://${doc.id}`;
+        // ROADMAP-v2 M3 — a hi-res upload (office/pdf) persisted its structured
+        // chunks in metadata.loaded_chunks; replay them so per-chunk content_type
+        // (table/image) survives instead of re-parsing the flattened raw_content
+        // as plain text. Non-hi-res docs (raw/url/text/image/audio/video) fall
+        // back to the TXT loader over raw_content (unchanged).
+        const loadedChunks = doc.metadata['loaded_chunks'];
+        const useReplay = typeof loadedChunks === 'string' && loadedChunks !== '';
         // F-dom-pipe-4 absorbed (review HIGH): createTxtLoader() returns
         // Loader<Buffer> per R1.1; passing a string worked via JS
         // coincidence (Buffer.toString existing on String prototype as
         // String.toString) but violated the type contract. Buffer.from
         // makes the call site honest at the type level.
         const parsed: ParsedDoc = await parseStage(
-          { loader },
-          { source: Buffer.from(rawContent, 'utf8'), sourceUri },
+          { loader: useReplay ? replayLoader : loader },
+          {
+            source: Buffer.from(useReplay ? loadedChunks : rawContent, 'utf8'),
+            sourceUri,
+          },
         );
         const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
         // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth

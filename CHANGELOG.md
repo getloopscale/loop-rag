@@ -22,6 +22,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+- PDF embedded-image extraction caps each image at 25 megapixels before allocating its buffer, so a malformed PDF declaring a gigapixel image cannot exhaust worker memory (decode-bomb guard, mirroring the video frame cap). A single table's grid is bounded (rows/columns) so a crafted spreadsheet cannot bloat stored chunk metadata. (#M3-v2)
 - Video frame sampling caps each extracted frame's largest dimension (default 1280px, `force_original_aspect_ratio=decrease`) so a small malformed container that declares a huge resolution cannot force `ffmpeg` to decode gigapixel frames into memory — bounding the decode-bomb surface of the visual track. (#M2-v2)
 
 ## [0.0.0-rc.60] - 2026-07-04
