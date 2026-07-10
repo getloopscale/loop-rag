@@ -3,8 +3,15 @@ import { extractText, extractTextItems as unpdfExtractTextItems } from 'unpdf';
 import { createOcrLoader } from './ocr-loader.js';
 import { extractPdfImages } from './pdf-images.js';
 import { itemsToText, orderReadingColumns, type PdfTextItem, stripRunningHeaders } from './pdf-layout.js';
+import { gridToMarkdown, reconstructTables } from './pdf-tables.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
+
+/** Per-page extraction result: the reading-order text + any reconstructed tables (hi_res). */
+interface PageContent {
+  text: string;
+  tables: { text: string; rows: string[][] }[];
+}
 
 export interface UnpdfLoaderOptions {
   /** Buffer → embedded-image BMP buffers. Default: unpdf operator-list extraction.
@@ -72,11 +79,22 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
       // headers/footers (cross-page) → per-page multi-column reading order → text.
       // D3: a coordinate-extraction failure falls back to plain `extractText`
       // (fail-soft, no regression, observable) — never fails the text path here.
-      let pages: string[];
+      let pageContents: PageContent[];
       try {
         const perPageItems = await extractTextItems(new Uint8Array(input));
         const stripped = stripRunningHeaders(perPageItems);
-        pages = stripped.map((pageItems) => itemsToText(orderReadingColumns(pageItems)));
+        pageContents = stripped.map((pageItems) => {
+          // ROADMAP-v3 M4 tier-1 — hi_res reconstructs aligned tables (pure geometry, zero dep);
+          // the fast tier skips it (unchanged behavior/latency).
+          if (textOnly) return { text: itemsToText(orderReadingColumns(pageItems)), tables: [] };
+          const tables = reconstructTables(pageItems);
+          const tableItems = new Set(tables.flatMap((t) => t.items));
+          const rest = pageItems.filter((it) => !tableItems.has(it));
+          return {
+            text: itemsToText(orderReadingColumns(rest)),
+            tables: tables.map((t) => ({ text: gridToMarkdown(t.rows), rows: t.rows })),
+          };
+        });
       } catch (itemsErr) {
         // eslint-disable-next-line no-console -- stderr warning; non-fatal degrade to plain text
         console.error(
@@ -91,19 +109,25 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
             byteLength: input.length,
           });
         }
-        pages = Array.isArray(result.text) ? result.text : [result.text];
+        const pages = Array.isArray(result.text) ? result.text : [result.text];
+        pageContents = pages.map((t) => ({ text: t, tables: [] }));
       }
       let chunkIndex = 0;
-      // Text pages first (unchanged behavior).
-      for (let i = 0; i < pages.length; i++) {
-        const raw = pages[i] ?? '';
-        const text = raw.trim();
-        if (text.length === 0) continue;
-        yield {
-          text,
-          meta: { sourceUri, chunkIndex, pageNumber: i + 1 },
-        };
-        chunkIndex++;
+      for (let i = 0; i < pageContents.length; i++) {
+        const pc = pageContents[i]!;
+        const text = pc.text.trim();
+        if (text.length > 0) {
+          yield { text, meta: { sourceUri, chunkIndex, pageNumber: i + 1 } };
+          chunkIndex++;
+        }
+        // Reconstructed tables (hi_res) as content_type='table' chunks (markdown + grid).
+        for (const tbl of pc.tables) {
+          yield {
+            text: tbl.text,
+            meta: { sourceUri, chunkIndex, pageNumber: i + 1, contentType: 'table', table: { rows: tbl.rows } },
+          };
+          chunkIndex++;
+        }
       }
       // M4 fast tier — skip embedded-image extraction + OCR entirely (text pages only).
       if (textOnly) return;
