@@ -87,7 +87,10 @@ describeIntegration('GraphRAG Stage 2 gate (M20 T1.2)', () => {
     lines.push('', `VERDICT: ${relationalWin ? 'GO' : 'NO-GO'}`);
     writeFileSync(GATE_RECORD, `${lines.join('\n')}\n`, 'utf8');
 
-    expect(g['multi_hop']!.mrr).toBeGreaterThan(b['multi_hop']!.mrr); // the expected win
+    // Pin the SPECIFIC expected win (multi_hop mrr via entity-linking) in addition to
+    // the general relationalWin — so a regression of the entity-linking advantage fails
+    // loudly here, not just a silent fallback to some other stratum.
+    expect(g['multi_hop']!.mrr).toBeGreaterThan(b['multi_hop']!.mrr);
     expect(relationalWin).toBe(true);
   });
 });
