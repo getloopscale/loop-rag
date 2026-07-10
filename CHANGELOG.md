@@ -19,6 +19,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 
+- Extração hi_res de PDF não classifica mais listas com marcadores e prosa multi-coluna como tabelas, evitando fragmentar texto corrido e poluir os chunks de tabela (#91)
+
 ### Security
 
 ## [0.0.0-rc.65] - 2026-07-10
