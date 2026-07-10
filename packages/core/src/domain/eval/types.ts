@@ -47,6 +47,12 @@ export interface EvalConfig {
 export interface ConfigReport {
   readonly recall_at_k: number;
   readonly mrr: number;
+  /** Precision@k: fraction of the top-k retrieved that are gold (eval-harness-live-wiring). */
+  readonly precision_at_k: number;
+  /** Hit-rate@k: 1 if any gold is in the top-k, else 0 (mean over cases). */
+  readonly hit_rate_at_k: number;
+  /** NDCG@k with binary relevance (mean over cases). */
+  readonly ndcg_at_k: number;
   /** null when the config has no `answer` fn or no grader was injected. */
   readonly faithfulness: number | null;
   /** Total cases in the dataset. */

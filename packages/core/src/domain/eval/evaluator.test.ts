@@ -53,6 +53,21 @@ describe('runEvaluation (M2)', () => {
     expect(report.configs['hits']!.faithfulness).toBeNull(); // no answer fn
   });
 
+  it('test_extended_metrics_reported_precision_hitrate_ndcg', async () => {
+    const hits: EvalConfig = { name: 'hits', retrieve: (q) => Promise.resolve([chunk(q === 'q1' ? 'a' : 'b')]) };
+    const misses: EvalConfig = { name: 'misses', retrieve: () => Promise.resolve([chunk('z')]) };
+    const report = await runEvaluation(dataset, [hits, misses], { now: fakeClock() });
+    // gold at rank 1, single-chunk retrieve → precision/hit-rate/ndcg all 1 for hits.
+    expect(report.configs['hits']!.precision_at_k).toBe(1);
+    expect(report.configs['hits']!.hit_rate_at_k).toBe(1);
+    expect(report.configs['hits']!.ndcg_at_k).toBe(1);
+    // misses retrieve a non-gold chunk → all 0, never NaN.
+    expect(report.configs['misses']!.precision_at_k).toBe(0);
+    expect(report.configs['misses']!.hit_rate_at_k).toBe(0);
+    expect(report.configs['misses']!.ndcg_at_k).toBe(0);
+    expect(Number.isNaN(report.configs['misses']!.ndcg_at_k)).toBe(false);
+  });
+
   it('test_faithfulness_when_answer_and_grader_present', async () => {
     const cfg: EvalConfig = {
       name: 'answered',

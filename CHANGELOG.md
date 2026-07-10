@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Eval harness — extended the offline `looprag/eval` retrieval metrics with **precision@k**, **hit-rate@k**, and **NDCG@k** (alongside recall@k / MRR), now reported per config in the comparison report. Pure, deterministic, zero new dependencies. (eval-harness-live-wiring)
 
 ### Changed
 
