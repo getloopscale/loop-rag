@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, boxDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, salesforceDescriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, boxDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, salesforceDescriptor, slackDescriptor, webDescriptor, zendeskDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -104,6 +104,13 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(boxDescriptor.authorizationUrl).toContain('account.box.com');
     expect(boxDescriptor.tokenUrl).toContain('box.com/oauth2/token');
     expect(boxDescriptor.authorizeParams.accessType).toBe('offline');
+  });
+
+  // ROADMAP-v4 M5 (T1.1) — Zendesk descriptor: the api-key axis (static API token, Basic auth).
+  it('test_zendesk_descriptor_declares_api_key_axis', () => {
+    expect(zendeskDescriptor.authMode).toBe('api-key');
+    expect(zendeskDescriptor.authorizationUrl).toBe('');
+    expect(zendeskDescriptor.providerId).toBe('zendesk');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {

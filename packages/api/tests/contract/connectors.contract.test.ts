@@ -667,6 +667,51 @@ describe('connectors routes (M12 T4.3)', () => {
     });
   });
 
+  // ROADMAP-v4 M5 — Zendesk connect route (api-key axis: subdomain + email + api_token config blob).
+  describe('zendesk connect (v4 M5)', () => {
+    async function zc(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/zendesk/connect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    }
+    const ok = { subdomain: 'acme', email: 'a@b.c' };
+    it('test_zendesk_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await zc(app, { collection_id: col.id, api_token: 'zd_super_secret', ...ok });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super_secret');
+      expect(body['provider_id']).toBe('zendesk');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super_secret');
+    });
+    it('test_zendesk_connect_missing_api_token_is_422', async () => {
+      const res = await zc(createApp({ queue: makeFakeQueue() }), { collection_id: 'c', ...ok });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_api_token');
+    });
+    it('test_zendesk_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/zendesk/connect', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' }, body: JSON.stringify({ collection_id: 'c', api_token: 't', ...ok }) });
+      expect(res.status).toBe(403);
+    });
+    it('test_zendesk_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = { 'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] } };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({ queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier, connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository: createInMemoryCollectionsRepository() });
+        const res = await app.request('/v1/connectors/zendesk/connect', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' }, body: JSON.stringify({ collection_id: 'c', api_token: 't', ...ok }) });
+        expect(res.status).toBe(503);
+      } finally { if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey; }
+    });
+  });
+
   // ROADMAP-v4 M4 — Box connect route (OAuth2-refresh, same shape as Dropbox).
   describe('box connect (v4 M4)', () => {
     async function bxc(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {

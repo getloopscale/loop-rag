@@ -20,6 +20,7 @@ import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
 import { serializeSalesforceConfig } from '../connectors/salesforce-connector.js';
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
+import { serializeZendeskConfig } from '../connectors/zendesk-connector.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -61,6 +62,10 @@ interface ConnectBody {
   readonly instance_url?: unknown;
   readonly object?: unknown;
   readonly fields?: unknown;
+  /** ROADMAP-v4 M5: Zendesk subdomain + email + API token (Basic auth). */
+  readonly subdomain?: unknown;
+  readonly email?: unknown;
+  readonly api_token?: unknown;
 }
 
 /** M16 crawl-config ceilings (a runaway crawl is a resource-exhaustion bug). */
@@ -154,6 +159,38 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const enc = deps.vault.encrypt(JSON.stringify(cred));
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id, provider_id: 'box',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M5: Zendesk connect. The api-key axis (like GitHub) — a `{subdomain, email,
+  // apiToken}` config blob (Basic auth). The API token is encrypted at rest, never echoed.
+  app.post('/v1/connectors/zendesk/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json({ error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' }, 503);
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const SUBDOMAIN = /^[A-Za-z0-9-]+$/;
+    if (typeof body.subdomain !== 'string' || !SUBDOMAIN.test(body.subdomain)) {
+      return c.json({ error: 'invalid_subdomain', detail: 'a valid Zendesk subdomain is required' }, 422);
+    }
+    if (typeof body.email !== 'string' || body.email === '') {
+      return c.json({ error: 'invalid_email', detail: 'a Zendesk account email is required' }, 422);
+    }
+    if (typeof body.api_token !== 'string' || body.api_token === '') {
+      return c.json({ error: 'invalid_api_token', detail: 'a Zendesk API token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
+    const enc = deps.vault.encrypt(serializeZendeskConfig({ subdomain: body.subdomain, email: body.email, apiToken: body.api_token }));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id, provider_id: 'zendesk',
       encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
     });
     return c.json(presentConnection(conn), 201);

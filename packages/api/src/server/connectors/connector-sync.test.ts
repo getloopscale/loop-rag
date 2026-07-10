@@ -19,6 +19,7 @@ import { createGmailConnector, type GmailClient } from './gmail-connector.js';
 import { createGithubConnector, parseGithubConfig, type GithubClient } from './github-connector.js';
 import { createSalesforceConnector, type SalesforceClient } from './salesforce-connector.js';
 import { createBoxConnector, type BoxClient } from './box-connector.js';
+import { createZendeskConnector, parseZendeskConfig, type ZendeskClient } from './zendesk-connector.js';
 import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
@@ -157,6 +158,16 @@ async function seedBoxConnection(connectionsRepo: ReturnType<typeof createInMemo
   const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
   const enc = vault.encrypt(JSON.stringify(cred));
   const conn = await connectionsRepo.create(WS, { collection_id: COL, provider_id: 'box', encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag });
+  return conn.id;
+}
+
+function fakeZendesk(over: Partial<ZendeskClient> = {}): ZendeskClient {
+  return { listArticleIds: vi.fn(async () => []), getArticle: vi.fn(async (id: string) => ({ title: `T-${id}`, bodyHtml: `<p>b-${id}</p>` })), ...over };
+}
+
+async function seedZendeskConnection(connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>): Promise<string> {
+  const enc = vault.encrypt(JSON.stringify({ subdomain: 'acme', email: 'a@b.c', apiToken: 't' }));
+  const conn = await connectionsRepo.create(WS, { collection_id: COL, provider_id: 'zendesk', encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag });
   return conn.id;
 }
 
@@ -1162,5 +1173,38 @@ describe('connector-sync — Box (v4 M4 T2.3)', () => {
     const id = await seedBoxConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
+  });
+});
+
+describe('connector-sync — Zendesk (v4 M5 T2.3)', () => {
+  function zdDeps(zd: ZendeskClient): { d: ConnectorSyncDeps; connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>; documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository> } {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const d: ConnectorSyncDeps = {
+      connectionsRepo, documentsRepo, vault,
+      tokenService: (pid) => (pid === 'zendesk' ? undefined : fakeTokenService()),
+      connectorFactory: (_pid, cred) => { parseZendeskConfig(cred); return createZendeskConnector(zd); },
+    };
+    return { d, connectionsRepo, documentsRepo };
+  }
+  it('test_zendesk_sync_ingests_each_article_with_external_id', async () => {
+    const zd = fakeZendesk({ listArticleIds: vi.fn(async () => ['1', '2']) });
+    const { d, connectionsRepo, documentsRepo } = zdDeps(zd);
+    const id = await seedZendeskConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'article:1')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+  it('test_zendesk_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const zd1 = fakeZendesk({ listArticleIds: vi.fn(async () => ['1']), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v1</p>' })) });
+    const { d, connectionsRepo, documentsRepo } = zdDeps(zd1);
+    const id = await seedZendeskConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'article:1'))?.version).toBe(1);
+    const zd2 = fakeZendesk({ listArticleIds: vi.fn(async () => ['1']), getArticle: vi.fn(async () => ({ title: 'T', bodyHtml: '<p>v2 CHANGED</p>' })) });
+    const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => { parseZendeskConfig(cred); return createZendeskConnector(zd2); } }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'article:1'))?.version).toBe(2);
   });
 });
