@@ -1,0 +1,364 @@
+{
+  "generated_by": "pdf-ceiling-probe.ts",
+  "ocr_gap_chars": 200,
+  "results": [
+    {
+      "id": "lyft_2021",
+      "axis": "borderless-financial-tables",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 284,
+        "table_chunks": 47,
+        "table_false_positives": 3,
+        "image_chunks": 0,
+        "text_chunks": 237,
+        "text_chars": 835213,
+        "pages_seen": 237,
+        "duration_ms": 1068,
+        "ocr_gap": false,
+        "text_sample": "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549 FORM 10-K (Mark One) ☒ ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 For the fiscal year ended December 31, 2021 OR ☐ TRANSITION REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 FOR THE TRANSITION PERIOD FROM TO Commission File Number 001-38846 Lyft,",
+        "table_samples": [
+          [
+            [
+              "•",
+              " ",
+              "the demand for our platform or for Transportation-as-a-Service networks in general;"
+            ],
+            [
+              "•",
+              " ",
+              "our ability to attract and retain drivers and riders;"
+            ],
+            [
+              "•",
+              " ",
+              "our ability to develop new offerings and bring them to market in a timely manner and update and make enhancements to our platform;"
+            ],
+            [
+              "•",
+              " ",
+              "our ability to compete with existing and new competitors in existing and new markets and offerings;"
+            ]
+          ],
+          [
+            [
+              "•",
+              " ",
+              "our ability to develop and protect our brand;"
+            ],
+            [
+              "•",
+              " ",
+              "our ability to maintain the security and availability of our platform;"
+            ],
+            [
+              "•",
+              " ",
+              "our expectations and management of future growth and business operations, including our prior plan of termination;"
+            ],
+            [
+              "•",
+              " ",
+              "our expectations concerning relationships with third parties;"
+            ]
+          ]
+        ]
+      },
+      "fast_tier": {
+        "text_chars": 854622,
+        "total_chunks": 237
+      }
+    },
+    {
+      "id": "uber_2021",
+      "axis": "borderless-financial-tables",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 371,
+        "table_chunks": 64,
+        "table_false_positives": 19,
+        "image_chunks": 0,
+        "text_chunks": 307,
+        "text_chars": 1244734,
+        "pages_seen": 307,
+        "duration_ms": 1560,
+        "ocr_gap": false,
+        "text_sample": "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549 ____________________________________________ FORM 10-K ____________________________________________ (Mark One) ☒ ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 For the fiscal year ended December 31, 2021 OR ☐ TRANSITION REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITI",
+        "table_samples": [
+          [
+            [
+              "•",
+              " ",
+              "our ability to successfully compete in highly competitive markets;"
+            ],
+            [
+              "•",
+              " ",
+              "our ability to effectively manage our growth and maintain and improve our corporate culture;"
+            ],
+            [
+              "•",
+              " ",
+              "our expectations regarding financial performance, including but not limited to revenue, potential profitability and the timing thereof, ability to generate"
+            ]
+          ],
+          [
+            [
+              "•",
+              " ",
+              "our anticipated investments in new products and offerings, and the effect of these investments on our results of operations;"
+            ],
+            [
+              "•",
+              " ",
+              "our anticipated capital expenditures and our estimates regarding our capital requirements;"
+            ],
+            [
+              "•",
+              " ",
+              "our ability to close and integrate acquisitions into our operations;"
+            ],
+            [
+              "•",
+              " ",
+              "anticipated technology trends and developments and our ability to address those trends and developments with our products and offerings;"
+            ]
+          ]
+        ]
+      },
+      "fast_tier": {
+        "text_chars": 1261987,
+        "total_chunks": 307
+      }
+    },
+    {
+      "id": "billionaires_page",
+      "axis": "dense-table",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 59,
+        "table_chunks": 26,
+        "table_false_positives": 10,
+        "image_chunks": 0,
+        "text_chunks": 33,
+        "text_chars": 74314,
+        "pages_seen": 33,
+        "duration_ms": 208,
+        "ocr_gap": false,
+        "text_sample": "The World's Billionaires The World's Billionaires is an annual The World's Billionaires ranking of people who are considered to have a net worth of $1 billion or more, by the List of the world's billionaires , ranked in order of net worth American business magazine Forbes . The list [1] was first published in March 1987. The total net worth of each",
+        "table_samples": [
+          [
+            [
+              "",
+              "assets to get a final estimate of an individual's estimated worth in United States dollars. Since stock"
+            ],
+            [
+              "",
+              "prices fluctuate rapidly, an individual's true wealth and ranking at the time of publication may vary"
+            ],
+            [
+              "",
+              "from their situation when the list was compiled."
+            ],
+            [
+              "",
+              "When a living individual has dispersed his or her wealth to immediate family members it is included"
+            ]
+          ],
+          [
+            [
+              "",
+              "Annual rankings"
+            ],
+            [
+              "",
+              "The rankings are published annually in March, so the net worths listed are snapshots taken at that"
+            ],
+            [
+              "",
+              "time. These lists only show the top 10 wealthiest billionaires for each year."
+            ],
+            [
+              "",
+              "Legend"
+            ]
+          ]
+        ]
+      },
+      "fast_tier": {
+        "text_chars": 80326,
+        "total_chunks": 33
+      }
+    },
+    {
+      "id": "deepseek_r1",
+      "axis": "academic-multicol-tables",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 28,
+        "table_chunks": 7,
+        "table_false_positives": 2,
+        "image_chunks": 0,
+        "text_chunks": 21,
+        "text_chars": 54602,
+        "pages_seen": 22,
+        "duration_ms": 232,
+        "ocr_gap": false,
+        "text_sample": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning DeepSeek-AI research@deepseek.com Abstract We introduce our first-generation reasoning models, DeepSeek-R1-Zero and DeepSeek-R1. DeepSeek-R1-Zero, a model trained via large-scale reinforcement learning (RL) without super- vised fine-tuning (SFT) as a preliminary step, demonstrates remarkable reasoning capabiliti",
+        "table_samples": [
+          [
+            [
+              "",
+              "2. Approach"
+            ],
+            [
+              "",
+              "2.1. Overview"
+            ],
+            [
+              "",
+              "Previous work has heavily relied on large amounts of supervised data to enhance model"
+            ]
+          ],
+          [
+            [
+              "",
+              "https://aider.chat"
+            ],
+            [
+              "",
+              "https://codeforces.com"
+            ],
+            [
+              "",
+              "https://www.cms.org.cn/Home/comp/comp/cid/12.html"
+            ]
+          ]
+        ]
+      },
+      "fast_tier": {
+        "text_chars": 57029,
+        "total_chunks": 22
+      }
+    },
+    {
+      "id": "graphrag",
+      "axis": "academic-multicol-tables",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 6,
+        "table_chunks": 0,
+        "table_false_positives": 0,
+        "image_chunks": 0,
+        "text_chunks": 6,
+        "text_chars": 910,
+        "pages_seen": 6,
+        "duration_ms": 16,
+        "ocr_gap": false,
+        "text_sample": "Graph RAG EmergentAGI Inc. 08/08/24",
+        "table_samples": []
+      },
+      "fast_tier": {
+        "text_chars": 910,
+        "total_chunks": 6
+      }
+    },
+    {
+      "id": "mathpaper",
+      "axis": "ocr-scanned",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 19,
+        "table_chunks": 8,
+        "table_false_positives": 0,
+        "image_chunks": 0,
+        "text_chunks": 11,
+        "text_chars": 43944,
+        "pages_seen": 11,
+        "duration_ms": 243,
+        "ocr_gap": false,
+        "text_sample": "1 2 3 1 4 2 3 5 6 7 1 Jonathan Lorraine Jack Parker-Holder Paul Vicol Aldo Pacchiano Luke Metz Tal Kachman Jakob Foerster symmetries results in better coordination with humans [31]. Abstract Ridge Rider (RR) is an algorithm for finding di- Recently, Ridge Rider (RR [32]) provided a general method verse solutions to optimization problems by fol- for finding diverse sol",
+        "table_samples": [
+          [
+            [
+              "tion for our method – denoted Game Ridge Rider",
+              "Our method, Game Ridge Rider (GRR) branches from these"
+            ],
+            [
+              "(GRR) – by leveraging machinery from the field",
+              "novel bifurcation points along the (complex) EVecs to dis-"
+            ],
+            [
+              "of dynamical systems. Finally, we empirically",
+              "cover diverse solutions in these settings."
+            ]
+          ],
+          [
+            [
+              "For a conjugate pair of complex EVals, this selection of",
+              "look at a higher dimensional experiment of learning strate-"
+            ],
+            [
+              "EVecs corresponds to spanning the (real-valued) plane that",
+              "gies in the iterated prisoners’ dilemma (IPD). Our method is"
+            ],
+            [
+              "we would rotate in under repeated matrix multiplication of",
+              "able to find a diverse set of solutions improving on baselines."
+            ]
+          ]
+        ]
+      },
+      "fast_tier": {
+        "text_chars": 46916,
+        "total_chunks": 11
+      }
+    },
+    {
+      "id": "irs_1040",
+      "axis": "pure-form",
+      "status": "measured",
+      "hi_res": {
+        "total_chunks": 3,
+        "table_chunks": 1,
+        "table_false_positives": 0,
+        "image_chunks": 0,
+        "text_chunks": 2,
+        "text_chars": 12075,
+        "pages_seen": 2,
+        "duration_ms": 36,
+        "ocr_gap": false,
+        "text_sample": "Department of the Treasury—Internal Revenue Service 20 25 1040 Form OMB No. 1545-0074 U.S. Individual Income Tax Return IRS Use Only—Do not write or staple in this space. For the year Jan. 1–Dec. 31, 2025, or other tax year beginning , 2025, ending , 20 See separate instructions. Filed pursuant to section 301.9100-2 Combat zone Deceased MM / DD / YYYY Spouse MM /",
+        "table_samples": [
+          [
+            [
+              "than four",
+              "",
+              "(3)",
+              " ",
+              "SSN"
+            ],
+            [
+              "dependents,",
+              "",
+              "(4)",
+              " ",
+              "Relationship"
+            ],
+            [
+              "see instructions",
+              "",
+              "(5)",
+              " ",
+              "Check if lived"
+            ]
+          ]
+        ]
+      },
+      "fast_tier": {
+        "text_chars": 12167,
+        "total_chunks": 2
+      }
+    }
+  ]
+}

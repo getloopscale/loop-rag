@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- Ferramenta de dogfood `pdf-ceiling-probe` que mede a qualidade de extração do backend hi_res tier-1 (geometry) sobre um corpus de PDFs difíceis reais, mais o estudo de evidência do teto da heurística (M4 pós-release) (#90)
+
 ### Changed
 
 ### Deprecated
