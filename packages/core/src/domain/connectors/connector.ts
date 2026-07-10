@@ -217,6 +217,24 @@ export const dropboxDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M1 — Gmail provider descriptor. Reuses the SAME Google OAuth app as
+ * Google Drive (one app, incremental scopes — ADR-2); only the read scope differs
+ * (`gmail.readonly`). OAuth2-refresh axis (`accessType:'offline'`) so the connection
+ * survives the ~1h access-token lifetime. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (Google OAuth endpoints).
+ */
+export const gmailDescriptor: ProviderDescriptor = {
+  providerId: 'gmail',
+  displayName: 'Gmail',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
+  authorizeParams: { responseType: 'code', accessType: 'offline', prompt: 'consent' },
+  defaultScopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+  apiBaseUrl: 'https://gmail.googleapis.com',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`
