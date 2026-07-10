@@ -13,6 +13,13 @@ import type { PdfTextItem } from './pdf-layout.js';
 const DEFAULT_MIN_ROWS = 3;
 const ROW_TOL_FACTOR = 0.6; // same-row if |Δy| ≤ ROW_TOL_FACTOR × median item height
 const COL_ALIGN_TOL = 15; // px spread allowed on a column's left edge across a run
+const MARKER_COL_RATIO = 0.8; // a column is "non-data" if ≥80% of its cells are markers/whitespace (#91 Guard A)
+
+/**
+ * A cell is a marker (bullet / ordinal) — decoration, not tabular data (#91 blueprint T1).
+ * Matches a lone bullet glyph or an ordinal like `1.` `2)` `a)` `(i)`; NOT `30`, `Revenue`, `December 31`.
+ */
+const MARKER_RE = /^\s*(?:[•·▪◦‣*\-–]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
 
 /** A reconstructed table: the string grid + the source items it consumed. */
 export interface ReconstructedTable {
@@ -66,6 +73,23 @@ function columnsAlign(run: readonly PdfTextItem[][]): boolean {
   return true;
 }
 
+/**
+ * Column indices that carry DATA (Guard A, #91): a column is dropped when ≥ MARKER_COL_RATIO
+ * of its cells are marker glyphs (`MARKER_RE`) or pure whitespace. Content-aware refinement of the
+ * ≥2-column shape check — our upstream is raw positioned text, so we must discard the glyph column
+ * ourselves (a bullet list `["•"," ","text"]` collapses to a single real column → not a table).
+ */
+function realColumnIndices(run: readonly PdfTextItem[][]): number[] {
+  const cols = run[0]!.length;
+  const real: number[] = [];
+  for (let k = 0; k < cols; k++) {
+    const cells = run.map((r) => r[k]!.str);
+    const nonData = cells.filter((c) => c.trim() === '' || MARKER_RE.test(c)).length;
+    if (nonData / cells.length < MARKER_COL_RATIO) real.push(k);
+  }
+  return real;
+}
+
 /** Detect aligned grids among the items and return them as reconstructed tables. */
 export function reconstructTables(
   items: readonly PdfTextItem[],
@@ -88,8 +112,12 @@ export function reconstructTables(
       j += 1;
     }
     const run = rows.slice(i, j);
-    if (run.length >= minRows) {
-      tables.push({ rows: run.map((r) => r.map((it) => it.str)), items: run.flat() });
+    // Guard A (#91): strip marker/whitespace columns; a genuine table needs ≥ 2 DATA columns.
+    // A rejected run pushes nothing → its items stay in the text stream (non-destructive, ADR-2).
+    const realCols = realColumnIndices(run);
+    if (run.length >= minRows && realCols.length >= 2) {
+      const grid = run.map((r) => realCols.map((k) => r[k]!.str));
+      tables.push({ rows: grid, items: run.flat() });
       i = j;
     } else {
       i += 1;
