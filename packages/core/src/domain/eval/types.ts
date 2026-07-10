@@ -10,11 +10,31 @@ import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { Grader } from '../graders/types.js';
 
 /** One gold-labeled evaluation case. */
+/**
+ * Query-class label (ROADMAP.md M19 — GraphRAG Stage 1). Reported per-stratum so a
+ * graph win on relational strata is not masked by a local-fact tie (arXiv:2506.05690).
+ */
+export type EvalStratum = 'local_fact' | 'global_sensemaking' | 'multi_hop';
+
 export interface EvalCase {
   readonly id: string;
   readonly question: string;
   /** Known-relevant ids (chunk `id` by default; `document_id` when matchOn='document_id'). */
   readonly gold_chunk_ids: readonly string[];
+  /** M19: optional query-class label. Absent → the case buckets under `all` in by_stratum. */
+  readonly stratum?: EvalStratum;
+}
+
+/** Per-stratum metric block (M19). Same retrieval metrics as ConfigReport, over one stratum. */
+export interface StratumMetrics {
+  readonly recall_at_k: number;
+  readonly mrr: number;
+  readonly precision_at_k: number;
+  readonly hit_rate_at_k: number;
+  readonly ndcg_at_k: number;
+  readonly faithfulness: number | null;
+  readonly evaluated: number;
+  readonly errored: number;
 }
 
 /** A committed evaluation dataset. */
@@ -64,6 +84,9 @@ export interface ConfigReport {
   /** Up to 3 error messages from errored cases, for diagnosis (empty when none). */
   readonly error_samples: readonly string[];
   readonly latency_ms: number;
+  /** M19: per-query-class breakdown. Keyed by stratum, or `all` for stratum-less cases.
+   * Optional so baselines persisted before M19 still parse; the evaluator always sets it. */
+  readonly by_stratum?: Readonly<Record<string, StratumMetrics>>;
 }
 
 /** The full comparison report. */
