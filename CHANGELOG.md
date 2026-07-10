@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- PDF hi_res (docling) — **optional** docling backend for `ingest_mode=hi_res` PDFs closes the table-structure / layout / scanned gap: a pure DoclingDocument→chunk mapping (tables → `content_type='table'` with markdown + grid; page headers/footers dropped) + an async docling-serve client (stdlib fetch). **Weak-coupled**: opt-in via `THEORAG_DOCLING_URL`, fail-soft to the fast path, zero new npm dependency, domain never imports docling. (docling-hires-backend, ROADMAP-v3 M4)
 
 ### Changed
 
