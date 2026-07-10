@@ -591,4 +591,391 @@ describe('connectors routes (M12 T4.3)', () => {
     });
   });
 
+  // ROADMAP-v4 M0 — Dropbox connect route (OAuth2-refresh, same shape as Google Drive).
+  describe('dropbox connect (v4 M0)', () => {
+    async function dbxConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/dropbox/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('test_dropbox_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await dbxConnect(app, { collection_id: col.id, refresh_token: 'dbx-super-secret-refresh' });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super-secret'); // token never echoed
+      expect(body['provider_id']).toBe('dropbox');
+      expect(body['workspace_id']).toBe('default');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super-secret'); // encrypted at rest
+    });
+
+    it('test_dropbox_connect_missing_refresh_token_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await dbxConnect(app, { collection_id: 'col_1' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+    });
+
+    it('test_dropbox_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = {
+        'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      };
+      const verifier: AuthVerifier = {
+        resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null),
+        verify: (t) => Promise.resolve(t in principals),
+      };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/dropbox/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it('test_dropbox_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = {
+          'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+        };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({
+          queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier,
+          connectionsRepository: createInMemoryConnectionsRepository(),
+          collectionsRepository: createInMemoryCollectionsRepository(),
+        });
+        const res = await app.request('/v1/connectors/dropbox/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+        });
+        expect(res.status).toBe(503);
+        expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
+  });
+
+  // ROADMAP-v4 M5 — Zendesk connect route (api-key axis: subdomain + email + api_token config blob).
+  describe('zendesk connect (v4 M5)', () => {
+    async function zc(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/zendesk/connect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    }
+    const ok = { subdomain: 'acme', email: 'a@b.c' };
+    it('test_zendesk_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await zc(app, { collection_id: col.id, api_token: 'zd_super_secret', ...ok });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super_secret');
+      expect(body['provider_id']).toBe('zendesk');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super_secret');
+    });
+    it('test_zendesk_connect_missing_api_token_is_422', async () => {
+      const res = await zc(createApp({ queue: makeFakeQueue() }), { collection_id: 'c', ...ok });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_api_token');
+    });
+    it('test_zendesk_connect_rejects_email_with_slash_422', async () => {
+      const res = await zc(createApp({ queue: makeFakeQueue() }), { collection_id: 'c', subdomain: 'acme', email: 'user@d/admin', api_token: 't' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_email');
+    });
+    it('test_zendesk_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/zendesk/connect', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' }, body: JSON.stringify({ collection_id: 'c', api_token: 't', ...ok }) });
+      expect(res.status).toBe(403);
+    });
+    it('test_zendesk_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = { 'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] } };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({ queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier, connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository: createInMemoryCollectionsRepository() });
+        const res = await app.request('/v1/connectors/zendesk/connect', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' }, body: JSON.stringify({ collection_id: 'c', api_token: 't', ...ok }) });
+        expect(res.status).toBe(503);
+      } finally { if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey; }
+    });
+  });
+
+  // ROADMAP-v4 M4 — Box connect route (OAuth2-refresh, same shape as Dropbox).
+  describe('box connect (v4 M4)', () => {
+    async function bxc(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/box/connect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    }
+    it('test_box_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await bxc(app, { collection_id: col.id, refresh_token: 'box_super_secret' });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super_secret');
+      expect(body['provider_id']).toBe('box');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super_secret');
+    });
+    it('test_box_connect_missing_refresh_token_is_422', async () => {
+      const res = await bxc(createApp({ queue: makeFakeQueue() }), { collection_id: 'c' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+    });
+    it('test_box_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/box/connect', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' }, body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }) });
+      expect(res.status).toBe(403);
+    });
+    it('test_box_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = { 'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] } };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({ queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier, connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository: createInMemoryCollectionsRepository() });
+        const res = await app.request('/v1/connectors/box/connect', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' }, body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }) });
+        expect(res.status).toBe(503);
+      } finally { if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey; }
+    });
+  });
+
+  // ROADMAP-v4 M3 — Salesforce connect route (config axis: refresh_token + instance_url + object + fields).
+  describe('salesforce connect (v4 M3)', () => {
+    async function sfConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/salesforce/connect', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+    }
+    const ok = { instance_url: 'https://x.my.salesforce.com', object: 'Case', fields: ['Subject'] };
+
+    it('test_salesforce_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await sfConnect(app, { collection_id: col.id, refresh_token: 'sf_super_secret', ...ok });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super_secret');
+      expect(body['provider_id']).toBe('salesforce');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super_secret');
+    });
+
+    it('test_salesforce_connect_missing_instance_url_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', object: 'Case', fields: ['Subject'] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_instance_url');
+    });
+
+    it('test_salesforce_connect_rejects_injection_in_object_or_fields_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', instance_url: 'https://x.my', object: "Case WHERE Id != ''", fields: ['Subject'] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_object');
+    });
+
+    it('test_salesforce_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/salesforce/connect', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r', ...ok }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it('test_salesforce_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = { 'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] } };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({ queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier, connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository: createInMemoryCollectionsRepository() });
+        const res = await app.request('/v1/connectors/salesforce/connect', {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', refresh_token: 'r', ...ok }),
+        });
+        expect(res.status).toBe(503);
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
+  });
+
+  // ROADMAP-v4 M2 — GitHub connect route (api-key axis: token + repos config blob).
+  describe('github connect (v4 M2)', () => {
+    async function ghConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/github/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('test_github_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await ghConnect(app, { collection_id: col.id, token: 'ghp_super_secret', repos: ['o/r'] });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super_secret');
+      expect(body['provider_id']).toBe('github');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super_secret');
+    });
+
+    it('test_github_connect_missing_token_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await ghConnect(app, { collection_id: 'col_1', repos: ['o/r'] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_token');
+    });
+
+    it('test_github_connect_missing_repos_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await ghConnect(app, { collection_id: 'col_1', token: 't', repos: [] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_repos');
+    });
+
+    it('test_github_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = {
+        'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/github/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', token: 't', repos: ['o/r'] }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it('test_github_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = {
+          'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+        };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({
+          queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier,
+          connectionsRepository: createInMemoryConnectionsRepository(),
+          collectionsRepository: createInMemoryCollectionsRepository(),
+        });
+        const res = await app.request('/v1/connectors/github/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', token: 't', repos: ['o/r'] }),
+        });
+        expect(res.status).toBe(503);
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
+  });
+
+  // ROADMAP-v4 M1 — Gmail connect route (Google OAuth2-refresh, same shape as Dropbox).
+  describe('gmail connect (v4 M1)', () => {
+    async function gmConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/gmail/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
+
+    it('test_gmail_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await gmConnect(app, { collection_id: col.id, refresh_token: 'gmail-super-secret-refresh' });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super-secret');
+      expect(body['provider_id']).toBe('gmail');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super-secret');
+    });
+
+    it('test_gmail_connect_missing_refresh_token_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await gmConnect(app, { collection_id: 'col_1' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_refresh_token');
+    });
+
+    it('test_gmail_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = {
+        'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] },
+      };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/gmail/connect', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it('test_gmail_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = {
+          'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+        };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({
+          queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier,
+          connectionsRepository: createInMemoryConnectionsRepository(),
+          collectionsRepository: createInMemoryCollectionsRepository(),
+        });
+        const res = await app.request('/v1/connectors/gmail/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+        });
+        expect(res.status).toBe(503);
+        expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
+  });
+
 });
