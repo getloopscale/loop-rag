@@ -12,6 +12,11 @@
 > plan carries `milestone_id: M<N>` in its frontmatter; `cycle-release` flips `[ ] → [x]`
 > post-merge and writes `.claude/knowledge-base/roadmap-runs/M<N>-{date}.md`.
 
+> **Progress (2026-07-10):** M0–M3 delivered and READY_TO_MERGE on `develop` (multimodal
+> chunk-typing, audio, video, and hi-res tables/images). **M4 (Fast vs Hi-res ingest tiers)
+> is the final remaining milestone** — it packages the M1–M3 heavy paths behind a caller-facing
+> `ingest_mode` knob.
+
 ## Why v2, why now
 
 ROADMAP v1 (M0–M18) is **fully delivered**: the Corrective + Self-Reflective RAG answer-quality
@@ -86,7 +91,7 @@ M0 (content-type foundation) ──▶ M1 (audio) ──▶ M2 (video, reuses au
 
 ---
 
-## M0 — [ ] Multimodal chunk-typing foundation — `content_type` end-to-end
+## M0 — [x] Multimodal chunk-typing foundation — `content_type` end-to-end
 
 **Objective:** Make every chunk carry its media type (`text|audio|image|table|video`) end-to-end so
 retrieval responses and metadata filters are modality-aware. Persist `content_type` at chunk
@@ -100,19 +105,19 @@ filter. This is the enabling milestone — small, no new deps, proves the seam o
 already own.
 
 **Definition of Done:**
-- [ ] `chunks.content_type` column added (migration) with `text` default + backfill; `metadata.content_type` written at chunk construction (`insert-chunks-embeddings.ts`).
-- [ ] Retrieval response `content_type` sourced from the persisted value (not the string default), via the existing resolver (`content-type.ts`).
-- [ ] Metadata-filter parity extended so `content_type` is a filterable field (`$eq`/`$in`) reusing the M4 filter engine.
-- [ ] OCR image loader tags its chunks `content_type='image'` (first non-text proof).
-- [ ] Integration test against real Postgres: ingest a PNG → chunks stored `content_type='image'` → modality-filtered retrieval returns them; a text doc stays `text`.
-- [ ] `pnpm -r test` + typecheck + lint green; CHANGELOG updated; `/review` = READY_TO_MERGE.
+- [x] `chunks.content_type` column added (migration) with `text` default + backfill; `metadata.content_type` written at chunk construction (`insert-chunks-embeddings.ts`).
+- [x] Retrieval response `content_type` sourced from the persisted value (not the string default), via the existing resolver (`content-type.ts`).
+- [x] Metadata-filter parity extended so `content_type` is a filterable field (`$eq`/`$in`) reusing the M4 filter engine.
+- [x] OCR image loader tags its chunks `content_type='image'` (first non-text proof).
+- [x] Integration test against real Postgres: ingest a PNG → chunks stored `content_type='image'` → modality-filtered retrieval returns them; a text doc stays `text`.
+- [x] `pnpm -r test` + typecheck + lint green; CHANGELOG updated; `/review` = READY_TO_MERGE.
 
 **Dependencies:** none (extends M4 filter engine + M10 `content_type` field).
 **milestone_id (for the plan):** `M0`
 
 ---
 
-## M1 — [ ] Audio transcription — `TranscriptionProvider` port + audio loader
+## M1 — [x] Audio transcription — `TranscriptionProvider` port + audio loader
 
 **Objective:** Ingest audio files (mp3/wav/m4a/…) by transcribing spoken content to text, then
 flowing the transcript through the existing chunk→embed→store pipeline with
@@ -125,21 +130,21 @@ M7 provider-selection pattern verbatim, the M0 typing foundation, and the `audio
 already in `mode.ts`. One new port + one new loader; no pipeline change.
 
 **Definition of Done:**
-- [ ] `TranscriptionProvider` port in `looprag` (domain): `transcribe(audio: Buffer, opts?): Promise<{ text; segments? }>`; stub impl for tests; OpenAI Whisper-class impl behind `LOOPRAG_TRANSCRIPTION_PROVIDER` (mirrors `selectEmbedder`).
-- [ ] `audio-loader` registered in `MIME_TO_LOADER` for audio MIME types; emits `LoadedChunk`s with `meta.content_type='audio'` (+ segment timestamps in meta when the provider returns them).
-- [ ] Transcript flows through the unchanged parse→chunk→embed→store path; chunks stored `content_type='audio'`.
-- [ ] Async lifecycle + cost: transcription is a bounded, cancellable stage; failure is a typed error (never a 500), respecting the #74 state-machine + fail-fast discipline.
-- [ ] Unit tests with a **stub transcription provider** (deterministic, no real API); real-provider path gated behind env like other integration tests.
-- [ ] Integration test (real PG): ingest a short audio clip → transcript chunks stored `content_type='audio'` → retrieval returns them; modality filter `content_type='audio'` works.
-- [ ] `self_check`/`corrective` (v1 answer-quality) work over audio-sourced chunks (no regression).
-- [ ] SDK + OpenAPI updated (audio MIME accepted on ingest); CHANGELOG; `/review` = READY_TO_MERGE.
+- [x] `TranscriptionProvider` port in `looprag` (domain): `transcribe(audio: Buffer, opts?): Promise<{ text; segments? }>`; stub impl for tests; OpenAI Whisper-class impl behind `LOOPRAG_TRANSCRIPTION_PROVIDER` (mirrors `selectEmbedder`).
+- [x] `audio-loader` registered in `MIME_TO_LOADER` for audio MIME types; emits `LoadedChunk`s with `meta.content_type='audio'` (+ segment timestamps in meta when the provider returns them).
+- [x] Transcript flows through the unchanged parse→chunk→embed→store path; chunks stored `content_type='audio'`.
+- [x] Async lifecycle + cost: transcription is a bounded, cancellable stage; failure is a typed error (never a 500), respecting the #74 state-machine + fail-fast discipline.
+- [x] Unit tests with a **stub transcription provider** (deterministic, no real API); real-provider path gated behind env like other integration tests.
+- [x] Integration test (real PG): ingest a short audio clip → transcript chunks stored `content_type='audio'` → retrieval returns them; modality filter `content_type='audio'` works.
+- [x] `self_check`/`corrective` (v1 answer-quality) work over audio-sourced chunks (no regression).
+- [x] SDK + OpenAPI updated (audio MIME accepted on ingest); CHANGELOG; `/review` = READY_TO_MERGE.
 
 **Dependencies:** M0 (typing foundation).
 **milestone_id (for the plan):** `M1`
 
 ---
 
-## M2 — [ ] Video indexing — visual + audio (reuses M1 transcription)
+## M2 — [x] Video indexing — visual + audio (reuses M1 transcription)
 
 **Objective:** Ingest video files with a caller-selectable mode (`audio_only | video_only |
 audio_video`, the existing `VideoModeSchema`): audio track → M1 transcription; visual track →
@@ -151,19 +156,19 @@ is frame extraction** (evaluate `ffmpeg`-class; challenge at deps-audit per Rule
 `VideoModeSchema` already exists. It is the composition of two solved sub-problems, not a new one.
 
 **Definition of Done:**
-- [ ] `video-loader` registered for video MIME types; honors `VideoModeSchema` mode.
-- [ ] Audio-track path delegates to the M1 `TranscriptionProvider`; visual path samples frames → OCR/caption → text (bounded frame budget; documented).
-- [ ] Chunks stored `content_type='video'` with `meta` distinguishing audio-derived vs frame-derived; segment/timestamp preserved when available.
-- [ ] Frame-extraction dependency evaluated at `/deps-audit` (CVE + Rule-9 justification vs hand-rolling); bounded resource use (no unbounded frame explosion).
-- [ ] Unit tests with stubbed transcription + a fake frame sampler (deterministic); integration test (real PG) on a short clip per mode.
-- [ ] SDK + OpenAPI updated; CHANGELOG; `/review` = READY_TO_MERGE.
+- [x] `video-loader` registered for video MIME types; honors `VideoModeSchema` mode.
+- [x] Audio-track path delegates to the M1 `TranscriptionProvider`; visual path samples frames → OCR/caption → text (bounded frame budget; documented).
+- [x] Chunks stored `content_type='video'` with `meta` distinguishing audio-derived vs frame-derived; segment/timestamp preserved when available.
+- [x] Frame-extraction dependency evaluated at `/deps-audit` (CVE + Rule-9 justification vs hand-rolling); bounded resource use (no unbounded frame explosion).
+- [x] Unit tests with stubbed transcription + a fake frame sampler (deterministic); integration test (real PG) on a short clip per mode.
+- [x] SDK + OpenAPI updated; CHANGELOG; `/review` = READY_TO_MERGE.
 
 **Dependencies:** M1 (audio transcription), M0 (typing).
 **milestone_id (for the plan):** `M2`
 
 ---
 
-## M3 — [ ] Hi-res extraction — tables + embedded images from PDF/Word/PPT
+## M3 — [x] Hi-res extraction — tables + embedded images from PDF/Word/PPT
 
 **Objective:** Extract **tables** (`content_type='table'`, structure-preserving — not the current
 best-effort CSV-as-text) and **embedded images** (OCR'd, `content_type='image'`) from PDF/Word/PPT
@@ -174,11 +179,19 @@ typed table chunks; embedded diagrams/screenshots become searchable via the exis
 structure-aware extractor. Closes Ragie's "Hi-res extracts text, images, AND tables" claim.
 
 **Definition of Done:**
-- [ ] Table extraction from PDF/Office → structured table chunks `content_type='table'` (preserve row/col structure in `meta`); evaluate `unstructured`-class Hi-res partitioning (reference project already cloned) vs a lighter lib at `/deps-audit`.
-- [ ] Embedded-image extraction from PDF/Office → existing OCR loader → `content_type='image'` chunks.
-- [ ] Text extraction unchanged/regression-free for docs with no tables/images (the M8 path still works).
-- [ ] Integration test (real PG): a table-heavy PDF → table chunks queryable by `content_type='table'`; a slide with a diagram → image chunk.
-- [ ] Dependency evaluated at `/deps-audit` (Rule 9 + CVE); CHANGELOG; `/review` = READY_TO_MERGE.
+- [x] Table extraction from PDF/Office → structured table chunks `content_type='table'` (preserve row/col structure in `meta`); evaluate `unstructured`-class Hi-res partitioning (reference project already cloned) vs a lighter lib at `/deps-audit`.
+- [x] Embedded-image extraction from PDF/Office → existing OCR loader → `content_type='image'` chunks.
+- [x] Text extraction unchanged/regression-free for docs with no tables/images (the M8 path still works).
+- [x] Integration test (real PG): a table-heavy PDF → table chunks queryable by `content_type='table'`; a slide with a diagram → image chunk.
+- [x] Dependency evaluated at `/deps-audit` (Rule 9 + CVE); CHANGELOG; `/review` = READY_TO_MERGE.
+
+**Delivered 2026-07-10** (READY_TO_MERGE on `develop`) — plan `hi-res-extraction`, review
+`.claude/knowledge-base/reviews/hi-res-extraction-review-2026-07-10.md`. Honest deviations:
+(1) **PDF tables deferred** (ADR D5) — Office (DOCX/PPTX/XLSX) tables ship; no reference extracts
+PDF tables without a heavy hi-res/VLM model, so the table e2e uses Office and PDF ships text +
+images only (followup, not a silent gap). (2) The planned `unstructured` reference was **not
+cloned**; discovery used `llama-index`/`r2r`/`anythingllm` + the installed `officeparser@7` AST →
+**zero new deps**. Followup test-debt: #84 (real PDF-image fixture), #85 (BMP decodability).
 
 **Dependencies:** M0 (typing).
 **milestone_id (for the plan):** `M3`
@@ -219,6 +232,6 @@ against. It is the caller-facing knob that packages the whole multimodal capabil
 
 ## Unresolved Questions
 
-- Transcription provider default: OpenAI `whisper-1` vs `gpt-4o-transcribe` (cost/quality) — resolve at M1 `/discover-plan`.
-- Table representation for embedding: linearized markdown table vs per-cell vs image-of-table — resolve at M3 `/discover-plan` (llama-index/unstructured prior art).
-- Whether video visual indexing should use frame-OCR only, or add a vision-caption model (a new LLM-provider call) — resolve at M2, biased to reuse OCR first (YAGNI).
+- ~~Transcription provider default: OpenAI `whisper-1` vs `gpt-4o-transcribe` (cost/quality)~~ — **resolved at M1**: `whisper-1`-class via the `TranscriptionProvider` port (env-swappable).
+- ~~Table representation for embedding: linearized markdown table vs per-cell vs image-of-table~~ — **resolved at M3**: linearized **markdown** in `text` + structured row/col in `meta.table` (llama-index pattern, ADR D2).
+- ~~Whether video visual indexing should use frame-OCR only, or add a vision-caption model~~ — **resolved at M2**: frame-**OCR** only (reuse the M0 OCR loader; vision-caption deferred, YAGNI).
