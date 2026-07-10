@@ -421,7 +421,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M19 — [ ] GraphRAG Stage 1 — eval-harness + pgvector entity/edge store + cheap extraction (prove-before-build)
+## M19 — [x] GraphRAG Stage 1 — eval-harness + pgvector entity/edge store + cheap extraction (prove-before-build)
 
 **Objective:** Build the measurement + storage foundation that DECIDES the GraphRAG go/no-go with data — no graph retriever yet. Three deliverables from the `graphrag-sota` blueprint (SHIPPABLE 98.2): (a) a **stratified eval-harness** (local-fact / global-sensemaking / multi-hop query sets + a metric that scores any `Retriever` against the current hybrid+rerank baseline), extending the M2 harness; (b) a **plain-pgvector** `graph_entities` + `graph_edges` store (workspace-scoped, entity embedding, `source_chunk_ids[]` on edges) — NO Neo4j / NO Apache AGE (proven unnecessary: MS graphrag clusters in-process, LightRAG keeps vectors in plain pgvector tables — blueprint Corner 2/4); (c) a **cheap extraction stage** (NLP / co-occurrence / noun-phrase, NOT a per-chunk LLM call — the ~75% indexing-cost driver the blueprint's D2 defers) wired into ingest behind a flag, idempotent and merge-by-name to fit M11 sha-dedup.
 
@@ -441,7 +441,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M20 — [ ] GraphRAG Stage 2 — graph retriever (recursive-CTE, bounded hop) behind the Retriever port — GATED on Stage-1 eval
+## M20 — [x] GraphRAG Stage 2 — graph retriever (recursive-CTE, bounded hop) behind the Retriever port — GATED on Stage-1 eval
 
 **Objective:** Implement `createGraphRetriever(): Retriever` — a **bounded expansion layer**: pgvector cosine over entity/edge embeddings → a **1-2 hop recursive-CTE traversal** (blueprint Corner 4 / D1: no cypher, no AGE) → chunks, behind the existing `Retriever` DIP port at `packages/core/src/domain/retrievers/types.ts` with zero pipeline rewrite (blueprint D4). Exposed as `strategy: 'graph'`, composing with the existing reranker / filter / recency post-retrieval. **GATED:** ship the retriever ONLY if M19's eval proves a win over the hybrid+rerank baseline on the relational strata; otherwise the milestone closes as a documented **NO-GO** (a valid, evidence-backed completion — the eval did its job).
 
