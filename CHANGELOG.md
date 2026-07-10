@@ -8,7 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Dogfood DF0: multi-surface scenario contract — the runner injects a real SDK client + an in-process MCP protocol invoker (`{ baseUrl, fetch, sdk, mcp }`) so one journey can be dogfooded via HTTP + SDK + MCP
+- Dogfood DF0: multi-surface scenario contract — the runner injects a real SDK client + an in-process MCP protocol invoker (`{ baseUrl, fetch, sdk, mcp }`) so one journey can be dogfooded via HTTP + SDK + MCP, proven by the `s000-multisurface-parity` scenario (create via fetch+SDK; MCP/SDK/HTTP list views agree — 4/4 on real Postgres)
 
 ### Changed
 
