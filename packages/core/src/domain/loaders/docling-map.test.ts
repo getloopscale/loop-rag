@@ -14,7 +14,7 @@ describe('mapDoclingToChunks (M4)', () => {
     const chunks = mapDoclingToChunks(doc);
     expect(chunks).toHaveLength(2);
     expect(chunks[0]!.text).toBe('A section heading');
-    expect(chunks[0]!.meta.contentType).toBeUndefined(); // plain text → no contentType
+    expect(chunks[0]!.contentType).toBeUndefined(); // plain text → no contentType
     expect(chunks[1]!.text).toBe('a paragraph of body');
   });
 
@@ -49,9 +49,9 @@ describe('mapDoclingToChunks (M4)', () => {
     };
     const chunks = mapDoclingToChunks(doc);
     expect(chunks).toHaveLength(1);
-    expect(chunks[0]!.meta.contentType).toBe('table');
-    expect(chunks[0]!.meta.table!.rows).toEqual([['H1', 'H2'], ['a', 'b']]);
-    expect(chunks[0]!.meta.table!.columns).toEqual(['H1', 'H2']); // column_header cells
+    expect(chunks[0]!.contentType).toBe('table');
+    expect(chunks[0]!.table!.rows).toEqual([['H1', 'H2'], ['a', 'b']]);
+    expect(chunks[0]!.table!.columns).toEqual(['H1', 'H2']); // column_header cells
     expect(chunks[0]!.text.length).toBeGreaterThan(0); // markdown rendered into text
   });
 
@@ -67,14 +67,14 @@ describe('mapDoclingToChunks (M4)', () => {
         },
       ],
     };
-    expect(mapDoclingToChunks(doc)[0]!.meta.table!.rows).toEqual([['Wide', 'Wide']]); // span repeated
+    expect(mapDoclingToChunks(doc)[0]!.table!.rows).toEqual([['Wide', 'Wide']]); // span repeated
   });
 
   it('test_map_picture_to_image_chunk', () => {
     const doc: DoclingDocument = { pictures: [{ caption: 'Figure 1: a chart' }] };
     const chunks = mapDoclingToChunks(doc);
     expect(chunks).toHaveLength(1);
-    expect(chunks[0]!.meta.contentType).toBe('image');
+    expect(chunks[0]!.contentType).toBe('image');
     expect(chunks[0]!.text).toBe('Figure 1: a chart');
   });
 
