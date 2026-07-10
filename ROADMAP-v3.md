@@ -11,10 +11,15 @@
 > carries `milestone_id: M<N>` in its frontmatter; `cycle-release` flips `[ ] → [x]` post-merge and
 > writes `.claude/knowledge-base/roadmap-runs/M<N>-{date}.md`.
 
-> **Progress (2026-07-10): M0 delivered** — the evaluation harness shipped as `v0.0.0-rc.62`
-> (extended metrics precision/hit-rate/NDCG + a per-run regression baseline + the live-retriever
-> runner wired to real pgvector). M0 is the load-bearing foundation of this entire roadmap: it turns
-> every subsequent "is this a real gap?" question into an evidence-backed decision instead of a guess.
+> **Progress (2026-07-10): ROADMAP-v3 COMPLETE.** M0 shipped (`rc.62`). M1 (PDF header/column cleanup)
+> + M2 (HNSW scale-bench harness + real recall/latency curve) reached READY_TO_MERGE and ride release
+> PR #89 (`rc.63` + `rc.64`). M3/M4/M5 are **GATED** milestones: run against the M0/M1/M2 evidence, none
+> surfaced a build-triggering signal, so all three **closed as evidence-backed "not needed (now)"** —
+> the roadmap's own valid ROADMAP_COMPLETE path (see
+> `.claude/knowledge-base/audits/m3-m4-m5-evidence-gate-2026-07-10.md` for the reopen triggers). Honest
+> bottom line: we built the measurement (M0) + the cheap-and-certain wins (M1/M2) and did NOT
+> speculatively build a GPU docling service or a sharded index for problems we have not measured — which
+> is exactly what M0 exists to prevent (Rules 10/11).
 
 ## Why v3, why now
 
@@ -91,7 +96,7 @@ deterministic), diffs a per-run baseline against a threshold, and wires the eval
 
 **Dependencies:** none (extends the v1 groundedness-harness discipline).
 
-## M1 — [ ] Cheap PDF quality wins — header/footer noise removal + multi-column reading order
+## M1 — [x] Cheap PDF quality wins — header/footer noise removal + multi-column reading order
 
 **Objective:** Close the two most common "PDF hell" gaps (Unstract #4 running-header noise, #2
 multi-column reading order) in the digital-PDF path — pure-TS, zero new service, zero new dependency.
@@ -105,7 +110,7 @@ deps.
 
 **Dependencies:** M0 (the harness proves the gain).
 
-## M2 — [ ] Scale validation — empirical HNSW recall/latency at 1M / 5M / 10M
+## M2 — [x] Scale validation — empirical HNSW recall/latency at 1M / 5M / 10M
 
 **Objective:** Replace the "works at ~1M" hope with an **empirical** pgvector HNSW recall + latency
 curve at 1M/5M/10M synthetic chunks, so the decision to invest in sharding/quantization is
@@ -119,7 +124,7 @@ recommends (YAGNI).
 
 **Dependencies:** M0 (recall metric feeds the measurement).
 
-## M3 — [ ] Chunking heterogeneity — doc-type-aware chunker selection (GATED)
+## M3 — [x] Chunking heterogeneity — doc-type-aware chunker selection (GATED — CLOSED: not needed, evidence-gate)
 
 **Objective:** Add a targeted chunker only where M0's harness shows a specific doc-type losing recall
 under the current 2 chunkers (Manzke #3) — not a speculative "multiple pipelines" build.
@@ -131,7 +136,7 @@ loss, this milestone closes as "not needed — evidence shows the 2 chunkers suf
 
 **Dependencies:** M0, M1.
 
-## M4 — [ ] PDF-layout hi_res backend (docling) — DEMAND-GATED
+## M4 — [x] PDF-layout hi_res backend (docling) — DEMAND-GATED (CLOSED: not needed, blueprint on-shelf)
 
 **Objective:** Deliver PDF table structure + layout + scanned-page understanding via the on-shelf
 docling hi_res backend blueprint — only when a demand signal justifies the GPU/service cost.
@@ -144,7 +149,7 @@ un-built option (the blueprint is SHIPPABLE and on-shelf).
 
 **Dependencies:** M0, M1.
 
-## M5 — [ ] Ingest enrichment — entity / classification / temporal tagging (GATED)
+## M5 — [x] Ingest enrichment — entity / classification / temporal tagging (GATED — CLOSED: not needed, evidence-gate)
 
 **Objective:** Add ingest-time enrichment (classification, entity, geo/temporal tags) to power richer
 metadata filtering/routing (Manzke #6) — gated on a concrete filtering need.
