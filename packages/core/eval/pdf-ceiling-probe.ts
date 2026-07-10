@@ -31,7 +31,8 @@ const OCR_GAP_CHARS = 200; // below this, the PDF has effectively no text layer 
 // FP proxy (which under-counts bullet columns). Mirrors the reconstructTables guards on strings:
 // strip marker/whitespace columns, then require ≥2 surviving columns, not-all-prose, and variation.
 // Pre-fix this correctly reclassifies bullet-list "tables" as non-genuine (the proxy could not).
-const MARKER_RE = /^\s*(?:[•·▪◦‣*\-–]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
+// Kept in sync with `packages/core/src/domain/loaders/pdf-tables.ts` MARKER_RE (independent oracle, #91).
+const MARKER_RE = /^\s*(?:[•·▪▫◦‣∙◆◇○●■□▶►▸▹➤➜➔➙→⇒»›★☆✓✔*–—\-]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
 function isGenuineDataTable(rows: readonly string[][]): boolean {
   if (rows.length === 0) return false;
   const ncols = Math.max(...rows.map((r) => r.length));
