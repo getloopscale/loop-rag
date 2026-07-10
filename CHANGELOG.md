@@ -8,9 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Eval harness — extended the offline `looprag/eval` retrieval metrics with **precision@k**, **hit-rate@k**, and **NDCG@k** (alongside recall@k / MRR), now reported per config in the comparison report. Pure, deterministic, zero new dependencies. (eval-harness-live-wiring)
-- Eval harness — pure **regression baseline diff** (`compareToBaseline`): flags any config/metric that dropped from a committed baseline beyond a per-metric threshold; a config absent from the baseline is never a false regression. (eval-harness-live-wiring)
-- Eval harness — **live-retriever runner** (`pnpm --filter looprag eval:live`): wires the evaluator to the real `createVectorRetriever` over a labeled corpus (gold matched by `document_id`), persists a per-run baseline, and diffs the next run against it (absent baseline → first-run write; corrupt baseline → fail-fast). Proven against real pgvector. (eval-harness-live-wiring)
 
 ### Changed
 
@@ -21,6 +18,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.62] - 2026-07-10
+
+### Added
+- Eval harness — extended the offline `looprag/eval` retrieval metrics with **precision@k**, **hit-rate@k**, and **NDCG@k** (alongside recall@k / MRR), now reported per config in the comparison report. Pure, deterministic, zero new dependencies. (eval-harness-live-wiring)
+- Eval harness — pure **regression baseline diff** (`compareToBaseline`): flags any config/metric that dropped from a committed baseline beyond a per-metric threshold; a config absent from the baseline is never a false regression. (eval-harness-live-wiring)
+- Eval harness — **live-retriever runner** (`pnpm --filter looprag eval:live`): wires the evaluator to the real `createVectorRetriever` over a labeled corpus (gold matched by `document_id`), persists a per-run baseline, and diffs the next run against it (absent baseline → first-run write; corrupt baseline → fail-fast). Proven against real pgvector. (eval-harness-live-wiring)
 
 ## [0.0.0-rc.61] - 2026-07-10
 
