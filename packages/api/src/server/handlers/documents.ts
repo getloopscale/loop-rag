@@ -67,14 +67,24 @@ import {
 export type { DocumentVersionCreatedEmitter };
 
 /**
- * Supported ingest modes per ADR D9. MVP accepts only 'fast'; 'hi_res' and
- * 'agentic_ocr' are schema-aware but rejected at the handler with 422 until
- * the lib's pipeline.ingest gains those code paths (backlog
- * `r4-api-documents-mode-validation` originally, now absorbed here per
- * F-xval-2 / F-tests-4).
+ * Supported ingest tiers (ROADMAP-v2 M4, ADR D2). `fast` (default) = text-only
+ * light extraction; `hi_res` = M3 tables/images. `agentic_ocr` remains
+ * schema-aware but rejected (YAGNI — only fast/hi_res ship).
  */
 export type IngestMode = 'fast' | 'hi_res' | 'agentic_ocr';
-const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast']);
+const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast', 'hi_res']);
+
+/**
+ * ROADMAP-v2 M4 — resolve a caller-supplied `mode`/`ingest_mode` value to an allowed
+ * IngestMode. Returns the default `fast` for `undefined`/empty; `null` for any
+ * present-but-unsupported value (a non-string object form, `agentic_ocr`, or a typo) so
+ * the handler can 422. EC-2: an object (MediaModeParam) form is rejected here, not crashed.
+ */
+export function resolveIngestMode(raw: unknown): IngestMode | null {
+  if (raw === undefined || raw === '') return 'fast';
+  if (typeof raw === 'string' && ALLOWED_MODES.has(raw as IngestMode)) return raw as IngestMode;
+  return null;
+}
 
 /**
  * F-dom-4 fix: per-handler body size cap. Raw content beyond this bound
@@ -195,15 +205,24 @@ async function parseMultipartUpload(
       videoLoaderOverride = videoLoaderMapFor(mime, parsedMode.data);
     }
   }
+  // ROADMAP-v2 M4 — resolve the ingest tier (default `fast`). EC-2: a present-but-invalid
+  // value (unknown string / object form) → 422 before any loader runs.
+  const ingestMode = resolveIngestMode(body['ingest_mode']);
+  if (ingestMode === null) {
+    return c.json(
+      { error: 'invalid_ingest_mode', detail: 'ingest_mode must be fast or hi_res' },
+      422,
+    );
+  }
   let content: string;
-  // ROADMAP-v2 M3 — a hi-res MIME (office/pdf) is HETEROGENEOUS (text + table +
-  // image chunks). Run the loader once via fileToChunks and persist the structured
-  // chunks so the worker replays them (preserving per-chunk content_type); flattening
-  // to text would collapse tables/images to `text`. `content` stays the flattened
-  // text (raw_content — used for dedupe + element extraction, which are text-shaped).
+  // ROADMAP-v2 M3/M4 — a hi-res MIME (office/pdf) is HETEROGENEOUS (text + table + image).
+  // Only in the `hi_res` tier do we run the structured extraction (fileToChunks) + persist the
+  // chunks for the worker to replay. In `fast` (default) the loader takes the text-only path
+  // (fileToText → textOnly loaders, no OCR) so latency matches the pre-M3 path (EC-1: a
+  // non-hi-res MIME with `hi_res` simply falls through to fileToText — never an error).
   let loadedChunksJson: string | undefined;
   try {
-    if (isHiResMime(mime)) {
+    if (ingestMode === 'hi_res' && isHiResMime(mime)) {
       const chunks = await fileToChunks(buf, mime, file.name);
       content = chunks.map((ch) => ch.text).join('\n');
       loadedChunksJson = JSON.stringify(chunks);
@@ -230,6 +249,8 @@ async function parseMultipartUpload(
   // Attach the structured chunks (hi-res only) so the worker's replay loader
   // reconstructs per-chunk modality instead of re-parsing flattened text.
   if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
+  // M4 — persist the resolved tier for auditability/metering (D4/D5).
+  metadata['ingest_mode'] = ingestMode;
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.

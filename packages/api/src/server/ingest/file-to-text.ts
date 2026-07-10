@@ -33,7 +33,14 @@ export class FileParseError extends Error {
 // since Buffer extends both input types.
 type AnyLoader = Loader<Buffer> | Loader<Buffer | string>;
 
-const MIME_TO_LOADER: Record<string, () => AnyLoader> = {
+/** ROADMAP-v2 M4 — loader factories accept an optional `{ textOnly }` so the fast tier can
+ * request the cheap text-only path. Factories that don't support it ignore the arg. */
+interface LoaderFactoryOptions {
+  textOnly?: boolean;
+}
+type LoaderFactory = (opts?: LoaderFactoryOptions) => AnyLoader;
+
+const MIME_TO_LOADER: Record<string, LoaderFactory> = {
   'text/plain': createTxtLoader,
   'text/markdown': createRemarkMdLoader,
   'text/html': createRehypeHtmlLoader,
@@ -43,8 +50,9 @@ const MIME_TO_LOADER: Record<string, () => AnyLoader> = {
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': createOfficeLoader, // pptx
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': createOfficeLoader, // xlsx
   'text/csv': createCsvLoader,
-  'image/png': createOcrLoader,
-  'image/jpeg': createOcrLoader,
+  // OCR loader has no `textOnly` option — wrap as a 0-arg factory so it fits LoaderFactory.
+  'image/png': () => createOcrLoader(),
+  'image/jpeg': () => createOcrLoader(),
   // ROADMAP-v2 M1 — audio ingest via Whisper transcription. OpenAI accepts
   // flac/mp3/mp4/mpeg/m4a/ogg/wav/webm; these are the common browser/upload MIMEs.
   // ADR D6: thread the real extension + MIME to the loader so a wav/m4a/flac upload
@@ -177,14 +185,16 @@ export async function fileToChunks(
   buf: Buffer,
   mime: string,
   filename: string,
-  loaderMap: Record<string, () => AnyLoader> = MIME_TO_LOADER,
+  loaderMap: Record<string, LoaderFactory> = MIME_TO_LOADER,
+  // ROADMAP-v2 M4 — the fast tier requests the text-only loader path (skip OCR/images/tables).
+  textOnly = false,
 ): Promise<LoadedChunkDto[]> {
   const factory = loaderMap[mime];
   if (factory === undefined) {
     throw new FileParseError(`Unsupported file type: ${mime} (file: ${filename})`);
   }
   try {
-    const loader = factory();
+    const loader = factory(textOnly ? { textOnly: true } : undefined);
     const out: LoadedChunkDto[] = [];
     for await (const chunk of loader.load(buf)) {
       out.push({
@@ -210,8 +220,9 @@ export async function fileToText(
   // Test seam (DI): override the loader dispatch map so a failure path (e.g. a
   // throwing audio transcription) can be exercised deterministically WITHOUT
   // mutating global env. Production callers omit it and use the real registry.
-  loaderMap: Record<string, () => AnyLoader> = MIME_TO_LOADER,
+  loaderMap: Record<string, LoaderFactory> = MIME_TO_LOADER,
 ): Promise<string> {
-  const chunks = await fileToChunks(buf, mime, filename, loaderMap);
+  // fileToText is the fast-tier extraction: text-only (skip OCR/images/tables).
+  const chunks = await fileToChunks(buf, mime, filename, loaderMap, true);
   return chunks.map((c) => c.text).join('\n');
 }
