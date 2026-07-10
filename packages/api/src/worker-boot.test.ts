@@ -191,6 +191,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       confluence: () => mk('confluence'),
       jira: () => mk('jira'),
       dropbox: () => mk('dropbox'),
+      gmail: () => mk('gmail'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -208,6 +209,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('jira', 'atl-tok').providerId).toBe('jira');
     // ROADMAP-v4 M0: dropbox dispatches to the Dropbox connector (OAuth2-refresh).
     expect(factory('dropbox', 'dbx-tok').providerId).toBe('dropbox');
+    // ROADMAP-v4 M1: gmail dispatches to the Gmail connector (Google OAuth2-refresh).
+    expect(factory('gmail', 'g-tok').providerId).toBe('gmail');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -239,6 +242,10 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(dbx('dropbox')).toBe(dropbox);
     expect(dbx('dropbox')).not.toBe(google);
     expect(buildTokenServiceFor({ google })('dropbox')).toBe(google); // env absent → graceful fallback
+
+    // ROADMAP-v4 M1: gmail reuses the SAME Google service as Drive (one Google app, ADR-2).
+    expect(buildTokenServiceFor({ google })('gmail')).toBe(google);
+    expect(buildTokenServiceFor({ microsoft })('gmail')).toBe(microsoft); // no google → graceful fallback
     // env absent → confluence/jira gracefully fall back (a deploy without Atlassian creds).
     expect(buildTokenServiceFor({ google })('confluence')).toBe(google);
 

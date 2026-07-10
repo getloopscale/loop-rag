@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, dropboxDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, dropboxDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -74,6 +74,14 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(dropboxDescriptor.tokenUrl).toBe('https://api.dropboxapi.com/oauth2/token');
     expect(dropboxDescriptor.authorizeParams.accessType).toBe('offline');
     expect(dropboxDescriptor.defaultScopes).toContain('files.content.read');
+  });
+
+  // ROADMAP-v4 M1 (T1.1) — Gmail descriptor: Google OAuth (reuses the Drive app), gmail.readonly scope.
+  it('test_gmail_descriptor_is_google_oauth_readonly', () => {
+    expect(gmailDescriptor.authMode).toBe('oauth2');
+    expect(gmailDescriptor.authorizationUrl).toContain('accounts.google.com');
+    expect(gmailDescriptor.authorizeParams.accessType).toBe('offline');
+    expect(gmailDescriptor.defaultScopes).toContain('https://www.googleapis.com/auth/gmail.readonly');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {

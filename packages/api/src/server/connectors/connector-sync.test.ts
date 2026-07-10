@@ -15,6 +15,7 @@ import { syncConnection, type ConnectorSyncDeps } from './connector-sync.js';
 import { createCredentialVault } from './credential-vault.js';
 import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
 import { createDropboxConnector, type DropboxClient } from './dropbox-connector.js';
+import { createGmailConnector, type GmailClient } from './gmail-connector.js';
 import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
@@ -68,6 +69,31 @@ async function seedDropboxConnection(
   const conn = await connectionsRepo.create(WS, {
     collection_id: COL,
     provider_id: 'dropbox',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeGmail(over: Partial<GmailClient> = {}): GmailClient {
+  return {
+    listMessageIds: vi.fn(async () => []),
+    getLatestHistoryId: vi.fn(async () => 'H1'),
+    listHistory: vi.fn(async () => ({ addedIds: [], deletedIds: [], newHistoryId: 'H2' })),
+    getMessage: vi.fn(async (id: string) => ({ subject: `S-${id}`, from: 'a@b.c', date: 'd', body: `body-${id}`, bodyIsHtml: false })),
+    ...over,
+  };
+}
+
+async function seedGmailConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+  const enc = vault.encrypt(JSON.stringify(cred));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'gmail',
     encrypted_credentials: enc.ciphertext,
     credentials_iv: enc.iv,
     credentials_tag: enc.tag,
@@ -889,5 +915,63 @@ describe('connector-sync — Dropbox (v4 M0 T2.3)', () => {
     const id = await seedDropboxConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked'); // fail-closed
+  });
+});
+
+describe('connector-sync — Gmail (v4 M1 T2.3)', () => {
+  it('test_gmail_sync_ingests_each_message_with_external_id', async () => {
+    const gm = fakeGmail({ listMessageIds: vi.fn(async () => ['m1', 'm2']), getLatestHistoryId: vi.fn(async () => 'H10') });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGmailConnector(gm) });
+    const id = await seedGmailConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'm1')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'm2')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('H10'); // historyId baseline persisted
+  });
+
+  it('test_gmail_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const gm1 = fakeGmail({
+      listMessageIds: vi.fn(async () => ['m1']),
+      getMessage: vi.fn(async () => ({ subject: 'S', from: 'a', date: 'd', body: 'v1', bodyIsHtml: false })),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGmailConnector(gm1) });
+    const id = await seedGmailConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'm1'))?.version).toBe(1);
+
+    const gm2 = fakeGmail({
+      listHistory: vi.fn(async () => ({ addedIds: ['m1'], deletedIds: [], newHistoryId: 'H3' })),
+      getMessage: vi.fn(async () => ({ subject: 'S', from: 'a', date: 'd', body: 'v2 CHANGED', bodyIsHtml: false })),
+    });
+    const res = await syncConnection({ ...d, connectorFactory: () => createGmailConnector(gm2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'm1'))?.version).toBe(2);
+  });
+
+  it('test_gmail_deleted_message_deletes_document', async () => {
+    const gm1 = fakeGmail({ listMessageIds: vi.fn(async () => ['m1']) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createGmailConnector(gm1) });
+    const id = await seedGmailConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    const doc = await documentsRepo.checkExternalId(WS, COL, 'm1');
+    expect(doc).toBeDefined();
+
+    const gm2 = fakeGmail({ listHistory: vi.fn(async () => ({ addedIds: [], deletedIds: ['m1'], newHistoryId: 'H9' })) });
+    const res = await syncConnection({ ...d, connectorFactory: () => createGmailConnector(gm2) }, WS, id);
+    expect(res.deleted).toBe(1);
+    expect(await documentsRepo.get(WS, doc!.id)).toBeUndefined();
+  });
+
+  it('test_gmail_revoked_token_flips_status_and_skips', async () => {
+    const revokedSvc: OAuthTokenService = {
+      resolveAccessToken: vi.fn(async () => {
+        throw new OAuthRevokedError('google refresh revoked', 'revoked');
+      }),
+    };
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createGmailConnector(fakeGmail()) }, revokedSvc);
+    const id = await seedGmailConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
   });
 });
