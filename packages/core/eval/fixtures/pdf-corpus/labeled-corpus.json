@@ -1,0 +1,8 @@
+{
+  "_note": "Seed labeled corpus for the M1 PDF-cleanup recall proof (ROADMAP-v3 north-star). Gold labels are DOCUMENT IDs of the ingested r2r 10-Ks (uber_2021 / lyft_2021). Ingest with the cleaned vs. current loader and compare recall@k via eval:live — the cleanup must never regress. Honestly a SEED (grow toward 200+ questions).",
+  "k": 5,
+  "cases": [
+    { "id": "uber-1", "question": "What were Uber's total revenues and how are they segmented?", "gold_chunk_ids": ["<uber_2021-document_id>"] },
+    { "id": "lyft-1", "question": "What are Lyft's principal risk factors for the fiscal year?", "gold_chunk_ids": ["<lyft_2021-document_id>"] }
+  ]
+}
