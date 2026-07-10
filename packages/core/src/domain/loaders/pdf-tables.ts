@@ -14,6 +14,7 @@ const DEFAULT_MIN_ROWS = 3;
 const ROW_TOL_FACTOR = 0.6; // same-row if |Δy| ≤ ROW_TOL_FACTOR × median item height
 const COL_ALIGN_TOL = 15; // px spread allowed on a column's left edge across a run
 const MARKER_COL_RATIO = 0.8; // a column is "non-data" if ≥80% of its cells are markers/whitespace (#91 Guard A)
+const LONG_TEXT_MEDIAN_CHARS = 40; // a column whose MEDIAN cell length ≥ this is prose, not tabular (#91 Guard B)
 
 /**
  * A cell is a marker (bullet / ordinal) — decoration, not tabular data (#91 blueprint T1).
@@ -90,6 +91,21 @@ function realColumnIndices(run: readonly PdfTextItem[][]): number[] {
   return real;
 }
 
+/** Median trimmed-cell character length of a column (Guard B, #91). Median resists one long outlier cell. */
+function medianCellLen(cells: readonly string[]): number {
+  const lens = cells.map((c) => c.trim().length).sort((a, b) => a - b);
+  return lens[Math.floor(lens.length / 2)] ?? 0;
+}
+
+/**
+ * Guard B (#91): a run is prose (not a table) when EVERY surviving column is long-text
+ * (median cell length ≥ LONG_TEXT_MEDIAN_CHARS). Requiring ALL columns to be long preserves a
+ * mixed table (a long label column + a short numeric column survives — the numeric median is short).
+ */
+function isAllLongText(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
+  return realCols.every((k) => medianCellLen(run.map((r) => r[k]!.str)) >= LONG_TEXT_MEDIAN_CHARS);
+}
+
 /** Detect aligned grids among the items and return them as reconstructed tables. */
 export function reconstructTables(
   items: readonly PdfTextItem[],
@@ -113,9 +129,10 @@ export function reconstructTables(
     }
     const run = rows.slice(i, j);
     // Guard A (#91): strip marker/whitespace columns; a genuine table needs ≥ 2 DATA columns.
+    // Guard B (#91): reject if EVERY surviving column is long-text prose (median ≥ threshold).
     // A rejected run pushes nothing → its items stay in the text stream (non-destructive, ADR-2).
     const realCols = realColumnIndices(run);
-    if (run.length >= minRows && realCols.length >= 2) {
+    if (run.length >= minRows && realCols.length >= 2 && !isAllLongText(run, realCols)) {
       const grid = run.map((r) => realCols.map((k) => r[k]!.str));
       tables.push({ rows: grid, items: run.flat() });
       i = j;
