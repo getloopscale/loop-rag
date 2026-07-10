@@ -136,7 +136,8 @@
     "db:push": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPRAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push",
     "db:push:ci": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPRAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push --force",
     "db:generate": "drizzle-kit generate",
-    "publish:check": "npm publish --dry-run --tag next"
+    "publish:check": "npm publish --dry-run --tag next",
+    "eval:live": "node --import tsx eval/run-live.ts"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",

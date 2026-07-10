@@ -1,7 +1,7 @@
 /** Barrel for `looprag/eval` (M2 eval-harness). */
 export { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
 export { runEvaluation } from './evaluator.js';
-export { compareToBaseline } from './baseline.js';
+export { compareToBaseline, parseBaseline } from './baseline.js';
 export type { MetricThresholds, Regression, RegressableMetric } from './baseline.js';
 export type {
   ConfigReport,
