@@ -125,6 +125,41 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     return c.json(presentConnection(conn), 201);
   });
 
+  // ROADMAP-v4 M0: Dropbox connect. Same OAuth2-refresh shape as Google Drive — the
+  // connect flow carries the long-lived refresh_token; the first sync refreshes the
+  // access token. The token is encrypted before persistence and never echoed (Rule 8).
+  app.post('/v1/connectors/dropbox/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Dropbox OAuth refresh_token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'dropbox',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
   // M13: Notion connect. Notion has NO refresh_token — the OAuth exchange yields a
   // long-lived access token. We store it with a far-future expiry so the shared
   // OAuthTokenService never attempts a (nonexistent) refresh, proving the token

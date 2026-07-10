@@ -190,6 +190,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       slack: () => mk('slack'),
       confluence: () => mk('confluence'),
       jira: () => mk('jira'),
+      dropbox: () => mk('dropbox'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -205,6 +206,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // M18: confluence + jira dispatch to their own connectors (Atlassian refresh axis).
     expect(factory('confluence', 'atl-tok').providerId).toBe('confluence');
     expect(factory('jira', 'atl-tok').providerId).toBe('jira');
+    // ROADMAP-v4 M0: dropbox dispatches to the Dropbox connector (OAuth2-refresh).
+    expect(factory('dropbox', 'dbx-tok').providerId).toBe('dropbox');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -229,6 +232,13 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(atl('confluence')).toBe(atlassian);
     expect(atl('jira')).toBe(atlassian);
     expect(atl('confluence')).not.toBe(google); // explicitly NOT the fallback
+
+    // ROADMAP-v4 M0 (load-bearing): dropbox uses its OWN service, NOT the google fallback.
+    const dropbox = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    const dbx = buildTokenServiceFor({ google, microsoft, dropbox });
+    expect(dbx('dropbox')).toBe(dropbox);
+    expect(dbx('dropbox')).not.toBe(google);
+    expect(buildTokenServiceFor({ google })('dropbox')).toBe(google); // env absent → graceful fallback
     // env absent → confluence/jira gracefully fall back (a deploy without Atlassian creds).
     expect(buildTokenServiceFor({ google })('confluence')).toBe(google);
 

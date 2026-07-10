@@ -14,6 +14,8 @@ import { createInMemoryDocumentsRepository } from '../store/documents-store.js';
 import { syncConnection, type ConnectorSyncDeps } from './connector-sync.js';
 import { createCredentialVault } from './credential-vault.js';
 import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
+import { createDropboxConnector, type DropboxClient } from './dropbox-connector.js';
+import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
 import { createNotionConnector } from './notion-connector.js';
@@ -46,6 +48,31 @@ function fakeDrive(over: Partial<DriveClient> = {}): DriveClient {
     exportText: vi.fn(async (id: string) => `content-of-${id}`),
     ...over,
   };
+}
+
+function fakeDropbox(over: Partial<DropboxClient> = {}): DropboxClient {
+  return {
+    listFiles: vi.fn(async () => []),
+    getLatestCursor: vi.fn(async () => 'dbx-cur-1'),
+    listChanges: vi.fn(async () => ({ changes: [], newCursor: 'dbx-cur-2' })),
+    download: vi.fn(async (path: string) => Buffer.from(`content-of-${path}`)),
+    ...over,
+  };
+}
+
+async function seedDropboxConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+  const enc = vault.encrypt(JSON.stringify(cred));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'dropbox',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
 }
 
 async function seedConnection(
@@ -794,5 +821,73 @@ describe('connector-sync (M12 T4.2)', () => {
     const res2 = await syncConnection(d, WS, conn.id);
     expect(res2.bumped).toBe(0);
     expect((await documentsRepo.checkExternalId(WS, COL, '10001'))?.version).toBe(v1);
+  });
+});
+
+describe('connector-sync — Dropbox (v4 M0 T2.3)', () => {
+  it('test_dropbox_sync_ingests_each_file_with_external_id', async () => {
+    const dbx = fakeDropbox({
+      listFiles: vi.fn(async () => [
+        { path: '/a.txt', name: 'a.txt' },
+        { path: '/b.md', name: 'b.md' },
+      ]),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createDropboxConnector(dbx) });
+    const id = await seedDropboxConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, '/a.txt')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, '/b.md')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('dbx-cur-1'); // baseline cursor persisted
+  });
+
+  it('test_dropbox_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const dbx1 = fakeDropbox({
+      listFiles: vi.fn(async () => [{ path: '/a.txt', name: 'a.txt' }]),
+      download: vi.fn(async () => Buffer.from('v1')),
+    });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createDropboxConnector(dbx1) });
+    const id = await seedDropboxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, '/a.txt'))?.version).toBe(1);
+
+    const dbx2 = fakeDropbox({
+      listChanges: vi.fn(async () => ({
+        changes: [{ path: '/a.txt', removed: false, file: { path: '/a.txt', name: 'a.txt' } }],
+        newCursor: 'dbx-cur-3',
+      })),
+      download: vi.fn(async () => Buffer.from('v2 CHANGED')),
+    });
+    const res = await syncConnection({ ...d, connectorFactory: () => createDropboxConnector(dbx2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, '/a.txt'))?.version).toBe(2);
+  });
+
+  it('test_dropbox_removed_source_deletes_document', async () => {
+    const dbx1 = fakeDropbox({ listFiles: vi.fn(async () => [{ path: '/a.txt', name: 'a.txt' }]) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createDropboxConnector(dbx1) });
+    const id = await seedDropboxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    const doc = await documentsRepo.checkExternalId(WS, COL, '/a.txt');
+    expect(doc).toBeDefined();
+
+    const dbx2 = fakeDropbox({
+      listChanges: vi.fn(async () => ({ changes: [{ path: '/a.txt', removed: true }], newCursor: 'dbx-cur-9' })),
+    });
+    const res = await syncConnection({ ...d, connectorFactory: () => createDropboxConnector(dbx2) }, WS, id);
+    expect(res.deleted).toBe(1);
+    expect(await documentsRepo.get(WS, doc!.id)).toBeUndefined();
+  });
+
+  it('test_dropbox_revoked_token_flips_status_and_skips', async () => {
+    const revokedSvc: OAuthTokenService = {
+      resolveAccessToken: vi.fn(async () => {
+        throw new OAuthRevokedError('refresh token revoked', 'revoked');
+      }),
+    };
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createDropboxConnector(fakeDropbox()) }, revokedSvc);
+    const id = await seedDropboxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked'); // fail-closed
   });
 });

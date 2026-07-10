@@ -546,6 +546,8 @@ export interface ConnectorBuilderSet {
   /** M18: the confluence + jira builders receive the resolved Atlassian access token. */
   readonly confluence: (credentialMaterial: string) => Connector;
   readonly jira: (credentialMaterial: string) => Connector;
+  /** ROADMAP-v4 M0: the dropbox builder receives the resolved OAuth access token. */
+  readonly dropbox: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -575,7 +577,9 @@ export function buildConnectorFactory(
                     ? builders.confluence
                     : providerId === 'jira'
                       ? builders.jira
-                      : undefined;
+                      : providerId === 'dropbox'
+                        ? builders.dropbox
+                        : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -605,6 +609,7 @@ export function buildTokenServiceFor(services: {
   readonly google?: OAuthTokenService;
   readonly microsoft?: OAuthTokenService;
   readonly atlassian?: OAuthTokenService;
+  readonly dropbox?: OAuthTokenService;
 }): (providerId: string) => OAuthTokenService | undefined {
   const fallback = services.google ?? services.microsoft;
   return (providerId) => {
@@ -619,7 +624,9 @@ export function buildTokenServiceFor(services: {
           ? services.google ?? fallback
           : providerId === 'confluence' || providerId === 'jira'
             ? services.atlassian ?? fallback
-            : fallback; // notion (never refreshes) + any other OAuth provider
+            : providerId === 'dropbox'
+              ? services.dropbox ?? fallback // v4 M0: Dropbox's own refresher (explicit, no wrong-endpoint drift)
+              : fallback; // notion (never refreshes) + any other OAuth provider
     if (service === undefined) {
       throw new Error(
         `buildTokenServiceFor: OAuth provider "${providerId}" has no configured token service`,
@@ -736,6 +743,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const mClientSecret = deps.env['MICROSOFT_OAUTH_CLIENT_SECRET'];
   const aClientId = deps.env['ATLASSIAN_OAUTH_CLIENT_ID'];
   const aClientSecret = deps.env['ATLASSIAN_OAUTH_CLIENT_SECRET'];
+  const dClientId = deps.env['DROPBOX_OAUTH_CLIENT_ID'];
+  const dClientSecret = deps.env['DROPBOX_OAUTH_CLIENT_SECRET'];
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
@@ -743,7 +752,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -766,6 +775,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/confluence-connector.js'),
         import('./server/connectors/jira-client.js'),
         import('./server/connectors/jira-connector.js'),
+        import('./server/connectors/dropbox-token-refresher.js'),
+        import('./server/connectors/dropbox-client.js'),
+        import('./server/connectors/dropbox-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -795,6 +807,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       aClientId != null && aClientId !== '' && aClientSecret != null && aClientSecret !== ''
         ? createOAuthTokenService({
             refresher: createAtlassianTokenRefresher({ clientId: aClientId, clientSecret: aClientSecret }),
+          })
+        : undefined;
+    // ROADMAP-v4 M0: Dropbox's own OAuth2-refresh service (long-lived, non-rotating refresh_token).
+    const dTokenService =
+      dClientId != null && dClientId !== '' && dClientSecret != null && dClientSecret !== ''
+        ? createOAuthTokenService({
+            refresher: createDropboxTokenRefresher({ clientId: dClientId, clientSecret: dClientSecret }),
           })
         : undefined;
     const connectionsRepo = createPostgresConnectionsRepository(pool);
@@ -844,6 +863,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       // lazily resolves + caches the cloudId from that token (ADR-5).
       confluence: (token) => createConfluenceConnector(createConfluenceClient(token)),
       jira: (token) => createJiraConnector(createJiraClient(token)),
+      // ROADMAP-v4 M0: dropbox receives the resolved OAuth access token.
+      dropbox: (token) => createDropboxConnector(createDropboxClient({ accessToken: token })),
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
     // Google refresher when wired; notion (never-refreshing) uses whichever exists.
@@ -852,6 +873,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       ...(gTokenService !== undefined ? { google: gTokenService } : {}),
       ...(mTokenService !== undefined ? { microsoft: mTokenService } : {}),
       ...(aTokenService !== undefined ? { atlassian: aTokenService } : {}),
+      ...(dTokenService !== undefined ? { dropbox: dTokenService } : {}),
     });
     connectorSync = (payload): Promise<void> =>
       syncConnection(
