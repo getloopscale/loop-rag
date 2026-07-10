@@ -5,9 +5,16 @@
  * queue return 503 before reaching validation. We test both paths: when queue
  * is absent (503) and validation-specific paths where possible.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const sampleDocx = (): Buffer =>
+  readFileSync(fileURLToPath(new URL('../../../core/tests/integration/loaders/fixtures/sample.docx', import.meta.url)));
 
 describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)', () => {
   function makeApp() { return createApp({}); }
@@ -194,6 +201,72 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
     const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
     expect(res.status).toBe(422);
     expect(((await res.json()) as { error: string }).error).toBe('invalid_ingest_mode');
+  });
+
+  // ROADMAP-v2 M4 — hi_res on a real docx routes through the structured path (fileToChunks),
+  // persisting metadata.loaded_chunks for the worker's replay loader (HTTP routing proof).
+  it('hi_res on a real docx upload routes to structured extraction (loaded_chunks persisted)', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const app = createApp({ queue: mockQueue as never });
+    const colRes = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'hi-res-docx-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const form = new FormData();
+    form.append('file', new Blob([sampleDocx()], { type: DOCX_MIME }), 'sample.docx');
+    form.append('collection_id', col.id);
+    form.append('ingest_mode', 'hi_res');
+    const res = await app.request('/v1/documents', { method: 'POST', body: form });
+    expect([200, 202]).toContain(res.status);
+    const doc = (await res.json()) as { metadata: Record<string, unknown> };
+    expect(doc.metadata['ingest_mode']).toBe('hi_res');
+    expect(typeof doc.metadata['loaded_chunks']).toBe('string'); // structured routing reached
+    expect((doc.metadata['loaded_chunks'] as string).length).toBeGreaterThan(0);
+  });
+
+  it('fast (default) on a real docx upload is text-only (no loaded_chunks)', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const app = createApp({ queue: mockQueue as never });
+    const colRes = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'fast-docx-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const form = new FormData();
+    form.append('file', new Blob([sampleDocx()], { type: DOCX_MIME }), 'sample.docx');
+    form.append('collection_id', col.id);
+    // no ingest_mode → default fast
+    const res = await app.request('/v1/documents', { method: 'POST', body: form });
+    expect([200, 202]).toContain(res.status);
+    const doc = (await res.json()) as { metadata: Record<string, unknown> };
+    expect(doc.metadata['ingest_mode']).toBe('fast');
+    expect(doc.metadata['loaded_chunks']).toBeUndefined(); // text-only, no structured sidecar
+  });
+
+  // SECURITY (M4 review M4-DOM-01) — a caller cannot smuggle server-owned loaded_chunks
+  // via the multipart metadata JSON; the server strips it before setting its own.
+  it('strips a caller-supplied loaded_chunks from multipart metadata (no injection)', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const app = createApp({ queue: mockQueue as never });
+    const colRes = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'metadata-smuggle-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const form = new FormData();
+    form.append('file', new Blob(['hello world'], { type: 'text/plain' }), 'test.txt');
+    form.append('collection_id', col.id);
+    // attacker tries to inject structured table chunks via the metadata field, in fast mode
+    form.append('metadata', JSON.stringify({ loaded_chunks: JSON.stringify([{ text: 'FORGED', meta: { contentType: 'table' } }]) }));
+    const res = await app.request('/v1/documents', { method: 'POST', body: form });
+    expect([200, 202]).toContain(res.status);
+    const doc = (await res.json()) as { metadata: Record<string, unknown> };
+    // fast text upload → the server set no loaded_chunks, and the caller's was stripped
+    expect(doc.metadata['loaded_chunks']).toBeUndefined();
   });
 
   // EC-4: file field validation — tested via isSupportedMime unit test

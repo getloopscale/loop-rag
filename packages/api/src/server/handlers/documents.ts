@@ -205,9 +205,10 @@ async function parseMultipartUpload(
       videoLoaderOverride = videoLoaderMapFor(mime, parsedMode.data);
     }
   }
-  // ROADMAP-v2 M4 — resolve the ingest tier (default `fast`). EC-2: a present-but-invalid
-  // value (unknown string / object form) → 422 before any loader runs.
-  const ingestMode = resolveIngestMode(body['ingest_mode']);
+  // ROADMAP-v2 M4 — resolve the ingest tier (default `fast`). Accept BOTH the multipart
+  // `ingest_mode` form field and the `mode` alias (F-1 cross-surface consistency). EC-2: a
+  // present-but-invalid value (unknown string / object form) → 422 before any loader runs.
+  const ingestMode = resolveIngestMode(body['ingest_mode'] ?? body['mode']);
   if (ingestMode === null) {
     return c.json(
       { error: 'invalid_ingest_mode', detail: 'ingest_mode must be fast or hi_res' },
@@ -246,6 +247,12 @@ async function parseMultipartUpload(
       return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
     }
   }
+  // SECURITY (M4 review M4-DOM-01) — `loaded_chunks` and `ingest_mode` are server-owned:
+  // strip any caller-supplied values from the parsed multipart metadata BEFORE setting the
+  // real ones, so a caller cannot smuggle attacker-chosen structured chunks (content_type,
+  // table text) that the worker's replay loader would trust in `fast` mode.
+  delete metadata['loaded_chunks'];
+  delete metadata['ingest_mode'];
   // Attach the structured chunks (hi-res only) so the worker's replay loader
   // reconstructs per-chunk modality instead of re-parsing flattened text.
   if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
@@ -433,13 +440,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         413,
       );
     }
-    // F-xval-2 / F-tests-4 fix: mode validation per ADR D9
-    const mode: IngestMode = body.mode ?? 'fast';
-    if (!ALLOWED_MODES.has(mode)) {
-      return c.json(
-        { error: 'mode_not_supported', mode, supported: Array.from(ALLOWED_MODES) },
-        422,
-      );
+    // M4 (review F-1) — unified tier resolution across ALL surfaces via resolveIngestMode
+    // (default fast; null → 422 invalid_ingest_mode for unknown/object/agentic_ocr values).
+    const mode = resolveIngestMode(body.mode);
+    if (mode === null) {
+      return c.json({ error: 'invalid_ingest_mode', detail: 'mode must be fast or hi_res' }, 422);
     }
     const hash = sha256(body.content);
     // r4-api-worker-pipeline-wiring: persist raw_content in metadata so
@@ -484,13 +489,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.url !== 'string') {
       return c.json({ error: 'invalid_url', detail: 'url must be a string' }, 422);
     }
-    // F-xval-2 / F-tests-4 fix: mode validation per ADR D9
-    const mode: IngestMode = body.mode ?? 'fast';
-    if (!ALLOWED_MODES.has(mode)) {
-      return c.json(
-        { error: 'mode_not_supported', mode, supported: Array.from(ALLOWED_MODES) },
-        422,
-      );
+    // M4 (review F-1) — unified tier resolution across ALL surfaces via resolveIngestMode
+    // (default fast; null → 422 invalid_ingest_mode for unknown/object/agentic_ocr values).
+    const mode = resolveIngestMode(body.mode);
+    if (mode === null) {
+      return c.json({ error: 'invalid_ingest_mode', detail: 'mode must be fast or hi_res' }, 422);
     }
 
     // EC-1: SSRF guard BEFORE fetch — pinned DNS to prevent TOCTOU rebinding

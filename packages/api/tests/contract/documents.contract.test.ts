@@ -435,7 +435,7 @@ describe('POST mode validation + body cap (F-xval-2 / F-tests-4 / F-dom-4)', () 
   });
 
   // `agentic_ocr` remains schema-aware but rejected (YAGNI — only fast/hi_res ship).
-  it('M4: mode=agentic_ocr → 422 mode_not_supported', async () => {
+  it('M4: mode=agentic_ocr → 422 invalid_ingest_mode', async () => {
     const queue = makeFakeQueue();
     const app = createApp({ queue });
     const res = await app.request('/v1/documents/raw', {
@@ -449,7 +449,7 @@ describe('POST mode validation + body cap (F-xval-2 / F-tests-4 / F-dom-4)', () 
       }),
     });
     expect(res.status).toBe(422);
-    expect(((await res.json()) as { error: string }).error).toBe('mode_not_supported');
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_ingest_mode');
   });
 
   it('F-xval-2: mode=fast → 202 (default mode accepted)', async () => {
