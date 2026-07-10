@@ -58,7 +58,7 @@ const documentsContentRouteDefs = [
   }),
   createRoute({
     method: 'put', path: '/v1/documents/{id}/file', security: ocSEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any() }) } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any(), ingest_mode: oz.string().optional() }) } } } },
     responses: {
       202: { description: 'File replaced; re-ingest enqueued', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       404: { description: 'Not found', content: { 'application/json': { schema: ocErr } } },
