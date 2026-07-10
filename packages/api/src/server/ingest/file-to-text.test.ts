@@ -196,6 +196,23 @@ describe('fileToChunks + isHiResMime (ROADMAP-v2 M3 — structured upload path)'
     expect(isHiResMime('video/mp4')).toBe(false);
   });
 
+  it('fileToText requests the text-only loader path (M4 fast tier)', async () => {
+    let receivedOpts: unknown;
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const factory = (opts?: { textOnly?: boolean }): Loader<Buffer> => {
+      receivedOpts = opts;
+      return {
+        // eslint-disable-next-line @typescript-eslint/require-await
+        async *load(): AsyncIterable<LoadedChunk> {
+          yield { text: 'plain text only', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
+        },
+      };
+    };
+    const text = await fileToText(Buffer.from('x'), docxMime, 'd.docx', { [docxMime]: factory });
+    expect(receivedOpts).toEqual({ textOnly: true }); // fast tier → text-only loader
+    expect(text).toContain('plain text only');
+  });
+
   it('fileToChunks preserves per-chunk contentType + table from the loader (via a stub loaderMap)', async () => {
     // Stub the office loader so the test is deterministic (no real officeparser).
     async function* stubLoad(): AsyncIterable<LoadedChunk> {
