@@ -14,6 +14,11 @@ export { createVideoLoader } from './video-loader.js';
 export type { VideoLoaderOptions } from './video-loader.js';
 // ROADMAP-v2 M3 — replays serialized LoadedChunks so upload-path per-chunk modality survives the worker.
 export { createReplayLoader } from './replay-loader.js';
+// ROADMAP-v3 M4 — optional docling hi_res PDF backend (weak-coupled: injectable convert, stdlib fetch).
+export { createDoclingLoader, createDoclingConvert } from './docling-loader.js';
+export type { DoclingConvert, DoclingLoaderOptions, DoclingConvertOptions } from './docling-loader.js';
+export { mapDoclingToChunks } from './docling-map.js';
+export type { DoclingDocument } from './docling-types.js';
 export type {
   LoadOptions,
   LoadedChunk,
