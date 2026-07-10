@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- GraphRAG Stage 1 (M19): pgvector-native `graph_entities` + `graph_edges` store, dependency-free heuristic entity/edge extraction wired into ingest (flag-gated), and a stratified eval-harness that records the hybrid+rerank baseline (no Neo4j/AGE)
 - Roadmap amended: added M19 GraphRAG Stage 1 (eval-harness + pgvector entity/edge store + cheap extraction) + M20 GraphRAG Stage 2 (gated recursive-CTE graph retriever) (`/roadmap-feature graphrag-stages`)
 
 ### Changed

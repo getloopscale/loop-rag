@@ -355,6 +355,70 @@ export const embeddings = pgTable(
   }),
 );
 
+// ROADMAP.md M19 (GraphRAG Stage 1, plan ADR D1) — pgvector-native knowledge-graph
+// store. Entities + edges are extracted cheaply (no per-chunk LLM) from chunks and
+// upserted idempotently; the M20 graph retriever traverses these with a recursive
+// CTE. No Neo4j / no Apache AGE. `embedding` is nullable — Stage 1 stores entities
+// without embeddings (kept cheap); M20 populates it when it needs a vector-first entry.
+export const graph_entities = pgTable(
+  'graph_entities',
+  {
+    id: text('id').primaryKey(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    name: text('name').notNull(),
+    normalized_name: text('normalized_name').notNull(),
+    type: text('type').notNull().default('entity'),
+    embedding: vector('embedding'),
+    mention_count: integer('mention_count').notNull().default(1),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perScopeName: uniqueIndex('graph_entities_scope_normalized_name').on(
+      table.workspace_id,
+      table.collection_id,
+      table.normalized_name,
+    ),
+    workspaceIdx: index('graph_entities_workspace_id').on(table.workspace_id),
+  }),
+);
+
+export const graph_edges = pgTable(
+  'graph_edges',
+  {
+    id: text('id').primaryKey(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    src_entity_id: text('src_entity_id')
+      .notNull()
+      .references(() => graph_entities.id, { onDelete: 'cascade' }),
+    dst_entity_id: text('dst_entity_id')
+      .notNull()
+      .references(() => graph_entities.id, { onDelete: 'cascade' }),
+    weight: integer('weight').notNull().default(1),
+    source_chunk_ids: text('source_chunk_ids')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perScopePair: uniqueIndex('graph_edges_scope_pair').on(
+      table.workspace_id,
+      table.collection_id,
+      table.src_entity_id,
+      table.dst_entity_id,
+    ),
+    srcIdx: index('graph_edges_workspace_src').on(table.workspace_id, table.src_entity_id),
+  }),
+);
+
 // r4-api-elements (R4.1.7): structural document elements (title/text/code/
 // table/figure/caption) with a char_index or bbox location. Sole writer is the
 // element-ingest orchestrator at the document-creation boundary; read-only API.
@@ -556,3 +620,5 @@ export type DocumentCheckpointRow = typeof document_checkpoints.$inferSelect;
 export type ConnectionRow = typeof connections.$inferSelect;
 export type CollectionQuotaRow = typeof collection_quotas.$inferSelect;
 export type QueryEventRow = typeof query_events.$inferSelect;
+export type GraphEntityRow = typeof graph_entities.$inferSelect;
+export type GraphEdgeRow = typeof graph_edges.$inferSelect;
