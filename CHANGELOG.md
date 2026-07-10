@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- PDF quality — coordinate-aware cleanup for digital PDFs: **running header/footer removal** (repeated top/bottom lines + page numbers stripped) and **multi-column reading-order** linearization, so multi-column and header-noisy PDFs no longer pollute chunks/embeddings. Pure-TS over the existing unpdf/pdfjs dep, **zero new dependency**. (pdf-noise-columns, ROADMAP-v3 M1)
 
 ### Changed
 
