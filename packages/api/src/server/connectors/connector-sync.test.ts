@@ -1141,6 +1141,21 @@ describe('connector-sync — Box (v4 M4 T2.3)', () => {
     expect((await documentsRepo.checkExternalId(WS, COL, 'f1'))?.version).toBe(2);
   });
 
+  it('test_box_rotated_refresh_token_is_persisted', async () => {
+    // Box rotates the refresh_token → the shared service returns `updated`; the sync must persist it.
+    const rotatingSvc: OAuthTokenService = {
+      resolveAccessToken: vi.fn(async () => ({ accessToken: 'at-2', updated: { accessToken: 'at-2', refreshToken: 'rt-ROTATED', expiresAt: Date.now() + 3_600_000 } })),
+    };
+    const bx = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }]) });
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createBoxConnector(bx) }, rotatingSvc);
+    const id = await seedBoxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    // the connection's encrypted credential was updated (rotated token persisted, not the seeded 'r').
+    const stored = await connectionsRepo.get(WS, id);
+    const decrypted = vault.decrypt({ ciphertext: stored!.encrypted_credentials, iv: stored!.credentials_iv, tag: stored!.credentials_tag });
+    expect(decrypted).toContain('rt-ROTATED');
+  });
+
   it('test_box_revoked_token_flips_status_and_skips', async () => {
     const revokedSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async () => { throw new OAuthRevokedError('box revoked', 'revoked'); }) };
     const { d, connectionsRepo } = deps({ connectorFactory: () => createBoxConnector(fakeBox()) }, revokedSvc);
