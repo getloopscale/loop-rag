@@ -35,6 +35,14 @@ describe('createDoclingLoader (M4)', () => {
     expect(chunks.some((c) => c.text === 'a paragraph')).toBe(true);
   });
 
+  it('test_loader_enriches_chunks_with_sourceUri_and_chunkIndex', async () => {
+    const loader = createDoclingLoader({ convert: () => Promise.resolve(FIXTURE) });
+    const chunks = await collect(loader.load(Buffer.from('%PDF-stub'), { sourceUri: 'file:///t.pdf' }));
+    // Every chunk satisfies the LoadedChunk contract: sourceUri + monotonic chunkIndex.
+    expect(chunks.every((c) => c.meta.sourceUri === 'file:///t.pdf')).toBe(true);
+    expect(chunks.map((c) => c.meta.chunkIndex)).toEqual(chunks.map((_c, i) => i));
+  });
+
   it('test_loader_convert_failure_raises_typed_LoaderError', async () => {
     const loader = createDoclingLoader({ convert: () => Promise.reject(new Error('docling 503')) });
     await expect(collect(loader.load(Buffer.from('%PDF-stub')))).rejects.toBeInstanceOf(LoaderError);

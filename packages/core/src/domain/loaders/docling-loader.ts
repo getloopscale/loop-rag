@@ -23,14 +23,28 @@ export interface DoclingLoaderOptions {
 /** A `Loader` that maps the injected `convert` output to `LoadedChunk[]`; failures are typed `LoaderError`. */
 export function createDoclingLoader(options: DoclingLoaderOptions): Loader<Buffer> {
   return {
-    async *load(input: Buffer, _opts?: LoadOptions): AsyncIterable<LoadedChunk> {
+    async *load(input: Buffer, opts?: LoadOptions): AsyncIterable<LoadedChunk> {
       let doc: DoclingDocument;
       try {
         doc = await options.convert(input, 'application/pdf');
       } catch (err) {
         throw new LoaderError('docling convert failed', err, { byteLength: input.length });
       }
-      for (const chunk of mapDoclingToChunks(doc)) yield chunk;
+      const sourceUri = opts?.sourceUri ?? 'memory://buffer';
+      let chunkIndex = 0;
+      // The mapping is loader-agnostic; the loader adds sourceUri/chunkIndex (LoadedChunk contract).
+      for (const c of mapDoclingToChunks(doc)) {
+        yield {
+          text: c.text,
+          meta: {
+            sourceUri,
+            chunkIndex,
+            ...(c.contentType !== undefined ? { contentType: c.contentType } : {}),
+            ...(c.table !== undefined ? { table: c.table } : {}),
+          },
+        };
+        chunkIndex += 1;
+      }
     },
   };
 }
