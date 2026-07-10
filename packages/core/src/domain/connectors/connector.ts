@@ -289,6 +289,23 @@ export const boxDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M5 — Zendesk provider descriptor. The NON-OAuth (api-key) axis (like S3/GitHub):
+ * a Zendesk API token is a STATIC credential (Basic auth `{email}/token:{apiToken}`) — no OAuth
+ * flow. The connection stores an encrypted `{subdomain, email, apiToken}` config blob; the sync
+ * skips the OAuth token service. The per-account base is `{subdomain}.zendesk.com`.
+ */
+export const zendeskDescriptor: ProviderDescriptor = {
+  providerId: 'zendesk',
+  displayName: 'Zendesk',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: '',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`

@@ -14,6 +14,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Conector GitHub: sincronize arquivos de texto/markdown de repositórios configurados (PAT/token) para uma coleção, com isolamento por workspace (ROADMAP-v4 M2)
 - Conector Salesforce: sincronize registros de um sObject configurado (SOQL) para uma coleção, com sync incremental por SystemModstamp e isolamento por workspace (ROADMAP-v4 M3)
 - Conector Box: sincronize arquivos de texto/markdown da conta Box (OAuth2) para uma coleção, com isolamento por workspace (ROADMAP-v4 M4)
+- Conector Zendesk: sincronize artigos do Help Center (API token) para uma coleção, com isolamento por workspace (ROADMAP-v4 M5)
 
 ### Changed
 
