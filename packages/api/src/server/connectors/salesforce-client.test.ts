@@ -74,4 +74,43 @@ describe('salesforce-client (M3 T1.2)', () => {
     const client = createSalesforceClient({ ...CFG, fetchImpl });
     await expect(client.queryIds('')).rejects.toMatchObject({ status: 400 });
   });
+
+  it('test_sustained_401_after_refresh_throws_no_loop', async () => {
+    // Both queries 401 → re-refresh once → still 401 → throw (no infinite loop).
+    let queryHits = 0;
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/services/oauth2/token')) return tokenResponse();
+      queryHits += 1;
+      return new Response('expired', { status: 401 });
+    }) as unknown as typeof fetch;
+    const client = createSalesforceClient({ ...CFG, fetchImpl });
+    await expect(client.queryIds('')).rejects.toMatchObject({ status: 401 });
+    expect(queryHits).toBe(2); // exactly one retry, then it throws
+  });
+
+  it('test_malformed_cursor_is_not_interpolated_into_soql', async () => {
+    // A non-ISO cursor (or injection attempt) must NOT reach the WHERE clause — full scan instead.
+    let querUrl = '';
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/services/oauth2/token')) return tokenResponse();
+      querUrl = url;
+      return queryResponse([]);
+    }) as unknown as typeof fetch;
+    const client = createSalesforceClient({ ...CFG, fetchImpl });
+    await client.queryIds("2026-07-01T00:00:00Z' OR '1'='1");
+    const soql = decodeURIComponent(querUrl.split('q=')[1] ?? '');
+    expect(soql).not.toContain("OR '1'='1"); // injection payload dropped
+    expect(soql).not.toContain('WHERE'); // malformed cursor → no WHERE (full scan)
+  });
+
+  it('test_getRecordText_json_stringifies_nested_object_field', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/services/oauth2/token')) return tokenResponse();
+      return queryResponse([{ Subject: 'Case', Description: { attributes: { type: 'Contact' }, Name: 'John' } }]);
+    }) as unknown as typeof fetch;
+    const client = createSalesforceClient({ ...CFG, fetchImpl });
+    const text = await client.getRecordText('001x');
+    expect(text).toContain('"Name":"John"'); // nested object JSON-stringified, not [object Object]
+    expect(text).not.toContain('[object Object]');
+  });
 });

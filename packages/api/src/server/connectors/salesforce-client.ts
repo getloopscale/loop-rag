@@ -65,7 +65,11 @@ export function createSalesforceClient(deps: SalesforceClientDeps): SalesforceCl
 
   return {
     async queryIds(sinceModstamp: string): Promise<{ ids: string[]; maxModstamp: string }> {
-      const where = sinceModstamp !== '' ? ` WHERE SystemModstamp > ${sinceModstamp}` : '';
+      // SOQL datetime literals are UNQUOTED — so validate the cursor is a well-formed ISO-8601
+      // datetime before interpolating (defense-in-depth vs SOQL injection). A malformed cursor
+      // (or an injection attempt) → omit the WHERE → a full scan (the sha-dedup keeps it cheap).
+      const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+      const where = ISO_DATETIME.test(sinceModstamp) ? ` WHERE SystemModstamp > ${sinceModstamp}` : '';
       const soql = `SELECT Id, SystemModstamp FROM ${deps.object}${where} ORDER BY SystemModstamp`;
       const body = await query(soql);
       const records = body.records ?? [];
