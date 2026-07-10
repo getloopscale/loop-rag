@@ -72,8 +72,12 @@ function* walk(nodes: OfficeNodeLike[]): Generator<WalkItem> {
       const grid = tableNodeToGrid(node);
       if (grid !== null && isEmittableTable(grid)) {
         yield { kind: 'table', grid };
+      } else if (grid !== null) {
+        // Degenerate table/sheet (single column/row) → keep its cell text (D3).
+        const flat = grid.rows.flat().join(' ').trim();
+        if (flat.length > 0) yield { kind: 'text', text: flat };
       } else if (typeof node.text === 'string' && node.text.trim().length > 0) {
-        yield { kind: 'text', text: node.text.trim() }; // degenerate table → text (D3)
+        yield { kind: 'text', text: node.text.trim() };
       }
     } else if (node.type !== undefined && TEXT_LEAF.has(node.type)) {
       if (typeof node.text === 'string' && node.text.trim().length > 0) {
