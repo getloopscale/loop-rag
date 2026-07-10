@@ -18,6 +18,7 @@ import { createDropboxConnector, type DropboxClient } from './dropbox-connector.
 import { createGmailConnector, type GmailClient } from './gmail-connector.js';
 import { createGithubConnector, parseGithubConfig, type GithubClient } from './github-connector.js';
 import { createSalesforceConnector, type SalesforceClient } from './salesforce-connector.js';
+import { createBoxConnector, type BoxClient } from './box-connector.js';
 import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
@@ -145,6 +146,17 @@ async function seedSalesforceConnection(
     credentials_iv: enc.iv,
     credentials_tag: enc.tag,
   });
+  return conn.id;
+}
+
+function fakeBox(over: Partial<BoxClient> = {}): BoxClient {
+  return { listFiles: vi.fn(async () => []), download: vi.fn(async (id: string) => Buffer.from(`content-of-${id}`)), ...over };
+}
+
+async function seedBoxConnection(connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>): Promise<string> {
+  const cred: OAuthCredential = { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 };
+  const enc = vault.encrypt(JSON.stringify(cred));
+  const conn = await connectionsRepo.create(WS, { collection_id: COL, provider_id: 'box', encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag });
   return conn.id;
 }
 
@@ -1103,5 +1115,37 @@ describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
     const res = await syncConnection({ ...d, connectorFactory: () => createSalesforceConnector(sf2) }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(2);
+  });
+});
+
+describe('connector-sync — Box (v4 M4 T2.3)', () => {
+  it('test_box_sync_ingests_each_file_with_external_id', async () => {
+    const bx = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }, { id: 'f2', name: 'b.md' }]) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createBoxConnector(bx) });
+    const id = await seedBoxConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'f1')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+
+  it('test_box_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const bx1 = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }]), download: vi.fn(async () => Buffer.from('v1')) });
+    const { d, connectionsRepo, documentsRepo } = deps({ connectorFactory: () => createBoxConnector(bx1) });
+    const id = await seedBoxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'f1'))?.version).toBe(1);
+    const bx2 = fakeBox({ listFiles: vi.fn(async () => [{ id: 'f1', name: 'a.txt' }]), download: vi.fn(async () => Buffer.from('v2 CHANGED')) });
+    const res = await syncConnection({ ...d, connectorFactory: () => createBoxConnector(bx2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'f1'))?.version).toBe(2);
+  });
+
+  it('test_box_revoked_token_flips_status_and_skips', async () => {
+    const revokedSvc: OAuthTokenService = { resolveAccessToken: vi.fn(async () => { throw new OAuthRevokedError('box revoked', 'revoked'); }) };
+    const { d, connectionsRepo } = deps({ connectorFactory: () => createBoxConnector(fakeBox()) }, revokedSvc);
+    const id = await seedBoxConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
   });
 });

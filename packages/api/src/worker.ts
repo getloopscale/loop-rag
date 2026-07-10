@@ -554,6 +554,8 @@ export interface ConnectorBuilderSet {
   readonly github: (credentialMaterial: string) => Connector;
   /** ROADMAP-v4 M3: the salesforce builder receives the raw decrypted config JSON (config axis, self-refresh). */
   readonly salesforce: (credentialMaterial: string) => Connector;
+  /** ROADMAP-v4 M4: the box builder receives the resolved OAuth access token. */
+  readonly box: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -591,7 +593,9 @@ export function buildConnectorFactory(
                             ? builders.github
                             : providerId === 'salesforce'
                               ? builders.salesforce
-                              : undefined;
+                              : providerId === 'box'
+                                ? builders.box
+                                : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -622,6 +626,7 @@ export function buildTokenServiceFor(services: {
   readonly microsoft?: OAuthTokenService;
   readonly atlassian?: OAuthTokenService;
   readonly dropbox?: OAuthTokenService;
+  readonly box?: OAuthTokenService;
 }): (providerId: string) => OAuthTokenService | undefined {
   const fallback = services.google ?? services.microsoft;
   return (providerId) => {
@@ -638,7 +643,9 @@ export function buildTokenServiceFor(services: {
             ? services.atlassian ?? fallback
             : providerId === 'dropbox'
               ? services.dropbox ?? fallback // v4 M0: Dropbox's own refresher (explicit, no wrong-endpoint drift)
-              : fallback; // notion (never refreshes) + any other OAuth provider
+              : providerId === 'box'
+                ? services.box ?? fallback // v4 M4: Box's own rotating-refresh service
+                : fallback; // notion (never refreshes) + any other OAuth provider
     if (service === undefined) {
       throw new Error(
         `buildTokenServiceFor: OAuth provider "${providerId}" has no configured token service`,
@@ -759,6 +766,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const dClientSecret = deps.env['DROPBOX_OAUTH_CLIENT_SECRET'];
   const sfClientId = deps.env['SALESFORCE_OAUTH_CLIENT_ID'] ?? '';
   const sfClientSecret = deps.env['SALESFORCE_OAUTH_CLIENT_SECRET'] ?? '';
+  const bxClientId = deps.env['BOX_OAUTH_CLIENT_ID'];
+  const bxClientSecret = deps.env['BOX_OAUTH_CLIENT_SECRET'];
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
@@ -766,7 +775,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { createBoxTokenRefresher }, { createBoxClient }, { createBoxConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -798,6 +807,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/github-connector.js'),
         import('./server/connectors/salesforce-client.js'),
         import('./server/connectors/salesforce-connector.js'),
+        import('./server/connectors/box-token-refresher.js'),
+        import('./server/connectors/box-client.js'),
+        import('./server/connectors/box-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -834,6 +846,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       dClientId != null && dClientId !== '' && dClientSecret != null && dClientSecret !== ''
         ? createOAuthTokenService({
             refresher: createDropboxTokenRefresher({ clientId: dClientId, clientSecret: dClientSecret }),
+          })
+        : undefined;
+    // ROADMAP-v4 M4: Box's own rotating-refresh service (the shared service persists the rotated token).
+    const bxTokenService =
+      bxClientId != null && bxClientId !== '' && bxClientSecret != null && bxClientSecret !== ''
+        ? createOAuthTokenService({
+            refresher: createBoxTokenRefresher({ clientId: bxClientId, clientSecret: bxClientSecret }),
           })
         : undefined;
     const connectionsRepo = createPostgresConnectionsRepository(pool);
@@ -887,6 +906,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       dropbox: (token) => createDropboxConnector(createDropboxClient({ accessToken: token })),
       // ROADMAP-v4 M1: gmail receives the resolved Google OAuth access token (reuses the Google app).
       gmail: (token) => createGmailConnector(createGmailClient(token)),
+      // ROADMAP-v4 M4: box receives the resolved OAuth access token (rotating refresh).
+      box: (token) => createBoxConnector(createBoxClient({ accessToken: token })),
       // ROADMAP-v4 M2: github receives the raw decrypted config JSON (api-key axis, like s3).
       github: (cred) => {
         const cfg = parseGithubConfig(cred);
@@ -908,6 +929,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       ...(mTokenService !== undefined ? { microsoft: mTokenService } : {}),
       ...(aTokenService !== undefined ? { atlassian: aTokenService } : {}),
       ...(dTokenService !== undefined ? { dropbox: dTokenService } : {}),
+      ...(bxTokenService !== undefined ? { box: bxTokenService } : {}),
     });
     connectorSync = (payload): Promise<void> =>
       syncConnection(

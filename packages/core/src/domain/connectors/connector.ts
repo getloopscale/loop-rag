@@ -271,6 +271,24 @@ export const salesforceDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M4 — Box provider descriptor. OAuth2-refresh with a ROTATING refresh_token
+ * (like Microsoft 365 / Atlassian) — the shared OAuth token service persists the rotated
+ * credential on each refresh. Box has a FIXED API base (`api.box.com`), so unlike Salesforce
+ * it fits the shared token service cleanly. Grounded in
+ * `references/nango/packages/providers/providers.yaml` (Box OAuth endpoints).
+ */
+export const boxDescriptor: ProviderDescriptor = {
+  providerId: 'box',
+  displayName: 'Box',
+  authMode: 'oauth2',
+  authorizationUrl: 'https://account.box.com/api/oauth2/authorize',
+  tokenUrl: 'https://api.box.com/oauth2/token',
+  authorizeParams: { responseType: 'code', accessType: 'offline' },
+  defaultScopes: [],
+  apiBaseUrl: 'https://api.box.com',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`

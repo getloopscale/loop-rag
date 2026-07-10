@@ -194,6 +194,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       gmail: () => mk('gmail'),
       github: () => mk('github'),
       salesforce: () => mk('salesforce'),
+      box: () => mk('box'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -217,6 +218,8 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(factory('github', 'g-tok').providerId).toBe('github');
     // ROADMAP-v4 M3: salesforce dispatches to the Salesforce connector (config axis).
     expect(factory('salesforce', 'sf-tok').providerId).toBe('salesforce');
+    // ROADMAP-v4 M4: box dispatches to the Box connector (OAuth2-refresh).
+    expect(factory('box', 'bx-tok').providerId).toBe('box');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -248,6 +251,11 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(dbx('dropbox')).toBe(dropbox);
     expect(dbx('dropbox')).not.toBe(google);
     expect(buildTokenServiceFor({ google })('dropbox')).toBe(google); // env absent → graceful fallback
+
+    // ROADMAP-v4 M4: box uses its OWN rotating-refresh service, NOT the google fallback.
+    const box = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    expect(buildTokenServiceFor({ google, box })('box')).toBe(box);
+    expect(buildTokenServiceFor({ google, box })('box')).not.toBe(google);
 
     // ROADMAP-v4 M1: gmail reuses the SAME Google service as Drive (one Google app, ADR-2).
     expect(buildTokenServiceFor({ google })('gmail')).toBe(google);
