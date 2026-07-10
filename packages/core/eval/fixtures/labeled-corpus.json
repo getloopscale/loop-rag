@@ -1,0 +1,16 @@
+{
+  "_note": "Seed labeled corpus for `pnpm --filter @usetheo/rag eval:live`. Gold labels are DOCUMENT IDs (EC-1 — chunk ids are generated at ingest, unknowable here). Run against a target pgvector where these documents are already ingested; replace the placeholder gold_chunk_ids with your corpus's real document_ids. Honestly a SEED — grow it toward 200+ human-validated questions (blueprint R1).",
+  "k": 5,
+  "cases": [
+    {
+      "id": "seed-1",
+      "question": "What is the retrieval pre-filter and why does it matter at scale?",
+      "gold_chunk_ids": ["<replace-with-document_id>"]
+    },
+    {
+      "id": "seed-2",
+      "question": "How does per-verb scope enforcement close CWE-441?",
+      "gold_chunk_ids": ["<replace-with-document_id>"]
+    }
+  ]
+}
