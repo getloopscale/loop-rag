@@ -39,6 +39,14 @@ export class GmailApiError extends Error {
   }
 }
 
+/** Raised when a `historyId` is too old (Gmail 404) — the connector falls back to a full sync. */
+export class GmailHistoryExpiredError extends Error {
+  constructor(historyId: string) {
+    super(`Gmail historyId ${historyId} expired — a full re-sync is required`);
+    this.name = 'GmailHistoryExpiredError';
+  }
+}
+
 async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
   await Promise.resolve(); // satisfy require-await; keeps the AsyncIterable contract
   for (const item of items) yield item;
@@ -49,22 +57,32 @@ function messageRef(id: string, removed: boolean): SourceRef {
 }
 
 export function createGmailConnector(client: GmailClient): Connector {
+  async function fullSync(): Promise<DiscoverResult> {
+    // Enumerate all message ids + capture the mailbox historyId baseline.
+    const [ids, nextCursor] = await Promise.all([client.listMessageIds(), client.getLatestHistoryId()]);
+    return { sources: fromArray(ids.map((id) => messageRef(id, false))), nextCursor };
+  }
+
   return {
     providerId: 'gmail',
 
     async discover(cursor?: string): Promise<DiscoverResult> {
-      if (cursor === undefined || cursor === '') {
-        // First sync: enumerate all message ids + capture the mailbox historyId baseline.
-        const [ids, nextCursor] = await Promise.all([client.listMessageIds(), client.getLatestHistoryId()]);
-        return { sources: fromArray(ids.map((id) => messageRef(id, false))), nextCursor };
-      }
+      if (cursor === undefined || cursor === '') return fullSync();
       // Incremental sync: only the added/deleted deltas since the historyId.
-      const { addedIds, deletedIds, newHistoryId } = await client.listHistory(cursor);
+      let delta: { addedIds: string[]; deletedIds: string[]; newHistoryId: string };
+      try {
+        delta = await client.listHistory(cursor);
+      } catch (err) {
+        // An expired historyId (Gmail 404) → the cursor is unusable; fall back to a full sync
+        // (unchanged messages are cheap no-ops via the sha-dedup — no data loss).
+        if (err instanceof GmailHistoryExpiredError) return fullSync();
+        throw err;
+      }
       const sources = [
-        ...addedIds.map((id) => messageRef(id, false)),
-        ...deletedIds.map((id) => messageRef(id, true)),
+        ...delta.addedIds.map((id) => messageRef(id, false)),
+        ...delta.deletedIds.map((id) => messageRef(id, true)),
       ];
-      return { sources: fromArray(sources), nextCursor: newHistoryId };
+      return { sources: fromArray(sources), nextCursor: delta.newHistoryId };
     },
 
     async fetch(ref: SourceRef): Promise<SourceContent> {
