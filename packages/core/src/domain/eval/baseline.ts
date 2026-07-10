@@ -27,6 +27,27 @@ export interface Regression {
   readonly threshold: number;
 }
 
+/**
+ * Parse a baseline JSON string into an `EvalReport` (EC-2). Pure — no I/O.
+ * `null` input (absent file) → `null` (first run, skip the diff). A present but
+ * unparseable or wrong-shaped payload THROWS a typed error — never silently
+ * `null`, so a corrupt baseline can never disable the regression guard (Rule 8).
+ */
+export function parseBaseline(raw: string | null): EvalReport | null {
+  if (raw === null) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`corrupt eval baseline: not valid JSON (${err instanceof Error ? err.message : String(err)})`);
+  }
+  const obj = parsed as { k?: unknown; configs?: unknown };
+  if (typeof parsed !== 'object' || parsed === null || typeof obj.k !== 'number' || typeof obj.configs !== 'object' || obj.configs === null) {
+    throw new Error('corrupt eval baseline: JSON does not match EvalReport shape {k, configs}');
+  }
+  return parsed as EvalReport;
+}
+
 /** Compare a current report to a prior baseline; returns the metrics that regressed. */
 export function compareToBaseline(
   current: EvalReport,

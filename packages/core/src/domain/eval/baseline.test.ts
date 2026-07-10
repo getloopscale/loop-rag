@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { compareToBaseline } from './baseline.js';
+import { compareToBaseline, parseBaseline } from './baseline.js';
 import type { ConfigReport, EvalReport } from './types.js';
 
 /** Build a ConfigReport with the metric values under test; other fields are inert. */
@@ -71,5 +71,21 @@ describe('compareToBaseline (eval-harness-live-wiring)', () => {
     expect(regs).toHaveLength(1);
     expect(regs[0]!.config).toBe('a');
     expect(regs[0]!.metric).toBe('precision_at_k');
+  });
+});
+
+describe('parseBaseline (eval-harness-live-wiring, EC-2)', () => {
+  it('test_parse_baseline_null_input_returns_null', () => {
+    expect(parseBaseline(null)).toBeNull(); // absent file → no baseline (first run)
+  });
+  it('test_parse_baseline_valid_roundtrip', () => {
+    const rep = report({ vector_live: cfg({ recall_at_k: 0.7 }) });
+    expect(parseBaseline(JSON.stringify(rep))).toEqual(rep);
+  });
+  it('test_parse_baseline_corrupt_throws_typed', () => {
+    expect(() => parseBaseline('{ not json')).toThrow(/baseline/i); // corrupt → fail-fast, never null
+  });
+  it('test_parse_baseline_wrong_shape_throws_typed', () => {
+    expect(() => parseBaseline('{"foo": 1}')).toThrow(/baseline/i); // valid JSON, wrong shape
   });
 });
