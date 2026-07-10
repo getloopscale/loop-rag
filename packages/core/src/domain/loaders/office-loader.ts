@@ -153,8 +153,15 @@ export function createOfficeLoader(opts: OfficeLoaderOptions = {}): Loader<Buffe
           const buf = Buffer.from(att.data ?? '', 'base64');
           if (buf.length === 0) continue;
           text = (await recognize(buf)).trim();
-        } catch {
-          continue; // EC-3 — a bad-Base64 / failing-OCR image is dropped, never fatal
+        } catch (err) {
+          // EC-3 — a bad-Base64 / failing-OCR image is dropped, never fatal, but the
+          // drop is OBSERVABLE (error-handling.md §5; mirrors ocr-loader.ts).
+          // eslint-disable-next-line no-console -- stderr warning; non-fatal best-effort drop
+          console.error(
+            `[office-loader] embedded image dropped (${sourceUri}, ${att.name ?? 'unnamed'}):`,
+            err instanceof Error ? err.message : String(err),
+          );
+          continue;
         }
         if (text.length === 0) continue; // blank OCR dropped
         imagesEmitted++;

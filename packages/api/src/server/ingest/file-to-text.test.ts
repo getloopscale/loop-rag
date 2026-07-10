@@ -4,12 +4,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAudioLoader, createVideoLoader } from 'looprag/loaders';
+import type { Loader, LoadedChunk } from 'looprag/loaders';
 import { TranscriptionError } from 'looprag/transcription';
 import { FrameExtractionError } from 'looprag/frame-sampling';
 
 import {
   FileParseError,
+  fileToChunks,
   fileToText,
+  isHiResMime,
   isSupportedMime,
   mimeToContentType,
   SUPPORTED_MIMES,
@@ -180,5 +183,38 @@ describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
     for (const mime of SUPPORTED_MIMES) {
       expect(isSupportedMime(mime), mime).toBe(true);
     }
+  });
+});
+
+describe('fileToChunks + isHiResMime (ROADMAP-v2 M3 — structured upload path)', () => {
+  it('isHiResMime is true for office/pdf, false for text/image/audio/video', () => {
+    expect(isHiResMime('application/pdf')).toBe(true);
+    expect(isHiResMime('application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe(true);
+    expect(isHiResMime('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).toBe(true);
+    expect(isHiResMime('text/plain')).toBe(false);
+    expect(isHiResMime('image/png')).toBe(false);
+    expect(isHiResMime('video/mp4')).toBe(false);
+  });
+
+  it('fileToChunks preserves per-chunk contentType + table from the loader (via a stub loaderMap)', async () => {
+    // Stub the office loader so the test is deterministic (no real officeparser).
+    const stubLoader: Loader<Buffer> = {
+      // eslint-disable-next-line @typescript-eslint/require-await -- test stub generator
+      async *load(): AsyncIterable<LoadedChunk> {
+        yield { text: 'intro', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
+        yield {
+          text: '| a | b |\n| --- | --- |\n| 1 | 2 |',
+          meta: { sourceUri: 'memory://buffer', chunkIndex: 1, contentType: 'table', table: { rows: [['a', 'b'], ['1', '2']] } },
+        };
+        yield { text: 'ocr', meta: { sourceUri: 'memory://buffer', chunkIndex: 2, contentType: 'image' } };
+      },
+    };
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const chunks = await fileToChunks(Buffer.from('x'), docxMime, 'd.docx', { [docxMime]: () => stubLoader });
+    expect(chunks).toHaveLength(3);
+    expect(chunks[1]!.contentType).toBe('table');
+    expect(chunks[1]!.table?.rows).toEqual([['a', 'b'], ['1', '2']]);
+    expect(chunks[2]!.contentType).toBe('image');
+    expect(chunks[0]!.contentType).toBeUndefined();
   });
 });

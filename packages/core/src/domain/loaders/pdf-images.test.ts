@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { encodeBmp } from './pdf-images.js';
+import { encodeBmp, rawImageToBmp } from './pdf-images.js';
 
 describe('encodeBmp (M3 T3.1 — raw pixels → BMP for OCR, stdlib-only)', () => {
   it('writes a valid 24-bit BMP header with the given dimensions', () => {
@@ -40,5 +40,25 @@ describe('encodeBmp (M3 T3.1 — raw pixels → BMP for OCR, stdlib-only)', () =
     expect(rgb[54]).toBe(30);
     expect(rgb[55]).toBe(20);
     expect(rgb[56]).toBe(10);
+  });
+});
+
+describe('rawImageToBmp — decode-bomb pixel cap (SECURITY)', () => {
+  it('encodes a small valid image', () => {
+    const bmp = rawImageToBmp({ data: new Uint8ClampedArray(2 * 2 * 4), width: 2, height: 2, channels: 4 });
+    expect(bmp).not.toBeNull();
+    expect(bmp!.subarray(0, 2).toString('ascii')).toBe('BM');
+  });
+
+  it('returns null (skips) a gigapixel image BEFORE allocating (decode-bomb guard)', () => {
+    // 40000×40000 declared dims with a tiny data buffer — must be rejected, not allocated.
+    const bmp = rawImageToBmp({ data: new Uint8ClampedArray(16), width: 40000, height: 40000, channels: 4 });
+    expect(bmp).toBeNull();
+  });
+
+  it('returns null for degenerate dimensions or empty data', () => {
+    expect(rawImageToBmp({ data: new Uint8ClampedArray(0), width: 2, height: 2, channels: 4 })).toBeNull();
+    expect(rawImageToBmp({ data: new Uint8ClampedArray(4), width: 0, height: 2, channels: 4 })).toBeNull();
+    expect(rawImageToBmp({ data: new Uint8ClampedArray(4), width: 2, height: -1, channels: 4 })).toBeNull();
   });
 });
