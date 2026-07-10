@@ -15,9 +15,10 @@ import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
 import type { CredentialVault } from '../connectors/credential-vault.js';
+import { serializeGithubConfig } from '../connectors/github-connector.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
-import { serializeGithubConfig } from '../connectors/github-connector.js';
+import { serializeSalesforceConfig } from '../connectors/salesforce-connector.js';
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
@@ -56,6 +57,10 @@ interface ConnectBody {
   readonly bot_token?: unknown;
   /** ROADMAP-v4 M2: GitHub repo list (`["owner/repo", …]`) synced with the static `token`. */
   readonly repos?: unknown;
+  /** ROADMAP-v4 M3: Salesforce per-org instance URL + the sObject + text fields to sync. */
+  readonly instance_url?: unknown;
+  readonly object?: unknown;
+  readonly fields?: unknown;
 }
 
 /** M16 crawl-config ceilings (a runaway crawl is a resource-exhaustion bug). */
@@ -191,6 +196,45 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'gmail',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M3: Salesforce connect. The config axis (like S3/GitHub) — a `{refreshToken,
+  // instanceUrl, object, fields}` blob; the client self-refreshes. Token never echoed.
+  app.post('/v1/connectors/salesforce/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json({ error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' }, 503);
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Salesforce refresh_token is required' }, 422);
+    }
+    if (typeof body.instance_url !== 'string' || body.instance_url === '') {
+      return c.json({ error: 'invalid_instance_url', detail: 'a Salesforce instance_url is required' }, 422);
+    }
+    if (typeof body.object !== 'string' || body.object === '') {
+      return c.json({ error: 'invalid_object', detail: 'a Salesforce sObject name is required' }, 422);
+    }
+    if (!Array.isArray(body.fields) || body.fields.length === 0 || !body.fields.every((f) => typeof f === 'string' && f !== '')) {
+      return c.json({ error: 'invalid_fields', detail: 'a non-empty fields array is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
+    const enc = deps.vault.encrypt(
+      serializeSalesforceConfig({ refreshToken: body.refresh_token, instanceUrl: body.instance_url, object: body.object, fields: body.fields as string[] }),
+    );
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'salesforce',
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
