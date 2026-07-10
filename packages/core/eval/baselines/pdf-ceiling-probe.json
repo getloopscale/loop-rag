@@ -7,59 +7,56 @@
       "axis": "borderless-financial-tables",
       "status": "measured",
       "hi_res": {
-        "total_chunks": 284,
-        "table_chunks": 47,
-        "table_false_positives": 3,
+        "total_chunks": 247,
+        "table_chunks": 10,
+        "table_false_positives": 0,
+        "table_genuine": 10,
         "image_chunks": 0,
         "text_chunks": 237,
-        "text_chars": 835213,
+        "text_chars": 853420,
         "pages_seen": 237,
-        "duration_ms": 1068,
+        "duration_ms": 1309,
         "ocr_gap": false,
         "text_sample": "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549 FORM 10-K (Mark One) ☒ ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 For the fiscal year ended December 31, 2021 OR ☐ TRANSITION REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 FOR THE TRANSITION PERIOD FROM TO Commission File Number 001-38846 Lyft,",
         "table_samples": [
           [
             [
-              "•",
-              " ",
-              "the demand for our platform or for Transportation-as-a-Service networks in general;"
+              "General and administrative",
+              "915,638",
+              "946,127",
+              "1,186,093"
             ],
             [
-              "•",
-              " ",
-              "our ability to attract and retain drivers and riders;"
+              "Total costs and expenses",
+              "4,290,755",
+              "4,173,063",
+              "6,318,440"
             ],
             [
-              "•",
-              " ",
-              "our ability to develop new offerings and bring them to market in a timely manner and update and make enhancements to our platform;"
-            ],
-            [
-              "•",
-              " ",
-              "our ability to compete with existing and new competitors in existing and new markets and offerings;"
+              "Loss from operations",
+              "(1,082,432)",
+              "(1,808,382)",
+              "(2,702,480)"
             ]
           ],
           [
             [
-              "•",
-              " ",
-              "our ability to develop and protect our brand;"
+              "General and administrative",
+              "28.5",
+              "40.0",
+              "32.8"
             ],
             [
-              "•",
-              " ",
-              "our ability to maintain the security and availability of our platform;"
+              "Total costs and expenses",
+              "133.7",
+              "176.5",
+              "174.7"
             ],
             [
-              "•",
-              " ",
-              "our expectations and management of future growth and business operations, including our prior plan of termination;"
-            ],
-            [
-              "•",
-              " ",
-              "our expectations concerning relationships with third parties;"
+              "Loss from operations",
+              "(33.7)",
+              "(76.5)",
+              "(74.7)"
             ]
           ]
         ]
@@ -74,54 +71,50 @@
       "axis": "borderless-financial-tables",
       "status": "measured",
       "hi_res": {
-        "total_chunks": 371,
-        "table_chunks": 64,
-        "table_false_positives": 19,
+        "total_chunks": 328,
+        "table_chunks": 21,
+        "table_false_positives": 0,
+        "table_genuine": 21,
         "image_chunks": 0,
         "text_chunks": 307,
-        "text_chars": 1244734,
+        "text_chars": 1259021,
         "pages_seen": 307,
-        "duration_ms": 1560,
+        "duration_ms": 1807,
         "ocr_gap": false,
         "text_sample": "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549 ____________________________________________ FORM 10-K ____________________________________________ (Mark One) ☒ ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 For the fiscal year ended December 31, 2021 OR ☐ TRANSITION REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITI",
         "table_samples": [
           [
             [
-              "•",
-              " ",
-              "our ability to successfully compete in highly competitive markets;"
+              "Research and development",
+              "2,205",
+              "2,054"
             ],
             [
-              "•",
-              " ",
-              "our ability to effectively manage our growth and maintain and improve our corporate culture;"
+              "General and administrative",
+              "2,666",
+              "2,316"
             ],
             [
-              "•",
-              " ",
-              "our expectations regarding financial performance, including but not limited to revenue, potential profitability and the timing thereof, ability to generate"
+              "Depreciation and amortization",
+              "575",
+              "902"
             ]
           ],
           [
             [
-              "•",
-              " ",
-              "our anticipated investments in new products and offerings, and the effect of these investments on our results of operations;"
+              "Research and development",
+              "20 %",
+              "12 %"
             ],
             [
-              "•",
-              " ",
-              "our anticipated capital expenditures and our estimates regarding our capital requirements;"
+              "General and administrative",
+              "24 %",
+              "13 %"
             ],
             [
-              "•",
-              " ",
-              "our ability to close and integrate acquisitions into our operations;"
-            ],
-            [
-              "•",
-              " ",
-              "anticipated technology trends and developments and our ability to address those trends and developments with our products and offerings;"
+              "Depreciation and amortization",
+              "5 %",
+              "5 %"
             ]
           ]
         ]
@@ -136,51 +129,68 @@
       "axis": "dense-table",
       "status": "measured",
       "hi_res": {
-        "total_chunks": 59,
-        "table_chunks": 26,
-        "table_false_positives": 10,
+        "total_chunks": 49,
+        "table_chunks": 16,
+        "table_false_positives": 0,
+        "table_genuine": 16,
         "image_chunks": 0,
         "text_chunks": 33,
-        "text_chars": 74314,
+        "text_chars": 76919,
         "pages_seen": 33,
-        "duration_ms": 208,
+        "duration_ms": 219,
         "ocr_gap": false,
         "text_sample": "The World's Billionaires The World's Billionaires is an annual The World's Billionaires ranking of people who are considered to have a net worth of $1 billion or more, by the List of the world's billionaires , ranked in order of net worth American business magazine Forbes . The list [1] was first published in March 1987. The total net worth of each",
         "table_samples": [
           [
             [
-              "",
-              "assets to get a final estimate of an individual's estimated worth in United States dollars. Since stock"
+              "7",
+              "Larry Ellison",
+              "$93 billion",
+              "76",
+              "United States",
+              "Oracle Corporation"
             ],
             [
-              "",
-              "prices fluctuate rapidly, an individual's true wealth and ranking at the time of publication may vary"
+              "8",
+              "Larry Page",
+              "$91.5 billion",
+              "48",
+              "United States",
+              "Alphabet Inc."
             ],
             [
-              "",
-              "from their situation when the list was compiled."
-            ],
-            [
-              "",
-              "When a living individual has dispersed his or her wealth to immediate family members it is included"
+              "9",
+              "Sergey Brin",
+              "$89 billion",
+              "47",
+              "United States",
+              "Alphabet Inc."
             ]
           ],
           [
             [
-              "",
-              "Annual rankings"
+              "8",
+              "Charles Koch",
+              "$60 billion",
+              "82",
+              "United States",
+              "Koch Industries"
             ],
             [
-              "",
-              "The rankings are published annually in March, so the net worths listed are snapshots taken at that"
+              "8",
+              "David Koch",
+              "$60 billion",
+              "77",
+              "United States",
+              "Koch Industries"
             ],
             [
-              "",
-              "time. These lists only show the top 10 wealthiest billionaires for each year."
-            ],
-            [
-              "",
-              "Legend"
+              "10",
+              "Larry Ellison",
+              "$58.5 billion",
+              "73",
+              "United States",
+              "Oracle Corporation"
             ]
           ]
         ]
@@ -195,43 +205,96 @@
       "axis": "academic-multicol-tables",
       "status": "measured",
       "hi_res": {
-        "total_chunks": 28,
-        "table_chunks": 7,
-        "table_false_positives": 2,
+        "total_chunks": 26,
+        "table_chunks": 5,
+        "table_false_positives": 0,
+        "table_genuine": 5,
         "image_chunks": 0,
         "text_chunks": 21,
-        "text_chars": 54602,
+        "text_chars": 54812,
         "pages_seen": 22,
-        "duration_ms": 232,
+        "duration_ms": 122,
         "ocr_gap": false,
         "text_sample": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning DeepSeek-AI research@deepseek.com Abstract We introduce our first-generation reasoning models, DeepSeek-R1-Zero and DeepSeek-R1. DeepSeek-R1-Zero, a model trained via large-scale reinforcement learning (RL) without super- vised fine-tuning (SFT) as a preliminary step, demonstrates remarkable reasoning capabiliti",
         "table_samples": [
           [
             [
-              "",
-              "2. Approach"
+              "Codeforces",
+              "(Rating)",
+              "717",
+              "759",
+              "1134",
+              "1820",
+              "2061",
+              "2029"
             ],
             [
-              "",
-              "2.1. Overview"
+              "SWE Verified",
+              "(Resolved)",
+              "50.8",
+              "38.8",
+              "42.0",
+              "41.6",
+              "48.9",
+              "49.2"
             ],
             [
-              "",
-              "Previous work has heavily relied on large amounts of supervised data to enhance model"
+              "Aider-Polyglot",
+              "(Acc.)",
+              "45.3",
+              "16.0",
+              "49.6",
+              "32.9",
+              "61.7",
+              "53.3"
+            ],
+            [
+              "AIME 2024",
+              "(Pass@1)",
+              "16.0",
+              "9.3",
+              "39.2",
+              "63.6",
+              "79.2",
+              "79.8"
             ]
           ],
           [
             [
-              "",
-              "https://aider.chat"
+              "DeepSeek-R1-Distill-Qwen-1.5B",
+              "28.9",
+              "52.7",
+              "83.9",
+              "33.8",
+              "16.9",
+              "954"
             ],
             [
-              "",
-              "https://codeforces.com"
+              "DeepSeek-R1-Distill-Qwen-7B",
+              "55.5",
+              "83.3",
+              "92.8",
+              "49.1",
+              "37.6",
+              "1189"
             ],
             [
-              "",
-              "https://www.cms.org.cn/Home/comp/comp/cid/12.html"
+              "DeepSeek-R1-Distill-Qwen-14B",
+              "69.7",
+              "80.0",
+              "93.9",
+              "59.1",
+              "53.1",
+              "1481"
+            ],
+            [
+              "DeepSeek-R1-Distill-Qwen-32B",
+              "72.6",
+              "83.3",
+              "94.3",
+              "62.1",
+              "57.2",
+              "1691"
             ]
           ]
         ]
@@ -249,11 +312,12 @@
         "total_chunks": 6,
         "table_chunks": 0,
         "table_false_positives": 0,
+        "table_genuine": 0,
         "image_chunks": 0,
         "text_chunks": 6,
         "text_chars": 910,
         "pages_seen": 6,
-        "duration_ms": 16,
+        "duration_ms": 18,
         "ocr_gap": false,
         "text_sample": "Graph RAG EmergentAGI Inc. 08/08/24",
         "table_samples": []
@@ -268,46 +332,18 @@
       "axis": "ocr-scanned",
       "status": "measured",
       "hi_res": {
-        "total_chunks": 19,
-        "table_chunks": 8,
+        "total_chunks": 11,
+        "table_chunks": 0,
         "table_false_positives": 0,
+        "table_genuine": 0,
         "image_chunks": 0,
         "text_chunks": 11,
-        "text_chars": 43944,
+        "text_chars": 46916,
         "pages_seen": 11,
-        "duration_ms": 243,
+        "duration_ms": 275,
         "ocr_gap": false,
         "text_sample": "1 2 3 1 4 2 3 5 6 7 1 Jonathan Lorraine Jack Parker-Holder Paul Vicol Aldo Pacchiano Luke Metz Tal Kachman Jakob Foerster symmetries results in better coordination with humans [31]. Abstract Ridge Rider (RR) is an algorithm for finding di- Recently, Ridge Rider (RR [32]) provided a general method verse solutions to optimization problems by fol- for finding diverse sol",
-        "table_samples": [
-          [
-            [
-              "tion for our method – denoted Game Ridge Rider",
-              "Our method, Game Ridge Rider (GRR) branches from these"
-            ],
-            [
-              "(GRR) – by leveraging machinery from the field",
-              "novel bifurcation points along the (complex) EVecs to dis-"
-            ],
-            [
-              "of dynamical systems. Finally, we empirically",
-              "cover diverse solutions in these settings."
-            ]
-          ],
-          [
-            [
-              "For a conjugate pair of complex EVals, this selection of",
-              "look at a higher dimensional experiment of learning strate-"
-            ],
-            [
-              "EVecs corresponds to spanning the (real-valued) plane that",
-              "gies in the iterated prisoners’ dilemma (IPD). Our method is"
-            ],
-            [
-              "we would rotate in under repeated matrix multiplication of",
-              "able to find a diverse set of solutions improving on baselines."
-            ]
-          ]
-        ]
+        "table_samples": []
       },
       "fast_tier": {
         "text_chars": 46916,
@@ -322,34 +358,26 @@
         "total_chunks": 3,
         "table_chunks": 1,
         "table_false_positives": 0,
+        "table_genuine": 1,
         "image_chunks": 0,
         "text_chunks": 2,
         "text_chars": 12075,
         "pages_seen": 2,
-        "duration_ms": 36,
+        "duration_ms": 44,
         "ocr_gap": false,
         "text_sample": "Department of the Treasury—Internal Revenue Service 20 25 1040 Form OMB No. 1545-0074 U.S. Individual Income Tax Return IRS Use Only—Do not write or staple in this space. For the year Jan. 1–Dec. 31, 2025, or other tax year beginning , 2025, ending , 20 See separate instructions. Filed pursuant to section 301.9100-2 Combat zone Deceased MM / DD / YYYY Spouse MM /",
         "table_samples": [
           [
             [
               "than four",
-              "",
-              "(3)",
-              " ",
               "SSN"
             ],
             [
               "dependents,",
-              "",
-              "(4)",
-              " ",
               "Relationship"
             ],
             [
               "see instructions",
-              "",
-              "(5)",
-              " ",
               "Check if lived"
             ]
           ]

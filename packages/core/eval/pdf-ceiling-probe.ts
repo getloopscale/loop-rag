@@ -27,6 +27,28 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..', '..'); // packages/core/eval -> repo root
 const OCR_GAP_CHARS = 200; // below this, the PDF has effectively no text layer (image-only)
 
+// Sound genuine-table classifier (#91) — a CONTENT check on the emitted grid, independent of the
+// FP proxy (which under-counts bullet columns). Mirrors the reconstructTables guards on strings:
+// strip marker/whitespace columns, then require ≥2 surviving columns, not-all-prose, and variation.
+// Pre-fix this correctly reclassifies bullet-list "tables" as non-genuine (the proxy could not).
+const MARKER_RE = /^\s*(?:[•·▪◦‣*\-–]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
+function isGenuineDataTable(rows: readonly string[][]): boolean {
+  if (rows.length === 0) return false;
+  const ncols = Math.max(...rows.map((r) => r.length));
+  const realCols: number[] = [];
+  for (let k = 0; k < ncols; k++) {
+    const cells = rows.map((r) => r[k] ?? '');
+    const nonData = cells.filter((c) => c.trim() === '' || MARKER_RE.test(c)).length;
+    if (nonData / cells.length < 0.8) realCols.push(k);
+  }
+  if (realCols.length < 2) return false;
+  const median = (arr: number[]): number => arr.slice().sort((a, b) => a - b)[Math.floor(arr.length / 2)] ?? 0;
+  const allLong = realCols.every((k) => median(rows.map((r) => (r[k] ?? '').trim().length)) >= 40);
+  if (allLong) return false;
+  const hasVariation = realCols.some((k) => new Set(rows.map((r) => (r[k] ?? '').trim())).size >= 2);
+  return hasVariation;
+}
+
 interface CorpusEntry {
   id: string;
   axis: string;
@@ -43,6 +65,7 @@ interface PdfResult {
     total_chunks: number;
     table_chunks: number;
     table_false_positives: number;
+    table_genuine: number;
     image_chunks: number;
     text_chunks: number;
     text_chars: number;
@@ -92,10 +115,13 @@ async function measure(buf: Buffer): Promise<PdfResult['hi_res'] & { fast_chars:
     return multiCell / rows.length < 0.5; // <50% of rows have ≥2 populated cells
   }).length;
 
+  const genuine = tableChunks.filter((c) => isGenuineDataTable(c.meta.table?.rows ?? [])).length;
+
   return {
     total_chunks: hi.length,
     table_chunks: tableChunks.length,
     table_false_positives: columnDominant,
+    table_genuine: genuine,
     image_chunks: imageChunks.length,
     text_chunks: textChunks.length,
     text_chars: textChars,

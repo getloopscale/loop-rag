@@ -100,6 +100,30 @@ opt-in) but is off by default. If a real demand signal for scanned-PDF ingestion
 move is to surface the docling opt-in in the ingest default for `ocr_gap` documents — a separate,
 demand-gated slice, not part of the precision fix above.
 
+## Post-fix (#91) — guards A/B/C landed
+
+The precision defect this study surfaced was fixed by adding content-aware guards to `reconstructTables`
+(plan `pdf-table-precision`, blueprint `pdf-table-precision-blueprint.md`). Re-running the probe on the
+same 7-PDF corpus, using a **sound** genuine-table classifier (`isGenuineDataTable` — content check,
+independent of the FP proxy that under-counted bullets):
+
+| id | tables pre | tables post | genuine pre (sound) | genuine post (sound) |
+|---|---|---|---|---|
+| lyft_2021 | 47 | 10 | 10 | 10 |
+| uber_2021 | 64 | 21 | 21 | 21 |
+| billionaires_page | 26 | 16 | 16 | 16 |
+| deepseek_r1 | 7 | 5 | 5 | 5 |
+| graphrag | 0 | 0 | 0 | 0 |
+| mathpaper | 8 | 0 | 0 | 0 |
+| irs_1040 | 1 | 1 | 1 | 1 |
+| **TOTAL** | **153** | **53** | **53** | **53** |
+
+**Result:** 100 false-positive tables removed (153 → 53); **genuine tables unchanged (53 → 53, Δ=0)** —
+zero recall loss. Post-fix, `table_chunks == table_genuine` for every PDF → the false-positive
+population is eliminated, not merely reduced. The old `table_false_positives` proxy caught only 34 of
+the 100 real FPs (its bullet-`•` blind spot, audit finding above) — which is why a proxy-based recall
+contract false-alarmed; the sound content classifier is the honest oracle.
+
 ## Reproduce
 
 ```bash
