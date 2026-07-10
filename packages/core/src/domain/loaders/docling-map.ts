@@ -10,7 +10,17 @@
  *   skipped; picture OCR is I/O, done at the loader boundary).
  */
 import type { DoclingDocument, DoclingTableData } from './docling-types.js';
-import type { LoadedChunk } from './types.js';
+
+/**
+ * A loader-agnostic mapped chunk: content + optional type/table, WITHOUT the
+ * `sourceUri`/`chunkIndex` that `LoadedChunkMeta` requires — those are the loader's
+ * concern (added when yielding, like every loader), so the mapping stays pure.
+ */
+export interface DoclingChunk {
+  readonly text: string;
+  readonly contentType?: string;
+  readonly table?: { rows: string[][]; columns?: string[] };
+}
 
 /** docling `DocItemLabel`s that are page furniture, not content. */
 const DROPPED_LABELS = new Set(['page_header', 'page_footer']);
@@ -52,28 +62,25 @@ function gridToMarkdown(rows: readonly string[][]): string {
 }
 
 /** Map the consumed DoclingDocument elements to our `LoadedChunk[]` (blueprint D3). */
-export function mapDoclingToChunks(doc: DoclingDocument): LoadedChunk[] {
-  const chunks: LoadedChunk[] = [];
+export function mapDoclingToChunks(doc: DoclingDocument): DoclingChunk[] {
+  const chunks: DoclingChunk[] = [];
 
   for (const t of doc.texts ?? []) {
     if (DROPPED_LABELS.has(t.label.toLowerCase())) continue;
-    chunks.push({ text: t.text, meta: {} });
+    chunks.push({ text: t.text });
   }
 
   for (const table of doc.tables ?? []) {
     const rows = tableToGrid(table.data);
     const columns = table.data.table_cells.filter((c) => c.column_header).map((c) => c.text);
     const text = table.markdown && table.markdown.length > 0 ? table.markdown : gridToMarkdown(rows);
-    chunks.push({
-      text,
-      meta: { contentType: 'table', table: columns.length > 0 ? { rows, columns } : { rows } },
-    });
+    chunks.push({ text, contentType: 'table', table: columns.length > 0 ? { rows, columns } : { rows } });
   }
 
   for (const p of doc.pictures ?? []) {
     const text = (p.caption ?? p.text ?? '').trim();
     if (text.length === 0) continue; // no caption/OCR → skip (OCR is I/O, handled at the boundary)
-    chunks.push({ text, meta: { contentType: 'image' } });
+    chunks.push({ text, contentType: 'image' });
   }
 
   return chunks;
