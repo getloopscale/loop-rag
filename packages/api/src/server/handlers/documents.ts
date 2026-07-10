@@ -457,7 +457,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
       external_id: body.external_id ?? null,
-      metadata: { ...callerMetadata, raw_content: body.content },
+      // M4 — persist the tier (raw/url are text, so the tier is a no-op for output but recorded).
+      metadata: { ...callerMetadata, raw_content: body.content, ingest_mode: mode },
     };
     // r4-api-elements (D6): POST /raw defaults to 'text'; opt into structure via content_format.
     const rawFormat = body.content_format ?? 'text';
@@ -533,7 +534,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
       external_id: body.external_id ?? null,
-      metadata: { ...callerMetadata, raw_content: content },
+      // M4 — persist the tier (url content is text; tier recorded for auditability).
+      metadata: { ...callerMetadata, raw_content: content, ingest_mode: mode },
     };
     // r4-api-elements (D4/D6): URL content is fetched as text → char_index elements.
     return createOrReturnCached(

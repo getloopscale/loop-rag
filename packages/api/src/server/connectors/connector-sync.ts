@@ -219,7 +219,8 @@ export async function syncConnection(
           source_uri: null,
           sha256_hash: sha256(content.text),
           external_id: src.externalId,
-          metadata: { raw_content: content.text, connector: conn.provider_id },
+          // M4 — connector ingest is text; default to the cheap `fast` tier.
+          metadata: { raw_content: content.text, connector: conn.provider_id, ingest_mode: 'fast' },
         },
       );
       if (outcome.kind === 'version_bumped') bumped += 1;
