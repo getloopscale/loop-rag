@@ -78,15 +78,26 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
       let images: Buffer[];
       try {
         images = await extractImages(input, maxImages);
-      } catch {
-        images = []; // EC-3 — image extraction failure degrades to text-only
+      } catch (err) {
+        images = []; // EC-3 — image extraction failure degrades to text-only, but is OBSERVABLE.
+        // eslint-disable-next-line no-console -- stderr warning; non-fatal degrade to text-only
+        console.error(
+          `[unpdf-loader] embedded-image extraction failed (${sourceUri}), degrading to text-only:`,
+          err instanceof Error ? err.message : String(err),
+        );
       }
       for (const image of images) {
         let text: string;
         try {
           text = (await recognize(image)).trim();
-        } catch {
-          continue; // a failing OCR drops that image only
+        } catch (err) {
+          // a failing OCR drops that image only — observable (mirrors ocr-loader.ts).
+          // eslint-disable-next-line no-console -- stderr warning; non-fatal best-effort drop
+          console.error(
+            `[unpdf-loader] embedded image OCR failed (${sourceUri}), skipping one image:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          continue;
         }
         if (text.length === 0) continue; // blank OCR dropped
         yield { text, meta: { sourceUri, chunkIndex, contentType: 'image' } };

@@ -20,6 +20,11 @@ export interface TableGrid {
   columns?: string[];
 }
 
+/** SECURITY — bound a single table's grid so a crafted sheet with 100k rows/cols
+ * cannot bloat the persisted `chunks.metadata` JSON (storage-amplification). */
+const MAX_TABLE_ROWS = 2000;
+const MAX_TABLE_COLS = 100;
+
 /** Combined text of a cell node (its own text, else its descendants' text). */
 function cellText(node: OfficeNodeLike): string {
   if (typeof node.text === 'string' && node.text.trim().length > 0) return node.text.trim();
@@ -36,9 +41,11 @@ function cellText(node: OfficeNodeLike): string {
  * node has no rows. Ragged rows are padded with empty strings to the widest row.
  */
 export function tableNodeToGrid(node: OfficeNodeLike): TableGrid | null {
-  const rowNodes = (node.children ?? []).filter((c) => c.type === 'row');
+  const rowNodes = (node.children ?? []).filter((c) => c.type === 'row').slice(0, MAX_TABLE_ROWS);
   if (rowNodes.length === 0) return null;
-  const rawRows = rowNodes.map((r) => (r.children ?? []).filter((c) => c.type === 'cell').map(cellText));
+  const rawRows = rowNodes.map((r) =>
+    (r.children ?? []).filter((c) => c.type === 'cell').slice(0, MAX_TABLE_COLS).map(cellText),
+  );
   const width = rawRows.reduce((max, r) => Math.max(max, r.length), 0);
   if (width === 0) return null;
   const rows = rawRows.map((r) => {

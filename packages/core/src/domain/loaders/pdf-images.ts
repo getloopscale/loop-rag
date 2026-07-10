@@ -82,6 +82,33 @@ interface RawImage {
   channels: 1 | 3 | 4;
 }
 
+/**
+ * SECURITY — hard cap on total pixels per embedded image before encodeBmp
+ * allocates `width*height*3` bytes. A malformed PDF can declare a gigapixel
+ * image; without this bound a single upload could allocate multiple GB and OOM
+ * the worker (the M2 video path caps frame resolution for the same reason —
+ * `ffmpeg-frame-sampler.ts` `maxDimension`). 25 MP ≈ a 5000×5000 image → ~75 MB
+ * BMP, comfortably above any real document image, far below a memory bomb.
+ */
+const MAX_IMAGE_PIXELS = 25_000_000;
+
+/**
+ * Encode a raw embedded image to a BMP buffer, applying the decode-bomb pixel cap.
+ * Returns `null` when the image is degenerate (empty) or exceeds `MAX_IMAGE_PIXELS`
+ * — the caller skips it (best-effort). Pure + testable (no unpdf).
+ */
+export function rawImageToBmp(img: RawImage): Buffer | null {
+  if (
+    img.width <= 0 ||
+    img.height <= 0 ||
+    img.data.length === 0 ||
+    img.width * img.height > MAX_IMAGE_PIXELS
+  ) {
+    return null;
+  }
+  return encodeBmp(img.data, img.width, img.height, img.channels);
+}
+
 /** Minimal typed view of the two unpdf functions we call (dynamic import is untyped). */
 interface UnpdfModule {
   getDocumentProxy: (data: Uint8Array) => Promise<{ numPages: number }>;
@@ -109,9 +136,9 @@ export async function extractPdfImages(input: Buffer, maxImages: number): Promis
     for (const img of images) {
       if (out.length >= maxImages) break;
       try {
-        if (img.width > 0 && img.height > 0 && img.data.length > 0) {
-          out.push(encodeBmp(img.data, img.width, img.height, img.channels));
-        }
+        // rawImageToBmp applies the decode-bomb pixel cap BEFORE allocating.
+        const bmp = rawImageToBmp(img);
+        if (bmp !== null) out.push(bmp);
       } catch {
         // best-effort: skip a malformed image
       }

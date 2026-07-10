@@ -12,6 +12,8 @@ export { createAudioLoader } from './audio-loader.js';
 export type { AudioLoaderOptions } from './audio-loader.js';
 export { createVideoLoader } from './video-loader.js';
 export type { VideoLoaderOptions } from './video-loader.js';
+// ROADMAP-v2 M3 — replays serialized LoadedChunks so upload-path per-chunk modality survives the worker.
+export { createReplayLoader } from './replay-loader.js';
 export type {
   LoadOptions,
   LoadedChunk,
