@@ -25,32 +25,10 @@ import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 import { makeChunkRow, makeCollectionRow, makeEmbeddingRow } from '../_helpers/factories.js';
 import { stubEmbed } from '../_helpers/stub-embedder.js';
+import { CORPUS } from './graphrag-corpus.js';
 
 const STRATA = ['local_fact', 'global_sensemaking', 'multi_hop'] as const;
 
-// Fixed gold document ids matching the committed dataset's gold labels, PLUS keyword-
-// competing distractors (review HIGH-1): without distractors the tiny corpus saturates
-// recall@3 to 1.0, leaving M20 no headroom. The distractors share vocabulary with the
-// relational-stratum questions so the baseline is NOT trivially perfect — the gate that
-// M20 must beat has real room on the global_sensemaking / multi_hop strata.
-const CORPUS: readonly { id: string; text: string }[] = [
-  // Gold documents (referenced by the dataset).
-  { id: 'doc-lf-1', text: 'the capital of atlantis is poseidonia' },
-  { id: 'doc-lf-2', text: 'the mitochondria is the powerhouse of the cell' },
-  { id: 'doc-gs-1', text: 'marine research notes: tides, currents, and coastal erosion recur throughout' },
-  { id: 'doc-gs-2', text: 'the energy program shifts toward renewable solar and wind capacity' },
-  { id: 'doc-mh-1', text: 'acme corp acquired beta inc; acme corp operates from berlin' },
-  { id: 'doc-mh-2', text: 'the cell biology lab led by dr rivera published the powerhouse finding' },
-  // Distractors — compete on keywords with the relational questions, never gold.
-  { id: 'dis-1', text: 'the marine research themes include salinity and plankton and recurring migration' },
-  { id: 'dis-2', text: 'the energy program overall direction favours grid storage and demand response' },
-  { id: 'dis-3', text: 'gamma corp acquired omega inc and gamma corp operates from munich' },
-  { id: 'dis-4', text: 'delta corp acquired sigma inc; the company operated from hamburg for years' },
-  { id: 'dis-5', text: 'a biology lab led by dr santos published a mitochondria energy finding' },
-  { id: 'dis-6', text: 'the physics lab that published the powerhouse result was led by dr chen' },
-  { id: 'dis-7', text: 'coastal research notes on erosion currents and tides recur across the survey' },
-  { id: 'dis-8', text: 'the renewable energy program summary highlights solar wind and capacity growth' },
-];
 
 const stubEmbedder = {
   async embed(t: string): Promise<number[]> {
