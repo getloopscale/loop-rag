@@ -56,7 +56,10 @@
     "globby": "^14.0.0",
     "typescript": "^5.4.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^4.0.0"
+    "vitest": "^4.0.0",
+    "@usetheo/rag-sdk": "workspace:*",
+    "@usetheo/rag-mcp": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.29.0"
   },
   "repository": {
     "type": "git",
