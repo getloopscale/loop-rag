@@ -1,5 +1,6 @@
 export {
   createHeuristicExtractor,
+  normalizeEntityName,
   type GraphExtractor,
   type Extraction,
   type ExtractedEntity,
