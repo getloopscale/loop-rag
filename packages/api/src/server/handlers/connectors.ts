@@ -178,8 +178,11 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     if (typeof body.subdomain !== 'string' || !SUBDOMAIN.test(body.subdomain)) {
       return c.json({ error: 'invalid_subdomain', detail: 'a valid Zendesk subdomain is required' }, 422);
     }
-    if (typeof body.email !== 'string' || body.email === '') {
-      return c.json({ error: 'invalid_email', detail: 'a Zendesk account email is required' }, 422);
+    // The email is interpolated into the Basic-auth string `{email}/token:{apiToken}`; a `/` or `:`
+    // in it would corrupt the credential (review HIGH-1) — require a basic `x@y` shape without them.
+    const EMAIL = /^[^\s/:]+@[^\s/:]+$/;
+    if (typeof body.email !== 'string' || !EMAIL.test(body.email)) {
+      return c.json({ error: 'invalid_email', detail: 'a valid Zendesk account email is required' }, 422);
     }
     if (typeof body.api_token !== 'string' || body.api_token === '') {
       return c.json({ error: 'invalid_api_token', detail: 'a Zendesk API token is required' }, 422);
