@@ -45,6 +45,10 @@ describe('precisionAtK (eval-harness-live-wiring)', () => {
     // top-2 = [a,b]; only a is gold → 1/2
     expect(precisionAtK(['a', 'b', 'c'], ['a', 'c'], 2)).toBe(0.5);
   });
+  it('test_precision_at_k_dedupes_retrieved', () => {
+    // Set semantics (match recallAtK + llama-index): unique top {a,b}, 1 gold hit → 1/2.
+    expect(precisionAtK(['a', 'a', 'b'], ['a'], 3)).toBe(0.5);
+  });
 });
 
 describe('hitRateAtK (eval-harness-live-wiring)', () => {
@@ -72,6 +76,11 @@ describe('ndcgAtK (eval-harness-live-wiring)', () => {
   it('test_ndcg_at_k_empty_gold_is_zero', () => {
     expect(ndcgAtK(['a'], [], 5)).toBe(0);
     expect(Number.isNaN(ndcgAtK(['a'], [], 5))).toBe(false);
+  });
+  it('test_ndcg_at_k_dedupes_retrieved_never_exceeds_one', () => {
+    // gold={a}, retrieved=[a,a]: binary relevance counts 'a' ONCE → NDCG = 1, never > 1.
+    expect(ndcgAtK(['a', 'a'], ['a'], 5)).toBe(1);
+    expect(ndcgAtK(['a', 'a'], ['a'], 5)).toBeLessThanOrEqual(1);
   });
   it('test_ndcg_at_k_gold_larger_than_k', () => {
     // gold={a,b,c}, k=2, retrieved top-2=[a,b] both gold.
