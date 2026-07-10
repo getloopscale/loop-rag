@@ -237,3 +237,59 @@ describe('fileToChunks + isHiResMime (ROADMAP-v2 M3 — structured upload path)'
     expect(chunks[0]!.contentType).toBeUndefined();
   });
 });
+
+describe('fileToChunks docling hi_res backend (ROADMAP-v3 M4 — opt-in tier-2)', () => {
+  const FIXTURE_DOC = {
+    texts: [{ text: 'a paragraph', label: 'text' }],
+    tables: [
+      {
+        data: {
+          num_rows: 1,
+          num_cols: 2,
+          table_cells: [
+            { text: 'H1', column_header: true, start_row_offset_idx: 0, start_col_offset_idx: 0 },
+            { text: 'H2', column_header: true, start_row_offset_idx: 0, start_col_offset_idx: 1 },
+          ],
+        },
+      },
+    ],
+  };
+  const stubTextLoader = (text: string): Loader => ({
+    // eslint-disable-next-line @typescript-eslint/require-await
+    async *load(): AsyncIterable<LoadedChunk> {
+      yield { text, meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
+    },
+  });
+
+  it('test_hi_res_pdf_uses_docling_when_configured', async () => {
+    const chunks = await fileToChunks(
+      Buffer.from('%PDF-stub'),
+      'application/pdf',
+      'x.pdf',
+      undefined,
+      false,
+      () => Promise.resolve(FIXTURE_DOC),
+    );
+    expect(chunks.some((c) => c.contentType === 'table')).toBe(true);
+    expect(chunks.some((c) => c.text === 'a paragraph')).toBe(true);
+  });
+
+  it('test_degrades_to_fast_when_docling_fails', async () => {
+    const map = { 'application/pdf': () => stubTextLoader('fallback text') };
+    const chunks = await fileToChunks(
+      Buffer.from('%PDF-stub'),
+      'application/pdf',
+      'x.pdf',
+      map,
+      false,
+      () => Promise.reject(new Error('docling down')),
+    );
+    expect(chunks.map((c) => c.text)).toContain('fallback text'); // fail-soft degrade
+  });
+
+  it('test_no_docling_when_unconfigured', async () => {
+    const map = { 'application/pdf': () => stubTextLoader('default path') };
+    const chunks = await fileToChunks(Buffer.from('%PDF-stub'), 'application/pdf', 'x.pdf', map, false, undefined);
+    expect(chunks.map((c) => c.text)).toContain('default path'); // no docling → current path
+  });
+});
