@@ -190,6 +190,12 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       slack: () => mk('slack'),
       confluence: () => mk('confluence'),
       jira: () => mk('jira'),
+      dropbox: () => mk('dropbox'),
+      gmail: () => mk('gmail'),
+      github: () => mk('github'),
+      salesforce: () => mk('salesforce'),
+      box: () => mk('box'),
+      zendesk: () => mk('zendesk'),
     });
 
     // microsoft-365 resolves to the Microsoft connector, NOT the google fallback.
@@ -205,6 +211,18 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // M18: confluence + jira dispatch to their own connectors (Atlassian refresh axis).
     expect(factory('confluence', 'atl-tok').providerId).toBe('confluence');
     expect(factory('jira', 'atl-tok').providerId).toBe('jira');
+    // ROADMAP-v4 M0: dropbox dispatches to the Dropbox connector (OAuth2-refresh).
+    expect(factory('dropbox', 'dbx-tok').providerId).toBe('dropbox');
+    // ROADMAP-v4 M1: gmail dispatches to the Gmail connector (Google OAuth2-refresh).
+    expect(factory('gmail', 'g-tok').providerId).toBe('gmail');
+    // ROADMAP-v4 M2: github dispatches to the GitHub connector (api-key axis).
+    expect(factory('github', 'g-tok').providerId).toBe('github');
+    // ROADMAP-v4 M3: salesforce dispatches to the Salesforce connector (config axis).
+    expect(factory('salesforce', 'sf-tok').providerId).toBe('salesforce');
+    // ROADMAP-v4 M4: box dispatches to the Box connector (OAuth2-refresh).
+    expect(factory('box', 'bx-tok').providerId).toBe('box');
+    // ROADMAP-v4 M5: zendesk dispatches to the Zendesk connector (api-key axis).
+    expect(factory('zendesk', 'z-tok').providerId).toBe('zendesk');
     // an unknown provider_id fails LOUD (Rule 8 fail-fast), never silent mis-dispatch.
     expect(() => factory('unknown-provider', 'tok')).toThrow(/unknown provider_id/);
   });
@@ -229,6 +247,22 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     expect(atl('confluence')).toBe(atlassian);
     expect(atl('jira')).toBe(atlassian);
     expect(atl('confluence')).not.toBe(google); // explicitly NOT the fallback
+
+    // ROADMAP-v4 M0 (load-bearing): dropbox uses its OWN service, NOT the google fallback.
+    const dropbox = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    const dbx = buildTokenServiceFor({ google, microsoft, dropbox });
+    expect(dbx('dropbox')).toBe(dropbox);
+    expect(dbx('dropbox')).not.toBe(google);
+    expect(buildTokenServiceFor({ google })('dropbox')).toBe(google); // env absent → graceful fallback
+
+    // ROADMAP-v4 M4: box uses its OWN rotating-refresh service, NOT the google fallback.
+    const box = { resolveAccessToken: vi.fn() } as unknown as OAuthTokenService;
+    expect(buildTokenServiceFor({ google, box })('box')).toBe(box);
+    expect(buildTokenServiceFor({ google, box })('box')).not.toBe(google);
+
+    // ROADMAP-v4 M1: gmail reuses the SAME Google service as Drive (one Google app, ADR-2).
+    expect(buildTokenServiceFor({ google })('gmail')).toBe(google);
+    expect(buildTokenServiceFor({ microsoft })('gmail')).toBe(microsoft); // no google → graceful fallback
     // env absent → confluence/jira gracefully fall back (a deploy without Atlassian creds).
     expect(buildTokenServiceFor({ google })('confluence')).toBe(google);
 
@@ -251,6 +285,12 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // regardless of which OAuth services are wired, s3 + web are intrinsically non-OAuth.
     expect(buildTokenServiceFor({ google, microsoft })('s3')).toBeUndefined();
     expect(buildTokenServiceFor({ google, microsoft })('web')).toBeUndefined();
+    // ROADMAP-v4 M2: github is api-key (static token) → intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('github')).toBeUndefined();
+    // ROADMAP-v4 M3: salesforce is config axis (self-refresh) → intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('salesforce')).toBeUndefined();
+    // ROADMAP-v4 M5: zendesk is api-key (static token) → intrinsically non-OAuth.
+    expect(buildTokenServiceFor({ google, microsoft })('zendesk')).toBeUndefined();
     expect(buildTokenServiceFor({ microsoft })('s3')).toBeUndefined();
     // S3/web-ONLY deployment (no OAuth service at all): valid, does NOT throw.
     const nonOauthOnly = buildTokenServiceFor({});

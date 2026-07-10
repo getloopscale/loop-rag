@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, boxDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, salesforceDescriptor, slackDescriptor, webDescriptor, zendeskDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -65,6 +65,52 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     // long-lived bot token, no refresh_token (online access — same axis as Notion).
     expect(slackDescriptor.authorizeParams.accessType).toBe('online');
     expect(slackDescriptor.defaultScopes).toContain('channels:history');
+  });
+
+  // ROADMAP-v4 M0 (T1.1) — Dropbox descriptor: OAuth2-refresh axis (token_access_type=offline).
+  it('test_dropbox_descriptor_is_oauth2_refresh', () => {
+    expect(dropboxDescriptor.authMode).toBe('oauth2');
+    expect(dropboxDescriptor.authorizationUrl).toBe('https://www.dropbox.com/oauth2/authorize');
+    expect(dropboxDescriptor.tokenUrl).toBe('https://api.dropboxapi.com/oauth2/token');
+    expect(dropboxDescriptor.authorizeParams.accessType).toBe('offline');
+    expect(dropboxDescriptor.defaultScopes).toContain('files.content.read');
+  });
+
+  // ROADMAP-v4 M1 (T1.1) — Gmail descriptor: Google OAuth (reuses the Drive app), gmail.readonly scope.
+  it('test_gmail_descriptor_is_google_oauth_readonly', () => {
+    expect(gmailDescriptor.authMode).toBe('oauth2');
+    expect(gmailDescriptor.authorizationUrl).toContain('accounts.google.com');
+    expect(gmailDescriptor.authorizeParams.accessType).toBe('offline');
+    expect(gmailDescriptor.defaultScopes).toContain('https://www.googleapis.com/auth/gmail.readonly');
+  });
+
+  // ROADMAP-v4 M2 (T1.1) — GitHub descriptor: the api-key axis (static PAT/token, no OAuth flow).
+  it('test_github_descriptor_declares_api_key_axis', () => {
+    expect(githubDescriptor.authMode).toBe('api-key');
+    expect(githubDescriptor.authorizationUrl).toBe('');
+    expect(githubDescriptor.tokenUrl).toBe('');
+    expect(githubDescriptor.apiBaseUrl).toBe('https://api.github.com');
+  });
+
+  // ROADMAP-v4 M3 (T1.1) — Salesforce descriptor: the config axis (per-instance URL → internal refresh).
+  it('test_salesforce_descriptor_declares_config_axis', () => {
+    expect(salesforceDescriptor.authMode).toBe('api-key');
+    expect(salesforceDescriptor.providerId).toBe('salesforce');
+  });
+
+  // ROADMAP-v4 M4 (T1.1) — Box descriptor: OAuth2-refresh (rotating refresh_token).
+  it('test_box_descriptor_is_oauth2_refresh', () => {
+    expect(boxDescriptor.authMode).toBe('oauth2');
+    expect(boxDescriptor.authorizationUrl).toContain('account.box.com');
+    expect(boxDescriptor.tokenUrl).toContain('box.com/oauth2/token');
+    expect(boxDescriptor.authorizeParams.accessType).toBe('offline');
+  });
+
+  // ROADMAP-v4 M5 (T1.1) — Zendesk descriptor: the api-key axis (static API token, Basic auth).
+  it('test_zendesk_descriptor_declares_api_key_axis', () => {
+    expect(zendeskDescriptor.authMode).toBe('api-key');
+    expect(zendeskDescriptor.authorizationUrl).toBe('');
+    expect(zendeskDescriptor.providerId).toBe('zendesk');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {

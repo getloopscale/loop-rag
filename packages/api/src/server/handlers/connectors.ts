@@ -15,9 +15,12 @@ import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 
 import type { CredentialVault } from '../connectors/credential-vault.js';
+import { serializeGithubConfig } from '../connectors/github-connector.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
+import { serializeSalesforceConfig } from '../connectors/salesforce-connector.js';
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
+import { serializeZendeskConfig } from '../connectors/zendesk-connector.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -53,6 +56,16 @@ interface ConnectBody {
   readonly max_pages?: unknown;
   /** M17: Slack bot token (`xoxb-…`, long-lived, no refresh). */
   readonly bot_token?: unknown;
+  /** ROADMAP-v4 M2: GitHub repo list (`["owner/repo", …]`) synced with the static `token`. */
+  readonly repos?: unknown;
+  /** ROADMAP-v4 M3: Salesforce per-org instance URL + the sObject + text fields to sync. */
+  readonly instance_url?: unknown;
+  readonly object?: unknown;
+  readonly fields?: unknown;
+  /** ROADMAP-v4 M5: Zendesk subdomain + email + API token (Basic auth). */
+  readonly subdomain?: unknown;
+  readonly email?: unknown;
+  readonly api_token?: unknown;
 }
 
 /** M16 crawl-config ceilings (a runaway crawl is a resource-exhaustion bug). */
@@ -118,6 +131,216 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'google-drive',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M4: Box connect. OAuth2-refresh (rotating refresh_token) — the connect flow
+  // carries the long-lived refresh_token; the first sync refreshes. Never echoed (Rule 8).
+  app.post('/v1/connectors/box/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json({ error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' }, 503);
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Box OAuth refresh_token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
+    const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id, provider_id: 'box',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M5: Zendesk connect. The api-key axis (like GitHub) — a `{subdomain, email,
+  // apiToken}` config blob (Basic auth). The API token is encrypted at rest, never echoed.
+  app.post('/v1/connectors/zendesk/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json({ error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' }, 503);
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const SUBDOMAIN = /^[A-Za-z0-9-]+$/;
+    if (typeof body.subdomain !== 'string' || !SUBDOMAIN.test(body.subdomain)) {
+      return c.json({ error: 'invalid_subdomain', detail: 'a valid Zendesk subdomain is required' }, 422);
+    }
+    // The email is interpolated into the Basic-auth string `{email}/token:{apiToken}`; a `/` or `:`
+    // in it would corrupt the credential (review HIGH-1) — require a basic `x@y` shape without them.
+    const EMAIL = /^[^\s/:]+@[^\s/:]+$/;
+    if (typeof body.email !== 'string' || !EMAIL.test(body.email)) {
+      return c.json({ error: 'invalid_email', detail: 'a valid Zendesk account email is required' }, 422);
+    }
+    if (typeof body.api_token !== 'string' || body.api_token === '') {
+      return c.json({ error: 'invalid_api_token', detail: 'a Zendesk API token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
+    const enc = deps.vault.encrypt(serializeZendeskConfig({ subdomain: body.subdomain, email: body.email, apiToken: body.api_token }));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id, provider_id: 'zendesk',
+      encrypted_credentials: enc.ciphertext, credentials_iv: enc.iv, credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M0: Dropbox connect. Same OAuth2-refresh shape as Google Drive — the
+  // connect flow carries the long-lived refresh_token; the first sync refreshes the
+  // access token. The token is encrypted before persistence and never echoed (Rule 8).
+  app.post('/v1/connectors/dropbox/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Dropbox OAuth refresh_token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'dropbox',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M1: Gmail connect. Same OAuth2-refresh shape as Google Drive (reuses the
+  // Google OAuth app) — the connect flow carries the long-lived refresh_token; the first
+  // sync refreshes the access token. Encrypted before persistence, never echoed (Rule 8).
+  app.post('/v1/connectors/gmail/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Google OAuth refresh_token is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const cred: OAuthCredential = { accessToken: '', refreshToken: body.refresh_token, expiresAt: 0 };
+    const enc = deps.vault.encrypt(JSON.stringify(cred));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'gmail',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M3: Salesforce connect. The config axis (like S3/GitHub) — a `{refreshToken,
+  // instanceUrl, object, fields}` blob; the client self-refreshes. Token never echoed.
+  app.post('/v1/connectors/salesforce/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json({ error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' }, 503);
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.refresh_token !== 'string' || body.refresh_token === '') {
+      return c.json({ error: 'invalid_refresh_token', detail: 'a Salesforce refresh_token is required' }, 422);
+    }
+    if (typeof body.instance_url !== 'string' || body.instance_url === '') {
+      return c.json({ error: 'invalid_instance_url', detail: 'a Salesforce instance_url is required' }, 422);
+    }
+    // object + field names are interpolated into SOQL — restrict to the SOQL identifier charset
+    // at the boundary (defense-in-depth vs injection, even though this is admin-only rag:write input).
+    const SF_OBJECT = /^[A-Za-z0-9_]+$/;
+    const SF_FIELD = /^[A-Za-z0-9_.]+$/; // dot allows relationship fields (e.g. Account.Name)
+    if (typeof body.object !== 'string' || !SF_OBJECT.test(body.object)) {
+      return c.json({ error: 'invalid_object', detail: 'a valid Salesforce sObject name is required' }, 422);
+    }
+    if (!Array.isArray(body.fields) || body.fields.length === 0 || !body.fields.every((f) => typeof f === 'string' && SF_FIELD.test(f))) {
+      return c.json({ error: 'invalid_fields', detail: 'a non-empty array of valid field names is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
+    const enc = deps.vault.encrypt(
+      serializeSalesforceConfig({ refreshToken: body.refresh_token, instanceUrl: body.instance_url, object: body.object, fields: body.fields as string[] }),
+    );
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'salesforce',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M2: GitHub connect. The api-key axis (like S3) — a static PAT/token + a
+  // repo list stored as an encrypted `{token, repos}` config blob. Token never echoed.
+  app.post('/v1/connectors/github/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.token !== 'string' || body.token === '') {
+      return c.json({ error: 'invalid_token', detail: 'a GitHub PAT/token is required' }, 422);
+    }
+    if (!Array.isArray(body.repos) || body.repos.length === 0 || !body.repos.every((r) => typeof r === 'string' && r !== '')) {
+      return c.json({ error: 'invalid_repos', detail: 'a non-empty repos array (["owner/repo"]) is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const enc = deps.vault.encrypt(serializeGithubConfig({ token: body.token, repos: body.repos as string[] }));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'github',
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,
