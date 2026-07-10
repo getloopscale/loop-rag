@@ -15,7 +15,7 @@
         "text_chunks": 237,
         "text_chars": 853420,
         "pages_seen": 237,
-        "duration_ms": 1309,
+        "duration_ms": 1527,
         "ocr_gap": false,
         "text_sample": "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549 FORM 10-K (Mark One) ☒ ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 For the fiscal year ended December 31, 2021 OR ☐ TRANSITION REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 FOR THE TRANSITION PERIOD FROM TO Commission File Number 001-38846 Lyft,",
         "table_samples": [
@@ -79,7 +79,7 @@
         "text_chunks": 307,
         "text_chars": 1259021,
         "pages_seen": 307,
-        "duration_ms": 1807,
+        "duration_ms": 2380,
         "ocr_gap": false,
         "text_sample": "UNITED STATES SECURITIES AND EXCHANGE COMMISSION Washington, D.C. 20549 ____________________________________________ FORM 10-K ____________________________________________ (Mark One) ☒ ANNUAL REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITIES EXCHANGE ACT OF 1934 For the fiscal year ended December 31, 2021 OR ☐ TRANSITION REPORT PURSUANT TO SECTION 13 OR 15(d) OF THE SECURITI",
         "table_samples": [
@@ -137,7 +137,7 @@
         "text_chunks": 33,
         "text_chars": 76919,
         "pages_seen": 33,
-        "duration_ms": 219,
+        "duration_ms": 345,
         "ocr_gap": false,
         "text_sample": "The World's Billionaires The World's Billionaires is an annual The World's Billionaires ranking of people who are considered to have a net worth of $1 billion or more, by the List of the world's billionaires , ranked in order of net worth American business magazine Forbes . The list [1] was first published in March 1987. The total net worth of each",
         "table_samples": [
@@ -213,7 +213,7 @@
         "text_chunks": 21,
         "text_chars": 54812,
         "pages_seen": 22,
-        "duration_ms": 122,
+        "duration_ms": 153,
         "ocr_gap": false,
         "text_sample": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning DeepSeek-AI research@deepseek.com Abstract We introduce our first-generation reasoning models, DeepSeek-R1-Zero and DeepSeek-R1. DeepSeek-R1-Zero, a model trained via large-scale reinforcement learning (RL) without super- vised fine-tuning (SFT) as a preliminary step, demonstrates remarkable reasoning capabiliti",
         "table_samples": [
@@ -317,7 +317,7 @@
         "text_chunks": 6,
         "text_chars": 910,
         "pages_seen": 6,
-        "duration_ms": 18,
+        "duration_ms": 27,
         "ocr_gap": false,
         "text_sample": "Graph RAG EmergentAGI Inc. 08/08/24",
         "table_samples": []
@@ -340,7 +340,7 @@
         "text_chunks": 11,
         "text_chars": 46916,
         "pages_seen": 11,
-        "duration_ms": 275,
+        "duration_ms": 416,
         "ocr_gap": false,
         "text_sample": "1 2 3 1 4 2 3 5 6 7 1 Jonathan Lorraine Jack Parker-Holder Paul Vicol Aldo Pacchiano Luke Metz Tal Kachman Jakob Foerster symmetries results in better coordination with humans [31]. Abstract Ridge Rider (RR) is an algorithm for finding di- Recently, Ridge Rider (RR [32]) provided a general method verse solutions to optimization problems by fol- for finding diverse sol",
         "table_samples": []
@@ -363,7 +363,7 @@
         "text_chunks": 2,
         "text_chars": 12075,
         "pages_seen": 2,
-        "duration_ms": 44,
+        "duration_ms": 52,
         "ocr_gap": false,
         "text_sample": "Department of the Treasury—Internal Revenue Service 20 25 1040 Form OMB No. 1545-0074 U.S. Individual Income Tax Return IRS Use Only—Do not write or staple in this space. For the year Jan. 1–Dec. 31, 2025, or other tax year beginning , 2025, ending , 20 See separate instructions. Filed pursuant to section 301.9100-2 Combat zone Deceased MM / DD / YYYY Spouse MM /",
         "table_samples": [

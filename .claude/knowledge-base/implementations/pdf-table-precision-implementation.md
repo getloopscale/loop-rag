@@ -21,6 +21,14 @@
 - **Integration test (pillar b):** `tests/integration/loaders/pdf-layout.integration.test.ts` (uber 10-K) — 3/3 green post-fix; text coherent, genuine tables preserved.
 - **Runtime metric (pillar c):** `packages/core/eval/pdf-ceiling-probe.ts` `table_genuine` / `table_false_positives` — the observable guardrail; committed baseline records the post-fix state.
 
+## Review (3 independent lenses) + review-fix
+
+- **Correctness/architecture lens:** CLEAN (regex, guard order, median, DIP all verified).
+- **Cross-validation/tests lens:** CLEAN with notes → applied: renamed the empty-gutter test to name the guard that actually fires; added §4.1 boundary tests (median==40 rejects / 39 survives; marker-ratio 0.8 boundary); added a probe↔production `MARKER_RE` sync note.
+- **Adversarial lens (disagreement protocol — verified, not voted):**
+  - **FINDING 1 (precision, VERIFIED real):** exotic pointer glyphs (`►`/`➤`/`»` …) escaped `MARKER_RE` → a bullet list survived as a table (the correctness lens wrongly claimed Guard C caught it — it does not when the text column varies). **Fixed:** `MARKER_RE` glyph class expanded (production + probe, kept in sync) + `test_guardA_arrow_bullet_column_is_not_a_table`. Re-verified: 0 corpus regression.
+  - **FINDING 2 (recall, KNOWN TRADE-OFF, not a bug):** a genuine 2-column table whose BOTH columns are long prose (e.g. "Risk | Mitigation" with full-sentence cells) is rejected by Guard B. This is by design — Guard B is the sole killer of T3, which is geometrically identical to 2-column prose; only content-length distinguishes them, and a both-long "table" is content-indistinguishable from prose. On the real 7-PDF corpus this caused **zero** genuine-table loss (53→53). Such truly-ambiguous tables are the exact case the blueprint routes to the **docling opt-in** escalation (OCR/borderless axis). Documented; not actioned (demand-gated).
+
 ## Evidence (100% functional)
 
 - Unit: `pdf-tables.test.ts` 19/19 (5 pre-existing + 14 new guard/corpus cases).

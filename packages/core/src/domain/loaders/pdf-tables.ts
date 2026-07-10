@@ -18,9 +18,12 @@ const LONG_TEXT_MEDIAN_CHARS = 40; // a column whose MEDIAN cell length ≥ this
 
 /**
  * A cell is a marker (bullet / ordinal) — decoration, not tabular data (#91 blueprint T1).
- * Matches a lone bullet glyph or an ordinal like `1.` `2)` `a)` `(i)`; NOT `30`, `Revenue`, `December 31`.
+ * Matches a lone bullet / pointer glyph or an ordinal like `1.` `2)` `a)` `(i)`; NOT `30`, `Revenue`,
+ * `December 31`. The glyph class covers standard bullets AND pointer/arrow decorations (review #91
+ * FINDING 1 — `►`/`➤`/`»` etc. were escaping and leaving a bullet list mislabeled as a table).
+ * NOTE: keep this class in sync with `packages/core/eval/pdf-ceiling-probe.ts` (independent oracle).
  */
-const MARKER_RE = /^\s*(?:[•·▪◦‣*\-–]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
+const MARKER_RE = /^\s*(?:[•·▪▫◦‣∙◆◇○●■□▶►▸▹➤➜➔➙→⇒»›★☆✓✔*–—\-]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
 
 /** A reconstructed table: the string grid + the source items it consumed. */
 export interface ReconstructedTable {
@@ -101,6 +104,9 @@ function medianCellLen(cells: readonly string[]): number {
  * Guard B (#91): a run is prose (not a table) when EVERY surviving column is long-text
  * (median cell length ≥ LONG_TEXT_MEDIAN_CHARS). Requiring ALL columns to be long preserves a
  * mixed table (a long label column + a short numeric column survives — the numeric median is short).
+ * Known trade-off (review FINDING 2): a genuine 2-column table whose BOTH columns are full-sentence
+ * prose (e.g. "Risk | Mitigation") is content-indistinguishable from 2-column prose and is rejected;
+ * such truly-ambiguous tables are the docling opt-in escalation's job (zero impact on the real corpus).
  */
 function isAllLongText(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
   return realCols.every((k) => medianCellLen(run.map((r) => r[k]!.str)) >= LONG_TEXT_MEDIAN_CHARS);

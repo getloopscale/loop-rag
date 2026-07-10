@@ -116,7 +116,7 @@ describe('reconstructTables — Guard B (long-text prose column reject) [#91 T1.
     expect(reconstructTables(run)).toHaveLength(0);
   });
 
-  it('test_guardB_empty_gutter_plus_prose_column_yields_no_table', () => {
+  it('test_guardA_strips_single_prose_column_after_empty_gutter_strip', () => {
     // billionaires T2: `["", "<long prose>"]` — gutter stripped by Guard A leaves 1 prose col → no table.
     const run = [
       cell('', 50, 700), cell('assets to get a final estimate of an individual net worth', 120, 700),
@@ -161,6 +161,55 @@ describe('reconstructTables — Guard C (value-diversity backstop) [#91 T1.3]', 
   it('test_guardC_varying_column_survives', () => {
     // Regression: the canonical aligned grid (Name/Age varies) still returns a table.
     expect(reconstructTables(alignedTable())).toHaveLength(1);
+  });
+});
+
+describe('reconstructTables — review-fix: exotic-marker precision + boundaries [#91]', () => {
+  it('test_guardA_arrow_bullet_column_is_not_a_table', () => {
+    // Review FINDING 1: an exotic pointer glyph "►" (not a standard bullet) leading a prose column.
+    // Must be treated as a marker so the run collapses to 1 real column → rejected.
+    const run = [
+      cell('►', 50, 700), cell('the demand for our platform kept expanding steadily now', 100, 700),
+      cell('►', 50, 680), cell('our ability to attract and retain drivers is important', 100, 680),
+      cell('►', 50, 660), cell('our ability to develop new offerings and grow revenue', 100, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_guardB_median_exactly_40_rejects', () => {
+    // Edge (§4.1): median cell length EXACTLY 40 on every surviving column → prose → rejected (≥ 40).
+    const s40a = 'a'.repeat(40);
+    const s40b = 'b'.repeat(40);
+    const run = [
+      cell(`${s40a}1`.slice(0, 40), 50, 700), cell(`${s40b}1`.slice(0, 40), 320, 700),
+      cell(`${s40a}2`.slice(0, 40), 50, 680), cell(`${s40b}2`.slice(0, 40), 320, 680),
+      cell(`${s40a}3`.slice(0, 40), 50, 660), cell(`${s40b}3`.slice(0, 40), 320, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_guardB_median_39_survives', () => {
+    // Edge (§4.1): first VALID value past the boundary — median 39 (< 40) → NOT prose → table survives.
+    const run = [
+      cell(`${'a'.repeat(38)}1`, 50, 700), cell(`${'b'.repeat(38)}1`, 320, 700),
+      cell(`${'a'.repeat(38)}2`, 50, 680), cell(`${'b'.repeat(38)}2`, 320, 680),
+      cell(`${'a'.repeat(38)}3`, 50, 660), cell(`${'b'.repeat(38)}3`, 320, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(1); // each cell is 39 chars → median 39 < 40
+  });
+
+  it('test_guardA_marker_ratio_at_0_8_boundary_strips_column', () => {
+    // Edge (§4.1): a column that is exactly 80% markers (4/5) is dropped (keep-condition is `< 0.8`).
+    const run = [
+      cell('•', 50, 720), cell('Alice', 100, 720), cell('30', 300, 720),
+      cell('•', 50, 700), cell('Bob', 100, 700), cell('25', 300, 700),
+      cell('•', 50, 680), cell('Cara', 100, 680), cell('41', 300, 680),
+      cell('•', 50, 660), cell('Dan', 100, 660), cell('52', 300, 660),
+      cell('X', 50, 640), cell('Eve', 100, 640), cell('19', 300, 640), // 4/5 markers in col-0 → 0.8 → dropped
+    ];
+    const tables = reconstructTables(run);
+    expect(tables).toHaveLength(1);
+    expect(tables[0]!.rows[0]).toEqual(['Alice', '30']); // 0.8-marker column dropped, 2 data cols remain
   });
 });
 
