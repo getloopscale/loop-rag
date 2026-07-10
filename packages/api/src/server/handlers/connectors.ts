@@ -219,11 +219,15 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     if (typeof body.instance_url !== 'string' || body.instance_url === '') {
       return c.json({ error: 'invalid_instance_url', detail: 'a Salesforce instance_url is required' }, 422);
     }
-    if (typeof body.object !== 'string' || body.object === '') {
-      return c.json({ error: 'invalid_object', detail: 'a Salesforce sObject name is required' }, 422);
+    // object + field names are interpolated into SOQL — restrict to the SOQL identifier charset
+    // at the boundary (defense-in-depth vs injection, even though this is admin-only rag:write input).
+    const SF_OBJECT = /^[A-Za-z0-9_]+$/;
+    const SF_FIELD = /^[A-Za-z0-9_.]+$/; // dot allows relationship fields (e.g. Account.Name)
+    if (typeof body.object !== 'string' || !SF_OBJECT.test(body.object)) {
+      return c.json({ error: 'invalid_object', detail: 'a valid Salesforce sObject name is required' }, 422);
     }
-    if (!Array.isArray(body.fields) || body.fields.length === 0 || !body.fields.every((f) => typeof f === 'string' && f !== '')) {
-      return c.json({ error: 'invalid_fields', detail: 'a non-empty fields array is required' }, 422);
+    if (!Array.isArray(body.fields) || body.fields.length === 0 || !body.fields.every((f) => typeof f === 'string' && SF_FIELD.test(f))) {
+      return c.json({ error: 'invalid_fields', detail: 'a non-empty array of valid field names is required' }, 422);
     }
     if (deps.collectionsRepo !== undefined) {
       const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);

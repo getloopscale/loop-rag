@@ -697,6 +697,13 @@ describe('connectors routes (M12 T4.3)', () => {
       expect(((await res.json()) as { error: string }).error).toBe('invalid_instance_url');
     });
 
+    it('test_salesforce_connect_rejects_injection_in_object_or_fields_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', instance_url: 'https://x.my', object: "Case WHERE Id != ''", fields: ['Subject'] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_object');
+    });
+
     it('test_salesforce_connect_requires_write_scope', async () => {
       const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
       const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
