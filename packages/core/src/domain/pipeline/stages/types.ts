@@ -57,6 +57,15 @@ export interface StoreResult {
 }
 
 /**
+ * Output of `extractStage` (ROADMAP.md M19 — GraphRAG Stage 1). Counts are upsert
+ * operations, not distinct rows — the observable signal that extraction ran.
+ */
+export interface ExtractResult {
+  entity_count: number;
+  edge_count: number;
+}
+
+/**
  * Minimal `TokenBucket` interface consumed by `embedStage` (Q3). Lib MUST
  * NOT import from api (DIP — `architecture.md § 2`); declaring the role
  * shape here is the canonical resolution. The api package's
