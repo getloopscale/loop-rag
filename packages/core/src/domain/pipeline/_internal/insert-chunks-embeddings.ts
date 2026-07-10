@@ -63,6 +63,14 @@ export async function insertChunksAndEmbeddings(
     // (Postgres planner short-circuits) but always returns the existing id.
     // issue #60 — workspace_id carries the parent document's workspace (resolved
     // once above), so a chunk can never disagree with its document's workspace.
+    // ROADMAP-v2 M3 — the chunk `metadata` column only holds MetadataValue
+    // primitives (string | number | boolean | string[]); a `table` node's
+    // structured grid is a nested object, so serialize it to a JSON string for
+    // persistence (callers `JSON.parse` it back). Everything else passes through.
+    const { table: tableStructure, ...flatMeta } = fragment.meta;
+    const persistedMeta: Record<string, unknown> = { ...flatMeta };
+    if (tableStructure !== undefined) persistedMeta['table'] = JSON.stringify(tableStructure);
+
     const chunkResult = await client.query<{ id: string }>(
       // ROADMAP-v2 M0 — content_type is the authoritative modality column. On a
       // re-ingest (#74) the ON CONFLICT path updates it too, so a doc re-ingested
@@ -78,7 +86,7 @@ export async function insertChunksAndEmbeddings(
         collectionId,
         i,
         fragment.text,
-        JSON.stringify(fragment.meta ?? {}),
+        JSON.stringify(persistedMeta),
         fragment.tokenCount,
         fragment.meta.pageNumber ?? null,
         fragment.meta.headingPath?.join(' > ') ?? null,
