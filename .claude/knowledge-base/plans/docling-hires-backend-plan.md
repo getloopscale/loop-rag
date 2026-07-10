@@ -379,3 +379,23 @@ fail-soft) with **deterministic fixture tests** — all green in-session. The **
 the M3 ffmpeg gated test); the end-to-end proof against a live docling-serve is an operator/ops step once the
 service is deployed in-cluster. This is stated honestly, not worked around: the weak-coupling contract is
 exactly what lets the code ship + be fully tested without the heavy service present.
+
+## Owner-driven pivot addendum (2026-07-10) — tier-1 (geometry, zero-dep) primary + tier-2 (docling) opt-in
+
+After the plan's docling backend (Phases 1–3, committed) was built as the weak-coupled opt-in tier, the
+product owner chose the **parsimony-first** path: deliver a **zero-dependency pure-TS geometry table
+reconstruction** as the PRIMARY `hi_res` PDF backend, keeping docling as an **opt-in tier-2 escalation**
+(gated on `THEORAG_DOCLING_URL`, activated when the M0 harness shows the geometry heuristic is insufficient
+on a real corpus). Added phase:
+
+### T4.1 — tier-1: pure-TS geometry table reconstruction (the zero-dep hi_res DEFAULT)
+- `packages/core/src/domain/loaders/pdf-tables.ts` (NEW, pure) — `reconstructTables(items)` detects aligned
+  grids (≥ 3 rows, ≥ 2 left-aligned columns) from the M1 `PdfTextItem` coordinates + `gridToMarkdown`.
+- `unpdf-loader.ts` hi_res path emits detected tables as `content_type='table'` chunks (markdown + grid);
+  surrounding prose stays text; the fast tier is unchanged.
+- 6 mock-free unit tests (aligned grid detected; prose/2-row-block NOT tables; table isolated from prose;
+  empty) + a real-PDF integration test (uber 10-K: text stays coherent; honest heuristic ceiling on
+  borderless tables). Zero new dependency.
+- **Tiering:** hi_res PDF → docling when `THEORAG_DOCLING_URL` set (tier-2, best quality); else the geometry
+  tier-1 (zero-dep default). This is the honest evidence-first design: ship the cheap thing, measure with
+  M0, escalate only if needed.
