@@ -202,8 +202,8 @@ describe('fileToChunks + isHiResMime (ROADMAP-v2 M3 — structured upload path)'
     const factory = (opts?: { textOnly?: boolean }): Loader<Buffer> => {
       receivedOpts = opts;
       return {
-        // eslint-disable-next-line @typescript-eslint/require-await
         async *load(): AsyncIterable<LoadedChunk> {
+          await Promise.resolve();
           yield { text: 'plain text only', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
         },
       };
