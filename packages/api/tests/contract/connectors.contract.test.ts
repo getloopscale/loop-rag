@@ -691,6 +691,11 @@ describe('connectors routes (M12 T4.3)', () => {
       expect(res.status).toBe(422);
       expect(((await res.json()) as { error: string }).error).toBe('invalid_api_token');
     });
+    it('test_zendesk_connect_rejects_email_with_slash_422', async () => {
+      const res = await zc(createApp({ queue: makeFakeQueue() }), { collection_id: 'c', subdomain: 'acme', email: 'user@d/admin', api_token: 't' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_email');
+    });
     it('test_zendesk_connect_requires_write_scope', async () => {
       const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
       const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };

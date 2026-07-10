@@ -23,6 +23,11 @@ describe('zendesk-connector (M5 T1.2)', () => {
     expect(content.text).not.toContain('<p>');
     expect(client.getArticle).toHaveBeenCalledWith('1'); // prefix stripped
   });
+  it('test_fetch_article_with_empty_body', async () => {
+    const client = fakeClient({ getArticle: vi.fn(async () => ({ title: 'Empty', bodyHtml: '' })) });
+    const content = await createZendeskConnector(client).fetch({ externalId: 'article:9', name: '9', mimeType: 'text/html' });
+    expect(content.text).toContain('Title: Empty'); // title still present; empty body tolerated
+  });
   it('test_parse_zendesk_config_validates_fields', () => {
     const cfg = { subdomain: 'acme', email: 'a@b.c', apiToken: 't' };
     expect(parseZendeskConfig(JSON.stringify(cfg))).toEqual(cfg);

@@ -24,6 +24,14 @@ describe('zendesk-client (M5 T1.2)', () => {
     const a = await createZendeskClient({ ...CFG, fetchImpl }).getArticle('7');
     expect(a).toEqual({ title: 'Reset', bodyHtml: '<p>hi</p>' });
   });
+  it('test_empty_help_center_terminates', async () => {
+    const fetchImpl = vi.fn(async () => json({ articles: [], meta: { has_more: false }, links: { next: null } })) as unknown as typeof fetch;
+    expect(await createZendeskClient({ ...CFG, fetchImpl }).listArticleIds()).toEqual([]);
+  });
+  it('test_401_invalid_token_throws_ZendeskApiError', async () => {
+    const fetchImpl = vi.fn(async () => new Response('auth', { status: 401 })) as unknown as typeof fetch;
+    await expect(createZendeskClient({ ...CFG, fetchImpl }).listArticleIds()).rejects.toMatchObject({ status: 401 });
+  });
   it('test_429_maps_to_typed_ZendeskApiError', async () => {
     const fetchImpl = vi.fn(async () => new Response('rate', { status: 429 })) as unknown as typeof fetch;
     await expect(createZendeskClient({ ...CFG, fetchImpl }).listArticleIds()).rejects.toMatchObject({ status: 429 });
