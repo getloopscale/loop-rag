@@ -11,6 +11,9 @@ export interface UnpdfLoaderOptions {
   extractImages?: (input: Buffer, maxImages: number) => Promise<Buffer[]>;
   /** Image buffer → OCR text. Default: the M0 tesseract OCR loader. Injected in tests. */
   recognize?: (image: Buffer) => Promise<string>;
+  /** ROADMAP-v2 M4 — `fast` tier: skip embedded-image extraction + OCR entirely (text pages only),
+   * matching the pre-M3 latency. Default `false` (full hi-res, the M3 behavior). */
+  textOnly?: boolean;
   /** Max embedded-image chunks per PDF (EC-1 resource bound). Default 50. */
   maxImages?: number;
 }
@@ -42,6 +45,7 @@ async function defaultRecognize(image: Buffer): Promise<string> {
 export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buffer> {
   const extractImages = options.extractImages ?? extractPdfImages;
   const recognize = options.recognize ?? defaultRecognize;
+  const textOnly = options.textOnly ?? false;
   const maxImages = Math.max(0, options.maxImages ?? 50);
 
   return {
@@ -73,6 +77,8 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
         };
         chunkIndex++;
       }
+      // M4 fast tier — skip embedded-image extraction + OCR entirely (text pages only).
+      if (textOnly) return;
       // ROADMAP-v2 M3 (D4) — embedded images → OCR → content_type='image' (bounded,
       // best-effort). A failed extraction/OCR is dropped, never fails the text path.
       let images: Buffer[];

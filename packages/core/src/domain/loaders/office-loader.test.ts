@@ -152,6 +152,40 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     expect(tables[1]!.meta.table?.rows).toEqual([['c', 'd'], ['3', '4']]);
   });
 
+  it('M4 textOnly — skips image OCR and folds tables into text (fast tier)', async () => {
+    let recognizeCalls = 0;
+    const b64 = Buffer.from('png').toString('base64');
+    const loader = createOfficeLoader({
+      textOnly: true,
+      parse: () => Promise.resolve(ast([para('intro'), table([['a', 'b'], ['1', '2']])], [imageAttachment(b64)])),
+      recognize: () => {
+        recognizeCalls++;
+        return Promise.resolve('logo');
+      },
+    });
+    const chunks = await collect(loader, Buffer.from('x'));
+    // no structured table/image chunks
+    expect(chunks.every((c) => c.meta.contentType === undefined)).toBe(true);
+    // the OCR path is never invoked (the expensive work is skipped)
+    expect(recognizeCalls).toBe(0);
+    // the table's cell text is preserved as plain text
+    const allText = chunks.map((c) => c.text).join('\n');
+    expect(allText).toContain('intro');
+    expect(allText).toContain('a b');
+    expect(allText).toContain('1 2');
+  });
+
+  it('M4 hi_res default unchanged — tables + images still emit without textOnly', async () => {
+    const b64 = Buffer.from('png').toString('base64');
+    const loader = createOfficeLoader({
+      parse: () => Promise.resolve(ast([table([['a', 'b'], ['1', '2']])], [imageAttachment(b64)])),
+      recognize: () => Promise.resolve('logo text'),
+    });
+    const chunks = await collect(loader, Buffer.from('x'));
+    expect(chunks.some((c) => c.meta.contentType === 'table')).toBe(true);
+    expect(chunks.some((c) => c.meta.contentType === 'image')).toBe(true);
+  });
+
   it('pads a ragged table to a rectangular grid (EC-5)', async () => {
     const loader = createOfficeLoader({
       parse: () => Promise.resolve(ast([table([['a', 'b', 'c'], ['1']])])),

@@ -107,6 +107,23 @@ describe('UnpdfLoader (T1.2)', () => {
     expect(throws.every((c) => c.meta.contentType !== 'image')).toBe(true);
   });
 
+  it('M4 textOnly — skips embedded-image extraction entirely (fast tier)', async () => {
+    const buf = await readFile(fixturePath('pdf/sample.pdf'));
+    let extractCalls = 0;
+    const loader = createUnpdfLoader({
+      textOnly: true,
+      extractImages: () => {
+        extractCalls++;
+        return Promise.resolve([Buffer.from('img')]);
+      },
+      recognize: () => Promise.resolve('should not run'),
+    });
+    const chunks = await collect(loader.load(buf));
+    expect(extractCalls).toBe(0); // the expensive extraction is never invoked
+    expect(chunks.every((c) => c.meta.contentType === undefined)).toBe(true); // text only
+    expect(chunks.length).toBeGreaterThanOrEqual(1); // text pages still emitted
+  });
+
   it('bounds embedded images at maxImages (EC-1)', async () => {
     const buf = await readFile(fixturePath('pdf/sample.pdf'));
     const seen: number[] = [];
