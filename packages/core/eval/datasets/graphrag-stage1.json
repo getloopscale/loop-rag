@@ -1,0 +1,41 @@
+{
+  "k": 3,
+  "cases": [
+    {
+      "id": "lf-1",
+      "stratum": "local_fact",
+      "question": "the capital of atlantis is poseidonia",
+      "gold_chunk_ids": ["doc-lf-1"]
+    },
+    {
+      "id": "lf-2",
+      "stratum": "local_fact",
+      "question": "the mitochondria is the powerhouse of the cell",
+      "gold_chunk_ids": ["doc-lf-2"]
+    },
+    {
+      "id": "gs-1",
+      "stratum": "global_sensemaking",
+      "question": "what are the recurring themes across the marine research notes",
+      "gold_chunk_ids": ["doc-gs-1"]
+    },
+    {
+      "id": "gs-2",
+      "stratum": "global_sensemaking",
+      "question": "summarize the overall direction of the energy program",
+      "gold_chunk_ids": ["doc-gs-2"]
+    },
+    {
+      "id": "mh-1",
+      "stratum": "multi_hop",
+      "question": "which city did the company that acquired beta inc operate from",
+      "gold_chunk_ids": ["doc-mh-1"]
+    },
+    {
+      "id": "mh-2",
+      "stratum": "multi_hop",
+      "question": "who led the lab that published the powerhouse finding",
+      "gold_chunk_ids": ["doc-mh-2"]
+    }
+  ]
+}
