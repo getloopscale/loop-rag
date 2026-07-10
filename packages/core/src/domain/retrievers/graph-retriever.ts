@@ -30,7 +30,7 @@ export interface GraphRetrieverOptions {
 
 /** Build normalized 1- and 2-grams from a query — the anchors matched against stored entities. */
 export function queryAnchors(query: string): string[] {
-  const tokens = [...query.matchAll(TOKEN)].map((m) => m[0]!);
+  const tokens = [...query.matchAll(TOKEN)].map((m) => m[0]);
   const grams = new Set<string>();
   for (let i = 0; i < tokens.length; i++) {
     grams.add(normalizeEntityName(tokens[i]!));

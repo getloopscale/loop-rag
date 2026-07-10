@@ -19,8 +19,8 @@ import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
 import type { GraphExtractor } from '../extraction/index.js';
-import type { GraphStore } from '../graph-store/index.js';
 import type { Grader } from '../graders/types.js';
+import type { GraphStore } from '../graph-store/index.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
 import type { QueryRewriter } from '../query-rewriter/types.js';
