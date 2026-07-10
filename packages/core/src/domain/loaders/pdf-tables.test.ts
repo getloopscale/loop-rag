@@ -146,3 +146,20 @@ describe('reconstructTables — Guard B (long-text prose column reject) [#91 T1.
     expect(reconstructTables(run)).toHaveLength(1); // median of col-0 lengths (3,4,77) = 4 → not long
   });
 });
+
+describe('reconstructTables — Guard C (value-diversity backstop) [#91 T1.3]', () => {
+  it('test_guardC_all_constant_columns_is_not_a_table', () => {
+    // A novel glyph "→" (NOT in MARKER_RE) survives Guard A; both columns constant → no data → rejected.
+    const run = [
+      cell('→', 50, 700), cell('→', 300, 700),
+      cell('→', 50, 680), cell('→', 300, 680),
+      cell('→', 50, 660), cell('→', 300, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_guardC_varying_column_survives', () => {
+    // Regression: the canonical aligned grid (Name/Age varies) still returns a table.
+    expect(reconstructTables(alignedTable())).toHaveLength(1);
+  });
+});
