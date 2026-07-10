@@ -140,3 +140,36 @@ describe('runEvaluation (M2)', () => {
     expect(r1.configs['timed']!.latency_ms).toBe(r2.configs['timed']!.latency_ms);
   });
 });
+
+describe('stratified reporting (M19 T3.1)', () => {
+  it('evaluator_reports_metrics_per_stratum', async () => {
+    // A retriever that only ever returns chunk 'a': the local_fact case (gold 'a')
+    // hits; the multi_hop case (gold 'z') misses — so per-stratum recall diverges.
+    const cfg: EvalConfig = {
+      name: 'baseline',
+      retrieve: async () => [chunk('a')],
+    };
+    const strat: EvalDataset = {
+      k: 3,
+      cases: [
+        { id: 'lf', question: 'q', gold_chunk_ids: ['a'], stratum: 'local_fact' },
+        { id: 'mh', question: 'q', gold_chunk_ids: ['z'], stratum: 'multi_hop' },
+      ],
+    };
+    const report = await runEvaluation(strat, [cfg]);
+    const r = report.configs['baseline']!;
+    expect(r.by_stratum!['local_fact']!.recall_at_k).toBe(1);
+    expect(r.by_stratum!['multi_hop']!.recall_at_k).toBe(0);
+    expect(r.by_stratum!['local_fact']!.evaluated).toBe(1);
+  });
+
+  it('stratumless_dataset_buckets_under_all', async () => {
+    const cfg: EvalConfig = { name: 'baseline', retrieve: async () => [chunk('a')] };
+    const report = await runEvaluation(dataset, [cfg]); // dataset has no stratum
+    const r = report.configs['baseline']!;
+    expect(Object.keys(r.by_stratum!)).toEqual(['all']);
+    // by_stratum.all mirrors the top-level metrics (backward-compat).
+    expect(r.by_stratum!['all']!.recall_at_k).toBe(r.recall_at_k);
+    expect(r.by_stratum!['all']!.ndcg_at_k).toBe(r.ndcg_at_k);
+  });
+});

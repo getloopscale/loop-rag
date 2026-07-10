@@ -19,6 +19,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.68] - 2026-07-10
+
+### Added
+- GraphRAG Stage 2 (M20): query-anchored graph retriever (recursive-CTE, bounded hop) behind the Retriever port; the eval GATE recorded GO — the graph retriever beats the hybrid baseline on the multi_hop stratum (recall 0.50→1.00, mrr 0.25→1.00)
+- GraphRAG Stage 1 (M19): pgvector-native `graph_entities` + `graph_edges` store, dependency-free heuristic entity/edge extraction wired into ingest (flag-gated), and a stratified eval-harness that records the hybrid+rerank baseline (no Neo4j/AGE)
+- Roadmap amended: added M19 GraphRAG Stage 1 (eval-harness + pgvector entity/edge store + cheap extraction) + M20 GraphRAG Stage 2 (gated recursive-CTE graph retriever) (`/roadmap-feature graphrag-stages`)
+
 ## [0.0.0-rc.67] - 2026-07-10
 
 ### Added
