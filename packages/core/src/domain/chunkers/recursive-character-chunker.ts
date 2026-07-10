@@ -190,6 +190,7 @@ async function collectInput(
       hasTable ||
       current.table !== undefined ||
       current.contentType !== contentType;
+    // NB: `|| current === undefined` is load-bearing for TS narrowing in the else branch.
     if (startNew || current === undefined) {
       current = {
         parts: [],

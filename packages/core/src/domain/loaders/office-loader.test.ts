@@ -52,9 +52,16 @@ describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () 
     expect(out[0]!.meta.sourceUri).toBe('file:///d.docx');
   });
 
-  it('wraps a parse error in LoaderError', async () => {
-    const loader = createOfficeLoader({ parse: () => Promise.reject(new Error('corrupt zip')) });
-    await expect(collect(loader, Buffer.from('x'))).rejects.toBeInstanceOf(LoaderError);
+  it('wraps a parse error in LoaderError with cause + context preserved', async () => {
+    const cause = new Error('corrupt zip');
+    const loader = createOfficeLoader({ parse: () => Promise.reject(cause) });
+    const promise = (async () => {
+      const out: LoadedChunk[] = [];
+      for await (const c of loader.load(Buffer.from('x'), { sourceUri: 'file:///d.docx' })) out.push(c);
+      return out;
+    })();
+    await expect(promise).rejects.toBeInstanceOf(LoaderError);
+    await expect(promise).rejects.toMatchObject({ cause, context: { sourceUri: 'file:///d.docx' } });
   });
 
   it('emits a table chunk (markdown + meta.table) for a 2×2 table', async () => {
