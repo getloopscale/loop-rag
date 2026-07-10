@@ -252,6 +252,25 @@ export const githubDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M3 — Salesforce provider descriptor. The config axis: Salesforce is
+ * OAuth2-refresh, but each org's API base is a per-instance `instance_url` returned on
+ * every refresh — which does not fit the shared OAuth token service's bare-access-token
+ * material. So the connection stores an encrypted `{refreshToken, instanceUrl, object,
+ * fields}` config blob and the Salesforce client refreshes its OWN access token (ADR-1);
+ * the sync skips the shared token service (NON_OAUTH). No shared OAuth endpoints here.
+ */
+export const salesforceDescriptor: ProviderDescriptor = {
+  providerId: 'salesforce',
+  displayName: 'Salesforce',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: '',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`

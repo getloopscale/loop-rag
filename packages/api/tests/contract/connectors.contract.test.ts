@@ -667,6 +667,66 @@ describe('connectors routes (M12 T4.3)', () => {
     });
   });
 
+  // ROADMAP-v4 M3 — Salesforce connect route (config axis: refresh_token + instance_url + object + fields).
+  describe('salesforce connect (v4 M3)', () => {
+    async function sfConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {
+      return app.request('/v1/connectors/salesforce/connect', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+    }
+    const ok = { instance_url: 'https://x.my.salesforce.com', object: 'Case', fields: ['Subject'] };
+
+    it('test_salesforce_connect_persists_encrypted_and_returns_no_token', async () => {
+      const connectionsRepository = createInMemoryConnectionsRepository();
+      const collectionsRepository = createInMemoryCollectionsRepository();
+      const col = await collectionsRepository.create('default', { name: 'c1' });
+      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+      const res = await sfConnect(app, { collection_id: col.id, refresh_token: 'sf_super_secret', ...ok });
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(JSON.stringify(body)).not.toContain('super_secret');
+      expect(body['provider_id']).toBe('salesforce');
+      const stored = await connectionsRepository.get('default', body['id'] as string);
+      expect(stored?.encrypted_credentials).not.toContain('super_secret');
+    });
+
+    it('test_salesforce_connect_missing_instance_url_is_422', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const res = await sfConnect(app, { collection_id: 'c', refresh_token: 'r', object: 'Case', fields: ['Subject'] });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_instance_url');
+    });
+
+    it('test_salesforce_connect_requires_write_scope', async () => {
+      const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
+      const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+      const app = createApp({ queue: makeFakeQueue(), authVerifier: verifier });
+      const res = await app.request('/v1/connectors/salesforce/connect', {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-read' },
+        body: JSON.stringify({ collection_id: 'c', refresh_token: 'r', ...ok }),
+      });
+      expect(res.status).toBe(403);
+    });
+
+    it('test_salesforce_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = { 'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] } };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({ queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier, connectionsRepository: createInMemoryConnectionsRepository(), collectionsRepository: createInMemoryCollectionsRepository() });
+        const res = await app.request('/v1/connectors/salesforce/connect', {
+          method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', refresh_token: 'r', ...ok }),
+        });
+        expect(res.status).toBe(503);
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
+  });
+
   // ROADMAP-v4 M2 — GitHub connect route (api-key axis: token + repos config blob).
   describe('github connect (v4 M2)', () => {
     async function ghConnect(app: ReturnType<typeof createApp>, body: unknown): Promise<Response> {

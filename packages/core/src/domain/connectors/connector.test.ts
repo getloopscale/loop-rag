@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, salesforceDescriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -90,6 +90,12 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(githubDescriptor.authorizationUrl).toBe('');
     expect(githubDescriptor.tokenUrl).toBe('');
     expect(githubDescriptor.apiBaseUrl).toBe('https://api.github.com');
+  });
+
+  // ROADMAP-v4 M3 (T1.1) — Salesforce descriptor: the config axis (per-instance URL → internal refresh).
+  it('test_salesforce_descriptor_declares_config_axis', () => {
+    expect(salesforceDescriptor.authMode).toBe('api-key');
+    expect(salesforceDescriptor.providerId).toBe('salesforce');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {

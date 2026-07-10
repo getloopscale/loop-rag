@@ -17,6 +17,7 @@ import { createGoogleDriveConnector, type DriveClient, type DriveChange, type Dr
 import { createDropboxConnector, type DropboxClient } from './dropbox-connector.js';
 import { createGmailConnector, type GmailClient } from './gmail-connector.js';
 import { createGithubConnector, parseGithubConfig, type GithubClient } from './github-connector.js';
+import { createSalesforceConnector, type SalesforceClient } from './salesforce-connector.js';
 import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
@@ -118,6 +119,28 @@ async function seedGithubConnection(
   const conn = await connectionsRepo.create(WS, {
     collection_id: COL,
     provider_id: 'github',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeSalesforce(over: Partial<SalesforceClient> = {}): SalesforceClient {
+  return {
+    queryIds: vi.fn(async () => ({ ids: [], maxModstamp: '' })),
+    getRecordText: vi.fn(async (id: string) => `Subject: rec-${id}`),
+    ...over,
+  };
+}
+
+async function seedSalesforceConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  const enc = vault.encrypt(JSON.stringify({ refreshToken: 'r', instanceUrl: 'https://x.my', object: 'Case', fields: ['Subject'] }));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'salesforce',
     encrypted_credentials: enc.ciphertext,
     credentials_iv: enc.iv,
     credentials_tag: enc.tag,
@@ -1038,5 +1061,47 @@ describe('connector-sync — GitHub (v4 M2 T2.3)', () => {
     const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => createGithubConnector(gh2, parseGithubConfig(cred).repos) }, WS, id);
     expect(res.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(2);
+  });
+});
+
+describe('connector-sync — Salesforce (v4 M3 T2.3)', () => {
+  // Config axis: tokenService returns undefined for 'salesforce'; the connector is built from
+  // the raw decrypted config (real parse handled inside the worker builder — here injected fake).
+  function sfDeps(sf: SalesforceClient): { d: ConnectorSyncDeps; connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>; documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository> } {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const d: ConnectorSyncDeps = {
+      connectionsRepo,
+      documentsRepo,
+      vault,
+      tokenService: (pid) => (pid === 'salesforce' ? undefined : fakeTokenService()),
+      connectorFactory: () => createSalesforceConnector(sf),
+    };
+    return { d, connectionsRepo, documentsRepo };
+  }
+
+  it('test_salesforce_sync_ingests_each_record_with_external_id', async () => {
+    const sf = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x', '002y'], maxModstamp: '2026-07-01T00:00:00Z' })) });
+    const { d, connectionsRepo, documentsRepo } = sfDeps(sf);
+    const id = await seedSalesforceConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, '001x')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, '002y')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.cursor).toBe('2026-07-01T00:00:00Z');
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+
+  it('test_salesforce_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const sf1 = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x'], maxModstamp: 'm1' })), getRecordText: vi.fn(async () => 'v1') });
+    const { d, connectionsRepo, documentsRepo } = sfDeps(sf1);
+    const id = await seedSalesforceConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(1);
+
+    const sf2 = fakeSalesforce({ queryIds: vi.fn(async () => ({ ids: ['001x'], maxModstamp: 'm2' })), getRecordText: vi.fn(async () => 'v2 CHANGED') });
+    const res = await syncConnection({ ...d, connectorFactory: () => createSalesforceConnector(sf2) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, '001x'))?.version).toBe(2);
   });
 });
