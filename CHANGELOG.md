@@ -9,6 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
+- Conector Dropbox: sincronize arquivos do Dropbox (OAuth2) para uma coleção, com sync incremental e isolamento por workspace (ROADMAP-v4 M0)
+
 ### Changed
 
 ### Deprecated

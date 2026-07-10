@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, dropboxDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -65,6 +65,15 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     // long-lived bot token, no refresh_token (online access — same axis as Notion).
     expect(slackDescriptor.authorizeParams.accessType).toBe('online');
     expect(slackDescriptor.defaultScopes).toContain('channels:history');
+  });
+
+  // ROADMAP-v4 M0 (T1.1) — Dropbox descriptor: OAuth2-refresh axis (token_access_type=offline).
+  it('test_dropbox_descriptor_is_oauth2_refresh', () => {
+    expect(dropboxDescriptor.authMode).toBe('oauth2');
+    expect(dropboxDescriptor.authorizationUrl).toBe('https://www.dropbox.com/oauth2/authorize');
+    expect(dropboxDescriptor.tokenUrl).toBe('https://api.dropboxapi.com/oauth2/token');
+    expect(dropboxDescriptor.authorizeParams.accessType).toBe('offline');
+    expect(dropboxDescriptor.defaultScopes).toContain('files.content.read');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {
