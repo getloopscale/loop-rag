@@ -41,7 +41,7 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'post', path: '/v1/documents', security: SEC, tags: ['documents'],
-    request: { body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any(), collection_id: oz.string(), name: oz.string().optional(), metadata: oz.string().optional() }) } } } },
+    request: { body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any(), collection_id: oz.string(), name: oz.string().optional(), metadata: oz.string().optional(), ingest_mode: oz.string().optional(), video_mode: oz.string().optional() }) } } } },
     responses: { 202: jsonDoc('Accepted for async ingest'), 200: jsonDoc('Idempotent cached document'), 422: jsonErr('Validation error'), 413: jsonErr('File too large'), 503: jsonErr('Queue unavailable') },
   }),
   createRoute({
@@ -71,7 +71,7 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'put', path: '/v1/documents/{id}/raw', security: SEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ content: oz.string() }) } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ content: oz.string(), mode: oz.string().optional() }) } } } },
     responses: { 202: jsonDoc('Re-ingested'), 404: jsonErr('Not found'), 422: jsonErr('Validation error'), 413: jsonErr('Content too large'), 503: jsonErr('Queue unavailable') },
   }),
   createRoute({

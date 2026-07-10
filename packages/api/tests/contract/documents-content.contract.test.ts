@@ -127,6 +127,31 @@ describe('PUT /v1/documents/:id/file (M1)', () => {
     expect([422, 503]).toContain(res.status);
   });
 
+  // ROADMAP-v2 M4 — PUT /file honors the ingest tier; an invalid mode is rejected (422).
+  it('M4: PUT /file with an invalid ingest_mode → 422 invalid_ingest_mode', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const app = makeApp({ queue: mockQueue as never });
+    const colRes = await app.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'put-file-mode-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const docRes = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col.id, name: 'i.txt', content: 'initial' }),
+    });
+    const doc = (await docRes.json()) as { id: string };
+    expect(doc.id).toBeDefined();
+    const form = new FormData();
+    form.append('file', new Blob(['updated'], { type: 'text/plain' }), 'u.txt');
+    form.append('ingest_mode', 'turbo');
+    const res = await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_ingest_mode');
+  });
+
   // Issue #74 (EC-1) — PUT /file is a third re-ingest path; re-ingesting a doc
   // being deleted must be a typed 409, never a 500 (parity with PUT /raw + /url).
   it('re-ingest of a `deleting` doc → 409 document_deleting, NO 500 (#74)', async () => {

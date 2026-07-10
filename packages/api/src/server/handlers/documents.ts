@@ -29,13 +29,14 @@
  * @see EC-1, EC-2, EC-3 absorbed (plan v1.1)
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import { VideoModeSchema } from 'looprag/contract/document';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
 import { z } from 'zod';
 
 import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from '../ingest/file-to-text.js';
+import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
@@ -66,14 +67,24 @@ import {
 export type { DocumentVersionCreatedEmitter };
 
 /**
- * Supported ingest modes per ADR D9. MVP accepts only 'fast'; 'hi_res' and
- * 'agentic_ocr' are schema-aware but rejected at the handler with 422 until
- * the lib's pipeline.ingest gains those code paths (backlog
- * `r4-api-documents-mode-validation` originally, now absorbed here per
- * F-xval-2 / F-tests-4).
+ * Supported ingest tiers (ROADMAP-v2 M4, ADR D2). `fast` (default) = text-only
+ * light extraction; `hi_res` = M3 tables/images. `agentic_ocr` remains
+ * schema-aware but rejected (YAGNI — only fast/hi_res ship).
  */
 export type IngestMode = 'fast' | 'hi_res' | 'agentic_ocr';
-const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast']);
+const ALLOWED_MODES: ReadonlySet<IngestMode> = new Set(['fast', 'hi_res']);
+
+/**
+ * ROADMAP-v2 M4 — resolve a caller-supplied `mode`/`ingest_mode` value to an allowed
+ * IngestMode. Returns the default `fast` for `undefined`/empty; `null` for any
+ * present-but-unsupported value (a non-string object form, `agentic_ocr`, or a typo) so
+ * the handler can 422. EC-2: an object (MediaModeParam) form is rejected here, not crashed.
+ */
+export function resolveIngestMode(raw: unknown): IngestMode | null {
+  if (raw === undefined || raw === '') return 'fast';
+  if (typeof raw === 'string' && ALLOWED_MODES.has(raw as IngestMode)) return raw as IngestMode;
+  return null;
+}
 
 /**
  * F-dom-4 fix: per-handler body size cap. Raw content beyond this bound
@@ -162,7 +173,7 @@ const PatchDocumentSchema = z.object({
 async function parseMultipartUpload(
   c: Context,
   body: Record<string, unknown>,
-): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null }> {
+): Promise<Response | { collectionId: string; name: string; content: string; hash: string; metadata: Record<string, unknown>; externalId: string | null; contentType: string }> {
   const file = body['file'];
   if (!(file instanceof File)) {
     return c.json({ error: 'invalid_file_field', detail: 'file must be a multipart file upload, not a string' }, 422);
@@ -178,9 +189,47 @@ async function parseMultipartUpload(
   if (buf.length > MAX_RAW_CONTENT_BYTES) {
     return c.json({ error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` }, 413);
   }
+  // ROADMAP-v2 M2 — optional video processing mode (audio_only|video_only|audio_video),
+  // threaded into fileToText's loaderMap seam. Only honored for video MIMEs; a video
+  // upload with no mode defaults to `audio_video`.
+  let videoLoaderOverride: ReturnType<typeof videoLoaderMapFor> | undefined;
+  if (typeof body['video_mode'] === 'string' && body['video_mode'] !== '') {
+    const parsedMode = VideoModeSchema.safeParse(body['video_mode']);
+    if (!parsedMode.success) {
+      return c.json(
+        { error: 'invalid_video_mode', detail: 'video_mode must be audio_only, video_only, or audio_video' },
+        422,
+      );
+    }
+    if (mimeToContentType(mime) === 'video') {
+      videoLoaderOverride = videoLoaderMapFor(mime, parsedMode.data);
+    }
+  }
+  // ROADMAP-v2 M4 — resolve the ingest tier (default `fast`). Accept BOTH the multipart
+  // `ingest_mode` form field and the `mode` alias (F-1 cross-surface consistency). EC-2: a
+  // present-but-invalid value (unknown string / object form) → 422 before any loader runs.
+  const ingestMode = resolveIngestMode(body['ingest_mode'] ?? body['mode']);
+  if (ingestMode === null) {
+    return c.json(
+      { error: 'invalid_ingest_mode', detail: 'ingest_mode must be fast or hi_res' },
+      422,
+    );
+  }
   let content: string;
+  // ROADMAP-v2 M3/M4 — a hi-res MIME (office/pdf) is HETEROGENEOUS (text + table + image).
+  // Only in the `hi_res` tier do we run the structured extraction (fileToChunks) + persist the
+  // chunks for the worker to replay. In `fast` (default) the loader takes the text-only path
+  // (fileToText → textOnly loaders, no OCR) so latency matches the pre-M3 path (EC-1: a
+  // non-hi-res MIME with `hi_res` simply falls through to fileToText — never an error).
+  let loadedChunksJson: string | undefined;
   try {
-    content = await fileToText(buf, mime, file.name);
+    if (ingestMode === 'hi_res' && isHiResMime(mime)) {
+      const chunks = await fileToChunks(buf, mime, file.name);
+      content = chunks.map((ch) => ch.text).join('\n');
+      loadedChunksJson = JSON.stringify(chunks);
+    } else {
+      content = await fileToText(buf, mime, file.name, videoLoaderOverride);
+    }
   } catch (err) {
     if (err instanceof FileParseError) return c.json({ error: 'file_parse_error', detail: err.message }, 422);
     throw err;
@@ -198,11 +247,25 @@ async function parseMultipartUpload(
       return c.json({ error: 'invalid_metadata', detail: 'metadata field is not valid JSON' }, 422);
     }
   }
+  // SECURITY (M4 review M4-DOM-01) — `loaded_chunks` and `ingest_mode` are server-owned:
+  // strip any caller-supplied values from the parsed multipart metadata BEFORE setting the
+  // real ones, so a caller cannot smuggle attacker-chosen structured chunks (content_type,
+  // table text) that the worker's replay loader would trust in `fast` mode.
+  delete metadata['loaded_chunks'];
+  delete metadata['ingest_mode'];
+  // Attach the structured chunks (hi-res only) so the worker's replay loader
+  // reconstructs per-chunk modality instead of re-parsing flattened text.
+  if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
+  // M4 — persist the resolved tier for auditability/metering (D4/D5).
+  metadata['ingest_mode'] = ingestMode;
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.
   const externalId = typeof body['external_id'] === 'string' && body['external_id'] !== '' ? body['external_id'] : null;
-  return { collectionId, name, content, hash, metadata, externalId };
+  // ROADMAP-v2 M0 — derive modality from the upload MIME so the worker can tag
+  // chunks (a real image upload lands content_type='image', not 'text').
+  const contentType = mimeToContentType(mime);
+  return { collectionId, name, content, hash, metadata, externalId, contentType };
 }
 
 function notFound(c: Context, id: string): Response {
@@ -377,13 +440,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         413,
       );
     }
-    // F-xval-2 / F-tests-4 fix: mode validation per ADR D9
-    const mode: IngestMode = body.mode ?? 'fast';
-    if (!ALLOWED_MODES.has(mode)) {
-      return c.json(
-        { error: 'mode_not_supported', mode, supported: Array.from(ALLOWED_MODES) },
-        422,
-      );
+    // M4 (review F-1) — unified tier resolution across ALL surfaces via resolveIngestMode
+    // (default fast; null → 422 invalid_ingest_mode for unknown/object/agentic_ocr values).
+    const mode = resolveIngestMode(body.mode);
+    if (mode === null) {
+      return c.json({ error: 'invalid_ingest_mode', detail: 'mode must be fast or hi_res' }, 422);
     }
     const hash = sha256(body.content);
     // r4-api-worker-pipeline-wiring: persist raw_content in metadata so
@@ -401,7 +462,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
       external_id: body.external_id ?? null,
-      metadata: { ...callerMetadata, raw_content: body.content },
+      // M4 — persist the tier (raw/url are text, so the tier is a no-op for output but recorded).
+      metadata: { ...callerMetadata, raw_content: body.content, ingest_mode: mode },
     };
     // r4-api-elements (D6): POST /raw defaults to 'text'; opt into structure via content_format.
     const rawFormat = body.content_format ?? 'text';
@@ -427,13 +489,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof body.url !== 'string') {
       return c.json({ error: 'invalid_url', detail: 'url must be a string' }, 422);
     }
-    // F-xval-2 / F-tests-4 fix: mode validation per ADR D9
-    const mode: IngestMode = body.mode ?? 'fast';
-    if (!ALLOWED_MODES.has(mode)) {
-      return c.json(
-        { error: 'mode_not_supported', mode, supported: Array.from(ALLOWED_MODES) },
-        422,
-      );
+    // M4 (review F-1) — unified tier resolution across ALL surfaces via resolveIngestMode
+    // (default fast; null → 422 invalid_ingest_mode for unknown/object/agentic_ocr values).
+    const mode = resolveIngestMode(body.mode);
+    if (mode === null) {
+      return c.json({ error: 'invalid_ingest_mode', detail: 'mode must be fast or hi_res' }, 422);
     }
 
     // EC-1: SSRF guard BEFORE fetch — pinned DNS to prevent TOCTOU rebinding
@@ -477,7 +537,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
       external_id: body.external_id ?? null,
-      metadata: { ...callerMetadata, raw_content: content },
+      // M4 — persist the tier (url content is text; tier recorded for auditability).
+      metadata: { ...callerMetadata, raw_content: content, ingest_mode: mode },
     };
     // r4-api-elements (D4/D6): URL content is fetched as text → char_index elements.
     return createOrReturnCached(
@@ -605,7 +666,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_type: 'raw',
       sha256_hash: parsed.hash,
       external_id: parsed.externalId,
-      metadata: { ...parsed.metadata, raw_content: parsed.content },
+      // ROADMAP-v2 M0 — persist the upload modality alongside raw_content so the
+      // worker tags chunks (`content_type='image'` for an image upload).
+      metadata: { ...parsed.metadata, raw_content: parsed.content, content_type: parsed.contentType },
     };
     // r4-api-elements (D4): multipart content is already flattened to text by
     // fileToText (above), and unpdf's extractText (used there for PDF) cannot
@@ -654,7 +717,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: body.content }) },
+      // ROADMAP-v2 M0 — reset modality: a raw (text) re-ingest of a doc previously
+      // uploaded as another modality must re-tag chunks as `text` (override the stale
+      // metadata.content_type), not keep the old `image`.
+      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: body.content, content_type: 'text' }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
@@ -726,7 +792,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content }) },
+      // ROADMAP-v2 M0 — url re-ingest is text; reset modality to `text` (override any stale value).
+      { status: 'pending', source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: 'text' }) },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);

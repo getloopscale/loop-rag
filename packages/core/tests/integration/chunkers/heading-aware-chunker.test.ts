@@ -35,6 +35,25 @@ describe('createHeadingAwareChunker (T3.1)', () => {
     tokenizer.dispose?.();
   });
 
+  it('propagates LoadedChunk.meta.contentType to every emitted fragment (ROADMAP-v2 M0)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createHeadingAwareChunker({ tokenizer });
+    const input: LoadedChunk[] = [
+      {
+        text: 'para A',
+        meta: { sourceUri: 'memory://img', chunkIndex: 0, headingPath: ['H1'], contentType: 'image' },
+      },
+      {
+        text: 'para B',
+        meta: { sourceUri: 'memory://img', chunkIndex: 1, headingPath: ['H2'], contentType: 'image' },
+      },
+    ];
+    const out = await collect(chunker.chunk(fromLoaded(input)));
+    expect(out.length).toBeGreaterThan(0);
+    for (const f of out) expect(f.meta.contentType).toBe('image');
+    tokenizer.dispose?.();
+  });
+
   it('preserves heading hierarchy in emitted fragments', async () => {
     const tokenizer = createTiktokenTokenizer();
     const chunker = createHeadingAwareChunker({ tokenizer });

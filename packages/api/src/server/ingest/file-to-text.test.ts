@@ -3,7 +3,112 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { FileParseError, fileToText, isSupportedMime, SUPPORTED_MIMES } from './file-to-text.js';
+import { createAudioLoader, createVideoLoader } from 'looprag/loaders';
+import type { Loader, LoadedChunk } from 'looprag/loaders';
+import { TranscriptionError } from 'looprag/transcription';
+import { FrameExtractionError } from 'looprag/frame-sampling';
+
+import {
+  FileParseError,
+  fileToChunks,
+  fileToText,
+  isHiResMime,
+  isSupportedMime,
+  mimeToContentType,
+  SUPPORTED_MIMES,
+  videoLoaderMapFor,
+} from './file-to-text.js';
+
+describe('mimeToContentType (ROADMAP-v2 M0)', () => {
+  it('maps image MIMEs to "image"', () => {
+    expect(mimeToContentType('image/png')).toBe('image');
+    expect(mimeToContentType('image/jpeg')).toBe('image');
+  });
+  it('maps text/document MIMEs (and unknowns) to "text"', () => {
+    expect(mimeToContentType('text/plain')).toBe('text');
+    expect(mimeToContentType('application/pdf')).toBe('text');
+    expect(mimeToContentType('text/csv')).toBe('text');
+    expect(mimeToContentType('application/octet-stream')).toBe('text');
+  });
+  it('maps audio MIMEs to "audio" (ROADMAP-v2 M1)', () => {
+    expect(mimeToContentType('audio/mpeg')).toBe('audio');
+    expect(mimeToContentType('audio/wav')).toBe('audio');
+    expect(mimeToContentType('audio/mp4')).toBe('audio');
+    expect(mimeToContentType('audio/webm')).toBe('audio');
+  });
+  it('maps video MIMEs to "video" (ROADMAP-v2 M2)', () => {
+    expect(mimeToContentType('video/mp4')).toBe('video');
+    expect(mimeToContentType('video/webm')).toBe('video');
+    expect(mimeToContentType('video/quicktime')).toBe('video');
+  });
+});
+
+describe('video ingest registration + mode threading (ROADMAP-v2 M2)', () => {
+  it('accepts video MIMEs (isSupportedMime + SUPPORTED_MIMES)', () => {
+    for (const m of ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime']) {
+      expect(isSupportedMime(m), m).toBe(true);
+      expect(SUPPORTED_MIMES).toContain(m);
+    }
+  });
+
+  it('videoLoaderMapFor overrides one MIME with a mode-selected video loader', () => {
+    const map = videoLoaderMapFor('video/mp4', 'video_only');
+    expect(Object.keys(map)).toEqual(['video/mp4']);
+    expect(typeof map['video/mp4']).toBe('function');
+  });
+
+  it('a successful video transcription flows through fileToText (audio_only via loaderMap seam)', async () => {
+    const text = await fileToText(Buffer.from('mp4'), 'video/mp4', 'clip.mp4', {
+      'video/mp4': () =>
+        createVideoLoader({ mode: 'audio_only', transcribe: () => Promise.resolve({ text: 'the talk' }) }),
+    });
+    expect(text).toContain('the talk');
+  });
+
+  it('a video frame-extraction failure → FileParseError via fileToText (→422, never 500)', async () => {
+    await expect(
+      fileToText(Buffer.from('mp4'), 'video/mp4', 'clip.mp4', {
+        'video/mp4': () =>
+          createVideoLoader({
+            mode: 'video_only',
+            sample: () => Promise.reject(new FrameExtractionError('ffmpeg ENOENT')),
+          }),
+      }),
+    ).rejects.toBeInstanceOf(FileParseError);
+  });
+});
+
+describe('audio ingest registration (ROADMAP-v2 M1)', () => {
+  it('accepts audio MIMEs (isSupportedMime + SUPPORTED_MIMES)', () => {
+    for (const m of ['audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm', 'audio/ogg', 'audio/flac']) {
+      expect(isSupportedMime(m), m).toBe(true);
+      expect(SUPPORTED_MIMES).toContain(m);
+    }
+  });
+
+  // Audio fail-fast (ADR D4 — typed error → 422, never 500) — asserted directly
+  // through fileToText via the loaderMap DI seam (NO global env mutation, which
+  // would race parallel tests). This drives an actual audio/* MIME through the
+  // real dispatch+wrap path, closing the "audio failure → FileParseError → 422" gap.
+  it('audio transcription failure → FileParseError via fileToText (→422, never 500)', async () => {
+    await expect(
+      fileToText(Buffer.from('fake-mp3'), 'audio/mpeg', 'clip.mp3', {
+        'audio/mpeg': () =>
+          createAudioLoader({
+            transcribe: () => Promise.reject(new TranscriptionError('provider 502')),
+          }),
+      }),
+    ).rejects.toBeInstanceOf(FileParseError);
+  });
+
+  it('a successful audio transcription flows through fileToText to text (happy path)', async () => {
+    const text = await fileToText(Buffer.from('fake-mp3'), 'audio/mpeg', 'clip.mp3', {
+      'audio/mpeg': () =>
+        createAudioLoader({ transcribe: () => Promise.resolve({ text: 'transcribed words' }) }),
+    });
+    expect(text).toContain('transcribed words');
+  });
+});
 
 describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
   it('converts text/plain to string', async () => {
@@ -78,5 +183,57 @@ describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
     for (const mime of SUPPORTED_MIMES) {
       expect(isSupportedMime(mime), mime).toBe(true);
     }
+  });
+});
+
+describe('fileToChunks + isHiResMime (ROADMAP-v2 M3 — structured upload path)', () => {
+  it('isHiResMime is true for office/pdf, false for text/image/audio/video', () => {
+    expect(isHiResMime('application/pdf')).toBe(true);
+    expect(isHiResMime('application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe(true);
+    expect(isHiResMime('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).toBe(true);
+    expect(isHiResMime('text/plain')).toBe(false);
+    expect(isHiResMime('image/png')).toBe(false);
+    expect(isHiResMime('video/mp4')).toBe(false);
+  });
+
+  it('fileToText requests the text-only loader path (M4 fast tier)', async () => {
+    let receivedOpts: unknown;
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const factory = (opts?: { textOnly?: boolean }): Loader<Buffer> => {
+      receivedOpts = opts;
+      return {
+        async *load(): AsyncIterable<LoadedChunk> {
+          await Promise.resolve();
+          yield { text: 'plain text only', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
+        },
+      };
+    };
+    const text = await fileToText(Buffer.from('x'), docxMime, 'd.docx', { [docxMime]: factory });
+    expect(receivedOpts).toEqual({ textOnly: true }); // fast tier → text-only loader
+    expect(text).toContain('plain text only');
+  });
+
+  it('fileToChunks preserves per-chunk contentType + table from the loader (via a stub loaderMap)', async () => {
+    // Stub the office loader so the test is deterministic (no real officeparser).
+    async function* stubLoad(): AsyncIterable<LoadedChunk> {
+      await Promise.resolve();
+      const chunks: LoadedChunk[] = [
+        { text: 'intro', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } },
+        {
+          text: '| a | b |\n| --- | --- |\n| 1 | 2 |',
+          meta: { sourceUri: 'memory://buffer', chunkIndex: 1, contentType: 'table', table: { rows: [['a', 'b'], ['1', '2']] } },
+        },
+        { text: 'ocr', meta: { sourceUri: 'memory://buffer', chunkIndex: 2, contentType: 'image' } },
+      ];
+      yield* chunks;
+    }
+    const stubLoader: Loader<Buffer> = { load: () => stubLoad() };
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const chunks = await fileToChunks(Buffer.from('x'), docxMime, 'd.docx', { [docxMime]: () => stubLoader });
+    expect(chunks).toHaveLength(3);
+    expect(chunks[1]!.contentType).toBe('table');
+    expect(chunks[1]!.table?.rows).toEqual([['a', 'b'], ['1', '2']]);
+    expect(chunks[2]!.contentType).toBe('image');
+    expect(chunks[0]!.contentType).toBeUndefined();
   });
 });
