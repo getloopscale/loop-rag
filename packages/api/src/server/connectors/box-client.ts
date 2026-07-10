@@ -10,7 +10,7 @@
 import { BoxApiError, type BoxClient, type BoxFile } from './box-connector.js';
 
 const API_BASE = 'https://api.box.com/2.0';
-const PAGE_LIMIT = 1000;
+const DEFAULT_PAGE_LIMIT = 1000;
 
 interface FolderItem {
   readonly type?: string;
@@ -19,48 +19,59 @@ interface FolderItem {
 }
 interface FolderItemsPage {
   readonly entries?: readonly FolderItem[];
-  readonly total_count?: number;
 }
 
 export interface BoxClientDeps {
   readonly accessToken: string;
   readonly fetchImpl?: typeof fetch;
+  /** Folder-items page size (default 1000) — injectable so pagination is unit-testable. */
+  readonly pageLimit?: number;
 }
 
 export function createBoxClient(deps: BoxClientDeps): BoxClient {
   const doFetch = deps.fetchImpl ?? fetch;
+  const pageLimit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
   const authHeader = { Authorization: `Bearer ${deps.accessToken}` };
 
   async function itemsPage(folderId: string, offset: number): Promise<FolderItemsPage> {
-    const url = `${API_BASE}/folders/${folderId}/items?fields=id,name,type&limit=${PAGE_LIMIT}&offset=${offset}`;
+    const url = `${API_BASE}/folders/${folderId}/items?fields=id,name,type&limit=${pageLimit}&offset=${offset}`;
     const res = await doFetch(url, { headers: authHeader });
     if (!res.ok) throw new BoxApiError(`box folder ${folderId} items failed: ${res.status}`, res.status);
     return (await res.json()) as FolderItemsPage;
   }
 
-  /** Recursively collect every file under `folderId` (paginating each folder by offset). */
-  async function walk(folderId: string, acc: BoxFile[]): Promise<void> {
-    let offset = 0;
-    for (;;) {
-      const page = await itemsPage(folderId, offset);
-      const entries = page.entries ?? [];
-      for (const e of entries) {
-        if (e.type === 'file' && e.id != null && e.name != null) acc.push({ id: e.id, name: e.name });
-        else if (e.type === 'folder' && e.id != null) await walk(e.id, acc);
-      }
-      offset += entries.length;
-      if (entries.length < PAGE_LIMIT || offset >= (page.total_count ?? offset)) break;
-    }
-  }
-
   return {
+    /**
+     * Collect every file in the account via an ITERATIVE breadth-first walk (a queue of
+     * folder ids — no recursion, so an arbitrarily deep tree cannot exhaust the call stack;
+     * review FINDING 5). Each folder is paginated by offset: Box returns FULL pages until the
+     * last, so a page with `entries.length < pageLimit` is the final page (review FINDING 1 —
+     * the canonical fetch-while-full-page loop; `total_count` is not relied upon).
+     */
     async listFiles(): Promise<BoxFile[]> {
       const files: BoxFile[] = [];
-      await walk('0', files); // '0' is the Box root folder
+      const queue: string[] = ['0']; // '0' is the Box root folder
+      while (queue.length > 0) {
+        const folderId = queue.shift() as string;
+        let offset = 0;
+        for (;;) {
+          const page = await itemsPage(folderId, offset);
+          const entries = page.entries ?? [];
+          for (const e of entries) {
+            if (e.type === 'file' && e.id != null && e.name != null) files.push({ id: e.id, name: e.name });
+            else if (e.type === 'folder' && e.id != null) queue.push(e.id);
+          }
+          offset += entries.length;
+          if (entries.length < pageLimit) break; // a short page is the last page
+        }
+      }
       return files;
     },
 
     async download(id: string): Promise<Buffer> {
+      // Box responds 302 to a pre-signed download URL (dl.boxcloud.com); stdlib fetch follows
+      // the redirect. The signed URL is self-authenticating, so fetch dropping the Authorization
+      // header on the cross-origin hop is expected + fine (review FINDING 4).
       const res = await doFetch(`${API_BASE}/files/${id}/content`, { headers: authHeader });
       if (!res.ok) throw new BoxApiError(`box download ${id} failed: ${res.status}`, res.status);
       return Buffer.from(await res.arrayBuffer());

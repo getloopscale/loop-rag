@@ -15,6 +15,17 @@ describe('box-client (M4 T1.2)', () => {
     const files = await createBoxClient({ accessToken: 'tok', fetchImpl }).listFiles();
     expect(files.map((f) => f.id).sort()).toEqual(['f1', 'f2']); // root file + subfolder file
   });
+  it('test_client_paginates_a_folder_across_offset_pages', async () => {
+    // pageLimit=2: folder root returns a FULL page (2), then a short page (1) → 3 files total.
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.includes('offset=0')) return json({ entries: [{ type: 'file', id: 'f1', name: 'a.txt' }, { type: 'file', id: 'f2', name: 'b.txt' }] });
+      if (url.includes('offset=2')) return json({ entries: [{ type: 'file', id: 'f3', name: 'c.txt' }] });
+      return json({ entries: [] });
+    }) as unknown as typeof fetch;
+    const files = await createBoxClient({ accessToken: 'tok', fetchImpl, pageLimit: 2 }).listFiles();
+    expect(files.map((f) => f.id)).toEqual(['f1', 'f2', 'f3']); // both pages walked
+  });
+
   it('test_download_returns_bytes', async () => {
     const fetchImpl = vi.fn(async () => new Response(new Uint8Array([104, 105]), { status: 200 })) as unknown as typeof fetch;
     const buf = await createBoxClient({ accessToken: 'tok', fetchImpl }).download('f1');
