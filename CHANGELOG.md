@@ -9,8 +9,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 
-- Ferramenta de dogfood `pdf-ceiling-probe` que mede a qualidade de extração do backend hi_res tier-1 (geometry) sobre um corpus de PDFs difíceis reais, mais o estudo de evidência do teto da heurística (M4 pós-release) (#90)
-
 ### Changed
 
 ### Deprecated
@@ -19,9 +17,18 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 
-- Extração hi_res de PDF não classifica mais listas com marcadores e prosa multi-coluna como tabelas, evitando fragmentar texto corrido e poluir os chunks de tabela (#91)
-
 ### Security
+
+## [0.0.0-rc.66] - 2026-07-10
+
+### Added
+
+- Ferramenta de dogfood `pdf-ceiling-probe` que mede a qualidade de extração do backend hi_res tier-1 (geometry) sobre um corpus de PDFs difíceis reais, mais o estudo de evidência do teto da heurística (M4 pós-release) (#90)
+
+
+### Fixed
+
+- Extração hi_res de PDF não classifica mais listas com marcadores e prosa multi-coluna como tabelas, evitando fragmentar texto corrido e poluir os chunks de tabela (#91)
 
 ## [0.0.0-rc.65] - 2026-07-10
 
