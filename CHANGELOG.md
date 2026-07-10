@@ -15,6 +15,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Per-chunk `content_type` persistence — a typed `chunks.content_type` column (`text|image|audio|video|table`, default `text`) so retrieval reports true modality and callers can filter by it (`filter={content_type:{$eq|$in|$ne|$nin}}` and `{$not:{content_type:…}}`). An uploaded image (`image/png` / `image/jpeg`) is tagged `content_type='image'` end-to-end through the real ingest worker; text/pdf/office/csv uploads stay `text`. Foundation for multimodal ingestion (ROADMAP-v2 M0). (#M0-v2)
 
 ### Changed
+- **Office/PDF uploads now default to the `fast` (text-only) tier.** Before M4, a DOCX/PPTX/XLSX/PDF upload always ran the hi-res table/image extraction (M3). With the new `ingest_mode` (default `fast`), those uploads are text-only by default — **to get tables/images, pass `ingest_mode=hi_res`**. Connector-synced documents are ingested `fast`. Callers relying on the M3 always-hi-res behavior must opt into `hi_res`. (#M4-v2)
 
 ### Deprecated
 
@@ -23,6 +24,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+- Ingest metadata hardening — `loaded_chunks` and `ingest_mode` are now reserved, server-owned metadata keys: a caller can no longer smuggle attacker-chosen structured chunks (arbitrary text + `content_type`) through the multipart `metadata` field to be trusted by the worker's replay loader. Caller-supplied values are stripped at the boundary and rejected by the metadata schema. (#M4-v2)
 - PDF embedded-image extraction caps each image at 25 megapixels before allocating its buffer, so a malformed PDF declaring a gigapixel image cannot exhaust worker memory (decode-bomb guard, mirroring the video frame cap). A single table's grid is bounded (rows/columns) so a crafted spreadsheet cannot bloat stored chunk metadata. (#M3-v2)
 - Video frame sampling caps each extracted frame's largest dimension (default 1280px, `force_original_aspect_ratio=decrease`) so a small malformed container that declares a huge resolution cannot force `ffmpeg` to decode gigapixel frames into memory — bounding the decode-bomb surface of the visual track. (#M2-v2)
 
