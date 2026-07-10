@@ -104,3 +104,45 @@ describe('reconstructTables — Guard A (marker/whitespace column strip) [#91 T1
     expect(reconstructTables(markerCol)).toHaveLength(0); // ▪ stripped → 1 real col
   });
 });
+
+describe('reconstructTables — Guard B (long-text prose column reject) [#91 T1.2]', () => {
+  it('test_guardB_two_column_prose_is_not_a_table', () => {
+    // Both columns are long sentences (mathpaper T3) → passes Guard A (2 real cols), Guard B rejects.
+    const run = [
+      cell('tion for our method denoted Game Ridge Rider approach', 50, 700), cell('Our method Game Ridge Rider branches from these points', 320, 700),
+      cell('of dynamical systems cover diverse solution concepts', 50, 680), cell('we look at a higher dimensional bifurcation structure', 320, 680),
+      cell('EVecs corresponds to symmetries in iterated play here', 50, 660), cell('able to find a diverse set of strategies in the game', 320, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_guardB_empty_gutter_plus_prose_column_yields_no_table', () => {
+    // billionaires T2: `["", "<long prose>"]` — gutter stripped by Guard A leaves 1 prose col → no table.
+    const run = [
+      cell('', 50, 700), cell('assets to get a final estimate of an individual net worth', 120, 700),
+      cell('', 50, 680), cell('prices fluctuate rapidly so the estimate changes daily now', 120, 680),
+      cell('', 50, 660), cell('from their situation when the ranking snapshot was taken', 120, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_guardB_mixed_label_and_numeric_table_survives', () => {
+    // A long label column + a short numeric column → NOT every column is long → preserved (§4.3).
+    const run = [
+      cell('A fairly long descriptive line item label here', 50, 700), cell('17,455', 400, 700),
+      cell('Another long descriptive line item label there', 50, 680), cell('9,351', 400, 680),
+      cell('Yet another long descriptive line item shown', 50, 660), cell('8,104', 400, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(1); // numeric column median short → guard does not fire
+  });
+
+  it('test_guardB_uses_median_not_max', () => {
+    // One long footnote cell in an otherwise-short column → median short → table survives.
+    const run = [
+      cell('Rev', 50, 700), cell('100', 300, 700),
+      cell('COGS', 50, 680), cell('40', 300, 680),
+      cell('A very long footnote explaining revenue recognition policy in full detail here', 50, 660), cell('60', 300, 660),
+    ];
+    expect(reconstructTables(run)).toHaveLength(1); // median of col-0 lengths (3,4,77) = 4 → not long
+  });
+});
