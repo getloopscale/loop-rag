@@ -48,4 +48,29 @@ describe('github-client (M2 T1.2)', () => {
     await expect(client.listPaths('o/r')).rejects.toBeInstanceOf(GithubApiError);
     await expect(client.listPaths('o/r')).rejects.toMatchObject({ status: 403 });
   });
+
+  it('test_429_maps_to_typed_GithubApiError', async () => {
+    const fetchImpl = vi.fn(async () => new Response('secondary rate limit', { status: 429 })) as unknown as typeof fetch;
+    const client = createGithubClient({ token: 'tok', fetchImpl });
+    await expect(client.listPaths('o/r')).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('test_truncated_tree_fails_loud', async () => {
+    // Review-fix: a truncated (partial) tree must NOT silently drop files — fail loud.
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/repos/o/r')) return jsonResponse({ default_branch: 'main' });
+      return jsonResponse({ tree: [{ path: 'a.md', type: 'blob' }], truncated: true });
+    }) as unknown as typeof fetch;
+    const client = createGithubClient({ token: 'tok', fetchImpl });
+    await expect(client.listPaths('o/r')).rejects.toBeInstanceOf(GithubApiError);
+  });
+
+  it('test_empty_repo_returns_no_paths', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.endsWith('/repos/o/r')) return jsonResponse({ default_branch: 'main' });
+      return jsonResponse({ tree: [], truncated: false });
+    }) as unknown as typeof fetch;
+    const client = createGithubClient({ token: 'tok', fetchImpl });
+    expect(await client.listPaths('o/r')).toEqual([]);
+  });
 });
