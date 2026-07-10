@@ -44,6 +44,39 @@ describe('createUnpdfLoader — M1 coordinate cleanup', () => {
     expect(chunks[2]!.text).toBe('gamma tres');
   });
 
+  it('test_hi_res_emits_reconstructed_table_chunk', async () => {
+    // A single page with an aligned 3×2 grid → hi_res (textOnly:false) emits a content_type='table' chunk.
+    const tablePage: PdfTextItem[] = [
+      item('Name', 50, 700), item('Age', 300, 700),
+      item('Alice', 50, 680), item('30', 300, 680),
+      item('Bob', 50, 660), item('25', 300, 660),
+    ];
+    const loader = createUnpdfLoader({
+      extractTextItems: () => Promise.resolve([tablePage]),
+      textOnly: false, // hi_res → detect tables
+      // avoid the real image path (no OCR): inject an empty image extractor
+      extractImages: () => Promise.resolve([]),
+    });
+    const chunks = await collect(loader.load(Buffer.from('%PDF-stub')));
+    const tableChunk = chunks.find((c) => c.meta.contentType === 'table');
+    expect(tableChunk).toBeDefined();
+    expect(tableChunk!.meta.table!.rows).toEqual([['Name', 'Age'], ['Alice', '30'], ['Bob', '25']]);
+  });
+
+  it('test_fast_tier_does_not_detect_tables', async () => {
+    const tablePage: PdfTextItem[] = [
+      item('Name', 50, 700), item('Age', 300, 700),
+      item('Alice', 50, 680), item('30', 300, 680),
+      item('Bob', 50, 660), item('25', 300, 660),
+    ];
+    const loader = createUnpdfLoader({
+      extractTextItems: () => Promise.resolve([tablePage]),
+      textOnly: true, // fast → NO table detection (unchanged latency/behavior)
+    });
+    const chunks = await collect(loader.load(Buffer.from('%PDF-stub')));
+    expect(chunks.every((c) => c.meta.contentType !== 'table')).toBe(true);
+  });
+
   it('test_loader_falls_back_to_extractText_on_items_failure', async () => {
     // A throwing extractTextItems must NOT fail the loader — it falls back to extractText (D3).
     // We assert the fallback is *reached* by making extractText the only path; since a stub buffer
