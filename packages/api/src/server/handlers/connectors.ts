@@ -17,6 +17,7 @@ import type PgBoss from 'pg-boss';
 import type { CredentialVault } from '../connectors/credential-vault.js';
 import type { OAuthCredential } from '../connectors/oauth-token-service.js';
 import { serializeS3Config } from '../connectors/s3-client.js';
+import { serializeGithubConfig } from '../connectors/github-connector.js';
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
@@ -53,6 +54,8 @@ interface ConnectBody {
   readonly max_pages?: unknown;
   /** M17: Slack bot token (`xoxb-…`, long-lived, no refresh). */
   readonly bot_token?: unknown;
+  /** ROADMAP-v4 M2: GitHub repo list (`["owner/repo", …]`) synced with the static `token`. */
+  readonly repos?: unknown;
 }
 
 /** M16 crawl-config ceilings (a runaway crawl is a resource-exhaustion bug). */
@@ -188,6 +191,42 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
       collection_id: body.collection_id,
       provider_id: 'gmail',
+      encrypted_credentials: enc.ciphertext,
+      credentials_iv: enc.iv,
+      credentials_tag: enc.tag,
+    });
+    return c.json(presentConnection(conn), 201);
+  });
+
+  // ROADMAP-v4 M2: GitHub connect. The api-key axis (like S3) — a static PAT/token + a
+  // repo list stored as an encrypted `{token, repos}` config blob. Token never echoed.
+  app.post('/v1/connectors/github/connect', requireScopeOnPrincipal('rag:write'), async (c: Context) => {
+    if (deps.vault === undefined) {
+      return c.json(
+        { error: 'connector_vault_unconfigured', detail: 'CONNECTOR_VAULT_KEY is not configured' },
+        503,
+      );
+    }
+    const body = await readJsonBody<ConnectBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    if (typeof body.token !== 'string' || body.token === '') {
+      return c.json({ error: 'invalid_token', detail: 'a GitHub PAT/token is required' }, 422);
+    }
+    if (!Array.isArray(body.repos) || body.repos.length === 0 || !body.repos.every((r) => typeof r === 'string' && r !== '')) {
+      return c.json({ error: 'invalid_repos', detail: 'a non-empty repos array (["owner/repo"]) is required' }, 422);
+    }
+    if (deps.collectionsRepo !== undefined) {
+      const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, body.collection_id);
+      if (collection === undefined) {
+        return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+      }
+    }
+    const enc = deps.vault.encrypt(serializeGithubConfig({ token: body.token, repos: body.repos as string[] }));
+    const conn = await deps.connectionsRepo.create(getPrincipal(c).workspaceId, {
+      collection_id: body.collection_id,
+      provider_id: 'github',
       encrypted_credentials: enc.ciphertext,
       credentials_iv: enc.iv,
       credentials_tag: enc.tag,

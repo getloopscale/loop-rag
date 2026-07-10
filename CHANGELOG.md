@@ -11,6 +11,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - Conector Dropbox: sincronize arquivos do Dropbox (OAuth2) para uma coleção, com sync incremental e isolamento por workspace (ROADMAP-v4 M0)
 - Conector Gmail: sincronize mensagens do Gmail (OAuth2) para uma coleção, com sync incremental por histórico e isolamento por workspace (ROADMAP-v4 M1)
+- Conector GitHub: sincronize arquivos de texto/markdown de repositórios configurados (PAT/token) para uma coleção, com isolamento por workspace (ROADMAP-v4 M2)
 
 ### Changed
 
