@@ -1,7 +1,27 @@
 import { extractText } from 'unpdf';
 
+import { createOcrLoader } from './ocr-loader.js';
+import { extractPdfImages } from './pdf-images.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
+
+export interface UnpdfLoaderOptions {
+  /** Buffer → embedded-image BMP buffers. Default: unpdf operator-list extraction.
+   * Injected in tests. Bounded internally by `maxImages`. */
+  extractImages?: (input: Buffer, maxImages: number) => Promise<Buffer[]>;
+  /** Image buffer → OCR text. Default: the M0 tesseract OCR loader. Injected in tests. */
+  recognize?: (image: Buffer) => Promise<string>;
+  /** Max embedded-image chunks per PDF (EC-1 resource bound). Default 50. */
+  maxImages?: number;
+}
+
+/** Default recognize: OCR a single image buffer via the M0 loader, joining its text. */
+async function defaultRecognize(image: Buffer): Promise<string> {
+  const ocr = createOcrLoader();
+  let text = '';
+  for await (const chunk of ocr.load(image)) text += chunk.text;
+  return text;
+}
 
 /**
  * PDF loader powered by `unpdf` (Mozilla pdfjs under the hood).
@@ -19,7 +39,11 @@ import { LoaderError } from './types.js';
  * - Encrypted / corrupted PDFs: `unpdf` throws, we rewrap in LoaderError with
  *   `cause` preserved (Inquebrável Rule 8).
  */
-export function createUnpdfLoader(): Loader<Buffer> {
+export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buffer> {
+  const extractImages = options.extractImages ?? extractPdfImages;
+  const recognize = options.recognize ?? defaultRecognize;
+  const maxImages = Math.max(0, options.maxImages ?? 50);
+
   return {
     async *load(input: Buffer, opts?: LoadOptions): AsyncIterable<LoadedChunk> {
       if (input.length === 0) {
@@ -38,6 +62,7 @@ export function createUnpdfLoader(): Loader<Buffer> {
       const pages = Array.isArray(result.text) ? result.text : [result.text];
       const sourceUri = opts?.sourceUri ?? 'memory://buffer';
       let chunkIndex = 0;
+      // Text pages first (unchanged behavior).
       for (let i = 0; i < pages.length; i++) {
         const raw = pages[i] ?? '';
         const text = raw.trim();
@@ -46,6 +71,25 @@ export function createUnpdfLoader(): Loader<Buffer> {
           text,
           meta: { sourceUri, chunkIndex, pageNumber: i + 1 },
         };
+        chunkIndex++;
+      }
+      // ROADMAP-v2 M3 (D4) — embedded images → OCR → content_type='image' (bounded,
+      // best-effort). A failed extraction/OCR is dropped, never fails the text path.
+      let images: Buffer[];
+      try {
+        images = await extractImages(input, maxImages);
+      } catch {
+        images = []; // EC-3 — image extraction failure degrades to text-only
+      }
+      for (const image of images) {
+        let text: string;
+        try {
+          text = (await recognize(image)).trim();
+        } catch {
+          continue; // a failing OCR drops that image only
+        }
+        if (text.length === 0) continue; // blank OCR dropped
+        yield { text, meta: { sourceUri, chunkIndex, contentType: 'image' } };
         chunkIndex++;
       }
     },
