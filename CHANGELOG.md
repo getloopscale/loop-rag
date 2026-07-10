@@ -9,6 +9,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 - Eval harness — extended the offline `looprag/eval` retrieval metrics with **precision@k**, **hit-rate@k**, and **NDCG@k** (alongside recall@k / MRR), now reported per config in the comparison report. Pure, deterministic, zero new dependencies. (eval-harness-live-wiring)
+- Eval harness — pure **regression baseline diff** (`compareToBaseline`): flags any config/metric that dropped from a committed baseline beyond a per-metric threshold; a config absent from the baseline is never a false regression. (eval-harness-live-wiring)
 
 ### Changed
 
