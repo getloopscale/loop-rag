@@ -123,7 +123,7 @@ The adapter implements the `Connector` port over a `BoxClient` port (hermetic-te
 - `packages/api/src/server/connectors/box-client.test.ts` (NEW) — RED cases (injected fetch).
 
 #### TDD
-- RED `test_discover_lists_text_files`: fake `listFiles`→[{id:'f1', name:'a.md'}]; `discover()` yields SourceRef `externalId==='f1'`, `mimeType==='text/markdown'`, `nextCursor===''`.
+- RED `test_discover_lists_text_files`: fake `listFiles`→[{id:'f1', name:'readme.txt'}]; `discover()` yields SourceRef `externalId==='f1'`, `mimeType==='text/plain'`, `nextCursor===''`.
 - RED `test_unsupported_extension_is_skipped`: a `.png` file → skipped.
 - RED `test_fetch_downloads_and_converts_to_text`: `fetch(ref)` returns the client's downloaded text.
 - RED `test_client_walks_folders_recursively` (injected fetch): `createBoxClient.listFiles` walks `/2.0/folders/0/items`, recurses into a subfolder, returns files from both; a 429 maps to a typed `BoxApiError` (status 429).
