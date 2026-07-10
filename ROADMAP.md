@@ -421,6 +421,46 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M19 — [ ] GraphRAG Stage 1 — eval-harness + pgvector entity/edge store + cheap extraction (prove-before-build)
+
+**Objective:** Build the measurement + storage foundation that DECIDES the GraphRAG go/no-go with data — no graph retriever yet. Three deliverables from the `graphrag-sota` blueprint (SHIPPABLE 98.2): (a) a **stratified eval-harness** (local-fact / global-sensemaking / multi-hop query sets + a metric that scores any `Retriever` against the current hybrid+rerank baseline), extending the M2 harness; (b) a **plain-pgvector** `graph_entities` + `graph_edges` store (workspace-scoped, entity embedding, `source_chunk_ids[]` on edges) — NO Neo4j / NO Apache AGE (proven unnecessary: MS graphrag clusters in-process, LightRAG keeps vectors in plain pgvector tables — blueprint Corner 2/4); (c) a **cheap extraction stage** (NLP / co-occurrence / noun-phrase, NOT a per-chunk LLM call — the ~75% indexing-cost driver the blueprint's D2 defers) wired into ingest behind a flag, idempotent and merge-by-name to fit M11 sha-dedup.
+
+**Why now:** the DISCOVER blueprint recommends **GO-STAGED**; the honest risk (arXiv:2506.05690 — GraphRAG frequently loses outside relational queries) makes the eval the load-bearing gate. This stage is cheap, reversible, and produces the evidence that ratifies or kills Stage 2. **Bounded retrieval-quality only** — this is NOT the multi-hop orchestration the `## Out of scope` reserves for the consuming Agent (that boundary stands).
+
+**Definition of Done:**
+
+- [ ] **Eval-harness:** stratified query set (local-fact / global-sensemaking / multi-hop) + metric (faithfulness / recall@k) scoring any `Retriever` vs the current hybrid+rerank baseline; extends the M2 harness; query strata seeded from real analytics (M5) where possible.
+- [ ] **Storage:** `graph_entities` (id, workspace_id, collection_id, name, type, embedding `vector`) + `graph_edges` (src, dst, type, weight, `source_chunk_ids[]`, workspace_id) tables — workspace-scoped FKs, NO Neo4j/AGE; migration + real-PG isolation test (cross-tenant + at-rest).
+- [ ] **Cheap extraction stage:** entity/edge extraction from chunks WITHOUT a per-chunk LLM call; wired into ingest behind a flag; idempotent, merges entities by name (re-ingesting a changed doc UPDATES not DUPLICATES — fits M11 `ON CONFLICT DO UPDATE`); hermetic unit tests.
+- [ ] **Baseline recorded:** the current hybrid+rerank eval numbers on the stratified set are captured as the reference Stage 2 must beat.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb scopes + fail-closed; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M2** (eval harness), **M10** (retrieval parity — the baseline retrievers), **M11** (ingest robustness / sha-dedup). Blueprint at `.claude/knowledge-base/discoveries/blueprints/graphrag-sota-blueprint.md` — go straight to `/to-plan` citing it (discovery done).
+**milestone_id:** `M19`
+**New risks:** (1) **Cheap-extraction precision** — co-occurrence/NLP extraction is noisier than LLM extraction; mitigate with a precision gate in the eval (a noisy graph that doesn't beat baseline → NO-GO, which is a valid outcome). (2) **Eval query-set representativeness** — a non-representative set gives a false verdict; stratify from real M5 analytics + document the sampling. (3) **Entity/edge storage growth** — bounded by workspace + collection scoping and an extraction cap per document.
+
+---
+
+## M20 — [ ] GraphRAG Stage 2 — graph retriever (recursive-CTE, bounded hop) behind the Retriever port — GATED on Stage-1 eval
+
+**Objective:** Implement `createGraphRetriever(): Retriever` — a **bounded expansion layer**: pgvector cosine over entity/edge embeddings → a **1-2 hop recursive-CTE traversal** (blueprint Corner 4 / D1: no cypher, no AGE) → chunks, behind the existing `Retriever` DIP port at `packages/core/src/domain/retrievers/types.ts` with zero pipeline rewrite (blueprint D4). Exposed as `strategy: 'graph'`, composing with the existing reranker / filter / recency post-retrieval. **GATED:** ship the retriever ONLY if M19's eval proves a win over the hybrid+rerank baseline on the relational strata; otherwise the milestone closes as a documented **NO-GO** (a valid, evidence-backed completion — the eval did its job).
+
+**Why now:** only after Stage 1 provides the store + the eval that justifies (or refutes) the traversal engine. Building the retriever before the eval would be the speculative expense the blueprint's D3 exists to prevent.
+
+**Definition of Done:**
+
+- [ ] **GATE (first DoD item):** M19 eval shows the graph retriever beats the hybrid+rerank baseline on global-sensemaking / multi-hop strata by an agreed margin. If NOT met → close as **NO-GO** with the eval evidence recorded; the remaining DoD items are waived. This gate is non-negotiable (blueprint D3).
+- [ ] **`createGraphRetriever()`** implementing the `Retriever` port; `strategy: 'graph'` added; **recursive-CTE traversal with a FIXED, config-capped hop budget (1-2)** — NOT open-ended multi-hop (enforces the `## Out of scope` boundary: bounded expansion, not Agent orchestration).
+- [ ] **Composition:** works with reranker / metadata filter / recency-bias / per-doc cap; workspace-scoped; typed errors on traversal failure (fail-closed to vector retrieval).
+- [ ] **Proof:** real-PG integration test of the traversal + the M19 eval re-run showing the win (or the NO-GO evidence); hermetic unit tests for the CTE builder + hop-budget cap.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M19** (the store + the eval + the baseline it must beat).
+**milestone_id:** `M20`
+**New risks:** (1) **Traversal latency** — recursive CTE on a dense graph can be slow; hop budget (1-2) + index on `graph_edges(src)` + `EXPLAIN`-gated query. (2) **Scope drift into multi-hop orchestration** — the hop budget is hard-capped in config and asserted in tests; the retriever is a bounded expansion, never an open-ended reasoner (out-of-scope boundary). (3) **NO-GO outcome** — treated as a valid completion, not a failure; the evidence closes the GraphRAG question honestly rather than shipping an unproven engine.
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
