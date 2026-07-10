@@ -1,7 +1,8 @@
-import { extractText } from 'unpdf';
+import { extractText, extractTextItems as unpdfExtractTextItems } from 'unpdf';
 
 import { createOcrLoader } from './ocr-loader.js';
 import { extractPdfImages } from './pdf-images.js';
+import { itemsToText, orderReadingColumns, type PdfTextItem, stripRunningHeaders } from './pdf-layout.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
 
@@ -16,6 +17,16 @@ export interface UnpdfLoaderOptions {
   textOnly?: boolean;
   /** Max embedded-image chunks per PDF (EC-1 resource bound). Default 50. */
   maxImages?: number;
+  /** ROADMAP-v3 M1 — per-page positioned text items (coordinates) for the layout cleanup.
+   * Default: unpdf `extractTextItems`. Injected in tests. When it throws, the loader falls
+   * back to plain `extractText` (D3 — fail-soft, no regression). */
+  extractTextItems?: (input: Uint8Array) => Promise<PdfTextItem[][]>;
+}
+
+/** Default: unpdf `extractTextItems` → per-page `PdfTextItem[]` (StructuredTextItem is structurally compatible). */
+async function defaultExtractTextItems(input: Uint8Array): Promise<PdfTextItem[][]> {
+  const { items } = await unpdfExtractTextItems(input);
+  return items;
 }
 
 /** Default recognize: OCR a single image buffer via the M0 loader, joining its text. */
@@ -47,6 +58,7 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
   const recognize = options.recognize ?? defaultRecognize;
   const textOnly = options.textOnly ?? false;
   const maxImages = Math.max(0, options.maxImages ?? 50);
+  const extractTextItems = options.extractTextItems ?? defaultExtractTextItems;
 
   return {
     async *load(input: Buffer, opts?: LoadOptions): AsyncIterable<LoadedChunk> {
@@ -55,16 +67,32 @@ export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buff
           byteLength: 0,
         });
       }
-      let result: { text: string | string[]; totalPages: number };
-      try {
-        result = await extractText(new Uint8Array(input));
-      } catch (err) {
-        throw new LoaderError('unpdf extractText failed', err, {
-          byteLength: input.length,
-        });
-      }
-      const pages = Array.isArray(result.text) ? result.text : [result.text];
       const sourceUri = opts?.sourceUri ?? 'memory://buffer';
+      // ROADMAP-v3 M1 — coordinate-aware path: positioned items → strip running
+      // headers/footers (cross-page) → per-page multi-column reading order → text.
+      // D3: a coordinate-extraction failure falls back to plain `extractText`
+      // (fail-soft, no regression, observable) — never fails the text path here.
+      let pages: string[];
+      try {
+        const perPageItems = await extractTextItems(new Uint8Array(input));
+        const stripped = stripRunningHeaders(perPageItems);
+        pages = stripped.map((pageItems) => itemsToText(orderReadingColumns(pageItems)));
+      } catch (itemsErr) {
+        // eslint-disable-next-line no-console -- stderr warning; non-fatal degrade to plain text
+        console.error(
+          `[unpdf-loader] coordinate extraction failed (${sourceUri}), falling back to extractText:`,
+          itemsErr instanceof Error ? itemsErr.message : String(itemsErr),
+        );
+        let result: { text: string | string[]; totalPages: number };
+        try {
+          result = await extractText(new Uint8Array(input));
+        } catch (err) {
+          throw new LoaderError('unpdf extractText failed', err, {
+            byteLength: input.length,
+          });
+        }
+        pages = Array.isArray(result.text) ? result.text : [result.text];
+      }
       let chunkIndex = 0;
       // Text pages first (unchanged behavior).
       for (let i = 0; i < pages.length; i++) {
