@@ -4,8 +4,10 @@
  * Implements the domain `Connector` port over the `DropboxClient` port (DIP, hermetic-
  * testable with a fake). Mirrors the Google Drive incremental model: first sync = full
  * `list_folder` + a baseline cursor from `get_latest_cursor`; later syncs =
- * `list_folder/continue(cursor)` (deltas only). The Dropbox file id (`id:...`) is the
- * stable `external_id`. A `deleted` delta entry maps to `removed: true` (drives a
+ * `list_folder/continue(cursor)` (deltas only). The stable `external_id` is the Dropbox
+ * PATH (`path_lower`), NOT the file id — a `deleted` delta entry carries only a path, so
+ * path identity is the only one that lets deletions match a stored document (see the
+ * `DropboxFile` doc below). A `deleted` delta entry maps to `removed: true` (drives a
  * document delete). Dropbox `list_folder` returns no Content-Type, so the MIME is
  * derived from the file name (same approach as the S3 connector).
  */

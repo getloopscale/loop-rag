@@ -639,6 +639,32 @@ describe('connectors routes (M12 T4.3)', () => {
       });
       expect(res.status).toBe(403);
     });
+
+    it('test_dropbox_connect_fails_closed_without_vault_503', async () => {
+      const savedKey = process.env['CONNECTOR_VAULT_KEY'];
+      delete process.env['CONNECTOR_VAULT_KEY'];
+      try {
+        const fakePool = { query: () => Promise.resolve({ rows: [], rowCount: 0 }) } as unknown as Pool;
+        const principals: Record<string, Principal> = {
+          'k-write': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read', 'rag:write'] },
+        };
+        const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };
+        const app = createApp({
+          queue: makeFakeQueue(), pool: fakePool, authVerifier: verifier,
+          connectionsRepository: createInMemoryConnectionsRepository(),
+          collectionsRepository: createInMemoryCollectionsRepository(),
+        });
+        const res = await app.request('/v1/connectors/dropbox/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer k-write' },
+          body: JSON.stringify({ collection_id: 'c', refresh_token: 'r' }),
+        });
+        expect(res.status).toBe(503);
+        expect(((await res.json()) as { error: string }).error).toBe('connector_vault_unconfigured');
+      } finally {
+        if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
+      }
+    });
   });
 
 });
