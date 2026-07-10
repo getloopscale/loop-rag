@@ -16,13 +16,48 @@
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 
 import { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
-import type { ConfigReport, EvalConfig, EvalDataset, EvalDeps, EvalReport } from './types.js';
+import type {
+  ConfigReport,
+  EvalConfig,
+  EvalDataset,
+  EvalDeps,
+  EvalReport,
+  StratumMetrics,
+} from './types.js';
 
 const DEFAULT_K = 5;
 const MAX_ERROR_SAMPLES = 3;
 
 function idsOf(chunks: readonly ScoredChunk[], matchOn: 'id' | 'document_id'): string[] {
   return chunks.map((c) => (matchOn === 'document_id' ? c.document_id : c.id));
+}
+
+/** Mutable per-bucket accumulator (top-level and per-stratum share this shape). */
+interface Acc {
+  recalls: number[];
+  mrrs: number[];
+  precisions: number[];
+  hitRates: number[];
+  ndcgs: number[];
+  faithfulnesses: boolean[];
+  errored: number;
+}
+
+function emptyAcc(): Acc {
+  return { recalls: [], mrrs: [], precisions: [], hitRates: [], ndcgs: [], faithfulnesses: [], errored: 0 };
+}
+
+function metricsOf(acc: Acc, measuresFaithfulness: boolean): StratumMetrics {
+  return {
+    recall_at_k: mean(acc.recalls),
+    mrr: mean(acc.mrrs),
+    precision_at_k: mean(acc.precisions),
+    hit_rate_at_k: mean(acc.hitRates),
+    ndcg_at_k: mean(acc.ndcgs),
+    faithfulness: measuresFaithfulness ? meanFaithfulness(acc.faithfulnesses) : null,
+    evaluated: acc.recalls.length,
+    errored: acc.errored,
+  };
 }
 
 async function scoreConfig(
@@ -33,36 +68,50 @@ async function scoreConfig(
 ): Promise<ConfigReport> {
   const matchOn = deps.matchOn ?? 'id';
   const now = deps.now ?? Date.now;
-  const recalls: number[] = [];
-  const mrrs: number[] = [];
-  const precisions: number[] = [];
-  const hitRates: number[] = [];
-  const ndcgs: number[] = [];
-  const faithfulnesses: boolean[] = [];
+  const flat = emptyAcc();
+  const buckets = new Map<string, Acc>();
   const errorSamples: string[] = [];
-  let errored = 0;
+
+  const bucketFor = (key: string): Acc => {
+    let b = buckets.get(key);
+    if (b === undefined) {
+      b = emptyAcc();
+      buckets.set(key, b);
+    }
+    return b;
+  };
 
   const start = now();
   for (const evalCase of dataset.cases) {
+    const bucket = bucketFor(evalCase.stratum ?? 'all');
     try {
       const retrieved = await config.retrieve(evalCase.question);
       const ids = idsOf(retrieved, matchOn);
-      recalls.push(recallAtK(ids, evalCase.gold_chunk_ids, k));
-      mrrs.push(mrr(ids, evalCase.gold_chunk_ids));
-      precisions.push(precisionAtK(ids, evalCase.gold_chunk_ids, k));
-      hitRates.push(hitRateAtK(ids, evalCase.gold_chunk_ids, k));
-      ndcgs.push(ndcgAtK(ids, evalCase.gold_chunk_ids, k));
+      const r = recallAtK(ids, evalCase.gold_chunk_ids, k);
+      const m = mrr(ids, evalCase.gold_chunk_ids);
+      const p = precisionAtK(ids, evalCase.gold_chunk_ids, k);
+      const h = hitRateAtK(ids, evalCase.gold_chunk_ids, k);
+      const n = ndcgAtK(ids, evalCase.gold_chunk_ids, k);
+      for (const acc of [flat, bucket]) {
+        acc.recalls.push(r);
+        acc.mrrs.push(m);
+        acc.precisions.push(p);
+        acc.hitRates.push(h);
+        acc.ndcgs.push(n);
+      }
 
       if (config.answer && deps.grader) {
         const { answer, chunks } = await config.answer(evalCase.question);
         const grounded = await deps.grader.gradeGroundedness(answer, chunks);
-        faithfulnesses.push(grounded);
+        flat.faithfulnesses.push(grounded);
+        bucket.faithfulnesses.push(grounded);
       }
     } catch (err) {
       // Per-case fail-soft: one bad case must not abort the whole config run.
       // Capture the diagnostic (Unbreakable Rule 8 — fail with context, not
       // silently); cap samples so a fully-broken config does not flood the report.
-      errored += 1;
+      flat.errored += 1;
+      bucket.errored += 1;
       if (errorSamples.length < MAX_ERROR_SAMPLES) {
         errorSamples.push(`${evalCase.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -71,18 +120,23 @@ async function scoreConfig(
   const latency_ms = now() - start;
 
   const measuresFaithfulness = Boolean(config.answer && deps.grader);
+  const by_stratum: Record<string, StratumMetrics> = {};
+  for (const [key, acc] of buckets) by_stratum[key] = metricsOf(acc, measuresFaithfulness);
+
+  const top = metricsOf(flat, measuresFaithfulness);
   return {
-    recall_at_k: mean(recalls),
-    mrr: mean(mrrs),
-    precision_at_k: mean(precisions),
-    hit_rate_at_k: mean(hitRates),
-    ndcg_at_k: mean(ndcgs),
-    faithfulness: measuresFaithfulness ? meanFaithfulness(faithfulnesses) : null,
+    recall_at_k: top.recall_at_k,
+    mrr: top.mrr,
+    precision_at_k: top.precision_at_k,
+    hit_rate_at_k: top.hit_rate_at_k,
+    ndcg_at_k: top.ndcg_at_k,
+    faithfulness: top.faithfulness,
     cases: dataset.cases.length,
-    evaluated: dataset.cases.length - errored,
-    errored,
+    evaluated: dataset.cases.length - flat.errored,
+    errored: flat.errored,
     error_samples: errorSamples,
     latency_ms,
+    by_stratum,
   };
 }
 
