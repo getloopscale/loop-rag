@@ -16,6 +16,7 @@ import { createCredentialVault } from './credential-vault.js';
 import { createGoogleDriveConnector, type DriveClient, type DriveChange, type DriveFile } from './google-drive-connector.js';
 import { createDropboxConnector, type DropboxClient } from './dropbox-connector.js';
 import { createGmailConnector, type GmailClient } from './gmail-connector.js';
+import { createGithubConnector, parseGithubConfig, type GithubClient } from './github-connector.js';
 import { OAuthRevokedError } from './oauth-token-service.js';
 import type { DeltaResult, DriveDescriptor, Microsoft365Client } from './microsoft365-client.js';
 import { createMicrosoft365Connector } from './microsoft365-connector.js';
@@ -94,6 +95,29 @@ async function seedGmailConnection(
   const conn = await connectionsRepo.create(WS, {
     collection_id: COL,
     provider_id: 'gmail',
+    encrypted_credentials: enc.ciphertext,
+    credentials_iv: enc.iv,
+    credentials_tag: enc.tag,
+  });
+  return conn.id;
+}
+
+function fakeGithub(over: Partial<GithubClient> = {}): GithubClient {
+  return {
+    listPaths: vi.fn(async () => []),
+    download: vi.fn(async (_repo: string, path: string) => Buffer.from(`content-of-${path}`)),
+    ...over,
+  };
+}
+
+async function seedGithubConnection(
+  connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>,
+): Promise<string> {
+  // GitHub is api-key: the credential blob is a plaintext-ish config (still vault-encrypted).
+  const enc = vault.encrypt(JSON.stringify({ token: 'ghp_x', repos: ['o/r'] }));
+  const conn = await connectionsRepo.create(WS, {
+    collection_id: COL,
+    provider_id: 'github',
     encrypted_credentials: enc.ciphertext,
     credentials_iv: enc.iv,
     credentials_tag: enc.tag,
@@ -973,5 +997,46 @@ describe('connector-sync — Gmail (v4 M1 T2.3)', () => {
     const id = await seedGmailConnection(connectionsRepo);
     await syncConnection(d, WS, id);
     expect((await connectionsRepo.get(WS, id))?.status).toBe('revoked');
+  });
+});
+
+describe('connector-sync — GitHub (v4 M2 T2.3)', () => {
+  // GitHub is api-key: tokenService returns undefined for 'github'; the connector is built
+  // from the RAW decrypted config JSON (real parseGithubConfig + injected fake client).
+  function githubDeps(gh: GithubClient): { d: ConnectorSyncDeps; connectionsRepo: ReturnType<typeof createInMemoryConnectionsRepository>; documentsRepo: ReturnType<typeof createInMemoryDocumentsRepository> } {
+    const connectionsRepo = createInMemoryConnectionsRepository();
+    const documentsRepo = createInMemoryDocumentsRepository();
+    const d: ConnectorSyncDeps = {
+      connectionsRepo,
+      documentsRepo,
+      vault,
+      tokenService: (pid) => (pid === 'github' ? undefined : fakeTokenService()),
+      connectorFactory: (_pid, cred) => createGithubConnector(gh, parseGithubConfig(cred).repos),
+    };
+    return { d, connectionsRepo, documentsRepo };
+  }
+
+  it('test_github_sync_ingests_each_file_with_external_id', async () => {
+    const gh = fakeGithub({ listPaths: vi.fn(async () => ['README.md', 'docs/guide.md']) });
+    const { d, connectionsRepo, documentsRepo } = githubDeps(gh);
+    const id = await seedGithubConnection(connectionsRepo);
+    const res = await syncConnection(d, WS, id);
+    expect(res.ingested).toBe(2);
+    expect(await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md')).toBeDefined();
+    expect(await documentsRepo.checkExternalId(WS, COL, 'o/r:docs/guide.md')).toBeDefined();
+    expect((await connectionsRepo.get(WS, id))?.status).toBe('active');
+  });
+
+  it('test_github_resync_unchanged_is_noop_changed_bumps_version', async () => {
+    const gh1 = fakeGithub({ listPaths: vi.fn(async () => ['README.md']), download: vi.fn(async () => Buffer.from('v1')) });
+    const { d, connectionsRepo, documentsRepo } = githubDeps(gh1);
+    const id = await seedGithubConnection(connectionsRepo);
+    await syncConnection(d, WS, id);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(1);
+
+    const gh2 = fakeGithub({ listPaths: vi.fn(async () => ['README.md']), download: vi.fn(async () => Buffer.from('v2 CHANGED')) });
+    const res = await syncConnection({ ...d, connectorFactory: (_pid, cred) => createGithubConnector(gh2, parseGithubConfig(cred).repos) }, WS, id);
+    expect(res.bumped).toBe(1);
+    expect((await documentsRepo.checkExternalId(WS, COL, 'o/r:README.md'))?.version).toBe(2);
   });
 });

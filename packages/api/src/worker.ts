@@ -550,6 +550,8 @@ export interface ConnectorBuilderSet {
   readonly dropbox: (credentialMaterial: string) => Connector;
   /** ROADMAP-v4 M1: the gmail builder receives the resolved Google OAuth access token. */
   readonly gmail: (credentialMaterial: string) => Connector;
+  /** ROADMAP-v4 M2: the github builder receives the raw decrypted config JSON (api-key axis). */
+  readonly github: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -583,7 +585,9 @@ export function buildConnectorFactory(
                         ? builders.dropbox
                         : providerId === 'gmail'
                           ? builders.gmail
-                          : undefined;
+                          : providerId === 'github'
+                            ? builders.github
+                            : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -597,7 +601,7 @@ export function buildConnectorFactory(
  * invariant "`undefined` ⟺ api-key provider" is what `connector-sync` relies on;
  * an OAuth provider whose service is unconfigured FAILS LOUD instead (see below).
  */
-const NON_OAUTH_PROVIDERS = new Set(['s3', 'web']); // s3=api-key, web=none — both skip the token service
+const NON_OAUTH_PROVIDERS = new Set(['s3', 'web', 'github']); // s3/github=api-key, web=none — all skip the token service
 
 /**
  * Per-provider token service (M14 ADR-3 + M15 ADR-1). An `api-key` provider (`s3`)
@@ -756,7 +760,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -784,6 +788,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/dropbox-connector.js'),
         import('./server/connectors/gmail-client.js'),
         import('./server/connectors/gmail-connector.js'),
+        import('./server/connectors/github-client.js'),
+        import('./server/connectors/github-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -873,6 +879,11 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       dropbox: (token) => createDropboxConnector(createDropboxClient({ accessToken: token })),
       // ROADMAP-v4 M1: gmail receives the resolved Google OAuth access token (reuses the Google app).
       gmail: (token) => createGmailConnector(createGmailClient(token)),
+      // ROADMAP-v4 M2: github receives the raw decrypted config JSON (api-key axis, like s3).
+      github: (cred) => {
+        const cfg = parseGithubConfig(cred);
+        return createGithubConnector(createGithubClient({ token: cfg.token }), cfg.repos);
+      },
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
     // Google refresher when wired; notion (never-refreshing) uses whichever exists.

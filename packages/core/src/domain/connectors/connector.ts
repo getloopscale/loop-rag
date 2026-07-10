@@ -235,6 +235,23 @@ export const gmailDescriptor: ProviderDescriptor = {
 };
 
 /**
+ * ROADMAP-v4 M2 — GitHub provider descriptor. The NON-OAuth (api-key) axis (like S3):
+ * a GitHub PAT / installation token is a STATIC credential — no OAuth authorize/token
+ * flow (the endpoint + scope fields are empty). The connection stores an encrypted
+ * `{token, repos}` config blob; the sync skips the OAuth token service entirely.
+ */
+export const githubDescriptor: ProviderDescriptor = {
+  providerId: 'github',
+  displayName: 'GitHub',
+  authMode: 'api-key',
+  authorizationUrl: '',
+  tokenUrl: '',
+  authorizeParams: { responseType: 'code', accessType: 'online' },
+  defaultScopes: [],
+  apiBaseUrl: 'https://api.github.com',
+};
+
+/**
  * M18 — Atlassian provider descriptor (shared by the `confluence` + `jira`
  * provider_ids under ONE Atlassian OAuth 2.0 (3LO) app). The ROTATING-REFRESH axis
  * (same as Microsoft 365): Atlassian issues a refresh_token via the `offline_access`

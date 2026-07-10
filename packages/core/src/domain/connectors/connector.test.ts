@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { atlassianDescriptor, dropboxDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
+import { atlassianDescriptor, dropboxDescriptor, githubDescriptor, gmailDescriptor, googleDriveDescriptor, microsoft365Descriptor, notionDescriptor, s3Descriptor, slackDescriptor, webDescriptor } from './connector.js';
 
 describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
   it('requests offline access + consent so Google issues a refresh_token (EC-4)', () => {
@@ -82,6 +82,14 @@ describe('connector port + Google Drive descriptor (M12 T2.1)', () => {
     expect(gmailDescriptor.authorizationUrl).toContain('accounts.google.com');
     expect(gmailDescriptor.authorizeParams.accessType).toBe('offline');
     expect(gmailDescriptor.defaultScopes).toContain('https://www.googleapis.com/auth/gmail.readonly');
+  });
+
+  // ROADMAP-v4 M2 (T1.1) — GitHub descriptor: the api-key axis (static PAT/token, no OAuth flow).
+  it('test_github_descriptor_declares_api_key_axis', () => {
+    expect(githubDescriptor.authMode).toBe('api-key');
+    expect(githubDescriptor.authorizationUrl).toBe('');
+    expect(githubDescriptor.tokenUrl).toBe('');
+    expect(githubDescriptor.apiBaseUrl).toBe('https://api.github.com');
   });
 
   it('test_atlassian_descriptor_declares_oauth2_refresh_axis', () => {
