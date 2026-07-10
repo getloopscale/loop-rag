@@ -13,6 +13,17 @@ import type { PdfTextItem } from './pdf-layout.js';
 const DEFAULT_MIN_ROWS = 3;
 const ROW_TOL_FACTOR = 0.6; // same-row if |Δy| ≤ ROW_TOL_FACTOR × median item height
 const COL_ALIGN_TOL = 15; // px spread allowed on a column's left edge across a run
+const MARKER_COL_RATIO = 0.8; // a column is "non-data" if ≥80% of its cells are markers/whitespace (#91 Guard A)
+const LONG_TEXT_MEDIAN_CHARS = 40; // a column whose MEDIAN cell length ≥ this is prose, not tabular (#91 Guard B)
+
+/**
+ * A cell is a marker (bullet / ordinal) — decoration, not tabular data (#91 blueprint T1).
+ * Matches a lone bullet / pointer glyph or an ordinal like `1.` `2)` `a)` `(i)`; NOT `30`, `Revenue`,
+ * `December 31`. The glyph class covers standard bullets AND pointer/arrow decorations (review #91
+ * FINDING 1 — `►`/`➤`/`»` etc. were escaping and leaving a bullet list mislabeled as a table).
+ * NOTE: keep this class in sync with `packages/core/eval/pdf-ceiling-probe.ts` (independent oracle).
+ */
+const MARKER_RE = /^\s*(?:[•·▪▫◦‣∙◆◇○●■□▶►▸▹➤➜➔➙→⇒»›★☆✓✔*–—\-]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
 
 /** A reconstructed table: the string grid + the source items it consumed. */
 export interface ReconstructedTable {
@@ -66,6 +77,50 @@ function columnsAlign(run: readonly PdfTextItem[][]): boolean {
   return true;
 }
 
+/**
+ * Column indices that carry DATA (Guard A, #91): a column is dropped when ≥ MARKER_COL_RATIO
+ * of its cells are marker glyphs (`MARKER_RE`) or pure whitespace. Content-aware refinement of the
+ * ≥2-column shape check — our upstream is raw positioned text, so we must discard the glyph column
+ * ourselves (a bullet list `["•"," ","text"]` collapses to a single real column → not a table).
+ */
+function realColumnIndices(run: readonly PdfTextItem[][]): number[] {
+  const cols = run[0]!.length;
+  const real: number[] = [];
+  for (let k = 0; k < cols; k++) {
+    const cells = run.map((r) => r[k]!.str);
+    const nonData = cells.filter((c) => c.trim() === '' || MARKER_RE.test(c)).length;
+    if (nonData / cells.length < MARKER_COL_RATIO) real.push(k);
+  }
+  return real;
+}
+
+/** Median trimmed-cell character length of a column (Guard B, #91). Median resists one long outlier cell. */
+function medianCellLen(cells: readonly string[]): number {
+  const lens = cells.map((c) => c.trim().length).sort((a, b) => a - b);
+  return lens[Math.floor(lens.length / 2)] ?? 0;
+}
+
+/**
+ * Guard B (#91): a run is prose (not a table) when EVERY surviving column is long-text
+ * (median cell length ≥ LONG_TEXT_MEDIAN_CHARS). Requiring ALL columns to be long preserves a
+ * mixed table (a long label column + a short numeric column survives — the numeric median is short).
+ * Known trade-off (review FINDING 2): a genuine 2-column table whose BOTH columns are full-sentence
+ * prose (e.g. "Risk | Mitigation") is content-indistinguishable from 2-column prose and is rejected;
+ * such truly-ambiguous tables are the docling opt-in escalation's job (zero impact on the real corpus).
+ */
+function isAllLongText(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
+  return realCols.every((k) => medianCellLen(run.map((r) => r[k]!.str)) >= LONG_TEXT_MEDIAN_CHARS);
+}
+
+/**
+ * Guard C (#91): a data column varies down the rows. A run whose every surviving column is
+ * constant carries no information (decoration / a marker glyph that escaped MARKER_RE) → reject.
+ * Defense-in-depth backstop to Guard A.
+ */
+function hasVaryingColumn(run: readonly PdfTextItem[][], realCols: readonly number[]): boolean {
+  return realCols.some((k) => new Set(run.map((r) => r[k]!.str.trim())).size >= 2);
+}
+
 /** Detect aligned grids among the items and return them as reconstructed tables. */
 export function reconstructTables(
   items: readonly PdfTextItem[],
@@ -88,8 +143,18 @@ export function reconstructTables(
       j += 1;
     }
     const run = rows.slice(i, j);
-    if (run.length >= minRows) {
-      tables.push({ rows: run.map((r) => r.map((it) => it.str)), items: run.flat() });
+    // Guard A (#91): strip marker/whitespace columns; a genuine table needs ≥ 2 DATA columns.
+    // Guard B (#91): reject if EVERY surviving column is long-text prose (median ≥ threshold).
+    // A rejected run pushes nothing → its items stay in the text stream (non-destructive, ADR-2).
+    const realCols = realColumnIndices(run);
+    if (
+      run.length >= minRows &&
+      realCols.length >= 2 &&
+      !isAllLongText(run, realCols) &&
+      hasVaryingColumn(run, realCols)
+    ) {
+      const grid = run.map((r) => realCols.map((k) => r[k]!.str));
+      tables.push({ rows: grid, items: run.flat() });
       i = j;
     } else {
       i += 1;
