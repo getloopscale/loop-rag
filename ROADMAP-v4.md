@@ -56,7 +56,7 @@ green incremental-sync + isolation e2e.
 
 ---
 
-## M0 — [ ] Dropbox connector — complete the table-stakes 7 (file source #6)
+## M0 — [x] Dropbox connector — complete the table-stakes 7 (file source #6)
 
 **Objective:** Add **Dropbox** (OAuth2 + refresh) as a `Connector` adapter, reusing the M12 foundation
 end-to-end. Completes a table-stakes file source alongside Drive (M12) / OneDrive (M14) / S3 (M15).
@@ -81,7 +81,7 @@ its `/files/list_folder` + `/files/list_folder/continue` cursor mirrors Drive's 
 
 ---
 
-## M1 — [ ] Gmail connector — complete the table-stakes 7 (email knowledge, new sync shape)
+## M1 — [x] Gmail connector — complete the table-stakes 7 (email knowledge, new sync shape)
 
 **Objective:** Add **Gmail** (Google OAuth, reusing the Drive refresh axis) — the last table-stakes gap
 and the first **email** source. New content + sync shape: messages/threads via the `history.list` +
@@ -105,7 +105,7 @@ delta cursor (email is the highest-volume knowledge source in most orgs).
 
 ---
 
-## M2 — [ ] GitHub connector — dev-knowledge SaaS tail #1 (OAuth / PAT axis)
+## M2 — [x] GitHub connector — dev-knowledge SaaS tail #1 (OAuth / PAT axis)
 
 **Objective:** Add **GitHub** (OAuth2 or PAT) — repos, issues, PRs, wikis, markdown docs. Top SaaS-tail
 dev-knowledge source (4/5). Introduces the **PAT sub-axis** (personal/installation token) alongside OAuth.
@@ -123,7 +123,7 @@ dev-knowledge source (4/5). Introduces the **PAT sub-axis** (personal/installati
 
 ---
 
-## M3 — [ ] Salesforce connector — CRM SaaS tail (OAuth2-refresh)
+## M3 — [x] Salesforce connector — CRM SaaS tail (OAuth2-refresh)
 
 **Objective:** Add **Salesforce** (OAuth2 + refresh) — CRM records/knowledge articles. High B2B demand
 (4/5); reuses the OAuth2-refresh axis.
@@ -141,7 +141,7 @@ dev-knowledge source (4/5). Introduces the **PAT sub-axis** (personal/installati
 
 ---
 
-## M4 — [ ] Box connector — enterprise file source (OAuth2-refresh) — stretch
+## M4 — [x] Box connector — enterprise file source (OAuth2-refresh) — stretch
 
 **Objective:** Add **Box** (OAuth2 + refresh) — enterprise file source, parallels Dropbox/Drive.
 Demand-tier stretch; near-zero framework risk (same file-source shape + OAuth-refresh axis).
@@ -157,7 +157,7 @@ Demand-tier stretch; near-zero framework risk (same file-source shape + OAuth-re
 
 ---
 
-## M5 — [ ] Zendesk connector — support-ticket knowledge (API-token axis) — stretch
+## M5 — [x] Zendesk connector — support-ticket knowledge (API-token axis) — stretch
 
 **Objective:** Add **Zendesk** (API token / OAuth) — support tickets + help-center articles. Reuses the
 **non-OAuth API-key axis** (proven by S3) for tickets; help-center articles are high-value RAG content.
