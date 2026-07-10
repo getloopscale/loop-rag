@@ -158,6 +158,44 @@ describe('POST /v1/documents (multipart upload — r4-api-documents-file-upload)
     expect([200, 201, 202, 503]).toContain(res.status);
   });
 
+  // ROADMAP-v2 M4 — `hi_res` is now an accepted ingest tier (was 422 pre-M4). On a
+  // non-hi-res MIME it degrades to the normal path (EC-1), never a mode rejection.
+  it('accepts ingest_mode=hi_res on a text upload and degrades (EC-1, not 422)', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'hi-res-text-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const form = new FormData();
+    form.append('file', new Blob(['hello world'], { type: 'text/plain' }), 'test.txt');
+    form.append('collection_id', col.id);
+    form.append('ingest_mode', 'hi_res');
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    expect([200, 201, 202, 503]).toContain(res.status); // NOT 422 mode_not_supported
+  });
+
+  // ROADMAP-v2 M4 — an invalid ingest_mode is rejected at the boundary (EC-2).
+  it('returns 422 invalid_ingest_mode for an unknown ingest_mode value', async () => {
+    const mockQueue = { send: async () => 'job_1' };
+    const appWithQueue = createApp({ queue: mockQueue as never });
+    const colRes = await appWithQueue.request('/v1/collections', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'bad-ingest-mode-test' }),
+    });
+    const col = (await colRes.json()) as { id: string };
+    const form = new FormData();
+    form.append('file', new Blob(['hello'], { type: 'text/plain' }), 'test.txt');
+    form.append('collection_id', col.id);
+    form.append('ingest_mode', 'turbo'); // not fast|hi_res
+    const res = await appWithQueue.request('/v1/documents', { method: 'POST', body: form });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_ingest_mode');
+  });
+
   // EC-4: file field validation — tested via isSupportedMime unit test
   // M8: image/png is now SUPPORTED (OCR loader); assert a still-unsupported type.
   it('isSupportedMime correctly rejects an unsupported type', async () => {
