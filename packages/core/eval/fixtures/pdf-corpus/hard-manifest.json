@@ -1,0 +1,12 @@
+{
+  "note": "Hard-PDF corpus for the M4 tier-1 geometry ceiling probe (Option C dogfood). 6 files are already in-repo under .claude/knowledge-base/references/ (read-only zone — read is allowed). irs_1040 is public (provenance below); re-fetch to a local path and point --pdf at it.",
+  "corpus": [
+    { "id": "lyft_2021", "axis": "borderless-financial-tables", "path": ".claude/knowledge-base/references/r2r/py/core/examples/data/lyft_2021.pdf", "provenance": "SEC 10-K, via r2r examples" },
+    { "id": "uber_2021", "axis": "borderless-financial-tables", "path": ".claude/knowledge-base/references/r2r/py/core/examples/data/uber_2021.pdf", "provenance": "SEC 10-K, via r2r examples (existing ceiling test fixture)" },
+    { "id": "billionaires_page", "axis": "dense-table", "path": ".claude/knowledge-base/references/llama-index/docs/examples/query_engine/pdf_tables/billionaires_page.pdf", "provenance": "llama-index pdf_tables example" },
+    { "id": "deepseek_r1", "axis": "academic-multicol-tables", "path": ".claude/knowledge-base/references/r2r/py/core/examples/data/DeepSeek_R1.pdf", "provenance": "arXiv paper, via r2r examples" },
+    { "id": "graphrag", "axis": "academic-multicol-tables", "path": ".claude/knowledge-base/references/r2r/py/core/examples/data/graphrag.pdf", "provenance": "arXiv paper, via r2r examples" },
+    { "id": "mathpaper", "axis": "ocr-scanned", "path": ".claude/knowledge-base/references/llama-index/llama-index-integrations/readers/llama-index-readers-nougat-ocr/examples/mathpaper.pdf", "provenance": "nougat-ocr example (image/math-heavy — OCR axis)" },
+    { "id": "irs_1040", "axis": "pure-form", "path": "EXTERNAL:https://www.irs.gov/pub/irs-pdf/f1040.pdf", "provenance": "IRS public form 1040 (pure form layout) — re-fetch locally and override path via --extra" }
+  ]
+}
