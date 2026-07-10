@@ -19,6 +19,16 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.64] - 2026-07-10
+
+### Added
+- Scale validation — HNSW benchmark harness (ROADMAP-v3 M2): a pure log-linear curve-fit/projection module + an integration runner measuring retrieval **recall@k vs exact-KNN** (reusing the eval `recallAtK`) and **p50/p95 latency** at parametrized corpus scale, with an empirical curve + honest projection. Zero new dependency. (scale-validation-hnsw)
+
+## [0.0.0-rc.63] - 2026-07-10
+
+### Added
+- PDF quality — coordinate-aware cleanup for digital PDFs: **running header/footer removal** (repeated top/bottom lines + page numbers stripped) and **multi-column reading-order** linearization, so multi-column and header-noisy PDFs no longer pollute chunks/embeddings. Pure-TS over the existing unpdf/pdfjs dep, **zero new dependency**. (pdf-noise-columns, ROADMAP-v3 M1)
+
 ## [0.0.0-rc.62] - 2026-07-10
 
 ### Added
