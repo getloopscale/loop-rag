@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- PDF tables (hi_res, zero-dependency) — the `hi_res` PDF path now **reconstructs aligned tables** from the coordinate geometry (pure-TS over the M1 text-item positions, no ML, no service): detected grids become `content_type='table'` chunks (markdown + grid), surrounding prose stays text. Closes the deferred PDF-tables gap for well-formed tables; borderless/complex tables escalate to the **opt-in** docling tier-2. Zero new dependency. (docling-hires-backend tier-1, ROADMAP-v3 M4)
 - PDF hi_res (docling) — **optional** docling backend for `ingest_mode=hi_res` PDFs closes the table-structure / layout / scanned gap: a pure DoclingDocument→chunk mapping (tables → `content_type='table'` with markdown + grid; page headers/footers dropped) + an async docling-serve client (stdlib fetch). **Weak-coupled**: opt-in via `THEORAG_DOCLING_URL`, fail-soft to the fast path, zero new npm dependency, domain never imports docling. (docling-hires-backend, ROADMAP-v3 M4)
 
 ### Changed

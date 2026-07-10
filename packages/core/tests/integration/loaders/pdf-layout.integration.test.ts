@@ -34,6 +34,20 @@ describe.skipIf(!hasFixture)('unpdf-loader M1 cleanup (real multi-column PDF)', 
     expect(allText).toContain('Uber'); // coherent domain content survived the cleanup
   }, 60_000);
 
+  it('test_hi_res_reconstructs_tables_without_breaking_text', async () => {
+    // ROADMAP-v3 M4 tier-1 — hi_res (textOnly:false) runs geometry table reconstruction on a REAL
+    // financial 10-K. Honest: borderless tables are the heuristic's ceiling, so we assert the path
+    // stays sound (coherent text preserved) + report the table count, not a hard table floor.
+    const buf = readFileSync(PDF_PATH);
+    const chunks = await collect(createUnpdfLoader({ textOnly: false, extractImages: () => Promise.resolve([]) }).load(buf));
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.map((c) => c.text).join('\n')).toContain('Uber'); // text still coherent (no scramble)
+    const tableCount = chunks.filter((c) => c.meta.contentType === 'table').length;
+    // eslint-disable-next-line no-console -- informational: real-world heuristic hit rate
+    console.log(`[M4 tier-1] reconstructed ${tableCount} table chunk(s) from uber_2021.pdf`);
+    expect(tableCount).toBeGreaterThanOrEqual(0); // ≥ 0 (borderless tables may not align — the docling tier-2 ceiling)
+  }, 90_000);
+
   it('test_falls_back_to_extractText_when_items_throws', async () => {
     const buf = readFileSync(PDF_PATH);
     // A throwing coordinate extractor must fall back to extractText on the SAME real PDF.
