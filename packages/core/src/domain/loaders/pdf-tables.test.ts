@@ -163,3 +163,65 @@ describe('reconstructTables — Guard C (value-diversity backstop) [#91 T1.3]', 
     expect(reconstructTables(alignedTable())).toHaveLength(1);
   });
 });
+
+/** Build a run from an array of string-rows at fixed column x-positions (faithful to probe samples). */
+function runFromRows(rowsOfStrings: string[][], xs: number[], topY = 700, dy = 20): PdfTextItem[] {
+  return rowsOfStrings.flatMap((row, r) => row.map((s, c) => cell(s, xs[c]!, topY - r * dy)));
+}
+
+describe('reconstructTables — FP corpus regression (real probe samples) [#91 T2.1]', () => {
+  it('test_corpus_lyft_bullet_sample_yields_no_table', () => {
+    // Exact lyft_2021 T1 shape: ["•", " ", "<prose>"] × 3 (pdf-ceiling-probe.json).
+    const run = runFromRows(
+      [
+        ['•', ' ', 'the demand for our platform or for Transportation'],
+        ['•', ' ', 'our ability to attract and retain drivers and riders'],
+        ['•', ' ', 'our ability to develop new offerings and features'],
+      ],
+      [50, 70, 100],
+    );
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_corpus_billionaires_prose_sample_yields_no_table', () => {
+    // Exact billionaires_page T2 shape: ["", "<long prose>"] × 3.
+    const run = runFromRows(
+      [
+        ['', 'assets to get a final estimate of an individual net worth'],
+        ['', 'prices fluctuate rapidly, an individual position changes'],
+        ['', 'from their situation when the list was compiled that year'],
+      ],
+      [50, 120],
+    );
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_corpus_mathpaper_2col_prose_sample_yields_no_table', () => {
+    // Exact mathpaper T3 shape: ["<long>", "<long>"] × 3 (2-column academic prose).
+    const run = runFromRows(
+      [
+        ['tion for our method – denoted Game Ridge Rider approach', 'Our method, Game Ridge Rider (GRR) branches out from these'],
+        ['(GRR) – by leveraging machinery from the hypothesis here', 'novel bifurcation points along the computed trajectory now'],
+        ['of dynamical systems. Finally, we empirically show that', 'cover diverse solutions in these iterated game settings'],
+      ],
+      [50, 320],
+    );
+    expect(reconstructTables(run)).toHaveLength(0);
+  });
+
+  it('test_corpus_irs1040_short_token_grid_still_a_table', () => {
+    // irs_1040 canary (§4.4): "(3)"/"(4)"/"(5)" are ordinal markers → stripped; empty/whitespace cols
+    // stripped; the two short-token label columns (col-0, col-4) survive → genuine table preserved.
+    const run = runFromRows(
+      [
+        ['than four', '', '(3)', ' ', 'SSN'],
+        ['dependents,', '', '(4)', ' ', 'Relationship'],
+        ['see instructions', '', '(5)', ' ', 'Check if lived'],
+      ],
+      [50, 150, 180, 230, 260],
+    );
+    const tables = reconstructTables(run);
+    expect(tables).toHaveLength(1);
+    expect(tables[0]!.rows[0]).toEqual(['than four', 'SSN']); // only the 2 surviving data columns
+  });
+});
