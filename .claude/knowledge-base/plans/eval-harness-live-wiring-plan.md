@@ -217,7 +217,10 @@ export function ndcgAtK(retrieved: readonly string[], gold: readonly string[], k
 ```
 
 #### TDD
-RED tests in `metrics.test.ts` (mock-free) BEFORE implementation:
+RED tests in `metrics.test.ts` (mock-free) BEFORE implementation. Representative shapes:
+`RED: test_precision_at_k_counts_gold_in_topk` asserts `expect(result).toBe(2/3)`;
+`RED: test_hit_rate_at_k_is_binary` asserts `expect(result).toBe(1)`;
+`RED: test_ndcg_at_k_perfect_ranking_is_one` asserts `expect(result).toBe(1)`.
 - `test_precision_at_k_counts_gold_in_topk` — retrieved `[a,b,c]`, gold `[a,c]`, k=3 → `2/3`.
 - `test_precision_at_k_empty_gold_is_zero` — gold `[]` → `0` (not NaN).
 - `test_hit_rate_at_k_is_binary` — any gold in top-k → `1`; none → `0`.
@@ -279,7 +282,8 @@ export function compareToBaseline(current: EvalReport, prior: EvalReport, thresh
 ```
 
 #### TDD
-RED tests in `baseline.test.ts` (mock-free) BEFORE implementation:
+RED tests in `baseline.test.ts` (mock-free) BEFORE implementation. Representative shape:
+`RED: test_flags_recall_drop_beyond_threshold` asserts `expect(regressions).toEqual([oneRegression])` with `delta -0.10`.
 - `test_flags_recall_drop_beyond_threshold` — baseline recall 0.9, current 0.80, threshold 0.05 → 1 regression with delta -0.10.
 - `test_no_regression_within_threshold` — drop 0.03 with threshold 0.05 → empty.
 - `test_improvement_is_never_a_regression` — current > baseline → empty.
@@ -354,7 +358,10 @@ printReport(report, regressions);   // regressions are surfaced, not (yet) a har
 ```
 
 #### TDD
-RED integration test in `tests/integration/eval/eval-live.integration.test.ts` (gated on `LOOPKNOWLEDGE_PG_URI`; `describe.skipIf(!process.env.LOOPKNOWLEDGE_PG_URI)`):
+RED integration test in `tests/integration/eval/eval-live.integration.test.ts` (gated on `LOOPKNOWLEDGE_PG_URI`; `describe.skipIf(!process.env.LOOPKNOWLEDGE_PG_URI)`). Representative assertions:
+`expect(report.configs.vector_live.evaluated).toBeGreaterThanOrEqual(1)`;
+`expect(report.configs.vector_live.recall_at_k).toBeGreaterThan(0)`;
+`expect(() => readBaseline(corruptPath)).toThrow()`.
 - `test_live_config_wiring_produces_wellformed_report` — after ingesting the corpus, `runEvaluation` with the real-retriever config (`matchOn: 'document_id'`) returns a report whose `vector_live` config has `evaluated >= 1` and the five metric fields present and in `[0,1]`.
 - `test_live_config_finds_planted_gold_document` (EC-1) — a corpus case whose gold is the ingested doc's `document_id` and whose question is near-verbatim that doc's text (EC-4 robustness) → `recall_at_k > 0` (a LOW floor, not an exact score) — proves the wiring actually retrieves, not just returns empty.
 
