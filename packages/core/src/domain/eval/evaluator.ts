@@ -15,7 +15,7 @@
  */
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 
-import { mean, meanFaithfulness, mrr, recallAtK } from './metrics.js';
+import { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
 import type { ConfigReport, EvalConfig, EvalDataset, EvalDeps, EvalReport } from './types.js';
 
 const DEFAULT_K = 5;
@@ -35,6 +35,9 @@ async function scoreConfig(
   const now = deps.now ?? Date.now;
   const recalls: number[] = [];
   const mrrs: number[] = [];
+  const precisions: number[] = [];
+  const hitRates: number[] = [];
+  const ndcgs: number[] = [];
   const faithfulnesses: boolean[] = [];
   const errorSamples: string[] = [];
   let errored = 0;
@@ -46,6 +49,9 @@ async function scoreConfig(
       const ids = idsOf(retrieved, matchOn);
       recalls.push(recallAtK(ids, evalCase.gold_chunk_ids, k));
       mrrs.push(mrr(ids, evalCase.gold_chunk_ids));
+      precisions.push(precisionAtK(ids, evalCase.gold_chunk_ids, k));
+      hitRates.push(hitRateAtK(ids, evalCase.gold_chunk_ids, k));
+      ndcgs.push(ndcgAtK(ids, evalCase.gold_chunk_ids, k));
 
       if (config.answer && deps.grader) {
         const { answer, chunks } = await config.answer(evalCase.question);
@@ -68,6 +74,9 @@ async function scoreConfig(
   return {
     recall_at_k: mean(recalls),
     mrr: mean(mrrs),
+    precision_at_k: mean(precisions),
+    hit_rate_at_k: mean(hitRates),
+    ndcg_at_k: mean(ndcgs),
     faithfulness: measuresFaithfulness ? meanFaithfulness(faithfulnesses) : null,
     cases: dataset.cases.length,
     evaluated: dataset.cases.length - errored,
