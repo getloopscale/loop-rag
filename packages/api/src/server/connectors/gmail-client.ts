@@ -9,7 +9,7 @@
  */
 import { google, type gmail_v1 } from 'googleapis';
 
-import { GmailApiError, type GmailClient, type GmailMessageContent } from './gmail-connector.js';
+import { GmailApiError, GmailHistoryExpiredError, type GmailClient, type GmailMessageContent } from './gmail-connector.js';
 
 function toGmailApiError(err: unknown): GmailApiError {
   const e = err as { code?: number; status?: number; message?: string };
@@ -23,13 +23,27 @@ function decodeBody(data: string | null | undefined): string {
   return Buffer.from(data, 'base64url').toString('utf8');
 }
 
-/** Find the first text/plain part (preferred) or text/html part in a message payload. */
-function extractBody(payload: gmail_v1.Schema$MessagePart | undefined): { body: string; bodyIsHtml: boolean } {
+/** Recursively find the first part of `mime` with a body anywhere in the (possibly nested) MIME tree. */
+function findPart(payload: gmail_v1.Schema$MessagePart, mime: string): gmail_v1.Schema$MessagePart | undefined {
+  if (payload.mimeType === mime && payload.body?.data != null) return payload;
+  for (const p of payload.parts ?? []) {
+    const found = findPart(p, mime);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Extract the message body — prefer text/plain, else text/html, searching the WHOLE MIME
+ * tree (review: a `multipart/mixed[multipart/alternative[...], attachment]` message hides the
+ * text parts one level down; a non-recursive search returned an empty body). Falls back to a
+ * single-part payload body.
+ */
+export function extractBody(payload: gmail_v1.Schema$MessagePart | undefined): { body: string; bodyIsHtml: boolean } {
   if (payload === undefined) return { body: '', bodyIsHtml: false };
-  const parts = payload.parts ?? [payload];
-  const plain = parts.find((p) => p.mimeType === 'text/plain');
+  const plain = findPart(payload, 'text/plain');
   if (plain?.body?.data != null) return { body: decodeBody(plain.body.data), bodyIsHtml: false };
-  const html = parts.find((p) => p.mimeType === 'text/html');
+  const html = findPart(payload, 'text/html');
   if (html?.body?.data != null) return { body: decodeBody(html.body.data), bodyIsHtml: true };
   // Single-part message: the body hangs directly off the payload.
   if (payload.body?.data != null) return { body: decodeBody(payload.body.data), bodyIsHtml: payload.mimeType === 'text/html' };
@@ -75,7 +89,7 @@ export function createGmailClient(accessToken: string): GmailClient {
     },
 
     async listHistory(startHistoryId: string): Promise<{ addedIds: string[]; deletedIds: string[]; newHistoryId: string }> {
-      return guarded(async () => {
+      try {
         const addedIds = new Set<string>();
         const deletedIds = new Set<string>();
         let newHistoryId = startHistoryId;
@@ -92,7 +106,15 @@ export function createGmailClient(accessToken: string): GmailClient {
         // A message both added and deleted in the window is a net delete.
         for (const id of deletedIds) addedIds.delete(id);
         return { addedIds: [...addedIds], deletedIds: [...deletedIds], newHistoryId };
-      });
+      } catch (err) {
+        const e = err as { code?: number; status?: number };
+        // Gmail returns 404 when startHistoryId is too old (~1 week retention) → the caller
+        // must fall back to a full sync (a stuck cursor would 404 forever otherwise).
+        if ((e.code ?? e.status) === 404) {
+          throw new GmailHistoryExpiredError(startHistoryId);
+        }
+        throw toGmailApiError(err);
+      }
     },
 
     async getMessage(id: string): Promise<GmailMessageContent> {
