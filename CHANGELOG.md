@@ -8,7 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- Scale validation — HNSW benchmark harness (ROADMAP-v3 M2): a pure log-linear curve-fit/projection module + an integration runner measuring retrieval **recall@k vs exact-KNN** (reusing the eval `recallAtK`) and **p50/p95 latency** at parametrized corpus scale, with an empirical curve + honest projection. Zero new dependency. (scale-validation-hnsw)
 
 ### Changed
 
@@ -19,6 +18,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.64] - 2026-07-10
+
+### Added
+- Scale validation — HNSW benchmark harness (ROADMAP-v3 M2): a pure log-linear curve-fit/projection module + an integration runner measuring retrieval **recall@k vs exact-KNN** (reusing the eval `recallAtK`) and **p50/p95 latency** at parametrized corpus scale, with an empirical curve + honest projection. Zero new dependency. (scale-validation-hnsw)
 
 ## [0.0.0-rc.63] - 2026-07-10
 
