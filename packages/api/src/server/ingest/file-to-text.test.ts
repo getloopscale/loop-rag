@@ -198,17 +198,19 @@ describe('fileToChunks + isHiResMime (ROADMAP-v2 M3 — structured upload path)'
 
   it('fileToChunks preserves per-chunk contentType + table from the loader (via a stub loaderMap)', async () => {
     // Stub the office loader so the test is deterministic (no real officeparser).
-    const stubLoader: Loader<Buffer> = {
-      // eslint-disable-next-line @typescript-eslint/require-await -- test stub generator
-      async *load(): AsyncIterable<LoadedChunk> {
-        yield { text: 'intro', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
-        yield {
+    async function* stubLoad(): AsyncIterable<LoadedChunk> {
+      await Promise.resolve();
+      const chunks: LoadedChunk[] = [
+        { text: 'intro', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } },
+        {
           text: '| a | b |\n| --- | --- |\n| 1 | 2 |',
           meta: { sourceUri: 'memory://buffer', chunkIndex: 1, contentType: 'table', table: { rows: [['a', 'b'], ['1', '2']] } },
-        };
-        yield { text: 'ocr', meta: { sourceUri: 'memory://buffer', chunkIndex: 2, contentType: 'image' } };
-      },
-    };
+        },
+        { text: 'ocr', meta: { sourceUri: 'memory://buffer', chunkIndex: 2, contentType: 'image' } },
+      ];
+      yield* chunks;
+    }
+    const stubLoader: Loader<Buffer> = { load: () => stubLoad() };
     const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     const chunks = await fileToChunks(Buffer.from('x'), docxMime, 'd.docx', { [docxMime]: () => stubLoader });
     expect(chunks).toHaveLength(3);
