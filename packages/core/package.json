@@ -137,7 +137,8 @@
     "db:push:ci": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.THEORAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push --force",
     "db:generate": "drizzle-kit generate",
     "publish:check": "npm publish --dry-run --tag next",
-    "eval:live": "node --import tsx eval/run-live.ts"
+    "eval:live": "node --import tsx eval/run-live.ts",
+    "scale-bench": "node --import tsx eval/scale-bench.ts"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",

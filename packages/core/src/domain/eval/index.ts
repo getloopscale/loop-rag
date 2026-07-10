@@ -2,6 +2,8 @@
 export { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
 export { runEvaluation } from './evaluator.js';
 export { compareToBaseline, parseBaseline } from './baseline.js';
+export { fitLogLinear, percentile, project } from './curve-fit.js';
+export type { Fit, Point } from './curve-fit.js';
 export type { MetricThresholds, Regression, RegressableMetric } from './baseline.js';
 export type {
   ConfigReport,
