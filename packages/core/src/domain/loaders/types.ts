@@ -15,6 +15,32 @@ export interface LoadedChunkMeta {
   pageNumber?: number;
   /** Stack of heading titles active when the chunk was emitted (MD, HTML). */
   headingPath?: string[];
+  /**
+   * ROADMAP-v2 M0 — per-chunk modality (`text|image|audio|video|table`). A loader
+   * sets this when its output is a non-text modality (e.g. the OCR loader emits
+   * `image`). Propagated through the chunker to `ChunkedFragmentMeta.contentType`
+   * and persisted in the `chunks.content_type` column. Absent ⇒ `text`.
+   */
+  contentType?: string;
+  /**
+   * ROADMAP-v2 M1 — transcript segment timestamps (`{start,end,text}[]`) when an
+   * audio loader's provider returns them (whisper-1 verbose_json). Carried on the
+   * loader's emitted chunk; segment-boundary chunking is a documented followup.
+   */
+  segments?: { start: number; end: number; text: string }[];
+  /**
+   * ROADMAP-v2 M2 — for a `video` document, whether this chunk came from the
+   * transcribed audio track (`audio`) or an OCR'd visual frame (`visual`).
+   * Absent for non-video modalities. Carried on the loader's emitted chunk.
+   */
+  mediaTrack?: 'audio' | 'visual';
+  /**
+   * ROADMAP-v2 M3 — for a `table` chunk, the structured row/col grid preserved
+   * alongside the markdown rendered into `text` (raw, unescaped cells). `columns`
+   * is the header row when the source distinguishes one. Absent for non-table
+   * chunks. Propagated through the chunker to `ChunkedFragmentMeta.table`.
+   */
+  table?: { rows: string[][]; columns?: string[] };
 }
 
 /** A single piece of extracted text plus its provenance. */
