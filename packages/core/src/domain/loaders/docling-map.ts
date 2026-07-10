@@ -9,8 +9,8 @@
  * - pictures → `content_type='image'` chunk from the caption/OCR text (empty →
  *   skipped; picture OCR is I/O, done at the loader boundary).
  */
-import type { LoadedChunk } from './types.js';
 import type { DoclingDocument, DoclingTableData } from './docling-types.js';
+import type { LoadedChunk } from './types.js';
 
 /** docling `DocItemLabel`s that are page furniture, not content. */
 const DROPPED_LABELS = new Set(['page_header', 'page_footer']);
