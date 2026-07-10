@@ -552,6 +552,8 @@ export interface ConnectorBuilderSet {
   readonly gmail: (credentialMaterial: string) => Connector;
   /** ROADMAP-v4 M2: the github builder receives the raw decrypted config JSON (api-key axis). */
   readonly github: (credentialMaterial: string) => Connector;
+  /** ROADMAP-v4 M3: the salesforce builder receives the raw decrypted config JSON (config axis, self-refresh). */
+  readonly salesforce: (credentialMaterial: string) => Connector;
 }
 
 /**
@@ -587,7 +589,9 @@ export function buildConnectorFactory(
                           ? builders.gmail
                           : providerId === 'github'
                             ? builders.github
-                            : undefined;
+                            : providerId === 'salesforce'
+                              ? builders.salesforce
+                              : undefined;
     if (build === undefined) {
       throw new Error(`buildConnectorFactory: unknown provider_id "${providerId}"`);
     }
@@ -601,7 +605,7 @@ export function buildConnectorFactory(
  * invariant "`undefined` ⟺ api-key provider" is what `connector-sync` relies on;
  * an OAuth provider whose service is unconfigured FAILS LOUD instead (see below).
  */
-const NON_OAUTH_PROVIDERS = new Set(['s3', 'web', 'github']); // s3/github=api-key, web=none — all skip the token service
+const NON_OAUTH_PROVIDERS = new Set(['s3', 'web', 'github', 'salesforce']); // s3/github/salesforce=config, web=none — all skip the shared token service
 
 /**
  * Per-provider token service (M14 ADR-3 + M15 ADR-1). An `api-key` provider (`s3`)
@@ -753,6 +757,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   const aClientSecret = deps.env['ATLASSIAN_OAUTH_CLIENT_SECRET'];
   const dClientId = deps.env['DROPBOX_OAUTH_CLIENT_ID'];
   const dClientSecret = deps.env['DROPBOX_OAUTH_CLIENT_SECRET'];
+  const sfClientId = deps.env['SALESFORCE_OAUTH_CLIENT_ID'] ?? '';
+  const sfClientSecret = deps.env['SALESFORCE_OAUTH_CLIENT_SECRET'] ?? '';
   let connectorSync:
     | ((payload: { connection_id: string; workspace_id: string }) => Promise<void>)
     | undefined;
@@ -760,7 +766,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // credential). The vault + OAuth token services are built conditionally on their
   // own env inside; a web-only deploy runs with neither.
   if (connectorsEnabled()) {
-    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
+    const [{ createCredentialVault }, { createOAuthTokenService }, { createGoogleTokenRefresher }, { createGoogleDriveClient }, { createGoogleDriveConnector }, { createNotionClient }, { createNotionConnector }, { createMicrosoft365TokenRefresher }, { createMicrosoft365Client }, { createMicrosoft365Connector }, { createS3Client, parseS3Config }, { createS3Connector }, { createWebCrawlerConnector, parseWebConfig }, { createUndiciPageFetcher, createRobotsChecker, createUndiciRawFetch, USER_AGENT: WEB_USER_AGENT }, { createSlackConnector }, { createSlackClient }, { createAtlassianTokenRefresher }, { createConfluenceClient }, { createConfluenceConnector }, { createJiraClient }, { createJiraConnector }, { createDropboxTokenRefresher }, { createDropboxClient }, { createDropboxConnector }, { createGmailClient }, { createGmailConnector }, { createGithubClient }, { createGithubConnector, parseGithubConfig }, { createSalesforceClient }, { createSalesforceConnector, parseSalesforceConfig }, { syncConnection }, { createPostgresConnectionsRepository }, { createPostgresChunksRepository }, { createPostgresWebhookEndpointsRepository }, { enqueueWebhookDelivery }, { createId }] =
       await Promise.all([
         import('./server/connectors/credential-vault.js'),
         import('./server/connectors/oauth-token-service.js'),
@@ -790,6 +796,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         import('./server/connectors/gmail-connector.js'),
         import('./server/connectors/github-client.js'),
         import('./server/connectors/github-connector.js'),
+        import('./server/connectors/salesforce-client.js'),
+        import('./server/connectors/salesforce-connector.js'),
         import('./server/connectors/connector-sync.js'),
         import('./server/store/connections-store-pg.js'),
         import('./server/store/chunks-store-pg.js'),
@@ -883,6 +891,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       github: (cred) => {
         const cfg = parseGithubConfig(cred);
         return createGithubConnector(createGithubClient({ token: cfg.token }), cfg.repos);
+      },
+      // ROADMAP-v4 M3: salesforce receives the raw config JSON; the client self-refreshes with env creds.
+      salesforce: (cred) => {
+        const cfg = parseSalesforceConfig(cred);
+        return createSalesforceConnector(
+          createSalesforceClient({ ...cfg, clientId: sfClientId, clientSecret: sfClientSecret }),
+        );
       },
     });
     // M14 (ADR-3): per-provider token service — each provider uses its own Entra/
