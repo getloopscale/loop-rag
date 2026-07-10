@@ -143,20 +143,33 @@ function recursiveSplit(
   return finalChunks;
 }
 
-interface CollectedInput {
-  text: string;
-  sourceUris: Set<string>;
+/**
+ * A contiguous run of loaded chunks sharing one modality. ROADMAP-v2 M3: a
+ * document can now be heterogeneous (text + table + image), so the chunker no
+ * longer flattens everything into one modality. Chunks are grouped into
+ * segments; each segment is concatenated + recursively split independently,
+ * carrying its own `contentType`. A `table` chunk is ALWAYS its own segment so
+ * two adjacent tables never merge and each table's `meta.table` survives.
+ */
+interface Segment {
+  parts: string[];
+  contentType: string | undefined;
   pageNumber: number | undefined;
   headingPath: string[] | undefined;
+  table: { rows: string[][]; columns?: string[] } | undefined;
+}
+
+interface CollectedInput {
+  segments: Segment[];
+  sourceUri: string | undefined;
 }
 
 async function collectInput(
   input: AsyncIterable<LoadedChunk>,
 ): Promise<CollectedInput> {
-  const parts: string[] = [];
   const sourceUris = new Set<string>();
-  let pageNumber: number | undefined;
-  let headingPath: string[] | undefined;
+  const segments: Segment[] = [];
+  let current: Segment | undefined;
   for await (const chunk of input) {
     sourceUris.add(chunk.meta.sourceUri);
     if (sourceUris.size > 1) {
@@ -166,11 +179,34 @@ async function collectInput(
         { uris: Array.from(sourceUris) },
       );
     }
-    parts.push(chunk.text);
-    if (pageNumber === undefined) pageNumber = chunk.meta.pageNumber;
-    if (headingPath === undefined) headingPath = chunk.meta.headingPath;
+    const contentType = chunk.meta.contentType;
+    const hasTable = chunk.meta.table !== undefined;
+    // Start a new segment when: no segment yet, THIS chunk is a table (atomic),
+    // the PREVIOUS segment was a table (do not append to it), or the modality
+    // changed. A homogeneous stream (one contentType, no tables) collapses to a
+    // single segment ⇒ exactly the pre-M3 behavior (backward-compatible).
+    const startNew =
+      current === undefined ||
+      hasTable ||
+      current.table !== undefined ||
+      current.contentType !== contentType;
+    // NB: `|| current === undefined` is load-bearing for TS narrowing in the else branch.
+    if (startNew || current === undefined) {
+      current = {
+        parts: [],
+        contentType,
+        pageNumber: chunk.meta.pageNumber,
+        headingPath: chunk.meta.headingPath,
+        table: chunk.meta.table,
+      };
+      segments.push(current);
+    } else {
+      if (current.pageNumber === undefined) current.pageNumber = chunk.meta.pageNumber;
+      if (current.headingPath === undefined) current.headingPath = chunk.meta.headingPath;
+    }
+    current.parts.push(chunk.text);
   }
-  return { text: parts.join('\n\n'), sourceUris, pageNumber, headingPath };
+  return { segments, sourceUri: sourceUris.values().next().value };
 }
 
 export function createRecursiveCharacterChunker(
@@ -197,33 +233,35 @@ export function createRecursiveCharacterChunker(
       input: AsyncIterable<LoadedChunk>,
       opts?: ChunkOptions,
     ): AsyncIterable<ChunkedFragment> {
-      const { text, sourceUris, pageNumber, headingPath } =
-        await collectInput(input);
-      if (text.length === 0) return;
-      const resolvedSourceUri =
-        opts?.sourceUri ??
-        sourceUris.values().next().value ??
-        'memory://buffer';
-      const pieces = recursiveSplit(text, internal.separators, internal);
+      const { segments, sourceUri } = await collectInput(input);
+      const resolvedSourceUri = opts?.sourceUri ?? sourceUri ?? 'memory://buffer';
       let chunkIndex = 0;
-      for (const piece of pieces) {
-        if (piece.length === 0) continue;
-        const tokenCount = internal.tokenizer.encode(piece).length;
-        const fragment: ChunkedFragment = {
-          text: piece,
-          tokenCount,
-          meta: {
-            sourceUri: resolvedSourceUri,
-            chunkIndex,
-            ...(pageNumber !== undefined ? { pageNumber } : {}),
-            ...(headingPath !== undefined ? { headingPath } : {}),
-            ...(tokenCount > internal.chunkSize
-              ? { oversize_atomic: true }
-              : {}),
-          },
-        };
-        chunkIndex++;
-        yield fragment;
+      for (const segment of segments) {
+        const text = segment.parts.join('\n\n');
+        if (text.length === 0) continue;
+        const pieces = recursiveSplit(text, internal.separators, internal);
+        let firstInSegment = true;
+        for (const piece of pieces) {
+          if (piece.length === 0) continue;
+          const tokenCount = internal.tokenizer.encode(piece).length;
+          const fragment: ChunkedFragment = {
+            text: piece,
+            tokenCount,
+            meta: {
+              sourceUri: resolvedSourceUri,
+              chunkIndex,
+              ...(segment.pageNumber !== undefined ? { pageNumber: segment.pageNumber } : {}),
+              ...(segment.headingPath !== undefined ? { headingPath: segment.headingPath } : {}),
+              ...(segment.contentType !== undefined ? { contentType: segment.contentType } : {}),
+              // D2 — the structured grid rides only the FIRST fragment of a table segment.
+              ...(segment.table !== undefined && firstInSegment ? { table: segment.table } : {}),
+              ...(tokenCount > internal.chunkSize ? { oversize_atomic: true } : {}),
+            },
+          };
+          firstInSegment = false;
+          chunkIndex++;
+          yield fragment;
+        }
       }
     },
   };

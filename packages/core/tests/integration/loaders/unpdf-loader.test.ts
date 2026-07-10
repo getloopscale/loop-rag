@@ -58,4 +58,85 @@ describe('UnpdfLoader (T1.2)', () => {
       context: { byteLength: buf.length },
     });
   });
+
+  // ROADMAP-v2 M3 (T3.1) — embedded images → OCR → content_type='image', appended
+  // after the text pages. Uses injected fake seams so no real image decode is needed.
+  it('emits an image chunk after text pages (fake extractImages + recognize)', async () => {
+    const buf = await readFile(fixturePath('pdf/sample.pdf'));
+    const loader = createUnpdfLoader({
+      extractImages: () => Promise.resolve([Buffer.from('bmp-bytes')]),
+      recognize: () => Promise.resolve('diagram text'),
+    });
+    const chunks = await collect(loader.load(buf));
+    const text = chunks.filter((c) => c.meta.contentType === undefined);
+    const image = chunks.filter((c) => c.meta.contentType === 'image');
+    expect(text.length).toBeGreaterThanOrEqual(1); // existing text still emitted
+    expect(image).toHaveLength(1);
+    expect(image[0]?.text).toBe('diagram text');
+    // chunkIndex stays monotonic across text + image chunks
+    for (let i = 0; i < chunks.length; i++) expect(chunks[i]?.meta.chunkIndex).toBe(i);
+  });
+
+  it('a PDF with no images is byte-identical to text-only extraction (regression)', async () => {
+    const buf = await readFile(fixturePath('pdf/sample.pdf'));
+    const withSeam = await collect(
+      createUnpdfLoader({ extractImages: () => Promise.resolve([]) }).load(buf),
+    );
+    const baseline = await collect(createUnpdfLoader().load(buf));
+    // The seam-injected (empty images) run matches the default run's text chunks.
+    expect(withSeam.map((c) => c.text)).toEqual(baseline.map((c) => c.text));
+    expect(withSeam.every((c) => c.meta.contentType === undefined)).toBe(true);
+  });
+
+  it('drops a blank-OCR / failing-OCR image without failing the text path (EC-3)', async () => {
+    const buf = await readFile(fixturePath('pdf/sample.pdf'));
+    const blank = await collect(
+      createUnpdfLoader({
+        extractImages: () => Promise.resolve([Buffer.from('a')]),
+        recognize: () => Promise.resolve('   '),
+      }).load(buf),
+    );
+    expect(blank.every((c) => c.meta.contentType !== 'image')).toBe(true);
+    const throws = await collect(
+      createUnpdfLoader({
+        extractImages: () => Promise.resolve([Buffer.from('a')]),
+        recognize: () => Promise.reject(new Error('ocr failed')),
+      }).load(buf),
+    );
+    expect(throws.some((c) => c.meta.contentType === undefined)).toBe(true); // text intact
+    expect(throws.every((c) => c.meta.contentType !== 'image')).toBe(true);
+  });
+
+  it('M4 textOnly — skips embedded-image extraction entirely (fast tier)', async () => {
+    const buf = await readFile(fixturePath('pdf/sample.pdf'));
+    let extractCalls = 0;
+    const loader = createUnpdfLoader({
+      textOnly: true,
+      extractImages: () => {
+        extractCalls++;
+        return Promise.resolve([Buffer.from('img')]);
+      },
+      recognize: () => Promise.resolve('should not run'),
+    });
+    const chunks = await collect(loader.load(buf));
+    expect(extractCalls).toBe(0); // the expensive extraction is never invoked
+    expect(chunks.every((c) => c.meta.contentType === undefined)).toBe(true); // text only
+    expect(chunks.length).toBeGreaterThanOrEqual(1); // text pages still emitted
+  });
+
+  it('bounds embedded images at maxImages (EC-1)', async () => {
+    const buf = await readFile(fixturePath('pdf/sample.pdf'));
+    const seen: number[] = [];
+    const loader = createUnpdfLoader({
+      extractImages: (_input, maxImages) => {
+        seen.push(maxImages);
+        return Promise.resolve(Array.from({ length: maxImages }, () => Buffer.from('img')));
+      },
+      recognize: () => Promise.resolve('x'),
+      maxImages: 3,
+    });
+    const chunks = await collect(loader.load(buf));
+    expect(seen[0]).toBe(3); // the bound is threaded to the extractor
+    expect(chunks.filter((c) => c.meta.contentType === 'image')).toHaveLength(3);
+  });
 });

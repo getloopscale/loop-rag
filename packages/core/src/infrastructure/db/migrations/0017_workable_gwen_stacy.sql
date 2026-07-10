@@ -1,0 +1,1 @@
+ALTER TABLE "chunks" ADD COLUMN "content_type" text DEFAULT 'text' NOT NULL;

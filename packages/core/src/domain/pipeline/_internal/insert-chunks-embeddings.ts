@@ -31,6 +31,13 @@ export async function insertChunksAndEmbeddings(
   vectors: number[][],
   provider: string,
   model: string,
+  // ROADMAP-v2 M0 — document-level modality fallback. The direct pipeline path
+  // carries per-fragment `meta.contentType` (e.g. the OCR loader). The API
+  // upload→worker path collapses the file to text at the handler (the worker
+  // re-loads via the TXT loader, so fragments carry no modality), then threads
+  // the document's modality (derived from the upload MIME) here. Precedence:
+  // fragment meta → doc-level → 'text'.
+  docContentType?: string,
 ): Promise<void> {
   // issue #60 — resolve the chunk workspace from the authoritative parent document
   // ONCE (not a per-row subquery). If the doc was concurrently DELETE-d (EC-3), the
@@ -56,10 +63,21 @@ export async function insertChunksAndEmbeddings(
     // (Postgres planner short-circuits) but always returns the existing id.
     // issue #60 — workspace_id carries the parent document's workspace (resolved
     // once above), so a chunk can never disagree with its document's workspace.
+    // ROADMAP-v2 M3 — the chunk `metadata` column only holds MetadataValue
+    // primitives (string | number | boolean | string[]); a `table` node's
+    // structured grid is a nested object, so serialize it to a JSON string for
+    // persistence (callers `JSON.parse` it back). Everything else passes through.
+    const { table: tableStructure, ...flatMeta } = fragment.meta;
+    const persistedMeta: Record<string, unknown> = { ...flatMeta };
+    if (tableStructure !== undefined) persistedMeta['table'] = JSON.stringify(tableStructure);
+
     const chunkResult = await client.query<{ id: string }>(
-      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text
+      // ROADMAP-v2 M0 — content_type is the authoritative modality column. On a
+      // re-ingest (#74) the ON CONFLICT path updates it too, so a doc re-ingested
+      // as a different modality reflects the new type.
+      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title, content_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, content_type = EXCLUDED.content_type
        RETURNING id`,
       [
         candidateChunkId,
@@ -68,10 +86,11 @@ export async function insertChunksAndEmbeddings(
         collectionId,
         i,
         fragment.text,
-        JSON.stringify(fragment.meta ?? {}),
+        JSON.stringify(persistedMeta),
         fragment.tokenCount,
         fragment.meta.pageNumber ?? null,
         fragment.meta.headingPath?.join(' > ') ?? null,
+        fragment.meta.contentType ?? docContentType ?? 'text',
       ],
     );
     const chunkId = chunkResult.rows[0]!.id;

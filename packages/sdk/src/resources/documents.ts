@@ -22,7 +22,13 @@ export class Documents extends APIResource {
   createFromUrl(params: CreateDocumentFromUrlParams): Promise<Document> {
     return this.client.post<Document>('/v1/documents/url', { body: params, idempotent: true });
   }
-  /** Ingest from a file upload (multipart). Async (202) — retryable. */
+  /**
+   * Ingest from a file upload (multipart). Async (202) — retryable.
+   *
+   * Append an optional `ingest_mode` form field to select the tier (ROADMAP-v2 M4):
+   * `fast` (default — text-only, low latency) or `hi_res` (extract tables + images
+   * from office/pdf). AV uploads are unaffected by the tier (use `video_mode`).
+   */
   createFromFile(form: FormData): Promise<Document> {
     return this.client.post<Document>('/v1/documents', { body: form, idempotent: true });
   }

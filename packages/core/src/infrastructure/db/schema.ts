@@ -318,6 +318,13 @@ export const chunks = pgTable(
     token_count: integer('token_count'),
     page_number: integer('page_number'),
     section_title: text('section_title'),
+    // ROADMAP-v2 M0 (ADR D1) — per-chunk modality discriminator
+    // (`text|image|audio|video|table`). Typed column, not a metadata key, so a
+    // user's metadata cannot shadow the system-set value (the `chunk_content_type`
+    // reserved-key hazard). Additive NOT NULL DEFAULT 'text' → no table rewrite on
+    // PG ≥ 11, existing rows resolve to 'text'. The authority for the response
+    // `content_type` field; `extractContentType(metadata)` remains a legacy fallback.
+    content_type: text('content_type').notNull().default('text'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({

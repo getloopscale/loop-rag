@@ -41,6 +41,30 @@ describe('createRecursiveCharacterChunker (T2.1)', () => {
     tokenizer.dispose?.();
   });
 
+  it('propagates LoadedChunk.meta.contentType to every fragment (ROADMAP-v2 M0)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer, chunkSize: 8, chunkOverlap: 2 });
+    async function* imageInput(): AsyncIterable<LoadedChunk> {
+      yield {
+        text: 'alpha beta gamma delta epsilon zeta eta theta',
+        meta: { sourceUri: 'memory://img', chunkIndex: 0, contentType: 'image' },
+      };
+    }
+    const chunks = await collect(chunker.chunk(imageInput()));
+    expect(chunks.length).toBeGreaterThan(1); // proves propagation survives splitting
+    for (const c of chunks) expect(c.meta.contentType).toBe('image');
+    tokenizer.dispose?.();
+  });
+
+  it('omits contentType when the loader did not set one (defaults to text downstream)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer });
+    const chunks = await collect(chunker.chunk(fromString('plain text chunk')));
+    expect(chunks.length).toBeGreaterThan(0);
+    for (const c of chunks) expect(c.meta.contentType).toBeUndefined();
+    tokenizer.dispose?.();
+  });
+
   it('text below chunkSize emits exactly one chunk (D7 default)', async () => {
     const tokenizer = createTiktokenTokenizer();
     const chunker = createRecursiveCharacterChunker({ tokenizer });
@@ -208,6 +232,63 @@ describe('createRecursiveCharacterChunker (T2.1)', () => {
     for (let i = 0; i < chunks.length; i++) {
       expect(chunks[i]?.meta.chunkIndex).toBe(i);
     }
+    tokenizer.dispose?.();
+  });
+
+  // ROADMAP-v2 M3 (T1.1) — a heterogeneous document (text + table + image) must keep
+  // per-segment modality; the chunker segments by contentType instead of flattening.
+  it('segments a heterogeneous input by contentType and preserves meta.table', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer, chunkSize: 64, chunkOverlap: 0 });
+    async function* heterogeneous(): AsyncIterable<LoadedChunk> {
+      yield { text: 'introduction prose', meta: { sourceUri: 'memory://doc', chunkIndex: 0 } };
+      yield {
+        text: '|a|b|\n|---|---|\n|1|2|',
+        meta: {
+          sourceUri: 'memory://doc',
+          chunkIndex: 1,
+          contentType: 'table',
+          table: { rows: [['a', 'b'], ['1', '2']], columns: ['a', 'b'] },
+        },
+      };
+      yield {
+        text: 'ocr recognized words',
+        meta: { sourceUri: 'memory://doc', chunkIndex: 2, contentType: 'image' },
+      };
+    }
+    const chunks = await collect(chunker.chunk(heterogeneous()));
+    const table = chunks.filter((c) => c.meta.contentType === 'table');
+    const image = chunks.filter((c) => c.meta.contentType === 'image');
+    const text = chunks.filter((c) => c.meta.contentType === undefined);
+    expect(table).toHaveLength(1);
+    expect(table[0]?.meta.table?.rows).toEqual([['a', 'b'], ['1', '2']]);
+    expect(table[0]?.text).toContain('|a|b|');
+    expect(image).toHaveLength(1);
+    expect(image[0]?.text).toContain('ocr recognized words');
+    expect(text.length).toBeGreaterThanOrEqual(1);
+    expect(text[0]?.text).toContain('introduction prose');
+    tokenizer.dispose?.();
+  });
+
+  // Backward-compat guard: a homogeneous document (one modality) collapses to exactly the
+  // pre-M3 behavior — every fragment carries the single contentType, no segmentation change.
+  it('leaves a homogeneous (single-contentType) input unchanged', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer, chunkSize: 8, chunkOverlap: 0 });
+    async function* audioInput(): AsyncIterable<LoadedChunk> {
+      yield {
+        text: 'alpha beta gamma delta epsilon zeta',
+        meta: { sourceUri: 'memory://a', chunkIndex: 0, contentType: 'audio' },
+      };
+      yield {
+        text: 'eta theta iota kappa lambda',
+        meta: { sourceUri: 'memory://a', chunkIndex: 1, contentType: 'audio' },
+      };
+    }
+    const chunks = await collect(chunker.chunk(audioInput()));
+    expect(chunks.length).toBeGreaterThan(0);
+    for (const c of chunks) expect(c.meta.contentType).toBe('audio');
+    for (let i = 0; i < chunks.length; i++) expect(chunks[i]?.meta.chunkIndex).toBe(i);
     tokenizer.dispose?.();
   });
 });

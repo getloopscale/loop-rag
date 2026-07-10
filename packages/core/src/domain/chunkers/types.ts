@@ -44,6 +44,13 @@ export interface ChunkedFragmentMeta {
    * was exhausted (no `\n\n`, `\n`, ` `, or empty separator could split further).
    * Excluded from the `chunks_within_token_budget` denominator per EC-6. */
   oversize_atomic?: boolean;
+  /** ROADMAP-v2 M0 — per-chunk modality propagated from `LoadedChunkMeta.contentType`
+   * (`text|image|audio|video|table`). Persisted in `chunks.content_type`. Absent ⇒ `text`. */
+  contentType?: string;
+  /** ROADMAP-v2 M3 — structured row/col grid propagated from `LoadedChunkMeta.table`
+   * for a `table` fragment (present only when a table segment yields a single fragment;
+   * an oversize split table keeps this on the first fragment only). */
+  table?: { rows: string[][]; columns?: string[] };
 }
 
 /** Intermediate chunker output. R1.5 pipeline orchestrator promotes this to

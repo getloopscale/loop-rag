@@ -45,6 +45,13 @@ describe('MetadataRecordSchema', () => {
     }
   });
 
+  // SECURITY (M4 review M4-DOM-01) — server-owned ingest keys are reserved so a caller
+  // cannot supply them (the worker trusts loaded_chunks/ingest_mode).
+  it('rejects server-owned ingest keys loaded_chunks + ingest_mode', () => {
+    expect(MetadataRecordSchema.safeParse({ loaded_chunks: '[]' }).success).toBe(false);
+    expect(MetadataRecordSchema.safeParse({ ingest_mode: 'hi_res' }).success).toBe(false);
+  });
+
   it('rejects keys starting with $ (EC-5 cross-ref)', () => {
     expect(MetadataRecordSchema.safeParse({ $price: 100 }).success).toBe(false);
   });

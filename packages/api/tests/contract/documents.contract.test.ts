@@ -11,9 +11,27 @@ import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
+import { resolveIngestMode } from '../../src/server/handlers/documents.js';
 import type { DnsResolver } from '../../src/server/webhooks/url-safety.js';
 import { sha256 } from '../../src/server/shared/sha256-hash.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
+
+describe('resolveIngestMode (ROADMAP-v2 M4, EC-2)', () => {
+  it('defaults undefined/empty to fast', () => {
+    expect(resolveIngestMode(undefined)).toBe('fast');
+    expect(resolveIngestMode('')).toBe('fast');
+  });
+  it('accepts fast and hi_res', () => {
+    expect(resolveIngestMode('fast')).toBe('fast');
+    expect(resolveIngestMode('hi_res')).toBe('hi_res');
+  });
+  it('rejects unknown strings, agentic_ocr, and non-string/object forms (→ null → 422)', () => {
+    expect(resolveIngestMode('turbo')).toBeNull();
+    expect(resolveIngestMode('agentic_ocr')).toBeNull();
+    expect(resolveIngestMode({ static: 'hi_res' })).toBeNull(); // MediaModeParam object form
+    expect(resolveIngestMode(42)).toBeNull();
+  });
+});
 
 describe('DocumentsRepository (in-memory contract)', () => {
   it('create assigns id with doc_ prefix + status=pending + timestamps', async () => {
@@ -372,7 +390,8 @@ describe('POST /v1/documents/raw (T4.2)', () => {
 });
 
 describe('POST mode validation + body cap (F-xval-2 / F-tests-4 / F-dom-4)', () => {
-  it('F-xval-2: mode=hi_res → 422 mode_not_supported (ADR D9)', async () => {
+  // ROADMAP-v2 M4 — `hi_res` is now an accepted tier (was 422 pre-M4).
+  it('M4: mode=hi_res → 202 (now accepted)', async () => {
     const queue = makeFakeQueue();
     const app = createApp({ queue });
     const res = await app.request('/v1/documents/raw', {
@@ -385,10 +404,52 @@ describe('POST mode validation + body cap (F-xval-2 / F-tests-4 / F-dom-4)', () 
         mode: 'hi_res',
       }),
     });
+    expect(res.status).toBe(202);
+  });
+
+  // M4 — the resolved tier is persisted on the document metadata (D4/D5, metering).
+  it('M4: mode=hi_res is persisted as metadata.ingest_mode', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_p', name: 'p.txt', content: 'hello', mode: 'hi_res' }),
+    });
+    expect(res.status).toBe(202);
+    const doc = (await res.json()) as { metadata: Record<string, unknown> };
+    expect(doc.metadata['ingest_mode']).toBe('hi_res');
+  });
+
+  it('M4: no mode defaults to metadata.ingest_mode=fast', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_d', name: 'd.txt', content: 'world' }),
+    });
+    expect(res.status).toBe(202);
+    const doc = (await res.json()) as { metadata: Record<string, unknown> };
+    expect(doc.metadata['ingest_mode']).toBe('fast');
+  });
+
+  // `agentic_ocr` remains schema-aware but rejected (YAGNI — only fast/hi_res ship).
+  it('M4: mode=agentic_ocr → 422 invalid_ingest_mode', async () => {
+    const queue = makeFakeQueue();
+    const app = createApp({ queue });
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        collection_id: 'col_x',
+        name: 'x.txt',
+        content: 'hello',
+        mode: 'agentic_ocr',
+      }),
+    });
     expect(res.status).toBe(422);
-    const body = (await res.json()) as { error: string; mode: string };
-    expect(body.error).toBe('mode_not_supported');
-    expect(body.mode).toBe('hi_res');
+    expect(((await res.json()) as { error: string }).error).toBe('invalid_ingest_mode');
   });
 
   it('F-xval-2: mode=fast → 202 (default mode accepted)', async () => {

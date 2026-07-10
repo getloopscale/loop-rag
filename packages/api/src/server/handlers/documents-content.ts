@@ -9,7 +9,7 @@ import type { Pipeline } from 'looprag/pipeline';
 import type PgBoss from 'pg-boss';
 
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
-import { FileParseError, fileToText, isSupportedMime } from '../ingest/file-to-text.js';
+import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType } from '../ingest/file-to-text.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
@@ -23,6 +23,7 @@ import {
   reingestMetadata,
   tryCancelActiveJob,
 } from './_internal/helpers.js';
+import { resolveIngestMode } from './documents.js';
 const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
 
 export interface DocumentsContentDeps {
@@ -57,7 +58,7 @@ const documentsContentRouteDefs = [
   }),
   createRoute({
     method: 'put', path: '/v1/documents/{id}/file', security: ocSEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any() }) } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'multipart/form-data': { schema: oz.object({ file: oz.any(), ingest_mode: oz.string().optional() }) } } } },
     responses: {
       202: { description: 'File replaced; re-ingest enqueued', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       404: { description: 'Not found', content: { 'application/json': { schema: ocErr } } },
@@ -162,9 +163,21 @@ export function registerDocumentsContentRoutes(
       return c.json({ error: 'content_too_large', detail: `file exceeds ${MAX_RAW_CONTENT_BYTES} bytes` }, 413);
     }
 
+    // M4 — honor the ingest tier on re-ingest (default fast; hi_res → M3 structured).
+    const ingestMode = resolveIngestMode(body['ingest_mode']);
+    if (ingestMode === null) {
+      return c.json({ error: 'invalid_ingest_mode', detail: 'ingest_mode must be fast or hi_res' }, 422);
+    }
     let content: string;
+    let loadedChunksJson: string | undefined;
     try {
-      content = await fileToText(buf, mime, file.name);
+      if (ingestMode === 'hi_res' && isHiResMime(mime)) {
+        const chunks = await fileToChunks(buf, mime, file.name);
+        content = chunks.map((ch) => ch.text).join('\n');
+        loadedChunksJson = JSON.stringify(chunks);
+      } else {
+        content = await fileToText(buf, mime, file.name);
+      }
     } catch (err) {
       if (err instanceof FileParseError) {
         return c.json({ error: 'file_parse_error', detail: err.message }, 422);
@@ -180,7 +193,18 @@ export function registerDocumentsContentRoutes(
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
-      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: content }) },
+      // ROADMAP-v2 M0 — re-derive modality from the re-uploaded file's MIME so a
+      // file re-ingest re-tags chunks (image↔text) instead of keeping the stale value.
+      {
+        status: 'pending',
+        metadata: reingestMetadata(doc.metadata, {
+          raw_content: content,
+          content_type: mimeToContentType(mime),
+          ingest_mode: ingestMode,
+          // hi_res re-ingest carries structured chunks for the worker to replay; fast clears any stale set.
+          loaded_chunks: loadedChunksJson ?? '',
+        }),
+      },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return c.json({ error: 'document_not_found', id }, 404);

@@ -54,6 +54,9 @@ export function createOcrLoader(opts: OcrLoaderOptions = {}): Loader<Buffer> {
         meta: {
           sourceUri: loadOpts?.sourceUri ?? 'memory://buffer',
           chunkIndex: 0,
+          // ROADMAP-v2 M0 — OCR output is image-derived; tag the modality so it
+          // is persisted in chunks.content_type and filterable as `image`.
+          contentType: 'image',
         },
       };
     },

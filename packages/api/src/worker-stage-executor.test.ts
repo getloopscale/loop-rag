@@ -229,6 +229,32 @@ describe('worker-stage-executor — parsing stage', () => {
     expect(result.outputRef).toMatch(/^parsed:doc_test:/);
   });
 
+  // ROADMAP-v2 M3 — a hi-res upload persists structured chunks in
+  // metadata.loaded_chunks; the parsing stage MUST replay them (preserving
+  // per-chunk content_type) instead of re-parsing the flattened raw_content.
+  it('M3 — replays metadata.loaded_chunks, preserving per-chunk content_type', async () => {
+    const loaded = JSON.stringify([
+      { text: 'intro prose about the quarter', meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } },
+      {
+        text: '| Division | Revenue |\n| --- | --- |\n| Poseidon | 42 |',
+        meta: { sourceUri: 'memory://buffer', chunkIndex: 1, contentType: 'table', table: { rows: [['Division', 'Revenue'], ['Poseidon', '42']] } },
+      },
+      { text: 'logo ocr text', meta: { sourceUri: 'memory://buffer', chunkIndex: 2, contentType: 'image' } },
+    ]);
+    const doc = makeDoc({
+      source_type: 'raw',
+      // raw_content is the flattened fallback; loaded_chunks drives the replay.
+      metadata: { raw_content: 'intro prose about the quarter\n...\nlogo ocr text', loaded_chunks: loaded },
+    });
+    const result = await executor('parsing', doc, {}, undefined);
+    const chunked = result.ctx.chunked as { fragments: { meta: { contentType?: string } }[] };
+    const types = new Set(chunked.fragments.map((f) => f.meta.contentType));
+    expect(types.has('table')).toBe(true);
+    expect(types.has('image')).toBe(true);
+    // the intro text fragment carries no contentType (→ text)
+    expect(chunked.fragments.some((f) => f.meta.contentType === undefined)).toBe(true);
+  });
+
   it('throws when doc.metadata.raw_content is missing', async () => {
     const doc = makeDoc({ source_type: 'raw', metadata: {} });
     await expect(
