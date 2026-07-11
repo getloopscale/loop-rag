@@ -299,6 +299,14 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // would otherwise trip 429s non-deterministically for whichever scenarios run last. Raise
   // the ceiling for the harness unless the operator pinned THEORAG_RATE_LIMIT_RPM explicitly.
   if (process.env['THEORAG_RATE_LIMIT_RPM'] === undefined) appOpts.rateLimitRpm = 1_000_000;
+  // Configure a connector credential vault for the harness so the connectors surface
+  // (connect → list → sync → delete) can be exercised end-to-end via SDK/MCP (M21). The
+  // fail-closed behavior (503 when no vault key) is separately proven in unit tests; here
+  // the functional lifecycle is the subject. A fixed 32-byte dev key (never a real secret);
+  // the operator can pin CONNECTOR_VAULT_KEY to override.
+  if (process.env['CONNECTOR_VAULT_KEY'] === undefined) {
+    appOpts.connectorVaultKey = '00000000000000000000000000000000000000000000000000000000000000aa';
+  }
   const app = createApp(appOpts);
   const startedAt = Date.now();
 
