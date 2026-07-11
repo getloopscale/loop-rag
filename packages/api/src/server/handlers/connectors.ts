@@ -85,7 +85,7 @@ function clampInt(value: unknown, fallback: number, min: number, max: number): n
 const NO_REFRESH_EXPIRY = Number.MAX_SAFE_INTEGER;
 
 /** Present a connection WITHOUT the encrypted-credential columns (never leak tokens). */
-function presentConnection(conn: Connection): Record<string, unknown> {
+export function presentConnection(conn: Connection): Record<string, unknown> {
   return {
     id: conn.id,
     workspace_id: conn.workspace_id,

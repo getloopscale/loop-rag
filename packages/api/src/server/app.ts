@@ -49,6 +49,7 @@ import { registerApiKeysRoutes } from './handlers/api-keys.js';
 import { registerChunksRoutes } from './handlers/chunks.js';
 import { registerCollectionsRoutes } from './handlers/collections.js';
 import { registerConnectorsRoutes } from './handlers/connectors.js';
+import { registerConnectionsRoutes } from './handlers/connections.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
@@ -496,6 +497,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     collectionsRepo,
     ...(options.queue !== undefined ? { queue: options.queue } : {}),
   });
+  // M21 T0.2: connection-management (list/get/delete) — separate handler (D1, SRP).
+  registerConnectionsRoutes(app, { connectionsRepo: resolveConnectionsRepository(options) });
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);
