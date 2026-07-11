@@ -5,7 +5,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { connections, type ConnectionRow } from '@usetheo/rag/vectorstore';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -99,6 +99,23 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
           updated_at: new Date(),
         })
         .where(scoped(workspaceId, id));
+    },
+
+    async list(workspaceId: string): Promise<Connection[]> {
+      const rows = await db
+        .select()
+        .from(connections)
+        .where(eq(connections.workspace_id, workspaceId))
+        .orderBy(desc(connections.created_at));
+      return rows.map(_mapRow);
+    },
+
+    async delete(workspaceId: string, id: string): Promise<boolean> {
+      const deleted = await db
+        .delete(connections)
+        .where(scoped(workspaceId, id))
+        .returning({ id: connections.id });
+      return deleted.length > 0;
     },
   };
 }
