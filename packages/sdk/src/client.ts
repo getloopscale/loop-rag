@@ -9,10 +9,10 @@
  */
 import { errorFromResponse, RagConnectionError, RagUserAbortError, type ApiErrorBody } from './errors.js';
 import { CursorPage, type PageResponse } from './pagination.js';
+import { Analytics } from './resources/analytics.js';
 import { Answers } from './resources/answers.js';
 import { ApiKeys } from './resources/api-keys.js';
 import { Chunks } from './resources/chunks.js';
-import { Analytics } from './resources/analytics.js';
 import { Collections } from './resources/collections.js';
 import { Connectors } from './resources/connectors.js';
 import { Documents } from './resources/documents.js';
