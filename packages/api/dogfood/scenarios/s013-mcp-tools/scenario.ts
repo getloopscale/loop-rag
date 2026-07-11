@@ -52,10 +52,11 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
   // list_collections — proves the MCP tool works end-to-end (returns the collections list).
   subs.push(await toolSub('mcp_list_collections', 'list_collections', { limit: 100 }, (t) => t.startsWith('Collections:') || t === 'No collections.'));
 
-  // ingest_document / retrieve / ask are gated on the async ingest worker being ready
-  // (a cold queue / not-yet-embedded doc yields 503/404 — environmental, WARN-only). create_collection
-  // + list_collections are proven green end-to-end (the #95 fix). The infra-bound tools
-  // run once a collection id exists (colId non-empty).
+  // ingest_document / retrieve / ask HARD-assert success (isError === false): the dogfood runner
+  // requires a real Postgres + resolved queue (golden-rule hard cap #3), so the ingest worker is
+  // always available here — a 503/404 would be a real failure, not an environmental caveat. They
+  // run once a collection id exists (colId non-empty); create_collection + list_collections are the
+  // #95/#96-fixed pair proven green end-to-end. Deep retrieval/answer semantics live in s003/s004.
   if (colId !== '') {
     subs.push(await toolSub('mcp_ingest_document', 'ingest_document', { collection: colId, content: `Poseidonia is the capital of Atlantis. Nonce ${nonce}.`, name: `mcp-doc-${nonce}` }));
     // retrieve + ask — reachability (query-time OpenAI; deep semantics live in s003/s004).
