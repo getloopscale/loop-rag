@@ -503,6 +503,28 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M23 — [ ] Answers honor `strategy` — expose retriever selection on the ask path (`/v1/answers` + `/v1/answers/stream`)
+
+> Added 2026-07-11 by `/roadmap-feature` (slug: `answers-honor-strategy`). See CHANGELOG `[Unreleased] § Added`.
+
+**Objective:** Thread the `strategy` field (`vector` | `keyword` | `hybrid` | `graph`) through the **answer/ask path** so `POST /v1/answers` and `POST /v1/answers/stream` honor the caller-selected retriever — mirroring what M22 delivered on `/v1/retrievals`. Today the answer path honors **no** strategy for **any** strategy: `AnswerRequestSchema` has no `strategy` field and the retriever selection is hardwired. This closes the GraphRAG (and vector/keyword/hybrid) surface **end-to-end** on the ask path, reusing the M22 dispatcher (`createDispatchingRetriever` + `graphWithVectorFallback`) verbatim.
+
+**Why now:** the M22 review (2026-07-11) proved the gap and filed **#100** — M22 wired `strategy` on the retrieval read only, leaving the answer surface partial (the same "built-but-partial-surface" class M21/M22 closed for connectors and graph retrieval). The engine + dispatcher already exist; this is pure surface-wiring, low-risk and high-value.
+
+**Definition of Done:**
+
+- [ ] **Strategy exposed on the ask path:** `strategy` added to `AnswerRequestSchema` **and** the streaming request schema with the same `z.enum(['vector','keyword','hybrid','graph'])` as retrievals; default preserves today's behavior; `POST /v1/answers` + `POST /v1/answers/stream` accept `strategy` (no longer ignored / no 422) — asserted by request-schema + OpenAPI-drift tests (the M22 `retrievalsRouteDefs` drift-guard pattern).
+- [ ] **Retriever selected via the M22 dispatcher:** `pipeline.answer` / `answerStream` resolve the retriever through `createDispatchingRetriever` (`graphWithVectorFallback` for `graph`); **fail-closed-to-vector** on empty graph store / traversal error (typed, never a 500 or silent empty). For `/v1/answers/stream`, strategy resolution + fallback complete **before** the first SSE token — a fallback never corrupts the stream (asserted by a streaming test).
+- [ ] **Multi-surface parity:** SDK `AnswerParams` / `answers.create` + MCP `ask` tool expose `strategy`; a parity test asserts the answer-path strategy enum == the retrieval-path strategy enum across HTTP + SDK + MCP.
+- [ ] **Proven end-to-end via dogfood:** a scenario drives `strategy: 'graph'` through the ask path over a seeded corpus via **HTTP + `ctx.sdk` + `ctx.mcp`** (the `ask` MCP tool + SDK `answers` resource), asserting a graph-strategy answer is produced; `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS`. Mirrors the M22 s015 multi-surface proof.
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb scopes + fail-closed preserved; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M0** (shipped `/v1/answers` + `/v1/answers/stream` + `pipeline.answer`/`answerStream`) + **M22** (shipped the strategy dispatcher + `graphWithVectorFallback` at the composition root). Both `[x]` — pure surface-wiring of shipped components.
+**milestone_id:** `M23`
+**New risks:** (1) **Streaming fallback corrupting the token stream** — for `/v1/answers/stream`, strategy resolution + `graphWithVectorFallback` (empty graph store / traversal error → vector) MUST complete before the first SSE token; a mid-stream fallback would break the stream — mitigated by resolving the retriever eagerly (pre-generation) + a streaming test asserting a clean stream under the fallback path. (2) **New partial-surface gap (parity drift)** — exposing `strategy` on one surface but not the SDK/MCP `ask` tool would repeat the exact gap this milestone closes — mitigated by a parity test asserting the answer-path enum matches the retrieval-path enum across HTTP + SDK + MCP, plus the dogfood proof driving all three. Scope guard: this threads the **existing bounded** retrievers into the answer path only — NOT the open-ended multi-hop Agent orchestration the `## Out of scope` reserves for the consuming Agent (that boundary stands).
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.

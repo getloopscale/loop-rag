@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: added M23 Answers honor `strategy` — expose retriever selection on the ask path (`/v1/answers` + `/v1/answers/stream`) (`/roadmap-feature answers-honor-strategy`) — closes the answer-path surface gap #100
 
 ### Changed
 
