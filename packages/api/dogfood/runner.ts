@@ -293,6 +293,12 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   };
   if (pool !== undefined) appOpts.pool = pool;
   if (boss !== undefined) appOpts.queue = boss;
+  // The dogfood suite fires many requests against a single per-key budget (each seed
+  // polls GET /v1/documents/:id repeatedly). The per-key rate limiter is a real product
+  // feature but NOT the subject under test in this functional suite — a burst of scenarios
+  // would otherwise trip 429s non-deterministically for whichever scenarios run last. Raise
+  // the ceiling for the harness unless the operator pinned THEORAG_RATE_LIMIT_RPM explicitly.
+  if (process.env['THEORAG_RATE_LIMIT_RPM'] === undefined) appOpts.rateLimitRpm = 1_000_000;
   const app = createApp(appOpts);
   const startedAt = Date.now();
 

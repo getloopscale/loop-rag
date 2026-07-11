@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Dogfood DF1 (batch 3): the core RAG + lifecycle journeys, all green on real HTTP + Postgres + OpenAI — `s003-retrievals` (5/5: negative contract + retrieval over a seeded corpus), `s004-answers` (6/6: negative contract + grounded answer + streaming), `s007-documents-lifecycle` (10/10: get/patch/chunks/elements/retry/delete + 404-after-delete), `s010-connectors` (4/4: fail-closed vault contract + sync 404). Shared `seedReadyDoc` helper ingests a real doc and polls to `ready`. Full suite now 13 scenarios / 78 sub-cases green
 - Dogfood DF1 (batch 2): webhook endpoints CRUD + deliveries scenario (`s006`, 7/7) — real-HTTP coverage of the /v1/webhook_endpoints + /v1/webhook_deliveries routes
 - Dogfood DF3: MCP e2e — `s013-mcp-tools` drives the MCP tools via the injected `ctx.mcp` invoker (`list_collections` green end-to-end); surfaced a real bug — `create_collection` returns 422 (SDK `context_aware` drift vs the strict server schema), filed as #95
 - Dogfood DF2: SDK parity — `s012-sdk-journeys` drives the `@usetheo/rag-sdk` `RagClient` end-to-end (collections CRUD + api_keys + members) via the injected `ctx.sdk`, proving the typed client works against the real server (12/12 on real HTTP+Postgres)
@@ -15,6 +16,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Dogfood DF0: multi-surface scenario contract — the runner injects a real SDK client + an in-process MCP protocol invoker (`{ baseUrl, fetch, sdk, mcp }`) so one journey can be dogfooded via HTTP + SDK + MCP, proven by the `s000-multisurface-parity` scenario (create via fetch+SDK; MCP/SDK/HTTP list views agree — 4/4 on real Postgres)
 
 ### Changed
+- Dogfood runner raises the per-key rate-limit ceiling for the harness (`rateLimitRpm` default when `THEORAG_RATE_LIMIT_RPM` is unset) — the functional suite fires many requests against one key (each seed polls to `ready`), so the real rate limiter (not the subject under test here) would otherwise 429 whichever scenarios run last
 
 ### Deprecated
 
