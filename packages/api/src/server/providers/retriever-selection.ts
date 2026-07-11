@@ -17,12 +17,37 @@
 import type { RetrievalStrategy } from 'looprag/contract/retrieval';
 import type { Embedder } from 'looprag/embedders';
 import {
+  createGraphRetriever,
   createHybridRetriever,
   createKeywordRetriever,
   createVectorRetriever,
 } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
 import type { Pool } from 'pg';
+
+/**
+ * M22 (D1) — wrap the bounded graph retriever so an empty result (no graph anchor /
+ * unextracted collection) OR a `RetrieverError` traversal failure falls back to vector
+ * retrieval, so `strategy:'graph'` is always at least as useful as vector — never a 500
+ * or a silent empty. Only `RetrieverError` is swallowed (matches `answer.ts`/`query.ts`
+ * name-check); any other error propagates. The graph primitive stays untouched (Rule 9).
+ */
+function graphWithVectorFallback(graph: Retriever, vector: Retriever): Retriever {
+  return {
+    async retrieve(params) {
+      try {
+        const out = await graph.retrieve(params);
+        if (out.length > 0) return out;
+      } catch (e) {
+        if (!(e instanceof Error) || e.name !== 'RetrieverError') throw e;
+      }
+      return vector.retrieve(params);
+    },
+    dispose() {
+      graph.dispose?.();
+    },
+  };
+}
 
 export interface RetrieverSelectionOptions {
   /** node-pg pool (DI). Caller owns lifecycle. */
@@ -57,7 +82,11 @@ export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Ret
     });
   const keyword = overrides?.keyword ?? createKeywordRetriever({ pool });
   const hybrid = overrides?.hybrid ?? createHybridRetriever({ pool, embedder });
-  const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid };
+  // M22 (D1): the bounded graph retriever, wrapped to fail-closed to vector. The override
+  // seam supplies the graph behavior in tests; the wrapper always adds the fallback.
+  const graphBase = overrides?.graph ?? createGraphRetriever({ pool });
+  const graph = graphWithVectorFallback(graphBase, vector);
+  const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid, graph };
 
   return {
     retrieve(params) {
@@ -67,6 +96,7 @@ export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Ret
       vector.dispose?.();
       keyword.dispose?.();
       hybrid.dispose?.();
+      graphBase.dispose?.();
     },
   };
 }

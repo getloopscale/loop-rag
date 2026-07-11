@@ -25,8 +25,8 @@ export type ListQuery = {
   readonly offset?: number;
 };
 
-/** Retrieval strategy (rc.32: vector / keyword / hybrid). */
-export type RetrievalStrategy = 'vector' | 'keyword' | 'hybrid';
+/** Retrieval strategy (rc.32: vector / keyword / hybrid; M22 #99: graph). */
+export type RetrievalStrategy = 'vector' | 'keyword' | 'hybrid' | 'graph';
 
 /** `POST /v1/retrievals` request body (handler `RetrievalRequestSchema`, strict). */
 export interface RetrievalParams {
