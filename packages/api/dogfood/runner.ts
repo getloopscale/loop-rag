@@ -36,6 +36,8 @@ import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js'
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
+import type { McpInvoker } from './_helpers/mcp-invoker.js';
+import { buildScenarioContext, type ScenarioContext } from './_helpers/scenario-context.js';
 import { isPgBoundSlug } from './_helpers/pg-bound-slugs.js';
 import { detectRegressions } from './_helpers/regression.js';
 import { meteringEmbedder, meteringLlmProvider } from './metering.js';
@@ -154,14 +156,21 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // operator typos surface quickly; expand by editing _helpers/pg-bound-slugs.ts
   // when R4.1.3+ pg slices land (F-arch-pass2-7 absorbed: shared SoT).
   const pgUri = process.env['LOOPRAG_PG_URI'];
-  if (isPgBoundSlug(slice) && (pgUri === undefined || pgUri === '')) {
+  // dogfood-run-golden-rule § 3 hard cap #3: Postgres MUST be reachable — a dogfood on
+  // real infra requires a real DB. Without LOOPRAG_PG_URI the app silently degrades to
+  // in-memory stores, so CRUD scenarios pass in-memory while async-ingest endpoints 503
+  // (no queue) — false confidence. Require it UNCONDITIONALLY (not just pg-bound slugs),
+  // so a missing DB is a loud BLOCKED, never a silent in-memory pass. (`isPgBoundSlug`
+  // retained for future slug-specific gating; the URI itself is always required.)
+  void isPgBoundSlug;
+  if (pgUri === undefined || pgUri === '') {
     const v: VerdictJson = {
       verdict: 'DOGFOOD_BLOCKED',
       score_cap: 0,
       hard_caps_triggered: ['dogfood_run_postgres_uri_missing'],
       scenarios_run: 0,
       regression_count: 0,
-      reason: `SLICE_SLUG=${slice} requires LOOPRAG_PG_URI; env was not propagated to runner subprocess. Likely cause: df_invoke.py or run_validation.py did not forward the env var. Re-run with LOOPRAG_PG_URI exported or set via .env.`,
+      reason: `LOOPRAG_PG_URI is not set — dogfood requires a real Postgres (golden-rule hard cap #3). The app would silently run in-memory (async-ingest endpoints 503). Export LOOPRAG_PG_URI or set it in .env.`,
     };
     _emitVerdict(v);
     return v;
@@ -284,6 +293,20 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   };
   if (pool !== undefined) appOpts.pool = pool;
   if (boss !== undefined) appOpts.queue = boss;
+  // The dogfood suite fires many requests against a single per-key budget (each seed
+  // polls GET /v1/documents/:id repeatedly). The per-key rate limiter is a real product
+  // feature but NOT the subject under test in this functional suite — a burst of scenarios
+  // would otherwise trip 429s non-deterministically for whichever scenarios run last. Raise
+  // the ceiling for the harness unless the operator pinned LOOPRAG_RATE_LIMIT_RPM explicitly.
+  if (process.env['LOOPRAG_RATE_LIMIT_RPM'] === undefined) appOpts.rateLimitRpm = 1_000_000;
+  // Configure a connector credential vault for the harness so the connectors surface
+  // (connect → list → sync → delete) can be exercised end-to-end via SDK/MCP (M21). The
+  // fail-closed behavior (503 when no vault key) is separately proven in unit tests; here
+  // the functional lifecycle is the subject. A fixed 32-byte dev key (never a real secret);
+  // the operator can pin CONNECTOR_VAULT_KEY to override.
+  if (process.env['CONNECTOR_VAULT_KEY'] === undefined) {
+    appOpts.connectorVaultKey = '00000000000000000000000000000000000000000000000000000000000000aa';
+  }
   const app = createApp(appOpts);
   const startedAt = Date.now();
 
@@ -315,7 +338,17 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // Pool teardown: AFTER closeServer drains + boss stops (so no in-flight
   // handler/worker tries to query an ended pool). Wrapped to ensure we always
   // attempt it, even when scenario.ts execution throws.
+  // DF0: the multi-surface context's MCP invoker, disposed first in teardown so its
+  // in-memory transport is released before the pool/boss stop (bounded, never hangs).
+  let scenarioMcp: McpInvoker | undefined;
   const closePool = async (): Promise<void> => {
+    if (scenarioMcp !== undefined) {
+      try {
+        await scenarioMcp.dispose();
+      } catch {
+        // best-effort — a wedged MCP dispose must never block the always-exit-0 runner.
+      }
+    }
     await stopBoss();
     if (pool !== undefined) {
       await pool.end();
@@ -339,17 +372,38 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
+  // DF0 (T1.2): assemble the multi-surface context — real SDK + in-process MCP invoker.
+  // A build failure here is a bounded BLOCKED, never a hang (plan Failure scenarios).
+  let ctx: ScenarioContext;
+  try {
+    ctx = await buildScenarioContext({ baseUrl, fetch: authedFetch, apiKey: dogfoodApiKey });
+    scenarioMcp = ctx.mcp;
+  } catch {
+    await closeServer();
+    await closePool();
+    const v: VerdictJson = {
+      verdict: 'DOGFOOD_BLOCKED',
+      score_cap: 0,
+      hard_caps_triggered: ['dogfood_run_mcp_invoker_build_failed'],
+      scenarios_run: 0,
+      regression_count: 0,
+      reason: 'multi-surface context (SDK/MCP) failed to build',
+    };
+    _emitVerdict(v);
+    return v;
+  }
+
   const results: ScenarioResult[] = [];
   try {
     for (const scenarioPath of scenarioFiles) {
       const absScenario = resolve(runnerDir, scenarioPath);
       const scenarioStarted = Date.now();
       try {
-        const mod: { default: (ctx: { baseUrl: string; fetch: typeof fetch }) => Promise<ScenarioResult> }
-          = await import(absScenario);
-        // r4-api-dogfood-live-foundation: pass the pre-authenticated fetch so
-        // scenarios exercise real Bearer auth end-to-end.
-        const result = await mod.default({ baseUrl, fetch: authedFetch });
+        const mod: { default: (ctx: ScenarioContext) => Promise<ScenarioResult> } = await import(absScenario);
+        // DF0: scenarios receive { baseUrl, fetch (pre-auth Bearer), sdk, mcp } so a
+        // journey can be dogfooded across HTTP + SDK + MCP. Backward-compatible: the
+        // legacy scenarios destructure only { baseUrl, fetch }.
+        const result = await mod.default(ctx);
         results.push(result);
       } catch (err) {
         results.push({

@@ -58,6 +58,10 @@ export interface ConnectionsRepository {
     id: string,
     cred: { encrypted_credentials: string; credentials_iv: string; credentials_tag: string },
   ): Promise<void>;
+  /** M21: workspace-scoped list of all connections (newest first). */
+  list(workspaceId: string): Promise<Connection[]>;
+  /** M21: hard-delete a connection; returns true iff a row was removed (workspace-scoped). */
+  delete(workspaceId: string, id: string): Promise<boolean>;
 }
 
 export function createInMemoryConnectionsRepository(): ConnectionsRepository {
@@ -117,6 +121,19 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
         });
       }
       return Promise.resolve();
+    },
+    list(workspaceId) {
+      const items = [...store.values()]
+        .filter((c) => c.workspace_id === workspaceId)
+        .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+      return Promise.resolve(items);
+    },
+    delete(workspaceId, id) {
+      const c = owned(workspaceId, id);
+      // Atomic guard (D4): NEVER delete a connection mid-sync — that would orphan the
+      // running job. A syncing row returns false (the handler maps that to 409).
+      if (c === undefined || c.status === 'syncing') return Promise.resolve(false);
+      return Promise.resolve(store.delete(id));
     },
   };
 }

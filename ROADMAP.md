@@ -421,7 +421,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M19 — [ ] GraphRAG Stage 1 — eval-harness + pgvector entity/edge store + cheap extraction (prove-before-build)
+## M19 — [x] GraphRAG Stage 1 — eval-harness + pgvector entity/edge store + cheap extraction (prove-before-build)
 
 **Objective:** Build the measurement + storage foundation that DECIDES the GraphRAG go/no-go with data — no graph retriever yet. Three deliverables from the `graphrag-sota` blueprint (SHIPPABLE 98.2): (a) a **stratified eval-harness** (local-fact / global-sensemaking / multi-hop query sets + a metric that scores any `Retriever` against the current hybrid+rerank baseline), extending the M2 harness; (b) a **plain-pgvector** `graph_entities` + `graph_edges` store (workspace-scoped, entity embedding, `source_chunk_ids[]` on edges) — NO Neo4j / NO Apache AGE (proven unnecessary: MS graphrag clusters in-process, LightRAG keeps vectors in plain pgvector tables — blueprint Corner 2/4); (c) a **cheap extraction stage** (NLP / co-occurrence / noun-phrase, NOT a per-chunk LLM call — the ~75% indexing-cost driver the blueprint's D2 defers) wired into ingest behind a flag, idempotent and merge-by-name to fit M11 sha-dedup.
 
@@ -441,7 +441,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M20 — [ ] GraphRAG Stage 2 — graph retriever (recursive-CTE, bounded hop) behind the Retriever port — GATED on Stage-1 eval
+## M20 — [x] GraphRAG Stage 2 — graph retriever (recursive-CTE, bounded hop) behind the Retriever port — GATED on Stage-1 eval
 
 **Objective:** Implement `createGraphRetriever(): Retriever` — a **bounded expansion layer**: pgvector cosine over entity/edge embeddings → a **1-2 hop recursive-CTE traversal** (blueprint Corner 4 / D1: no cypher, no AGE) → chunks, behind the existing `Retriever` DIP port at `packages/core/src/domain/retrievers/types.ts` with zero pipeline rewrite (blueprint D4). Exposed as `strategy: 'graph'`, composing with the existing reranker / filter / recency post-retrieval. **GATED:** ship the retriever ONLY if M19's eval proves a win over the hybrid+rerank baseline on the relational strata; otherwise the milestone closes as a documented **NO-GO** (a valid, evidence-backed completion — the eval did its job).
 
@@ -458,6 +458,27 @@ M4 (filter parity + $not) ── independent quick win, no deps
 **Dependencies:** **M19** (the store + the eval + the baseline it must beat).
 **milestone_id:** `M20`
 **New risks:** (1) **Traversal latency** — recursive CTE on a dense graph can be slow; hop budget (1-2) + index on `graph_edges(src)` + `EXPLAIN`-gated query. (2) **Scope drift into multi-hop orchestration** — the hop budget is hard-capped in config and asserted in tests; the retriever is a bounded expansion, never an open-ended reasoner (out-of-scope boundary). (3) **NO-GO outcome** — treated as a valid completion, not a failure; the evidence closes the GraphRAG question honestly rather than shipping an unproven engine.
+
+---
+
+## M21 — [ ] Expose 100% of the RAG capability on the SDK & MCP surfaces (connectors + analytics + document lifecycle parity)
+
+**Objective:** Close the surface-exposure gap the dogfood total-program audit found: make **every** looprag RAG capability reachable through the two programmatic surfaces this repo ships — `looprag-sdk` and `looprag-mcp` — with the **connectors platform (12 providers)** as the headline. Today connectors live ONLY at the raw HTTP API (`/v1/connectors/*`); a typed-SDK user or an MCP agent cannot connect a data source at all. This milestone adds the missing SDK resource + MCP tools and proves parity via the dogfood harness (`ctx.sdk` + `ctx.mcp`), so a source can be connected, synced, and queried without hand-crafting HTTP. Scope is looprag-owned surfaces; the UI half (dashboard page + BFF proxy) is loop-console #191, a separate roadmap tracked as a cross-repo companion.
+
+**Why now:** the connectors platform (this repo's M12–M18) shipped the API + sync worker but the SDK/MCP surface work was never scoped — the 2nd-largest API surface is stranded, discovered empirically by the 2026-07-11 surface audit (issues looprag #97, loop-console #191). A shipped platform with no user-facing surface is invisible value; exposing it is additive (the resource/tool shapes already exist for the other 10 groups) and unblocks the UI track.
+
+**Definition of Done:**
+
+- [ ] **SDK `connectors` resource** — `client.connectors.connect(provider, { collectionId, credential })` + `.sync(connectionId)` + `.list()` + `.get(id)` + `.delete(id)`, one typed `connect` + a provider descriptor (NOT 12× duplication), mirroring the existing `webhooks.ts` resource shape and wired into `client.ts`. Unit tests per `rules/testing.md` (route-name + payload assertions against the live handler contract, per the "SDK review vs live handlers" convention).
+- [ ] **MCP tools** — `connect_source` (provider + collection + credential), `sync_source` (connection id), `list_sources`, and the missing `get_analytics` tool; all use the existing secret-safe error handling (`safeToolCall` / never echo the credential or a raw error). `TOOL_NAMES` drift-guard test updated.
+- [ ] **SDK document-lifecycle parity** — confirm/complete SDK coverage of the full API document surface: URL ingest (`createFromUrl`), file/multipart upload, `chunks`, `elements`, and `retry`; add whatever is missing so the SDK is a 1:1 mirror of the `/v1/documents/*` group.
+- [ ] **Dogfood parity proof** — extend `s010-connectors` to drive connect/sync via `ctx.sdk` AND `ctx.mcp` (not only `ctx.fetch`), and add a scenario asserting the MCP `get_analytics` tool + the SDK document-lifecycle surface; `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS` on real Postgres. Secrets (OAuth refresh tokens) never appear in evidence files or logs.
+- [ ] **Security & quality gates** — credentials pass through the client as a conduit only (the vault stays server-side; nothing logged/echoed — Rule 8); `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; CHANGELOG updated; `/review` = READY_TO_MERGE.
+- [ ] **Cross-repo companion tracked** — loop-console #191 (dashboard Connectors page + BFF `/v1/dashboard/rag/connectors` proxy + Documents-page enrichment + Webhooks page) referenced in the plan as the UI half; NOT silently coupled — this milestone is done when the SDK+MCP surfaces are green even if the UI track lands later.
+
+**Dependencies:** **M12** (the Connector foundation — vault, OAuth refresh, sync worker, `Connector` port this milestone exposes) + **M20** (most-recent shipped). The connector-catalogue milestones M13–M18 provide the 12 providers being surfaced.
+**milestone_id:** `M21`
+**New risks:** (1) **Credential leakage** — connect flows carry OAuth `refresh_token`s; the SDK/MCP surface is a conduit and MUST never log/echo them (asserted by a secrets-scan on dogfood evidence + the MCP `safeToolCall` contract). (2) **12-provider surface breadth** — one generic `connect(provider, …)` with a provider descriptor avoids both a leaky over-generic API and 12× duplication; the shape is validated against the live handler per-provider. (3) **Cross-repo drift** — SDK/MCP parity is proven here; the UI half (loop-console #191) is a separate roadmap explicitly referenced, not implicitly assumed, so this milestone can complete and release independently.
 
 ---
 

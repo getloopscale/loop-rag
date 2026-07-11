@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CONNECTOR_PROVIDERS, type ConnectParams } from 'looprag/contract/connector';
 import { RagAPIError, type RagClient } from 'looprag-sdk';
 import { z } from 'zod';
 
@@ -15,6 +16,10 @@ export const TOOL_NAMES = [
   'retrieve',
   'ask',
   'list_collections',
+  'connect_source',
+  'sync_source',
+  'list_sources',
+  'get_analytics',
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -72,12 +77,10 @@ export function registerTools(server: McpServer, client: RagClient): void {
     },
     async ({ name, description }) =>
       safeToolCall('create_collection', async () => {
-        // context_aware is required by the SDK param type (schema default false).
-        const c = await client.collections.create(
-          description !== undefined
-            ? { name, description, context_aware: false }
-            : { name, context_aware: false },
-        );
+        // #95: the server's POST /v1/collections schema is `.strict()` and accepts only
+        // { name, metadata } — do NOT send `context_aware` (it 422s). context_aware is now
+        // optional on CreateCollectionParams (core contract fix), so { name } compiles.
+        const c = await client.collections.create(description !== undefined ? { name, description } : { name });
         return `Created collection ${c.id} (${c.name}).`;
       }),
   );
@@ -102,7 +105,8 @@ export function registerTools(server: McpServer, client: RagClient): void {
       }
       return safeToolCall('ingest_document', async () => {
         // metadata is required by the SDK param type (schema default); pass empty.
-        const base = name !== undefined ? { collection, name, metadata: {} } : { collection, metadata: {} };
+        // #96: the create body field is `collection_id` (the tool's `collection` arg maps to it).
+        const base = name !== undefined ? { collection_id: collection, name, metadata: {} } : { collection_id: collection, metadata: {} };
         const doc =
           content !== undefined
             ? await client.documents.createRaw({ ...base, content })
@@ -180,6 +184,91 @@ export function registerTools(server: McpServer, client: RagClient): void {
         });
         const items = page.items.map((c) => `- ${c.id} (${c.name})`).join('\n');
         return page.items.length > 0 ? `Collections:\n${items}` : 'No collections.';
+      }),
+  );
+
+  server.registerTool(
+    'connect_source',
+    {
+      description:
+        'Connect an external data source to a collection. Per-provider credentials: google-drive/dropbox/gmail/box/microsoft-365 → OAuth `refresh_token`; salesforce → `refresh_token`+`instance_url`+`object`+`fields`; zendesk → `subdomain`+`email`+`api_token`; notion → `token`; github → `token`+`repos`; s3 → `access_key_id`+`secret_access_key`+`region`+`bucket`; web → `seed_url`; slack → `bot_token`.',
+      inputSchema: {
+        provider: z.enum(CONNECTOR_PROVIDERS).describe('The connector provider.'),
+        collection_id: z.string().trim().min(1).describe('Target collection id.'),
+        refresh_token: z.string().optional().describe('OAuth refresh token (google-drive/dropbox/gmail/box/salesforce/microsoft-365).'),
+        instance_url: z.string().optional().describe('Salesforce instance URL.'),
+        object: z.string().optional().describe('Salesforce sObject to sync.'),
+        fields: z.array(z.string()).optional().describe('Salesforce field list.'),
+        subdomain: z.string().optional().describe('Zendesk subdomain.'),
+        email: z.string().optional().describe('Zendesk agent email.'),
+        api_token: z.string().optional().describe('Zendesk API token.'),
+        token: z.string().optional().describe('Static access token (notion/github).'),
+        repos: z.array(z.string()).optional().describe('GitHub repo list (`owner/repo`).'),
+        bot_token: z.string().optional().describe('Slack bot token (`xoxb-…`).'),
+        access_key_id: z.string().optional(),
+        secret_access_key: z.string().optional(),
+        region: z.string().optional(),
+        bucket: z.string().optional(),
+        prefix: z.string().optional(),
+        session_token: z.string().optional(),
+        seed_url: z.string().url().optional().describe('Web-crawler seed URL.'),
+        max_depth: z.number().int().positive().optional(),
+        max_pages: z.number().int().positive().optional(),
+      },
+    },
+    async (args) =>
+      // The credential is forwarded to the server (which encrypts + vaults it) and is
+      // NEVER echoed back — safeToolCall surfaces only the HTTP status on failure (D3).
+      safeToolCall('connect_source', async () => {
+        const conn = await client.connectors.connect(args as ConnectParams);
+        return `Connected ${conn.id} (${conn.provider_id}) to collection ${conn.collection_id}.`;
+      }),
+  );
+
+  server.registerTool(
+    'sync_source',
+    {
+      description: 'Trigger an incremental sync for a connected source.',
+      inputSchema: { connection_id: z.string().trim().min(1).describe('The connection id (`conn_…`).') },
+    },
+    async ({ connection_id }) =>
+      safeToolCall('sync_source', async () => {
+        await client.connectors.sync(connection_id);
+        return `Sync enqueued for connection ${connection_id}.`;
+      }),
+  );
+
+  server.registerTool(
+    'list_sources',
+    {
+      description: 'List the connected data sources in the workspace.',
+      inputSchema: { limit: z.number().int().positive().optional() },
+    },
+    async ({ limit }) =>
+      safeToolCall('list_sources', async () => {
+        const page = await client.connectors.list(limit !== undefined ? { limit } : {});
+        const items = page.items
+          .map((c) => `- ${c.id} (${c.provider_id} → ${c.collection_id}) [${c.status}]`)
+          .join('\n');
+        return page.items.length > 0 ? `Sources:\n${items}` : 'No connected sources.';
+      }),
+  );
+
+  server.registerTool(
+    'get_analytics',
+    {
+      description: 'Get retrieval + answer usage analytics for the workspace.',
+      inputSchema: {},
+    },
+    async () =>
+      safeToolCall('get_analytics', async () => {
+        const a = await client.analytics.summary();
+        return [
+          `Retrievals: ${a.totals.retrievals}`,
+          `Answers: ${a.totals.answers}`,
+          `Empty-retrieval rate: ${a.totals.empty_retrieval_rate}`,
+          `Latency p50/p95: ${a.latency.p50_ms}/${a.latency.p95_ms} ms`,
+        ].join('\n');
       }),
   );
 }
