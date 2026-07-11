@@ -131,7 +131,7 @@ export function buildRunMd(payload: EvidencePayload, dirName: string): string {
       `### ${r.id} — ${r.outcome}`,
       `- Sub-cases: ${r.sub_cases} (passed: ${r.passed}, failed: ${r.failed})`,
       `- Duration: ${r.duration_ms}ms`,
-      ...(r.errors.length > 0 ? [`- Errors:`, ...r.errors.map((e) => `  - ${e}`)] : []),
+      ...((r.errors ?? []).length > 0 ? [`- Errors:`, ...(r.errors ?? []).map((e) => `  - ${e}`)] : []),
       ``,
     ]),
     `## Regression`,

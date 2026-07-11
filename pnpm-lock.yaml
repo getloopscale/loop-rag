@@ -77,12 +77,21 @@ importers:
         specifier: ^3.25.0
         version: 3.25.76
     devDependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.29.0
+        version: 1.29.0(zod@3.25.76)
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
       '@types/pg':
         specifier: ^8.11.0
         version: 8.20.0
+      'looprag-mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      'looprag-sdk':
+        specifier: workspace:*
+        version: link:../sdk
       eslint:
         specifier: ^9.0.0
         version: 9.39.4(jiti@2.7.0)

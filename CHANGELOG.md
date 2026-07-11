@@ -19,6 +19,34 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.69] - 2026-07-11
+
+### Added
+- M21 (SDK/MCP surface parity): dogfood proves the parity end-to-end — `s010-connectors` (10/10) drives connect→list→get→delete→sync via `ctx.sdk` AND `ctx.mcp`; new `s014-mcp-analytics-doc` (6/6) drives the MCP `get_analytics` tool + the SDK document lifecycle (createRaw→ready→chunks→elements) on real Postgres+OpenAI; full suite 14 scenarios / 90 sub-cases `DOGFOOD_PASS`, no credential in evidence
+- M21 (SDK/MCP surface parity): `looprag-mcp` gains 4 tools — `connect_source`, `sync_source`, `list_sources`, and `get_analytics` — so an MCP agent can connect/sync/list data sources and read analytics; credentials are forwarded but never echoed (Rule 8) (#97)
+- M21 (SDK/MCP surface parity): `looprag-sdk` gains a typed `client.connectors` resource — `connect(params)` (provider-discriminated union), `sync`, `list`, `get`, `del` — so SDK users can connect/manage the 12 providers without raw HTTP (#97)
+- M21 (SDK/MCP surface parity): connection-management API — `GET /v1/connectors` (list), `GET /v1/connectors/:id`, `DELETE /v1/connectors/:id` (204; 409 while syncing), per-verb scoped (`rag:read`/`rag:delete`) + workspace-isolated; a user can now see and revoke connected sources (#97)
+- M21 (SDK/MCP surface parity): `ConnectionsRepository` gains workspace-scoped `list` + `delete` (in-memory + pg) — foundation for the connection-management API routes/SDK/MCP (#97)
+- Roadmap amended: added M21 Expose 100% of the RAG capability on the SDK & MCP surfaces (connectors + analytics + document lifecycle parity) (`/roadmap-feature rag-sdk-mcp-surface-parity`) — closes the surface-exposure gap found by the dogfood audit (looprag #97; UI half is loop-console #191)
+- Dogfood D4 (UI cross-repo): the full RAG journey — create collection → ingest document → ask — driven **entirely through the loop-console dashboard UI** via chrome-devtools, end-to-end through the real edge (`forward-auth-rag`, per-tenant Model B) → looprag host `:18082` → pgvector → OpenAI. The Ask returned a grounded, citation-backed answer from a document ingested moments earlier in the same UI session. Closes the 4th surface (UI) of the dogfood mandate (API+SDK+MCP+UI). Empirically overturned the prior "blocked on loop-console #168" analysis — the dashboard's own RAG pages authorize via the session/BFF path, not the self-serve API-token UI that #168 concerns. Evidence: `.claude/knowledge-base/dogfood/evidence/2026-07-11-d4-ui-cross-repo/`
+- Dogfood DF1 (batch 3): the core RAG + lifecycle journeys, all green on real HTTP + Postgres + OpenAI — `s003-retrievals` (5/5: negative contract + retrieval over a seeded corpus), `s004-answers` (6/6: negative contract + grounded answer + streaming), `s007-documents-lifecycle` (10/10: get/patch/chunks/elements/retry/delete + 404-after-delete), `s010-connectors` (4/4: fail-closed vault contract + sync 404). Shared `seedReadyDoc` helper ingests a real doc and polls to `ready`. Full suite now 13 scenarios / 78 sub-cases green
+- Dogfood DF1 (batch 2): webhook endpoints CRUD + deliveries scenario (`s006`, 7/7) — real-HTTP coverage of the /v1/webhook_endpoints + /v1/webhook_deliveries routes
+- Dogfood DF3: MCP e2e — `s013-mcp-tools` drives the MCP tools via the injected `ctx.mcp` invoker (`list_collections` green end-to-end); surfaced a real bug — `create_collection` returns 422 (SDK `context_aware` drift vs the strict server schema), filed as #95
+- Dogfood DF2: SDK parity — `s012-sdk-journeys` drives the `looprag-sdk` `RagClient` end-to-end (collections CRUD + api_keys + members) via the injected `ctx.sdk`, proving the typed client works against the real server (12/12 on real HTTP+Postgres)
+- Dogfood DF1 (batch 1): api_keys, members, and health/analytics + admin-key security-boundary (403 least-privilege) dogfood scenarios — real-HTTP coverage of ~11 more /v1 routes
+- Dogfood DF0: multi-surface scenario contract — the runner injects a real SDK client + an in-process MCP protocol invoker (`{ baseUrl, fetch, sdk, mcp }`) so one journey can be dogfooded via HTTP + SDK + MCP, proven by the `s000-multisurface-parity` scenario (create via fetch+SDK; MCP/SDK/HTTP list views agree — 4/4 on real Postgres)
+
+
+### Changed
+- Dogfood runner raises the per-key rate-limit ceiling for the harness (`rateLimitRpm` default when `LOOPKNOWLEDGE_RATE_LIMIT_RPM` is unset) — the functional suite fires many requests against one key (each seed polls to `ready`), so the real rate limiter (not the subject under test here) would otherwise 429 whichever scenarios run last
+
+
+### Fixed
+- Document create no longer ignores the collection: the `CreateDocumentRawParams`/`CreateDocumentFromUrlParams` contract field was `collection` but the server reads `collection_id`, so SDK/MCP ingest 422'd; renamed to `collection_id` (#96). All 5 MCP tools now work end-to-end (dogfood s013 5/5)
+- Dogfood runner now BLOCKS (loud) when LOOPKNOWLEDGE_PG_URI is unset instead of silently degrading to in-memory stores — the silent mode made CRUD scenarios pass in-memory while async-ingest endpoints 503'd (false confidence); real Postgres is a golden-rule hard cap. With the DB set, ingest is green (s002 5/5)
+- MCP `create_collection` no longer 422s: the `CreateCollectionParams` contract made `context_aware` required (`.default(false)`), forcing the SDK/MCP tool to send a field the strict `POST /v1/collections` schema rejects; it is now optional (#95)
+- Dogfood runner no longer crashes writing evidence when a passing scenario omits the `errors` field (`(r.errors ?? [])`)
+
 ## [0.0.0-rc.68] - 2026-07-10
 
 ### Added
