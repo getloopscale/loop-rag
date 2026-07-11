@@ -482,7 +482,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M22 — [ ] GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`)
+## M22 — [x] GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`)
 
 **Objective:** Wire the GraphRAG engine that already shipped in M19/M20 (pgvector graph store + cheap extraction + `createGraphRetriever` recursive-CTE bounded-hop retriever, eval GATE: **GO** on multi_hop recall 0.50→1.00) into the **production query path** so a user can actually select it. Today it is unreachable: the strategy enum is `['vector','keyword','hybrid']` (no `'graph'`), `createGraphRetriever` has **no** production caller (only the offline eval harness), and ingest extraction is off by default. This milestone closes that surface gap — the same "built-but-no-surface" class M21 closed for connectors.
 
