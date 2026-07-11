@@ -34,6 +34,7 @@ import { createPostgresDocumentsRepository } from '../src/server/store/documents
 import { createJsonLogger } from '../src/server/shared/logger.js';
 import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
+import { createGraphStore, createHeuristicExtractor } from 'looprag/pipeline';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
 import type { McpInvoker } from './_helpers/mcp-invoker.js';
@@ -253,6 +254,11 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
             env: process.env,
             logger: workerLogger,
             embedder: meteredEmbedder.embedder,
+            // M22 (#99): the harness enables graph extraction so `strategy:'graph'` has
+            // data (s015). Best-effort in the 'storing' stage; a dev default when unset.
+            graphExtraction: true,
+            graphStore: createGraphStore(pool),
+            extractor: createHeuristicExtractor(),
           }),
           logger: workerLogger,
         });
