@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- M21 (SDK/MCP surface parity): `looprag-mcp` gains 4 tools — `connect_source`, `sync_source`, `list_sources`, and `get_analytics` — so an MCP agent can connect/sync/list data sources and read analytics; credentials are forwarded but never echoed (Rule 8) (#97)
 - M21 (SDK/MCP surface parity): `looprag-sdk` gains a typed `client.connectors` resource — `connect(params)` (provider-discriminated union), `sync`, `list`, `get`, `del` — so SDK users can connect/manage the 12 providers without raw HTTP (#97)
 - M21 (SDK/MCP surface parity): connection-management API — `GET /v1/connectors` (list), `GET /v1/connectors/:id`, `DELETE /v1/connectors/:id` (204; 409 while syncing), per-verb scoped (`rag:read`/`rag:delete`) + workspace-isolated; a user can now see and revoke connected sources (#97)
 - M21 (SDK/MCP surface parity): `ConnectionsRepository` gains workspace-scoped `list` + `delete` (in-memory + pg) — foundation for the connection-management API routes/SDK/MCP (#97)

@@ -51,6 +51,21 @@ function makeFakeClient(over: Record<string, unknown> = {}): {
         confidence: 'high',
       }),
     },
+    connectors: {
+      connect: rec('connectors.connect', { id: 'conn_1', provider_id: 'dropbox', collection_id: 'col_1' }),
+      sync: rec('connectors.sync', undefined),
+      list: rec('connectors.list', {
+        items: [{ id: 'conn_1', provider_id: 'dropbox', collection_id: 'col_1', status: 'active' }],
+      }),
+    },
+    analytics: {
+      summary: rec('analytics.summary', {
+        window: { since: 't' },
+        totals: { retrievals: 5, answers: 3, empty_retrieval_rate: 0 },
+        latency: { p50_ms: 1, p95_ms: 2 },
+        confidence: { high: 1, medium: 0, low: 0 },
+      }),
+    },
     ...over,
   } as unknown as RagClient;
   return { client, calls };
@@ -228,5 +243,73 @@ describe('registerTools', () => {
     expect(res.content[0]!.text).not.toContain(sentinel);
     // the full error WAS logged to stderr (operator channel), not the result
     expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  // ── M21 T3.1: connector + analytics tools ──
+
+  it('connect_source calls connectors.connect and NEVER echoes the credential', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    const res = await tools.get('connect_source')!({
+      provider: 'dropbox',
+      collection_id: 'col_1',
+      refresh_token: 'SECRET-refresh-token-zzz',
+    });
+    expect((calls['connectors.connect'] as unknown[])[0]).toMatchObject({
+      provider: 'dropbox',
+      collection_id: 'col_1',
+      refresh_token: 'SECRET-refresh-token-zzz',
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]!.text).toContain('conn_1');
+    // the credential value MUST NOT appear in the tool result
+    expect(res.content[0]!.text).not.toContain('SECRET-refresh-token-zzz');
+  });
+
+  it('sync_source calls connectors.sync', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    const res = await tools.get('sync_source')!({ connection_id: 'conn_1' });
+    expect((calls['connectors.sync'] as unknown[])[0]).toBe('conn_1');
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]!.text).toContain('conn_1');
+  });
+
+  it('list_sources formats the connections', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client } = makeFakeClient();
+    registerTools(server, client);
+    const res = await tools.get('list_sources')!({});
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]!.text).toContain('conn_1');
+    expect(res.content[0]!.text).toContain('dropbox');
+  });
+
+  it('get_analytics returns the KPI summary', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client } = makeFakeClient();
+    registerTools(server, client);
+    const res = await tools.get('get_analytics')!({});
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]!.text).toContain('Retrievals: 5');
+    expect(res.content[0]!.text).toContain('Answers: 3');
+  });
+
+  it('connect_source maps an SDK error to isError WITHOUT leaking the credential', async () => {
+    const sentinel = 'SECRET-leaked-refresh-zzz';
+    const { server, tools } = makeFakeServer();
+    const { client } = makeFakeClient({
+      connectors: {
+        connect: () => Promise.reject(new Error(`connect failed echoing ${sentinel}`)),
+        sync: () => Promise.resolve(),
+        list: () => Promise.resolve({ items: [] }),
+      },
+    });
+    registerTools(server, client);
+    const res = await tools.get('connect_source')!({ provider: 'dropbox', collection_id: 'col_1', refresh_token: sentinel });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).not.toContain(sentinel);
   });
 });
