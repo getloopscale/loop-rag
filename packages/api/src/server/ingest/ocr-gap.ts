@@ -13,7 +13,11 @@
  */
 import { pdfPageCount, type PdfProxyLoader } from 'looprag/loaders';
 
-const DEFAULT_CHARS_PER_PAGE = 100;
+// Empirically calibrated: the real image-only graphrag PDF extracts ~137 chars/page
+// (body not extracted), while every text-layer PDF in the corpus is > 1000 chars/page
+// (lyft 10-K ≈ 3600). 300 sits with a ~2x margin below the image-only signal and well
+// below any real text document — env-overridable for tuning (D1).
+const DEFAULT_CHARS_PER_PAGE = 300;
 
 /** Conservative chars-per-page threshold; below it a PDF is treated as image-only. */
 function charsPerPageThreshold(): number {
