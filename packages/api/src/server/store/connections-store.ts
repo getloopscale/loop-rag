@@ -129,7 +129,10 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
       return Promise.resolve(items);
     },
     delete(workspaceId, id) {
-      if (owned(workspaceId, id) === undefined) return Promise.resolve(false);
+      const c = owned(workspaceId, id);
+      // Atomic guard (D4): NEVER delete a connection mid-sync — that would orphan the
+      // running job. A syncing row returns false (the handler maps that to 409).
+      if (c === undefined || c.status === 'syncing') return Promise.resolve(false);
       return Promise.resolve(store.delete(id));
     },
   };
