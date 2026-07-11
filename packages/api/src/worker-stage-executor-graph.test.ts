@@ -4,11 +4,12 @@
  * module is mocked so storeStage returns a stub without a real pool, and extractStage is a
  * spy (its real SQL path is covered by extract-stage.integration.test.ts + dogfood s015).
  */
+import type * as RagPipeline from '@usetheo/rag/pipeline';
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@usetheo/rag/pipeline', async (importOriginal) => {
-  const actual = (await importOriginal()) as Record<string, unknown>;
+  const actual = await importOriginal<typeof RagPipeline>();
   return {
     ...actual,
     storeStage: vi.fn(async () => ({ chunk_count: 1, aborted: false })),
@@ -33,10 +34,10 @@ describe('worker-stage-executor — graph extraction gate (M22 T1.1)', () => {
   it('runs extractStage in the storing stage when the flag + deps are present', async () => {
     const exec = buildDefaultStageExecutor({
       pool: fakePool,
-      env: {} as NodeJS.ProcessEnv,
-      logger: logger as never,
+      env: {},
+      logger: logger,
       graphExtraction: true,
-      extractor: extractor as never,
+      extractor: extractor,
       graphStore: graphStore as never,
     });
     await exec('storing', doc, ctx, { checkpoint: undefined } as never);
@@ -45,7 +46,7 @@ describe('worker-stage-executor — graph extraction gate (M22 T1.1)', () => {
   });
 
   it('does NOT run extraction when the flag is off (ingest byte-identical)', async () => {
-    const exec = buildDefaultStageExecutor({ pool: fakePool, env: {} as NodeJS.ProcessEnv, logger: logger as never });
+    const exec = buildDefaultStageExecutor({ pool: fakePool, env: {}, logger: logger });
     await exec('storing', doc, ctx, { checkpoint: undefined } as never);
     expect(extractStage).not.toHaveBeenCalled();
   });
@@ -54,10 +55,10 @@ describe('worker-stage-executor — graph extraction gate (M22 T1.1)', () => {
     (extractStage as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('extraction boom'));
     const exec = buildDefaultStageExecutor({
       pool: fakePool,
-      env: {} as NodeJS.ProcessEnv,
-      logger: logger as never,
+      env: {},
+      logger: logger,
       graphExtraction: true,
-      extractor: extractor as never,
+      extractor: extractor,
       graphStore: graphStore as never,
     });
     const result = await exec('storing', doc, ctx, { checkpoint: undefined } as never);
