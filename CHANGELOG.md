@@ -21,6 +21,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- Dogfood runner now BLOCKS (loud) when LOOPKNOWLEDGE_PG_URI is unset instead of silently degrading to in-memory stores — the silent mode made CRUD scenarios pass in-memory while async-ingest endpoints 503'd (false confidence); real Postgres is a golden-rule hard cap. With the DB set, ingest is green (s002 5/5)
 - MCP `create_collection` no longer 422s: the `CreateCollectionParams` contract made `context_aware` required (`.default(false)`), forcing the SDK/MCP tool to send a field the strict `POST /v1/collections` schema rejects; it is now optional (#95)
 - Dogfood runner no longer crashes writing evidence when a passing scenario omits the `errors` field (`(r.errors ?? [])`)
 
