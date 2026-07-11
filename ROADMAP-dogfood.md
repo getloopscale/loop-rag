@@ -19,14 +19,17 @@ Cada jornada que o SDK envolve, dogfoodada pelo client, provando paridade com o 
 ## Review formal — [x] READY_TO_MERGE
 Review independente (fresh-eyes) de todo o diff do programa: 0 BLOCKER, 0 HIGH; contrato #95/#96 100% alinhado core↔mcp↔server (sem leituras órfãs de `.collection`); sem secrets; wiring vivo. 1 MEDIUM (honestidade comentário s013) corrigido. Relatório: `.claude/knowledge-base/reviews/dogfood-program-review-2026-07-11.md`.
 
-## D4 — [ ] UI cross-repo (chrome-devtools) — BLOQUEADO upstream
-Trilha de browser real contra o stack local/app-dev do theo-cloud para as jornadas de UI. Dep: D1.
-**Estado (2026-07-11):** o dashboard local responde pelo edge (`http://localhost:8090/` → 200) e a rota `/v1/rag/*` é fail-closed correta (401 sem auth). Porém o journey rag-**via-UI** NÃO é completável autonomamente agora, por blockers empilhados já rastreados:
-1. **Host theo-rag down** — a capability rag exige o host rodando em `:18082` (api+worker), com `THEORAG_ADMIN_BOOTSTRAP_TOKEN` + cloud-pg (`therag@localhost:5432`) + `OPENAI_API_KEY`, e `make rag-up` (theo-workspace) para mintar o platform-admin e recarregar o edge (`dev/rag-up.sh`).
-2. **Kratos local** — login/register no dashboard local tem blocker conhecido (register-proxy).
-3. **theo-cloud #168** — `rag:*` **não é self-serve no dashboard**: mesmo com tudo up, a UI não consegue provisionar uma key rag → o journey create/ingest/ask via UI é bloqueado no produto, upstream.
-4. **Chrome debug** — a sessão de debug disponível (`:9222`) é o Chrome **pessoal** do owner (abas sensíveis: npm tokens, claude.ai) — regra inviolável de não mexer em sessão pessoal. Requer uma instância isolada dedicada.
-**Desbloqueio:** resolver theo-cloud #168 (rag:* self-serve) + subir o host via a receita acima; então dirigir login→collections→ingest→ask via chrome-devtools numa instância de Chrome dedicada.
+## D4 — [x] UI cross-repo (chrome-devtools) — PASS
+Trilha de browser real contra o stack local do theo-cloud para as jornadas de UI. Dep: D1. ✅ **Jornada RAG completa dirigida 100% pela UI do dashboard** (`localhost:8090`) via chrome-devtools, end-to-end pelo edge real (forward-auth-rag Model B) → host theo-rag `:18082` → pgvector `:5433` → OpenAI:
+1. Dashboard → **RAG** (Overview carrega pelo edge, analytics reais).
+2. **Collections** → cria `d4-ui-dogfood` (`col_y4dam14…`).
+3. **Documents** → ingere `atlantis-facts` (PENDING → worker embeda → ready).
+4. **Ask** → "capital of Atlantis + fundador?" → resposta grounded com citação: *"The capital of Atlantis is Poseidonia, and the city was founded by King Atlas. [mdmmoc3]"*.
+Evidência: `.claude/knowledge-base/dogfood/evidence/2026-07-11-d4-ui-cross-repo/` (+ screenshot `d4-ui-ask-answer.png`).
+
+**Setup do run:** host API `:18082` + worker `src/worker.ts` (ingest não co-locado) + `make rag-up` (minta platform-admin, liga o broker, recarrega o edge). Chrome real do owner numa **aba dedicada** (nunca tocou as abas pessoais).
+
+**Blockers do relatório anterior — REVERTIDOS empiricamente:** (a) o dashboard já estava **logado** (Kratos ok); (b) **theo-cloud #168** (`rag:*` não self-serve nos API Tokens) **NÃO** bloqueia as páginas RAG do dashboard — elas autorizam pela sessão/BFF via forward-auth-rag, não por API token self-serve. Único setup real necessário: subir o host+worker+rag-up.
 
 ## Como dirigir
 - Por milestone: CYCLE completo (plan → implement TDD → code-quality → review → release).
