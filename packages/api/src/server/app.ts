@@ -491,14 +491,18 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
   registerWebhookRoutes(app, webhookEndpointsRepo);
   // M12 connector-foundation: create-connection + trigger-sync routes (rag:write).
+  // Resolve the connections repository ONCE so the connect/sync handler and the
+  // list/get/delete handler share the same store (on the in-memory path two calls would
+  // build two divergent Maps — a connect would never appear in list; review M21-ARCH).
+  const connectionsRepo = resolveConnectionsRepository(options);
   registerConnectorsRoutes(app, {
-    connectionsRepo: resolveConnectionsRepository(options),
+    connectionsRepo,
     vault: resolveCredentialVault(options),
     collectionsRepo,
     ...(options.queue !== undefined ? { queue: options.queue } : {}),
   });
   // M21 T0.2: connection-management (list/get/delete) — separate handler (D1, SRP).
-  registerConnectionsRoutes(app, { connectionsRepo: resolveConnectionsRepository(options) });
+  registerConnectionsRoutes(app, { connectionsRepo });
   // r4-api-workspace-members P3+P4: workspace management (role-gated to admin+).
   // api-keys minting consults membersRepo to validate the target member (F-auth-3).
   registerApiKeysRoutes(app, apiKeysRepo, membersRepo);

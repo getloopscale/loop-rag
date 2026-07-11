@@ -31,9 +31,24 @@ export const ConnectParamsSchema = z.discriminatedUnion('provider', [
   z.object({ provider: z.literal('dropbox'), collection_id: collectionId, refresh_token: z.string().min(1) }),
   z.object({ provider: z.literal('gmail'), collection_id: collectionId, refresh_token: z.string().min(1) }),
   z.object({ provider: z.literal('box'), collection_id: collectionId, refresh_token: z.string().min(1) }),
-  z.object({ provider: z.literal('zendesk'), collection_id: collectionId, refresh_token: z.string().min(1) }),
-  z.object({ provider: z.literal('salesforce'), collection_id: collectionId, refresh_token: z.string().min(1) }),
   z.object({ provider: z.literal('microsoft-365'), collection_id: collectionId, refresh_token: z.string().min(1) }),
+  // Salesforce: OAuth refresh_token + the instance URL and the sObject/fields to sync (server ConnectBody).
+  z.object({
+    provider: z.literal('salesforce'),
+    collection_id: collectionId,
+    refresh_token: z.string().min(1),
+    instance_url: z.string().min(1),
+    object: z.string().min(1),
+    fields: z.array(z.string().min(1)).min(1),
+  }),
+  // Zendesk: Basic auth (subdomain + agent email + API token) — NOT OAuth (server ConnectBody).
+  z.object({
+    provider: z.literal('zendesk'),
+    collection_id: collectionId,
+    subdomain: z.string().min(1),
+    email: z.string().email(),
+    api_token: z.string().min(1),
+  }),
   // Notion: a long-lived access token (no refresh_token).
   z.object({ provider: z.literal('notion'), collection_id: collectionId, token: z.string().min(1) }),
   // GitHub: a static token + the repo list to sync.
