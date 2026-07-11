@@ -7,6 +7,7 @@ import { answerCacheKey } from '@usetheo/rag/caches';
 import { describe, expect, it } from 'vitest';
 
 import { AnswerRequestSchema, answersRouteDefs } from './answers.js';
+import { RetrievalRequestSchema } from './retrievals.js';
 
 describe('AnswerRequestSchema — strategy (M23 T1.1)', () => {
   it('accepts strategy: graph', () => {
@@ -44,5 +45,18 @@ describe('answerCacheKey — strategy discrimination (M23 T1.1 / D2)', () => {
     const graph = answerCacheKey({ ...base, strategy: 'graph' });
     const vector = answerCacheKey({ ...base, strategy: 'vector' });
     expect(graph.key).not.toBe(vector.key);
+  });
+});
+
+// M23 T2.1 (gap #8) — the answer-path strategy enum MUST match the retrieval-path
+// enum: both accept the same set and reject the same unknowns (no cross-surface drift).
+describe('answer/retrieval strategy parity (M23 T2.1)', () => {
+  it('both request schemas accept the same strategy set and reject unknown', () => {
+    for (const s of ['vector', 'keyword', 'hybrid', 'graph'] as const) {
+      expect(AnswerRequestSchema.safeParse({ collection_id: 'c', question: 'q', strategy: s }).success).toBe(true);
+      expect(RetrievalRequestSchema.safeParse({ collection_id: 'c', query: 'q', strategy: s }).success).toBe(true);
+    }
+    expect(AnswerRequestSchema.safeParse({ collection_id: 'c', question: 'q', strategy: 'ftp' }).success).toBe(false);
+    expect(RetrievalRequestSchema.safeParse({ collection_id: 'c', query: 'q', strategy: 'ftp' }).success).toBe(false);
   });
 });

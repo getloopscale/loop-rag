@@ -220,6 +220,22 @@ describe('registerTools', () => {
     expect(text.toLowerCase()).toContain('high');
   });
 
+  it('ask passes strategy through to answers.create (M23)', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client, calls } = makeFakeClient();
+    registerTools(server, client);
+    await tools.get('ask')!({
+      collection_id: 'col_1',
+      question: 'who invented the analytical engine?',
+      strategy: 'graph',
+    });
+    expect((calls['answers.create'] as unknown[])[0]).toMatchObject({
+      collection_id: 'col_1',
+      question: 'who invented the analytical engine?',
+      strategy: 'graph',
+    });
+  });
+
   it('list_collections returns text', async () => {
     const { server, tools } = makeFakeServer();
     const { client } = makeFakeClient();
