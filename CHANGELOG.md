@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- #103 (ocr-gap detection): `POST /v1/documents` (multipart) and the re-ingest `PUT /v1/documents/:id/file` path now flag image-only / scanned PDFs with a server-authoritative `metadata.ocr_gap = true` + a structured warn — a scanned PDF is no longer a silent title-only success; proven end-to-end over the real `graphrag` image-only PDF. README documents the docling-OCR opt-in (`LOOPRAG_DOCLING_URL` + `ingest_mode=hi_res`) as the remediation (successor to #91 OCR axis)
 - #103 (ocr-gap detection): the ingest pipeline now detects image-only / scanned PDFs (chars-per-page heuristic via `pdfPageCount`, fail-soft, threshold `LOOPRAG_OCR_GAP_CHARS_PER_PAGE`) — foundation for surfacing an observable `ocr_gap` signal so scanned PDFs are never a silent title-only success (successor to #91 OCR axis)
 
 ### Changed

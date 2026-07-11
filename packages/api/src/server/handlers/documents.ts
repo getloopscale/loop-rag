@@ -38,6 +38,7 @@ import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
+import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
 import {
   enqueueIngestJob,
   resolveIngest,
@@ -253,11 +254,24 @@ async function parseMultipartUpload(
   // table text) that the worker's replay loader would trust in `fast` mode.
   delete metadata['loaded_chunks'];
   delete metadata['ingest_mode'];
+  // #103 — `ocr_gap` is server-authoritative; strip any caller-supplied value.
+  delete metadata['ocr_gap'];
   // Attach the structured chunks (hi-res only) so the worker's replay loader
   // reconstructs per-chunk modality instead of re-parsing flattened text.
   if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
   // M4 — persist the resolved tier for auditability/metering (D4/D5).
   metadata['ingest_mode'] = ingestMode;
+  // #103 — flag image-only / scanned PDFs (extracted text far below the page count)
+  // so a scanned PDF is never a silent title-only success. Fail-soft (D2): detection
+  // never fails the ingest. Remediation: the docling-OCR opt-in (LOOPRAG_DOCLING_URL +
+  // ingest_mode=hi_res).
+  if (await detectPdfOcrGap({ mime, buf, text: content })) {
+    metadata['ocr_gap'] = true;
+    // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
+    console.error(
+      `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPRAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
+    );
+  }
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.

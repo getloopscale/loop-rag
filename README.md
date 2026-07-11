@@ -397,6 +397,21 @@ Every stage has multiple implementations and a stub for fast, deterministic test
 The stub providers mean you can run the **entire pipeline with zero external calls** in
 unit tests — real OpenAI and real pgvector are reserved for integration tests.
 
+### Scanned / image-only PDFs (`ocr_gap`)
+
+The default PDF loader (`unpdf`) reads the **text layer**. An **image-only / scanned PDF**
+has no text layer, so it would otherwise ingest as a near-empty document (just the title).
+Instead of that silent false success, ingest flags such a document with
+`metadata.ocr_gap = true` (a server-authoritative signal) and emits a structured
+`[ingest] ocr_gap detected …` log. Detection is a chars-per-page heuristic — conservative
+by default, tunable with `LOOPRAG_OCR_GAP_CHARS_PER_PAGE`.
+
+**Remediation — the docling-OCR opt-in:** to actually extract a scanned PDF's body, run an
+external [`docling-serve`](https://github.com/docling-project/docling-serve) (OCR-capable),
+point the API at it with `LOOPRAG_DOCLING_URL`, and re-ingest the document with
+`ingest_mode=hi_res`. The PDF then routes to docling (which OCRs image-only pages); a docling
+failure degrades fail-soft to the default path — a document is never lost.
+
 ## Architecture
 
 A pnpm monorepo with a clean dependency direction: the API depends on the library;
