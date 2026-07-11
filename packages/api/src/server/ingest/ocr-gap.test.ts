@@ -14,7 +14,7 @@ afterEach(() => {
 
 describe('detectPdfOcrGap (#103 T0.1)', () => {
   it('flags an image-only PDF (chars-per-page below threshold)', async () => {
-    // 5 chars over 14 pages ≈ 0.36 chars/page — far below the default 100.
+    // 5 chars over 14 pages ≈ 0.36 chars/page — far below the default 300.
     const gap = await detectPdfOcrGap({ mime: 'application/pdf', buf: Buffer.from('x'), text: 'Title', pageCount: 14 });
     expect(gap).toBe(true);
   });
@@ -45,9 +45,9 @@ describe('detectPdfOcrGap (#103 T0.1)', () => {
   });
 
   it('honors the LOOPKNOWLEDGE_OCR_GAP_CHARS_PER_PAGE override', async () => {
-    // 50 chars over 1 page = 50 chars/page: flagged at default 100, NOT flagged at 40.
+    // 50 chars over 1 page = 50 chars/page: flagged at the default 300, NOT flagged at 40.
     const input = { mime: 'application/pdf', buf: Buffer.from('x'), text: 'y'.repeat(50), pageCount: 1 } as const;
-    expect(await detectPdfOcrGap(input)).toBe(true); // default 100
+    expect(await detectPdfOcrGap(input)).toBe(true); // default 300
     process.env[ENV] = '40';
     expect(await detectPdfOcrGap(input)).toBe(false); // override 40 → 50 not < 40
   });
