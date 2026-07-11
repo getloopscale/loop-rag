@@ -100,7 +100,8 @@ export function registerTools(server: McpServer, client: RagClient): void {
       }
       return safeToolCall('ingest_document', async () => {
         // metadata is required by the SDK param type (schema default); pass empty.
-        const base = name !== undefined ? { collection, name, metadata: {} } : { collection, metadata: {} };
+        // #96: the create body field is `collection_id` (the tool's `collection` arg maps to it).
+        const base = name !== undefined ? { collection_id: collection, name, metadata: {} } : { collection_id: collection, metadata: {} };
         const doc =
           content !== undefined
             ? await client.documents.createRaw({ ...base, content })
