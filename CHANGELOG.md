@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- M21 (SDK/MCP surface parity): dogfood proves the parity end-to-end — `s010-connectors` (10/10) drives connect→list→get→delete→sync via `ctx.sdk` AND `ctx.mcp`; new `s014-mcp-analytics-doc` (6/6) drives the MCP `get_analytics` tool + the SDK document lifecycle (createRaw→ready→chunks→elements) on real Postgres+OpenAI; full suite 14 scenarios / 90 sub-cases `DOGFOOD_PASS`, no credential in evidence
 - M21 (SDK/MCP surface parity): `looprag-mcp` gains 4 tools — `connect_source`, `sync_source`, `list_sources`, and `get_analytics` — so an MCP agent can connect/sync/list data sources and read analytics; credentials are forwarded but never echoed (Rule 8) (#97)
 - M21 (SDK/MCP surface parity): `looprag-sdk` gains a typed `client.connectors` resource — `connect(params)` (provider-discriminated union), `sync`, `list`, `get`, `del` — so SDK users can connect/manage the 12 providers without raw HTTP (#97)
 - M21 (SDK/MCP surface parity): connection-management API — `GET /v1/connectors` (list), `GET /v1/connectors/:id`, `DELETE /v1/connectors/:id` (204; 409 while syncing), per-verb scoped (`rag:read`/`rag:delete`) + workspace-isolated; a user can now see and revoke connected sources (#97)
