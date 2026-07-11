@@ -191,11 +191,17 @@ export function registerTools(server: McpServer, client: RagClient): void {
     'connect_source',
     {
       description:
-        'Connect an external data source to a collection. One of the 12 providers: google-drive, dropbox, gmail, box, zendesk, salesforce, microsoft-365 (OAuth `refresh_token`); notion/github (`token`, github also `repos`); s3 (`access_key_id`/`secret_access_key`/`region`/`bucket`); web (`seed_url`); slack (`bot_token`).',
+        'Connect an external data source to a collection. Per-provider credentials: google-drive/dropbox/gmail/box/microsoft-365 → OAuth `refresh_token`; salesforce → `refresh_token`+`instance_url`+`object`+`fields`; zendesk → `subdomain`+`email`+`api_token`; notion → `token`; github → `token`+`repos`; s3 → `access_key_id`+`secret_access_key`+`region`+`bucket`; web → `seed_url`; slack → `bot_token`.',
       inputSchema: {
         provider: z.enum(CONNECTOR_PROVIDERS).describe('The connector provider.'),
         collection_id: z.string().trim().min(1).describe('Target collection id.'),
-        refresh_token: z.string().optional().describe('OAuth refresh token (oauth providers).'),
+        refresh_token: z.string().optional().describe('OAuth refresh token (google-drive/dropbox/gmail/box/salesforce/microsoft-365).'),
+        instance_url: z.string().optional().describe('Salesforce instance URL.'),
+        object: z.string().optional().describe('Salesforce sObject to sync.'),
+        fields: z.array(z.string()).optional().describe('Salesforce field list.'),
+        subdomain: z.string().optional().describe('Zendesk subdomain.'),
+        email: z.string().optional().describe('Zendesk agent email.'),
+        api_token: z.string().optional().describe('Zendesk API token.'),
         token: z.string().optional().describe('Static access token (notion/github).'),
         repos: z.array(z.string()).optional().describe('GitHub repo list (`owner/repo`).'),
         bot_token: z.string().optional().describe('Slack bot token (`xoxb-…`).'),

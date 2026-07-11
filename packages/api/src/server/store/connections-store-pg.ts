@@ -5,7 +5,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { connections, type ConnectionRow } from '@usetheo/rag/vectorstore';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -111,9 +111,12 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
     },
 
     async delete(workspaceId: string, id: string): Promise<boolean> {
+      // Atomic guard (D4): the `status <> 'syncing'` predicate closes the delete-vs-sync
+      // TOCTOU — a sync that claimed the row (status='syncing') is NOT deleted, so no job
+      // is orphaned. A zero-row return means not-found OR syncing; the handler maps it.
       const deleted = await db
         .delete(connections)
-        .where(scoped(workspaceId, id))
+        .where(and(scoped(workspaceId, id), ne(connections.status, 'syncing')))
         .returning({ id: connections.id });
       return deleted.length > 0;
     },

@@ -43,8 +43,11 @@ export function registerConnectionsRoutes(app: OpenAPIHono, deps: ConnectionsRou
     if (conn.status === 'syncing') {
       return c.json({ error: 'connection_syncing', id, detail: 'a sync is in flight; wait for it to finish' }, 409);
     }
+    // The repo delete is status-conditioned (won't remove a syncing row) — this closes the
+    // window between the get above and the delete: if a sync claimed the row in between, the
+    // atomic delete returns false and we report 409, never a silent orphan.
     const ok = await deps.connectionsRepo.delete(ws, id);
-    if (!ok) return c.json({ error: 'connection_not_found', id }, 404);
+    if (!ok) return c.json({ error: 'connection_syncing', id, detail: 'a sync started before delete could complete' }, 409);
     return c.body(null, 204);
   });
 }

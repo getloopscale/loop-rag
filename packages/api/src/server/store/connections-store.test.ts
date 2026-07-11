@@ -35,6 +35,15 @@ describe('ConnectionsRepository list/delete (in-memory)', () => {
     expect(await repo.delete('ws_a', 'conn_does_not_exist')).toBe(false);
   });
 
+  it('delete refuses a syncing connection (D4 atomic guard) and preserves the row', async () => {
+    const repo = createInMemoryConnectionsRepository();
+    const conn = await repo.create('ws_a', { collection_id: 'c1', provider_id: 'dropbox', ...cred });
+    await repo.claimForSync('ws_a', conn.id); // status → syncing
+
+    expect(await repo.delete('ws_a', conn.id)).toBe(false);
+    expect(await repo.get('ws_a', conn.id)).toBeDefined();
+  });
+
   it('delete is workspace-scoped: cannot delete another workspace connection', async () => {
     const repo = createInMemoryConnectionsRepository();
     const conn = await repo.create('ws_a', { collection_id: 'c1', provider_id: 'dropbox', ...cred });

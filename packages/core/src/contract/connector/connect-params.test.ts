@@ -33,6 +33,39 @@ describe('ConnectParamsSchema', () => {
     expect(r.success).toBe(true);
   });
 
+  it('accepts salesforce with instance_url + object + fields (matches the server ConnectBody)', () => {
+    const r = ConnectParamsSchema.safeParse({
+      provider: 'salesforce',
+      collection_id: 'c1',
+      refresh_token: 'r',
+      instance_url: 'https://my.salesforce.com',
+      object: 'Account',
+      fields: ['Name', 'Industry'],
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('rejects salesforce missing instance_url/object/fields', () => {
+    const r = ConnectParamsSchema.safeParse({ provider: 'salesforce', collection_id: 'c1', refresh_token: 'r' });
+    expect(r.success).toBe(false);
+  });
+
+  it('accepts zendesk Basic auth (subdomain + email + api_token, NOT refresh_token)', () => {
+    const r = ConnectParamsSchema.safeParse({
+      provider: 'zendesk',
+      collection_id: 'c1',
+      subdomain: 'acme',
+      email: 'agent@acme.com',
+      api_token: 'tok',
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it('rejects zendesk with a refresh_token but missing subdomain/email/api_token', () => {
+    const r = ConnectParamsSchema.safeParse({ provider: 'zendesk', collection_id: 'c1', refresh_token: 'r' });
+    expect(r.success).toBe(false);
+  });
+
   it('rejects an unknown provider', () => {
     const r = ConnectParamsSchema.safeParse({ provider: 'ftp', collection_id: 'c1' });
     expect(r.success).toBe(false);
