@@ -52,10 +52,10 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
   // list_collections — proves the MCP tool works end-to-end (returns the collections list).
   subs.push(await toolSub('mcp_list_collections', 'list_collections', { limit: 100 }, (t) => t.startsWith('Collections:') || t === 'No collections.'));
 
-  // ingest_document / retrieve / ask are gated on create_collection, which currently 422s
-  // against the strict POST /v1/collections schema (the SDK CreateCollectionParams requires
-  // `context_aware`, which the server rejects — DF3 dogfood finding; tracked for a fix). They
-  // run only once create_collection is fixed (colId non-empty).
+  // ingest_document / retrieve / ask are gated on the async ingest worker being ready
+  // (a cold queue / not-yet-embedded doc yields 503/404 — environmental, WARN-only). create_collection
+  // + list_collections are proven green end-to-end (the #95 fix). The infra-bound tools
+  // run once a collection id exists (colId non-empty).
   if (colId !== '') {
     subs.push(await toolSub('mcp_ingest_document', 'ingest_document', { collection: colId, content: `Poseidonia is the capital of Atlantis. Nonce ${nonce}.`, name: `mcp-doc-${nonce}` }));
     // retrieve + ask — reachability (query-time OpenAI; deep semantics live in s003/s004).

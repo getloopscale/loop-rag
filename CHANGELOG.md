@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Dogfood DF1 (batch 2): webhook endpoints CRUD + deliveries scenario (`s006`, 7/7) — real-HTTP coverage of the /v1/webhook_endpoints + /v1/webhook_deliveries routes
 - Dogfood DF3: MCP e2e — `s013-mcp-tools` drives the MCP tools via the injected `ctx.mcp` invoker (`list_collections` green end-to-end); surfaced a real bug — `create_collection` returns 422 (SDK `context_aware` drift vs the strict server schema), filed as #95
 - Dogfood DF2: SDK parity — `s012-sdk-journeys` drives the `@usetheo/rag-sdk` `RagClient` end-to-end (collections CRUD + api_keys + members) via the injected `ctx.sdk`, proving the typed client works against the real server (12/12 on real HTTP+Postgres)
 - Dogfood DF1 (batch 1): api_keys, members, and health/analytics + admin-key security-boundary (403 least-privilege) dogfood scenarios — real-HTTP coverage of ~11 more /v1 routes
