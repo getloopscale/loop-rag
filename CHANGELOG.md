@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- M23 (answers honor strategy): the answer/ask pipeline now honors a caller-selected `strategy` (`vector`/`keyword`/`hybrid`/`graph`) — `queryImpl` threads `opts.strategy` to the already-injected dispatching retriever instead of hardcoding `'vector'`; default `'vector'` keeps every existing caller unchanged (closes #100, core thread)
 - Roadmap amended: added M23 Answers honor `strategy` — expose retriever selection on the ask path (`/v1/answers` + `/v1/answers/stream`) (`/roadmap-feature answers-honor-strategy`) — closes the answer-path surface gap #100
 
 ### Changed

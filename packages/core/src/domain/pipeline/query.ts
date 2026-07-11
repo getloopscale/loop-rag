@@ -26,7 +26,10 @@ export async function queryImpl(
     const chunks = await deps.retriever.retrieve({
       query: question,
       top_k: opts.top_k ?? DEFAULT_TOP_K,
-      strategy: 'vector',
+      // M23: honor the caller-selected strategy; default 'vector' keeps every
+      // existing caller byte-identical. correctiveRetrieve forwards the same opts,
+      // so both the direct and corrective (rewrite→re-retrieve) paths are covered.
+      strategy: opts.strategy ?? 'vector',
       rerank: false, // retriever-level rerank stays false; pipeline handles it
       // M10 — thread the activated retrieval knobs from the pipeline options.
       recency_bias: opts.recency_bias ?? false,
