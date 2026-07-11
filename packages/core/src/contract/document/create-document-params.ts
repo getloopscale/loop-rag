@@ -7,7 +7,9 @@ import { ModeSchema } from './mode.js';
 const baseShared = z.object({
   name: z.string().min(1).max(512).optional(),
   external_id: z.string().min(1).max(512).nullable().optional(),
-  collection: z.string().min(1).optional(),
+  // #96: the server reads `collection_id` from the create body (documents.ts) — the field
+  // was named `collection` here, so SDK/MCP callers 422'd. Aligned to `collection_id`.
+  collection_id: z.string().min(1).optional(),
   metadata: MetadataRecordSchema.default({}),
   mode: ModeSchema.optional(),
 });

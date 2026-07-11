@@ -9,7 +9,10 @@ export const CreateCollectionParamsSchema = z
   .object({
     name: CollectionNameSchema,
     description: z.string().max(2048).nullable().optional(),
-    context_aware: z.boolean().default(false),
+    // #95: `.optional()` (not `.default(false)`) so the inferred type does NOT force clients
+    // (SDK / MCP tool) to send `context_aware` — the server's strict POST /v1/collections
+    // schema accepts only { name, metadata } and 422s on an unexpected `context_aware`.
+    context_aware: z.boolean().optional(),
     metadata_schema: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .merge(CollectionLimitsSchema);

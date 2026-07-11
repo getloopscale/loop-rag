@@ -73,6 +73,7 @@ architect-output/
 # Both flat (legacy) and nested (dogfood-run v1.1+ runs) artifacts excluded.
 # Each run writes a directory YYYY-MM-DD-HHMMSS-{slice}/{run.json,run.md}.
 .claude/knowledge-base/dogfood/evidence/*.json
+.claude/knowledge-base/dogfood/evidence/*.png
 .claude/knowledge-base/dogfood/evidence/*-*/
 
 # Compaction snapshots

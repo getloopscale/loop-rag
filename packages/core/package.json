@@ -21,6 +21,10 @@
       "types": "./src/contract/collection/index.ts",
       "default": "./src/contract/collection/index.ts"
     },
+    "./contract/connector": {
+      "types": "./src/contract/connector/index.ts",
+      "default": "./src/contract/connector/index.ts"
+    },
     "./contract/document": {
       "types": "./src/contract/document/index.ts",
       "default": "./src/contract/document/index.ts"
