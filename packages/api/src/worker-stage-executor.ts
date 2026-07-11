@@ -27,8 +27,10 @@ import {
   chunkStage,
   embedStage,
   storeStage,
+  extractStage,
   type ChunkedDoc,
   type EmbeddedDoc,
+  type ExtractStageDeps,
   type ParsedDoc,
 } from 'looprag/pipeline';
 import type { Pool } from 'pg';
@@ -50,6 +52,16 @@ export interface BuildDefaultStageExecutorDeps {
    * `OPENAI_API_KEY`-based rule is unchanged (back-compat).
    */
   readonly embedder?: Embedder;
+  /**
+   * M22 (#99, D2) — cheap graph extraction (M19), flag-gated + best-effort. When
+   * `graphExtraction` is true AND both `extractor` + `graphStore` are present, the
+   * 'storing' stage extracts entities/edges into the graph store AFTER chunks commit,
+   * so `strategy:'graph'` has data. A failure NEVER aborts ingest (the graph is a
+   * derived index). Off by default → ingest byte-identical.
+   */
+  readonly extractor?: ExtractStageDeps['extractor'];
+  readonly graphStore?: ExtractStageDeps['graphStore'];
+  readonly graphExtraction?: boolean;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -227,6 +239,24 @@ export function buildDefaultStageExecutor(
               : {}),
           },
         );
+        // M22 (#99, D2) — cheap graph extraction AFTER store (needs persisted chunk ids),
+        // flag-gated + best-effort. A failure NEVER aborts ingest: the chunks are committed;
+        // the graph is a derived index. Mirrors pipeline/ingest.ts:133.
+        if (
+          stored.aborted !== true &&
+          deps.graphExtraction === true &&
+          deps.extractor !== undefined &&
+          deps.graphStore !== undefined
+        ) {
+          try {
+            await extractStage(
+              { extractor: deps.extractor, graphStore: deps.graphStore, pool: deps.pool },
+              { doc_id: doc.id, collection_id: doc.collection_id },
+            );
+          } catch (err) {
+            deps.logger.error({ err, docId: doc.id }, '[graph-extract] failed; chunks stored, graph skipped');
+          }
+        }
         const nextCtx: PipelineCtx = {
           ...ctx,
           stored,

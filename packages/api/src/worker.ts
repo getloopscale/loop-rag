@@ -41,6 +41,7 @@
  * @see T3.3 PostgresCheckpointsRepository
  */
 import type { Connector } from 'looprag/connectors';
+import { createGraphStore, createHeuristicExtractor } from 'looprag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -740,10 +741,17 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // HTML loaders, custom chunker tuning) override loadModules to inject
   // their own buildStageExecutor.
   const { buildDefaultStageExecutor } = await import('./worker-stage-executor.js');
+  // M22 (#99, D2): enable cheap graph extraction on ingest when the flag is set, so
+  // `strategy:'graph'` has data. Off by default → ingest byte-identical. Best-effort in
+  // the 'storing' stage (a failure never aborts ingest).
+  const graphExtraction = deps.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION'] === 'true';
   const executeStage = buildDefaultStageExecutor({
     pool,
     env: deps.env,
     logger,
+    ...(graphExtraction
+      ? { graphExtraction: true, graphStore: createGraphStore(pool), extractor: createHeuristicExtractor() }
+      : {}),
   });
 
   const handler = createIngestJobHandler({

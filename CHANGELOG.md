@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- M22 (GraphRAG end-to-end): ingest now populates the graph store (flag-gated `LOOPKNOWLEDGE_GRAPH_EXTRACTION`, best-effort in the 'storing' stage) and `strategy:'graph'` is reachable via the SDK (`retrievals.create`) + MCP (`retrieve` tool); dogfood `s015-graph-strategy` (5/5) proves it end-to-end on real Postgres+OpenAI — graph_entities populated + graph retrieval via HTTP+SDK+MCP; full suite 15 scenarios / 95 sub-cases `DOGFOOD_PASS` (#99)
 - M22 (GraphRAG end-to-end): `strategy: 'graph'` is now user-selectable on `/v1/retrievals` + `/v1/answers` — the bounded graph retriever (M19/M20) is wired into the dispatching retriever with **fail-closed-to-vector** (empty graph store or traversal error falls back to vector, never a 500/empty); enum + OpenAPI updated (#99)
 - Roadmap amended: added M22 GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`) (`/roadmap-feature graphrag-strategy-e2e`) — closes the built-but-no-surface gap #99
 
