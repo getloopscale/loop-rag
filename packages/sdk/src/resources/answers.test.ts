@@ -81,3 +81,27 @@ describe('Answers corrective (M1)', () => {
     expect(JSON.parse(body as string)).toMatchObject({ corrective: true });
   });
 });
+
+describe('Answers strategy (M23)', () => {
+  it('create sends strategy in the body', async () => {
+    let body: unknown;
+    const fetch: FetchLike = async (_u, init) => {
+      body = init?.body;
+      return new Response(JSON.stringify({ id: 'a1' }), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    await c.answers.create({ question: 'q', collection_id: 'c1', strategy: 'graph' });
+    expect(JSON.parse(body as string)).toMatchObject({ strategy: 'graph' });
+  });
+
+  it('stream sends strategy in the body', async () => {
+    let body: unknown;
+    const fetch: FetchLike = async (_u, init) => {
+      body = init?.body;
+      return new Response(sseBody([DELTA, DONE]), { status: 200 });
+    };
+    const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
+    for await (const _d of c.answers.stream({ question: 'q', collection_id: 'c1', strategy: 'graph' })) void _d;
+    expect(JSON.parse(body as string)).toMatchObject({ strategy: 'graph' });
+  });
+});
