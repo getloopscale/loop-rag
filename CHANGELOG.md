@@ -8,6 +8,20 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.0.0-rc.69] - 2026-07-11
+
+### Added
 - M21 (SDK/MCP surface parity): dogfood proves the parity end-to-end — `s010-connectors` (10/10) drives connect→list→get→delete→sync via `ctx.sdk` AND `ctx.mcp`; new `s014-mcp-analytics-doc` (6/6) drives the MCP `get_analytics` tool + the SDK document lifecycle (createRaw→ready→chunks→elements) on real Postgres+OpenAI; full suite 14 scenarios / 90 sub-cases `DOGFOOD_PASS`, no credential in evidence
 - M21 (SDK/MCP surface parity): `looprag-mcp` gains 4 tools — `connect_source`, `sync_source`, `list_sources`, and `get_analytics` — so an MCP agent can connect/sync/list data sources and read analytics; credentials are forwarded but never echoed (Rule 8) (#97)
 - M21 (SDK/MCP surface parity): `looprag-sdk` gains a typed `client.connectors` resource — `connect(params)` (provider-discriminated union), `sync`, `list`, `get`, `del` — so SDK users can connect/manage the 12 providers without raw HTTP (#97)
@@ -22,20 +36,16 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Dogfood DF1 (batch 1): api_keys, members, and health/analytics + admin-key security-boundary (403 least-privilege) dogfood scenarios — real-HTTP coverage of ~11 more /v1 routes
 - Dogfood DF0: multi-surface scenario contract — the runner injects a real SDK client + an in-process MCP protocol invoker (`{ baseUrl, fetch, sdk, mcp }`) so one journey can be dogfooded via HTTP + SDK + MCP, proven by the `s000-multisurface-parity` scenario (create via fetch+SDK; MCP/SDK/HTTP list views agree — 4/4 on real Postgres)
 
+
 ### Changed
 - Dogfood runner raises the per-key rate-limit ceiling for the harness (`rateLimitRpm` default when `LOOPRAG_RATE_LIMIT_RPM` is unset) — the functional suite fires many requests against one key (each seed polls to `ready`), so the real rate limiter (not the subject under test here) would otherwise 429 whichever scenarios run last
 
-### Deprecated
-
-### Removed
 
 ### Fixed
 - Document create no longer ignores the collection: the `CreateDocumentRawParams`/`CreateDocumentFromUrlParams` contract field was `collection` but the server reads `collection_id`, so SDK/MCP ingest 422'd; renamed to `collection_id` (#96). All 5 MCP tools now work end-to-end (dogfood s013 5/5)
 - Dogfood runner now BLOCKS (loud) when LOOPRAG_PG_URI is unset instead of silently degrading to in-memory stores — the silent mode made CRUD scenarios pass in-memory while async-ingest endpoints 503'd (false confidence); real Postgres is a golden-rule hard cap. With the DB set, ingest is green (s002 5/5)
 - MCP `create_collection` no longer 422s: the `CreateCollectionParams` contract made `context_aware` required (`.default(false)`), forcing the SDK/MCP tool to send a field the strict `POST /v1/collections` schema rejects; it is now optional (#95)
 - Dogfood runner no longer crashes writing evidence when a passing scenario omits the `errors` field (`(r.errors ?? [])`)
-
-### Security
 
 ## [0.0.0-rc.68] - 2026-07-10
 
