@@ -44,7 +44,7 @@ Every file listed in a `#### Files to edit` block below appears in this table.
 - **Symbol:** `AnswerRequestSchema` in `handlers/answers.ts`
   - **Callers (production):** `answers.ts` (POST /v1/answers) + `answers-stream.ts:37` (imported, reused for the SSE route). Adding `strategy` covers both routes with one schema edit.
 - **Symbol:** `answerCacheKey` in `core/src/domain/caches/answer-cache.ts:72`
-  - **Fact:** `AnswerCacheKeyInput` ALREADY declares `strategy?` (line 43) and `answerCacheKey` ALREADY hashes it into the canonical key (line 78). The two call sites in `answers.ts` (lines 194, 258) + the one in `answers-stream.ts` simply never PASS it. Threading `strategy: req.strategy` into those calls is a one-line-per-site change — the cache infra is already strategy-aware (no core cache change).
+  - **Fact:** `AnswerCacheKeyInput` ALREADY declares `strategy?` (line 43) and `answerCacheKey` ALREADY hashes it into the canonical key (line 78). The two call sites in `answers.ts` (lines 194, 258) simply never PASS it. Threading `strategy: req.strategy` into those calls is a one-line-per-site change — the cache infra is already strategy-aware (no core cache change). NOTE: `answers-stream.ts` does NOT cache (the SSE route has no `answerCacheKey` call — streaming responses are not cached), so there is nothing to thread there; only the non-streaming path needs the cache-key discrimination.
 - **Symbol:** `createDispatchingRetriever` in `providers/retriever-selection.ts`
   - **Callers (production):** `app.ts:354` — the single dispatching retriever is injected into BOTH `/v1/retrievals` AND `createAnswerPipeline` (`app.ts:391`). The answer pipeline already holds the strategy-aware retriever; only the hardcode in `query.ts:29` blocks it.
 - **Symbol:** `RetrievalStrategy` / `RetrievalStrategySchema` in `contract/retrieval/strategy.ts:8`
@@ -248,14 +248,14 @@ VERIFY: pnpm --filter looprag-api test
 ### T1.2 — `answers-stream.ts` passes `strategy` to `answerStream` + cache key; streaming fail-closed test
 
 #### Objective
-Pass `strategy: req.strategy` to `pipeline.answerStream(...)` and its `answerCacheKey({...})` call; add a streaming test proving the graph→vector fallback completes before the first SSE token (D3).
+Pass `strategy: req.strategy` to `pipeline.answerStream(...)`; add a streaming test proving the graph→vector fallback completes before the first SSE token (D3). (The SSE route has NO answer cache — streaming responses are not cached — so there is no cache-key call to thread here; the D3 ordering is proven at the core in `answer-stream.test.ts` and at the pump in `answers-stream-strategy.test.ts`.)
 
 #### Why this step
 1. **What:** thread strategy through the SSE route and prove the fallback never corrupts the stream.
 2. **Why now:** `answers-stream.ts` reuses `AnswerRequestSchema` (strategy added in T1.1) but the `answerStream` call + its cache-key call still omit strategy (Baseline: `answers-stream.ts:168`). D3 is the declared High risk and must be proven.
 
 #### Evidence
-`answers-stream.ts:168` (`pipeline.answerStream(...)` call, no strategy), `answers-stream.ts:209-214` (cache-key call). `answer-stream.ts:32` (core) — `await correctiveRetrieve(...)` completes before the first `AnswerDelta`.
+`answers-stream.ts:168` (`pipeline.answerStream(...)` call, no strategy). `answer-stream.ts:32` (core) — `await correctiveRetrieve(...)` completes before the first `AnswerDelta`. (No `answerCacheKey` call exists in `answers-stream.ts` — the SSE route does not cache.)
 
 #### Files to edit
 ```
@@ -435,8 +435,8 @@ VERIFY: LOOPKNOWLEDGE_PG_URI=... LOOPKNOWLEDGE_GRAPH_EXTRACTION=true pnpm --filt
 | 1 | pipeline hardcodes `strategy:'vector'` (`query.ts:29`) | T0.1 | thread `opts.strategy ?? 'vector'` through `queryImpl` (covers direct + corrective) |
 | 2 | `/v1/answers` drops strategy (no schema field) | T1.1 | `AnswerRequestSchema` + `answersRouteDefs` accept strategy; passed to `pipeline.answer` |
 | 3 | wrong-strategy answer served from cache | T1.1 (D2) | thread `strategy` into `answerCacheKey` (2 sites) — distinct keys per strategy |
-| 4 | `/v1/answers/stream` drops strategy | T1.2 | thread strategy into `answerStream` + its cache-key call |
-| 5 | streaming fallback could corrupt the token stream | T1.2 (D3) | retrieval awaited before first token + streaming clean-stream test |
+| 4 | `/v1/answers/stream` drops strategy | T1.2 | thread strategy into `answerStream` (the SSE route has no answer cache — nothing to thread there) |
+| 5 | streaming fallback could corrupt the token stream | T1.2 (D3) | retrieval awaited before first token — proven by the core ordering test (`answer-stream.test.ts`) + the pump clean-sequence test (`answers-stream-strategy.test.ts`) |
 | 6 | SDK `AnswerParams` lacks strategy | T2.1 | add `strategy?` to `AnswerParams` + forwarding test |
 | 7 | MCP `ask` tool lacks strategy | T2.1 | add strategy input + forward to `client.answers.create` |
 | 8 | surface drift (answer enum ≠ retrieval enum) | T2.1 | parity test asserting the two enums are equal |
