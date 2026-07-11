@@ -14,6 +14,7 @@ import { ApiKeys } from './resources/api-keys.js';
 import { Chunks } from './resources/chunks.js';
 import { Analytics } from './resources/analytics.js';
 import { Collections } from './resources/collections.js';
+import { Connectors } from './resources/connectors.js';
 import { Documents } from './resources/documents.js';
 import { Elements } from './resources/elements.js';
 import { Members } from './resources/members.js';
@@ -92,6 +93,7 @@ export class RagClient {
 
   // Resource namespaces (ADR D1 / Blueprint § T1).
   readonly collections: Collections;
+  readonly connectors: Connectors;
   readonly documents: Documents;
   readonly chunks: Chunks;
   readonly elements: Elements;
@@ -110,6 +112,7 @@ export class RagClient {
     this.retryDeps = opts.retryDeps ?? realRetryDeps;
 
     this.collections = new Collections(this);
+    this.connectors = new Connectors(this);
     this.documents = new Documents(this);
     this.chunks = new Chunks(this);
     this.elements = new Elements(this);
