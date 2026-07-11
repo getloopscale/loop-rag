@@ -50,6 +50,9 @@ export interface AnswerParams {
   readonly question: string;
   /** Required by the API (`collection_id`, min length 1). */
   readonly collection_id: string;
+  /** M23: retriever selection on the ask path (vector/keyword/hybrid/graph).
+   * Default vector; graph fail-closes to vector server-side. */
+  readonly strategy?: RetrievalStrategy;
   readonly top_k?: number;
   readonly rerank?: boolean;
   readonly rerank_top_n?: number;
