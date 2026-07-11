@@ -56,7 +56,7 @@ describe('bearerFrom', () => {
 });
 
 describe('connectStreamableHttp over HTTP (localhost)', () => {
-  it('serves an MCP session and exposes the 5 rag tools; the per-session client is built from the bearer', async () => {
+  it('serves an MCP session and exposes the 9 rag tools; the per-session client is built from the bearer', async () => {
     const seenKeys: string[] = [];
     handle = await connectStreamableHttp({
       host: '127.0.0.1',
@@ -71,7 +71,17 @@ describe('connectStreamableHttp over HTTP (localhost)', () => {
     const tools = await client.listTools();
     const names = tools.tools.map((t) => t.name).sort();
 
-    expect(names).toEqual(['ask', 'create_collection', 'ingest_document', 'list_collections', 'retrieve']);
+    expect(names).toEqual([
+      'ask',
+      'connect_source',
+      'create_collection',
+      'get_analytics',
+      'ingest_document',
+      'list_collections',
+      'list_sources',
+      'retrieve',
+      'sync_source',
+    ]);
     // the session's RagClient was built from THIS request's minted bearer (tenant isolation).
     expect(seenKeys).toContain('rag_live_tenant1');
     await client.close();
