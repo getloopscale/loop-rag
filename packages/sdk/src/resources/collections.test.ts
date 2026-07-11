@@ -17,7 +17,7 @@ describe('Collections resource (T2.2)', () => {
   it('test_collections_create_posts_body', async () => {
     const { fetch, last } = recordingFetch({ id: 'c1', name: 'docs' });
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
-    const out = await c.collections.create({ name: 'docs' } as never);
+    const out = await c.collections.create({ name: 'docs' });
     expect(out).toEqual({ id: 'c1', name: 'docs' });
     expect(last().url).toBe('http://h/v1/collections');
     expect(last().init?.method).toBe('POST');
