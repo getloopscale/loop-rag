@@ -36,16 +36,21 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
   const seed = await seedReadyDoc(ctx, CORPUS);
   subs.push({ name: 'seed_ready', passed: seed.ready, ...(seed.ready ? {} : { error: `seed status=${seed.status}` }) });
 
-  // T1.1 — the flagged ingest populated the graph store (direct pg proof).
+  // T1.1 — the flagged ingest populated the graph store FOR THIS collection (direct pg,
+  // scoped to seed.collectionId so a stale row from a prior run can't false-positive).
   subs.push(
     await guard('graph_entities_populated', async () => {
       const uri = process.env['LOOPKNOWLEDGE_PG_URI'];
       if (uri === undefined || uri === '') return { name: 'graph_entities_populated', passed: false, error: 'no LOOPKNOWLEDGE_PG_URI' };
       const pool = new Pool({ connectionString: uri });
       try {
-        const r = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM graph_entities');
-        const n = Number(r.rows[0]?.n ?? '0');
-        return { name: 'graph_entities_populated', passed: n > 0, ...(n > 0 ? {} : { error: 'graph_entities empty after flagged ingest' }) };
+        const ent = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM graph_entities WHERE collection_id = $1', [seed.collectionId]);
+        const edg = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM graph_edges WHERE collection_id = $1', [seed.collectionId]);
+        const nEnt = Number(ent.rows[0]?.n ?? '0');
+        const nEdg = Number(edg.rows[0]?.n ?? '0');
+        // entities AND edges prove the heuristic extractor built a real graph for THIS doc.
+        const ok = nEnt > 0 && nEdg > 0;
+        return { name: 'graph_entities_populated', passed: ok, ...(ok ? {} : { error: `graph for collection empty: entities=${nEnt} edges=${nEdg}` }) };
       } finally {
         await pool.end();
       }
@@ -53,18 +58,23 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
   );
 
   // T0.x — strategy:'graph' selectable + returns results across all three surfaces.
+  // The corpus is entity-rich and the query anchors on a graph entity ("Analytical Engine"),
+  // so a graph-strategy retrieval returns NON-EMPTY results (assert length > 0, not just
+  // Array.isArray — combined with graph_entities_populated above, this proves the graph path
+  // is live over a real graph, not merely that the strategy is accepted).
   subs.push(
-    await guard('http_graph_retrieval_200', async () => {
+    await guard('http_graph_retrieval_nonempty', async () => {
       const res = await ctx.fetch(`${ctx.baseUrl}/v1/retrievals`, { method: 'POST', headers: j, body: JSON.stringify({ collection_id: seed.collectionId, query, strategy: 'graph' }) });
-      if (res.status !== 200) return statusSub('http_graph_retrieval_200', res.status, 200);
+      if (res.status !== 200) return statusSub('http_graph_retrieval_nonempty', res.status, 200);
       const b = (await res.json().catch(() => ({}))) as { results?: unknown[] };
-      return { name: 'http_graph_retrieval_200', passed: Array.isArray(b.results), ...(Array.isArray(b.results) ? {} : { error: 'no results array' }) };
+      const ok = Array.isArray(b.results) && b.results.length > 0;
+      return { name: 'http_graph_retrieval_nonempty', passed: ok, ...(ok ? {} : { error: `no results (len=${Array.isArray(b.results) ? b.results.length : 'n/a'})` }) };
     }),
   );
   subs.push(
-    await sdkSub('sdk_graph_retrieval', async () => {
+    await sdkSub('sdk_graph_retrieval_nonempty', async () => {
       const r = (await ctx.sdk.retrievals.create({ collection_id: seed.collectionId, query, strategy: 'graph' })) as { results?: unknown[] };
-      return Array.isArray(r.results);
+      return Array.isArray(r.results) && r.results.length > 0;
     }),
   );
   subs.push(
