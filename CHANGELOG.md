@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- #103 (ocr-gap detection): the ingest pipeline now detects image-only / scanned PDFs (chars-per-page heuristic via `pdfPageCount`, fail-soft, threshold `LOOPRAG_OCR_GAP_CHARS_PER_PAGE`) — foundation for surfacing an observable `ocr_gap` signal so scanned PDFs are never a silent title-only success (successor to #91 OCR axis)
 
 ### Changed
 
