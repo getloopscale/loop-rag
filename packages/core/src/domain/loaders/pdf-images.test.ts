@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { encodeBmp, rawImageToBmp } from './pdf-images.js';
+import { encodeBmp, pdfPageCount, rawImageToBmp } from './pdf-images.js';
+
+describe('pdfPageCount (ocr-gap detection helper)', () => {
+  it('returns numPages from the injected proxy', async () => {
+    const n = await pdfPageCount(Buffer.from('%PDF-1.4'), async () => ({ numPages: 7 }));
+    expect(n).toBe(7);
+  });
+});
 
 describe('encodeBmp (M3 T3.1 — raw pixels → BMP for OCR, stdlib-only)', () => {
   it('writes a valid 24-bit BMP header with the given dimensions', () => {
