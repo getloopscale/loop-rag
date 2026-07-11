@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { RetrievalRequestSchema } from './retrievals.js';
+import { RetrievalRequestSchema, retrievalsRouteDefs } from './retrievals.js';
 
 describe('RetrievalRequestSchema — graph strategy (M22 T0.3)', () => {
   it('accepts strategy: graph', () => {
@@ -17,5 +17,14 @@ describe('RetrievalRequestSchema — graph strategy (M22 T0.3)', () => {
       expect(RetrievalRequestSchema.safeParse({ collection_id: 'col_1', query: 'q', strategy: s }).success).toBe(true);
     }
     expect(RetrievalRequestSchema.safeParse({ collection_id: 'col_1', query: 'q', strategy: 'ftp' }).success).toBe(false);
+  });
+
+  // T0.3 drift guard: the hand-written OpenAPI enum (retrievalsRouteDefs) must accept 'graph'
+  // too — else the documented contract drifts from the runtime RetrievalStrategySchema.
+  it('the OpenAPI route schema accepts strategy: graph (no enum drift)', () => {
+    const schema = (retrievalsRouteDefs[0] as { request: { body: { content: Record<string, { schema: { safeParse: (v: unknown) => { success: boolean } } }> } } })
+      .request.body.content['application/json']!.schema;
+    expect(schema.safeParse({ query: 'q', collection_id: 'col_1', strategy: 'graph' }).success).toBe(true);
+    expect(schema.safeParse({ query: 'q', collection_id: 'col_1', strategy: 'ftp' }).success).toBe(false);
   });
 });
