@@ -465,10 +465,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // the worker's parseStage can read it. Bounded by MAX_RAW_CONTENT_BYTES
     // (10 MiB) — large content -> memory pressure tracked in backlog
     // r4-api-documents-blob-storage (CLAUDE.md #9 deferred).
-    const callerMetadata =
+    const callerMetadata: Record<string, unknown> =
       body.metadata !== undefined && typeof body.metadata === 'object'
-        ? body.metadata
+        ? { ...body.metadata }
         : {};
+    // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
+    delete callerMetadata['ocr_gap'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -541,8 +543,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
     // worker can parse a source_type='url' doc without re-fetching. Without
     // this the worker rejected every URL ingest job and the doc → failed.
-    const callerMetadata =
-      body.metadata !== undefined && typeof body.metadata === 'object' ? body.metadata : {};
+    const callerMetadata: Record<string, unknown> =
+      body.metadata !== undefined && typeof body.metadata === 'object' ? { ...body.metadata } : {};
+    // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
+    delete callerMetadata['ocr_gap'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -592,6 +596,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
+    // #103 — `ocr_gap` is a server-authoritative ingest signal; a PATCH must not set or
+    // clear it (only ingest detection owns it).
+    if (body.metadata !== undefined) delete body.metadata['ocr_gap'];
     const updated = await deps.repository.update(getPrincipal(c).workspaceId, id, body);
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);
