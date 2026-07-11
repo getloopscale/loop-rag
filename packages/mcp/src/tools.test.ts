@@ -86,7 +86,7 @@ describe('registerTools', () => {
 
     const raw = await tools.get('ingest_document')!({ collection: 'col_1', content: 'hello' });
     expect((calls['documents.createRaw'] as unknown[])[0]).toMatchObject({
-      collection: 'col_1',
+      collection_id: 'col_1',
       content: 'hello',
     });
     expect(raw.isError).toBeFalsy();
@@ -96,7 +96,7 @@ describe('registerTools', () => {
       url: 'https://example.com/d.txt',
     });
     expect((calls['documents.createFromUrl'] as unknown[])[0]).toMatchObject({
-      collection: 'col_1',
+      collection_id: 'col_1',
       url: 'https://example.com/d.txt',
     });
     expect(url.isError).toBeFalsy();
@@ -140,7 +140,7 @@ describe('registerTools', () => {
     registerTools(server, client);
     await tools.get('ingest_document')!({ collection: 'col_1', content: 'hi', name: 'note.txt' });
     expect((calls['documents.createRaw'] as unknown[])[0]).toMatchObject({
-      collection: 'col_1',
+      collection_id: 'col_1',
       content: 'hi',
       name: 'note.txt',
     });
