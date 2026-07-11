@@ -156,14 +156,21 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // operator typos surface quickly; expand by editing _helpers/pg-bound-slugs.ts
   // when R4.1.3+ pg slices land (F-arch-pass2-7 absorbed: shared SoT).
   const pgUri = process.env['THEORAG_PG_URI'];
-  if (isPgBoundSlug(slice) && (pgUri === undefined || pgUri === '')) {
+  // dogfood-run-golden-rule § 3 hard cap #3: Postgres MUST be reachable — a dogfood on
+  // real infra requires a real DB. Without THEORAG_PG_URI the app silently degrades to
+  // in-memory stores, so CRUD scenarios pass in-memory while async-ingest endpoints 503
+  // (no queue) — false confidence. Require it UNCONDITIONALLY (not just pg-bound slugs),
+  // so a missing DB is a loud BLOCKED, never a silent in-memory pass. (`isPgBoundSlug`
+  // retained for future slug-specific gating; the URI itself is always required.)
+  void isPgBoundSlug;
+  if (pgUri === undefined || pgUri === '') {
     const v: VerdictJson = {
       verdict: 'DOGFOOD_BLOCKED',
       score_cap: 0,
       hard_caps_triggered: ['dogfood_run_postgres_uri_missing'],
       scenarios_run: 0,
       regression_count: 0,
-      reason: `SLICE_SLUG=${slice} requires THEORAG_PG_URI; env was not propagated to runner subprocess. Likely cause: df_invoke.py or run_validation.py did not forward the env var. Re-run with THEORAG_PG_URI exported or set via .env.`,
+      reason: `THEORAG_PG_URI is not set — dogfood requires a real Postgres (golden-rule hard cap #3). The app would silently run in-memory (async-ingest endpoints 503). Export THEORAG_PG_URI or set it in .env.`,
     };
     _emitVerdict(v);
     return v;
