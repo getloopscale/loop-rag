@@ -8,9 +8,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
-- M22 (GraphRAG end-to-end): ingest now populates the graph store (flag-gated `LOOPKNOWLEDGE_GRAPH_EXTRACTION`, best-effort in the 'storing' stage) and `strategy:'graph'` is reachable via the SDK (`retrievals.create`) + MCP (`retrieve` tool); dogfood `s015-graph-strategy` (5/5) proves it end-to-end on real Postgres+OpenAI — graph_entities populated + graph retrieval via HTTP+SDK+MCP; full suite 15 scenarios / 95 sub-cases `DOGFOOD_PASS` (#99)
-- M22 (GraphRAG end-to-end): `strategy: 'graph'` is now user-selectable on `POST /v1/retrievals` (HTTP + SDK `retrievals.create` + MCP `retrieve` tool) — the bounded graph retriever (M19/M20) is wired into the dispatching retriever with **fail-closed-to-vector** (empty graph store or traversal error falls back to vector, never a 500/empty); enum + OpenAPI updated (#99). NOTE: `/v1/answers` exposes no `strategy` field for ANY strategy (pre-existing gap, tracked separately) — graph reaches answers only via the retrieval surface for now.
-- Roadmap amended: added M22 GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`) (`/roadmap-feature graphrag-strategy-e2e`) — closes the built-but-no-surface gap #99
 
 ### Changed
 
@@ -21,6 +18,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.70] - 2026-07-11
+
+### Added
+- M22 (GraphRAG end-to-end): ingest now populates the graph store (flag-gated `LOOPKNOWLEDGE_GRAPH_EXTRACTION`, best-effort in the 'storing' stage) and `strategy:'graph'` is reachable via the SDK (`retrievals.create`) + MCP (`retrieve` tool); dogfood `s015-graph-strategy` (5/5) proves it end-to-end on real Postgres+OpenAI — graph_entities populated + graph retrieval via HTTP+SDK+MCP; full suite 15 scenarios / 95 sub-cases `DOGFOOD_PASS` (#99)
+- M22 (GraphRAG end-to-end): `strategy: 'graph'` is now user-selectable on `POST /v1/retrievals` (HTTP + SDK `retrievals.create` + MCP `retrieve` tool) — the bounded graph retriever (M19/M20) is wired into the dispatching retriever with **fail-closed-to-vector** (empty graph store or traversal error falls back to vector, never a 500/empty); enum + OpenAPI updated (#99). NOTE: `/v1/answers` exposes no `strategy` field for ANY strategy (pre-existing gap, tracked separately) — graph reaches answers only via the retrieval surface for now.
+- Roadmap amended: added M22 GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`) (`/roadmap-feature graphrag-strategy-e2e`) — closes the built-but-no-surface gap #99
 
 ## [0.0.0-rc.69] - 2026-07-11
 
