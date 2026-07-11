@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Dogfood DF2: SDK parity — `s012-sdk-journeys` drives the `looprag-sdk` `RagClient` end-to-end (collections CRUD + api_keys + members) via the injected `ctx.sdk`, proving the typed client works against the real server (12/12 on real HTTP+Postgres)
 - Dogfood DF1 (batch 1): api_keys, members, and health/analytics + admin-key security-boundary (403 least-privilege) dogfood scenarios — real-HTTP coverage of ~11 more /v1 routes
 - Dogfood DF0: multi-surface scenario contract — the runner injects a real SDK client + an in-process MCP protocol invoker (`{ baseUrl, fetch, sdk, mcp }`) so one journey can be dogfooded via HTTP + SDK + MCP, proven by the `s000-multisurface-parity` scenario (create via fetch+SDK; MCP/SDK/HTTP list views agree — 4/4 on real Postgres)
 
