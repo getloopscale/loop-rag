@@ -106,7 +106,7 @@ Every file in a `#### Files to edit` block appears here.
 
 ## Unresolved Questions
 
-- Q1 — Connector ingest paths (`s3/box/…`) share `fileToText`; should the follow-up put the detection in the `fileToChunks` funnel (universal observability) or at each connector? (Assumption: funnel, in a follow-up slice — out of scope here per D3. `/edge-case-plan` to confirm the follow-up shape, not this slice.)
+- Q1 — **Uncovered ingest paths (disclosed follow-ups, tracked in a successor issue):** (a) `POST /v1/documents/url` defers extraction to the worker (no synchronous `buf` at the handler), so `detectPdfOcrGap` structurally cannot run there — a scanned PDF ingested via URL is still an unflagged gap; (b) connector ingest paths (`s3/box/dropbox/github/microsoft365/confluence/zendesk/web-crawler`) share `fileToText` and are also uncovered. Both are out of scope here per D3 (the issue #103 repro is direct multipart upload + re-ingest, both covered). The reusable `detectPdfOcrGap` module + a worker-side detection make the follow-up mechanical — the honest place is likely the `fileToChunks` funnel (universal observability) OR a worker-stage check. NOTE: `ocr_gap` is nonetheless stripped as server-authoritative on the raw/url create + PATCH paths (review HIGH#1 fix), so it can never be spoofed even where detection does not yet run.
 - Q2 — Threshold default value: 100 chars/page is a first estimate from the graphrag (~65) vs text-layer (thousands) gap. (Assumption: 100 is conservative; env-overridable per D1; the fixture test pins the true-positive so the exact default is safe to tune later.)
 
 ## Dependency Graph

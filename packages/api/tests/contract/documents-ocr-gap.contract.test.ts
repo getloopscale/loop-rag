@@ -1,8 +1,9 @@
 /**
  * #103 — the ingest handler surfaces an observable `ocr_gap` signal for image-only PDFs
- * and treats the flag as server-authoritative. T1.1 covers the deterministic handler
- * behavior (server strips a caller-supplied flag; a text doc is never flagged). The real
- * image-only positive (graphrag fixture → ocr_gap:true) is proven in T2.1 below.
+ * and treats the flag as server-authoritative. Proven end-to-end over TRACKED real PDF
+ * fixtures (committed under tests/fixtures/, so the proof runs in CI — not a dev-only
+ * gitignored reference): `scanned-image-only.pdf` (raster page, no text layer → 0 chars →
+ * ocr_gap) and `text-layer.pdf` (real text, 377 chars/page → clean).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,10 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 
 const mockQueue = { send: async () => 'job_1' } as never;
+const fixture = (name: string): Buffer =>
+  readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)));
+const IMAGE_ONLY_PDF = (): Buffer => fixture('scanned-image-only.pdf');
+const TEXT_LAYER_PDF = (): Buffer => fixture('text-layer.pdf');
 
 async function newCollection(app: ReturnType<typeof createApp>, name: string): Promise<string> {
   const res = await app.request('/v1/collections', {
@@ -22,7 +27,16 @@ async function newCollection(app: ReturnType<typeof createApp>, name: string): P
   return ((await res.json()) as { id: string }).id;
 }
 
-describe('POST /v1/documents — ocr_gap (#103 T1.1)', () => {
+async function uploadPdf(app: ReturnType<typeof createApp>, col: string, buf: Buffer, name: string): Promise<Record<string, unknown>> {
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(buf)], { type: 'application/pdf' }), name);
+  form.append('collection_id', col);
+  const res = await app.request('/v1/documents', { method: 'POST', body: form });
+  expect([200, 202]).toContain(res.status);
+  return ((await res.json()) as { metadata: Record<string, unknown> }).metadata;
+}
+
+describe('POST /v1/documents — ocr_gap deterministic handler behavior (#103 T1.1)', () => {
   it('does not flag a text document (ocr_gap absent)', async () => {
     const app = createApp({ queue: mockQueue });
     const col = await newCollection(app, 'ocr-gap-text');
@@ -50,41 +64,24 @@ describe('POST /v1/documents — ocr_gap (#103 T1.1)', () => {
   });
 });
 
-const FIXTURE_IMAGE_ONLY_PDF = (): Buffer | undefined => {
-  // The real image-only PDF the audit flagged (graphrag body has no text layer).
-  try {
-    return readFileSync(fileURLToPath(new URL('../../../../.claude/knowledge-base/references/r2r/py/core/examples/data/graphrag.pdf', import.meta.url)));
-  } catch {
-    return undefined;
-  }
-};
-
-describe('POST /v1/documents — ocr_gap real fixtures (#103 T2.1)', () => {
-  it('flags the real image-only graphrag PDF (ocr_gap:true)', async () => {
-    const buf = FIXTURE_IMAGE_ONLY_PDF();
-    if (buf === undefined) return; // fixture not vendored in this checkout — skip cleanly
+describe('POST /v1/documents — ocr_gap real PDF fixtures (#103 T2.1, CI-tracked)', () => {
+  it('flags a real image-only PDF (no text layer → ocr_gap:true)', async () => {
     const app = createApp({ queue: mockQueue });
     const col = await newCollection(app, 'ocr-gap-scanned');
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(buf)], { type: 'application/pdf' }), 'graphrag.pdf');
-    form.append('collection_id', col);
-    const res = await app.request('/v1/documents', { method: 'POST', body: form });
-    expect([200, 202]).toContain(res.status);
-    const doc = (await res.json()) as { metadata: Record<string, unknown> };
-    expect(doc.metadata['ocr_gap']).toBe(true);
+    const metadata = await uploadPdf(app, col, IMAGE_ONLY_PDF(), 'scanned.pdf');
+    expect(metadata['ocr_gap']).toBe(true);
   });
 
-  // The text-layer negative is proven fast + deterministically by the unit test
-  // (detectPdfOcrGap over 5000 chars/page → false) and the text-document contract
-  // negative above; extracting a full multi-hundred-page real text PDF here would be a
-  // slow/flaky test (rules/testing.md), so it is intentionally not repeated on a heavy PDF.
+  it('does not flag a real text-layer PDF (377 chars/page → clean)', async () => {
+    const app = createApp({ queue: mockQueue });
+    const col = await newCollection(app, 'ocr-gap-textpdf');
+    const metadata = await uploadPdf(app, col, TEXT_LAYER_PDF(), 'text.pdf');
+    expect(metadata['ocr_gap']).toBeUndefined();
+  });
 
   it('flags ocr_gap on the re-ingest (PUT /file) path too', async () => {
-    const buf = FIXTURE_IMAGE_ONLY_PDF();
-    if (buf === undefined) return; // fixture not vendored — skip cleanly
     const app = createApp({ queue: mockQueue });
     const col = await newCollection(app, 'ocr-gap-reingest');
-    // Create a raw document, then re-ingest it as the scanned PDF via PUT /file.
     const created = await app.request('/v1/documents/raw', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -92,10 +89,68 @@ describe('POST /v1/documents — ocr_gap real fixtures (#103 T2.1)', () => {
     });
     const doc = (await created.json()) as { id: string };
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(buf)], { type: 'application/pdf' }), 'graphrag.pdf');
+    form.append('file', new Blob([new Uint8Array(IMAGE_ONLY_PDF())], { type: 'application/pdf' }), 'scanned.pdf');
     await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: form });
     const got = await app.request(`/v1/documents/${doc.id}`);
     const fetched = (await got.json()) as { metadata: Record<string, unknown> };
     expect(fetched.metadata['ocr_gap']).toBe(true);
+  });
+
+  it('clears a stale ocr_gap when a re-ingest now yields text', async () => {
+    const app = createApp({ queue: mockQueue });
+    const col = await newCollection(app, 'ocr-gap-clear');
+    // Create + re-ingest a scanned PDF so the doc carries ocr_gap:true...
+    const created = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col, name: 'seed.txt', content: 'seed content' }),
+    });
+    const doc = (await created.json()) as { id: string };
+    const scan = new FormData();
+    scan.append('file', new Blob([new Uint8Array(IMAGE_ONLY_PDF())], { type: 'application/pdf' }), 'scanned.pdf');
+    await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: scan });
+    const afterScan = (await (await app.request(`/v1/documents/${doc.id}`)).json()) as { metadata: Record<string, unknown> };
+    expect(afterScan.metadata['ocr_gap']).toBe(true);
+    // ...then re-ingest a text-layer PDF: the stale flag MUST clear (server-authoritative).
+    const text = new FormData();
+    text.append('file', new Blob([new Uint8Array(TEXT_LAYER_PDF())], { type: 'application/pdf' }), 'text.pdf');
+    await app.request(`/v1/documents/${doc.id}/file`, { method: 'PUT', body: text });
+    const afterText = (await (await app.request(`/v1/documents/${doc.id}`)).json()) as { metadata: Record<string, unknown> };
+    expect(afterText.metadata['ocr_gap']).toBeUndefined();
+  });
+});
+
+// #103 (review HIGH#1) — `ocr_gap` is server-authoritative on EVERY write surface, not
+// only the multipart path: the raw/url create paths and PATCH must strip a caller value.
+describe('ocr_gap is server-authoritative across write paths (#103 review-fix)', () => {
+  it('POST /v1/documents/raw strips a caller-supplied ocr_gap', async () => {
+    const app = createApp({ queue: mockQueue });
+    const col = await newCollection(app, 'ocr-gap-raw-spoof');
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col, name: 'n.txt', content: 'real text content', metadata: { ocr_gap: true } }),
+    });
+    const doc = (await res.json()) as { id: string };
+    const got = (await (await app.request(`/v1/documents/${doc.id}`)).json()) as { metadata: Record<string, unknown> };
+    expect(got.metadata['ocr_gap']).toBeUndefined();
+  });
+
+  it('PATCH /v1/documents/:id cannot set ocr_gap', async () => {
+    const app = createApp({ queue: mockQueue });
+    const col = await newCollection(app, 'ocr-gap-patch-spoof');
+    const created = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: col, name: 'n.txt', content: 'real text content' }),
+    });
+    const doc = (await created.json()) as { id: string };
+    await app.request(`/v1/documents/${doc.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ metadata: { ocr_gap: true } }),
+    });
+    const got = (await (await app.request(`/v1/documents/${doc.id}`)).json()) as { metadata: Record<string, unknown> };
+    expect(got.metadata['ocr_gap']).toBeUndefined();
   });
 });
