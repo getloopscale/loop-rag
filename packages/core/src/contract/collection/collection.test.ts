@@ -32,9 +32,12 @@ describe('CreateCollectionParamsSchema', () => {
   it('requires only name', () => {
     expect(CreateCollectionParamsSchema.safeParse({ name: 'docs' }).success).toBe(true);
   });
-  it('defaults context_aware to false', () => {
-    const parsed = CreateCollectionParamsSchema.parse({ name: 'docs' });
-    expect(parsed.context_aware).toBe(false);
+  it('context_aware is optional (omitted → undefined; #95: not forced onto clients)', () => {
+    // #95: the server's strict POST /v1/collections rejects an unexpected `context_aware`,
+    // so the contract no longer forces clients to send it — omitting it yields undefined.
+    expect(CreateCollectionParamsSchema.parse({ name: 'docs' }).context_aware).toBeUndefined();
+    // An explicit value still round-trips.
+    expect(CreateCollectionParamsSchema.parse({ name: 'docs', context_aware: true }).context_aware).toBe(true);
   });
   it('accepts limits', () => {
     expect(

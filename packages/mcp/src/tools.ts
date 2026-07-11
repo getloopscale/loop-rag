@@ -72,12 +72,10 @@ export function registerTools(server: McpServer, client: RagClient): void {
     },
     async ({ name, description }) =>
       safeToolCall('create_collection', async () => {
-        // context_aware is required by the SDK param type (schema default false).
-        const c = await client.collections.create(
-          description !== undefined
-            ? { name, description, context_aware: false }
-            : { name, context_aware: false },
-        );
+        // #95: the server's POST /v1/collections schema is `.strict()` and accepts only
+        // { name, metadata } — do NOT send `context_aware` (it 422s). context_aware is now
+        // optional on CreateCollectionParams (core contract fix), so { name } compiles.
+        const c = await client.collections.create(description !== undefined ? { name, description } : { name });
         return `Created collection ${c.id} (${c.name}).`;
       }),
   );

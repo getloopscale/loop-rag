@@ -20,6 +20,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- MCP `create_collection` no longer 422s: the `CreateCollectionParams` contract made `context_aware` required (`.default(false)`), forcing the SDK/MCP tool to send a field the strict `POST /v1/collections` schema rejects; it is now optional (#95)
 - Dogfood runner no longer crashes writing evidence when a passing scenario omits the `errors` field (`(r.errors ?? [])`)
 
 ### Security
