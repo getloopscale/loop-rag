@@ -461,7 +461,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M21 — [ ] Expose 100% of the RAG capability on the SDK & MCP surfaces (connectors + analytics + document lifecycle parity)
+## M21 — [x] Expose 100% of the RAG capability on the SDK & MCP surfaces (connectors + analytics + document lifecycle parity)
 
 **Objective:** Close the surface-exposure gap the dogfood total-program audit found: make **every** looprag RAG capability reachable through the two programmatic surfaces this repo ships — `looprag-sdk` and `looprag-mcp` — with the **connectors platform (12 providers)** as the headline. Today connectors live ONLY at the raw HTTP API (`/v1/connectors/*`); a typed-SDK user or an MCP agent cannot connect a data source at all. This milestone adds the missing SDK resource + MCP tools and proves parity via the dogfood harness (`ctx.sdk` + `ctx.mcp`), so a source can be connected, synced, and queried without hand-crafting HTTP. Scope is looprag-owned surfaces; the UI half (dashboard page + BFF proxy) is loop-console #191, a separate roadmap tracked as a cross-repo companion.
 
