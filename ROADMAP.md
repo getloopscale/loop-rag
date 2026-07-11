@@ -482,6 +482,27 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M22 — [ ] GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`)
+
+**Objective:** Wire the GraphRAG engine that already shipped in M19/M20 (pgvector graph store + cheap extraction + `createGraphRetriever` recursive-CTE bounded-hop retriever, eval GATE: **GO** on multi_hop recall 0.50→1.00) into the **production query path** so a user can actually select it. Today it is unreachable: the strategy enum is `['vector','keyword','hybrid']` (no `'graph'`), `createGraphRetriever` has **no** production caller (only the offline eval harness), and ingest extraction is off by default. This milestone closes that surface gap — the same "built-but-no-surface" class M21 closed for connectors.
+
+**Why now:** a post-release surface audit (2026-07-11) proved the gap and filed **#99**: a gated-GO capability with zero user surface. The multi_hop retrieval win is inaccessible today. Wiring it is low-risk (engine + eval already exist) and high-value.
+
+**Definition of Done:**
+
+- [ ] **Strategy exposed:** `'graph'` added to `RetrievalStrategySchema` (`packages/core/src/contract/retrieval/strategy.ts`) AND the OpenAPI `strategy` enum in `retrievals.ts` + `answers-stream.ts`; `POST /v1/retrievals` / `/v1/answers` accept `strategy: 'graph'` (no longer 422).
+- [ ] **Retriever wired:** `createGraphRetriever` selected at the composition root when `strategy === 'graph'`, composed with reranker / metadata filter / recency-bias / per-doc cap (same post-retrieval chain as the other strategies); **fail-closed to vector** retrieval when the graph store is empty or traversal errors (typed, never a 500 or silent empty).
+- [ ] **Extraction reachable:** ingest graph extraction enabled in a controlled, documented way (per-collection opt-in OR default-on with the existing best-effort guard) so the graph store is populated for collections that use `strategy: 'graph'`.
+- [ ] **Proven end-to-end via dogfood:** a scenario drives `strategy: 'graph'` over a seeded corpus through **HTTP + `ctx.sdk` + `ctx.mcp`** (the `retrieve`/`ask` MCP tools + the SDK `retrievals`/`answers` resources), asserting a graph-strategy retrieval returns results; `pnpm --filter looprag-api dogfood-run` → `DOGFOOD_PASS`. Mirrors the M21 multi-surface parity proof.
+- [ ] **Gate re-run on real data:** the M19 stratified eval re-run against a real seeded corpus, numbers recorded as the post-wiring reference; a NO-GO on real data is a valid outcome (graph stays optional alongside vector/hybrid, never a replacement).
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb scopes + fail-closed preserved; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M19** (graph store + extraction + eval harness) + **M20** (`createGraphRetriever` + the GATE evidence). Both `[x]` — this is pure surface-wiring of shipped components.
+**milestone_id:** `M22`
+**New risks:** (1) **Empty/sparse graph store** — `strategy:'graph'` on a collection with no extracted entities MUST fail closed to vector retrieval (typed, non-error), asserted by a test. (2) **Extraction cost on default-on** — LLM-free but adds per-ingest work; keep bounded + best-effort (M19 shape); prefer per-collection opt-in if latency regresses. (3) **Real-data NO-GO** — the GATE GO was a small stratified set; real corpora may under-perform on some strata — recorded as valid evidence, graph stays an optional strategy. Scope guard: this exposes the **bounded** (1-2 hop, config-capped) retriever only — NOT the open-ended multi-hop Agent orchestration the `## Out of scope` reserves for the consuming Agent (that boundary stands; M20 already enforces the hop cap).
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.

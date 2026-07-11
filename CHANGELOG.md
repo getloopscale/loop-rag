@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: added M22 GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`) (`/roadmap-feature graphrag-strategy-e2e`) — closes the built-but-no-surface gap #99
 
 ### Changed
 
