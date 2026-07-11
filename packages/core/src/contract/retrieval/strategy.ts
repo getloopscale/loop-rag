@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 /**
  * Retrieval strategy. the upstream API picks implicitly; TheoRag exposes the choice
- * (PRD §RF-011). EC-26 caveat: 'hybrid' is schema-only in this slice.
+ * (PRD §RF-011). M22 (#99): 'graph' selects the bounded entity-graph retriever
+ * (M19/M20), dispatched with fail-closed-to-vector when the graph store is empty.
  */
-export const RetrievalStrategySchema = z.enum(['vector', 'keyword', 'hybrid']);
+export const RetrievalStrategySchema = z.enum(['vector', 'keyword', 'hybrid', 'graph']);
 export type RetrievalStrategy = z.infer<typeof RetrievalStrategySchema>;

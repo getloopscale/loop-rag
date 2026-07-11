@@ -74,6 +74,57 @@ describe('createDispatchingRetriever (T1.1)', () => {
     expect(k.state.calls).toHaveLength(0);
   });
 
+  // M22 T0.2 — graph strategy routing + fail-closed-to-vector (D1).
+  it('test_dispatches_to_graph_retriever_when_graph_returns_results', async () => {
+    const v = spyRetriever();
+    const g: Retriever = { retrieve: () => Promise.resolve([{ chunk_id: 'c', score: 1 } as never]), dispose: () => undefined };
+    const d = createDispatchingRetriever({
+      pool: FAKE_POOL,
+      embedder: FAKE_EMBEDDER,
+      overrides: { vector: v.retriever, graph: g },
+    });
+    const out = await d.retrieve(params('graph'));
+    expect(out).toHaveLength(1);
+    expect(v.state.calls).toHaveLength(0); // graph had results → no fallback
+  });
+
+  it('test_graph_empty_result_falls_back_to_vector', async () => {
+    const v = spyRetriever();
+    const g: Retriever = { retrieve: () => Promise.resolve([]), dispose: () => undefined };
+    const d = createDispatchingRetriever({
+      pool: FAKE_POOL,
+      embedder: FAKE_EMBEDDER,
+      overrides: { vector: v.retriever, graph: g },
+    });
+    await d.retrieve(params('graph'));
+    expect(v.state.calls).toHaveLength(1); // empty graph → fail-closed to vector
+  });
+
+  it('test_graph_RetrieverError_falls_back_to_vector', async () => {
+    const v = spyRetriever();
+    const err = Object.assign(new Error('traversal failed'), { name: 'RetrieverError' });
+    const g: Retriever = { retrieve: () => Promise.reject(err), dispose: () => undefined };
+    const d = createDispatchingRetriever({
+      pool: FAKE_POOL,
+      embedder: FAKE_EMBEDDER,
+      overrides: { vector: v.retriever, graph: g },
+    });
+    await d.retrieve(params('graph'));
+    expect(v.state.calls).toHaveLength(1); // RetrieverError → fail-closed to vector
+  });
+
+  it('test_graph_non_RetrieverError_propagates', async () => {
+    const v = spyRetriever();
+    const g: Retriever = { retrieve: () => Promise.reject(new Error('boom')), dispose: () => undefined };
+    const d = createDispatchingRetriever({
+      pool: FAKE_POOL,
+      embedder: FAKE_EMBEDDER,
+      overrides: { vector: v.retriever, graph: g },
+    });
+    await expect(d.retrieve(params('graph'))).rejects.toThrow('boom');
+    expect(v.state.calls).toHaveLength(0); // non-RetrieverError does NOT fall back
+  });
+
   it('test_defaults_to_vector_when_strategy_undefined', async () => {
     const v = spyRetriever();
     const k = spyRetriever();

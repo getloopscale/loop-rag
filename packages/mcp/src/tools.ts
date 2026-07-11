@@ -123,7 +123,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
       inputSchema: {
         collection_id: z.string().trim().min(1).describe('Collection id to search.'),
         query: z.string().trim().min(1).describe('Search query.'),
-        strategy: z.enum(['vector', 'keyword', 'hybrid']).optional(),
+        strategy: z.enum(['vector', 'keyword', 'hybrid', 'graph']).optional(),
         top_k: z.number().int().positive().optional(),
         filter: z.record(z.string(), z.unknown()).optional().describe('Metadata filter.'),
       },

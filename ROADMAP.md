@@ -461,7 +461,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M21 — [ ] Expose 100% of the RAG capability on the SDK & MCP surfaces (connectors + analytics + document lifecycle parity)
+## M21 — [x] Expose 100% of the RAG capability on the SDK & MCP surfaces (connectors + analytics + document lifecycle parity)
 
 **Objective:** Close the surface-exposure gap the dogfood total-program audit found: make **every** theo-rag RAG capability reachable through the two programmatic surfaces this repo ships — `@usetheo/rag-sdk` and `@usetheo/rag-mcp` — with the **connectors platform (12 providers)** as the headline. Today connectors live ONLY at the raw HTTP API (`/v1/connectors/*`); a typed-SDK user or an MCP agent cannot connect a data source at all. This milestone adds the missing SDK resource + MCP tools and proves parity via the dogfood harness (`ctx.sdk` + `ctx.mcp`), so a source can be connected, synced, and queried without hand-crafting HTTP. Scope is theo-rag-owned surfaces; the UI half (dashboard page + BFF proxy) is theo-cloud #191, a separate roadmap tracked as a cross-repo companion.
 
@@ -479,6 +479,27 @@ M4 (filter parity + $not) ── independent quick win, no deps
 **Dependencies:** **M12** (the Connector foundation — vault, OAuth refresh, sync worker, `Connector` port this milestone exposes) + **M20** (most-recent shipped). The connector-catalogue milestones M13–M18 provide the 12 providers being surfaced.
 **milestone_id:** `M21`
 **New risks:** (1) **Credential leakage** — connect flows carry OAuth `refresh_token`s; the SDK/MCP surface is a conduit and MUST never log/echo them (asserted by a secrets-scan on dogfood evidence + the MCP `safeToolCall` contract). (2) **12-provider surface breadth** — one generic `connect(provider, …)` with a provider descriptor avoids both a leaky over-generic API and 12× duplication; the shape is validated against the live handler per-provider. (3) **Cross-repo drift** — SDK/MCP parity is proven here; the UI half (theo-cloud #191) is a separate roadmap explicitly referenced, not implicitly assumed, so this milestone can complete and release independently.
+
+---
+
+## M22 — [ ] GraphRAG end-to-end — make the shipped bounded graph retriever user-selectable (`strategy: 'graph'`)
+
+**Objective:** Wire the GraphRAG engine that already shipped in M19/M20 (pgvector graph store + cheap extraction + `createGraphRetriever` recursive-CTE bounded-hop retriever, eval GATE: **GO** on multi_hop recall 0.50→1.00) into the **production query path** so a user can actually select it. Today it is unreachable: the strategy enum is `['vector','keyword','hybrid']` (no `'graph'`), `createGraphRetriever` has **no** production caller (only the offline eval harness), and ingest extraction is off by default. This milestone closes that surface gap — the same "built-but-no-surface" class M21 closed for connectors.
+
+**Why now:** a post-release surface audit (2026-07-11) proved the gap and filed **#99**: a gated-GO capability with zero user surface. The multi_hop retrieval win is inaccessible today. Wiring it is low-risk (engine + eval already exist) and high-value.
+
+**Definition of Done:**
+
+- [ ] **Strategy exposed:** `'graph'` added to `RetrievalStrategySchema` (`packages/core/src/contract/retrieval/strategy.ts`) AND the OpenAPI `strategy` enum in `retrievals.ts` + `answers-stream.ts`; `POST /v1/retrievals` / `/v1/answers` accept `strategy: 'graph'` (no longer 422).
+- [ ] **Retriever wired:** `createGraphRetriever` selected at the composition root when `strategy === 'graph'`, composed with reranker / metadata filter / recency-bias / per-doc cap (same post-retrieval chain as the other strategies); **fail-closed to vector** retrieval when the graph store is empty or traversal errors (typed, never a 500 or silent empty).
+- [ ] **Extraction reachable:** ingest graph extraction enabled in a controlled, documented way (per-collection opt-in OR default-on with the existing best-effort guard) so the graph store is populated for collections that use `strategy: 'graph'`.
+- [ ] **Proven end-to-end via dogfood:** a scenario drives `strategy: 'graph'` over a seeded corpus through **HTTP + `ctx.sdk` + `ctx.mcp`** (the `retrieve`/`ask` MCP tools + the SDK `retrievals`/`answers` resources), asserting a graph-strategy retrieval returns results; `pnpm --filter @usetheo/rag-api dogfood-run` → `DOGFOOD_PASS`. Mirrors the M21 multi-surface parity proof.
+- [ ] **Gate re-run on real data:** the M19 stratified eval re-run against a real seeded corpus, numbers recorded as the post-wiring reference; a NO-GO on real data is a valid outcome (graph stays optional alongside vector/hybrid, never a replacement).
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; per-verb scopes + fail-closed preserved; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M19** (graph store + extraction + eval harness) + **M20** (`createGraphRetriever` + the GATE evidence). Both `[x]` — this is pure surface-wiring of shipped components.
+**milestone_id:** `M22`
+**New risks:** (1) **Empty/sparse graph store** — `strategy:'graph'` on a collection with no extracted entities MUST fail closed to vector retrieval (typed, non-error), asserted by a test. (2) **Extraction cost on default-on** — LLM-free but adds per-ingest work; keep bounded + best-effort (M19 shape); prefer per-collection opt-in if latency regresses. (3) **Real-data NO-GO** — the GATE GO was a small stratified set; real corpora may under-perform on some strata — recorded as valid evidence, graph stays an optional strategy. Scope guard: this exposes the **bounded** (1-2 hop, config-capped) retriever only — NOT the open-ended multi-hop Agent orchestration the `## Out of scope` reserves for the consuming Agent (that boundary stands; M20 already enforces the hop cap).
 
 ---
 
