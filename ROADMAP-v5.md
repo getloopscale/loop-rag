@@ -123,7 +123,7 @@ DRIFT/incremental milestones.
 **Satellite guardrail:** LLM indexing cost per 1k chunks **flat or falling** while GQSR rises — so
 global-sensemaking never "wins" by burning money.
 
-## M0 — [ ] Community detection — Leiden/Louvain over the entity graph → `graph_communities` (pgvector)
+## M0 — [x] Community detection — Leiden/Louvain over the entity graph → `graph_communities` (pgvector)
 
 **Objective:** Cluster the existing `graph_entities`/`graph_edges` graph into a hierarchy of
 communities and persist them in a new plain-pgvector `graph_communities` table (workspace-scoped,
@@ -143,7 +143,7 @@ count/size distribution at 1M-chunk scale) before any expensive stage runs.
 **milestone_id:** `M0`
 **Top risks:** (1) clustering-lib licence/CVE or memory blow-up at scale → minimal impl + measured ceiling; (2) determinism (seed handling) so reports stay sha-reusable.
 
-## M1 — [ ] Community report generation — one LLM summary per community (hierarchical, metered)
+## M1 — [x] Community report generation — one LLM summary per community (hierarchical, metered)
 
 **Objective:** Generate a **community report** for each community — an LLM summary (title, summary,
 key findings, `source_chunk_ids[]` provenance) — hierarchically (leaf communities first, roll up),
@@ -163,7 +163,7 @@ large corpus can never produce a surprise bill.
 **milestone_id:** `M1`
 **Top risks:** (1) LLM cost at scale → hard ceiling + metric + opt-in; (2) report quality/hallucination → provenance `source_chunk_ids[]` + the M2 eval gate is the real check.
 
-## M2 — [ ] Global-query `strategy:'global'` — map-reduce over community reports (GATED on eval)
+## M2 — [x] Global-query `strategy:'global'` — map-reduce over community reports (GATED on eval)
 
 **Objective:** Implement `createGlobalRetriever()` / `strategy:'global'` — a **map-reduce global
 query**: select community reports at a chosen level (by cosine over report embeddings + level),
@@ -186,7 +186,7 @@ M3/M5).
 **milestone_id:** `M2`
 **Top risks:** (1) global-sensemaking loses vs baseline on this corpus (arXiv:2506.05690 — GraphRAG often loses outside relational queries) → the gate does its job, NO-GO is honest; (2) map-reduce latency/token blow-up → level selection + p95 budget + fan-out metric.
 
-## M3 — [ ] Live dogfood + GQSR instrumentation — global-sensemaking across API/SDK/MCP
+## M3 — [x] Live dogfood + GQSR instrumentation — global-sensemaking across API/SDK/MCP
 
 **Objective:** Prove `strategy:'global'` on **real infrastructure** end-to-end (API + SDK + MCP)
 with a global-sensemaking dogfood scenario, and wire the **GQSR** north-star: classify global queries,
@@ -204,7 +204,7 @@ the dogfood total program (`[[project-dogfood-total-program]]`).
 **milestone_id:** `M3`
 **Top risks:** (1) GQSR proxy noise (accept signal is soft) → operator-marked useful in dogfood as the anchor, production proxy as secondary; (2) real-OpenAI cost/flakiness in CI → live dogfood is WARN-only (per the dogfood-run golden rule), never a hard gate.
 
-## M4 — [ ] DRIFT / incremental community maintenance — GATED on GQSR stall (stretch)
+## M4 — [x] DRIFT / incremental community maintenance — GATED on GQSR stall (stretch)
 
 **Objective:** Recompute affected communities + reports incrementally as the corpus changes (DRIFT-style
 update) instead of a full batch re-index — **only if** GQSR stalls or the batch-recompute cost becomes
