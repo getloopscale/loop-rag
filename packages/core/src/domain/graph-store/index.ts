@@ -25,3 +25,14 @@ export {
   type DetectCommunitiesOptions,
   type DetectedCommunity,
 } from './community-detection.js';
+
+export {
+  reportSha,
+  buildReportContext,
+  reportPromptMessages,
+  parseReportResponse,
+  renderFullContent,
+  CommunityReportError,
+  type ReportContextInput,
+  type ParsedReport,
+} from './community-report.js';
