@@ -51,6 +51,8 @@ import {
   nextStage,
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
+import { selectEmbedder } from './server/providers/embedder-selection.js';
+import { selectLlmProvider } from './server/providers/llm-provider-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES } from './server/queue/queue.js';
@@ -749,6 +751,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // so M1/M2 (global-sensemaking) have community structure. Off by default → ingest
   // byte-identical. Requires graph extraction (nothing to cluster otherwise). Best-effort.
   const graphCommunities = graphExtraction && deps.env['THEORAG_GRAPH_COMMUNITIES'] === 'true';
+  // ROADMAP-v5.md M1: generate metered LLM community reports on ingest when the flag is set,
+  // so M2's strategy:'global' has summaries to answer from. Requires community detection.
+  // First ingest-path LLM caller (relaxes the worker-never-LLM convention). Off by default.
+  const graphCommunityReports = graphCommunities && deps.env['THEORAG_GRAPH_COMMUNITY_REPORTS'] === 'true';
+  const reportsTokenCapRaw = deps.env['THEORAG_GRAPH_REPORTS_TOKEN_CAP'];
+  const reportsTokenCap =
+    reportsTokenCapRaw !== undefined && reportsTokenCapRaw !== '' ? Number(reportsTokenCapRaw) : undefined;
   const executeStage = buildDefaultStageExecutor({
     pool,
     env: deps.env,
@@ -757,6 +766,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       ? { graphExtraction: true, graphStore: createGraphStore(pool), extractor: createHeuristicExtractor() }
       : {}),
     ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
+    ...(graphCommunityReports
+      ? {
+          graphCommunityReports: true,
+          llmProvider: selectLlmProvider({ env: deps.env }),
+          reportEmbedder: selectEmbedder({ env: deps.env }),
+          ...(reportsTokenCap !== undefined && Number.isFinite(reportsTokenCap) ? { reportsTokenCap } : {}),
+        }
+      : {}),
   });
 
   const handler = createIngestJobHandler({
