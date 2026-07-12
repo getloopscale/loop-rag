@@ -132,7 +132,9 @@ export function createGraphStore(db: Queryable): GraphStore {
           dst,
           weight: (prior?.weight ?? 0) + (e.weight ?? 1),
           chunkId: e.sourceChunkId, // one chunk per call in practice; unioned on conflict
-          // Keep the first non-empty description within the batch (ROADMAP-v6 M2).
+          // Keep the FIRST non-empty description (ROADMAP-v6 M2). Deliberately NOT a
+          // concatenation of all descriptions (the plan's Unresolved Question) — a single
+          // representative description avoids unbounded growth across many chunks.
           description: prior?.description !== undefined && prior.description !== '' ? prior.description : (e.description ?? ''),
         });
       }
