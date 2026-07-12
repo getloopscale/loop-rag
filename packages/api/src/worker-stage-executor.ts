@@ -28,7 +28,9 @@ import {
   embedStage,
   storeStage,
   extractStage,
+  communitiesStage,
   type ChunkedDoc,
+  type CommunitiesStageDeps,
   type EmbeddedDoc,
   type ExtractStageDeps,
   type ParsedDoc,
@@ -62,6 +64,17 @@ export interface BuildDefaultStageExecutorDeps {
   readonly extractor?: ExtractStageDeps['extractor'];
   readonly graphStore?: ExtractStageDeps['graphStore'];
   readonly graphExtraction?: boolean;
+  /**
+   * ROADMAP-v5.md M0 — community detection (Louvain over the entity graph), flag-gated
+   * + best-effort. When `graphCommunities` is true AND `communityStore` is present, the
+   * 'storing' stage clusters the (workspace, collection) graph into `graph_communities`
+   * AFTER extraction, so M1/M2 (global-sensemaking) have community structure. A failure
+   * NEVER aborts ingest (communities are a derived index). Off by default. Requires graph
+   * extraction to be on (there is nothing to cluster otherwise).
+   */
+  readonly communityStore?: CommunitiesStageDeps['communityStore'];
+  readonly graphCommunities?: boolean;
+  readonly communitySeed?: string;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -253,6 +266,22 @@ export function buildDefaultStageExecutor(
               { extractor: deps.extractor, graphStore: deps.graphStore, pool: deps.pool },
               { doc_id: doc.id, collection_id: doc.collection_id },
             );
+            // ROADMAP-v5.md M0 — cluster the graph into communities AFTER extraction,
+            // flag-gated + best-effort. Emits `graph_communities_detected` (wiring pillar c).
+            if (deps.graphCommunities === true && deps.communityStore !== undefined) {
+              const { community_count } = await communitiesStage(
+                {
+                  communityStore: deps.communityStore,
+                  pool: deps.pool,
+                  ...(deps.communitySeed !== undefined ? { seed: deps.communitySeed } : {}),
+                },
+                { doc_id: doc.id, collection_id: doc.collection_id },
+              );
+              deps.logger.info(
+                { docId: doc.id, graph_communities_detected: community_count },
+                '[graph-communities] detected',
+              );
+            }
           } catch (err) {
             deps.logger.error({ err, docId: doc.id }, '[graph-extract] failed; chunks stored, graph skipped');
           }

@@ -34,7 +34,7 @@ export async function getPool(): Promise<Pool> {
 export async function truncateAll(): Promise<void> {
   const pool = await getPool();
   await pool.query(
-    'TRUNCATE TABLE graph_edges, graph_entities, webhook_deliveries, webhook_endpoints, embeddings, chunks, documents, collections RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE graph_community_members, graph_communities, graph_edges, graph_entities, webhook_deliveries, webhook_endpoints, embeddings, chunks, documents, collections RESTART IDENTITY CASCADE',
   );
 }
 

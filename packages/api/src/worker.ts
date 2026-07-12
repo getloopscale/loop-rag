@@ -41,7 +41,7 @@
  * @see T3.3 PostgresCheckpointsRepository
  */
 import type { Connector } from '@usetheo/rag/connectors';
-import { createGraphStore, createHeuristicExtractor } from '@usetheo/rag/pipeline';
+import { createGraphStore, createCommunityStore, createHeuristicExtractor } from '@usetheo/rag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -745,6 +745,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // `strategy:'graph'` has data. Off by default → ingest byte-identical. Best-effort in
   // the 'storing' stage (a failure never aborts ingest).
   const graphExtraction = deps.env['THEORAG_GRAPH_EXTRACTION'] === 'true';
+  // ROADMAP-v5.md M0: cluster the graph into communities on ingest when the flag is set,
+  // so M1/M2 (global-sensemaking) have community structure. Off by default → ingest
+  // byte-identical. Requires graph extraction (nothing to cluster otherwise). Best-effort.
+  const graphCommunities = graphExtraction && deps.env['THEORAG_GRAPH_COMMUNITIES'] === 'true';
   const executeStage = buildDefaultStageExecutor({
     pool,
     env: deps.env,
@@ -752,6 +756,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     ...(graphExtraction
       ? { graphExtraction: true, graphStore: createGraphStore(pool), extractor: createHeuristicExtractor() }
       : {}),
+    ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
   });
 
   const handler = createIngestJobHandler({
