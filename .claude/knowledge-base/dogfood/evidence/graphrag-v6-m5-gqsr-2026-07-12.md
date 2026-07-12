@@ -15,6 +15,10 @@ extractor the differentiator? GQSR uses the provably-non-fallback `metadata.comm
 signal — the SAME signal the gate's global_sensemaking recall measures, so the gate recall is a
 faithful GQSR proxy.
 
+> Note on the counts: `evaluated`/`errored` are the WHOLE-CONFIG health counts (all 7 dataset cases); the
+> `recall_at_k` below is stratum-scoped to the **3 `global_sensemaking` cases**. `errored=0` everywhere is
+> the load-bearing honesty signal (the 0.00 baselines are genuine misses, not crashes).
+
 ## global_sensemaking recall_at_k (GQSR proxy) — LLM vs heuristic, same corpus
 - **LLM extractor:       0.3667** (M4 gate — GO; audit graphrag-v6-m4-gate-2026-07-12.md)
 - **heuristic extractor: 0.2167**   (this run — evaluated=7, errored=0, cases=7)

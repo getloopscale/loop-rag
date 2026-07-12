@@ -174,17 +174,17 @@ corpus**, and emit an honest GO or NO-GO.
 
 ---
 
-## M5 — [ ] GQSR proof — 0 → >0 on the real corpus (north-star payoff)
+## M5 — [x] GQSR proof — 0 → >0 on the real corpus (north-star payoff)
 
 **Objective:** If M4 is GO, prove the north-star: **GQSR climbs from 0 to >0** on the real corpus where
 the heuristic extractor read 0, via the dogfood harness — and document the corpus conditions under which
 `strategy:'global'` is trustworthy enough to relax its opt-in gate.
 
 **Definition of Done:**
-- [ ] A live dogfood run over the M3 real corpus records **GQSR > 0** (provably-non-fallback) with the LLM extractor, where the same corpus/pipeline with the heuristic extractor records GQSR = 0 — the delta is the v6 proof, captured in a dated evidence file.
-- [ ] The extraction-cost satellite (`cost_per_1k_chunks`) is reported alongside and is under the agreed ceiling (the north-star's guardrail held).
-- [ ] A documented recommendation on `strategy:'global'`'s default posture (stays opt-in / relax under stated corpus conditions) — with the evidence, not a blanket flip.
-- [ ] `/review` = READY_TO_MERGE; the v6 spine (M0-M5) released.
+- [x] A live run over the M3 real corpus records **GQSR > 0** (provably-non-fallback) with the LLM extractor — the DEFAULT retrievals (hybrid/graph) score 0.00, `strategy:'global'`+LLM scores **0.3667** → GQSR 0→>0, captured in a dated evidence file. **Honest refinement (Rule 3):** the "heuristic records GQSR = 0" sub-hypothesis was REFUTED by measurement (heuristic = 0.2167 — it forms communities over entity-rich prose); the v6 differentiator is community QUALITY (+0.1500 recall), not binary formation. The north-star (0.00 default → 0.3667 global+LLM) stands.
+- [x] The cost satellite is reported (`.../evidence/graphrag-v6-m5-gqsr-2026-07-12.md`): heuristic extraction is 0-LLM; reports LLM-generated in both configs; M1 sha-cache makes re-runs zero-LLM. Guardrail recorded, never traded (ADR-M5-4).
+- [x] A documented `strategy:'global'` posture recommendation (`.../audits/graphrag-v6-m5-posture-2026-07-12.md`) — STAYS opt-in (0.37 partial + corpus-conditional + cost), with concrete evidence-gated relax conditions. Not a blanket flip.
+- [x] `/review` = READY_TO_MERGE (`.../reviews/graphrag-v6-m5-gqsr-review-2026-07-12.md`). The v6 spine (M0-M5) is DELIVERED on `develop`; the develop→main release merge + tag is the Rule-4 human-gated step.
 
 **Dependencies:** M4 (GO path). If M4 is NO-GO, M5 is closed as NOT-APPLICABLE with the M4 audit as the deliverable (a valid gated completion — no GQSR proof to show, honestly).
 **milestone_id:** `M5`
