@@ -19,6 +19,11 @@ describe('parseTokenCap (ROADMAP-v6 M1)', () => {
   it('test_bad_value_throws_fail_fast', () => {
     // A typo must throw at boot, never silently disable the ceiling.
     expect(() => parseTokenCap('abc', 'LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP')).toThrow(/invalid/);
-    expect(() => parseTokenCap('-1', 'LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP')).toThrow(/>= 0/);
+    expect(() => parseTokenCap('-1', 'LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP')).toThrow(/integer/);
+  });
+
+  it('test_fractional_value_is_rejected', () => {
+    // A token count is an integer; a fractional cap is nonsensical → fail-fast.
+    expect(() => parseTokenCap('1.5', 'LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP')).toThrow(/integer/);
   });
 });

@@ -85,13 +85,23 @@ export async function extractStage(
           halted = true;
           break;
         }
+        // `lastUsage` is written by the extractor's onUsage during this await, then
+        // read below. Safe because ingest runs one document at a time through a single
+        // sequential pg-boss worker (no concurrent extractStage). A future batchSize>1
+        // MUST switch to a per-call usage sink before sharing an extractor across docs.
+        if (deps.lastUsage !== undefined) deps.lastUsage.total = 0;
         const extraction = await deps.extractor.extract(chunk.text);
         entities = extraction.entities;
         edges = extraction.edges;
         const chunkTokens = deps.lastUsage?.total ?? 0;
         tokensUsed += chunkTokens;
         generated += 1;
-        await deps.graphStore.putCachedExtraction(scope, sha, { entities, edges, tokens: chunkTokens });
+        // Do NOT cache an empty extraction: a transient LLM failure degrades to
+        // `{[],[]}` (best-effort), and caching that would permanently poison the chunk
+        // with an empty graph. Leaving it uncached lets the next ingest retry.
+        if (entities.length > 0 || edges.length > 0) {
+          await deps.graphStore.putCachedExtraction(scope, sha, { entities, edges, tokens: chunkTokens });
+        }
       }
     } else {
       // Heuristic (or uncached) path — unchanged behavior.

@@ -9,8 +9,10 @@
 export function parseTokenCap(raw: string | undefined, envName: string): number | undefined {
   if (raw === undefined || raw === '') return undefined;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`[worker] invalid ${envName}='${raw}': must be a finite number >= 0 (parsed: ${parsed}).`);
+  // A token count is a non-negative INTEGER; a fractional cap is nonsensical for the
+  // `tokensUsed >= cap` comparison, so reject it fail-fast rather than accept it.
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new Error(`[worker] invalid ${envName}='${raw}': must be a non-negative integer (parsed: ${parsed}).`);
   }
   return parsed;
 }
