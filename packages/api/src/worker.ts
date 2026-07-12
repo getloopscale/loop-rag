@@ -780,9 +780,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // adapter's `onUsage` callback to the stage's token metering; the cacheKey mirrors the
   // extractor's config (default entity types + provider default model) so the sha matches.
   const extractionLastUsage = { total: 0 };
+  // ROADMAP-v6.md M2: bounded gleaning rounds (default 1). Fail-fast non-negative
+  // integer parse — a typo must not silently change extraction depth.
+  const extractionGleanings = parseTokenCap(deps.env['THEORAG_GRAPH_EXTRACTION_GLEANINGS'], 'THEORAG_GRAPH_EXTRACTION_GLEANINGS') ?? 1;
   const llmExtractor = graphExtractionLlm
     ? createLlmGraphExtractor({
         llmProvider: selectLlmProvider({ env: deps.env }),
+        maxGleanings: extractionGleanings,
         onUsage: (u) => {
           extractionLastUsage.total = u.totalTokens;
         },
