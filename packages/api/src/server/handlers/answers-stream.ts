@@ -32,6 +32,7 @@ import { RetrieverError } from 'looprag/retrievers';
 import { streamSSE } from 'hono/streaming';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { routeStrategy } from '../providers/query-router.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
@@ -155,6 +156,10 @@ export interface StreamAnalyticsContext {
   readonly sink?: AnalyticsSink | undefined;
   readonly workspaceId: string;
   readonly startedAt: number;
+  /** ROADMAP-v7 M0 — the router class assigned when it auto-selected the strategy (absent otherwise). */
+  readonly routerClass?: string | undefined;
+  /** ROADMAP-v7 M0 — true when the classifier errored and the stream proceeded on the default strategy. */
+  readonly routerFallback?: boolean | undefined;
 }
 
 export async function pumpAnswerStream(
@@ -227,6 +232,9 @@ export async function pumpAnswerStream(
         empty_retrieval: resultCount === 0,
         latency_ms: Date.now() - analytics.startedAt,
         confidence,
+        // v7 M0 — router decision parity with /v1/answers (absent when off / caller explicit).
+        ...(analytics.routerClass !== undefined ? { query_router_class: analytics.routerClass } : {}),
+        ...(analytics.routerFallback === true ? { query_router_fallback: true } : {}),
       });
     }
   }
@@ -263,6 +271,12 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
       return jsonErr(c, 400, { error: 'empty_question' });
     }
 
+    // ROADMAP-v7 M0 — query router parity with /v1/answers: when enabled AND the caller OMITTED
+    // `strategy`, auto-select one (global_sensemaking → 'global'); explicit wins; error fails soft.
+    const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
+    const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.question);
+    const effectiveStrategy = routerDecision.strategy ?? req.strategy;
+
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
       return jsonErr(c, 404, { error: 'collection_not_found', id: req.collection_id });
@@ -281,7 +295,8 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           top_k: req.top_k,
           collection_id: req.collection_id,
           // M23 — forward the validated strategy into the pump request.
-          ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
+          // v7 M0 — the ROUTER-selected strategy (effectiveStrategy), not the raw request one.
+          ...(effectiveStrategy !== undefined ? { strategy: effectiveStrategy } : {}),
           rerank: req.rerank,
           ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
           // M10 (/review W-HIGH-1) — forward the activated knobs to the pump.
@@ -293,7 +308,13 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           corrective: req.corrective,
           corrective_web_fallback: req.corrective_web_fallback,
         },
-        { sink: deps.analyticsSink, workspaceId, startedAt },
+        {
+          sink: deps.analyticsSink,
+          workspaceId,
+          startedAt,
+          ...(routerDecision.routerClass !== undefined ? { routerClass: routerDecision.routerClass } : {}),
+          ...(routerDecision.fallback === true ? { routerFallback: true } : {}),
+        },
       ),
     );
   });
