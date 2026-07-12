@@ -402,6 +402,9 @@ export const graph_edges = pgTable(
       .notNull()
       .references(() => graph_entities.id, { onDelete: 'cascade' }),
     weight: integer('weight').notNull().default(1),
+    // ROADMAP-v6.md M2: the LLM-extracted relationship description (empty for the
+    // heuristic co-occurrence extractor). Additive/defaulted → zero-downtime.
+    description: text('description').notNull().default(''),
     source_chunk_ids: text('source_chunk_ids')
       .array()
       .notNull()

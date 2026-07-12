@@ -87,6 +87,7 @@ export function createLlmGraphExtractor(opts: LlmGraphExtractorOptions): GraphEx
           srcNormalizedName: src,
           dstNormalizedName: dst,
           weight: Math.max(1, Math.round(r.weight)),
+          ...(r.description !== '' ? { description: r.description } : {}),
         });
       }
 

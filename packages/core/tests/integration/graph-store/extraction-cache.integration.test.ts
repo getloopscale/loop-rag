@@ -44,6 +44,31 @@ describeIntegration('graph_extraction_cache round-trip (ROADMAP-v6 M1 T0.1)', ()
     expect(await store.getCachedExtraction(scope, 'sha_unknown')).toBeNull();
   });
 
+  it('test_upsert_edges_persists_description', async () => {
+    // ROADMAP-v6 M2 — a described relationship persists its text on graph_edges.description.
+    const pool = await getPool();
+    const scope = await seedScope();
+    const store = createGraphStore(pool);
+    const ids = await store.upsertEntities(scope, [
+      { name: 'Ada', normalizedName: 'ada', mentionCount: 1 },
+      { name: 'Babbage', normalizedName: 'babbage', mentionCount: 1 },
+    ]);
+    await store.upsertEdges(scope, [
+      {
+        srcEntityId: ids.get('ada')!,
+        dstEntityId: ids.get('babbage')!,
+        weight: 8,
+        sourceChunkId: 'chk_1',
+        description: 'Ada wrote programs for the engine',
+      },
+    ]);
+    const row = await pool.query<{ description: string }>(
+      'SELECT description FROM graph_edges WHERE collection_id = $1 LIMIT 1',
+      [scope.collectionId],
+    );
+    expect(row.rows[0]?.description).toBe('Ada wrote programs for the engine');
+  });
+
   it('test_extraction_cache_put_is_idempotent_on_sha', async () => {
     const pool = await getPool();
     const scope = await seedScope();
