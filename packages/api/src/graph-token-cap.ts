@@ -6,6 +6,15 @@
  * bug). Unset/empty → undefined (no cap). 0 → cap of 0 (generate/extract nothing).
  * Any non-finite or negative value THROWS at boot so the operator fixes it (Rule 8).
  */
+/**
+ * ROADMAP-v6 M3 — a lenient boolean env flag: accepts both `true` and `1` (operators write
+ * either), so a documented `LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM=1` is never silently ignored and the wrong
+ * extractor selected. Anything else (unset, empty, `false`, `0`) is false.
+ */
+export function isEnvFlagTrue(raw: string | undefined): boolean {
+  return raw === 'true' || raw === '1';
+}
+
 export function parseTokenCap(raw: string | undefined, envName: string): number | undefined {
   if (raw === undefined || raw === '') return undefined;
   const parsed = Number(raw);

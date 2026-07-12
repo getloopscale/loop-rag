@@ -26,6 +26,7 @@ import { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from '../src/server/app.js';
+import { isEnvFlagTrue } from '../src/graph-token-cap.js';
 import { selectEmbedder } from '../src/server/providers/embedder-selection.js';
 import { selectLlmProvider } from '../src/server/providers/llm-provider-selection.js';
 import { JOB_NAMES, resolveQueue } from '../src/server/queue/queue.js';
@@ -269,11 +270,13 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
             // ROADMAP-v6 M3 (s018): when LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM=1 the harness uses the
             // LLM extractor (+ cache + gleaning, mirror of worker.ts) so a real corpus forms
             // richer communities; else the heuristic default (s015/s017).
-            ...(process.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM'] === 'true'
+            ...(isEnvFlagTrue(process.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM'])
               ? (() => {
                   const extractionLastUsage = { total: 0 };
                   const gleanings = Number(process.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_GLEANINGS'] ?? '1');
                   const provider = (process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai').toLowerCase();
+                  // Fail-clear: log which extractor the harness selected so a mis-set flag is loud.
+                  workerLogger.info({ extractor: 'llm', gleanings }, '[dogfood-runner] LLM graph extractor selected');
                   return {
                     extractor: createLlmGraphExtractor({
                       llmProvider: meteredLlm.llmProvider,
