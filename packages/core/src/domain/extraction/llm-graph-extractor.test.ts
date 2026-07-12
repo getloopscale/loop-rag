@@ -67,4 +67,67 @@ describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
     const extractor = createLlmGraphExtractor({ llmProvider: failing });
     await expect(extractor.extract('x')).resolves.toEqual({ entities: [], edges: [] });
   });
+
+  it('test_llm_extractor_propagates_abort_error', async () => {
+    // Cancellation is NOT swallowed — an AbortError propagates so the caller stops.
+    const aborting: LlmProvider = {
+      async generate(): Promise<LlmResponse> {
+        const err = new Error('aborted');
+        err.name = 'AbortError';
+        throw err;
+      },
+    };
+    const extractor = createLlmGraphExtractor({ llmProvider: aborting });
+    await expect(extractor.extract('x')).rejects.toThrow('aborted');
+  });
+
+  it('test_llm_extractor_dedupes_entity_across_records', async () => {
+    // Two records for the same normalized name → one node, mentionCount stays 1.
+    const dup =
+      '("entity"<|>Ada Lovelace<|>PERSON<|>first mention)##' +
+      '("entity"<|>ADA LOVELACE<|>PERSON<|>second mention)##' +
+      '<|COMPLETE|>';
+    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(dup) });
+    const { entities } = await extractor.extract('x');
+    const ada = entities.filter((e) => e.normalizedName === normalizeEntityName('ADA LOVELACE'));
+    expect(ada).toHaveLength(1);
+    expect(ada[0]?.mentionCount).toBe(1);
+  });
+
+  it('test_llm_extractor_drops_self_edge', async () => {
+    // A relationship from an entity to itself is not an edge.
+    const selfEdge =
+      '("entity"<|>SOLO<|>PERSON<|>only entity)##' +
+      '("relationship"<|>SOLO<|>SOLO<|>self reference<|>5)##' +
+      '<|COMPLETE|>';
+    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(selfEdge) });
+    const { edges } = await extractor.extract('x');
+    expect(edges).toHaveLength(0);
+  });
+
+  it('test_llm_extractor_skips_empty_normalized_entity', async () => {
+    // An entity name that normalizes to empty (control/whitespace only) is skipped.
+    const emptyName =
+      '("entity"<|>   <|>PERSON<|>blank name)##' +
+      '("entity"<|>REAL<|>PERSON<|>ok)##' +
+      '<|COMPLETE|>';
+    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(emptyName) });
+    const { entities } = await extractor.extract('x');
+    expect(entities.every((e) => e.normalizedName !== '')).toBe(true);
+    expect(entities.some((e) => e.normalizedName === normalizeEntityName('REAL'))).toBe(true);
+  });
+
+  it('test_llm_extractor_clamps_edge_weight_to_positive_integer', async () => {
+    // A sub-1 / fractional strength is clamped to a positive integer (the column is int).
+    const fractional =
+      '("entity"<|>A<|>PERSON<|>a)##' +
+      '("entity"<|>B<|>PERSON<|>b)##' +
+      '("relationship"<|>A<|>B<|>weakly related<|>0.4)##' +
+      '<|COMPLETE|>';
+    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(fractional) });
+    const { edges } = await extractor.extract('x');
+    expect(edges).toHaveLength(1);
+    expect(edges[0]?.weight).toBe(1); // Math.max(1, Math.round(0.4)) = 1
+    expect(Number.isInteger(edges[0]?.weight)).toBe(true);
+  });
 });
