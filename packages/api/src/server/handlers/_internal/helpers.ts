@@ -198,6 +198,9 @@ export function reingestMetadata(
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...existing, ...extra };
   delete next['job_id'];
+  // #104 — `ocr_gap` is a server-authoritative ingest signal; a re-ingest re-derives it
+  // (the /file path re-detects + re-sets after this; raw/url correctly leave it absent).
+  delete next['ocr_gap'];
   return next;
 }
 

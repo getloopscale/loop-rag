@@ -419,6 +419,103 @@ export const graph_edges = pgTable(
   }),
 );
 
+// ROADMAP-v5.md M0 (GraphRAG global-sensemaking, plan ADR D1/D5) — pgvector-native
+// community store. A purely-structural (no-LLM) Louvain pass clusters the entity
+// graph into hierarchical communities; each community carries its member entities
+// (via `graph_community_members`) and its intra-community-edge chunk provenance
+// (`source_chunk_ids`). `summary` + `embedding` are nullable — M1 fills them with
+// the LLM community report + its embedding, so M1 needs no migration. No Neo4j/AGE.
+export const graph_communities = pgTable(
+  'graph_communities',
+  {
+    id: text('id').primaryKey(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    // Stable within (workspace, collection, level): "<level>:<louvain community id>".
+    community_key: text('community_key').notNull(),
+    level: integer('level').notNull(),
+    // The community_key of the parent (coarser-level) community, or null at the top level.
+    parent_key: text('parent_key'),
+    size: integer('size').notNull().default(0),
+    source_chunk_ids: text('source_chunk_ids')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    // Populated by M1 (community report + embedding); nullable in M0.
+    summary: text('summary'),
+    embedding: vector('embedding'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perScopeKey: uniqueIndex('graph_communities_scope_key').on(
+      table.workspace_id,
+      table.collection_id,
+      table.level,
+      table.community_key,
+    ),
+    workspaceIdx: index('graph_communities_workspace_id').on(table.workspace_id),
+  }),
+);
+
+export const graph_community_members = pgTable(
+  'graph_community_members',
+  {
+    community_id: text('community_id')
+      .notNull()
+      .references(() => graph_communities.id, { onDelete: 'cascade' }),
+    entity_id: text('entity_id')
+      .notNull()
+      .references(() => graph_entities.id, { onDelete: 'cascade' }),
+    workspace_id: text('workspace_id').notNull().default('default'),
+    collection_id: text('collection_id').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.community_id, table.entity_id] }),
+    workspaceEntityIdx: index('graph_community_members_workspace_entity').on(
+      table.workspace_id,
+      table.entity_id,
+    ),
+  }),
+);
+
+// ROADMAP-v5.md M1 (GraphRAG global-sensemaking, plan ADR D3) — the community-report
+// cache. Keyed by a content sha over a community's stable inputs (sorted member entity
+// ids + source chunk ids), so an unchanged community reuses its LLM report across ingests
+// even though M0's `replaceCommunities` DELETE+INSERTs the community rows each pass. This
+// table SURVIVES that wipe (M0 never touches it). `embedding` is the report-text vector
+// used by M2's `strategy:'global'`. Workspace-scoped (Model-B). No LLM cost is re-paid on
+// a sha hit.
+export const graph_community_reports = pgTable(
+  'graph_community_reports',
+  {
+    id: text('id').primaryKey(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    // sha256(sorted member_entity_ids + sorted source_chunk_ids) — the reuse cache key.
+    report_sha: text('report_sha').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    full_content: text('full_content').notNull(),
+    findings: jsonb('findings').notNull().default(sql`'[]'::jsonb`),
+    embedding: vector('embedding'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perScopeSha: uniqueIndex('graph_community_reports_scope_sha').on(
+      table.workspace_id,
+      table.collection_id,
+      table.report_sha,
+    ),
+    workspaceIdx: index('graph_community_reports_workspace_id').on(table.workspace_id),
+  }),
+);
+
 // r4-api-elements (R4.1.7): structural document elements (title/text/code/
 // table/figure/caption) with a char_index or bbox location. Sole writer is the
 // element-ingest orchestrator at the document-creation boundary; read-only API.

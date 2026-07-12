@@ -1,0 +1,23 @@
+/**
+ * #104 — shared binary-connector extraction: `fileToText` + image-only-PDF `ocr_gap`
+ * detection in ONE place, so the 5 binary connectors (S3/Box/Dropbox/GitHub/M365) stay
+ * DRY. The connector `fetch()` is the only point that holds the PDF `buf` (needed for the
+ * page-count heuristic), so detection runs here and rides on `SourceContent.ocr_gap` →
+ * threaded into `metadata.ocr_gap` by `connector-sync`. Detection is fail-soft
+ * (`detectPdfOcrGap` returns false on any error) — a connector never fails a sync over it.
+ */
+import type { SourceContent } from 'looprag/connectors';
+
+import { fileToText } from '../ingest/file-to-text.js';
+import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
+
+/** Extract a source's text and flag an image-only / scanned PDF (`ocr_gap`). */
+export async function extractConnectorSource(
+  buf: Buffer,
+  mimeType: string,
+  name: string,
+): Promise<SourceContent> {
+  const text = await fileToText(buf, mimeType, name);
+  const ocrGap = await detectPdfOcrGap({ mime: mimeType, buf, text });
+  return { text, mimeType, ...(ocrGap ? { ocr_gap: true } : {}) };
+}

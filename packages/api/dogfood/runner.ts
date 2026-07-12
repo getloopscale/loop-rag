@@ -34,13 +34,14 @@ import { createPostgresDocumentsRepository } from '../src/server/store/documents
 import { createJsonLogger } from '../src/server/shared/logger.js';
 import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
-import { createGraphStore, createHeuristicExtractor } from 'looprag/pipeline';
+import { createCommunityStore, createGraphStore, createHeuristicExtractor } from 'looprag/pipeline';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
 import type { McpInvoker } from './_helpers/mcp-invoker.js';
 import { buildScenarioContext, type ScenarioContext } from './_helpers/scenario-context.js';
 import { isPgBoundSlug } from './_helpers/pg-bound-slugs.js';
 import { detectRegressions } from './_helpers/regression.js';
+import { computeGqsr, costPer1kChunks } from './_helpers/gqsr.js';
 import { meteringEmbedder, meteringLlmProvider } from './metering.js';
 import { costUsd, percentile } from './pricing.js';
 
@@ -259,6 +260,15 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
             graphExtraction: true,
             graphStore: createGraphStore(pool),
             extractor: createHeuristicExtractor(),
+            // ROADMAP-v5 M3 (ADR-M3-1): also build M0 communities + M1 reports in the harness so
+            // `strategy:'global'` (s017) has data to attempt a global answer. Reuses the metered
+            // LLM + embedder so report cost flows through the ledger. Best-effort; off in prod
+            // unless the flags are set, but always on in the dogfood harness (mirrors worker.ts).
+            graphCommunities: true,
+            communityStore: createCommunityStore(pool),
+            graphCommunityReports: true,
+            llmProvider: meteredLlm.llmProvider,
+            reportEmbedder: meteredEmbedder.embedder,
           }),
           logger: workerLogger,
         });
@@ -444,6 +454,13 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
     const cost =
       costUsd(embedUsage.tokensIn, 0, meteredEmbedder.embedder.model) +
       costUsd(llmUsage.promptTokens, llmUsage.completionTokens, DEFAULT_LLM_MODEL);
+    // ROADMAP-v5 M3: aggregate the north-star GQSR + the cost-per-1k-chunks satellite from the
+    // scenarios that reported global-query counts (honest ~0 today given M2's NO-GO).
+    const globalQueries = results.reduce((a, r) => a + (r.global_queries ?? 0), 0);
+    const globalAccepted = results.reduce((a, r) => a + (r.global_accepted ?? 0), 0);
+    const chunksIngested = results.reduce((a, r) => a + (r.chunks_ingested ?? 0), 0);
+    const { gqsr, gqsr_global_queries, gqsr_accepted } = computeGqsr(globalQueries, globalAccepted);
+    const cost_per_1k_chunks = costPer1kChunks(cost, chunksIngested);
     const payload: EvidencePayload = {
       verdict,
       slice,
@@ -455,7 +472,12 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       openai_cost_usd: cost,
       latency_p50_ms: percentile(latencies, 50),
       latency_p95_ms: percentile(latencies, 95),
-      summary: `${results.length} scenario(s); ${passed} sub-case(s) passed, ${failed} failed; regression=${regression.new_failures.length}; openai=$${cost.toFixed(8)} (${tokensIn}in/${tokensOut}out); p95=${percentile(latencies, 95)}ms`,
+      gqsr,
+      gqsr_global_queries,
+      gqsr_accepted,
+      cost_per_1k_chunks,
+      chunks_ingested: chunksIngested,
+      summary: `${results.length} scenario(s); ${passed} sub-case(s) passed, ${failed} failed; regression=${regression.new_failures.length}; gqsr=${gqsr.toFixed(2)} (${gqsr_accepted}/${gqsr_global_queries}); openai=$${cost.toFixed(8)} (${tokensIn}in/${tokensOut}out); p95=${percentile(latencies, 95)}ms`,
     };
     await writeEvidence(payload, { projectRoot: opts.projectRoot });
   }

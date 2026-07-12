@@ -29,6 +29,10 @@ export interface SourceRef {
 export interface SourceContent {
   readonly text: string;
   readonly mimeType: string;
+  /** #104 — set true by a binary connector when the source is an image-only / scanned
+   * PDF (extracted text ≪ page count); threaded to the document's `metadata.ocr_gap`.
+   * Optional + additive: HTML-text connectors and non-PDF sources omit it. */
+  readonly ocr_gap?: boolean;
 }
 
 /** The result of a discover pass — the sources plus the next incremental cursor. */
