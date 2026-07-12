@@ -37,6 +37,12 @@ function recordingStore(): { store: GraphStore; upserted: GraphEntityInput[] } {
     async countByWorkspace(): Promise<{ entities: number; edges: number }> {
       return { entities: 0, edges: 0 };
     },
+    async getCachedExtraction() {
+      return null;
+    },
+    async putCachedExtraction() {
+      /* no-op stub */
+    },
   };
   return { store, upserted };
 }
