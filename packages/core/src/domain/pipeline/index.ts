@@ -107,6 +107,8 @@ export { createCommunityStore, type CommunityStore } from '../graph-store/index.
 export {
   createHeuristicExtractor,
   createLlmGraphExtractor,
+  extractionSha,
+  DEFAULT_ENTITY_TYPES,
   type GraphExtractor,
   type LlmGraphExtractorOptions,
 } from '../extraction/index.js';
