@@ -125,6 +125,8 @@ describeIntegration('ingest × graph extraction (M19 T2.2)', () => {
       upsertEntities: () => Promise.reject(new GraphStoreError('boom')),
       upsertEdges: () => Promise.resolve(0),
       countByWorkspace: () => Promise.resolve({ entities: 0, edges: 0 }),
+      getCachedExtraction: () => Promise.resolve(null),
+      putCachedExtraction: () => Promise.resolve(),
     };
     const pipeline = createAnswerPipeline(
       makeDeps(pool, { extractor: createHeuristicExtractor(), graphStore: throwingStore, graphExtraction: true }),
