@@ -85,6 +85,47 @@ describe('extractStage — async extractor support (ROADMAP-v6 M0 T0.1)', () => 
     );
     expect(upserted[0]?.type).toBe('person');
   });
+
+  it('test_extract_stage_threads_edge_description', async () => {
+    // ROADMAP-v6 M2 — an ExtractedEdge description must reach GraphEdgeInput.description.
+    const describedExtractor: GraphExtractor = {
+      extract(_text: string): Promise<Extraction> {
+        return Promise.resolve({
+          entities: [
+            { name: 'Ada', normalizedName: 'ada', mentionCount: 1 },
+            { name: 'Babbage', normalizedName: 'babbage', mentionCount: 1 },
+          ],
+          edges: [{ srcNormalizedName: 'ada', dstNormalizedName: 'babbage', weight: 5, description: 'worked with' }],
+        });
+      },
+    };
+    const edgeInputs: import('../../graph-store/index.js').GraphEdgeInput[] = [];
+    const store: GraphStore = {
+      async upsertEntities(_s, entities): Promise<Map<string, string>> {
+        const m = new Map<string, string>();
+        for (const e of entities) m.set(e.normalizedName, `id_${e.normalizedName}`);
+        return m;
+      },
+      async upsertEdges(_s, edges): Promise<number> {
+        edgeInputs.push(...edges);
+        return edges.length;
+      },
+      async countByWorkspace() {
+        return { entities: 0, edges: 0 };
+      },
+      async getCachedExtraction() {
+        return null;
+      },
+      async putCachedExtraction() {
+        /* no-op */
+      },
+    };
+    await extractStage(
+      { extractor: describedExtractor, graphStore: store, pool: stubPool('Ada Babbage') as never },
+      { doc_id: 'doc_1', collection_id: 'col_1' },
+    );
+    expect(edgeInputs[0]?.description).toBe('worked with');
+  });
 });
 
 // ROADMAP-v6 M1 (T2.1) — the LLM cache path + fail-closed token ceiling.

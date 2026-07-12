@@ -67,6 +67,36 @@ describe('createLlmGraphExtractor — gleaning (ROADMAP-v6 M2 T1.1)', () => {
     expect(sp.calls()).toBe(1); // exactly one generate — M0 behavior
   });
 
+  it('test_gleaning_two_continue_rounds_when_loop_says_yes', async () => {
+    // maxGleanings=2 + the model keeps saying 'Y' → TWO CONTINUE rounds run. This pins
+    // the loop arithmetic (round >= maxGleanings-1): initial + CONTINUE + LOOP('Y') +
+    // CONTINUE + break(last round) = 4 calls, all three entities present.
+    const GLEAN2 = '("entity"<|>LOVELACE<|>PERSON<|>c)##<|COMPLETE|>';
+    const sp = scriptedProvider([
+      { text: ROUND1, tokens: 1 }, // initial
+      { text: GLEAN, tokens: 1 }, // CONTINUE round 0
+      { text: 'Y', tokens: 1 }, // LOOP → keep going
+      { text: GLEAN2, tokens: 1 }, // CONTINUE round 1 (last → break, no LOOP after)
+    ]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 2 });
+    const { entities } = await extractor.extract('text');
+    expect(sp.calls()).toBe(4);
+    const names = entities.map((e) => e.normalizedName).sort();
+    expect(names).toEqual([normalizeEntityName('ADA'), normalizeEntityName('BABBAGE'), normalizeEntityName('LOVELACE')].sort());
+  });
+
+  it('test_gleaning_garbage_loop_answer_is_treated_as_stop', async () => {
+    // A non-Y loop answer (not a clean Y/N) is fail-soft → treated as "done" (stop).
+    const sp = scriptedProvider([
+      { text: ROUND1, tokens: 1 },
+      { text: GLEAN, tokens: 1 }, // CONTINUE round 0
+      { text: 'maybe?', tokens: 1 }, // LOOP → not 'Y' → stop
+    ]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 2 });
+    await extractor.extract('text');
+    expect(sp.calls()).toBe(3); // stopped after the garbage answer, NOT a 2nd CONTINUE
+  });
+
   it('test_gleaning_stops_on_no_answer', async () => {
     // maxGleanings=2: round1, CONTINUE(round0), LOOP→'N' stops before round1's CONTINUE.
     const sp = scriptedProvider([
@@ -113,9 +143,21 @@ describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
 
   it('test_llm_extractor_maps_relationship_description_onto_edge', async () => {
     // ROADMAP-v6 M2 — the parsed relationship description flows onto the edge.
-    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(RESPONSE) });
+    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(RESPONSE), maxGleanings: 0 });
     const { edges } = await extractor.extract('some text');
     expect(edges[0]?.description).toBe('wrote programs for');
+  });
+
+  it('test_gleaning_upgrades_empty_edge_description_across_rounds', async () => {
+    // Round 1 names the edge without a description; a gleaning round describes the same
+    // pair → the dedup upgrades the empty description to the non-empty one.
+    const noDesc = '("entity"<|>ADA<|>PERSON<|>a)##("entity"<|>ENGINE<|>ORGANIZATION<|>e)##("relationship"<|>ADA<|>ENGINE<|><|>7)##<|COMPLETE|>';
+    const withDesc = '("relationship"<|>ADA<|>ENGINE<|>designed and programmed<|>7)##<|COMPLETE|>';
+    const sp = scriptedProvider([{ text: noDesc, tokens: 1 }, { text: withDesc, tokens: 1 }]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 1 });
+    const { edges } = await extractor.extract('text');
+    expect(edges).toHaveLength(1);
+    expect(edges[0]?.description).toBe('designed and programmed');
   });
 
   it('test_llm_extractor_drops_orphan_edges', async () => {

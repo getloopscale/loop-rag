@@ -804,11 +804,17 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           ...(graphExtractionLlm
             ? {
                 graphExtractionLlm: true,
-                // The cache is provider-scoped: the LLM provider (the axis that changes
-                // the extraction output) is folded into the sha so flipping
-                // THEORAG_LLM_PROVIDER yields a cache MISS, never a stale cross-provider hit.
+                // The cache is provider- AND gleaning-scoped: both the LLM provider and
+                // the gleaning depth change the extraction output, so both are folded into
+                // the sha's config component. Flipping THEORAG_LLM_PROVIDER or raising
+                // THEORAG_GRAPH_EXTRACTION_GLEANINGS yields a cache MISS on re-ingest —
+                // never a stale extraction from the old config (ROADMAP-v6 M1/M2).
                 extractionCacheKey: (text: string) =>
-                  extractionSha(text, DEFAULT_ENTITY_TYPES, (deps.env['THEORAG_LLM_PROVIDER'] ?? 'openai').toLowerCase()),
+                  extractionSha(
+                    text,
+                    DEFAULT_ENTITY_TYPES,
+                    `${(deps.env['THEORAG_LLM_PROVIDER'] ?? 'openai').toLowerCase()}:g${extractionGleanings}`,
+                  ),
                 extractionLastUsage,
                 ...(extractionTokenCap !== undefined ? { extractionTokenCap } : {}),
               }
