@@ -9,6 +9,7 @@
  * strategy is never overridden; (4) a classifier error fails soft to the default (no 500).
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
+import type { AnswerDelta, AnswerOptions, Pipeline } from '@usetheo/rag/pipeline';
 import type { QueryClassifier } from '@usetheo/rag/query-classifier';
 import { createHeuristicQueryClassifier } from '@usetheo/rag/query-classifier';
 import type { Retriever } from '@usetheo/rag/retrievers';
@@ -17,6 +18,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '../auth/auth-verifier.js';
 import { createInMemoryCollectionsRepository } from '../store/collections-store.js';
 import type { AnalyticsSink, QueryEvent } from '../store/analytics-sink.js';
+import { registerAnswersStreamRoute } from './answers-stream.js';
 import { registerRetrievalsRoutes } from './retrievals.js';
 
 type AppT = OpenAPIHono<{ Variables: { principal: Principal } }>;
@@ -139,6 +141,39 @@ describe('query router — HTTP handler boundary (ROADMAP-v7 M0)', () => {
     expect(res.status).toBe(200);
     expect(cap.lastStrategy()).toBe('hybrid');
     expect(rec.events.at(-1)?.query_router_class).toBeUndefined(); // router did not run
+  });
+
+  it('test_stream_endpoint_has_router_parity', async () => {
+    // /v1/answers/stream must route identically to /v1/answers (the review MEDIUM): an omitted-strategy
+    // global query auto-selects 'global' on the streaming sibling too.
+    let captured: AnswerOptions | undefined;
+    const done: AnswerDelta = { type: 'done', id: 'a', trace_id: 't', created_at: '' };
+    const pipeline = {
+      async *answerStream(_q: string, o?: AnswerOptions): AsyncGenerator<AnswerDelta> {
+        captured = o;
+        yield done;
+      },
+    } as unknown as Pipeline;
+    const collectionsRepo = createInMemoryCollectionsRepository();
+    const collection = await collectionsRepo.create(PRINCIPAL.workspaceId, { name: 'c' });
+    const app: AppT = new OpenAPIHono<{ Variables: { principal: Principal } }>();
+    app.use('*', async (c, next) => {
+      c.set('principal', PRINCIPAL);
+      await next();
+    });
+    registerAnswersStreamRoute(app as unknown as OpenAPIHono, {
+      collectionsRepo,
+      pipeline,
+      analyticsSink: rec.sink,
+      queryClassifier: createHeuristicQueryClassifier(),
+    });
+    const res = await app.request('/v1/answers/stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: collection.id, question: 'What are the overarching themes across the documents?' }),
+    });
+    await res.text(); // drain the SSE stream so the pump runs to completion
+    expect(captured?.strategy).toBe('global'); // the router auto-selected global on the stream path
   });
 
   it('test_classifier_error_fails_soft_to_default', async () => {
