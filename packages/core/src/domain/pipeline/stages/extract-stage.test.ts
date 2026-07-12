@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { GraphEntityInput, GraphScope, GraphStore } from '../../graph-store/index.js';
+import type { CachedExtraction, GraphEntityInput, GraphScope, GraphStore } from '../../graph-store/index.js';
 import type { Extraction, GraphExtractor } from '../../extraction/index.js';
 
 import { extractStage } from './extract-stage.js';
@@ -84,5 +84,112 @@ describe('extractStage — async extractor support (ROADMAP-v6 M0 T0.1)', () => 
       { doc_id: 'doc_1', collection_id: 'col_1' },
     );
     expect(upserted[0]?.type).toBe('person');
+  });
+});
+
+// ROADMAP-v6 M1 (T2.1) — the LLM cache path + fail-closed token ceiling.
+function stubPoolMulti(texts: string[]) {
+  return {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    query: async (): Promise<any> => ({
+      rows: texts.map((t, i) => ({ id: `chk_${i}`, text: t, workspace_id: 'ws_1', collection_id: 'col_1' })),
+    }),
+  };
+}
+
+function cachingStore(): GraphStore {
+  const cache = new Map<string, CachedExtraction>();
+  return {
+    async upsertEntities(_s: GraphScope, entities): Promise<Map<string, string>> {
+      const m = new Map<string, string>();
+      for (const e of entities) m.set(e.normalizedName, `id_${e.normalizedName}`);
+      return m;
+    },
+    async upsertEdges(): Promise<number> {
+      return 0;
+    },
+    async countByWorkspace() {
+      return { entities: 0, edges: 0 };
+    },
+    async getCachedExtraction(scope, sha) {
+      return cache.get(`${scope.collectionId}:${sha}`) ?? null;
+    },
+    async putCachedExtraction(scope, sha, ext) {
+      cache.set(`${scope.collectionId}:${sha}`, ext);
+    },
+  };
+}
+
+/** A GraphExtractor that counts calls + writes token usage to `lastUsage`. */
+function countingExtractor(lastUsage: { total: number }, tokensPerCall = 10) {
+  let calls = 0;
+  const extractor: GraphExtractor = {
+    async extract(text: string): Promise<Extraction> {
+      calls += 1;
+      lastUsage.total = tokensPerCall;
+      return { entities: [{ name: text, normalizedName: text.toLowerCase(), mentionCount: 1 }], edges: [] };
+    },
+  };
+  return { extractor, calls: () => calls };
+}
+
+describe('extractStage — LLM cache + ceiling (ROADMAP-v6 M1 T2.1)', () => {
+  it('test_extract_stage_reuses_cached_extraction_zero_llm', async () => {
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage);
+    const deps = {
+      extractor: c.extractor,
+      graphStore: store,
+      pool: stubPoolMulti(['Ada', 'Babbage']) as never,
+      cacheKey: (t: string) => `sha_${t}`,
+      lastUsage,
+    };
+    const first = await extractStage(deps, { doc_id: 'd', collection_id: 'col_1' });
+    expect(first.generated).toBe(2);
+    expect(first.reused).toBe(0);
+    expect(c.calls()).toBe(2);
+
+    // Second run over the same chunks → all reused, ZERO new LLM calls.
+    const second = await extractStage(deps, { doc_id: 'd', collection_id: 'col_1' });
+    expect(second.generated).toBe(0);
+    expect(second.reused).toBe(2);
+    expect(c.calls()).toBe(2); // unchanged — no new extract calls
+  });
+
+  it('test_extract_stage_halts_fail_closed_on_token_cap', async () => {
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage, 10);
+    // Cap of 10: the first chunk spends the budget (tokensUsed 0→10); the second
+    // sees tokensUsed(10) >= cap(10) and halts fail-closed BEFORE any new LLM call.
+    const res = await extractStage(
+      {
+        extractor: c.extractor,
+        graphStore: store,
+        pool: stubPoolMulti(['A', 'B', 'C']) as never,
+        cacheKey: (t: string) => `sha_${t}`,
+        lastUsage,
+        tokenCap: 10,
+      },
+      { doc_id: 'd', collection_id: 'col_1' },
+    );
+    expect(res.halted).toBe(true);
+    expect(res.generated).toBe(1); // only the first chunk extracted before the cap
+    expect(c.calls()).toBe(1);
+  });
+
+  it('test_heuristic_path_unchanged_when_no_cacheKey', async () => {
+    // No cacheKey → no cache metrics, no cache calls (heuristic path preserved).
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage);
+    const res = await extractStage(
+      { extractor: c.extractor, graphStore: store, pool: stubPoolMulti(['X']) as never },
+      { doc_id: 'd', collection_id: 'col_1' },
+    );
+    expect(res.generated).toBeUndefined();
+    expect(res.reused).toBeUndefined();
+    expect(res.entity_count).toBe(1);
   });
 });
