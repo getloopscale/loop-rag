@@ -40,7 +40,7 @@ explicit one. First runtime query classification in the codebase; the LLM classi
 | `packages/api/src/server/handlers/retrievals.ts` | ~279 | 2026-07-11 | The `/v1/retrievals` handler — same intercept before dispatch. |
 | `packages/api/src/server/app.ts` | ~625 | recent | Composition root: read the flag (`isEnvFlagTrue`), select the classifier, thread it into the answer/retrieval handler deps. |
 | `packages/api/src/server/store/analytics-sink.ts` | ~94 | recent | Add `query_router_class` / `query_router_fallback` optional fields to `QueryEvent`. |
-| `packages/api/tests/integration/query-router.integration.test.ts` | 0 (NEW) | — | The integration test: omitted-strategy global-shaped query auto-selects global; off-by-default is a no-op; classifier error degrades to default. |
+| `packages/api/src/server/handlers/query-router.test.ts` | 0 (NEW) | — | The boundary test: omitted-strategy global-shaped query auto-selects global; off-by-default is a no-op; classifier error degrades to default; streaming parity. **Note:** shipped as a co-located handler-boundary test (deterministic stubs, no PG) rather than the originally-planned `tests/integration/…` path — routing is an HTTP-boundary concern, not a DB concern, so the real intercept + wiring is exercised without real Postgres. |
 
 ### Current callers / dependents
 
