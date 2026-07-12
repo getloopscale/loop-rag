@@ -18,9 +18,14 @@ describe('computeGqsr', () => {
     expect(computeGqsr(2, -1).gqsr_accepted).toBe(0);
   });
 
-  it('honest_no_go_reads_zero', () => {
-    // M2 NO-GO: 1 global query, 0 accepted (fell back to vector) → GQSR 0
+  it('one_query_zero_accepted_reads_zero', () => {
+    // a global query whose global path fell back to vector (no community report) → not accepted → 0
     expect(computeGqsr(1, 0).gqsr).toBe(0);
+  });
+
+  it('one_query_one_accepted_reads_one', () => {
+    // the entity-rich s017 case: the global path provably returned a report → accepted → GQSR 1
+    expect(computeGqsr(1, 1).gqsr).toBe(1);
   });
 });
 
