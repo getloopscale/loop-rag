@@ -60,8 +60,9 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
         const chk = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM chunks WHERE collection_id = $1', [seed.collectionId]);
         communitiesPopulated = Number(com.rows[0]?.n ?? '0') > 0;
         chunksIngested = Number(chk.rows[0]?.n ?? '0');
-        // Honest: this legitimately FAILS today (M2 NO-GO). Recorded, WARN-only — the GQSR reads 0.
-        return { name: 'graph_communities_populated', passed: communitiesPopulated, ...(communitiesPopulated ? {} : { error: `no communities for collection (M2 NO-GO: heuristic extractor forms none over this corpus)` }) };
+        // Informative, WARN-only. On this entity-rich corpus a community forms → this PASSES. On the M2
+        // stage-1 thematic-prose corpus (no entities) none forms → it reads false. Not the accept criterion.
+        return { name: 'graph_communities_populated', passed: communitiesPopulated, ...(communitiesPopulated ? {} : { error: `no communities for collection (entity-poor corpus: heuristic extractor formed none — global would fall back to vector)` }) };
       } finally {
         await pool.end();
       }
