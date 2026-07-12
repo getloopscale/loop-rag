@@ -22,6 +22,16 @@ export interface ExtractStageDeps {
   readonly extractor: GraphExtractor;
   readonly graphStore: GraphStore;
   readonly pool: Pool;
+  /** ROADMAP-v6 M1 — when present, the LLM cache path is active: each chunk's
+   * extraction is looked up by `cacheKey(text)` (hit → zero LLM), else extracted +
+   * cached. Absent (heuristic path) → no caching, unchanged behavior. */
+  readonly cacheKey?: (text: string) => string;
+  /** ROADMAP-v6 M1 — per-run token ceiling; extraction halts fail-closed once
+   * `tokensUsed >= tokenCap` (already-extracted rows intact). */
+  readonly tokenCap?: number;
+  /** ROADMAP-v6 M1 — the extractor's `onUsage` writes the last call's token count
+   * here so the stage can meter it. Shared mutable ref set by the composition root. */
+  readonly lastUsage?: { total: number };
 }
 
 export interface ExtractStageTarget {
@@ -51,8 +61,45 @@ export async function extractStage(
 
   let entity_count = 0;
   let edge_count = 0;
+  let generated = 0;
+  let reused = 0;
+  let tokensUsed = 0;
+  let halted = false;
+
   for (const chunk of chunks.rows) {
-    const { entities, edges } = await deps.extractor.extract(chunk.text);
+    let entities;
+    let edges;
+
+    if (deps.cacheKey !== undefined) {
+      // ROADMAP-v6 M1 — LLM cache path: reuse on a content-sha hit (zero LLM).
+      const sha = deps.cacheKey(chunk.text);
+      const cached = await deps.graphStore.getCachedExtraction(scope, sha);
+      if (cached !== null) {
+        entities = cached.entities;
+        edges = cached.edges;
+        reused += 1;
+      } else {
+        // Fail-closed ceiling: stop making NEW LLM calls once the cap is reached
+        // (already-extracted + cached rows stay intact).
+        if (deps.tokenCap !== undefined && tokensUsed >= deps.tokenCap) {
+          halted = true;
+          break;
+        }
+        const extraction = await deps.extractor.extract(chunk.text);
+        entities = extraction.entities;
+        edges = extraction.edges;
+        const chunkTokens = deps.lastUsage?.total ?? 0;
+        tokensUsed += chunkTokens;
+        generated += 1;
+        await deps.graphStore.putCachedExtraction(scope, sha, { entities, edges, tokens: chunkTokens });
+      }
+    } else {
+      // Heuristic (or uncached) path — unchanged behavior.
+      const extraction = await deps.extractor.extract(chunk.text);
+      entities = extraction.entities;
+      edges = extraction.edges;
+    }
+
     if (entities.length === 0) continue;
 
     const idByName = await deps.graphStore.upsertEntities(scope, entities);
@@ -67,5 +114,8 @@ export async function extractStage(
     }
     if (edgeInputs.length > 0) edge_count += await deps.graphStore.upsertEdges(scope, edgeInputs);
   }
-  return { entity_count, edge_count };
+
+  return deps.cacheKey !== undefined
+    ? { entity_count, edge_count, generated, reused, tokensUsed, halted }
+    : { entity_count, edge_count };
 }
