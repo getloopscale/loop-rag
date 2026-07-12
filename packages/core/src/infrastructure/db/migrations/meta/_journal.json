@@ -134,6 +134,20 @@
       "when": 1783714797079,
       "tag": "0018_graph_store",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1783854479905,
+      "tag": "0019_fat_albert_cleary",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1783857380998,
+      "tag": "0020_nostalgic_screwball",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,10 @@ describe('RetrievalStrategySchema', () => {
     expect(RetrievalStrategySchema.safeParse('graph').success).toBe(true);
   });
 
+  it('accepts global (ROADMAP-v5 M2)', () => {
+    expect(RetrievalStrategySchema.safeParse('global').success).toBe(true);
+  });
+
   it('still accepts the existing strategies', () => {
     for (const s of ['vector', 'keyword', 'hybrid'] as const) {
       expect(RetrievalStrategySchema.safeParse(s).success).toBe(true);
@@ -21,7 +25,7 @@ describe('RetrievalStrategySchema', () => {
     expect(RetrievalStrategySchema.safeParse('ftp').success).toBe(false);
   });
 
-  it('exposes exactly the four strategies', () => {
-    expect([...RetrievalStrategySchema.options].sort()).toEqual(['graph', 'hybrid', 'keyword', 'vector']);
+  it('exposes exactly the five strategies', () => {
+    expect([...RetrievalStrategySchema.options].sort()).toEqual(['global', 'graph', 'hybrid', 'keyword', 'vector']);
   });
 });

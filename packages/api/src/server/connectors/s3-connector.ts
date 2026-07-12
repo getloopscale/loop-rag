@@ -27,8 +27,9 @@ import type {
   SourceRef,
 } from 'looprag/connectors';
 
-import { fileToText, FileParseError } from '../ingest/file-to-text.js';
+import { FileParseError } from '../ingest/file-to-text.js';
 
+import { extractConnectorSource } from './_connector-extract.js';
 import { SourceUnavailableError } from './connector-sync.js';
 import { S3ObjectNotFoundError, S3ObjectTooLargeError, type S3SourceClient } from './s3-client.js';
 
@@ -94,8 +95,7 @@ export function createS3Connector(client: S3SourceClient): Connector {
       // propagate and fail the run fail-closed (cursor intact for a retry).
       try {
         const buf = await client.fetch(ref.externalId);
-        const text = await fileToText(buf, ref.mimeType, ref.name);
-        return { text, mimeType: ref.mimeType };
+        return await extractConnectorSource(buf, ref.mimeType, ref.name);
       } catch (err) {
         if (
           err instanceof S3ObjectNotFoundError ||

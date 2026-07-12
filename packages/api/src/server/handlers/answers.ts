@@ -64,7 +64,7 @@ export const AnswerRequestSchema = z
     question: z.string().max(8192),
     collection_id: z.string().min(1),
     // M23: retriever selection on the ask path, identical enum to /v1/retrievals.
-    // Default 'vector' → existing callers unchanged; graph fail-closes to vector
+    // Default 'vector' → existing callers unchanged; graph + global fail-close to vector
     // via the injected dispatcher (createDispatchingRetriever + graphWithVectorFallback).
     strategy: RetrievalStrategySchema.default('vector'),
     top_k: z.number().int().min(1).max(50).default(5),
@@ -135,7 +135,7 @@ const oaErr = oz.object({ error: oz.string() }).passthrough();
 export const answersRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph']).optional().openapi({ description: 'M23: retriever selection on the ask path (vector/keyword/hybrid/graph). Default vector. graph fail-closes to vector when the graph store is empty or traversal errors.' }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional().openapi({ description: 'M23: retriever selection on the ask path (vector/keyword/hybrid/graph/global). Default vector. graph + global fail-close to vector when the graph store is empty or traversal errors.' }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
     responses: {
       200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPKNOWLEDGE_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
@@ -323,7 +323,7 @@ export function registerAnswersRoutes(
       const answer = await pipeline.answer(req.question, {
         top_k: req.top_k,
         // M23 — honor the selected retriever; the pipeline's dispatcher routes it
-        // (graph fail-closes to vector). Default 'vector' via the schema.
+        // (graph + global fail-close to vector). Default 'vector' via the schema.
         strategy: req.strategy,
         collection: req.collection_id,
         // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
