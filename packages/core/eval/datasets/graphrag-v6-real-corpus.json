@@ -1,0 +1,36 @@
+{
+  "documents": [
+    {
+      "id": "doc-computing-1",
+      "text": "Alan Turing joined the Government Code and Cypher School at Bletchley Park in 1939. At Bletchley Park, Turing designed the Bombe, an electromechanical machine that helped break the German Enigma cipher. Turing worked alongside Gordon Welchman, who improved the Bombe with a diagonal board. The codebreaking effort at Bletchley Park shortened the Second World War and laid practical foundations for later computing machines."
+    },
+    {
+      "id": "doc-computing-2",
+      "text": "Before the war, Alan Turing published a 1936 paper introducing the Turing machine, an abstract model of computation. The Turing machine formalized the notion of an algorithm and proved that some problems are undecidable. Alonzo Church reached a related result with the lambda calculus, and together the Church-Turing thesis argued that these models capture everything that is effectively computable. Kurt Godel's incompleteness theorems had earlier shaped this landscape of what mathematics can and cannot decide."
+    },
+    {
+      "id": "doc-computing-3",
+      "text": "The ENIAC was built at the University of Pennsylvania by John Mauchly and J. Presper Eckert, and it was completed in 1945. ENIAC was a large electronic digital computer that used thousands of vacuum tubes. John von Neumann became a consultant to the ENIAC project and drew on its lessons. Mauchly and Eckert later left Pennsylvania to found a company and build the UNIVAC, a commercial successor to ENIAC."
+    },
+    {
+      "id": "doc-computing-4",
+      "text": "In 1945 John von Neumann wrote the First Draft of a Report on the EDVAC. The EDVAC report described a stored-program computer in which instructions and data share the same memory. This stored-program idea became known as the von Neumann architecture and influenced nearly every computer that followed, including the UNIVAC and the Manchester machines. Eckert and Mauchly had discussed similar stored-program concepts during the ENIAC project."
+    },
+    {
+      "id": "doc-computing-5",
+      "text": "At the University of Manchester, Frederic Williams and Tom Kilburn built the Manchester Baby, which ran its first stored program in 1948. The Manchester Baby used the Williams tube, a cathode-ray-tube memory invented by Frederic Williams, to hold its stored program. Alan Turing joined the University of Manchester afterward and worked on software for the Manchester machines, connecting the Bletchley Park codebreaker to the new stored-program era that von Neumann's EDVAC report had described."
+    },
+    {
+      "id": "doc-computing-6",
+      "text": "Grace Hopper joined the Harvard team that operated the Harvard Mark I, a large electromechanical calculator built with support from IBM. Grace Hopper later worked on the UNIVAC for the Eckert-Mauchly company and developed the first compiler, a program that translates human-readable code into machine instructions. Hopper's compiler work led toward the COBOL programming language and made the UNIVAC and its successors far easier to program."
+    },
+    {
+      "id": "doc-computing-7",
+      "text": "Claude Shannon published a 1948 paper founding information theory, which measured information in bits. Shannon had earlier shown, in his master's thesis, that Boolean algebra could describe electrical switching circuits, a result that underpins all digital computers including ENIAC and the Manchester Baby. Shannon and von Neumann both spent time thinking about the limits of computation and communication, and Shannon's bit became the fundamental unit that von Neumann architecture machines manipulate."
+    },
+    {
+      "id": "doc-computing-8",
+      "text": "IBM grew from tabulating machines into a computing company and supported the Harvard Mark I on which Grace Hopper worked. IBM competed with the Eckert-Mauchly UNIVAC line in the early commercial computer market. Many of the ideas these companies commercialized traced back to the stored-program architecture of von Neumann's EDVAC report and to the theoretical foundations laid by Alan Turing and Claude Shannon."
+    }
+  ]
+}
