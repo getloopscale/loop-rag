@@ -1,0 +1,253 @@
+# ROADMAP v7 — Global-sensemaking in production (router + recall + trust)
+
+> Strategic roadmap for taking the v6 result — `strategy:'global'` reopened the GraphRAG gate with a **GO**
+> and moved **GQSR 0 → 0.3667** on a real corpus (`v0.0.0-rc.73`) — from a **manual, opt-in, 0.37-recall**
+> capability to a **trustworthy, auto-selected, more-precise** one **in production**. Three arcs: a
+> **query-class router** that auto-selects `strategy:'global'` (the relax pre-condition the v6 M5 posture
+> doc flagged as "not yet built", always fail-closing to vector), a **recall-quality** push above the v6
+> 0.37 baseline (entity-type taxonomy, gleaning depth, hierarchical communities — feeding the SAME Louvain
+> clusterer), and **trust/observability** (fallback metrics, router-decision traces, per-collection
+> auto-extractor-selection, an evidence-gated posture re-decision).
+> Driven by `cycle-roadmap` → `cycle-auto-plan` (one full discover→plan→implement→review→release pass per
+> milestone).
+
+> **Format contract** (per `.claude/rules/cycle-roadmap.md`): each milestone is `## M<N> — [ ] <name>`
+> with Objective + Definition of Done + Dependencies. The implementing plan carries `milestone_id: M<N>`
+> in its frontmatter; `cycle-release` flips `[ ] → [x]` post-merge and writes
+> `.claude/knowledge-base/roadmap-runs/M<N>-{date}.md` (v7 milestones live in THIS file, not `ROADMAP.md`
+> — flip with `--roadmap ROADMAP-v7.md`, or manually with a roadmap-runs audit file as v5/v6 did).
+
+> **Kind:** strategic successor to `ROADMAP-v6.md` (LLM entity extraction — COMPLETE + RELEASED in
+> `v0.0.0-rc.73`, M0-M5 all `[x]`). Authored 2026-07-12 via a focused strategic scoping interview
+> (`.claude/knowledge-base/grills/global-sensemaking-production-v7-roadmap-grill.md`).
+
+## Why v7, why now
+
+v6 proved the mechanism: with the LLM extractor, `strategy:'global'` beats the default retrievers on
+global-sensemaking (recall **0.3667** vs **0.0000**, gate = GO) and GQSR moved above 0 on a real corpus.
+But v6 left it a **manual, opt-in** capability with an honest ceiling and open trust questions, documented
+in the M5 posture (`.claude/knowledge-base/audits/graphrag-v6-m5-posture-2026-07-12.md`):
+
+1. **No auto-selection.** A caller must explicitly pass `strategy:'global'`. The posture's relax
+   pre-condition — a **query-class router** that picks the strategy from the query — is "not yet built".
+   Without it, global-sensemaking only helps callers who already know to ask for it.
+2. **Recall is 0.37, not high.** A partial win. The v6 finding is that the differentiator is community
+   **quality** (typed entities + descriptions → +0.15 over the heuristic). There is measurable headroom via
+   richer entity types, tuned gleaning, and hierarchical (multi-level) community reports.
+3. **Fallback is invisible.** When `strategy:'global'` fail-closes to vector, nothing tells ops it
+   happened. An auto-selecting router MUST be auditable or it silently degrades.
+
+v7 closes these three, carefully, without reversing v6's honest constraints: the router **always
+fail-closes to vector**, the default is **never flipped without measured per-collection evidence**, and the
+extraction cost stays bounded (opt-in + sha-cache + ceiling, the v6 discipline).
+
+### Explicitly out of scope
+
+- **Replacing Louvain / the community-detection algorithm.** v5 M0's seeded Louvain stays; v7 improves the
+  graph and the routing that feed it (M4 uses Louvain's *hierarchy*, it does not swap the clusterer).
+- **New LLM/embedding providers.** Real OpenAI stays the only path; v7 is about routing + graph quality,
+  not provider surface.
+- **Agentic / orchestrated multi-hop retrieval.** Multi-step agentic retrieval remains the consuming
+  Agent's job — looprag stays a measurable single-call primitive; v7 does not become an orchestrator.
+- **Flipping `strategy:'global'` to a hard default without evidence.** The router auto-selects but ALWAYS
+  fail-closes to vector; any relaxation of the opt-in is gated on measured per-collection conditions (M7).
+
+### Hard constraints
+
+- **Fail-closed routing (the central safety invariant):** the router auto-selects a strategy but a global
+  pick that returns no community report MUST fall back to vector — never a dead end. Misrouting degrades
+  gracefully, never errors.
+- **DIP/LSP:** the router is a new port implementation (`QueryClassifier`) injected at the composition
+  root; the retrieval/answer paths consume it behind an interface. Existing strategies (vector/keyword/
+  hybrid/graph/global) are untouched — the router *selects* among them, it does not reimplement them.
+- **Cost posture (inherited from v6):** any per-query LLM (an LLM classifier, richer extraction) is opt-in,
+  sha-cached where possible, cost-ceilinged fail-closed, and metered. Heuristic paths stay the default.
+- **Honest gates (Rule 3):** a router that does not beat "always-vector", or a recall push that does not
+  move the number, is a valid NO-GO — v7 must not rig corpora or thresholds to manufacture a win.
+
+### North-star
+
+**On the real corpus, ROUTER-auto-selected `strategy:'global'` achieves `global_sensemaking` recall_at_k
+> 0.37** (the v6 opt-in baseline) **with zero regression on `local_fact` / `multi_hop`** — i.e. the router
+picks global correctly AND the graph quality improved, both measured live. Satellite guardrails: router
+misclassification rate (a global query routed to vector, or vice versa) stays low; LLM cost per 1k chunks
+stays under the v6 ceiling.
+
+---
+
+## M0 — [ ] Query-class router walking skeleton (heuristic, fail-closed)
+
+**Objective:** Introduce a `QueryClassifier` port + a heuristic implementation that labels a query
+`local_fact | global_sensemaking | multi_hop`, wired into the answer/retrieval path to auto-select the
+strategy (global for `global_sensemaking`, else the existing default), ALWAYS fail-closing to vector —
+behind an opt-in flag, pipeline otherwise untouched.
+
+**Definition of Done:**
+- [ ] A `QueryClassifier` port (`classify(query): QueryClass`) + a heuristic implementation (keyword/shape signals for aggregative-vs-factual), LSP-clean; existing strategies untouched.
+- [ ] Behind a new flag (e.g. `LOOPKNOWLEDGE_QUERY_ROUTER`), off by default → answer/retrieval byte-identical when off; when on, a `global_sensemaking` classification selects `strategy:'global'`, everything else the current default.
+- [ ] Fail-closed: a global pick that returns no `community_id`-tagged report falls back to vector (never a dead end); a classifier error degrades to the default strategy, never a crash.
+- [ ] Metered: emits `query_router_class` (per-class counts) + `query_router_fallback` (global→vector fallback count).
+- [ ] Wiring triad: injected at the composition root (caller), an integration test proving a global-shaped query auto-selects `strategy:'global'` end-to-end, and the runtime metric observed.
+
+**Dependencies:** none (builds on the shipped v6 `strategy:'global'` + strata).
+**milestone_id:** `M0`
+**Top risks:** (1) a heuristic classifier is too crude → M1 measures it, M2 upgrades it; (2) auto-selection regresses non-global queries → the fail-closed invariant + M1's regression check guard it.
+
+---
+
+## M1 — [ ] Router accuracy harness + auto-selected baseline
+
+**Objective:** Measure the router: classification accuracy against the real corpus's labeled strata (the
+gold cases already carry `stratum`), and the auto-selected GQSR/recall vs the v6 opt-in baseline — so M2+
+have a number to beat and a regression floor to protect.
+
+**Definition of Done:**
+- [ ] An eval harness scores the router's per-class classification accuracy on `graphrag-v6-real.json` (the gold `stratum` labels are the ground truth) — precision/recall per class.
+- [ ] The harness re-runs the M4/M5 gate/GQSR with the router auto-selecting (vs the v6 opt-in explicit `strategy:'global'`) and records the auto-selected `global_sensemaking` recall + any `local_fact`/`multi_hop` regression, in a dated evidence file.
+- [ ] Baselines recorded honestly: heuristic-router accuracy X%, auto-selected recall Y (vs v6 0.37), regression Z — the numbers M2+ must improve/hold, not assume.
+- [ ] Wiring triad: the harness is a live integration test (real PG + real OpenAI), a caller, and the accuracy/recall metrics observed.
+
+**Dependencies:** M0.
+**milestone_id:** `M1`
+**Top risks:** (1) the labeled set (7 cases) is small → report confidence honestly, expand the gold if needed; (2) accuracy and recall trade off → the harness measures both, no single-metric gaming.
+
+---
+
+## M2 — [ ] Classifier upgrade to the accuracy target (bounded LLM/hybrid)
+
+**Objective:** If the M1 heuristic baseline misses the accuracy target, upgrade the classifier (an LLM or
+hybrid-signal classifier) to hit it — bounded exactly like the v6 extractor (opt-in, sha-cached per query,
+cost-ceilinged fail-closed, metered). Skip-with-evidence if the heuristic already suffices.
+
+**Definition of Done:**
+- [ ] The upgraded classifier raises router accuracy to the M1-declared target on the labeled strata (measured, not assumed) — OR M1's heuristic already meets it and this milestone is closed as NOT-NEEDED with the M1 evidence (a valid gated completion).
+- [ ] If LLM-based: one metered call per query, sha-cached (repeat queries → zero LLM), cost-ceilinged fail-closed; the heuristic stays the fallback on failure.
+- [ ] No regression: the upgraded router holds the M1 `local_fact`/`multi_hop` floor (auto-selection still fail-closes).
+- [ ] Wiring triad: caller + a live integration test proving the target accuracy + the metric observed.
+
+**Dependencies:** M1.
+**milestone_id:** `M2`
+**Top risks:** (1) an LLM classifier adds per-query cost → bounded (cache + ceiling), off unless it beats the heuristic; (2) over-fitting to 7 gold cases → hold out / expand the labeled set.
+
+---
+
+## M3 — [ ] Recall quality: entity-type taxonomy + gleaning-depth tuning
+
+**Objective:** Push `global_sensemaking` recall above the v6 0.37 by improving the graph the communities
+form over — a richer entity-type taxonomy + tuned gleaning depth (the v6 knobs) — measured by the gate
+recall delta on the real corpus. Feeds the SAME Louvain clusterer (out-of-scope: not replacing it).
+
+**Definition of Done:**
+- [ ] An expanded entity-type taxonomy (beyond the MS-GraphRAG default 4) and/or a tuned `maxGleanings` produce a measurably richer graph (entities/edges per 1k chunks up; typed-entity coverage up) on the real corpus.
+- [ ] The M4-style gate re-run over the real corpus records `global_sensemaking` recall **> 0.37** with the improved extraction — OR a valid NO-GO documenting why the extra quality did not move the number (Rule 3).
+- [ ] Cost stays under the v6 ceiling (the sha-cache + gleaning-bounded discipline holds); metered.
+- [ ] Wiring triad: caller + a live gate integration test recording the recall delta + the metric observed.
+
+**Dependencies:** M0 (independent of the router arc; can parallelize).
+**milestone_id:** `M3`
+**Top risks:** (1) more entity types = more noise, recall flat/down → measured, a NO-GO is valid; (2) deeper gleaning breaches cost → the ceiling is a hard gate.
+
+---
+
+## M4 — [ ] Hierarchical (multi-level) community reports
+
+**Objective:** Generate community reports at MULTIPLE Louvain levels (coarse + fine) so `strategy:'global'`
+retrieval can surface the right granularity per query — a known GraphRAG technique to lift global recall.
+Uses Louvain's existing hierarchy; does NOT replace the clusterer (out-of-scope respected).
+
+**Definition of Done:**
+- [ ] The community-reports stage generates + embeds reports for level-0 AND deeper Louvain levels; the global retriever can return the level that best matches (the retriever's `level` filter is generalized beyond level-0).
+- [ ] A live gate re-run records the recall with multi-level reports vs single-level (M3) — a measured delta, GO or valid NO-GO.
+- [ ] Cost bounded: multi-level reports respect the sha-cache + ceiling (more communities → more reports, but cached/ceilinged); metered per level.
+- [ ] Wiring triad: caller + a live integration test proving multi-level reports land + are retrievable + the metric observed.
+
+**Dependencies:** M3.
+**milestone_id:** `M4`
+**Top risks:** (1) multi-level report generation multiplies cost → ceiling + cache guard it; (2) the retriever returning the wrong level hurts recall → measured against single-level, a NO-GO is valid.
+
+---
+
+## M5 — [ ] Fallback observability + router-decision trace
+
+**Objective:** Make the auto-selecting router auditable: a structured metric + trace whenever
+`strategy:'global'` fail-closes to vector, and a per-answer router-decision record — so ops sees when/why
+global was chosen and when it degraded, the trust half of "in production".
+
+**Definition of Done:**
+- [ ] Every global→vector fallback emits a structured log/metric (`query_router_fallback` with a reason) and every answer carries a router-decision trace (chosen class, chosen strategy, whether it fell back) — surfaced on the answer path where callers/ops can read it.
+- [ ] A dashboard-ready counter set: per-class routing volume, fallback rate, auto-selected-global success rate.
+- [ ] Fail-closed still holds and is now VISIBLE (the fallback is metered, not silent).
+- [ ] Wiring triad: caller + an integration test asserting the fallback metric + decision trace fire on a forced fallback + the metric observed.
+
+**Dependencies:** M0.
+**milestone_id:** `M5`
+**Top risks:** (1) trace leaks sensitive query content → the trace records the class/decision, not raw query text unless already logged; (2) metric cardinality blowup → bounded label set.
+
+---
+
+## M6 — [ ] Per-collection auto-extractor selection (cost-quality)
+
+**Objective:** Use the LLM extractor only where its measured +0.15 quality delta pays off (entity-rich
+collections), the heuristic elsewhere — the M5-posture cost-quality tradeoff, decided per collection from
+measured signals, never a blanket on.
+
+**Definition of Done:**
+- [ ] A per-collection signal (e.g. level-0 community count / typed-entity density after a sample ingest) drives extractor selection: LLM where communities form richly, heuristic where they do not.
+- [ ] A live experiment on ≥2 contrasting collections shows the selection picks the LLM extractor where it improves global recall and the heuristic where it does not (measured, honest — a wrong pick is reported).
+- [ ] Extraction cost per 1k chunks drops on heuristic-selected collections vs LLM-everywhere, with no global-recall loss where the heuristic was chosen; metered.
+- [ ] Wiring triad: caller + a live integration test proving the per-collection selection + the cost/recall metrics observed.
+
+**Dependencies:** M3.
+**milestone_id:** `M6`
+**Top risks:** (1) the selection signal mispredicts → measured on contrasting collections, a wrong pick is reported not hidden; (2) sample-ingest cost to decide → bounded, cached.
+
+---
+
+## M7 — [ ] Reopened default-posture gate (evidence-gated relax)
+
+**Objective:** Re-run the M5-v6 posture decision with the router + improved recall in hand: does
+auto-selected global-sensemaking now justify RELAXING the opt-in under measured per-collection conditions,
+or does it STAY opt-in? Honest GO-relax or STAY.
+
+**Definition of Done:**
+- [ ] A live gate consumes the router (M2) + improved recall (M3/M4) + per-collection selection (M6) and computes whether auto-selected `strategy:'global'` beats "always-vector" on the real corpus WITHOUT `local_fact`/`multi_hop` regression, per the posture's relax conditions.
+- [ ] A verdict audit: RELAX (surface global more, still fail-closing, under the measured conditions) OR STAY-opt-in (the conditions are not met) — evidence-backed, not a blanket flip (Rule 3).
+- [ ] The `strategy:'global'` default is changed ONLY if the audit is RELAX and only under the stated per-collection conditions; otherwise it stays opt-in and the audit states the next reopen trigger.
+- [ ] Wiring triad: the gate is a live integration test + the verdict recorded in a dated audit.
+
+**Dependencies:** M2, M4, M6.
+**milestone_id:** `M7`
+**Top risks:** (1) a STAY verdict → a valid honest outcome (the posture ceiling holds); (2) relaxing too aggressively regresses non-global queries → the regression guard + per-collection scoping prevent it.
+
+---
+
+## M8 — [ ] Live dogfood + north-star proof + release
+
+**Objective:** Prove the v7 north-star end-to-end: a live dogfood run where the ROUTER auto-selects
+`strategy:'global'` and the auto-selected `global_sensemaking` recall is **> 0.37** with **no
+local_fact/multi_hop regression**, across API/SDK/MCP — then document + release the v7 spine.
+
+**Definition of Done:**
+- [ ] A live dogfood run (real PG + real OpenAI, across API/SDK/MCP) records auto-selected `global_sensemaking` recall/GQSR **> the v6 0.37 baseline** with the router driving the selection, and **zero** `local_fact`/`multi_hop` regression — captured in a dated evidence file.
+- [ ] The satellite guardrails hold: router misclassification rate low, cost per 1k chunks under the v6 ceiling.
+- [ ] The north-star reading is stated honestly (Rule 3): the improvement is attributed (router vs recall-quality vs hierarchical reports) with the measured deltas; a shortfall is reported, not hidden.
+- [ ] `/review` = READY_TO_MERGE; the v7 spine (M0-M8) released via a `develop→main` PR + semver tag (Rule-4 human-gated).
+
+**Dependencies:** M7 (and the whole spine).
+**milestone_id:** `M8`
+**Top risks:** (1) auto-selected recall does not clear 0.37 → an honest shortfall report + a scoped next-step, not a rigged number; (2) a surface (SDK/MCP) diverges from HTTP → the tri-surface dogfood catches it.
+
+---
+
+## State-of-the-art references
+
+Already cloned under `.claude/knowledge-base/references/` (no new clones — parsimony). Each is consulted by
+`/discover-plan` during the v7 milestones.
+
+| Peer | Supports milestone(s) | What to study |
+|---|---|---|
+| `graphrag` (Microsoft) | M3, M4 | entity-type taxonomy, hierarchical (Leiden/Louvain-level) community reports, global map-reduce |
+| `lightrag` | M3, M4 | lighter dual-level (local/global) retrieval + keyword-vs-entity routing signals |
+| `langgraph` | M0, M2 | query-class routing patterns (conditional edges / classifier nodes) — for the router shape, NOT to become an orchestrator |
+| `hipporag` | M3 | graph-quality signals that improve multi-hop/global retrieval |
+| `r2r` (if present) | M5, M6 | retrieval observability + per-collection config patterns |
