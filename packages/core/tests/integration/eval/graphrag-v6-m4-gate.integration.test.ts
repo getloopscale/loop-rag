@@ -136,6 +136,13 @@ describeIntegration('GraphRAG v6 M4 gate (strategy:global, LLM extractor + real 
       const verdict = computeGateVerdict(report, '2026-07-12');
       const gs = (name: string): number =>
         report.configs[name]?.by_stratum?.['global_sensemaking']?.recall_at_k ?? Number.NaN;
+      // Honesty completeness (M4 review caveat): record errored/evaluated per config so a future reader
+      // can distinguish a genuine miss (mean([0,0,0])=0) from a crashed baseline (mean([])=0) directly
+      // from the artifact — without needing the cross-config-consistency inference.
+      const health = (name: string): string => {
+        const c = report.configs[name];
+        return c === undefined ? 'missing' : `evaluated=${c.evaluated}, errored=${c.errored}, cases=${c.cases}`;
+      };
       mkdirSync(dirname(AUDIT_PATH), { recursive: true });
       writeFileSync(
         AUDIT_PATH,
@@ -145,9 +152,12 @@ describeIntegration('GraphRAG v6 M4 gate (strategy:global, LLM extractor + real 
           `**Extractor config (reproducibility):** provider=${PROVIDER}, extractor=llm (createLlmGraphExtractor), maxGleanings=${MAX_GLEANINGS}\n` +
           `**Corpus:** graphrag-v6-real-corpus.json (${loadRealCorpus().length} docs); dataset: graphrag-v6-real.json\n\n` +
           `## global_sensemaking recall_at_k per config\n` +
-          `- global:        ${gs('global').toFixed(4)}\n` +
-          `- hybrid_rerank: ${gs('hybrid_rerank').toFixed(4)}\n` +
-          `- graph_bounded: ${gs('graph_bounded').toFixed(4)}\n\n` +
+          `- global:        ${gs('global').toFixed(4)}   (${health('global')})\n` +
+          `- hybrid_rerank: ${gs('hybrid_rerank').toFixed(4)}   (${health('hybrid_rerank')})\n` +
+          `- graph_bounded: ${gs('graph_bounded').toFixed(4)}   (${health('graph_bounded')})\n\n` +
+          `> A baseline recall of 0.00 with errored=0 is a GENUINE structural miss (chunk/entity-level\n` +
+          `> retrieval cannot surface corpus-level community reports), NOT a crash — the honesty distinction\n` +
+          `> the M4 review flagged. errored>0 would instead mean a crashed config (an invalid comparison).\n\n` +
           // The shared computeGateVerdict (reused per Rule 9) hardcodes a v5-M2 title in its report body;
           // relabel that one line so the M4 audit is not mislabelled while keeping the shipped fn unforked.
           `${verdict.report.replace(/^# GraphRAG v5 M2 gate .*$/m, '## Gate verdict detail (shared computeGateVerdict — reused from v5 M2)')}\n\n` +
