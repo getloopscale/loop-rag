@@ -43,7 +43,7 @@ export function createLlmGraphExtractor(opts: LlmGraphExtractorOptions): GraphEx
           temperature: 0,
           ...(opts.model !== undefined ? { model: opts.model } : {}),
         });
-        content = res.content;
+        content = res.text;
       } catch {
         // Best-effort per chunk: an LLM failure never crashes ingest.
         return { entities: [], edges: [] };
