@@ -40,6 +40,16 @@ export interface GraphExtractor {
   extract(text: string): Extraction | Promise<Extraction>;
 }
 
+/**
+ * A `GraphExtractor` whose `extract` is concretely SYNCHRONOUS (the heuristic path). Assignable to the
+ * async-widened `GraphExtractor` port (a sync return satisfies the `Extraction | Promise<Extraction>`
+ * union — LSP-clean), but callers that hold this narrower type may destructure the result directly
+ * without `await`. The ROADMAP-v6 M0 port-widening kept the LLM path async; this preserves the sync
+ * ergonomics for the heuristic's own callers/tests. */
+export interface SyncGraphExtractor extends GraphExtractor {
+  extract(text: string): Extraction;
+}
+
 export interface HeuristicExtractorOptions {
   /** Largest number of distinct entities kept per chunk (largest-valid-input bound). */
   readonly maxEntitiesPerChunk?: number;
@@ -111,7 +121,7 @@ export function normalizeEntityName(name: string): string {
   return name.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-export function createHeuristicExtractor(options: HeuristicExtractorOptions = {}): GraphExtractor {
+export function createHeuristicExtractor(options: HeuristicExtractorOptions = {}): SyncGraphExtractor {
   const maxEntities = options.maxEntitiesPerChunk ?? 64;
   const window = options.cooccurrenceWindow ?? 4;
 
