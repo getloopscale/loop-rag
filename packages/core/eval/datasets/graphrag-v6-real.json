@@ -1,0 +1,48 @@
+{
+  "k": 5,
+  "corpus": "graphrag-v6-real-corpus.json",
+  "cases": [
+    {
+      "id": "v6-gs-1",
+      "stratum": "global_sensemaking",
+      "question": "What are the overarching themes connecting the early pioneers of computing described here?",
+      "gold_chunk_ids": ["doc-computing-1", "doc-computing-2", "doc-computing-3", "doc-computing-4", "doc-computing-5"]
+    },
+    {
+      "id": "v6-gs-2",
+      "stratum": "global_sensemaking",
+      "question": "How did the stored-program idea spread across the machines and people in this knowledge base?",
+      "gold_chunk_ids": ["doc-computing-3", "doc-computing-4", "doc-computing-5", "doc-computing-8"]
+    },
+    {
+      "id": "v6-gs-3",
+      "stratum": "global_sensemaking",
+      "question": "What theoretical foundations underlie the digital computers discussed across these documents?",
+      "gold_chunk_ids": ["doc-computing-2", "doc-computing-7"]
+    },
+    {
+      "id": "v6-lf-1",
+      "stratum": "local_fact",
+      "question": "Where did Alan Turing work on breaking the Enigma cipher?",
+      "gold_chunk_ids": ["doc-computing-1"]
+    },
+    {
+      "id": "v6-lf-2",
+      "stratum": "local_fact",
+      "question": "Who built the ENIAC at the University of Pennsylvania?",
+      "gold_chunk_ids": ["doc-computing-3"]
+    },
+    {
+      "id": "v6-mh-1",
+      "stratum": "multi_hop",
+      "question": "Who developed the first compiler for the commercial computer line that succeeded the ENIAC?",
+      "gold_chunk_ids": ["doc-computing-3", "doc-computing-6"]
+    },
+    {
+      "id": "v6-mh-2",
+      "stratum": "multi_hop",
+      "question": "Which codebreaker later worked on the Manchester stored-program machines?",
+      "gold_chunk_ids": ["doc-computing-1", "doc-computing-5"]
+    }
+  ]
+}

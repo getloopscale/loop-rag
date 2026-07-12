@@ -66,4 +66,37 @@ describe('worker-stage-executor — graph extraction gate (M22 T1.1)', () => {
     expect(result.outputRef).toContain('stored:doc_1');
     expect(logger.error).toHaveBeenCalled();
   });
+
+  it('emits the graph_extraction_llm metric when the LLM extractor is active (ROADMAP-v6 M0 T3.1)', async () => {
+    (extractStage as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ entity_count: 3, edge_count: 2 });
+    const exec = buildDefaultStageExecutor({
+      pool: fakePool,
+      env: {},
+      logger: logger,
+      graphExtraction: true,
+      graphExtractionLlm: true,
+      extractor: extractor,
+      graphStore: graphStore as never,
+    });
+    await exec('storing', doc, ctx, { checkpoint: undefined } as never);
+    // Wiring pillar (c): the runtime metric is observable with the extracted counts.
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ graph_extraction_llm_entities: 3, graph_extraction_llm_edges: 2 }),
+      '[graph-extract-llm] extracted',
+    );
+  });
+
+  it('does NOT emit the LLM metric on the heuristic path', async () => {
+    (extractStage as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ entity_count: 1, edge_count: 1 });
+    const exec = buildDefaultStageExecutor({
+      pool: fakePool,
+      env: {},
+      logger: logger,
+      graphExtraction: true,
+      extractor: extractor,
+      graphStore: graphStore as never,
+    });
+    await exec('storing', doc, ctx, { checkpoint: undefined } as never);
+    expect(logger.info).not.toHaveBeenCalledWith(expect.anything(), '[graph-extract-llm] extracted');
+  });
 });

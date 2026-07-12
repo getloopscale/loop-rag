@@ -63,6 +63,14 @@ export interface StoreResult {
 export interface ExtractResult {
   entity_count: number;
   edge_count: number;
+  /** ROADMAP-v6 M1 (LLM cache path) — chunks extracted via a new LLM call. */
+  generated?: number;
+  /** ROADMAP-v6 M1 — chunks served from the extraction cache (zero LLM). */
+  reused?: number;
+  /** ROADMAP-v6 M1 — cumulative extraction tokens this run. */
+  tokensUsed?: number;
+  /** ROADMAP-v6 M1 — true when the per-run token ceiling halted extraction (fail-closed). */
+  halted?: boolean;
 }
 
 /**
