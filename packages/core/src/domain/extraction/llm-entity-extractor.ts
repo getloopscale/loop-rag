@@ -50,7 +50,6 @@ export interface ParsedExtraction {
  * parser deterministic and defends against stray control bytes in LLM output.
  */
 function cleanStr(input: string): string {
-  // eslint-disable-next-line no-control-regex
   return input.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim();
 }
 
