@@ -4,6 +4,9 @@
  * threading, unsupported-MIME skip, fetch→fileToText, a vanished object (NoSuchKey)
  * surfaces a typed skip, empty bucket → [] + nextCursor:''.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SourceRef } from 'looprag/connectors';
@@ -11,6 +14,9 @@ import type { SourceRef } from 'looprag/connectors';
 import { SourceUnavailableError } from './connector-sync.js';
 import { createS3Connector } from './s3-connector.js';
 import { S3ObjectNotFoundError, S3ObjectTooLargeError, type S3ListResult, type S3SourceClient } from './s3-client.js';
+
+const fixture = (name: string): Buffer =>
+  readFileSync(fileURLToPath(new URL(`../../../tests/fixtures/${name}`, import.meta.url)));
 
 function fakeClient(over: Partial<S3SourceClient> = {}): S3SourceClient {
   return {
@@ -96,6 +102,21 @@ describe('S3Connector', () => {
     await expect(
       conn.fetch({ externalId: 'corrupt.pdf', name: 'corrupt.pdf', mimeType: 'application/pdf' }),
     ).rejects.toBeInstanceOf(SourceUnavailableError);
+  });
+
+  // #104 — a connector-fetched image-only PDF carries ocr_gap end-to-end (real helper +
+  // real detection over the committed #103 fixtures), threaded to metadata by connector-sync.
+  it('an image-only PDF object surfaces ocr_gap in SourceContent (#104)', async () => {
+    const conn = createS3Connector(fakeClient({ fetch: vi.fn(async () => fixture('scanned-image-only.pdf')) }));
+    const content = await conn.fetch({ externalId: 'scan.pdf', name: 'scan.pdf', mimeType: 'application/pdf' });
+    expect(content.ocr_gap).toBe(true);
+  });
+
+  it('a text-layer PDF object does NOT surface ocr_gap (#104)', async () => {
+    const conn = createS3Connector(fakeClient({ fetch: vi.fn(async () => fixture('text-layer.pdf')) }));
+    const content = await conn.fetch({ externalId: 'doc.pdf', name: 'doc.pdf', mimeType: 'application/pdf' });
+    expect(content.ocr_gap).toBeUndefined();
+    expect(content.text.length).toBeGreaterThan(0);
   });
 
   it('a CONNECTION-scoped error (not object-scoped) still propagates (fail-closed)', async () => {
