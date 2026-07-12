@@ -89,11 +89,11 @@ chunk that emits typed entities + described relationships (Microsoft-GraphRAG ex
 like v5 M1's report prompt) — selectable behind a flag, with the pipeline untouched.
 
 **Definition of Done:**
-- [ ] `LlmGraphExtractor` satisfies the existing `GraphExtractor` port (`extract(text): Extraction`); the heuristic extractor stays the default (LSP: existing tests pass unchanged).
-- [ ] One LLM call per chunk extracts `{entities (name+type), edges (src, dst, description, weight)}`; malformed/failed responses degrade fail-soft (fewer entities, never a crash).
-- [ ] Behind a new flag (e.g. `THEORAG_GRAPH_EXTRACTION_LLM`), off by default → ingest byte-identical when off; requires the existing `THEORAG_GRAPH_EXTRACTION`.
-- [ ] Metered: emits `graph_extraction_llm_entities` / `_edges` / `_tokens`. Temperature 0 + fixed seed.
-- [ ] Wiring triad: wired into `extract-stage.ts` via injection (caller), an integration test over real Postgres+OpenAI proving entities+edges land in `graph_entities`/`graph_edges`, and a runtime metric observed.
+- [x] `LlmGraphExtractor` satisfies the existing `GraphExtractor` port (`extract(text): Extraction`); the heuristic extractor stays the default (LSP: existing tests pass unchanged).
+- [x] One LLM call per chunk extracts `{entities (name+type), edges (src, dst, description, weight)}`; malformed/failed responses degrade fail-soft (fewer entities, never a crash).
+- [x] Behind a new flag (e.g. `THEORAG_GRAPH_EXTRACTION_LLM`), off by default → ingest byte-identical when off; requires the existing `THEORAG_GRAPH_EXTRACTION`.
+- [x] Metered: emits `graph_extraction_llm_entities` / `_edges` / `_tokens`. Temperature 0 + fixed seed.
+- [x] Wiring triad: wired into `extract-stage.ts` via injection (caller), an integration test over real Postgres+OpenAI proving entities+edges land in `graph_entities`/`graph_edges`, and a runtime metric observed.
 
 **Dependencies:** none (builds on the shipped v5 graph store + port).
 **milestone_id:** `M0`
@@ -108,10 +108,10 @@ unchanged chunk costs zero new LLM calls, plus a per-run cost/token ceiling that
 mirroring the v5 M1 report-cache pattern that already works.
 
 **Definition of Done:**
-- [ ] `extraction_sha` over the chunk's stable inputs keys a cache; a sha hit REUSES the cached extraction (zero LLM), a miss extracts + caches. Cache survives re-ingest of unchanged chunks.
-- [ ] Per-run token/cost ceiling (`THEORAG_GRAPH_EXTRACTION_TOKEN_CAP`) halts generation **fail-closed** (parsed fail-fast at boot; 0 allowed = disabled explicitly, never silently).
-- [ ] Metrics: `graph_extraction_llm_generated` / `_reused` / `_tokens`; `cost_per_1k_chunks` for extraction reported (satellite north-star).
-- [ ] Wiring triad; an integration test proves a second ingest of an unchanged corpus makes zero new extraction LLM calls (`_reused` == chunk count, `_generated` == 0).
+- [x] `extraction_sha` over the chunk's stable inputs keys a cache; a sha hit REUSES the cached extraction (zero LLM), a miss extracts + caches. Cache survives re-ingest of unchanged chunks.
+- [x] Per-run token/cost ceiling (`THEORAG_GRAPH_EXTRACTION_TOKEN_CAP`) halts generation **fail-closed** (parsed fail-fast at boot; 0 allowed = disabled explicitly, never silently).
+- [x] Metrics: `graph_extraction_llm_generated` / `_reused` / `_tokens`; `cost_per_1k_chunks` for extraction reported (satellite north-star).
+- [x] Wiring triad; an integration test proves a second ingest of an unchanged corpus makes zero new extraction LLM calls (`_reused` == chunk count, `_generated` == 0).
 
 **Dependencies:** M0.
 **milestone_id:** `M1`
@@ -127,10 +127,10 @@ mirroring the v5 M1 report-cache pattern that already works.
 Louvain can cluster.
 
 **Definition of Done:**
-- [ ] Multi-round gleaning with a bounded max-rounds; each round adds only new entities/edges (idempotent, deterministic given temperature 0 + seed).
-- [ ] Entity normalization/dedup across gleaning rounds and within a scope (same entity from two chunks → one node); relationship descriptions persisted on edges.
-- [ ] A measurable density improvement over M0 single-pass on a fixture corpus (entities/edges per 1k chunks up; graph connectivity up) — unit + integration asserted.
-- [ ] Gleaning respects the M1 cost ceiling (rounds stop when the cap is hit, fail-closed); metered per round.
+- [x] Multi-round gleaning with a bounded max-rounds; each round adds only new entities/edges (idempotent, deterministic given temperature 0 + seed).
+- [x] Entity normalization/dedup across gleaning rounds and within a scope (same entity from two chunks → one node); relationship descriptions persisted on edges.
+- [x] A measurable density improvement over M0 single-pass on a fixture corpus (entities/edges per 1k chunks up; graph connectivity up) — unit + integration asserted.
+- [x] Gleaning respects the M1 cost ceiling (rounds stop when the cap is hit, fail-closed); metered per round.
 
 **Dependencies:** M0, M1.
 **milestone_id:** `M2`
