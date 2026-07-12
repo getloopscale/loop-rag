@@ -82,7 +82,7 @@ falling as the sha-cache warms.
 
 ---
 
-## M0 — [ ] LLM graph extractor (walking skeleton)
+## M0 — [x] LLM graph extractor (walking skeleton)
 
 **Objective:** Introduce `LlmGraphExtractor implements GraphExtractor` — a single metered LLM call per
 chunk that emits typed entities + described relationships (Microsoft-GraphRAG extraction prompt, ported
