@@ -647,7 +647,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       ...(queryClassifier !== undefined ? { queryClassifier } : {}),
     });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
-    registerAnswersStreamRoute(app, { collectionsRepo, pipeline, analyticsSink });
+    // v7 M0 — router parity: the stream endpoint auto-selects strategy the same way.
+    registerAnswersStreamRoute(app, {
+      collectionsRepo,
+      pipeline,
+      analyticsSink,
+      ...(queryClassifier !== undefined ? { queryClassifier } : {}),
+    });
   }
   // M5 rag-analytics: admin-gated live aggregates read endpoint (always mounted —
   // the sink is always resolved; no-op sink returns zeros when disabled).
