@@ -516,6 +516,37 @@ export const graph_community_reports = pgTable(
   }),
 );
 
+// ROADMAP-v6.md M1 (extraction cost control) — the LLM-extraction cache. Keyed by a
+// content sha over the chunk text + entity types + model, so an unchanged chunk hits
+// the cache and costs ZERO new LLM calls on re-ingest. Stores the parsed extraction
+// (entities + edges) + the token count. Mirrors `graph_community_reports` (M1's report
+// cache). Only the LLM extractor populates it; the heuristic path never touches it.
+export const graph_extraction_cache = pgTable(
+  'graph_extraction_cache',
+  {
+    id: text('id').primaryKey(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    // sha256(text + entity_types + model) — the reuse cache key.
+    extraction_sha: text('extraction_sha').notNull(),
+    entities: jsonb('entities').notNull().default(sql`'[]'::jsonb`),
+    edges: jsonb('edges').notNull().default(sql`'[]'::jsonb`),
+    tokens: integer('tokens').notNull().default(0),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perScopeSha: uniqueIndex('graph_extraction_cache_scope_sha').on(
+      table.workspace_id,
+      table.collection_id,
+      table.extraction_sha,
+    ),
+    workspaceIdx: index('graph_extraction_cache_workspace_id').on(table.workspace_id),
+  }),
+);
+
 // r4-api-elements (R4.1.7): structural document elements (title/text/code/
 // table/figure/caption) with a char_index or bbox location. Sole writer is the
 // element-ingest orchestrator at the document-creation boundary; read-only API.
