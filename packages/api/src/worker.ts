@@ -52,7 +52,7 @@ import {
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import { parseTokenCap } from './graph-token-cap.js';
+import { isEnvFlagTrue, parseTokenCap } from './graph-token-cap.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
@@ -761,7 +761,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v6.md M0: swap the heuristic extractor for the LLM extractor when the flag is set,
   // so the graph carries typed entities + described relationships (fixes the v5 M2 NO-GO root
   // cause). Requires graph extraction. Off by default → ingest byte-identical (heuristic).
-  const graphExtractionLlm = graphExtraction && deps.env['LOOPRAG_GRAPH_EXTRACTION_LLM'] === 'true';
+  // Accept both `true` and `1` (operators write either) so the documented `=1` is never silently
+  // ignored → the wrong extractor selected (ROADMAP-v6 M3 review HIGH).
+  const graphExtractionLlm = graphExtraction && isEnvFlagTrue(deps.env['LOOPRAG_GRAPH_EXTRACTION_LLM']);
   const graphCommunities = graphExtraction && deps.env['LOOPRAG_GRAPH_COMMUNITIES'] === 'true';
   // ROADMAP-v5.md M1: generate metered LLM community reports on ingest when the flag is set,
   // so M2's strategy:'global' has summaries to answer from. Requires community detection.
