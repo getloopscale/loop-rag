@@ -74,6 +74,10 @@ describeLlm('ingest × gleaning quality (ROADMAP-v6 M2 T2.1)', () => {
     const gleanEntities = Number(glean.rows[0]?.n ?? '0');
 
     // Density is non-decreasing (gleaning never loses entities; usually finds more).
+    // NOTE: this compares two distinct collection scopes (base vs gleaned) rather than
+    // same-fixture determinism — at temperature 0 across separate requests the initial
+    // pass is stable enough that the entity-rich fixture reliably satisfies >=; the >=2
+    // floor below is the hard guarantee.
     expect(gleanEntities).toBeGreaterThanOrEqual(singleEntities);
     expect(gleanEntities).toBeGreaterThanOrEqual(2);
 

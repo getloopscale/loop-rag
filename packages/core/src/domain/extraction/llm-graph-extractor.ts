@@ -115,7 +115,15 @@ export function createLlmGraphExtractor(opts: LlmGraphExtractorOptions): GraphEx
         if (!entityByNorm.has(src) || !entityByNorm.has(dst)) continue; // orphan filter
         const [a, b] = src <= dst ? [src, dst] : [dst, src];
         const pairKey = `${a}\x00${b}`;
-        if (edgeByPair.has(pairKey)) continue;
+        const prior = edgeByPair.get(pairKey);
+        if (prior !== undefined) {
+          // Same pair seen again across gleaning rounds: upgrade an empty description
+          // to a non-empty one (a later round may describe an edge the first only named).
+          if ((prior.description ?? '') === '' && r.description !== '') {
+            edgeByPair.set(pairKey, { ...prior, description: r.description });
+          }
+          continue;
+        }
         edgeByPair.set(pairKey, {
           srcNormalizedName: src,
           dstNormalizedName: dst,

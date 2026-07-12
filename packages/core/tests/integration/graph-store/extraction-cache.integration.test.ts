@@ -69,6 +69,24 @@ describeIntegration('graph_extraction_cache round-trip (ROADMAP-v6 M1 T0.1)', ()
     expect(row.rows[0]?.description).toBe('Ada wrote programs for the engine');
   });
 
+  it('test_upsert_edges_description_merge_keeps_first_non_empty', async () => {
+    // ROADMAP-v6 M2 — on conflict the existing non-empty description survives
+    // (COALESCE(NULLIF(existing,''), new)); a later re-upsert does not overwrite it.
+    const pool = await getPool();
+    const scope = await seedScope();
+    const store = createGraphStore(pool);
+    const ids = await store.upsertEntities(scope, [
+      { name: 'A', normalizedName: 'a', mentionCount: 1 },
+      { name: 'B', normalizedName: 'b', mentionCount: 1 },
+    ]);
+    const src = ids.get('a')!;
+    const dst = ids.get('b')!;
+    await store.upsertEdges(scope, [{ srcEntityId: src, dstEntityId: dst, weight: 1, sourceChunkId: 'c1', description: 'the first description' }]);
+    await store.upsertEdges(scope, [{ srcEntityId: src, dstEntityId: dst, weight: 1, sourceChunkId: 'c2', description: 'a later, different description' }]);
+    const row = await pool.query<{ description: string }>('SELECT description FROM graph_edges WHERE collection_id = $1', [scope.collectionId]);
+    expect(row.rows[0]?.description).toBe('the first description');
+  });
+
   it('test_extraction_cache_put_is_idempotent_on_sha', async () => {
     const pool = await getPool();
     const scope = await seedScope();
