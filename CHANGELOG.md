@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Strategic roadmap declared: `ROADMAP-v7.md` — **Global-sensemaking in production (router + recall + trust)**, successor to the RELEASED v6 (`v0.0.0-rc.73`). Takes the v6 result (`strategy:'global'` gate = GO, GQSR 0→0.3667, but manual/opt-in/0.37-recall) to a **trustworthy, auto-selected, more-precise** capability via three arcs: a **query-class router** (auto-selects `strategy:'global'`, always fail-closing to vector — the M5-posture relax pre-condition), a **recall-quality** push above 0.37 (entity-type taxonomy, gleaning depth, hierarchical Louvain-level community reports — feeding the SAME clusterer), and **trust/observability** (fallback metrics + router-decision traces, per-collection auto-extractor selection, an evidence-gated posture re-decision). 9 milestones (M0 router skeleton → M1 accuracy harness → M2 classifier upgrade → M3 taxonomy/gleaning → M4 hierarchical communities → M5 fallback observability → M6 per-collection extractor → M7 posture-relax gate → M8 dogfood + release). North-star: router-auto-selected `global_sensemaking` recall > 0.37 with zero local_fact/multi_hop regression. Out of scope (owner-decided): replacing Louvain, new providers, agentic orchestration, default-flip without evidence. Authored via a strategic scoping interview (`.claude/knowledge-base/grills/global-sensemaking-production-v7-roadmap-grill.md`); SOTA refs (graphrag/lightrag/langgraph/hipporag) already cloned
 
 ### Changed
 
