@@ -119,7 +119,7 @@ mirroring the v5 M1 report-cache pattern that already works.
 
 ---
 
-## M2 — [ ] Extraction quality — gleaning + typed entities + relationship descriptions
+## M2 — [x] Extraction quality — gleaning + typed entities + relationship descriptions
 
 **Objective:** Maximize graph density/quality so communities actually form: multi-round **gleaning**
 ("keep extracting until no new entities", à la MS-GraphRAG), an entity-type taxonomy, and described
