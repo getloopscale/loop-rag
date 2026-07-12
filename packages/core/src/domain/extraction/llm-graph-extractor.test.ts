@@ -20,7 +20,7 @@ function stubProvider(content: string, spy?: (m: Message[], o?: GenerateOptions)
   return {
     async generate(messages: Message[], opts?: GenerateOptions): Promise<LlmResponse> {
       spy?.(messages, opts);
-      return { content, finishReason: 'stop', usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 } };
+      return { text: content, finishReason: 'stop', usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 } };
     },
   };
 }

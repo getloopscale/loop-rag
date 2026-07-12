@@ -104,7 +104,12 @@ export type {
 export { createGraphStore, type GraphStore } from '../graph-store/index.js';
 // ROADMAP-v5.md M0: the community store factory the worker composes to enable detection.
 export { createCommunityStore, type CommunityStore } from '../graph-store/index.js';
-export { createHeuristicExtractor, type GraphExtractor } from '../extraction/index.js';
+export {
+  createHeuristicExtractor,
+  createLlmGraphExtractor,
+  type GraphExtractor,
+  type LlmGraphExtractorOptions,
+} from '../extraction/index.js';
 export type {
   ParsedDoc,
   ChunkedDoc,

@@ -41,7 +41,12 @@
  * @see T3.3 PostgresCheckpointsRepository
  */
 import type { Connector } from '@usetheo/rag/connectors';
-import { createGraphStore, createCommunityStore, createHeuristicExtractor } from '@usetheo/rag/pipeline';
+import {
+  createGraphStore,
+  createCommunityStore,
+  createHeuristicExtractor,
+  createLlmGraphExtractor,
+} from '@usetheo/rag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -750,6 +755,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v5.md M0: cluster the graph into communities on ingest when the flag is set,
   // so M1/M2 (global-sensemaking) have community structure. Off by default → ingest
   // byte-identical. Requires graph extraction (nothing to cluster otherwise). Best-effort.
+  // ROADMAP-v6.md M0: swap the heuristic extractor for the LLM extractor when the flag is set,
+  // so the graph carries typed entities + described relationships (fixes the v5 M2 NO-GO root
+  // cause). Requires graph extraction. Off by default → ingest byte-identical (heuristic).
+  const graphExtractionLlm = graphExtraction && deps.env['THEORAG_GRAPH_EXTRACTION_LLM'] === 'true';
   const graphCommunities = graphExtraction && deps.env['THEORAG_GRAPH_COMMUNITIES'] === 'true';
   // ROADMAP-v5.md M1: generate metered LLM community reports on ingest when the flag is set,
   // so M2's strategy:'global' has summaries to answer from. Requires community detection.
@@ -773,7 +782,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     env: deps.env,
     logger,
     ...(graphExtraction
-      ? { graphExtraction: true, graphStore: createGraphStore(pool), extractor: createHeuristicExtractor() }
+      ? {
+          graphExtraction: true,
+          graphStore: createGraphStore(pool),
+          extractor: graphExtractionLlm
+            ? createLlmGraphExtractor({ llmProvider: selectLlmProvider({ env: deps.env }) })
+            : createHeuristicExtractor(),
+          ...(graphExtractionLlm ? { graphExtractionLlm: true } : {}),
+        }
       : {}),
     ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
     ...(graphCommunityReports
