@@ -110,6 +110,7 @@ Microsoft GraphRAG's summarize path lacks. Grounded in the M1 blueprint
 - **Rationale:** MS has no cost gate; a metered product cannot ship unbounded ingest LLM spend (the v5 constraint). Reuses the `metering.ts` decorator shape.
 - **Alternatives considered:** `TokenBucket` rate-limit only — rejected (rate ≠ spend); no cap — rejected (surprise bill, the blueprint's #1 risk).
 - **Consequences:** a large corpus halts report generation at the cap (fail-closed, surfaced via metric), never a runaway bill.
+- **Implemented as (reconciliation):** a **token** cap (`LOOPRAG_GRAPH_REPORTS_TOKEN_CAP`, metric `graph_community_reports_tokens`), not a USD cap — tokens are the deterministic, provider-agnostic cost driver, so a per-USD pricing table is deferred. The env is parsed fail-fast (non-finite/negative throws at worker boot; unset = no cap; 0 = generate nothing) so a typo can never silently disable the ceiling.
 
 ### D3 — Report cache keyed by `report_sha` to survive M0's community wipe + avoid re-paying
 
@@ -131,6 +132,7 @@ Microsoft GraphRAG's summarize path lacks. Grounded in the M1 blueprint
 - **Rationale:** YAGNI — if M0 communities fit the budget, independent summarization is correct and far simpler; mixed-context adds `build_mixed_context` machinery for an overflow we may not hit.
 - **Alternatives considered:** port full mixed-context now — rejected (YAGNI until a real community overflows).
 - **Consequences:** a community whose raw context exceeds the budget is truncated (highest-degree-first), documented; roll-up is a later addition if needed.
+- **Implemented as (reconciliation):** the report context feeds member entity NAMES + intra-community RELATIONSHIPS (src/dst names + weight, sorted by weight desc). Entity *descriptions* are NOT fed — the M19 `graph_entities` schema stores no description column (only name/type), so descriptions are genuinely unavailable, not dropped by choice. Mixed-context child-report roll-up remains deferred (YAGNI).
 
 ## Drawbacks & Risks
 

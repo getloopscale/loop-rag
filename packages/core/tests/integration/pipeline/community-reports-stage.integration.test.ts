@@ -127,6 +127,48 @@ describeIntegration('community-reports stage — E2E generate + cache-reuse + co
     expect(llm.calls()).toBe(0); // no LLM call at a 0 cap
   });
 
+  it('halts_mid_run_with_partial_reports_intact_at_a_small_cap', async () => {
+    const pool = await getPool();
+    await seedDocChain();
+    await seedCommunities(); // 2 communities, each report costs 30 tokens (fake)
+    const llm = fakeLlm();
+    // cap = one report's cost (30 tokens, fake): after the 1st report tokensUsed(30) >= cap(30),
+    // so the 2nd is gated → generate exactly one, then halt (stop-before-next-call semantics).
+    const result = await communityReportsStage(
+      { communityStore: createCommunityStore(pool), llmProvider: llm, embedder: createStubEmbedder({ dimensions: 1536 }), pool, tokenCap: 30 },
+      { doc_id: DOC, collection_id: COLL },
+    );
+    expect(result.halted).toBe(true);
+    expect(result.generated).toBe(1); // exactly one report before the cap gated the next
+    // the one generated report is persisted (partial progress intact)
+    const rows = await pool.query<{ c: string }>('SELECT count(*)::text AS c FROM graph_community_reports WHERE workspace_id = $1', [WS]);
+    expect(Number(rows.rows[0]?.c)).toBe(1);
+  });
+
+  it('embed_failure_persists_report_with_null_embedding', async () => {
+    const pool = await getPool();
+    await seedDocChain();
+    await seedCommunities();
+    const llm = fakeLlm();
+    const failingEmbedder = {
+      provider: 'stub' as const,
+      model: 'failing',
+      embed: () => Promise.reject(new Error('embed down')),
+      embedBatch: () => Promise.reject(new Error('embed down')),
+    };
+    const result = await communityReportsStage(
+      { communityStore: createCommunityStore(pool), llmProvider: llm, embedder: failingEmbedder, pool },
+      { doc_id: DOC, collection_id: COLL },
+    );
+    // reports are still generated (not skipped), but with a null embedding (plan semantic).
+    expect(result.generated).toBeGreaterThanOrEqual(2);
+    const rows = await pool.query<{ c: string }>(
+      'SELECT count(*)::text AS c FROM graph_community_reports WHERE workspace_id = $1 AND embedding IS NULL',
+      [WS],
+    );
+    expect(Number(rows.rows[0]?.c)).toBe(2);
+  });
+
   it('skips_a_community_best_effort_on_malformed_llm_output', async () => {
     const pool = await getPool();
     await seedDocChain();

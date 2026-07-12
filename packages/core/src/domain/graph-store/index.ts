@@ -13,6 +13,7 @@ export {
   type CommunityStore,
   type CommunityInput,
   type CommunityForReport,
+  type CommunityRelationship,
   type CommunityReportRecord,
   type ReportFinding,
 } from './community-store.js';

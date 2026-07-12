@@ -755,9 +755,19 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // so M2's strategy:'global' has summaries to answer from. Requires community detection.
   // First ingest-path LLM caller (relaxes the worker-never-LLM convention). Off by default.
   const graphCommunityReports = graphCommunities && deps.env['LOOPRAG_GRAPH_COMMUNITY_REPORTS'] === 'true';
-  const reportsTokenCapRaw = deps.env['LOOPRAG_GRAPH_REPORTS_TOKEN_CAP'];
-  const reportsTokenCap =
-    reportsTokenCapRaw !== undefined && reportsTokenCapRaw !== '' ? Number(reportsTokenCapRaw) : undefined;
+  // Fail-fast parse (Rule 8): a typo must NOT silently disable the cost ceiling — the
+  // fail-closed invariant is M1's headline safety. Unset → no cap; 0 → generate nothing;
+  // any non-finite/negative value throws at boot so the operator fixes it.
+  const reportsTokenCap = ((raw) => {
+    if (raw === undefined || raw === '') return undefined;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      throw new Error(
+        `[worker] invalid LOOPRAG_GRAPH_REPORTS_TOKEN_CAP='${raw}': must be a finite number >= 0 (parsed: ${parsed}).`,
+      );
+    }
+    return parsed;
+  })(deps.env['LOOPRAG_GRAPH_REPORTS_TOKEN_CAP']);
   const executeStage = buildDefaultStageExecutor({
     pool,
     env: deps.env,
@@ -771,7 +781,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           graphCommunityReports: true,
           llmProvider: selectLlmProvider({ env: deps.env }),
           reportEmbedder: selectEmbedder({ env: deps.env }),
-          ...(reportsTokenCap !== undefined && Number.isFinite(reportsTokenCap) ? { reportsTokenCap } : {}),
+          ...(reportsTokenCap !== undefined ? { reportsTokenCap } : {}),
         }
       : {}),
   });
