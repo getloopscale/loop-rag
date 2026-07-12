@@ -101,7 +101,7 @@ like v5 M1's report prompt) — selectable behind a flag, with the pipeline unto
 
 ---
 
-## M1 — [ ] Extraction cost control — sha cache + fail-closed ceiling
+## M1 — [x] Extraction cost control — sha cache + fail-closed ceiling
 
 **Objective:** Make LLM extraction affordable and re-ingest-safe: a sha-keyed extraction cache so an
 unchanged chunk costs zero new LLM calls, plus a per-run cost/token ceiling that halts fail-closed —
