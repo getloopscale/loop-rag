@@ -49,7 +49,7 @@ export async function extractStage(
   let entity_count = 0;
   let edge_count = 0;
   for (const chunk of chunks.rows) {
-    const { entities, edges } = deps.extractor.extract(chunk.text);
+    const { entities, edges } = await deps.extractor.extract(chunk.text);
     if (entities.length === 0) continue;
 
     const idByName = await deps.graphStore.upsertEntities(scope, entities);
