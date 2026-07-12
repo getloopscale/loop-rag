@@ -81,6 +81,17 @@ describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
     await expect(extractor.extract('x')).rejects.toThrow('aborted');
   });
 
+  it('test_llm_extractor_reports_usage_via_callback', async () => {
+    const seen: { totalTokens: number }[] = [];
+    const extractor = createLlmGraphExtractor({
+      llmProvider: stubProvider(RESPONSE),
+      onUsage: (u) => seen.push(u),
+    });
+    await extractor.extract('some text');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.totalTokens).toBe(30); // stub usage totalTokens
+  });
+
   it('test_llm_extractor_dedupes_entity_across_records', async () => {
     // Two records for the same normalized name → one node, mentionCount stays 1.
     const dup =
