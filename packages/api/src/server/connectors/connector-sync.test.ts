@@ -3,6 +3,8 @@
  * Real vault + in-memory repos + fake token service + fake DriveClient.
  */
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import type PgBoss from 'pg-boss';
 
@@ -673,6 +675,26 @@ describe('connector-sync (M12 T4.2)', () => {
     const changed = await syncConnection(depsFor(fakeS3(oneObjectList(), 'CHANGED body')), WS, conn.id);
     expect(changed.bumped).toBe(1);
     expect((await documentsRepo.checkExternalId(WS, COL, S3_KEY))?.version).toBe(2);
+  });
+
+  // #104 — a connector sync of an image-only PDF threads ocr_gap into the created
+  // document's metadata (end-to-end: real S3 connector → helper → detection → resolveIngest).
+  it('#104 — an S3 sync of an image-only PDF sets metadata.ocr_gap on the created document', async () => {
+    const scanned = readFileSync(fileURLToPath(new URL('../../../tests/fixtures/scanned-image-only.pdf', import.meta.url)));
+    const PDF_KEY = 'docs/scan.pdf';
+    const pdfList = vi.fn(async (): Promise<S3ListResult> => ({ objects: [{ key: PDF_KEY, size: scanned.length }] }));
+    const { conn, documentsRepo, depsFor } = await seedS3();
+    const res = await syncConnection(depsFor(fakeS3(pdfList, '', { fetch: vi.fn(async () => scanned) })), WS, conn.id);
+    expect(res.ingested).toBe(1);
+    const doc = await documentsRepo.checkExternalId(WS, COL, PDF_KEY);
+    expect(doc?.metadata['ocr_gap']).toBe(true);
+  });
+
+  it('#104 — an S3 sync of a text object does NOT set metadata.ocr_gap', async () => {
+    const { conn, documentsRepo, depsFor } = await seedS3();
+    await syncConnection(depsFor(fakeS3(oneObjectList(), 'plain text body content')), WS, conn.id);
+    const doc = await documentsRepo.checkExternalId(WS, COL, S3_KEY);
+    expect(doc?.metadata['ocr_gap']).toBeUndefined();
   });
 
   it('T5.1 — an object deleted mid-sync (NoSuchKey on fetch) is skipped; the sweep completes', async () => {
