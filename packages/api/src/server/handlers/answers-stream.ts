@@ -88,7 +88,7 @@ export const answersStreamRouteDefs = [
             schema: oz.object({
               question: oz.string(),
               collection_id: oz.string(),
-              strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph']).optional().openapi({ description: 'M23: retriever selection on the streamed ask path (vector/keyword/hybrid/graph). Default vector. graph fail-closes to vector; the retriever (incl. fallback) is resolved before the first SSE token.' }),
+              strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional().openapi({ description: 'M23: retriever selection on the streamed ask path (vector/keyword/hybrid/graph/global). Default vector. graph + global fail-close to vector; the retriever (incl. fallback) is resolved before the first SSE token.' }),
               top_k: oz.number().optional(),
               rerank: oz.boolean().optional(),
               rerank_top_n: oz.number().optional(),

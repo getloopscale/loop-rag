@@ -123,7 +123,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
       inputSchema: {
         collection_id: z.string().trim().min(1).describe('Collection id to search.'),
         query: z.string().trim().min(1).describe('Search query.'),
-        strategy: z.enum(['vector', 'keyword', 'hybrid', 'graph']).optional(),
+        strategy: z.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional(),
         top_k: z.number().int().positive().optional(),
         filter: z.record(z.string(), z.unknown()).optional().describe('Metadata filter.'),
       },
@@ -149,7 +149,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
       inputSchema: {
         collection_id: z.string().trim().min(1).describe('Collection id to answer from.'),
         question: z.string().trim().min(1).describe('The question to answer.'),
-        strategy: z.enum(['vector', 'keyword', 'hybrid', 'graph']).optional().describe('M23: retriever selection (vector/keyword/hybrid/graph). Default vector; graph fail-closes to vector.'),
+        strategy: z.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional().describe('M23: retriever selection (vector/keyword/hybrid/graph/global). Default vector; graph + global fail-close to vector.'),
         self_check: z.boolean().optional().describe('M0: groundedness self-check → confidence.'),
         corrective: z.boolean().optional().describe('M1: corrective retrieval (relevance-gate + rewrite).'),
         top_k: z.number().int().positive().optional(),

@@ -17,6 +17,7 @@
 import type { RetrievalStrategy } from '@usetheo/rag/contract/retrieval';
 import type { Embedder } from '@usetheo/rag/embedders';
 import {
+  createGlobalRetriever,
   createGraphRetriever,
   createHybridRetriever,
   createKeywordRetriever,
@@ -86,7 +87,11 @@ export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Ret
   // seam supplies the graph behavior in tests; the wrapper always adds the fallback.
   const graphBase = overrides?.graph ?? createGraphRetriever({ pool });
   const graph = graphWithVectorFallback(graphBase, vector);
-  const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid, graph };
+  // ROADMAP-v5 M2 (D1/D2): strategy:'global' — cosine over community reports. Wrapped to
+  // fail-closed to vector (an empty/failed global retrieval falls back), mirroring graph.
+  const globalBase = overrides?.global ?? createGlobalRetriever({ pool, embedder });
+  const global = graphWithVectorFallback(globalBase, vector);
+  const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid, graph, global };
 
   return {
     retrieve(params) {
@@ -97,6 +102,7 @@ export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Ret
       keyword.dispose?.();
       hybrid.dispose?.();
       graphBase.dispose?.();
+      globalBase.dispose?.();
     },
   };
 }
