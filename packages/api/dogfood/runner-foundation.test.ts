@@ -53,4 +53,24 @@ describe('evidence render — latency fields (T1.3)', () => {
     // F-dom-3: sub-cent cost rendered at 8 dp → visibly non-zero (0.0000008 → 0.00000080)
     expect(md).toContain('openai_cost_usd: 0.00000080');
   });
+
+  // ROADMAP-v5 M3: the GQSR north-star + cost-per-1k-chunks satellite serialize into the frontmatter.
+  it('test_evidence_render_includes_gqsr_and_cost_fields', () => {
+    const md = buildFrontmatter(
+      { ...base, gqsr: 0, gqsr_global_queries: 1, gqsr_accepted: 0, cost_per_1k_chunks: 0.1, chunks_ingested: 500 },
+      '2026-07-12-000000-graphrag-v5-m3',
+    );
+    expect(md).toContain('gqsr: 0');
+    expect(md).toContain('gqsr_global_queries: 1');
+    expect(md).toContain('gqsr_accepted: 0');
+    expect(md).toContain('cost_per_1k_chunks: 0.1');
+    expect(md).toContain('chunks_ingested: 500');
+  });
+
+  it('test_evidence_render_defaults_gqsr_fields_when_absent', () => {
+    // older evidence predate the M3 fields → defaults (gqsr 0, cost null)
+    const md = buildFrontmatter(base, '2026-06-22-000000-unscoped');
+    expect(md).toContain('gqsr: 0');
+    expect(md).toContain('cost_per_1k_chunks: null');
+  });
 });
