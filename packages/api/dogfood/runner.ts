@@ -34,7 +34,14 @@ import { createPostgresDocumentsRepository } from '../src/server/store/documents
 import { createJsonLogger } from '../src/server/shared/logger.js';
 import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
-import { createCommunityStore, createGraphStore, createHeuristicExtractor } from 'looprag/pipeline';
+import {
+  createCommunityStore,
+  createGraphStore,
+  createHeuristicExtractor,
+  createLlmGraphExtractor,
+  extractionSha,
+  DEFAULT_ENTITY_TYPES,
+} from 'looprag/pipeline';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
 import type { McpInvoker } from './_helpers/mcp-invoker.js';
@@ -259,7 +266,28 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
             // data (s015). Best-effort in the 'storing' stage; a dev default when unset.
             graphExtraction: true,
             graphStore: createGraphStore(pool),
-            extractor: createHeuristicExtractor(),
+            // ROADMAP-v6 M3 (s018): when LOOPRAG_GRAPH_EXTRACTION_LLM=1 the harness uses the
+            // LLM extractor (+ cache + gleaning, mirror of worker.ts) so a real corpus forms
+            // richer communities; else the heuristic default (s015/s017).
+            ...(process.env['LOOPRAG_GRAPH_EXTRACTION_LLM'] === 'true'
+              ? (() => {
+                  const extractionLastUsage = { total: 0 };
+                  const gleanings = Number(process.env['LOOPRAG_GRAPH_EXTRACTION_GLEANINGS'] ?? '1');
+                  const provider = (process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai').toLowerCase();
+                  return {
+                    extractor: createLlmGraphExtractor({
+                      llmProvider: meteredLlm.llmProvider,
+                      maxGleanings: Number.isInteger(gleanings) && gleanings >= 0 ? gleanings : 1,
+                      onUsage: (u) => {
+                        extractionLastUsage.total = u.totalTokens;
+                      },
+                    }),
+                    graphExtractionLlm: true,
+                    extractionCacheKey: (text: string) => extractionSha(text, DEFAULT_ENTITY_TYPES, `${provider}:g${gleanings}`),
+                    extractionLastUsage,
+                  };
+                })()
+              : { extractor: createHeuristicExtractor() }),
             // ROADMAP-v5 M3 (ADR-M3-1): also build M0 communities + M1 reports in the harness so
             // `strategy:'global'` (s017) has data to attempt a global answer. Reuses the metered
             // LLM + embedder so report cost flows through the ledger. Best-effort; off in prod
