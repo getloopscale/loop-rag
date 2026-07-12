@@ -276,7 +276,9 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
                   const gleanings = Number(process.env['LOOPRAG_GRAPH_EXTRACTION_GLEANINGS'] ?? '1');
                   const provider = (process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai').toLowerCase();
                   // Fail-clear: log which extractor the harness selected so a mis-set flag is loud.
-                  workerLogger.info({ extractor: 'llm', gleanings }, '[dogfood-runner] LLM graph extractor selected');
+                  // Routed to console.error (stderr) — the runner's real diagnostic sink — NOT the
+                  // silenced `workerLogger.info` no-op, so the selection is genuinely observable.
+                  console.error('[dogfood-runner] LLM graph extractor selected', { extractor: 'llm', gleanings });
                   return {
                     extractor: createLlmGraphExtractor({
                       llmProvider: meteredLlm.llmProvider,
