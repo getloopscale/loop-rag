@@ -67,6 +67,11 @@ export interface BuildDefaultStageExecutorDeps {
   /** ROADMAP-v6 M0: true when `extractor` is the LLM extractor — gates the
    * `graph_extraction_llm_*` runtime metric. Purely observational. */
   readonly graphExtractionLlm?: boolean;
+  /** ROADMAP-v6 M1: the extraction cache key + fail-closed ceiling + usage ref
+   * (all present only on the LLM path — the stage caches + meters when they are). */
+  readonly extractionCacheKey?: ExtractStageDeps['cacheKey'];
+  readonly extractionTokenCap?: ExtractStageDeps['tokenCap'];
+  readonly extractionLastUsage?: ExtractStageDeps['lastUsage'];
   readonly graphStore?: ExtractStageDeps['graphStore'];
   readonly graphExtraction?: boolean;
   /**
@@ -279,17 +284,28 @@ export function buildDefaultStageExecutor(
         ) {
           try {
             const extractResult = await extractStage(
-              { extractor: deps.extractor, graphStore: deps.graphStore, pool: deps.pool },
+              {
+                extractor: deps.extractor,
+                graphStore: deps.graphStore,
+                pool: deps.pool,
+                ...(deps.extractionCacheKey !== undefined ? { cacheKey: deps.extractionCacheKey } : {}),
+                ...(deps.extractionTokenCap !== undefined ? { tokenCap: deps.extractionTokenCap } : {}),
+                ...(deps.extractionLastUsage !== undefined ? { lastUsage: deps.extractionLastUsage } : {}),
+              },
               { doc_id: doc.id, collection_id: doc.collection_id },
             );
-            // ROADMAP-v6 M0 — when the LLM extractor is active, emit its counts as a
-            // runtime metric (wiring pillar c). Off/heuristic path is unaffected.
+            // ROADMAP-v6 M0/M1 — when the LLM extractor is active, emit its counts +
+            // cache/token metrics (wiring pillar c). Off/heuristic path is unaffected.
             if (deps.graphExtractionLlm === true) {
               deps.logger.info(
                 {
                   docId: doc.id,
                   graph_extraction_llm_entities: extractResult.entity_count,
                   graph_extraction_llm_edges: extractResult.edge_count,
+                  graph_extraction_llm_generated: extractResult.generated ?? 0,
+                  graph_extraction_llm_reused: extractResult.reused ?? 0,
+                  graph_extraction_llm_tokens: extractResult.tokensUsed ?? 0,
+                  graph_extraction_llm_halted: extractResult.halted ?? false,
                 },
                 '[graph-extract-llm] extracted',
               );

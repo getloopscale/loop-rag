@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+
+import { parseTokenCap } from './graph-token-cap.js';
+
+describe('parseTokenCap (ROADMAP-v6 M1)', () => {
+  it('test_unset_or_empty_is_undefined_no_cap', () => {
+    expect(parseTokenCap(undefined, 'X')).toBeUndefined();
+    expect(parseTokenCap('', 'X')).toBeUndefined();
+  });
+
+  it('test_zero_is_a_real_cap_of_zero', () => {
+    expect(parseTokenCap('0', 'X')).toBe(0);
+  });
+
+  it('test_valid_positive_is_parsed', () => {
+    expect(parseTokenCap('5000', 'LOOPRAG_GRAPH_EXTRACTION_TOKEN_CAP')).toBe(5000);
+  });
+
+  it('test_bad_value_throws_fail_fast', () => {
+    // A typo must throw at boot, never silently disable the ceiling.
+    expect(() => parseTokenCap('abc', 'LOOPRAG_GRAPH_EXTRACTION_TOKEN_CAP')).toThrow(/invalid/);
+    expect(() => parseTokenCap('-1', 'LOOPRAG_GRAPH_EXTRACTION_TOKEN_CAP')).toThrow(/>= 0/);
+  });
+});
