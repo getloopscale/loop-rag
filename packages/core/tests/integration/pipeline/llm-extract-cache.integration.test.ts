@@ -55,6 +55,7 @@ function makeCacheDeps(pool: Pool, provider: LlmProvider) {
     onUsage: (u) => {
       lastUsage.total = u.totalTokens;
     },
+    maxGleanings: 0, // single-pass — these tests pin CACHE behavior, not gleaning round counts
   });
   return {
     extractor,
