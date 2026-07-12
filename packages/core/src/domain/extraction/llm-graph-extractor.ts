@@ -23,6 +23,10 @@ export interface LlmGraphExtractorOptions {
   readonly model?: string;
   /** Entity-type taxonomy to extract; defaults to GraphRAG's four types. */
   readonly entityTypes?: readonly string[];
+  /** ROADMAP-v6 M1: invoked with the token usage after each LLM call, so a caller
+   * (the extract-stage) can meter cost + enforce a ceiling without the pure adapter
+   * owning I/O. Also gives ops visibility into per-chunk LLM usage. */
+  readonly onUsage?: (usage: { totalTokens: number }) => void;
 }
 
 /**
@@ -44,6 +48,8 @@ export function createLlmGraphExtractor(opts: LlmGraphExtractorOptions): GraphEx
           ...(opts.model !== undefined ? { model: opts.model } : {}),
         });
         content = res.text;
+        // Report token usage for metering/ceiling (best-effort — provider may omit it).
+        opts.onUsage?.({ totalTokens: res.usage?.totalTokens ?? 0 });
       } catch (err) {
         // Propagate cancellation (the caller asked to stop); degrade only on a
         // provider/network failure. Best-effort per chunk: an LLM failure never
