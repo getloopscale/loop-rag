@@ -7,3 +7,17 @@ export {
   type ExtractedEdge,
   type HeuristicExtractorOptions,
 } from './graph-extractor.js';
+
+export {
+  createLlmGraphExtractor,
+  type LlmGraphExtractorOptions,
+} from './llm-graph-extractor.js';
+
+export {
+  parseExtraction,
+  renderExtractionPrompt,
+  DEFAULT_ENTITY_TYPES,
+  type ParsedEntity,
+  type ParsedRelationship,
+  type ParsedExtraction,
+} from './llm-entity-extractor.js';
