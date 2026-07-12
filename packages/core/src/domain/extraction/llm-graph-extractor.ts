@@ -44,8 +44,11 @@ export function createLlmGraphExtractor(opts: LlmGraphExtractorOptions): GraphEx
           ...(opts.model !== undefined ? { model: opts.model } : {}),
         });
         content = res.text;
-      } catch {
-        // Best-effort per chunk: an LLM failure never crashes ingest.
+      } catch (err) {
+        // Propagate cancellation (the caller asked to stop); degrade only on a
+        // provider/network failure. Best-effort per chunk: an LLM failure never
+        // crashes ingest (extraction is a derived index, never a data-loss path).
+        if (err instanceof Error && err.name === 'AbortError') throw err;
         return { entities: [], edges: [] };
       }
 

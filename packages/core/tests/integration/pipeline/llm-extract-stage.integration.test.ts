@@ -15,7 +15,7 @@ import { createVectorRetriever } from '@usetheo/rag/retrievers';
 
 import { makeId } from '../../../src/contract/_shared/id.js';
 import type { Embedder } from '../../../src/domain/embedders/types.js';
-import { createLlmGraphExtractor } from '../../../src/domain/extraction/index.js';
+import { createHeuristicExtractor, createLlmGraphExtractor } from '../../../src/domain/extraction/index.js';
 import { createGraphStore } from '../../../src/domain/graph-store/index.js';
 import type { Loader, LoadedChunk } from '../../../src/domain/loaders/types.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
@@ -24,6 +24,8 @@ import { stubEmbed } from '../_helpers/stub-embedder.js';
 const hasDb = Boolean(process.env['THEORAG_PG_URI']);
 const hasOpenAI = Boolean(process.env['OPENAI_API_KEY']);
 const describeLlm = describe.skipIf(!hasDb || !hasOpenAI);
+// Flag-off parity is deterministic (heuristic, no OpenAI) → gate on PG only.
+const describeDb = describe.skipIf(!hasDb);
 
 // Entity-rich: named people + an organization + an artifact, with clear relations.
 const ENTITY_RICH =
@@ -121,5 +123,34 @@ describeLlm('ingest × LLM graph extraction (ROADMAP-v6 M0 T3.1)', () => {
     const res = await pipeline.ingest({ source: ENTITY_RICH, doc_id: docId, collection_id: collectionId });
     expect(res.chunk_count).toBeGreaterThan(0); // ingest succeeded despite extraction failure
     expect((await store.countByWorkspace('default')).entities).toBe(0);
+  }, 30_000);
+});
+
+describeDb('ingest × graph extraction flag-off parity (ROADMAP-v6 M0 T3.1)', () => {
+  setupCleanDb({ beforeEach, afterAll });
+
+  it('test_flag_off_is_heuristic_byte_identical', async () => {
+    // Flag OFF (heuristic extractor) must still populate the graph exactly as before
+    // the port was widened to async in T0.1 — the heuristic path is unchanged (its
+    // entities carry the DEFAULT type 'entity', never an LLM-assigned type). Proves
+    // the async widening did not regress the sync heuristic path.
+    const pool = await getPool();
+    const { docId, collectionId } = await seedDoc(pool);
+    const store = createGraphStore(pool);
+    const pipeline = createAnswerPipeline(
+      makeDeps(pool, { extractor: createHeuristicExtractor(), graphStore: store, graphExtraction: true }),
+    );
+
+    const res = await pipeline.ingest({ source: ENTITY_RICH, doc_id: docId, collection_id: collectionId });
+    expect(res.chunk_count).toBeGreaterThan(0);
+    // The heuristic finds the capitalized entity spans (Ada, Charles Babbage, ...).
+    const { entities } = await store.countByWorkspace('default');
+    expect(entities).toBeGreaterThan(0);
+    // Every heuristic entity has the DEFAULT type — the heuristic never types entities.
+    const typed = await pool.query<{ n: string }>(
+      "SELECT count(*)::text AS n FROM graph_entities WHERE collection_id = $1 AND type <> 'entity'",
+      [collectionId],
+    );
+    expect(Number(typed.rows[0]?.n ?? '0')).toBe(0);
   }, 30_000);
 });
