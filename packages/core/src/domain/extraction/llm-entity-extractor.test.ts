@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_ENTITY_TYPES,
+  extractionSha,
   parseExtraction,
   renderExtractionPrompt,
 } from './llm-entity-extractor.js';
@@ -65,6 +66,18 @@ describe('parseExtraction (ROADMAP-v6 M0 T1.1)', () => {
     const { entities, relationships } = parseExtraction(raw);
     expect(relationships).toHaveLength(0);
     expect(entities).toHaveLength(1);
+  });
+});
+
+describe('extractionSha (ROADMAP-v6 M1 T1.1)', () => {
+  it('test_extraction_sha_is_deterministic', () => {
+    const a = extractionSha('the text', DEFAULT_ENTITY_TYPES, 'gpt-4o-mini');
+    const b = extractionSha('the text', DEFAULT_ENTITY_TYPES, 'gpt-4o-mini');
+    expect(a).toBe(b);
+    // Any input that changes the extraction output changes the sha.
+    expect(extractionSha('the text!', DEFAULT_ENTITY_TYPES, 'gpt-4o-mini')).not.toBe(a);
+    expect(extractionSha('the text', ['person'], 'gpt-4o-mini')).not.toBe(a);
+    expect(extractionSha('the text', DEFAULT_ENTITY_TYPES, 'gpt-4o')).not.toBe(a);
   });
 });
 
