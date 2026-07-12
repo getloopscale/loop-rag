@@ -26,6 +26,12 @@ export interface ScenarioResult {
   readonly failed: number;
   readonly duration_ms: number;
   readonly errors: readonly string[];
+  /** ROADMAP-v5 M3: a scenario that exercises GLOBAL/aggregative queries reports how many it ran +
+   * how many were ACCEPTED (provably-global, non-fallback). The runner sums these into the GQSR. */
+  readonly global_queries?: number;
+  readonly global_accepted?: number;
+  /** ROADMAP-v5 M3: chunks this scenario ingested (the cost-per-1k-chunks denominator). */
+  readonly chunks_ingested?: number;
 }
 
 export interface RegressionInfo {
@@ -47,6 +53,14 @@ export interface EvidencePayload {
    * Optional — older evidence files predate these fields. */
   readonly latency_p50_ms?: number;
   readonly latency_p95_ms?: number;
+  /** ROADMAP-v5 M3 north-star: Global-Query Success Rate (accepted global answers / global queries).
+   * Optional — older evidence predate it. Reads ~0 today (M2 NO-GO). */
+  readonly gqsr?: number;
+  readonly gqsr_global_queries?: number;
+  readonly gqsr_accepted?: number;
+  /** ROADMAP-v5 M3 satellite: cost per 1000 ingested chunks; null when nothing was ingested. */
+  readonly cost_per_1k_chunks?: number | null;
+  readonly chunks_ingested?: number;
   readonly summary: string;
 }
 
@@ -98,6 +112,13 @@ export function buildFrontmatter(payload: EvidencePayload, dirName: string): str
     // embedding time (the in-process worker uses a separate logger).
     `latency_p50_ms: ${payload.latency_p50_ms ?? 0}`,
     `latency_p95_ms: ${payload.latency_p95_ms ?? 0}`,
+    // ROADMAP-v5 M3: the GQSR north-star + cost-per-1k-chunks satellite. GQSR reads ~0 today
+    // (M2 NO-GO) — an honest measurement of a not-yet-working capability, not a faked green.
+    `gqsr: ${payload.gqsr ?? 0}`,
+    `gqsr_global_queries: ${payload.gqsr_global_queries ?? 0}`,
+    `gqsr_accepted: ${payload.gqsr_accepted ?? 0}`,
+    `cost_per_1k_chunks: ${payload.cost_per_1k_chunks ?? 'null'}`,
+    `chunks_ingested: ${payload.chunks_ingested ?? 0}`,
     `scenarios:`,
     ...payload.results.map((r) => [
       `  - id: ${r.id}`,

@@ -220,7 +220,13 @@ export async function syncConnection(
           sha256_hash: sha256(content.text),
           external_id: src.externalId,
           // M4 — connector ingest is text; default to the cheap `fast` tier.
-          metadata: { raw_content: content.text, connector: conn.provider_id, ingest_mode: 'fast' },
+          // #104 — thread the connector's image-only-PDF signal into the document metadata.
+          metadata: {
+            raw_content: content.text,
+            connector: conn.provider_id,
+            ingest_mode: 'fast',
+            ...(content.ocr_gap === true ? { ocr_gap: true } : {}),
+          },
         },
       );
       if (outcome.kind === 'version_bumped') bumped += 1;

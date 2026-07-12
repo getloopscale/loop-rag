@@ -10,6 +10,7 @@ import type PgBoss from 'pg-boss';
 
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType } from '../ingest/file-to-text.js';
+import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
@@ -190,21 +191,31 @@ export function registerDocumentsContentRoutes(
     // re-ingest that already flipped the row loses the CAS and gets 409 (never
     // double-enqueues / clobbers job_id). #74 CONC-01: the reset clears job_id so
     // a stale in-flight worker cannot mistake the re-ingested doc for its own.
+    // #103 — flag image-only / scanned PDFs (fail-soft). Build the metadata then set
+    // `ocr_gap` server-authoritatively: clear any stale flag first so a re-ingest that
+    // now yields text drops the flag; set it only on a fresh detection.
+    const nextMetadata = reingestMetadata(doc.metadata, {
+      raw_content: content,
+      content_type: mimeToContentType(mime),
+      ingest_mode: ingestMode,
+      // hi_res re-ingest carries structured chunks for the worker to replay; fast clears any stale set.
+      loaded_chunks: loadedChunksJson ?? '',
+    });
+    delete nextMetadata['ocr_gap'];
+    if (await detectPdfOcrGap({ mime, buf, text: content })) {
+      nextMetadata['ocr_gap'] = true;
+      // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
+      console.error(
+        `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (THEORAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
+      );
+    }
+
     const outcome = await deps.repository.updateIfUnchanged(
       getPrincipal(c).workspaceId,
       id,
       // ROADMAP-v2 M0 — re-derive modality from the re-uploaded file's MIME so a
       // file re-ingest re-tags chunks (image↔text) instead of keeping the stale value.
-      {
-        status: 'pending',
-        metadata: reingestMetadata(doc.metadata, {
-          raw_content: content,
-          content_type: mimeToContentType(mime),
-          ingest_mode: ingestMode,
-          // hi_res re-ingest carries structured chunks for the worker to replay; fast clears any stale set.
-          loaded_chunks: loadedChunksJson ?? '',
-        }),
-      },
+      { status: 'pending', metadata: nextMetadata },
       { status: doc.status, jobId: observedJobId(doc.metadata) },
     );
     if (outcome.outcome === 'not_found') return c.json({ error: 'document_not_found', id }, 404);

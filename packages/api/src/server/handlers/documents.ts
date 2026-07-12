@@ -38,6 +38,7 @@ import type { formatFromMime} from '../ingest/element-ingest.js';
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';
 import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
+import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
 import {
   enqueueIngestJob,
   resolveIngest,
@@ -253,11 +254,24 @@ async function parseMultipartUpload(
   // table text) that the worker's replay loader would trust in `fast` mode.
   delete metadata['loaded_chunks'];
   delete metadata['ingest_mode'];
+  // #103 — `ocr_gap` is server-authoritative; strip any caller-supplied value.
+  delete metadata['ocr_gap'];
   // Attach the structured chunks (hi-res only) so the worker's replay loader
   // reconstructs per-chunk modality instead of re-parsing flattened text.
   if (loadedChunksJson !== undefined) metadata['loaded_chunks'] = loadedChunksJson;
   // M4 — persist the resolved tier for auditability/metering (D4/D5).
   metadata['ingest_mode'] = ingestMode;
+  // #103 — flag image-only / scanned PDFs (extracted text far below the page count)
+  // so a scanned PDF is never a silent title-only success. Fail-soft (D2): detection
+  // never fails the ingest. Remediation: the docling-OCR opt-in (THEORAG_DOCLING_URL +
+  // ingest_mode=hi_res).
+  if (await detectPdfOcrGap({ mime, buf, text: content })) {
+    metadata['ocr_gap'] = true;
+    // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
+    console.error(
+      `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (THEORAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
+    );
+  }
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a
   // re-uploaded file under the same stable external_id version-bumps in place,
   // consistent with the raw + url JSON paths.
@@ -451,10 +465,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // the worker's parseStage can read it. Bounded by MAX_RAW_CONTENT_BYTES
     // (10 MiB) — large content -> memory pressure tracked in backlog
     // r4-api-documents-blob-storage (CLAUDE.md #9 deferred).
-    const callerMetadata =
+    const callerMetadata: Record<string, unknown> =
       body.metadata !== undefined && typeof body.metadata === 'object'
-        ? body.metadata
+        ? { ...body.metadata }
         : {};
+    // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
+    delete callerMetadata['ocr_gap'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -527,8 +543,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // metadata.raw_content (mirrors POST /raw + PUT /url) so the default
     // worker can parse a source_type='url' doc without re-fetching. Without
     // this the worker rejected every URL ingest job and the doc → failed.
-    const callerMetadata =
-      body.metadata !== undefined && typeof body.metadata === 'object' ? body.metadata : {};
+    const callerMetadata: Record<string, unknown> =
+      body.metadata !== undefined && typeof body.metadata === 'object' ? { ...body.metadata } : {};
+    // #103 — `ocr_gap` is a server-authoritative ingest signal; never caller-set.
+    delete callerMetadata['ocr_gap'];
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -578,6 +596,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
+    // #103 — `ocr_gap` is a server-authoritative ingest signal; a PATCH must not set or
+    // clear it (only ingest detection owns it).
+    if (body.metadata !== undefined) delete body.metadata['ocr_gap'];
     const updated = await deps.repository.update(getPrincipal(c).workspaceId, id, body);
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);

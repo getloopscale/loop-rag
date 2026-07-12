@@ -115,6 +115,25 @@ interface UnpdfModule {
   extractImages: (pdf: { numPages: number }, page: number) => Promise<RawImage[]>;
 }
 
+/** DI seam for the unpdf page-count proxy — injectable so callers can unit-test without a real PDF. */
+export type PdfProxyLoader = (data: Uint8Array) => Promise<{ numPages: number }>;
+
+/**
+ * Page count of a PDF via `unpdf.getDocumentProxy`. Reused by ocr-gap detection to
+ * compute chars-per-page. `unpdf` is a core-only dependency, so this lives in core and
+ * is exported for the api layer. The proxy is injectable (test seam); production omits it.
+ */
+export async function pdfPageCount(input: Buffer, getProxy?: PdfProxyLoader): Promise<number> {
+  const gp =
+    getProxy ??
+    (async (data: Uint8Array) => {
+      const { getDocumentProxy } = (await import('unpdf')) as unknown as UnpdfModule;
+      return getDocumentProxy(data);
+    });
+  const pdf = await gp(new Uint8Array(input));
+  return pdf.numPages;
+}
+
 /**
  * Extract every embedded image from a PDF (all pages) as BMP buffers, bounded at
  * `maxImages`. Default path uses `unpdf.getDocumentProxy` + `unpdf.extractImages`.
