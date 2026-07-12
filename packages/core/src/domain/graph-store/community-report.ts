@@ -22,6 +22,8 @@ export class CommunityReportError extends Error {
 export interface ReportContextInput {
   readonly communityKey: string;
   readonly members: readonly { id: string; name: string }[];
+  /** Intra-community relationships (src/dst entity names + weight). May be empty. */
+  readonly relationships?: readonly { src: string; dst: string; weight: number }[];
 }
 
 /** A validated parsed report (the shape M1 persists). */
@@ -56,9 +58,20 @@ export function reportSha(
  * exceeds `budgetChars`.
  */
 export function buildReportContext(input: ReportContextInput, budgetChars = DEFAULT_CONTEXT_CHARS): string {
-  const header = `Community ${input.communityKey}\nEntities that cluster together in this community:`;
-  const lines = input.members.map((m, i) => `${i + 1}. ${m.name}`);
-  const body = `${header}\n${lines.join('\n')}`;
+  const entityLines = input.members.map((m, i) => `${i + 1}. ${m.name}`);
+  // Relationships are the higher-signal context (MS GraphRAG feeds edges): sort by weight
+  // desc so the most important ties survive truncation first.
+  const rels = [...(input.relationships ?? [])].sort((a, b) => b.weight - a.weight);
+  const relLines = rels.map((r) => `${r.src} -- ${r.dst} (weight ${r.weight})`);
+  const parts = [
+    `Community ${input.communityKey}`,
+    'Entities that cluster together in this community:',
+    entityLines.join('\n'),
+  ];
+  if (relLines.length > 0) {
+    parts.push('Relationships between these entities:', relLines.join('\n'));
+  }
+  const body = parts.join('\n');
   return body.length > budgetChars ? body.slice(0, budgetChars) : body;
 }
 

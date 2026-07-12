@@ -30,6 +30,20 @@ describe('community-report (pure)', () => {
     expect(capped.length).toBeLessThanOrEqual(200);
   });
 
+  it('build_report_context_includes_relationships_sorted_by_weight', () => {
+    const ctx = buildReportContext({
+      communityKey: '0:0',
+      members: [{ id: 'e1', name: 'Acme' }, { id: 'e2', name: 'Beta' }, { id: 'e3', name: 'Gamma' }],
+      relationships: [
+        { src: 'Acme', dst: 'Beta', weight: 1 },
+        { src: 'Beta', dst: 'Gamma', weight: 9 },
+      ],
+    });
+    expect(ctx).toContain('Relationships between these entities:');
+    // higher-weight relationship appears before the lower-weight one (sorted desc)
+    expect(ctx.indexOf('Beta -- Gamma (weight 9)')).toBeLessThan(ctx.indexOf('Acme -- Beta (weight 1)'));
+  });
+
   it('report_prompt_includes_context_and_schema_and_word_cap', () => {
     const msgs = reportPromptMessages('THE CONTEXT', 250);
     expect(msgs[0]!.role).toBe('system');

@@ -78,32 +78,56 @@ export async function communityReportsStage(
         halted = true;
         break;
       }
+      let parsed;
+      let fullContent;
       try {
-        const context = buildReportContext({ communityKey: community.communityKey, members: community.members });
+        const context = buildReportContext({
+          communityKey: community.communityKey,
+          members: community.members,
+          relationships: community.relationships,
+        });
         const response = await deps.llmProvider.generate(reportPromptMessages(context, deps.maxWords));
         tokensUsed += response.usage?.totalTokens ?? 0;
-        const parsed = parseReportResponse(response.text);
-        const fullContent = renderFullContent(parsed);
-        const embedding = await deps.embedder.embed(fullContent);
-        record = {
-          reportSha: sha,
-          title: parsed.title,
-          summary: parsed.summary,
-          fullContent,
-          findings: parsed.findings,
-          embedding,
-        } satisfies CommunityReportRecord;
+        parsed = parseReportResponse(response.text);
+        fullContent = renderFullContent(parsed);
+      } catch {
+        // Best-effort: a malformed/failed LLM report skips this community (no row written).
+        continue;
+      }
+      // The embed is a separate concern: a failed embed still persists the report with a
+      // null embedding (the plan's documented failure semantic — M2 can re-embed later),
+      // rather than dropping a good report.
+      let embedding: number[] | null = null;
+      try {
+        embedding = await deps.embedder.embed(fullContent);
+      } catch {
+        embedding = null;
+      }
+      record = {
+        reportSha: sha,
+        title: parsed.title,
+        summary: parsed.summary,
+        fullContent,
+        findings: parsed.findings,
+        embedding,
+      } satisfies CommunityReportRecord;
+      try {
         await deps.communityStore.putCachedReport(scope, record);
         generated += 1;
       } catch {
-        // Best-effort per community: skip a malformed report / failed embed, continue.
+        // Cache write failed (best-effort): skip persisting onto the community too, continue.
         continue;
       }
     } else {
       reused += 1;
     }
 
-    await deps.communityStore.updateCommunityReport(scope, community.id, record.summary, record.embedding);
+    // Best-effort per community: a persist failure here does not abort the remaining communities.
+    try {
+      await deps.communityStore.updateCommunityReport(scope, community.id, record.summary, record.embedding);
+    } catch {
+      continue;
+    }
   }
 
   return { generated, reused, halted, tokensUsed };

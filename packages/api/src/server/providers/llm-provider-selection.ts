@@ -13,10 +13,12 @@
  * the selected provider automatically. OpenAI stays the default when
  * `LOOPKNOWLEDGE_LLM_PROVIDER` is unset.
  *
- * ADR D7 ASYMMETRY (locked): only `createApp` consumes this helper.
- * Worker (`buildDefaultStageExecutor`) is ingest-only — never invokes
- * an LLM, so importing this helper there would be dead code (Rule 11
- * YAGNI). Worker stays at `selectEmbedder` only.
+ * History: the original ADR D7 held a "worker never invokes an LLM"
+ * asymmetry (only `createApp` consumed this helper). ROADMAP-v5 M1
+ * (ADR-M1-4) deliberately RELAXED it: the worker now imports this helper
+ * to generate community reports at ingest, behind
+ * `LOOPKNOWLEDGE_GRAPH_COMMUNITY_REPORTS` (off by default). It is no longer
+ * dead code there.
  *
  * Per plan ADR D6 the helper is ≤ 30 LoC pure selection — no logging,
  * no side-effects. Callers add observability at their own layer.
