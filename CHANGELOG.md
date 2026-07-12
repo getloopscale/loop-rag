@@ -19,6 +19,15 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.71] - 2026-07-11
+
+### Added
+- M23 (answers honor strategy): dogfood `s016-answers-strategy` (5/5) proves `strategy:'graph'` end-to-end on the ASK path over real Postgres+OpenAI — graph store populated for the seeded collection + a grounded graph-strategy answer via HTTP `/v1/answers` + SDK `answers.create` + MCP `ask`; full suite 16 scenarios `DOGFOOD_PASS`, 0 regressions (#100)
+- M23 (answers honor strategy): the SDK `answers.create`/`stream` (`AnswerParams.strategy`) and the MCP `ask` tool now expose `strategy` — the answer/ask surface reaches parity with the retrieval surface across HTTP + SDK + MCP (a parity test guards against enum drift) (closes #100, multi-surface)
+- M23 (answers honor strategy): `POST /v1/answers` + `POST /v1/answers/stream` now accept a `strategy` field (`vector`/`keyword`/`hybrid`/`graph`, default `vector`) — the answer/ask pipeline honors the selected retriever via the already-injected dispatcher (graph fail-closes to vector); the answer cache key discriminates by strategy (a graph answer is never served for a vector request); OpenAPI enum + streaming path updated (closes #100)
+- M23 (answers honor strategy): the answer/ask pipeline now honors a caller-selected `strategy` (`vector`/`keyword`/`hybrid`/`graph`) — `queryImpl` threads `opts.strategy` to the already-injected dispatching retriever instead of hardcoding `'vector'`; default `'vector'` keeps every existing caller unchanged (closes #100, core thread)
+- Roadmap amended: added M23 Answers honor `strategy` — expose retriever selection on the ask path (`/v1/answers` + `/v1/answers/stream`) (`/roadmap-feature answers-honor-strategy`) — closes the answer-path surface gap #100
+
 ## [0.0.0-rc.70] - 2026-07-11
 
 ### Added

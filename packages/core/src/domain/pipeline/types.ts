@@ -104,6 +104,10 @@ export interface IngestResult {
 export interface QueryOptions {
   /** Default 5. */
   top_k?: number;
+  /** M23: retrieval algorithm selector threaded to the injected dispatching
+   * retriever (vector/keyword/hybrid/graph). Default 'vector' preserves every
+   * existing caller. Reuses the retrieve-params strategy type (no new import). */
+  strategy?: RetrieveParams['strategy'];
   filter?: RetrieveParams['filter'];
   collection?: string;
   /** issue #61 — tenant isolation 2nd layer; threaded to the retriever's chunk SELECT.
