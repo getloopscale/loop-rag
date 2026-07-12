@@ -39,9 +39,11 @@ import { type Answer, AnswerSchema } from 'looprag/contract/answer';
 import { RetrievalStrategySchema } from 'looprag/contract/retrieval';
 import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
+import type { QueryClassifier } from 'looprag/query-classifier';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { routeStrategy } from '../providers/query-router.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -110,6 +112,10 @@ export interface AnswersRoutesDeps {
    * version) folded into the answer-cache key so a model/prompt change never
    * serves a stale-model answer. Defaults to a provider+version tag in app.ts. */
   readonly answerModelTag?: string;
+  /** ROADMAP-v7 M0 query router: when present (LOOPKNOWLEDGE_QUERY_ROUTER on), a request
+   * that OMITS `strategy` has its strategy auto-selected from the question class
+   * (global_sensemaking → 'global'). Absent → the router is a no-op (byte-identical). */
+  readonly queryClassifier?: QueryClassifier;
 }
 
 /** Answer-cache TTL (ms). Answers are invalidated structurally by the
@@ -182,6 +188,15 @@ export function registerAnswersRoutes(
       return jsonErr(c, 400, { error: 'empty_question' });
     }
 
+    // ROADMAP-v7 M0 — query router: when enabled AND the caller OMITTED `strategy`, classify the
+    // question and auto-select one (global_sensemaking → 'global'; else keep the default). Explicit
+    // strategy always wins; a classifier error fails soft to the default (ADR-M0-2/M0-3). Computed
+    // BEFORE the cache key so the effective strategy discriminates the cache (a global answer must
+    // never be served for a vector key).
+    const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
+    const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.question);
+    const effectiveStrategy = routerDecision.strategy ?? req.strategy;
+
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
       return jsonErr(c, 404, {
@@ -202,7 +217,7 @@ export function registerAnswersRoutes(
               epoch: collection.cache_epoch,
               // M23 (D2): strategy discriminates the answer cache key — a graph
               // answer must never be served for a vector request over the same corpus.
-              strategy: req.strategy,
+              strategy: effectiveStrategy,
               query: req.question,
               top_k: req.top_k,
               rerank: req.rerank,
@@ -269,7 +284,7 @@ export function registerAnswersRoutes(
               epoch: collection.cache_epoch,
               // M23 (D2): strategy discriminates the answer cache key — a graph
               // answer must never be served for a vector request over the same corpus.
-              strategy: req.strategy,
+              strategy: effectiveStrategy,
               query: '', // param-only discriminator (query handled by similarity)
               top_k: req.top_k,
               rerank: req.rerank,
@@ -324,7 +339,7 @@ export function registerAnswersRoutes(
         top_k: req.top_k,
         // M23 — honor the selected retriever; the pipeline's dispatcher routes it
         // (graph + global fail-close to vector). Default 'vector' via the schema.
-        strategy: req.strategy,
+        strategy: effectiveStrategy,
         collection: req.collection_id,
         // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
         workspaceId: getPrincipal(c).workspaceId,
@@ -374,6 +389,9 @@ export function registerAnswersRoutes(
         completion_tokens: answer.usage?.completion_tokens,
         total_tokens: answer.usage?.total_tokens,
         cache_hit: false,
+        // v7 M0 — the router decision, when it ran (absent when the router is off or the caller was explicit).
+        ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
+        ...(routerDecision.fallback === true ? { query_router_fallback: true } : {}),
       });
       return c.json(answer);
     } catch (err) {

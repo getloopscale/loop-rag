@@ -28,6 +28,7 @@ import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
 import { createAnswerPipeline } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
+import type { QueryClassifier } from 'looprag/query-classifier';
 import type { QueryRewriter } from 'looprag/query-rewriter';
 import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
@@ -64,7 +65,9 @@ import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { resolveCache } from './providers/cache-selection.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
+import { isEnvFlagTrue } from '../graph-token-cap.js';
 import { selectGrader } from './providers/grader-selection.js';
+import { selectQueryClassifier } from './providers/query-classifier-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
@@ -196,6 +199,13 @@ export interface CreateAppOptions {
    * on a corpus-miss; tests inject a deterministic stub.
    */
   readonly webSearch?: WebSearch;
+  /**
+   * ROADMAP-v7 M0 query router — injectable QueryClassifier. When absent, a
+   * heuristic classifier is built iff `LOOPKNOWLEDGE_QUERY_ROUTER` is on (else undefined
+   * → the router no-ops → answer/retrieval byte-identical). Auto-selects a strategy
+   * only when a request OMITS `strategy`; tests inject a deterministic stub.
+   */
+  readonly queryClassifier?: QueryClassifier;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -607,9 +617,23 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     pool: options.pool,
     logger: options.logger,
   });
+  // ROADMAP-v7 M0 query router: heuristic classifier iff LOOPKNOWLEDGE_QUERY_ROUTER is on (explicit test
+  // seam wins). Threaded into both data handlers; undefined → the router intercept is a no-op.
+  const queryClassifier = selectQueryClassifier(
+    options.queryClassifier !== undefined
+      ? { explicit: options.queryClassifier }
+      : { enabled: isEnvFlagTrue(process.env['LOOPKNOWLEDGE_QUERY_ROUTER']) },
+  );
   if (retriever !== undefined) {
     // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.
-    registerRetrievalsRoutes(app, { collectionsRepo, retriever, reranker, analyticsSink, cache });
+    registerRetrievalsRoutes(app, {
+      collectionsRepo,
+      retriever,
+      reranker,
+      analyticsSink,
+      cache,
+      ...(queryClassifier !== undefined ? { queryClassifier } : {}),
+    });
   }
   if (pipeline !== undefined) {
     registerAnswersRoutes(app, {
@@ -620,6 +644,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       answerModelTag,
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
+      ...(queryClassifier !== undefined ? { queryClassifier } : {}),
     });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
     registerAnswersStreamRoute(app, { collectionsRepo, pipeline, analyticsSink });
