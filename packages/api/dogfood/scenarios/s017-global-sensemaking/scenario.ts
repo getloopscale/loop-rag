@@ -1,15 +1,18 @@
 /**
  * ROADMAP-v5.md M3 (s017) — `strategy:'global'` global-sensemaking end-to-end + the GQSR signal.
- * Seeds a corpus, asks an AGGREGATIVE (corpus-level) question via `strategy:'global'` across HTTP +
- * SDK + MCP, and reports the north-star GQSR counts: 1 global query; ACCEPTED iff the answer is
- * non-empty AND `graph_communities` are populated for the collection (the global path had data — not
- * a vector fallback). Real HTTP + Postgres + OpenAI; the runner builds M0 communities + M1 reports.
+ * Seeds an ENTITY-RICH corpus, asks an AGGREGATIVE (corpus-level) question via `strategy:'global'`
+ * across HTTP + SDK + MCP, and reports the north-star GQSR counts: 1 global query; ACCEPTED iff a
+ * `strategy:'global'` RETRIEVAL provably returned community-report chunks (tagged `metadata.community_id`
+ * — NOT a vector fallback) AND the answer is non-empty. Real HTTP + Postgres + OpenAI; the runner
+ * builds M0 communities + M1 reports during ingest.
  *
- * HONEST: given M2's NO-GO (the heuristic extractor forms no communities over this corpus), the
- * `graph_communities_populated` accept-check legitimately FAILS today → global_accepted = 0 → GQSR = 0.
- * The answer itself is non-empty (global fail-closes to vector), so accepting it would be dogfood
- * theatre — the accept signal deliberately requires the GLOBAL path to have data. GQSR moves only
- * when global-sensemaking actually works (M2 reopen: LLM extraction / entity-rich corpus).
+ * HONEST framing: whether GQSR reads 1 or 0 depends on whether the corpus forms communities. On THIS
+ * entity-rich corpus (recurring entities across sentences) the heuristic extractor DOES form a
+ * community → global retrieves its report → GQSR = 1. On a corpus of single-sentence THEMATIC prose
+ * with no entities (the M2 stage-1 corpus that gave the M2 NO-GO) no community forms → the retrieval
+ * falls back to vector → the accept signal legitimately reads 0. The accept signal deliberately
+ * requires the GLOBAL path to be PROVEN (a report chunk with `community_id`), so a vector fallback is
+ * never counted as a global answer (no dogfood theatre).
  */
 import { Pool } from 'pg';
 
@@ -65,8 +68,23 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
     }),
   );
 
+  // PROVE the global path was actually used (not a silent vector fallback): a `strategy:'global'`
+  // RETRIEVAL must return ≥1 community-report chunk (the global retriever tags every report chunk
+  // with `metadata.community_id`; a vector fallback would return raw chunks WITHOUT it). This is the
+  // provably-non-fallback accept signal (plan D2) — stronger than "communities merely exist".
+  let globalRetrievalReturnsReports = false;
+  subs.push(
+    await guard('global_retrieval_returns_community_reports', async () => {
+      const res = await ctx.fetch(`${ctx.baseUrl}/v1/retrievals`, { method: 'POST', headers: j, body: JSON.stringify({ collection_id: seed.collectionId, query: question, strategy: 'global', top_k: 5 }) });
+      if (res.status !== 200) return statusSub('global_retrieval_returns_community_reports', res.status, 200);
+      const b = (await res.json().catch(() => ({}))) as { results?: { metadata?: { community_id?: unknown } }[] };
+      globalRetrievalReturnsReports = Array.isArray(b.results) && b.results.some((r) => typeof r.metadata?.community_id === 'string');
+      return { name: 'global_retrieval_returns_community_reports', passed: globalRetrievalReturnsReports, ...(globalRetrievalReturnsReports ? {} : { error: 'no result carried metadata.community_id — global fell back to vector (not a global answer)' }) };
+    }),
+  );
+
   // strategy:'global' end-to-end across all three surfaces. The answer is non-empty (global
-  // fail-closes to vector); ACCEPTANCE additionally requires communitiesPopulated (above).
+  // fail-closes to vector); ACCEPTANCE requires the global path was PROVEN above (not a fallback).
   let httpAnswerNonEmpty = false;
   subs.push(
     await guard('http_global_answer_nonempty', async () => {
@@ -92,9 +110,11 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
     }),
   );
 
-  // GQSR: 1 global query; ACCEPTED iff the global path had data (communities) AND the answer was
-  // non-empty. This reads 0 today (honest, M2 NO-GO) and moves when global-sensemaking works.
-  const globalAccepted = communitiesPopulated && httpAnswerNonEmpty ? 1 : 0;
+  // GQSR: 1 global query; ACCEPTED iff the `strategy:'global'` retrieval PROVABLY returned community
+  // reports (not a vector fallback) AND the answer was non-empty. `communitiesPopulated` alone is not
+  // enough (a query whose cosine misses would fall back to vector even with communities present).
+  const globalAccepted = globalRetrievalReturnsReports && httpAnswerNonEmpty ? 1 : 0;
+  void communitiesPopulated; // retained as an informative sub-case; not the accept criterion
   return {
     ...finalize('s017-global-sensemaking', subs, start),
     global_queries: 1,
