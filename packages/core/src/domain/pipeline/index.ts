@@ -85,10 +85,19 @@ export { storeStage } from './stages/store-stage.js';
 export type { StoreStageDeps, StoreStageTarget } from './stages/store-stage.js';
 export { extractStage } from './stages/extract-stage.js';
 export type { ExtractStageDeps, ExtractStageTarget } from './stages/extract-stage.js';
+// ROADMAP-v5.md M0: the community-detection stage (runs after extract).
+export { communitiesStage } from './stages/communities-stage.js';
+export type {
+  CommunitiesStageDeps,
+  CommunitiesStageTarget,
+  CommunitiesResult,
+} from './stages/communities-stage.js';
 // M22 (#99): the graph store + heuristic extractor factories the worker composes to
 // enable graph extraction (re-exported here so the api worker resolves them via the
 // existing `looprag/pipeline` subpath — no new package export needed).
 export { createGraphStore, type GraphStore } from '../graph-store/index.js';
+// ROADMAP-v5.md M0: the community store factory the worker composes to enable detection.
+export { createCommunityStore, type CommunityStore } from '../graph-store/index.js';
 export { createHeuristicExtractor, type GraphExtractor } from '../extraction/index.js';
 export type {
   ParsedDoc,
