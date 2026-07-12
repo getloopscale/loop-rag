@@ -4,9 +4,11 @@
  * queries answered with an ACCEPTED (provably-global, non-fallback) answer. cost-per-1k-chunks is the
  * satellite guardrail (flat-or-falling while GQSR rises). No I/O — unit-testable without a server.
  *
- * Honest note: given M2's NO-GO (the heuristic extractor forms no communities over the corpus),
- * `accepted` reads 0 and GQSR reads 0 today. That is the correct measurement of a not-yet-working
- * capability — a future functioning global-sensemaking moves it release-over-release.
+ * Honest note: GQSR reads 1 or 0 depending on whether the corpus forms communities. On an entity-rich
+ * corpus (s017) a community forms → global retrieves its report → accepted → GQSR moves toward 1. On a
+ * corpus of single-sentence thematic prose with no entities (the M2 stage-1 corpus → M2 NO-GO) no
+ * community forms → the retrieval falls back to vector → accepted stays 0. The accept signal (upstream)
+ * requires the GLOBAL path proven, so a vector fallback is never counted.
  */
 
 export interface Gqsr {
