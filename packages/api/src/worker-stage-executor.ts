@@ -29,8 +29,10 @@ import {
   storeStage,
   extractStage,
   communitiesStage,
+  communityReportsStage,
   type ChunkedDoc,
   type CommunitiesStageDeps,
+  type CommunityReportsStageDeps,
   type EmbeddedDoc,
   type ExtractStageDeps,
   type ParsedDoc,
@@ -75,6 +77,17 @@ export interface BuildDefaultStageExecutorDeps {
   readonly communityStore?: CommunitiesStageDeps['communityStore'];
   readonly graphCommunities?: boolean;
   readonly communitySeed?: string;
+  /**
+   * ROADMAP-v5.md M1 — metered LLM community-report generation, flag-gated + best-effort.
+   * When `graphCommunityReports` is true AND `llmProvider` + `embedder` are present, the
+   * 'storing' stage generates (or sha-reuses) a report + embedding per community AFTER
+   * detection. First ingest-path LLM caller (relaxes the worker-never-LLM convention). A
+   * failure NEVER aborts ingest. `reportsTokenCap` halts generation fail-closed.
+   */
+  readonly llmProvider?: CommunityReportsStageDeps['llmProvider'];
+  readonly reportEmbedder?: CommunityReportsStageDeps['embedder'];
+  readonly graphCommunityReports?: boolean;
+  readonly reportsTokenCap?: number;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -281,6 +294,35 @@ export function buildDefaultStageExecutor(
                 { docId: doc.id, graph_communities_detected: community_count },
                 '[graph-communities] detected',
               );
+              // ROADMAP-v5.md M1 — generate (or sha-reuse) a metered report + embedding
+              // per community AFTER detection. Best-effort; a failure never aborts ingest.
+              if (
+                deps.graphCommunityReports === true &&
+                deps.communityStore !== undefined &&
+                deps.llmProvider !== undefined &&
+                deps.reportEmbedder !== undefined
+              ) {
+                const rep = await communityReportsStage(
+                  {
+                    communityStore: deps.communityStore,
+                    llmProvider: deps.llmProvider,
+                    embedder: deps.reportEmbedder,
+                    pool: deps.pool,
+                    ...(deps.reportsTokenCap !== undefined ? { tokenCap: deps.reportsTokenCap } : {}),
+                  },
+                  { doc_id: doc.id, collection_id: doc.collection_id },
+                );
+                deps.logger.info(
+                  {
+                    docId: doc.id,
+                    graph_community_reports_generated: rep.generated,
+                    graph_community_reports_reused: rep.reused,
+                    graph_community_reports_tokens: rep.tokensUsed,
+                    graph_community_reports_halted: rep.halted,
+                  },
+                  '[graph-community-reports] generated',
+                );
+              }
             }
           } catch (err) {
             deps.logger.error({ err, docId: doc.id }, '[graph-extract] failed; chunks stored, graph skipped');

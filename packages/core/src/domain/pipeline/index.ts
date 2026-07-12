@@ -92,6 +92,12 @@ export type {
   CommunitiesStageTarget,
   CommunitiesResult,
 } from './stages/communities-stage.js';
+// ROADMAP-v5.md M1: the metered community-report stage (runs after detection).
+export { communityReportsStage } from './stages/community-reports-stage.js';
+export type {
+  CommunityReportsStageDeps,
+  CommunityReportsResult,
+} from './stages/community-reports-stage.js';
 // M22 (#99): the graph store + heuristic extractor factories the worker composes to
 // enable graph extraction (re-exported here so the api worker resolves them via the
 // existing `looprag/pipeline` subpath — no new package export needed).
