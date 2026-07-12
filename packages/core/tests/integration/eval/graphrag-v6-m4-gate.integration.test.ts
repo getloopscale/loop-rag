@@ -142,7 +142,9 @@ describeIntegration('GraphRAG v6 M4 gate (strategy:global, LLM extractor + real 
           `- global:        ${gs('global').toFixed(4)}\n` +
           `- hybrid_rerank: ${gs('hybrid_rerank').toFixed(4)}\n` +
           `- graph_bounded: ${gs('graph_bounded').toFixed(4)}\n\n` +
-          `${verdict.report}\n\n` +
+          // The shared computeGateVerdict (reused per Rule 9) hardcodes a v5-M2 title in its report body;
+          // relabel that one line so the M4 audit is not mislabelled while keeping the shipped fn unforked.
+          `${verdict.report.replace(/^# GraphRAG v5 M2 gate .*$/m, '## Gate verdict detail (shared computeGateVerdict — reused from v5 M2)')}\n\n` +
           `## Notes\n` +
           `- 'hybrid_rerank' config ran WITHOUT a reranker (rerank not implemented in this codebase).\n` +
           `- strategy:'global' is opt-in + fail-closes to vector; on NO-GO the code is retained, flag off (default).\n` +
