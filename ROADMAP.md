@@ -503,7 +503,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M23 — [ ] Answers honor `strategy` — expose retriever selection on the ask path (`/v1/answers` + `/v1/answers/stream`)
+## M23 — [x] Answers honor `strategy` — expose retriever selection on the ask path (`/v1/answers` + `/v1/answers/stream`)
 
 > Added 2026-07-11 by `/roadmap-feature` (slug: `answers-honor-strategy`). See CHANGELOG `[Unreleased] § Added`.
 
