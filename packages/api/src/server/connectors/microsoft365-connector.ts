@@ -19,7 +19,9 @@ import type {
   SourceRef,
 } from '@usetheo/rag/connectors';
 
-import { fileToText, isSupportedMime } from '../ingest/file-to-text.js';
+import { isSupportedMime } from '../ingest/file-to-text.js';
+
+import { extractConnectorSource } from './_connector-extract.js';
 import {
   Microsoft365ApiError,
   type DeltaResult,
@@ -155,8 +157,7 @@ export function createMicrosoft365Connector(
       const driveId = ref.externalId.slice(0, idx);
       const itemId = ref.externalId.slice(idx + 1);
       const buf = await client.downloadContent(driveId, itemId);
-      const text = await fileToText(buf, ref.mimeType, ref.name);
-      return { text, mimeType: ref.mimeType };
+      return await extractConnectorSource(buf, ref.mimeType, ref.name);
     },
   };
 }

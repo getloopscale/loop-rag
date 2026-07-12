@@ -11,8 +11,9 @@ import { basename } from 'node:path';
 
 import type { Connector, DiscoverResult, SourceContent, SourceRef } from '@usetheo/rag/connectors';
 
-import { fileToText, FileParseError } from '../ingest/file-to-text.js';
+import { FileParseError } from '../ingest/file-to-text.js';
 
+import { extractConnectorSource } from './_connector-extract.js';
 import { SourceUnavailableError } from './connector-sync.js';
 import { mimeFromName } from './mime-from-name.js';
 
@@ -63,8 +64,7 @@ export function createBoxConnector(client: BoxClient): Connector {
     async fetch(ref: SourceRef): Promise<SourceContent> {
       try {
         const buf = await client.download(ref.externalId);
-        const text = await fileToText(buf, ref.mimeType, ref.name);
-        return { text, mimeType: ref.mimeType };
+        return await extractConnectorSource(buf, ref.mimeType, ref.name);
       } catch (err) {
         if (err instanceof FileParseError) throw new SourceUnavailableError(ref.externalId, err);
         throw err;
