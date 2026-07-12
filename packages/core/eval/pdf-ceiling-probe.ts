@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isGenuineDataTable } from '../src/domain/loaders/genuine-table-oracle.js';
 import { createUnpdfLoader } from '../src/domain/loaders/index.js';
 import type { LoadedChunk } from '../src/domain/loaders/types.js';
 
@@ -27,28 +28,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..', '..'); // packages/core/eval -> repo root
 const OCR_GAP_CHARS = 200; // below this, the PDF has effectively no text layer (image-only)
 
-// Sound genuine-table classifier (#91) — a CONTENT check on the emitted grid, independent of the
-// FP proxy (which under-counts bullet columns). Mirrors the reconstructTables guards on strings:
-// strip marker/whitespace columns, then require ≥2 surviving columns, not-all-prose, and variation.
-// Pre-fix this correctly reclassifies bullet-list "tables" as non-genuine (the proxy could not).
-// Kept in sync with `packages/core/src/domain/loaders/pdf-tables.ts` MARKER_RE (independent oracle, #91).
-const MARKER_RE = /^\s*(?:[•·▪▫◦‣∙◆◇○●■□▶►▸▹➤➜➔➙→⇒»›★☆✓✔*–—\-]|\(?[0-9]{1,2}[.)]|\(?[a-z][.)]|\(?[ivxlc]+[.)])\s*$/i;
-function isGenuineDataTable(rows: readonly string[][]): boolean {
-  if (rows.length === 0) return false;
-  const ncols = Math.max(...rows.map((r) => r.length));
-  const realCols: number[] = [];
-  for (let k = 0; k < ncols; k++) {
-    const cells = rows.map((r) => r[k] ?? '');
-    const nonData = cells.filter((c) => c.trim() === '' || MARKER_RE.test(c)).length;
-    if (nonData / cells.length < 0.8) realCols.push(k);
-  }
-  if (realCols.length < 2) return false;
-  const median = (arr: number[]): number => arr.slice().sort((a, b) => a - b)[Math.floor(arr.length / 2)] ?? 0;
-  const allLong = realCols.every((k) => median(rows.map((r) => (r[k] ?? '').trim().length)) >= 40);
-  if (allLong) return false;
-  const hasVariation = realCols.some((k) => new Set(rows.map((r) => (r[k] ?? '').trim())).size >= 2);
-  return hasVariation;
-}
+// The sound genuine-table classifier (#91) is now the shared, unit-tested oracle at
+// `src/domain/loaders/genuine-table-oracle.ts` (imported above) — an INDEPENDENT content
+// check reused by the automated FP regression guard. It was extracted from this script so
+// the oracle is first-class + tested instead of a duplicate trapped in a 0-assertion runner.
 
 interface CorpusEntry {
   id: string;
