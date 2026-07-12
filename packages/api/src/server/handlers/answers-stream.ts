@@ -22,6 +22,7 @@
  * buffering so deltas reach the client immediately.
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
+import type { RetrievalStrategy } from '@usetheo/rag/contract/retrieval';
 import { EmbedderError } from '@usetheo/rag/embedders';
 import { LlmProviderError } from '@usetheo/rag/llm-providers';
 import { PipelineError } from '@usetheo/rag/pipeline';
@@ -50,6 +51,9 @@ export interface AnswerStreamRequest {
   readonly question: string;
   readonly top_k: number;
   readonly collection_id: string;
+  /** M23: retriever selection threaded to answerStream → queryImpl (graph fail-closes
+   * to vector via the injected dispatcher, resolved before the first SSE token). */
+  readonly strategy?: RetrievalStrategy;
   /** r4-api-reranking: opt-in rerank threaded to answerStream → queryImpl. */
   readonly rerank?: boolean;
   readonly rerank_top_n?: number;
@@ -84,6 +88,7 @@ export const answersStreamRouteDefs = [
             schema: oz.object({
               question: oz.string(),
               collection_id: oz.string(),
+              strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph']).optional().openapi({ description: 'M23: retriever selection on the streamed ask path (vector/keyword/hybrid/graph). Default vector. graph fail-closes to vector; the retriever (incl. fallback) is resolved before the first SSE token.' }),
               top_k: oz.number().optional(),
               rerank: oz.boolean().optional(),
               rerank_top_n: oz.number().optional(),
@@ -167,6 +172,9 @@ export async function pumpAnswerStream(
   try {
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
+      // M23 — forward the selected retriever; the dispatcher resolves it (incl.
+      // graph→vector fallback) before the first token is yielded (D3).
+      ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
       collection: req.collection_id,
       // issue #61 — 2nd-layer tenant isolation from the resolved Principal (via analytics ctx).
       ...(analytics?.workspaceId !== undefined ? { workspaceId: analytics.workspaceId } : {}),
@@ -272,6 +280,8 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           question: req.question,
           top_k: req.top_k,
           collection_id: req.collection_id,
+          // M23 — forward the validated strategy into the pump request.
+          ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
           rerank: req.rerank,
           ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
           // M10 (/review W-HIGH-1) — forward the activated knobs to the pump.

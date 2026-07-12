@@ -205,6 +205,25 @@ describe('correctiveRetrieve (M1)', () => {
     expect(calls[1]).toEqual(calls[0]); // re-retrieve same collection + filter
     expect(calls[1]!.collection).toBe('col_secret');
   });
+
+  // M23 — the corrective rewrite + re-retrieve MUST honor the caller-selected strategy
+  // on BOTH the original and the re-retrieve (opts are forwarded whole to queryImpl).
+  it('test_corrective_reretrieve_preserves_strategy', async () => {
+    const strategies: (string | undefined)[] = [];
+    const retriever: Retriever = {
+      retrieve: (params) => {
+        strategies.push(params.strategy);
+        return Promise.resolve([chunk('1', params.query)]);
+      },
+    };
+    const grader = createStubGrader({ relevant: false });
+    const rewriter = createStubQueryRewriter({ rewritten: 'better q' });
+    await correctiveRetrieve(deps(retriever, grader, rewriter), 'q', {
+      corrective: true,
+      strategy: 'graph',
+    });
+    expect(strategies).toEqual(['graph', 'graph']); // original + re-retrieve both graph
+  });
 });
 
 describe('correctiveRetrieve — M3 web fallback', () => {

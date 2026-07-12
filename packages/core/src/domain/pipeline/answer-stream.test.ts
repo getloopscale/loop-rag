@@ -67,6 +67,33 @@ describe('answerStreamImpl (R3.3)', () => {
     expect(firstDeltaIdx).toBeLessThan(doneIdx);
   });
 
+  // M23 (D3) — retrieval (incl. any graph→vector fallback) MUST fully resolve before
+  // the first token is generated, so a fallback can never corrupt the SSE stream. This
+  // proves the ordering at the unit level (the streaming risk the plan flagged) AND that
+  // the caller-selected strategy reaches the injected retriever.
+  it('resolves retrieval (with the selected strategy) before the first generated token', async () => {
+    const order: string[] = [];
+    let capturedStrategy: string | undefined;
+    const retriever = {
+      async retrieve(params: { strategy?: string }) {
+        capturedStrategy = params.strategy;
+        order.push('retrieve');
+        return [];
+      },
+    };
+    const llmProvider: PipelineDeps['llmProvider'] = {
+      generate: vi.fn(),
+      async *generateStream() {
+        order.push('generate');
+        yield { text: 'hi' };
+      },
+    };
+    const deps = makeDeps({ retriever, llmProvider });
+    await collectDeltas(answerStreamImpl(deps, 'q', { strategy: 'graph' }));
+    expect(capturedStrategy).toBe('graph'); // strategy threaded to the retriever
+    expect(order).toEqual(['retrieve', 'generate']); // retrieval BEFORE the first token
+  });
+
   it('accumulated text matches non-stream generate output', async () => {
     const deps = makeDeps();
     const events = await collectDeltas(answerStreamImpl(deps, 'test'));
