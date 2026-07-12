@@ -25,6 +25,8 @@ export interface ExtractedEdge {
   readonly srcNormalizedName: string;
   readonly dstNormalizedName: string;
   readonly weight: number;
+  /** LLM relationship description (ROADMAP-v6 M2); the heuristic omits it. */
+  readonly description?: string;
 }
 
 export interface Extraction {

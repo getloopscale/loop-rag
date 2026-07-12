@@ -120,7 +120,13 @@ export async function extractStage(
       const src = idByName.get(e.srcNormalizedName);
       const dst = idByName.get(e.dstNormalizedName);
       if (src === undefined || dst === undefined) continue; // extractor only edges known entities
-      edgeInputs.push({ srcEntityId: src, dstEntityId: dst, weight: e.weight, sourceChunkId: chunk.id });
+      edgeInputs.push({
+        srcEntityId: src,
+        dstEntityId: dst,
+        weight: e.weight,
+        sourceChunkId: chunk.id,
+        ...(e.description !== undefined ? { description: e.description } : {}),
+      });
     }
     if (edgeInputs.length > 0) edge_count += await deps.graphStore.upsertEdges(scope, edgeInputs);
   }

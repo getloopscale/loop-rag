@@ -46,6 +46,8 @@ export interface GraphEdgeInput {
   readonly weight?: number;
   /** The chunk this co-occurrence was observed in (unioned on conflict). */
   readonly sourceChunkId: string;
+  /** LLM relationship description (ROADMAP-v6 M2); defaults to '' (heuristic). */
+  readonly description?: string;
 }
 
 /** A cached LLM extraction (ROADMAP-v6 M1) — the parsed output + its token cost. */
@@ -118,7 +120,7 @@ export function createGraphStore(db: Queryable): GraphStore {
       if (edges.length === 0) return 0;
       // Canonicalize undirected pairs (src <= dst) + dedupe within the batch,
       // summing weight and unioning source chunk ids.
-      const byPair = new Map<string, { src: string; dst: string; weight: number; chunkId: string }>();
+      const byPair = new Map<string, { src: string; dst: string; weight: number; chunkId: string; description: string }>();
       for (const e of edges) {
         if (e.srcEntityId === e.dstEntityId) continue; // no self-edges
         const [src, dst] =
@@ -130,17 +132,20 @@ export function createGraphStore(db: Queryable): GraphStore {
           dst,
           weight: (prior?.weight ?? 0) + (e.weight ?? 1),
           chunkId: e.sourceChunkId, // one chunk per call in practice; unioned on conflict
+          // Keep the first non-empty description within the batch (ROADMAP-v6 M2).
+          description: prior?.description !== undefined && prior.description !== '' ? prior.description : (e.description ?? ''),
         });
       }
       const rows = [...byPair.values()];
       if (rows.length === 0) return 0;
       try {
         const res = await db.query(
-          `INSERT INTO graph_edges (id, workspace_id, collection_id, src_entity_id, dst_entity_id, weight, source_chunk_ids)
-           SELECT id, $1, $2, src, dst, w, ARRAY[cid]
-           FROM unnest($3::text[], $4::text[], $5::text[], $6::int[], $7::text[]) AS u(id, src, dst, w, cid)
+          `INSERT INTO graph_edges (id, workspace_id, collection_id, src_entity_id, dst_entity_id, weight, description, source_chunk_ids)
+           SELECT id, $1, $2, src, dst, w, descr, ARRAY[cid]
+           FROM unnest($3::text[], $4::text[], $5::text[], $6::int[], $7::text[], $8::text[]) AS u(id, src, dst, w, cid, descr)
            ON CONFLICT (workspace_id, collection_id, src_entity_id, dst_entity_id)
            DO UPDATE SET weight = graph_edges.weight + EXCLUDED.weight,
+                         description = COALESCE(NULLIF(graph_edges.description, ''), EXCLUDED.description),
                          source_chunk_ids = (
                            SELECT array_agg(DISTINCT x)
                            FROM unnest(graph_edges.source_chunk_ids || EXCLUDED.source_chunk_ids) AS x
@@ -153,6 +158,7 @@ export function createGraphStore(db: Queryable): GraphStore {
             rows.map((r) => r.dst),
             rows.map((r) => r.weight),
             rows.map((r) => r.chunkId),
+            rows.map((r) => r.description),
           ],
         );
         return res.rowCount ?? 0;
