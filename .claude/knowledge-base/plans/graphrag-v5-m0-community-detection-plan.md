@@ -477,7 +477,7 @@ VERIFY:  LOOPRAG_PG_URI=... pnpm --filter looprag test:integration communities-s
 |---|---|---|---|
 | 1 | `graph_communities` migration (idempotent, workspace-scoped, isolation test) | T0.1, T0.2 | schema.ts tables + 0019 + isolation integration test |
 | 2 | `detectCommunities()` hierarchical Leiden/Louvain, deterministic, idempotent re-run | T2.1 | seeded Louvain `.detailed()`, determinism unit test |
-| 3 | Runs within measured budget on ≥1M-chunk corpus (entity graph ≪ chunks); community count reported as metric | T3.1 | best-effort flag-gated stage + `graph_communities_detected` metric; scale note in integration test |
+| 3 | Community count reported as metric; a non-trivial-size correctness note (M0 proves correctness at scale-representative size, NOT a 1M ceiling — the entity graph is ≪ chunks, so a 1M-chunk ceiling is deferred to a later scale milestone) | T3.1, T2.1 | best-effort flag-gated stage + `graph_communities_detected` metric; `scale_note_clusters_a_larger_graph_and_stays_deterministic` (100-entity / 20-cluster deterministic <2s) in `community-detection.test.ts` |
 | 4 | Dep passes `/deps-audit` (CVE + licence) OR minimal in-repo impl with unit tests | T2.1 | `graphology-communities-louvain` (MIT) via deps-audit |
 | 5 | Provenance (intra-community-edge chunk rollup) | T2.1, T1.1 | provenance rollup in detection + persisted by store |
 | 6 | Model-B isolation on the new tables | T0.2, T1.1 | isolation + concurrency integration tests |

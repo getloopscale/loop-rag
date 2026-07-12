@@ -128,7 +128,13 @@ export function detectCommunities(
       const memberSet = new Set(memberIds);
       const chunks = new Set<string>();
       for (const edge of graph.edges) {
-        if (memberSet.has(edge.srcEntityId) && memberSet.has(edge.dstEntityId)) {
+        // Intra-community RELATIONSHIPS only: distinct endpoints both in the community.
+        // Self-edges (skipped at graph construction) are not relationships → no provenance.
+        if (
+          edge.srcEntityId !== edge.dstEntityId &&
+          memberSet.has(edge.srcEntityId) &&
+          memberSet.has(edge.dstEntityId)
+        ) {
           for (const cid of edge.sourceChunkIds) chunks.add(cid);
         }
       }
