@@ -481,6 +481,41 @@ export const graph_community_members = pgTable(
   }),
 );
 
+// ROADMAP-v5.md M1 (GraphRAG global-sensemaking, plan ADR D3) — the community-report
+// cache. Keyed by a content sha over a community's stable inputs (sorted member entity
+// ids + source chunk ids), so an unchanged community reuses its LLM report across ingests
+// even though M0's `replaceCommunities` DELETE+INSERTs the community rows each pass. This
+// table SURVIVES that wipe (M0 never touches it). `embedding` is the report-text vector
+// used by M2's `strategy:'global'`. Workspace-scoped (Model-B). No LLM cost is re-paid on
+// a sha hit.
+export const graph_community_reports = pgTable(
+  'graph_community_reports',
+  {
+    id: text('id').primaryKey(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id').notNull(),
+    // sha256(sorted member_entity_ids + sorted source_chunk_ids) — the reuse cache key.
+    report_sha: text('report_sha').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    full_content: text('full_content').notNull(),
+    findings: jsonb('findings').notNull().default(sql`'[]'::jsonb`),
+    embedding: vector('embedding'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    perScopeSha: uniqueIndex('graph_community_reports_scope_sha').on(
+      table.workspace_id,
+      table.collection_id,
+      table.report_sha,
+    ),
+    workspaceIdx: index('graph_community_reports_workspace_id').on(table.workspace_id),
+  }),
+);
+
 // r4-api-elements (R4.1.7): structural document elements (title/text/code/
 // table/figure/caption) with a char_index or bbox location. Sole writer is the
 // element-ingest orchestrator at the document-creation boundary; read-only API.
