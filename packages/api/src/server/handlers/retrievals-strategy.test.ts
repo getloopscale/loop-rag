@@ -13,7 +13,7 @@ describe('RetrievalRequestSchema — graph strategy (M22 T0.3)', () => {
   });
 
   it('still accepts the existing strategies and rejects unknown', () => {
-    for (const s of ['vector', 'keyword', 'hybrid', 'graph'] as const) {
+    for (const s of ['vector', 'keyword', 'hybrid', 'graph', 'global'] as const) {
       expect(RetrievalRequestSchema.safeParse({ collection_id: 'col_1', query: 'q', strategy: s }).success).toBe(true);
     }
     expect(RetrievalRequestSchema.safeParse({ collection_id: 'col_1', query: 'q', strategy: 'ftp' }).success).toBe(false);
