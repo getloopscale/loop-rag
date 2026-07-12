@@ -36,11 +36,54 @@ export interface CommunityInput {
   readonly size: number;
 }
 
+/** One finding in a community report (MS GraphRAG structure). */
+export interface ReportFinding {
+  readonly summary: string;
+  readonly explanation: string;
+}
+
+/** A community + its members (names) + provenance — the input to report generation (M1). */
+export interface CommunityForReport {
+  readonly id: string;
+  readonly communityKey: string;
+  readonly level: number;
+  readonly members: readonly { id: string; name: string }[];
+  readonly sourceChunkIds: readonly string[];
+}
+
+/** A cached/generated community report (M1). */
+export interface CommunityReportRecord {
+  readonly reportSha: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly fullContent: string;
+  readonly findings: readonly ReportFinding[];
+  readonly embedding: number[] | null;
+}
+
 export interface CommunityStore {
   /** Replace ALL communities for the scope with `communities` (transactional). Returns count persisted. */
   replaceCommunities(scope: GraphScope, communities: readonly CommunityInput[]): Promise<number>;
   /** Count communities for a workspace (tenant-isolation assertion helper). */
   countByWorkspace(workspaceId: string): Promise<{ communities: number }>;
+  /** M1 — list the scope's communities with member names + provenance, for report generation. */
+  listCommunitiesForReport(scope: GraphScope): Promise<CommunityForReport[]>;
+  /** M1 — look up a cached report by content sha (survives M0's community wipe); null on miss. */
+  getCachedReport(scope: GraphScope, reportSha: string): Promise<CommunityReportRecord | null>;
+  /** M1 — cache a generated report (idempotent by sha; ON CONFLICT DO NOTHING). */
+  putCachedReport(scope: GraphScope, report: CommunityReportRecord): Promise<void>;
+  /** M1 — write a report's summary + embedding onto a (fresh) community row. */
+  updateCommunityReport(
+    scope: GraphScope,
+    communityId: string,
+    summary: string,
+    embedding: number[] | null,
+  ): Promise<void>;
+}
+
+/** Serialize an embedding to the pgvector text format, or null. */
+function toVector(embedding: number[] | null): string | null {
+  return embedding === null ? null : `[${embedding.join(',')}]`;
 }
 
 /** Minimal Pool surface: `connect()` for the transaction + `query` for reads. */
@@ -142,6 +185,110 @@ export function createCommunityStore(pool: PoolLike): CommunityStore {
         return { communities: Number(res.rows[0]?.c ?? 0) };
       } catch (err) {
         throw new CommunityStoreError('failed to count graph communities by workspace', err);
+      }
+    },
+
+    async listCommunitiesForReport(scope) {
+      try {
+        const res = await pool.query<{
+          id: string;
+          community_key: string;
+          level: number;
+          source_chunk_ids: string[];
+          members: { id: string; name: string }[];
+        }>(
+          `SELECT c.id, c.community_key, c.level, c.source_chunk_ids,
+                  COALESCE(
+                    json_agg(json_build_object('id', e.id, 'name', e.name))
+                      FILTER (WHERE e.id IS NOT NULL),
+                    '[]'
+                  ) AS members
+           FROM graph_communities c
+           LEFT JOIN graph_community_members m ON m.community_id = c.id
+           LEFT JOIN graph_entities e ON e.id = m.entity_id
+           WHERE c.workspace_id = $1 AND c.collection_id = $2
+           GROUP BY c.id, c.community_key, c.level, c.source_chunk_ids
+           ORDER BY c.level, c.community_key`,
+          [scope.workspaceId, scope.collectionId],
+        );
+        return res.rows.map((r) => ({
+          id: r.id,
+          communityKey: r.community_key,
+          level: Number(r.level),
+          members: r.members,
+          sourceChunkIds: r.source_chunk_ids ?? [],
+        }));
+      } catch (err) {
+        throw new CommunityStoreError('failed to list communities for report', err);
+      }
+    },
+
+    async getCachedReport(scope, reportSha) {
+      try {
+        const res = await pool.query<{
+          title: string;
+          summary: string;
+          full_content: string;
+          findings: ReportFinding[];
+          embedding: string | null;
+        }>(
+          `SELECT title, summary, full_content, findings, embedding::text AS embedding
+           FROM graph_community_reports
+           WHERE workspace_id = $1 AND collection_id = $2 AND report_sha = $3`,
+          [scope.workspaceId, scope.collectionId, reportSha],
+        );
+        const row = res.rows[0];
+        if (row === undefined) return null;
+        return {
+          reportSha,
+          title: row.title,
+          summary: row.summary,
+          fullContent: row.full_content,
+          findings: row.findings ?? [],
+          embedding:
+            row.embedding === null
+              ? null
+              : (JSON.parse(row.embedding) as number[]),
+        };
+      } catch (err) {
+        throw new CommunityStoreError('failed to get cached community report', err);
+      }
+    },
+
+    async putCachedReport(scope, report) {
+      try {
+        await pool.query(
+          `INSERT INTO graph_community_reports
+             (id, workspace_id, collection_id, report_sha, title, summary, full_content, findings, embedding)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::vector)
+           ON CONFLICT (workspace_id, collection_id, report_sha) DO NOTHING`,
+          [
+            randomUUID(),
+            scope.workspaceId,
+            scope.collectionId,
+            report.reportSha,
+            report.title,
+            report.summary,
+            report.fullContent,
+            JSON.stringify(report.findings),
+            toVector(report.embedding),
+          ],
+        );
+      } catch (err) {
+        throw new CommunityStoreError('failed to cache community report', err);
+      }
+    },
+
+    async updateCommunityReport(scope, communityId, summary, embedding) {
+      try {
+        await pool.query(
+          `UPDATE graph_communities
+           SET summary = $4, embedding = $5::vector
+           WHERE id = $3 AND workspace_id = $1 AND collection_id = $2`,
+          [scope.workspaceId, scope.collectionId, communityId, summary, toVector(embedding)],
+        );
+      } catch (err) {
+        throw new CommunityStoreError('failed to update community report', err);
       }
     },
   };

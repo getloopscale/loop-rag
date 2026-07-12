@@ -12,6 +12,9 @@ export {
   CommunityStoreError,
   type CommunityStore,
   type CommunityInput,
+  type CommunityForReport,
+  type CommunityReportRecord,
+  type ReportFinding,
 } from './community-store.js';
 
 export {
