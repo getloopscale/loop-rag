@@ -46,7 +46,12 @@ export function computeGateVerdict(report: EvalReport, dateLabel: string): GateV
   const multiHopOk =
     stratRecall(g, 'multi_hop') >= Math.min(stratRecall(hr, 'multi_hop'), stratRecall(gb, 'multi_hop')) - 1e-9;
 
-  const verdict: 'GO' | 'NO-GO' = globalGS > bestGS && localFactOk ? 'GO' : 'NO-GO';
+  // Verdict = the global-stratum win (primary) AND the plan's conservative no-regression
+  // criteria on both other strata. NOTE: local_fact/multi_hop no-regression is CONSERVATIVE
+  // for an OPT-IN strategy (global is selected only for global queries and structurally returns
+  // no local/multi-hop chunks), so these can never help a GO — they only guard against a global
+  // config that would ALSO be reasonable as a default. Kept per the plan DoD for a future GO.
+  const verdict: 'GO' | 'NO-GO' = globalGS > bestGS && localFactOk && multiHopOk ? 'GO' : 'NO-GO';
 
   const report_ = [
     `# GraphRAG v5 M2 gate (strategy:'global') — ${dateLabel}`,

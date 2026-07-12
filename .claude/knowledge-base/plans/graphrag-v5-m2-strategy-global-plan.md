@@ -143,6 +143,7 @@ Rules 10/11): the eval decides GO/NO-GO; NO-GO is a valid, documented completion
 - **Rationale:** evidence-first (Rules 10/11); the eval is the load-bearing gate (arXiv:2506.05690 — GraphRAG often loses outside relational queries). NO-GO is a valid, documented completion (v3 M3/M5 precedent).
 - **Alternatives considered:** ship unconditionally (rejected — violates the milestone's own GATE); compare vs the zeroed baseline only (rejected — the DoD requires {hybrid+rerank, graph-bounded}).
 - **Consequences:** the runner must score multiple named configs (the evaluator supports it; the runner does not yet) + the dataset needs enough global cases for a meaningful win-rate.
+- **Reconciliation (implemented):** the verdict gates on `globalGS > bestGS && localFactOk && multiHopOk` (all three, per this DoD). HONEST CAVEAT: `strategy:'global'` is OPT-IN — selected only for global queries and structurally returning no local/multi-hop chunks — so the `local_fact`/`multi_hop` no-regression criteria are CONSERVATIVE (they can never help a GO; they only guard against a global config that would also be a reasonable default). For a future GO re-run, consider gating an opt-in strategy on its OWN stratum only. The first LIVE gate (2026-07-12) produced **NO-GO** — over-determined by `globalGS 0.00 == bestGS 0.00` (the heuristic extractor forms no communities over the stage-1 corpus's single-sentence thematic docs). Valid, evidence-backed completion; audit: `knowledge-base/audits/graphrag-v5-m2-gate-2026-07-12.txt`.
 
 ## Drawbacks & Risks
 
