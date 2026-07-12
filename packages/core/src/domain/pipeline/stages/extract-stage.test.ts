@@ -155,6 +155,78 @@ describe('extractStage — LLM cache + ceiling (ROADMAP-v6 M1 T2.1)', () => {
     expect(second.generated).toBe(0);
     expect(second.reused).toBe(2);
     expect(c.calls()).toBe(2); // unchanged — no new extract calls
+    // The reused extraction still populates the graph (the cache-hit entities upsert).
+    expect(second.entity_count).toBeGreaterThan(0);
+  });
+
+  it('test_changed_chunk_text_is_a_cache_miss_and_re_extracts', async () => {
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage);
+    const base = {
+      extractor: c.extractor,
+      graphStore: store,
+      cacheKey: (t: string) => `sha_${t}`,
+      lastUsage,
+    };
+    await extractStage({ ...base, pool: stubPoolMulti(['Ada', 'Babbage']) as never }, { doc_id: 'd', collection_id: 'col_1' });
+    expect(c.calls()).toBe(2);
+    // One chunk's text changed → that chunk is a cache MISS (new call); the unchanged
+    // chunk is reused. The negative twin of the zero-call re-ingest proof.
+    const res = await extractStage(
+      { ...base, pool: stubPoolMulti(['Ada', 'Babbage EDITED']) as never },
+      { doc_id: 'd', collection_id: 'col_1' },
+    );
+    expect(res.generated).toBe(1); // only the changed chunk re-extracted
+    expect(res.reused).toBe(1); // the unchanged chunk served from cache
+    expect(c.calls()).toBe(3); // exactly one new call
+  });
+
+  it('test_token_cap_zero_halts_before_the_first_extraction', async () => {
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage);
+    const res = await extractStage(
+      {
+        extractor: c.extractor,
+        graphStore: store,
+        pool: stubPoolMulti(['A', 'B']) as never,
+        cacheKey: (t: string) => `sha_${t}`,
+        lastUsage,
+        tokenCap: 0,
+      },
+      { doc_id: 'd', collection_id: 'col_1' },
+    );
+    expect(res.halted).toBe(true);
+    expect(res.generated).toBe(0); // cap 0 → nothing extracted
+    expect(c.calls()).toBe(0);
+  });
+
+  it('test_empty_extraction_is_not_cached', async () => {
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    let calls = 0;
+    // An extractor that always returns empty (simulates a degraded LLM failure).
+    const emptyExtractor: GraphExtractor = {
+      async extract(): Promise<Extraction> {
+        calls += 1;
+        lastUsage.total = 0;
+        return { entities: [], edges: [] };
+      },
+    };
+    const deps = {
+      extractor: emptyExtractor,
+      graphStore: store,
+      pool: stubPoolMulti(['X']) as never,
+      cacheKey: (t: string) => `sha_${t}`,
+      lastUsage,
+    };
+    await extractStage(deps, { doc_id: 'd', collection_id: 'col_1' });
+    // Empty was NOT cached → a re-run re-extracts (no poisoning), not a stale empty hit.
+    const second = await extractStage(deps, { doc_id: 'd', collection_id: 'col_1' });
+    expect(second.reused).toBe(0);
+    expect(second.generated).toBe(1);
+    expect(calls).toBe(2);
   });
 
   it('test_extract_stage_halts_fail_closed_on_token_cap', async () => {

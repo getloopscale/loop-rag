@@ -800,7 +800,11 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           ...(graphExtractionLlm
             ? {
                 graphExtractionLlm: true,
-                extractionCacheKey: (text: string) => extractionSha(text, DEFAULT_ENTITY_TYPES, undefined),
+                // The cache is provider-scoped: the LLM provider (the axis that changes
+                // the extraction output) is folded into the sha so flipping
+                // THEORAG_LLM_PROVIDER yields a cache MISS, never a stale cross-provider hit.
+                extractionCacheKey: (text: string) =>
+                  extractionSha(text, DEFAULT_ENTITY_TYPES, (deps.env['THEORAG_LLM_PROVIDER'] ?? 'openai').toLowerCase()),
                 extractionLastUsage,
                 ...(extractionTokenCap !== undefined ? { extractionTokenCap } : {}),
               }
