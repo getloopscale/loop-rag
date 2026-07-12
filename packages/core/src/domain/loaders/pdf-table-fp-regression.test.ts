@@ -52,10 +52,14 @@ const FP_SHAPES: { name: string; rows: string[][] }[] = [
     ],
   },
   {
+    // ≥ 3 rows so the run survives reconstructTables' DEFAULT_MIN_ROWS gate and actually
+    // reaches Guard B (LONG_TEXT_MEDIAN_CHARS) — this shape exists to exercise Guard B at
+    // the LIVE loader, not just at the oracle (review MEDIUM). Both columns are long prose.
     name: 'billionaires two-column prose',
     rows: [
       ['assets to get a final ranking of the wealthiest people', 'The rankings are published annually by the magazine'],
       ['each estimate is reviewed by a dedicated team here', 'Annual rankings reflect changes in net worth yearly'],
+      ['the methodology accounts for currency and market swings', 'Sources include filings, interviews, and public records'],
     ],
   },
 ];
@@ -77,7 +81,8 @@ describe('pdf table FP=0 regression guardrail (#91)', () => {
       const tables = reconstructTables(runFromRows(shape.rows, widthsFor(shape.rows[0]!.length)));
       // The shipped Guards A/B/C emit NO table for a bullet/prose run...
       expect(tables, `${shape.name}: a false-positive table was emitted`).toHaveLength(0);
-      // ...and defense-in-depth: whatever is emitted MUST pass the independent oracle (FP=0).
+      // ...and the FP=0 catch: if a guard regresses and DOES emit over an FP shape, that
+      // emitted table fails the independent oracle here (dormant while the guards hold).
       expect(tables.every((t) => isGenuineDataTable(t.rows))).toBe(true);
     }
   });
