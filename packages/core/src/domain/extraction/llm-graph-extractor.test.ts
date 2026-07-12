@@ -41,6 +41,13 @@ describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
     expect(Number.isInteger(edges[0]?.weight)).toBe(true);
   });
 
+  it('test_llm_extractor_maps_relationship_description_onto_edge', async () => {
+    // ROADMAP-v6 M2 — the parsed relationship description flows onto the edge.
+    const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(RESPONSE) });
+    const { edges } = await extractor.extract('some text');
+    expect(edges[0]?.description).toBe('wrote programs for');
+  });
+
   it('test_llm_extractor_drops_orphan_edges', async () => {
     // The relationship to GHOST ENTITY (never extracted as an entity) is dropped.
     const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(RESPONSE) });
