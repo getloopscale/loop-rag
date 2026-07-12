@@ -75,7 +75,7 @@ stays under the v6 ceiling.
 
 ---
 
-## M0 — [ ] Query-class router walking skeleton (heuristic, fail-closed)
+## M0 — [x] Query-class router walking skeleton (heuristic, fail-closed)
 
 **Objective:** Introduce a `QueryClassifier` port + a heuristic implementation that labels a query
 `local_fact | global_sensemaking | multi_hop`, wired into the answer/retrieval path to auto-select the
@@ -83,11 +83,11 @@ strategy (global for `global_sensemaking`, else the existing default), ALWAYS fa
 behind an opt-in flag, pipeline otherwise untouched.
 
 **Definition of Done:**
-- [ ] A `QueryClassifier` port (`classify(query): QueryClass`) + a heuristic implementation (keyword/shape signals for aggregative-vs-factual), LSP-clean; existing strategies untouched.
-- [ ] Behind a new flag (e.g. `LOOPKNOWLEDGE_QUERY_ROUTER`), off by default → answer/retrieval byte-identical when off; when on, a `global_sensemaking` classification selects `strategy:'global'`, everything else the current default.
-- [ ] Fail-closed: a global pick that returns no `community_id`-tagged report falls back to vector (never a dead end); a classifier error degrades to the default strategy, never a crash.
-- [ ] Metered: emits `query_router_class` (per-class counts) + `query_router_fallback` (global→vector fallback count).
-- [ ] Wiring triad: injected at the composition root (caller), an integration test proving a global-shaped query auto-selects `strategy:'global'` end-to-end, and the runtime metric observed.
+- [x] A `QueryClassifier` port (`classify(query): QueryClass`) + a heuristic implementation (keyword/shape signals for aggregative-vs-factual), LSP-clean; existing strategies untouched. (`looprag/query-classifier`)
+- [x] Behind `LOOPKNOWLEDGE_QUERY_ROUTER`, off by default → answer/retrieval byte-identical when off; when on, a `global_sensemaking` classification selects `strategy:'global'`, everything else the current default. (`test_router_off_is_byte_identical`)
+- [x] Fail-closed: a router-selected global reuses the dispatcher's existing global→vector fallback (never a dead end); a classifier error degrades to the default strategy, never a crash. (`test_classifier_error_fails_soft_to_default`)
+- [x] Metered: `query_router_class` + `query_router_fallback` on the analytics `QueryEvent` (privacy-clean).
+- [x] Wiring triad: injected at the composition root (caller), a handler-boundary test proving a global-shaped query auto-selects `strategy:'global'` end-to-end (all three of `/v1/answers`, `/v1/answers/stream`, `/v1/retrievals`), and the runtime metric observed. (`/review` = READY_TO_MERGE)
 
 **Dependencies:** none (builds on the shipped v6 `strategy:'global'` + strata).
 **milestone_id:** `M0`
