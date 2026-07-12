@@ -25,6 +25,76 @@ function stubProvider(content: string, spy?: (m: Message[], o?: GenerateOptions)
   };
 }
 
+/** A provider that returns a scripted response per call (round-by-round). */
+function scriptedProvider(scripts: { text: string; tokens?: number }[]): { provider: LlmProvider; calls: () => number } {
+  let i = 0;
+  const provider: LlmProvider = {
+    async generate(): Promise<LlmResponse> {
+      const s = scripts[Math.min(i, scripts.length - 1)];
+      i += 1;
+      return { text: s?.text ?? '', finishReason: 'stop', usage: { promptTokens: 0, completionTokens: 0, totalTokens: s?.tokens ?? 0 } };
+    },
+  };
+  return { provider, calls: () => i };
+}
+
+describe('createLlmGraphExtractor — gleaning (ROADMAP-v6 M2 T1.1)', () => {
+  const ROUND1 = '("entity"<|>ADA<|>PERSON<|>a)##<|COMPLETE|>';
+  const GLEAN = '("entity"<|>BABBAGE<|>PERSON<|>b)##<|COMPLETE|>';
+
+  it('test_gleaning_accumulates_entities_across_rounds', async () => {
+    // Round 1 finds ADA, the CONTINUE round finds BABBAGE → both returned.
+    const sp = scriptedProvider([{ text: ROUND1, tokens: 10 }, { text: GLEAN, tokens: 5 }]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 1 });
+    const { entities } = await extractor.extract('text');
+    const names = entities.map((e) => e.normalizedName).sort();
+    expect(names).toEqual([normalizeEntityName('ADA'), normalizeEntityName('BABBAGE')].sort());
+  });
+
+  it('test_gleaning_accumulates_tokens_once_with_the_sum', async () => {
+    const seen: { totalTokens: number }[] = [];
+    const sp = scriptedProvider([{ text: ROUND1, tokens: 10 }, { text: GLEAN, tokens: 5 }]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 1, onUsage: (u) => seen.push(u) });
+    await extractor.extract('text');
+    expect(seen).toHaveLength(1); // ONCE per chunk
+    expect(seen[0]?.totalTokens).toBe(15); // 10 (round 1) + 5 (gleaning round)
+  });
+
+  it('test_gleaning_zero_rounds_is_single_pass', async () => {
+    const sp = scriptedProvider([{ text: ROUND1, tokens: 10 }]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 0 });
+    await extractor.extract('text');
+    expect(sp.calls()).toBe(1); // exactly one generate — M0 behavior
+  });
+
+  it('test_gleaning_stops_on_no_answer', async () => {
+    // maxGleanings=2: round1, CONTINUE(round0), LOOP→'N' stops before round1's CONTINUE.
+    const sp = scriptedProvider([
+      { text: ROUND1, tokens: 1 }, // initial
+      { text: GLEAN, tokens: 1 }, // CONTINUE round 0
+      { text: 'N', tokens: 1 }, // LOOP check → stop
+    ]);
+    const extractor = createLlmGraphExtractor({ llmProvider: sp.provider, maxGleanings: 2 });
+    await extractor.extract('text');
+    expect(sp.calls()).toBe(3); // initial + 1 continue + 1 loop-check (stopped), NOT the 2nd continue
+  });
+
+  it('test_gleaning_round_failure_keeps_prior_rounds', async () => {
+    // The CONTINUE round throws → best-effort keeps round 1's ADA, never throws.
+    let i = 0;
+    const failing: LlmProvider = {
+      async generate(): Promise<LlmResponse> {
+        i += 1;
+        if (i === 1) return { text: ROUND1, finishReason: 'stop', usage: { promptTokens: 0, completionTokens: 0, totalTokens: 10 } };
+        throw new Error('round 2 boom');
+      },
+    };
+    const extractor = createLlmGraphExtractor({ llmProvider: failing, maxGleanings: 1 });
+    const { entities } = await extractor.extract('text');
+    expect(entities.some((e) => e.normalizedName === normalizeEntityName('ADA'))).toBe(true);
+  });
+});
+
 describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
   it('test_llm_extractor_maps_response_to_typed_extraction', async () => {
     const extractor = createLlmGraphExtractor({ llmProvider: stubProvider(RESPONSE) });
@@ -93,10 +163,11 @@ describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
     const extractor = createLlmGraphExtractor({
       llmProvider: stubProvider(RESPONSE),
       onUsage: (u) => seen.push(u),
+      maxGleanings: 0, // single-pass — this test pins the one-call usage semantics
     });
     await extractor.extract('some text');
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.totalTokens).toBe(30); // stub usage totalTokens
+    expect(seen[0]?.totalTokens).toBe(30); // single call's usage totalTokens
   });
 
   it('test_llm_extractor_reports_zero_tokens_when_usage_absent', async () => {

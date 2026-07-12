@@ -19,6 +19,12 @@ export const TUPLE_DELIMITER = '<|>';
 export const RECORD_DELIMITER = '##';
 export const COMPLETION_DELIMITER = '<|COMPLETE|>';
 
+/** ROADMAP-v6 M2 — gleaning prompts (ported MIT from MS-GraphRAG). */
+export const CONTINUE_PROMPT =
+  'MANY entities and relationships were missed in the last extraction. Remember to ONLY emit entities that match any of the previously extracted types. Add them below using the same format:\n';
+export const LOOP_PROMPT =
+  'It appears some entities and relationships may have still been missed. Answer Y if there are still entities or relationships that need to be added, or N if there are none. Please answer with a single letter Y or N.\n';
+
 /** Default entity-type taxonomy (Microsoft GraphRAG `DEFAULT_ENTITY_TYPES`). */
 export const DEFAULT_ENTITY_TYPES: readonly string[] = [
   'organization',
