@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CachedExtraction, GraphEntityInput, GraphScope, GraphStore } from '../../graph-store/index.js';
+import type { CachedExtraction, GraphEdgeInput, GraphEntityInput, GraphScope, GraphStore } from '../../graph-store/index.js';
 import type { Extraction, GraphExtractor } from '../../extraction/index.js';
 
 import { extractStage } from './extract-stage.js';
@@ -99,7 +99,7 @@ describe('extractStage — async extractor support (ROADMAP-v6 M0 T0.1)', () => 
         });
       },
     };
-    const edgeInputs: import('../../graph-store/index.js').GraphEdgeInput[] = [];
+    const edgeInputs: GraphEdgeInput[] = [];
     const store: GraphStore = {
       async upsertEntities(_s, entities): Promise<Map<string, string>> {
         const m = new Map<string, string>();
