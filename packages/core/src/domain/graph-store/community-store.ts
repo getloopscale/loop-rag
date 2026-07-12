@@ -42,12 +42,20 @@ export interface ReportFinding {
   readonly explanation: string;
 }
 
-/** A community + its members (names) + provenance — the input to report generation (M1). */
+/** An intra-community relationship (both endpoints in the community) — report context. */
+export interface CommunityRelationship {
+  readonly src: string;
+  readonly dst: string;
+  readonly weight: number;
+}
+
+/** A community + its members (names) + intra-community relationships + provenance (M1). */
 export interface CommunityForReport {
   readonly id: string;
   readonly communityKey: string;
   readonly level: number;
   readonly members: readonly { id: string; name: string }[];
+  readonly relationships: readonly CommunityRelationship[];
   readonly sourceChunkIds: readonly string[];
 }
 
@@ -190,7 +198,8 @@ export function createCommunityStore(pool: PoolLike): CommunityStore {
 
     async listCommunitiesForReport(scope) {
       try {
-        const res = await pool.query<{
+        // (1) communities + their members (names).
+        const communitiesRes = await pool.query<{
           id: string;
           community_key: string;
           level: number;
@@ -211,11 +220,36 @@ export function createCommunityStore(pool: PoolLike): CommunityStore {
            ORDER BY c.level, c.community_key`,
           [scope.workspaceId, scope.collectionId],
         );
-        return res.rows.map((r) => ({
+        // (2) intra-community relationships (both endpoints members of the SAME community).
+        const edgesRes = await pool.query<{
+          community_id: string;
+          src: string;
+          dst: string;
+          weight: number;
+        }>(
+          `SELECT ms.community_id, es.name AS src, ed.name AS dst, ge.weight
+           FROM graph_edges ge
+           JOIN graph_community_members ms ON ms.entity_id = ge.src_entity_id
+           JOIN graph_community_members md ON md.entity_id = ge.dst_entity_id
+                AND md.community_id = ms.community_id
+           JOIN graph_entities es ON es.id = ge.src_entity_id
+           JOIN graph_entities ed ON ed.id = ge.dst_entity_id
+           WHERE ge.workspace_id = $1 AND ge.collection_id = $2`,
+          [scope.workspaceId, scope.collectionId],
+        );
+        const relByCommunity = new Map<string, CommunityRelationship[]>();
+        for (const e of edgesRes.rows) {
+          const list = relByCommunity.get(e.community_id);
+          const rel = { src: e.src, dst: e.dst, weight: Number(e.weight) };
+          if (list) list.push(rel);
+          else relByCommunity.set(e.community_id, [rel]);
+        }
+        return communitiesRes.rows.map((r) => ({
           id: r.id,
           communityKey: r.community_key,
           level: Number(r.level),
           members: r.members,
+          relationships: relByCommunity.get(r.id) ?? [],
           sourceChunkIds: r.source_chunk_ids ?? [],
         }));
       } catch (err) {
