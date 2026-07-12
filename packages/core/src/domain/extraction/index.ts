@@ -16,6 +16,7 @@ export {
 export {
   parseExtraction,
   renderExtractionPrompt,
+  extractionSha,
   DEFAULT_ENTITY_TYPES,
   type ParsedEntity,
   type ParsedRelationship,

@@ -46,10 +46,13 @@ import {
   createCommunityStore,
   createHeuristicExtractor,
   createLlmGraphExtractor,
+  extractionSha,
+  DEFAULT_ENTITY_TYPES,
 } from 'looprag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import { parseTokenCap } from './graph-token-cap.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
@@ -767,16 +770,24 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // Fail-fast parse (Rule 8): a typo must NOT silently disable the cost ceiling — the
   // fail-closed invariant is M1's headline safety. Unset → no cap; 0 → generate nothing;
   // any non-finite/negative value throws at boot so the operator fixes it.
-  const reportsTokenCap = ((raw) => {
-    if (raw === undefined || raw === '') return undefined;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      throw new Error(
-        `[worker] invalid LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP='${raw}': must be a finite number >= 0 (parsed: ${parsed}).`,
-      );
-    }
-    return parsed;
-  })(deps.env['LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP']);
+  const reportsTokenCap = parseTokenCap(deps.env['LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP'], 'LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP');
+  // ROADMAP-v6.md M1: per-run extraction token ceiling, same fail-fast discipline.
+  const extractionTokenCap = parseTokenCap(
+    deps.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP'],
+    'LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP',
+  );
+  // ROADMAP-v6.md M1: the LLM-extraction cache path. The `lastUsage` ref bridges the
+  // adapter's `onUsage` callback to the stage's token metering; the cacheKey mirrors the
+  // extractor's config (default entity types + provider default model) so the sha matches.
+  const extractionLastUsage = { total: 0 };
+  const llmExtractor = graphExtractionLlm
+    ? createLlmGraphExtractor({
+        llmProvider: selectLlmProvider({ env: deps.env }),
+        onUsage: (u) => {
+          extractionLastUsage.total = u.totalTokens;
+        },
+      })
+    : undefined;
   const executeStage = buildDefaultStageExecutor({
     pool,
     env: deps.env,
@@ -785,10 +796,15 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       ? {
           graphExtraction: true,
           graphStore: createGraphStore(pool),
-          extractor: graphExtractionLlm
-            ? createLlmGraphExtractor({ llmProvider: selectLlmProvider({ env: deps.env }) })
-            : createHeuristicExtractor(),
-          ...(graphExtractionLlm ? { graphExtractionLlm: true } : {}),
+          extractor: llmExtractor ?? createHeuristicExtractor(),
+          ...(graphExtractionLlm
+            ? {
+                graphExtractionLlm: true,
+                extractionCacheKey: (text: string) => extractionSha(text, DEFAULT_ENTITY_TYPES, undefined),
+                extractionLastUsage,
+                ...(extractionTokenCap !== undefined ? { extractionTokenCap } : {}),
+              }
+            : {}),
         }
       : {}),
     ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
