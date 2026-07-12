@@ -58,17 +58,21 @@ export function createGlobalRetriever(opts: GlobalRetrieverOptions): Retriever {
       try {
         // Coarsest-level (D3) community reports with an embedding + summary, cosine-ranked.
         const res = await pool.query<RawReportRow>(
+          // NULL-or-match scoping (mirrors the graph retriever): an unscoped call (no
+          // workspaceId/collection, e.g. the eval harness) matches all; a scoped call
+          // (Model-B, from the resolved Principal) filters exactly.
           `SELECT c.id, c.summary AS text, c.community_key, c.source_chunk_ids,
                   1 - (c.embedding <=> $1::vector) AS score
            FROM graph_communities c
-           WHERE c.workspace_id = $2 AND c.collection_id = $3
+           WHERE ($2::text IS NULL OR c.workspace_id = $2)
+             AND ($3::text IS NULL OR c.collection_id = $3)
              AND c.embedding IS NOT NULL AND c.summary IS NOT NULL AND c.level = 0
            ORDER BY c.embedding <=> $1::vector ASC, c.id ASC
            LIMIT $4`,
           [
             pgvectorToSql(vec) as string,
-            params.workspaceId ?? 'default',
-            params.collection ?? '',
+            params.workspaceId ?? null,
+            params.collection ?? null,
             params.top_k,
           ],
         );
