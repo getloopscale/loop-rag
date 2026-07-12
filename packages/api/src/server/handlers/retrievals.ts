@@ -44,11 +44,13 @@ import {
   MetadataFilterSchema,
   RetrievalStrategySchema,
 } from 'looprag/contract/retrieval';
+import type { QueryClassifier } from 'looprag/query-classifier';
 import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { routeStrategy } from '../providers/query-router.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -99,6 +101,10 @@ export interface RetrievalsRoutesDeps {
   /** M9 caching layer: exact retrieval cache. When absent OR a no-op cache,
    * every request runs the retriever (today's behavior). */
   readonly cache?: Cache;
+  /** ROADMAP-v7 M0 query router: when present (LOOPRAG_QUERY_ROUTER on), a request
+   * that OMITS `strategy` has its strategy auto-selected from the query class
+   * (global_sensemaking → 'global'). Absent → the router is a no-op (byte-identical). */
+  readonly queryClassifier?: QueryClassifier;
 }
 
 /** Retrieval-cache TTL (ms). Invalidated structurally by the collection epoch. */
@@ -161,6 +167,14 @@ export function registerRetrievalsRoutes(
       return jsonErr(c, 400, { error: 'empty_query' });
     }
 
+    // ROADMAP-v7 M0 — query router: when enabled AND the caller OMITTED `strategy`, classify the
+    // query and auto-select one (global_sensemaking → 'global'; else keep the default). Explicit
+    // strategy always wins; a classifier error fails soft (ADR-M0-2/M0-3). Computed before the cache
+    // key so the effective strategy discriminates the cache + drives the retriever.
+    const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
+    const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.query);
+    const effectiveStrategy = routerDecision.strategy ?? req.strategy;
+
     // M4: operator validation is the schema's job — `MetadataFilterSchema`
     // (the lib contract, reused at parse above) accepts exactly the operators
     // the composer supports and rejects unknown ops via `.strict()` +
@@ -188,7 +202,7 @@ export function registerRetrievalsRoutes(
               epoch: collection.cache_epoch,
               query: req.query,
               top_k: req.top_k,
-              strategy: req.strategy,
+              strategy: effectiveStrategy,
               rerank: req.rerank,
               ...(req.rerank_top_n !== undefined ? { rerank_top_n: req.rerank_top_n } : {}),
               recency_bias: req.recency_bias,
@@ -208,7 +222,7 @@ export function registerRetrievalsRoutes(
             workspace_id: getPrincipal(c).workspaceId,
             collection_id: req.collection_id,
             operation: 'retrieval',
-            strategy: req.strategy,
+            strategy: effectiveStrategy,
             top_k: req.top_k,
             rerank: req.rerank,
             recency_bias: req.recency_bias,
@@ -227,7 +241,7 @@ export function registerRetrievalsRoutes(
       let scored = await retriever.retrieve({
         query: req.query,
         top_k: req.top_k,
-        strategy: req.strategy,
+        strategy: effectiveStrategy,
         rerank: false,
         // M10 (T2.3/T1.2): activated knobs threaded from the request.
         recency_bias: req.recency_bias,
@@ -259,7 +273,7 @@ export function registerRetrievalsRoutes(
         workspace_id: getPrincipal(c).workspaceId,
         collection_id: req.collection_id,
         operation: 'retrieval',
-        strategy: req.strategy,
+        strategy: effectiveStrategy,
         top_k: req.top_k,
         rerank: req.rerank,
         recency_bias: req.recency_bias,
@@ -268,6 +282,9 @@ export function registerRetrievalsRoutes(
         empty_retrieval: scored.length === 0,
         latency_ms: Date.now() - startedAt,
         cache_hit: false,
+        // v7 M0 — the router decision, when it ran (absent when off or the caller was explicit).
+        ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
+        ...(routerDecision.fallback === true ? { query_router_fallback: true } : {}),
       });
       return c.json({ trace_id: `trc_${createId()}`, results: scored });
     } catch (err) {

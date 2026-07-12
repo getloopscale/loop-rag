@@ -44,6 +44,14 @@ export interface QueryEvent {
   /** M9 — estimated latency saved by a cache hit (ms): the stored live-path
    * baseline minus the hit latency, clamped to ≥ 0 (EC-4). Absent on a miss. */
   readonly saved_latency_ms?: number | undefined;
+  /** ROADMAP-v7 M0 query router — the class the router assigned when it
+   * auto-selected the strategy (`local_fact` | `global_sensemaking` | `multi_hop`).
+   * Absent when the router is off OR the caller passed an explicit strategy.
+   * Privacy-clean (a fixed low-cardinality label, never the raw query). */
+  readonly query_router_class?: string | undefined;
+  /** ROADMAP-v7 M0 query router — true when the classifier errored and the request
+   * proceeded on the default strategy (a visible, non-silent fallback). Privacy-clean. */
+  readonly query_router_fallback?: boolean | undefined;
 }
 
 /** Live aggregate summary returned by `GET /v1/analytics`. */
