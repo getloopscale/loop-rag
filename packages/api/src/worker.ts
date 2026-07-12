@@ -41,10 +41,18 @@
  * @see T3.3 PostgresCheckpointsRepository
  */
 import type { Connector } from 'looprag/connectors';
-import { createGraphStore, createCommunityStore, createHeuristicExtractor } from 'looprag/pipeline';
+import {
+  createGraphStore,
+  createCommunityStore,
+  createHeuristicExtractor,
+  createLlmGraphExtractor,
+  extractionSha,
+  DEFAULT_ENTITY_TYPES,
+} from 'looprag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
+import { isEnvFlagTrue, parseTokenCap } from './graph-token-cap.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
@@ -750,6 +758,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v5.md M0: cluster the graph into communities on ingest when the flag is set,
   // so M1/M2 (global-sensemaking) have community structure. Off by default → ingest
   // byte-identical. Requires graph extraction (nothing to cluster otherwise). Best-effort.
+  // ROADMAP-v6.md M0: swap the heuristic extractor for the LLM extractor when the flag is set,
+  // so the graph carries typed entities + described relationships (fixes the v5 M2 NO-GO root
+  // cause). Requires graph extraction. Off by default → ingest byte-identical (heuristic).
+  // Accept both `true` and `1` (operators write either) so the documented `=1` is never silently
+  // ignored → the wrong extractor selected (ROADMAP-v6 M3 review HIGH).
+  const graphExtractionLlm = graphExtraction && isEnvFlagTrue(deps.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM']);
   const graphCommunities = graphExtraction && deps.env['LOOPKNOWLEDGE_GRAPH_COMMUNITIES'] === 'true';
   // ROADMAP-v5.md M1: generate metered LLM community reports on ingest when the flag is set,
   // so M2's strategy:'global' has summaries to answer from. Requires community detection.
@@ -758,22 +772,56 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // Fail-fast parse (Rule 8): a typo must NOT silently disable the cost ceiling — the
   // fail-closed invariant is M1's headline safety. Unset → no cap; 0 → generate nothing;
   // any non-finite/negative value throws at boot so the operator fixes it.
-  const reportsTokenCap = ((raw) => {
-    if (raw === undefined || raw === '') return undefined;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      throw new Error(
-        `[worker] invalid LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP='${raw}': must be a finite number >= 0 (parsed: ${parsed}).`,
-      );
-    }
-    return parsed;
-  })(deps.env['LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP']);
+  const reportsTokenCap = parseTokenCap(deps.env['LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP'], 'LOOPKNOWLEDGE_GRAPH_REPORTS_TOKEN_CAP');
+  // ROADMAP-v6.md M1: per-run extraction token ceiling, same fail-fast discipline.
+  const extractionTokenCap = parseTokenCap(
+    deps.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP'],
+    'LOOPKNOWLEDGE_GRAPH_EXTRACTION_TOKEN_CAP',
+  );
+  // ROADMAP-v6.md M1: the LLM-extraction cache path. The `lastUsage` ref bridges the
+  // adapter's `onUsage` callback to the stage's token metering; the cacheKey mirrors the
+  // extractor's config (default entity types + provider default model) so the sha matches.
+  const extractionLastUsage = { total: 0 };
+  // ROADMAP-v6.md M2: bounded gleaning rounds (default 1). Fail-fast non-negative
+  // integer parse — a typo must not silently change extraction depth.
+  const extractionGleanings = parseTokenCap(deps.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION_GLEANINGS'], 'LOOPKNOWLEDGE_GRAPH_EXTRACTION_GLEANINGS') ?? 1;
+  const llmExtractor = graphExtractionLlm
+    ? createLlmGraphExtractor({
+        llmProvider: selectLlmProvider({ env: deps.env }),
+        maxGleanings: extractionGleanings,
+        onUsage: (u) => {
+          extractionLastUsage.total = u.totalTokens;
+        },
+      })
+    : undefined;
   const executeStage = buildDefaultStageExecutor({
     pool,
     env: deps.env,
     logger,
     ...(graphExtraction
-      ? { graphExtraction: true, graphStore: createGraphStore(pool), extractor: createHeuristicExtractor() }
+      ? {
+          graphExtraction: true,
+          graphStore: createGraphStore(pool),
+          extractor: llmExtractor ?? createHeuristicExtractor(),
+          ...(graphExtractionLlm
+            ? {
+                graphExtractionLlm: true,
+                // The cache is provider- AND gleaning-scoped: both the LLM provider and
+                // the gleaning depth change the extraction output, so both are folded into
+                // the sha's config component. Flipping LOOPKNOWLEDGE_LLM_PROVIDER or raising
+                // LOOPKNOWLEDGE_GRAPH_EXTRACTION_GLEANINGS yields a cache MISS on re-ingest —
+                // never a stale extraction from the old config (ROADMAP-v6 M1/M2).
+                extractionCacheKey: (text: string) =>
+                  extractionSha(
+                    text,
+                    DEFAULT_ENTITY_TYPES,
+                    `${(deps.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai').toLowerCase()}:g${extractionGleanings}`,
+                  ),
+                extractionLastUsage,
+                ...(extractionTokenCap !== undefined ? { extractionTokenCap } : {}),
+              }
+            : {}),
+        }
       : {}),
     ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
     ...(graphCommunityReports
