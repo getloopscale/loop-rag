@@ -138,7 +138,7 @@ Louvain can cluster.
 
 ---
 
-## M3 — [ ] Real eval corpus + gold global-sensemaking questions
+## M3 — [x] Real eval corpus + gold global-sensemaking questions
 
 **Objective:** Curate a small **real, entity-rich** corpus (real technical/report docs with recurring
 entities) + gold global-sensemaking questions, wired into the v5 eval harness (`global_sensemaking`
@@ -146,9 +146,9 @@ stratum) and a dogfood scenario — the measurement substrate the reopened gate 
 on *synthetic* thematic prose; this proves the value under realistic conditions).
 
 **Definition of Done:**
-- [ ] A committed real corpus (license-clean, small) + a gold set of global-sensemaking questions with expected-answer signals, in the eval harness `global_sensemaking` stratum.
-- [ ] A dogfood scenario (`s018`-style) exercises `strategy:'global'` over the real corpus across API/SDK/MCP and reports GQSR with the provably-non-fallback accept signal (reuse the v5 M3 `community_id`-tagged-report check).
-- [ ] The corpus is documented (provenance, why entity-rich, license) so the gate verdict is reproducible and honest (not cherry-picked to force a GO).
+- [x] A committed real corpus (license-clean, small) + a gold set of global-sensemaking questions with expected-answer signals, in the eval harness `global_sensemaking` stratum.
+- [x] A dogfood scenario (`s018`-style) exercises `strategy:'global'` over the real corpus across API/SDK/MCP and reports GQSR with the provably-non-fallback accept signal (reuse the v5 M3 `community_id`-tagged-report check).
+- [x] The corpus is documented (provenance, why entity-rich, license) so the gate verdict is reproducible and honest (not cherry-picked to force a GO).
 
 **Dependencies:** none (can parallelize with M1/M2); consumed by M4.
 **milestone_id:** `M3`
