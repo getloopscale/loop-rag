@@ -156,17 +156,17 @@ on *synthetic* thematic prose; this proves the value under realistic conditions)
 
 ---
 
-## M4 — [ ] Reopen the global-sensemaking gate (GO / NO-GO) with the LLM extractor
+## M4 — [x] Reopen the global-sensemaking gate (GO / NO-GO) with the LLM extractor
 
 **Objective:** Re-run the v5 M2 live gate — `strategy:'global'` vs the baseline {hybrid+rerank,
 graph-bounded} on the `global_sensemaking` stratum — but now with the **LLM extractor** over the **real
 corpus**, and emit an honest GO or NO-GO.
 
 **Definition of Done:**
-- [ ] The live multi-config gate (real OpenAI embeddings + M0→M2 LLM extraction → v5 M0 detection → v5 M1 reports → 3-config eval) runs over the M3 corpus and writes a verdict audit at `.claude/knowledge-base/audits/graphrag-v6-m4-gate-{date}.md`.
-- [ ] Verdict computed by the existing `computeGateVerdict` (GO iff `strategy:'global'` strictly beats the best baseline on `global_sensemaking` recall AND no `local_fact` regression AND multi-hop OK).
-- [ ] If **NO-GO**: a valid evidence-backed completion (the LLM extractor's numbers, honestly reported) — `strategy:'global'` stays opt-in; the audit states the next reopen trigger. If **GO**: proceed to M5.
-- [ ] No rigging: the corpus + extractor config are the M3/M2 artifacts, not tuned per-run to force the outcome (Rule 3).
+- [x] The live multi-config gate (real OpenAI embeddings + M0→M2 LLM extraction → v5 M0 detection → v5 M1 reports → 3-config eval) runs over the M3 corpus and writes a verdict audit at `.claude/knowledge-base/audits/graphrag-v6-m4-gate-2026-07-12.md`.
+- [x] Verdict computed by the existing `computeGateVerdict` (GO iff `strategy:'global'` strictly beats the best baseline on `global_sensemaking` recall AND no `local_fact` regression AND multi-hop OK) — **GO** (global 0.3667 > baselines 0.0000).
+- [x] **GO**: proceed to M5. (NO-GO path unused; the audit records the reopen story + config anyway.)
+- [x] No rigging: the corpus + extractor config are the committed M3/M2 artifacts (single-pass `maxGleanings=0`), not tuned per-run (Rule 3); baselines' 0.00 empirically confirmed a genuine miss (errored=0).
 
 **Dependencies:** M2, M3.
 **milestone_id:** `M4`
