@@ -86,7 +86,12 @@ async function seedExtractDetectReport(pool: Pool): Promise<void> {
   });
   const embedder = createOpenAIEmbedder();
 
-  for (const doc of loadRealCorpus()) {
+  const corpus = loadRealCorpus();
+  // Phase A — extract (LLM, real OpenAI) + detect communities (deterministic Louvain over the whole graph)
+  // for EVERY doc first. communitiesStage does DELETE+INSERT (replaceCommunities), so a per-doc report pass
+  // would generate reports that the NEXT doc's community-replace deletes — pure wasted LLM cost. Detect once
+  // per doc is cheap (no LLM); reports run ONCE at the end over the FINAL community set.
+  for (const doc of corpus) {
     await pool.query(
       `INSERT INTO documents (id, collection_id, workspace_id, status, current_step, name, source_type, source_uri, size_bytes, chunk_count, metadata, errors) VALUES ($1,$2,'default','ready','done',$3,'raw','inline://x',0,1,'{}',ARRAY[]::text[]) ON CONFLICT (id) DO NOTHING`,
       [doc.id, collectionId, `${doc.id}.txt`],
@@ -96,14 +101,15 @@ async function seedExtractDetectReport(pool: Pool): Promise<void> {
       `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count) VALUES ($1,$2,'default',$3,0,$4,$5,$6)`,
       [chunk.id, doc.id, collectionId, doc.text, JSON.stringify(chunk.metadata), chunk.token_count],
     );
-    // M0 extract (LLM, real OpenAI) → M0 detect (deterministic Louvain) → M1 reports (real OpenAI), per doc.
     await extractStage({ extractor, graphStore, pool }, { doc_id: doc.id, collection_id: collectionId });
     await communitiesStage({ communityStore, pool, seed: '42' }, { doc_id: doc.id, collection_id: collectionId });
-    await communityReportsStage(
-      { communityStore, llmProvider, embedder, pool },
-      { doc_id: doc.id, collection_id: collectionId },
-    );
   }
+  // Phase B — M1 reports (real OpenAI + real embeddings) ONCE over the FINAL communities (any doc_id resolves
+  // the same collection scope; communityReportsStage processes the whole scope, not just that doc).
+  await communityReportsStage(
+    { communityStore, llmProvider, embedder, pool },
+    { doc_id: corpus[0]!.id, collection_id: collectionId },
+  );
 }
 
 describeIntegration('GraphRAG v6 M4 gate (strategy:global, LLM extractor + real corpus) — LIVE', () => {
@@ -170,6 +176,8 @@ describeIntegration('GraphRAG v6 M4 gate (strategy:global, LLM extractor + real 
       expect(report.configs['graph_bounded']).toBeDefined();
       expect(readFileSync(AUDIT_PATH, 'utf8')).toContain(verdict.verdict);
     },
-    900_000,
+    // ADR-M4-4: the local real-OpenAI throttle is ~4 min/doc-extraction; 8 docs + a final report pass
+    // needs a generous ceiling. 60 min is the "generous timeout" the Drawbacks #2 mitigation calls for.
+    3_600_000,
   );
 });
