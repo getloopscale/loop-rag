@@ -149,16 +149,18 @@ export function registerTools(server: McpServer, client: RagClient): void {
       inputSchema: {
         collection_id: z.string().trim().min(1).describe('Collection id to answer from.'),
         question: z.string().trim().min(1).describe('The question to answer.'),
+        strategy: z.enum(['vector', 'keyword', 'hybrid', 'graph']).optional().describe('M23: retriever selection (vector/keyword/hybrid/graph). Default vector; graph fail-closes to vector.'),
         self_check: z.boolean().optional().describe('M0: groundedness self-check → confidence.'),
         corrective: z.boolean().optional().describe('M1: corrective retrieval (relevance-gate + rewrite).'),
         top_k: z.number().int().positive().optional(),
       },
     },
-    async ({ collection_id, question, self_check, corrective, top_k }) =>
+    async ({ collection_id, question, strategy, self_check, corrective, top_k }) =>
       safeToolCall('ask', async () => {
         const answer = (await client.answers.create({
           collection_id,
           question,
+          ...(strategy !== undefined ? { strategy } : {}),
           ...(self_check !== undefined ? { self_check } : {}),
           ...(corrective !== undefined ? { corrective } : {}),
           ...(top_k !== undefined ? { top_k } : {}),
