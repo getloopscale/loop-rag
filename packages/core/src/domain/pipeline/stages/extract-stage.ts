@@ -7,6 +7,9 @@
  * Best-effort by contract: the caller (`ingestImpl`) invokes it only when the
  * `graphExtraction` flag is on and swallows failures — the chunks are already
  * committed, the graph is a derived index (never a data-loss path).
+ *
+ * ROADMAP-v6 M0: the extractor is now awaited so an async (LLM) `GraphExtractor`
+ * plugs in behind the same port; the sync heuristic is unaffected (await no-op).
  */
 import type { Pool } from 'pg';
 

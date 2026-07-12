@@ -54,6 +54,18 @@ describe('parseExtraction (ROADMAP-v6 M0 T1.1)', () => {
     expect(parseExtraction('')).toEqual({ entities: [], relationships: [] });
     expect(parseExtraction('<|COMPLETE|>')).toEqual({ entities: [], relationships: [] });
   });
+
+  it('test_parse_extraction_drops_underfield_relationship', () => {
+    // A relationship tuple with < 5 fields is malformed → skipped (fail-soft),
+    // while a well-formed entity in the same response is still read.
+    const raw =
+      '("relationship"<|>A<|>B)##' + // only 3 fields — dropped
+      '("entity"<|>VALID<|>PERSON<|>desc)##' +
+      '<|COMPLETE|>';
+    const { entities, relationships } = parseExtraction(raw);
+    expect(relationships).toHaveLength(0);
+    expect(entities).toHaveLength(1);
+  });
 });
 
 describe('renderExtractionPrompt (ROADMAP-v6 M0 T1.1)', () => {
