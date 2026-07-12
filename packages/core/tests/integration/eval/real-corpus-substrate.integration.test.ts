@@ -23,7 +23,10 @@ import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { makeChunkRow, makeCollectionRow } from '../_helpers/factories.js';
 
 const corpusPath = fileURLToPath(new URL('../../../eval/datasets/graphrag-v6-real-corpus.json', import.meta.url));
-const CORPUS = (JSON.parse(readFileSync(corpusPath, 'utf8')) as { documents: { id: string; text: string }[] }).documents;
+// A 4-document SUBSET of the canonical corpus keeps the serial real-OpenAI cost within a CI budget
+// while preserving the recurring-entity property (Turing in docs 1-2; von Neumann + ENIAC in docs 3-4)
+// that lets a community form — enough to prove the substrate. M4's gate uses the full 8-doc corpus.
+const CORPUS = (JSON.parse(readFileSync(corpusPath, 'utf8')) as { documents: { id: string; text: string }[] }).documents.slice(0, 4);
 
 const hasDb = Boolean(process.env['LOOPRAG_PG_URI']);
 const hasOpenAI = Boolean(process.env['OPENAI_API_KEY']);
