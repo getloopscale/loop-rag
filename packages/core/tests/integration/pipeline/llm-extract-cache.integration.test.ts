@@ -84,6 +84,26 @@ describeIntegration('ingest × LLM extraction cache (ROADMAP-v6 M1 T3.1)', () =>
     expect(second.generated).toBe(0);
     expect(second.reused).toBe(2);
     expect(cp.calls()).toBe(2); // delta 0 — the cache eliminated the LLM calls
+    // The reused (cache-hit) extraction still populates the graph in real PG.
+    expect(second.entity_count).toBeGreaterThan(0);
+    expect((await createGraphStore(pool).countByWorkspace('default')).entities).toBeGreaterThan(0);
+  });
+
+  it('test_changed_chunk_text_is_a_cache_miss_over_real_pg', async () => {
+    const pool = await getPool();
+    const { docId, collectionId } = await seedDocWithChunks(pool, ['Ada worked with Babbage.']);
+    const cp = countingProvider();
+    const deps = makeCacheDeps(pool, cp.provider);
+    await extractStage(deps, { doc_id: docId, collection_id: collectionId });
+    expect(cp.calls()).toBe(1);
+
+    // Change the chunk text → its content sha changes → a cache MISS → a new LLM call
+    // (the cache never over-serves a stale extraction for edited content).
+    await pool.query('UPDATE chunks SET text = $1 WHERE document_id = $2', ['Babbage built engines with Lovelace.', docId]);
+    const res = await extractStage(deps, { doc_id: docId, collection_id: collectionId });
+    expect(res.generated).toBe(1);
+    expect(res.reused).toBe(0);
+    expect(cp.calls()).toBe(2);
   });
 
   it('test_extraction_halts_fail_closed_on_token_cap', async () => {

@@ -92,6 +92,20 @@ describe('createLlmGraphExtractor (ROADMAP-v6 M0 T2.1)', () => {
     expect(seen[0]?.totalTokens).toBe(30); // stub usage totalTokens
   });
 
+  it('test_llm_extractor_reports_zero_tokens_when_usage_absent', async () => {
+    // A provider that omits `usage` → onUsage receives 0 (the ceiling never crashes,
+    // and a usage-less provider simply meters 0 — a documented, tested behavior).
+    const noUsage: LlmProvider = {
+      async generate(): Promise<LlmResponse> {
+        return { text: RESPONSE, finishReason: 'stop' }; // no usage field
+      },
+    };
+    const seen: { totalTokens: number }[] = [];
+    const extractor = createLlmGraphExtractor({ llmProvider: noUsage, onUsage: (u) => seen.push(u) });
+    await extractor.extract('some text');
+    expect(seen[0]?.totalTokens).toBe(0);
+  });
+
   it('test_llm_extractor_dedupes_entity_across_records', async () => {
     // Two records for the same normalized name → one node, mentionCount stays 1.
     const dup =
