@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Strategic roadmap declared: `ROADMAP-v6.md` — **LLM entity extraction (GraphRAG global-sensemaking reopen)**, successor to the RELEASED v5. Reverses the v5 anti-per-chunk-LLM stance (carefully: opt-in + sha-cache + fail-closed cost ceiling) by adding an `LlmGraphExtractor` behind the existing `GraphExtractor` DIP port (no LLM extractor existed), to fix the v5 M2 NO-GO root cause (the heuristic capitalized-token extractor forms no communities over real prose). 6 milestones (M0 LLM extractor walking-skeleton → M1 cost control → M2 gleaning/quality → M3 real eval corpus → M4 reopen the global-sensemaking gate GO/NO-GO → M5 prove GQSR 0→>0). North-star: GQSR moves above 0 on a real corpus. Authored via the 7-question inception grill (`.claude/knowledge-base/grills/graphrag-llm-extraction-v6-roadmap-grill.md`); SOTA references (graphrag/lightrag/hipporag/r2r) already cloned — no new peers
 
 ### Changed
 
