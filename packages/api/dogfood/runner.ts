@@ -141,7 +141,11 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // EC-2 absorbed: glob cwd is THIS file's dir (runner.ts) — NOT process.cwd()
   // which would be packages/api/ under pnpm --filter
   const runnerDir = dirname(fileURLToPath(import.meta.url));
-  const scenarioFiles = (await globby('scenarios/s*/scenario.ts', { cwd: runnerDir })).sort();
+  // Default: every scenario. `DOGFOOD_SCENARIO_GLOB` narrows the run to a subset (e.g.
+  // `scenarios/s019-*/scenario.ts`) for targeted validation of a new scenario without paying
+  // the full-catalog OpenAI cost. Regression comparison stays same-slice via SLICE_SLUG.
+  const scenarioGlob = process.env['DOGFOOD_SCENARIO_GLOB'] ?? 'scenarios/s*/scenario.ts';
+  const scenarioFiles = (await globby(scenarioGlob, { cwd: runnerDir })).sort();
 
   if (scenarioFiles.length === 0) {
     const v: VerdictJson = {
@@ -205,6 +209,11 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // `seedDefaultWorkspace` but over real HTTP with a real key.
   const dogfoodApiKey = process.env['LOOPKNOWLEDGE_API_KEY'] ?? 'dogfood-live-key';
   process.env['LOOPKNOWLEDGE_API_KEY'] = dogfoodApiKey;
+  // ROADMAP-v7 (s019): dogfood the query router in its production posture — ON. The router
+  // auto-selects a strategy only when the caller OMITS one (fail-closing to vector), so
+  // enabling it is byte-compatible for scenarios that pass an explicit strategy; scenarios
+  // that omit it exercise the router (which is the point). A caller can override the default.
+  if (process.env['LOOPKNOWLEDGE_QUERY_ROUTER'] === undefined) process.env['LOOPKNOWLEDGE_QUERY_ROUTER'] = 'on';
   if (pool !== undefined) {
     await pool.query(
       "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
