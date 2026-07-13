@@ -647,6 +647,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       analyticsSink,
       cache,
       ...(queryClassifier !== undefined ? { queryClassifier } : {}),
+      // ROADMAP-v7 M5 — the retriever-fallback log line writes through the injected logger.
+      ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
   }
   if (pipeline !== undefined) {
