@@ -34,6 +34,7 @@ import { streamSSE } from 'hono/streaming';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
+import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
 import { AnswerRequestSchema, type AnswersRoutesDeps } from './answers.js';
@@ -160,6 +161,8 @@ export interface StreamAnalyticsContext {
   readonly routerClass?: string | undefined;
   /** ROADMAP-v7 M0 — true when the classifier errored and the stream proceeded on the default strategy. */
   readonly routerFallback?: boolean | undefined;
+  /** ROADMAP-v7 M5 — structured logger for the retriever-fallback log line (absent → no log). */
+  readonly logger?: Logger | undefined;
 }
 
 export async function pumpAnswerStream(
@@ -174,6 +177,11 @@ export async function pumpAnswerStream(
   let resultCount = 0;
   let confidence: 'high' | 'medium' | 'low' | undefined;
   let webFallbackUsed = false;
+  // ROADMAP-v7 M5 — record a graph/global→vector fallback observed inside the streamed retrieve
+  // stage. Threaded into answerStream → queryImpl → the dispatcher observer. Metered on the event
+  // at stream end (the X-Router-Trace header is already committed pre-stream, so the fallback cannot
+  // appear there — HTTP headers precede the body; the metric is the observable signal).
+  let retrieverFallback: { from: string; reason: string } | undefined;
   try {
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
@@ -195,6 +203,11 @@ export async function pumpAnswerStream(
       self_check: req.self_check ?? false,
       corrective: req.corrective ?? false,
       corrective_web_fallback: req.corrective_web_fallback ?? false,
+      // v7 M5 — observe the streamed graph/global→vector fallback (privacy-clean).
+      onRetrieverFallback: (from, reason) => {
+        retrieverFallback = { from, reason };
+        analytics?.logger?.info({ from, reason }, 'retriever_fallback');
+      },
     })) {
       if (delta.type === 'citations') {
         resultCount = delta.retrieved_chunks.length;
@@ -234,7 +247,14 @@ export async function pumpAnswerStream(
         confidence,
         // v7 M0 — router decision parity with /v1/answers (absent when off / caller explicit).
         ...(analytics.routerClass !== undefined ? { query_router_class: analytics.routerClass } : {}),
-        ...(analytics.routerFallback === true ? { query_router_fallback: true } : {}),
+        // v7 M0/M5 — the fallback is VISIBLE + carries a reason (parity with /v1/answers). Priority:
+        // a RETRIEVER fallback (M5 — graph/global→vector observed in the stream) reports its reason;
+        // else the M0 classifier-error fallback reports `classifier_error`. Either fires one flag.
+        ...(retrieverFallback !== undefined
+          ? { query_router_fallback: true, query_router_fallback_reason: retrieverFallback.reason }
+          : analytics.routerFallback === true
+            ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
+            : {}),
       });
     }
   }
@@ -322,6 +342,8 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
           startedAt,
           ...(routerDecision.routerClass !== undefined ? { routerClass: routerDecision.routerClass } : {}),
           ...(routerDecision.fallback === true ? { routerFallback: true } : {}),
+          // v7 M5 — the retriever-fallback log line writes through the injected logger.
+          ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
         },
       ),
     );

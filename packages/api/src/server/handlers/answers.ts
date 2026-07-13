@@ -44,7 +44,9 @@ import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
+import type { RetrieverFallbackObserver } from '../providers/retriever-selection.js';
 import { jsonErr } from '../shared/handler-errors.js';
+import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
@@ -116,6 +118,10 @@ export interface AnswersRoutesDeps {
    * that OMITS `strategy` has its strategy auto-selected from the question class
    * (global_sensemaking → 'global'). Absent → the router is a no-op (byte-identical). */
   readonly queryClassifier?: QueryClassifier;
+  /** r4-api-observability / ROADMAP-v7 M5: structured logger for the retriever-fallback
+   * log line (shared with the streaming sibling). Absent → the fallback is metered on the
+   * analytics event only (no log). */
+  readonly logger?: Logger;
 }
 
 /** Answer-cache TTL (ms). Answers are invalidated structurally by the
@@ -196,12 +202,11 @@ export function registerAnswersRoutes(
     const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
     const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.question);
     const effectiveStrategy = routerDecision.strategy ?? req.strategy;
-    // v7 M5 — the privacy-clean router-decision trace for the response, present ONLY when the
-    // router ran (off / explicit strategy → undefined → omitted → byte-identical, ADR-M5-5). The
-    // RETRIEVER fallback is NOT observable on the answer path (retrieval runs inside pipeline.answer,
-    // which uses the base Retriever signature — no observer hook), so the trace reflects the router
-    // class + the M0 classifier-error fallback only (retrieverFallback undefined here by design).
-    const routerTrace = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
+    // v7 M5 — the privacy-clean router-decision trace for a CACHE HIT, present ONLY when the router
+    // ran (off / explicit strategy → undefined → omitted → byte-identical, ADR-M5-5). A cache hit
+    // SKIPS retrieval, so there is no retriever fallback to observe on that path (undefined). The
+    // LIVE path rebuilds the trace WITH the observed retriever fallback (below).
+    const cachedRouterTrace = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
 
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
@@ -271,7 +276,7 @@ export function registerAnswersRoutes(
               trace_id: makeId('trc'),
               updated_at: new Date().toISOString(),
               // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-              ...(routerTrace !== undefined ? { router: routerTrace } : {}),
+              ...(cachedRouterTrace !== undefined ? { router: cachedRouterTrace } : {}),
             });
           }
           // invalid shape → fall through to live (treat as miss).
@@ -340,13 +345,24 @@ export function registerAnswersRoutes(
               return c.json({
                 ...valid.data,
                 // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-                ...(routerTrace !== undefined ? { router: routerTrace } : {}),
+                ...(cachedRouterTrace !== undefined ? { router: cachedRouterTrace } : {}),
               });
             }
           }
         }
       }
 
+      // ROADMAP-v7 M5 — per-request retriever-fallback recorder. Threaded into the pipeline via
+      // AnswerOptions.onRetrieverFallback → queryImpl → the dispatcher's graph/global→vector
+      // fallback, so the previously-unobservable answer-path fallback is now VISIBLE. Request-scoped
+      // (never shared). Params typed to the core observer contract (`string`); the dispatcher only
+      // ever supplies `from ∈ {'graph','global'}` + a `RetrieverFallbackReason`.
+      let retrieverFallback: { from: string; reason: string } | undefined;
+      const onRetrieverFallback: RetrieverFallbackObserver = (from, reason): void => {
+        retrieverFallback = { from, reason };
+        // Structured, privacy-clean log (NO question text) so ops see the fallback on the answer path.
+        deps.logger?.info({ from, reason }, 'retriever_fallback');
+      };
       const answer = await pipeline.answer(req.question, {
         top_k: req.top_k,
         // M23 — honor the selected retriever; the pipeline's dispatcher routes it
@@ -365,6 +381,8 @@ export function registerAnswersRoutes(
         self_check: req.self_check,
         corrective: req.corrective,
         corrective_web_fallback: req.corrective_web_fallback,
+        // v7 M5 — observe a graph/global→vector fallback inside the pipeline's retrieve stage.
+        onRetrieverFallback,
       });
       const liveLatency = Date.now() - startedAt;
       // Store on miss (fail-open). Persist the baseline latency for EC-4.
@@ -403,14 +421,22 @@ export function registerAnswersRoutes(
         cache_hit: false,
         // v7 M0 — the router decision, when it ran (absent when the router is off or the caller was explicit).
         ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
-        ...(routerDecision.fallback === true
-          ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
-          : {}),
+        // v7 M0/M5 — the fallback is VISIBLE + carries a reason (parity with /v1/retrievals). Priority:
+        // a RETRIEVER fallback (M5 — graph/global→vector, now observable on the answer path) reports its
+        // reason; else the M0 classifier-error fallback reports `classifier_error`. Either fires one flag.
+        ...(retrieverFallback !== undefined
+          ? { query_router_fallback: true, query_router_fallback_reason: retrieverFallback.reason }
+          : routerDecision.fallback === true
+            ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
+            : {}),
       });
+      // v7 M5 — rebuild the trace WITH the observed retriever fallback so the response
+      // `router.fell_back` / `router.reason` reflect a graph/global→vector fallback on the answer path.
+      const liveRouterTrace = buildRouterTrace(routerDecision, effectiveStrategy, retrieverFallback);
       return c.json({
         ...answer,
         // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-        ...(routerTrace !== undefined ? { router: routerTrace } : {}),
+        ...(liveRouterTrace !== undefined ? { router: liveRouterTrace } : {}),
       });
     } catch (err) {
       const mapped = mapDomainErrorToResponse(c, err);

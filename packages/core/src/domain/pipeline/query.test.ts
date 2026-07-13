@@ -95,4 +95,21 @@ describe('queryImpl (R1.5 T3.3)', () => {
     const params = r.spy.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(params['strategy']).toBe('vector');
   });
+
+  // ROADMAP-v7 M5 — the fallback observer is forwarded to retrieve's 2nd arg, so a
+  // dispatching retriever can surface a graph/global→vector fallback on the answer path.
+  it('query_forwards_onRetrieverFallback_to_retrieve_second_arg', async () => {
+    const r = makeFakeRetriever();
+    const observer = vi.fn();
+    await queryImpl(makeDeps(r), 'q', { onRetrieverFallback: observer });
+    // The SAME observer instance is threaded through as the 2nd positional arg.
+    expect(r.spy.mock.calls[0]?.[1]).toBe(observer);
+  });
+
+  it('query_passes_undefined_observer_when_absent_byte_identical', async () => {
+    const r = makeFakeRetriever();
+    await queryImpl(makeDeps(r), 'q', {});
+    // No observer requested → retrieve is called with `undefined` as the 2nd arg (unobserved).
+    expect(r.spy.mock.calls[0]?.[1]).toBeUndefined();
+  });
 });
