@@ -211,21 +211,23 @@ measured signals, never a blanket on.
 
 ---
 
-## M7 — [ ] Reopened default-posture gate (evidence-gated relax)
+## M7 — [x] Reopened default-posture gate (evidence-gated relax)
 
 **Objective:** Re-run the M5-v6 posture decision with the router + improved recall in hand: does
 auto-selected global-sensemaking now justify RELAXING the opt-in under measured per-collection conditions,
 or does it STAY opt-in? Honest GO-relax or STAY.
 
 **Definition of Done:**
-- [ ] A live gate consumes the router (M2) + improved recall (M3/M4) + per-collection selection (M6) and computes whether auto-selected `strategy:'global'` beats "always-vector" on the real corpus WITHOUT `local_fact`/`multi_hop` regression, per the posture's relax conditions.
-- [ ] A verdict audit: RELAX (surface global more, still fail-closing, under the measured conditions) OR STAY-opt-in (the conditions are not met) — evidence-backed, not a blanket flip (Rule 3).
-- [ ] The `strategy:'global'` default is changed ONLY if the audit is RELAX and only under the stated per-collection conditions; otherwise it stays opt-in and the audit states the next reopen trigger.
-- [ ] Wiring triad: the gate is a live integration test + the verdict recorded in a dated audit.
+- [x] A live gate consumes the router (M2) + improved recall (M3/M4) + per-collection selection (M6) and computes whether auto-selected `strategy:'global'` beats "always-vector" on the real corpus WITHOUT `local_fact`/`multi_hop` regression, per the posture's relax conditions. → same-run gate: gs router 0.3667 vs vector 0.7167; lf/mh 1.00/1.00.
+- [x] A verdict audit: RELAX OR STAY-opt-in — evidence-backed, not a blanket flip (Rule 3). → **STAY** (relax_condition_met=false); dated audit with the per-stratum table.
+- [x] The `strategy:'global'` default is changed ONLY if the audit is RELAX; otherwise it stays opt-in and the audit states the next reopen trigger. → STAY → default UNCHANGED (no src/ diff); reopen trigger (larger corpus / per-collection M6 signal) recorded.
+- [x] Wiring triad: the gate is a live integration test + the verdict recorded in a dated audit. → `v7-m7-posture-gate.integration.test.ts` (1/1 live) + `v7-m7-posture-gate-2026-07-12.md` audit.
 
 **Dependencies:** M2, M4, M6.
 **milestone_id:** `M7`
 **Top risks:** (1) a STAY verdict → a valid honest outcome (the posture ceiling holds); (2) relaxing too aggressively regresses non-global queries → the regression guard + per-collection scoping prevent it.
+
+**Outcome (2026-07-12):** STAY-opt-in (honest, evidence-backed, ADR-M7-3). The auto-selected router does NOT beat always-vector on `global_sensemaking` (router 0.3667 < vector 0.7167; lf/mh no regression) → the posture ceiling holds. On this small entity-rich corpus vector dominates, so relaxing the opt-in would regress quality. The production `strategy:'global'` default is UNCHANGED; the gate never auto-flips production (Rule 4 + out-of-scope #4). Reopen trigger recorded. Consistent with M2/M3/M4 (vector/hybrid dominate). Audit `.claude/knowledge-base/audits/v7-m7-posture-gate-2026-07-12.md`; review `.claude/knowledge-base/reviews/v7-m7-posture-gate-review-2026-07-12.md`.
 
 ---
 
