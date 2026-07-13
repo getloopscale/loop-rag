@@ -316,17 +316,26 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
           }),
           logger: workerLogger,
         });
+        // Throughput: fetch a batch and process it CONCURRENTLY (Promise.all), polling every 1s.
+        // pg-boss 10 has no `teamSize`; concurrency is batchSize + concurrent handling — the exact
+        // pattern the production worker (src/worker.ts) documents as desirable under the token-bucket.
+        // A single sequential worker (default batchSize=1, 2s poll) backlogged the full-catalog run so
+        // late scenarios' seeds timed out; draining ~4 heavy LLM-extraction ingests in parallel keeps
+        // seed windows reasonable. Per-job try/catch preserves the fail-loud + batch-retry semantics.
         await boss.work<{ doc_id: string; workspace_id: string }>(
           JOB_NAMES.INGEST_DOCUMENT,
+          { batchSize: 4, pollingIntervalSeconds: 1 },
           async (jobs) => {
-            for (const job of jobs) {
-              try {
-                await handler({ id: job.id, data: job.data } as IngestJobPayload);
-              } catch (err) {
-                console.error('[dogfood-worker] ingest job failed:', err instanceof Error ? err.stack ?? err.message : String(err));
-                throw err;
-              }
-            }
+            await Promise.all(
+              jobs.map(async (job) => {
+                try {
+                  await handler({ id: job.id, data: job.data } as IngestJobPayload);
+                } catch (err) {
+                  console.error('[dogfood-worker] ingest job failed:', err instanceof Error ? err.stack ?? err.message : String(err));
+                  throw err;
+                }
+              }),
+            );
           },
         );
       } catch (err) {

@@ -34,7 +34,12 @@ export async function seedReadyDoc(
   });
   const docId = ((await dRes.json().catch(() => ({}))) as { id?: string }).id ?? '';
 
-  const deadline = Date.now() + (opts.timeoutMs ?? 30_000);
+  // Default 90s (was 30s): in the full catalog run, a seed queued behind ~20 prior scenarios'
+  // ingest jobs — several needing heavy LLM graph/entity extraction — shares a single async
+  // worker, so `ready` legitimately lands later than in an isolated run. 30s was fine solo but
+  // flaky under aggregate load (s019/s020 saw `status=pending`). Waiting for the real async op is
+  // correct; the throughput fix (concurrent worker in runner.ts) keeps this window from ballooning.
+  const deadline = Date.now() + (opts.timeoutMs ?? 90_000);
   let status = 'unknown';
   while (docId !== '' && Date.now() < deadline) {
     const gRes = await ctx.fetch(`${ctx.baseUrl}/v1/documents/${docId}`);
