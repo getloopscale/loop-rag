@@ -31,7 +31,10 @@ const HYBRID_CEILING = 0.72; // M2 hybrid global_sensemaking recall — the numb
 // Expanded taxonomy: the 4 MS-GraphRAG defaults + computing-domain types (ENIAC/EDVAC=machine,
 // compiler=technology, stored-program=concept, the EDVAC report=publication).
 const EXPANDED_ENTITY_TYPES: readonly string[] = [...DEFAULT_ENTITY_TYPES, 'machine', 'technology', 'concept', 'publication'];
-const GLEANINGS = 2;
+// ADR-M3-2 failure scenario (pre-planned): the local real-OpenAI throttle makes gleaning=2 impractical
+// (~60 min for 8 docs × 3 calls); the plan's Failure-scenarios table authorizes gleaning=1 with the config
+// recorded honestly. The EXPANDED TAXONOMY is the primary richness lever; gleaning depth is secondary.
+const GLEANINGS = 1;
 
 const EVIDENCE_PATH = resolve(
   dirname(fileURLToPath(import.meta.url)),
