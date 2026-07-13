@@ -22,3 +22,9 @@ export {
   type ParsedRelationship,
   type ParsedExtraction,
 } from './llm-entity-extractor.js';
+
+export {
+  selectExtractor,
+  type CollectionRichnessSignal,
+  type SelectExtractorInput,
+} from './select-extractor.js';
