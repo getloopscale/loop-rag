@@ -85,7 +85,12 @@ function graphWithVectorFallback(graph: Retriever, vector: Retriever): FallbackW
         reason = 'retriever_error';
       }
       onReason?.(reason);
-      return vector.retrieve(params);
+      // Reset the strategy to 'vector' for the fallback: `createVectorRetriever` fail-fasts with
+      // `RetrieverError('strategy not implemented')` on any `strategy !== 'vector'` (vector-retriever.ts).
+      // Passing the original `graph`/`global` strategy through made the fail-closed fallback throw a 422
+      // whenever it actually fired (empty graph anchor / no community reports) — the eval-harness never hit
+      // it (entity-rich corpora always return graph/global results); dogfood s019 caught it.
+      return vector.retrieve({ ...params, strategy: 'vector' });
     },
     dispose() {
       graph.dispose?.();
