@@ -24,7 +24,7 @@ import {
   createKeywordRetriever,
   createVectorRetriever,
 } from 'looprag/retrievers';
-import type { Retriever } from 'looprag/retrievers';
+import type { Retriever, RetrieverFallbackObserver as CoreRetrieverFallbackObserver } from 'looprag/retrievers';
 import type { Pool } from 'pg';
 
 /**
@@ -36,19 +36,23 @@ export type RetrieverFallbackReason = 'retriever_empty' | 'retriever_error';
 
 /**
  * ROADMAP-v7 M5 — per-request observer, invoked EXACTLY once when the dispatcher's `graph`/`global`
- * retrieval fell back to vector. `from` is the strategy that fell back; `reason` is why. Privacy-clean
- * (no query text). Default: unobserved (byte-identical to pre-M5 behavior).
+ * retrieval fell back to vector. This is the SAME shape as the core `Retriever` port's observer
+ * (`(from: string, reason: string) => void`) — reused, not redefined (Rule 9), so a
+ * `DispatchingRetriever` stays assignable to the core `Retriever` port under strict function-param
+ * checking. The dispatcher only ever calls it with `from ∈ {'graph','global'}` + a
+ * `RetrieverFallbackReason`; the wider `string` param type is what keeps the ports compatible (a
+ * sink accepting a wider input is always safe). Privacy-clean (no query text). Default: unobserved.
  */
-export type RetrieverFallbackObserver = (from: 'graph' | 'global', reason: RetrieverFallbackReason) => void;
+export type RetrieverFallbackObserver = CoreRetrieverFallbackObserver;
 
 /**
- * A `Retriever` whose `retrieve` ALSO accepts a per-request fallback observer (ROADMAP-v7 M5). The extra
- * optional param keeps it assignable to the core `Retriever` port (callers with the `Retriever` type call
- * `retrieve(params)`; the API handlers with this concrete type pass the observer).
+ * A `Retriever` whose `retrieve` accepts the optional fallback observer (ROADMAP-v7 M5). It reuses the
+ * core `Retriever.retrieve(params, onFallback?)` signature verbatim (the core port already carries the
+ * optional observer arg), so this alias is a documentation seam: the API handlers depend on
+ * `DispatchingRetriever` to signal "this retriever DOES surface the fallback", while any plain
+ * `Retriever` remains assignable (the observer is optional).
  */
-export interface DispatchingRetriever extends Retriever {
-  retrieve(params: RetrieveParams, onFallback?: RetrieverFallbackObserver): Promise<ScoredChunk[]>;
-}
+export type DispatchingRetriever = Retriever;
 
 /** Internal: the fallback wrapper reports only the REASON; the dispatcher adds the `from` strategy. */
 type FallbackReasonObserver = (reason: RetrieverFallbackReason) => void;

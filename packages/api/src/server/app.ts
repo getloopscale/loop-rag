@@ -661,6 +661,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
       ...(queryClassifier !== undefined ? { queryClassifier } : {}),
+      // ROADMAP-v7 M5 — the answer-path retriever-fallback log line writes through the logger.
+      ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
     // v7 M0 — router parity: the stream endpoint auto-selects strategy the same way.
@@ -669,6 +671,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       pipeline,
       analyticsSink,
       ...(queryClassifier !== undefined ? { queryClassifier } : {}),
+      // ROADMAP-v7 M5 — the stream retriever-fallback log line writes through the logger.
+      ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
   }
   // M5 rag-analytics: admin-gated live aggregates read endpoint (always mounted —
