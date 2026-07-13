@@ -1,6 +1,6 @@
 /**
  * ROADMAP-v7 M3 — recall quality. Re-seeds the real corpus with a RICHER extraction (an expanded
- * entity-type taxonomy + gleaning depth 2) + real chunk embeddings, then measures the strategy:'global'
+ * entity-type taxonomy + gleaning depth 1, per the ADR-M3-2 throttle adaptation) + real chunk embeddings, then measures the strategy:'global'
  * global_sensemaking recall vs the M2 default-taxonomy global (0.60) and the HYBRID CEILING (0.72). GATED
  * (ADR-M3-3): a null gain (global recall ≤ hybrid) is a valid, honestly-reported outcome — the lever is M6.
  * Small-corpus caveat (ADR-M3-4): 8 docs is where hybrid dominates; the global path's advantage needs more docs.
@@ -66,7 +66,7 @@ async function seedRicher(pool: Pool, embedder: ReturnType<typeof createOpenAIEm
   const graphStore = createGraphStore(pool);
   const communityStore = createCommunityStore(pool);
   const llmProvider = createOpenAILlmProvider({ apiKey: process.env['OPENAI_API_KEY']! });
-  // The M3 change: an EXPANDED taxonomy + gleaning depth 2 → a richer, denser graph.
+  // The M3 change: an EXPANDED taxonomy (+ gleaning depth, GLEANINGS) → a richer, denser graph.
   const extractor = createLlmGraphExtractor({ llmProvider, entityTypes: EXPANDED_ENTITY_TYPES, maxGleanings: GLEANINGS });
   const corpus = loadRealCorpus();
   for (const doc of corpus) {
@@ -93,7 +93,7 @@ async function seedRicher(pool: Pool, embedder: ReturnType<typeof createOpenAIEm
   );
 }
 
-describeIntegration('GraphRAG v7 M3 recall quality (expanded taxonomy + gleaning=2) — LIVE', () => {
+describeIntegration('GraphRAG v7 M3 recall quality (expanded taxonomy + gleaning depth) — LIVE', () => {
   setupCleanDb({ beforeEach, afterAll });
 
   it.skipIf(!hasOpenAI)(
