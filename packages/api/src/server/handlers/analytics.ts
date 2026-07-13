@@ -32,6 +32,14 @@ const summarySchema = oz
     }),
     latency: oz.object({ p50_ms: oz.number(), p95_ms: oz.number() }),
     confidence: oz.object({ high: oz.number(), medium: oz.number(), low: oz.number() }),
+    // ROADMAP-v7 M5 — router dashboard counters (privacy-clean, low-cardinality labels).
+    router: oz
+      .object({
+        class_volume: oz.record(oz.number()).openapi({ description: 'Per-class routing volume — count of auto-selected events per query class (local_fact | global_sensemaking | multi_hop). Classes with zero volume are omitted.' }),
+        fallback_rate: oz.number().openapi({ description: 'Router fallback rate (0..1): events where any router fallback fired (classifier error OR retriever graph/global→vector) divided by total events. Safe ratio (0 on an empty window).' }),
+        auto_global_success_rate: oz.number().openapi({ description: 'Auto-selected-global success rate (0..1): auto-selected global_sensemaking events that did NOT fall back divided by total auto-selected global events. Safe ratio (0 when there are none).' }),
+      })
+      .openapi({ description: 'ROADMAP-v7 M5 router dashboard counters.' }),
   })
   .openapi('AnalyticsSummary');
 
