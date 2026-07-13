@@ -98,6 +98,9 @@ describe('createDispatchingRetriever (T1.1)', () => {
     });
     await d.retrieve(params('graph'));
     expect(v.state.calls).toHaveLength(1); // empty graph → fail-closed to vector
+    // Regression (dogfood s019): the fallback MUST reset strategy to 'vector' — the real
+    // createVectorRetriever fail-fasts on strategy !== 'vector', so passing 'graph' through 422'd.
+    expect(v.state.calls[0]?.strategy).toBe('vector');
   });
 
   it('test_graph_RetrieverError_falls_back_to_vector', async () => {
@@ -111,6 +114,7 @@ describe('createDispatchingRetriever (T1.1)', () => {
     });
     await d.retrieve(params('graph'));
     expect(v.state.calls).toHaveLength(1); // RetrieverError → fail-closed to vector
+    expect(v.state.calls[0]?.strategy).toBe('vector'); // regression: reset strategy for the fallback
   });
 
   it('test_graph_non_RetrieverError_propagates', async () => {
