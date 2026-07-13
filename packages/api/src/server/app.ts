@@ -65,7 +65,7 @@ import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { resolveCache } from './providers/cache-selection.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
-import { isEnvFlagTrue } from '../graph-token-cap.js';
+import { isEnvFlagTrue, parseTokenCap } from '../graph-token-cap.js';
 import { selectGrader } from './providers/grader-selection.js';
 import { selectQueryClassifier } from './providers/query-classifier-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
@@ -617,12 +617,26 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     pool: options.pool,
     logger: options.logger,
   });
-  // ROADMAP-v7 M0 query router: heuristic classifier iff THEORAG_QUERY_ROUTER is on (explicit test
-  // seam wins). Threaded into both data handlers; undefined → the router intercept is a no-op.
+  // ROADMAP-v7 M0/M2 query router: when THEORAG_QUERY_ROUTER is on, the LLM classifier (reusing the
+  // selected llmProvider, bounded: cache + ceiling + heuristic fallback) when a provider is present, else
+  // the heuristic. Explicit test seam wins. Undefined → the router intercept is a no-op (byte-identical).
+  // The LLM classifier reuses the same provider selection as the answer pipeline (a stateless client;
+  // re-selected here because the pipeline-scoped instance is not in this scope). undefined → heuristic.
+  const routerLlmProvider = selectLlmProvider(
+    options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
+  );
   const queryClassifier = selectQueryClassifier(
     options.queryClassifier !== undefined
       ? { explicit: options.queryClassifier }
-      : { enabled: isEnvFlagTrue(process.env['THEORAG_QUERY_ROUTER']) },
+      : {
+          enabled: isEnvFlagTrue(process.env['THEORAG_QUERY_ROUTER']),
+          ...(routerLlmProvider !== undefined ? { llmProvider: routerLlmProvider } : {}),
+          ...(cache !== undefined ? { cache } : {}),
+          ...((): { tokenCap?: number } => {
+            const cap = parseTokenCap(process.env['THEORAG_QUERY_ROUTER_TOKEN_CAP'], 'THEORAG_QUERY_ROUTER_TOKEN_CAP');
+            return cap !== undefined ? { tokenCap: cap } : {};
+          })(),
+        },
   );
   if (retriever !== undefined) {
     // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.

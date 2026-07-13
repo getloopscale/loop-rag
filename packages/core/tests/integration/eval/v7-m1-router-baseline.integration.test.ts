@@ -23,7 +23,7 @@ import { createCommunityStore, createGraphStore } from '../../../src/domain/grap
 import { createOpenAILlmProvider } from '../../../src/domain/llm-providers/index.js';
 import { communitiesStage, communityReportsStage, extractStage } from '../../../src/domain/pipeline/index.js';
 import { createHeuristicQueryClassifier } from '../../../src/domain/query-classifier/index.js';
-import { createGlobalRetriever, createVectorRetriever } from '../../../src/domain/retrievers/index.js';
+import { createGlobalRetriever, createGraphRetriever, createHybridRetriever, createVectorRetriever } from '../../../src/domain/retrievers/index.js';
 import { createLiveConfig } from '../../../eval/run-live.js';
 import { createRouterRetriever } from '../../../eval/router-retriever.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
@@ -97,7 +97,15 @@ describeIntegration('GraphRAG v7 M1 router baseline (auto-selected recall over t
       const k = dataset.k ?? 5;
       const global = createGlobalRetriever({ pool, embedder });
       const vector = createVectorRetriever({ pool, embedder });
-      const router = createRouterRetriever(createHeuristicQueryClassifier(), { global, vector });
+      // NOTE: this M1 baseline is HISTORICAL (its evidence is recorded); the router-retriever signature was
+      // extended in M2 (graph/hybrid sub-retrievers + the shared policy), so the sub map is provided in full.
+      // M2's own baseline (v7-m2-router-upgrade) is the current router measurement.
+      const router = createRouterRetriever(createHeuristicQueryClassifier(), {
+        global,
+        vector,
+        graph: createGraphRetriever({ pool }),
+        hybrid: createHybridRetriever({ pool, embedder }),
+      });
 
       const report = await runEvaluation(
         dataset,
