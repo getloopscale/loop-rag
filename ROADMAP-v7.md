@@ -95,17 +95,17 @@ behind an opt-in flag, pipeline otherwise untouched.
 
 ---
 
-## M1 — [ ] Router accuracy harness + auto-selected baseline
+## M1 — [x] Router accuracy harness + auto-selected baseline
 
 **Objective:** Measure the router: classification accuracy against the real corpus's labeled strata (the
 gold cases already carry `stratum`), and the auto-selected GQSR/recall vs the v6 opt-in baseline — so M2+
 have a number to beat and a regression floor to protect.
 
 **Definition of Done:**
-- [ ] An eval harness scores the router's per-class classification accuracy on `graphrag-v6-real.json` (the gold `stratum` labels are the ground truth) — precision/recall per class.
-- [ ] The harness re-runs the M4/M5 gate/GQSR with the router auto-selecting (vs the v6 opt-in explicit `strategy:'global'`) and records the auto-selected `global_sensemaking` recall + any `local_fact`/`multi_hop` regression, in a dated evidence file.
-- [ ] Baselines recorded honestly: heuristic-router accuracy X%, auto-selected recall Y (vs v6 0.37), regression Z — the numbers M2+ must improve/hold, not assume.
-- [ ] Wiring triad: the harness is a live integration test (real PG + real OpenAI), a caller, and the accuracy/recall metrics observed.
+- [x] An eval harness scores the router's per-class classification accuracy on `graphrag-v6-real.json` — the new reusable `classifierMetrics` + `router-accuracy.test.ts`: overall **0.7143** (global_sensemaking p/r/f1 = 1.00, multi_hop 0.00).
+- [x] The harness re-runs the gate with the router auto-selecting (vs the explicit `strategy:'global'`) and records the auto-selected recall + regression in a dated evidence file (`.../evidence/v7-m1-router-baseline-2026-07-12.md`).
+- [x] Baselines recorded honestly (Rule 3): accuracy 0.7143; the router **preserves** the same-run explicit-global recall (0.6000 === 0.6000, delta 0.0000); no local_fact/multi_hop regression (router === vector). The M4-vs-this-run variance (0.37 vs 0.60) disclosed as LLM-extraction noise, not a router gain.
+- [x] Wiring triad: a live integration test (real PG + real OpenAI) is the caller; the accuracy/recall metrics are observed + recorded. (`/review` = READY_TO_MERGE)
 
 **Dependencies:** M0.
 **milestone_id:** `M1`
