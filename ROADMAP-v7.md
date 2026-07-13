@@ -113,17 +113,17 @@ have a number to beat and a regression floor to protect.
 
 ---
 
-## M2 — [ ] Classifier upgrade to the accuracy target (bounded LLM/hybrid)
+## M2 — [x] Classifier upgrade to the accuracy target (bounded LLM/hybrid)
 
 **Objective:** If the M1 heuristic baseline misses the accuracy target, upgrade the classifier (an LLM or
 hybrid-signal classifier) to hit it — bounded exactly like the v6 extractor (opt-in, sha-cached per query,
 cost-ceilinged fail-closed, metered). Skip-with-evidence if the heuristic already suffices.
 
 **Definition of Done:**
-- [ ] The upgraded classifier raises router accuracy to the M1-declared target on the labeled strata (measured, not assumed) — OR M1's heuristic already meets it and this milestone is closed as NOT-NEEDED with the M1 evidence (a valid gated completion).
-- [ ] If LLM-based: one metered call per query, sha-cached (repeat queries → zero LLM), cost-ceilinged fail-closed; the heuristic stays the fallback on failure.
-- [ ] No regression: the upgraded router holds the M1 `local_fact`/`multi_hop` floor (auto-selection still fail-closes).
-- [ ] Wiring triad: caller + a live integration test proving the target accuracy + the metric observed.
+- [x] The upgraded (LLM) classifier raised accuracy **0.7143 → 0.8571** (multi_hop recall **0.00 → 0.50**) on the labeled strata, measured live — the classifier upgrade WORKED. **Honest gated finding (ADR-M2-4):** the per-class routing POLICY has NO recall payoff on this corpus (hybrid dominates every stratum: gs 0.72, mh 1.00) — a valid, reported outcome; the classifier is retained; the data-driven policy is deferred to M6.
+- [x] LLM-based, bounded (ADR-M2-5): one metered call/query, sha-cached via the `Cache` port (repeat → zero LLM), fail-closed token ceiling (`LOOPKNOWLEDGE_QUERY_ROUTER_TOKEN_CAP`), the heuristic stays the fallback. 6 unit tests.
+- [x] No regression: the upgraded router holds the M1 floor (0.60/0.50/1.00 ≥ M1's 0.60/0.00/0.00). The shared policy drives both the production router + the eval retriever (DRY).
+- [x] Wiring triad: the composition root selects the LLM classifier (caller); a live integration test measures the accuracy + per-stratum recall (real PG + OpenAI, real chunk embeddings — the M1 vector=0 artifact fixed). (`/review` = READY_TO_MERGE)
 
 **Dependencies:** M1.
 **milestone_id:** `M2`
