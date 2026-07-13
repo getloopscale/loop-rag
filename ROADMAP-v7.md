@@ -231,7 +231,7 @@ or does it STAY opt-in? Honest GO-relax or STAY.
 
 ---
 
-## M8 — [ ] Live dogfood + north-star proof + release
+## M8 — [x] Live dogfood + north-star proof + release
 
 **Objective:** Prove the v7 north-star end-to-end: a live dogfood run where the ROUTER auto-selects
 `strategy:'global'` and the auto-selected `global_sensemaking` recall is **> 0.37** with **no
