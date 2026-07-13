@@ -135,9 +135,9 @@ describeIntegration('GraphRAG v7 M3 recall quality (expanded taxonomy + gleaning
           `date: 2026-07-12\n` +
           `operator: v7-m3-recall-quality-driver\n` +
           `outcome: ${clearedHybrid ? 'pass' : 'partial'}\n` +
-          `summary: richer-extraction (expanded taxonomy + gleanings=2) global_sensemaking recall ${fmt(globalRecall)} vs M2 global 0.60 + hybrid ceiling 0.72 — ${clearedHybrid ? 'CLEARED hybrid' : 'did NOT clear hybrid (gated, lever=M6)'}\n` +
+          `summary: richer-extraction (expanded ${EXPANDED_ENTITY_TYPES.length}-type taxonomy + gleanings=${GLEANINGS}) global_sensemaking recall ${fmt(globalRecall)} vs M2 global 0.60 + hybrid ceiling 0.72 — ${clearedHybrid ? 'CLEARED hybrid' : 'did NOT clear hybrid (gated, lever=M6)'}\n` +
           `---\n\n` +
-          `# ROADMAP-v7 M3 — recall quality (expanded taxonomy + gleaning=2), real corpus + real embeddings\n\n` +
+          `# ROADMAP-v7 M3 — recall quality (expanded ${EXPANDED_ENTITY_TYPES.length}-type taxonomy + gleaning=${GLEANINGS}), real corpus + real embeddings\n\n` +
           `<!-- machine-readable: global_recall=${fmt(globalRecall)} m2_global=0.60 hybrid_ceiling=0.72 typed_entities=${typedEntities} gleanings=${GLEANINGS} taxonomy_size=${EXPANDED_ENTITY_TYPES.length} cleared_hybrid=${clearedHybrid} -->\n\n` +
           `Config: entityTypes=[${EXPANDED_ENTITY_TYPES.join(', ')}] (expanded from the 4 MS-GraphRAG defaults),\n` +
           `maxGleanings=${GLEANINGS}. Real chunk embeddings (fair hybrid). Small-N caveat (ADR-M3-4): 8 docs.\n\n` +
@@ -165,7 +165,7 @@ describeIntegration('GraphRAG v7 M3 recall quality (expanded taxonomy + gleaning
       expect(globalRecall).toBeGreaterThanOrEqual(0);
       const written = readFileSync(EVIDENCE_PATH, 'utf8');
       expect(written).toContain('0.72');
-      expect(written).toContain('gleanings=2');
+      expect(written).toContain(`gleanings=${GLEANINGS}`);
       expect(written).toMatch(/cleared_hybrid=(true|false)/);
     },
     3_600_000,
