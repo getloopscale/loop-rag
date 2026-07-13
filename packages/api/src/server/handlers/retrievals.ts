@@ -52,7 +52,7 @@ import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
 import type {
   DispatchingRetriever,
-  RetrieverFallbackReason,
+  RetrieverFallbackObserver,
 } from '../providers/retriever-selection.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
@@ -265,11 +265,10 @@ export function registerRetrievalsRoutes(
       // dispatcher's observer when a `graph`/`global` retrieval falls back to vector
       // (`retriever_empty` / `retriever_error`). Request-scoped (never shared) — no concurrency
       // hazard. Populates the metered `query_router_fallback` + reason + the response trace.
-      let retrieverFallback: { from: 'graph' | 'global'; reason: RetrieverFallbackReason } | undefined;
-      const onRetrieverFallback = (
-        from: 'graph' | 'global',
-        reason: RetrieverFallbackReason,
-      ): void => {
+      // The params are typed to the core observer contract (`string`); the dispatcher only ever
+      // supplies `from ∈ {'graph','global'}` + a `RetrieverFallbackReason`.
+      let retrieverFallback: { from: string; reason: string } | undefined;
+      const onRetrieverFallback: RetrieverFallbackObserver = (from, reason): void => {
         retrieverFallback = { from, reason };
         // Structured, privacy-clean log (NO query text) so ops see the previously-silent fallback.
         deps.logger?.info({ from, reason }, 'retriever_fallback');

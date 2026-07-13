@@ -321,8 +321,12 @@ describe('ROADMAP-v7 M5 — router-decision trace on the response (Phase 2)', ()
   });
 });
 
-// A stub pipeline whose answer/answerStream captures the strategy the router selected.
-function stubPipeline(): Pipeline {
+// A stub pipeline whose answer/answerStream OPTIONALLY invokes the injected
+// `opts.onRetrieverFallback` — faithfully simulating what the real queryImpl now does when the
+// dispatcher's graph/global retrieval falls back to vector. This exercises the HANDLER's
+// record + trace logic; the queryImpl/correctiveRetrieve core tests prove the observer actually
+// reaches retrieve. `fallback` (when set) is the (from, reason) the pipeline surfaces.
+function stubPipeline(fallback?: { from: string; reason: string }): Pipeline {
   const answer: Answer = {
     id: 'ans_abcdefghijklmnopqrstuvwx',
     status: 'completed',
@@ -337,11 +341,15 @@ function stubPipeline(): Pipeline {
   return {
     ingest: vi.fn(),
     query: vi.fn(),
-    answer: vi.fn(() => Promise.resolve(answer)),
-    async *answerStream() {
+    answer: vi.fn((_q: string, opts?: { onRetrieverFallback?: (from: string, reason: string) => void }) => {
+      if (fallback !== undefined) opts?.onRetrieverFallback?.(fallback.from, fallback.reason);
+      return Promise.resolve(answer);
+    }),
+    async *answerStream(_q: string, opts?: { onRetrieverFallback?: (from: string, reason: string) => void }) {
+      if (fallback !== undefined) opts?.onRetrieverFallback?.(fallback.from, fallback.reason);
       yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '', confidence: 'high' as const };
     },
-  };
+  } as Pipeline;
 }
 
 describe('ROADMAP-v7 M5 — router trace on /v1/answers (+ stream parity)', () => {
@@ -415,5 +423,86 @@ describe('ROADMAP-v7 M5 — router trace on /v1/answers (+ stream parity)', () =
     });
     await res.text();
     expect(res.headers.get('X-Router-Trace')).toBeNull();
+  });
+
+  // ── ROADMAP-v7 M5 P1c: the answer-path retriever fallback is now observable ──
+
+  it('test_answer_retriever_fallback_records_metric_and_reason', async () => {
+    // A graph/global→vector fallback observed INSIDE pipeline.answer (via opts.onRetrieverFallback)
+    // is metered on the QueryEvent with its reason — parity with /v1/retrievals.
+    const { sink, events } = recordingSink();
+    const { logger, lines } = recordingLogger();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: stubPipeline({ from: 'global', reason: 'retriever_empty' }),
+      analyticsSink: sink,
+      queryClassifier: fixedClassifier('global_sensemaking'),
+      logger,
+    });
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'SECRET FB Q', collection_id: cid }), // strategy omitted → global auto-selected
+    });
+    expect(res.status).toBe(200);
+    // Metric parity: the answer-path fallback is now VISIBLE with its reason.
+    expect(events).toHaveLength(1);
+    expect(events[0]!.query_router_fallback).toBe(true);
+    expect(events[0]!.query_router_fallback_reason).toBe('retriever_empty');
+    expect(JSON.stringify(events[0])).not.toContain('SECRET FB Q');
+    // The response trace reflects the fallback.
+    const body = (await res.json()) as { router?: { fell_back: boolean; reason?: string; strategy: string } };
+    expect(body.router?.fell_back).toBe(true);
+    expect(body.router?.reason).toBe('retriever_empty');
+    expect(body.router?.strategy).toBe('global');
+    // The structured log line fired (privacy-clean).
+    const log = lines.find((l) => l.msg === 'retriever_fallback');
+    expect(log?.obj).toEqual({ from: 'global', reason: 'retriever_empty' });
+    expect(JSON.stringify(log)).not.toContain('SECRET FB Q');
+  });
+
+  it('test_answer_successful_global_records_no_fallback', async () => {
+    // No fallback surfaced by the pipeline → neither the metric flag nor the reason is set.
+    const { sink, events } = recordingSink();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: stubPipeline(), // no fallback
+      analyticsSink: sink,
+      queryClassifier: fixedClassifier('global_sensemaking'),
+    });
+    const res = await app.request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'q', collection_id: cid }),
+    });
+    expect(res.status).toBe(200);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.query_router_fallback).toBeUndefined();
+    expect(events[0]!.query_router_fallback_reason).toBeUndefined();
+    const body = (await res.json()) as { router?: { fell_back: boolean } };
+    expect(body.router?.fell_back).toBe(false);
+  });
+
+  it('test_stream_retriever_fallback_records_metric_and_reason', async () => {
+    // The streamed graph/global→vector fallback is metered on the event (the X-Router-Trace header
+    // is committed pre-stream, before retrieval, so it cannot reflect the fallback — HTTP headers
+    // precede the body; the metric is the observable signal for the stream).
+    const { sink, events } = recordingSink();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: stubPipeline({ from: 'graph', reason: 'retriever_error' }),
+      analyticsSink: sink,
+      queryClassifier: fixedClassifier('global_sensemaking'),
+    });
+    const res = await app.request('/v1/answers/stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'SECRET STREAM FB', collection_id: cid }),
+    });
+    await res.text(); // drain so the pump runs to completion (emits the event once)
+    expect(events).toHaveLength(1);
+    expect(events[0]!.query_router_fallback).toBe(true);
+    expect(events[0]!.query_router_fallback_reason).toBe('retriever_error');
+    expect(JSON.stringify(events[0])).not.toContain('SECRET STREAM FB');
   });
 });

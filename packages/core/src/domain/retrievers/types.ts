@@ -17,12 +17,28 @@ import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Embedder } from '../embedders/types.js';
 
+/**
+ * ROADMAP-v7 M5 — optional per-request observer invoked EXACTLY once when a retriever
+ * transparently falls back to another retriever (e.g. the API dispatcher's
+ * `graph`/`global` → vector fallback). `from` names the strategy that fell back and
+ * `reason` says why — both are generic strings so core stays agnostic (no graph/global
+ * or reason-enum semantics leak into the domain). Privacy-clean (never the query text).
+ * Default (unobserved) → byte-identical behavior for every existing caller.
+ */
+export type RetrieverFallbackObserver = (from: string, reason: string) => void;
+
 /** Retriever — converts a `RetrieveParams` request into top-K
  * `ScoredChunk[]` ordered by cosine similarity (R1.4 v1 ships
  * `VectorRetriever` only; `KeywordRetriever` / `HybridRetriever` are
- * R2.1 territory and will return the SAME interface). */
+ * R2.1 territory and will return the SAME interface).
+ *
+ * ROADMAP-v7 M5 — `retrieve` accepts an OPTIONAL 2nd `onFallback` observer. It is
+ * optional so every existing 1-arg impl stays valid AND assignable to this port
+ * (a function ignoring the extra arg satisfies the wider signature — TS param
+ * bivariance); a retriever that never falls back simply ignores it. The public
+ * contract is backward-compatible. */
 export interface Retriever {
-  retrieve(params: RetrieveParams): Promise<ScoredChunk[]>;
+  retrieve(params: RetrieveParams, onFallback?: RetrieverFallbackObserver): Promise<ScoredChunk[]>;
   /** Optional cleanup hook. Idempotent. */
   dispose?(): void;
 }

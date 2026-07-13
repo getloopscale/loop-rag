@@ -28,7 +28,7 @@ export interface RouterDecision {
    * AFTER retrieval (never by `routeStrategy`, which runs before retrieval). Populates the
    * `router.fell_back` + `router.reason` fields of the response decision trace. Privacy-clean.
    */
-  readonly retrieverFallback?: { readonly from: 'graph' | 'global'; readonly reason: string };
+  readonly retrieverFallback?: { readonly from: string; readonly reason: string };
 }
 
 /**
@@ -60,7 +60,7 @@ export interface RouterTrace {
 export function buildRouterTrace(
   decision: RouterDecision,
   effectiveStrategy: string,
-  retrieverFallback: { from: 'graph' | 'global'; reason: string } | undefined,
+  retrieverFallback: { from: string; reason: string } | undefined,
 ): RouterTrace | undefined {
   const routerRan = decision.routerClass !== undefined || decision.fallback === true;
   if (!routerRan) return undefined;
