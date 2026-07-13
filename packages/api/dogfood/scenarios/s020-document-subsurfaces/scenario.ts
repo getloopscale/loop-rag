@@ -112,6 +112,10 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
   // PUT /v1/documents/:id/url → 422 for an invalid url on the real doc (deterministic; rejected before re-ingest).
   subs.push(
     await guard('doc_url_put_422_contract', async () => {
+      // Honest diagnosis (avoid conflating a failed seed with a broken 422 contract): if the seed
+      // produced no docId, `/v1/documents//url` routes to 404, not 422. Surface the seed cause here
+      // instead of a misleading status mismatch — the seed_ready sub-case is the real signal.
+      if (seed.docId === '') return { name: 'doc_url_put_422_contract', passed: false, error: 'skipped: seed produced no docId (see seed_ready)' };
       const res = await ctx.fetch(`${ctx.baseUrl}/v1/documents/${seed.docId}/url`, {
         method: 'PUT', headers: j, body: JSON.stringify({ url: '' }),
       });
