@@ -39,10 +39,10 @@ describe('classifierMetrics (ROADMAP-v7 M1)', () => {
     expect(empty.total).toBe(0);
     expect(empty.per_class.a).toEqual({ precision: 0, recall: 0, f1: 0, support: 0 });
     // All correct → accuracy 1, each present class recall 1.
-    const allCorrect = classifierMetrics(
+    const allCorrect = classifierMetrics<C>(
       [
-        { gold: 'a' as C, predicted: 'a' as C },
-        { gold: 'b' as C, predicted: 'b' as C },
+        { gold: 'a', predicted: 'a' },
+        { gold: 'b', predicted: 'b' },
       ],
       CLASSES,
     );
