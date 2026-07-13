@@ -668,6 +668,16 @@ export const query_events = pgTable(
     // M3 crag-web-fallback — true when the corpus-miss branch returned web
     // results for this answer (privacy-clean boolean, wiring-triad metric).
     web_fallback_used: boolean('web_fallback_used'),
+    // ROADMAP-v7 M0/M5 query router — privacy-clean routing observability (NO raw
+    // query text). `query_router_class`: the low-cardinality class the router
+    // auto-selected the strategy from (local_fact | global_sensemaking | multi_hop);
+    // absent when the router is off OR the caller passed an explicit strategy.
+    // `query_router_fallback`: true when ANY router fallback fired (M0 classifier
+    // error OR M5 retriever graph/global→vector). `query_router_fallback_reason`:
+    // WHY it fell back (classifier_error | retriever_empty | retriever_error).
+    query_router_class: text('query_router_class'),
+    query_router_fallback: boolean('query_router_fallback'),
+    query_router_fallback_reason: text('query_router_fallback_reason'),
   },
   (table) => [index('query_events_ws_time').on(table.workspace_id, table.occurred_at)],
 );

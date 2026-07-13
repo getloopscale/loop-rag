@@ -93,6 +93,10 @@
       "types": "./src/domain/graders/index.ts",
       "default": "./src/domain/graders/index.ts"
     },
+    "./query-classifier": {
+      "types": "./src/domain/query-classifier/index.ts",
+      "default": "./src/domain/query-classifier/index.ts"
+    },
     "./query-rewriter": {
       "types": "./src/domain/query-rewriter/index.ts",
       "default": "./src/domain/query-rewriter/index.ts"
