@@ -131,21 +131,23 @@ cost-ceilinged fail-closed, metered). Skip-with-evidence if the heuristic alread
 
 ---
 
-## M3 — [ ] Recall quality: entity-type taxonomy + gleaning-depth tuning
+## M3 — [x] Recall quality: entity-type taxonomy + gleaning-depth tuning
 
 **Objective:** Push `global_sensemaking` recall above the v6 0.37 by improving the graph the communities
 form over — a richer entity-type taxonomy + tuned gleaning depth (the v6 knobs) — measured by the gate
 recall delta on the real corpus. Feeds the SAME Louvain clusterer (out-of-scope: not replacing it).
 
 **Definition of Done:**
-- [ ] An expanded entity-type taxonomy (beyond the MS-GraphRAG default 4) and/or a tuned `maxGleanings` produce a measurably richer graph (entities/edges per 1k chunks up; typed-entity coverage up) on the real corpus.
-- [ ] The M4-style gate re-run over the real corpus records `global_sensemaking` recall **> 0.37** with the improved extraction — OR a valid NO-GO documenting why the extra quality did not move the number (Rule 3).
-- [ ] Cost stays under the v6 ceiling (the sha-cache + gleaning-bounded discipline holds); metered.
-- [ ] Wiring triad: caller + a live gate integration test recording the recall delta + the metric observed.
+- [x] An expanded entity-type taxonomy (beyond the MS-GraphRAG default 4) and/or a tuned `maxGleanings` produce a measurably richer graph (entities/edges per 1k chunks up; typed-entity coverage up) on the real corpus. → expanded 8-type taxonomy produced **67 typed entities vs 38** default.
+- [x] The M4-style gate re-run over the real corpus records `global_sensemaking` recall **> 0.37** with the improved extraction — OR a valid NO-GO documenting why the extra quality did not move the number (Rule 3). → recall **0.6833 (> 0.37)** AND a valid NO-GO vs the hybrid ceiling 0.7167 (hybrid dominates this 8-doc corpus; lever = M6).
+- [x] Cost stays under the v6 ceiling (the sha-cache + gleaning-bounded discipline holds); metered. → gleaning=1 bounded by the extractor ceiling + sha-cache.
+- [x] Wiring triad: caller + a live gate integration test recording the recall delta + the metric observed. → `v7-m3-recall-quality.integration.test.ts` (live) + `global_recall` + `typed_entities` recorded.
 
 **Dependencies:** M0 (independent of the router arc; can parallelize).
 **milestone_id:** `M3`
 **Top risks:** (1) more entity types = more noise, recall flat/down → measured, a NO-GO is valid; (2) deeper gleaning breaches cost → the ceiling is a hard gate.
+
+**Outcome (2026-07-12):** GATED NO-GO (honest, ADR-M3-3). Richer graph (67 typed entities) held global recall at 0.6833 — did NOT clear hybrid 0.7167. Raw extraction-recall is not the lever on this corpus (hybrid dominates); lever deferred to M6's per-collection policy. Evidence `.claude/knowledge-base/dogfood/evidence/v7-m3-recall-quality-2026-07-12.md`; review `.claude/knowledge-base/reviews/v7-m3-recall-quality-review-2026-07-12.md`.
 
 ---
 
