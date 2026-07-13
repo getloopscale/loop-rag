@@ -143,6 +143,22 @@ describeIntegration('GraphRAG v7 M2 router upgrade (LLM classifier + expanded po
 
       const rec = (cfg: string, s: string): number => report.configs[cfg]?.by_stratum?.[s]?.recall_at_k ?? Number.NaN;
       const fmt = (n: number): string => (Number.isFinite(n) ? n.toFixed(4) : 'NaN');
+      const STRATEGIES = ['global', 'graph', 'hybrid', 'vector'] as const;
+      // Data-driven honesty (M2 review HIGH-1): per stratum, does any EXPLICIT strategy beat the router?
+      // If so the per-class policy is suboptimal there → outcome is `partial`, never a hardcoded `pass`.
+      const bestBeatsRouter = (s: string): { name: string; recall: number } | null => {
+        const routerR = rec('router_v2', s);
+        let best: { name: string; recall: number } | null = null;
+        for (const st of STRATEGIES) {
+          const r = rec(st, s);
+          if (Number.isFinite(r) && (best === null || r > best.recall)) best = { name: st, recall: r };
+        }
+        return best !== null && Number.isFinite(routerR) && best.recall > routerR + 1e-9 ? best : null;
+      };
+      const beaten = CLASSES.map((s) => ({ s, by: bestBeatsRouter(s) })).filter((x) => x.by !== null);
+      const policyPaidOff = beaten.length === 0;
+      const accuracyGained = acc.accuracy > HEURISTIC_ACCURACY + 1e-9;
+      const outcome = policyPaidOff ? 'pass' : 'partial';
 
       mkdirSync(dirname(EVIDENCE_PATH), { recursive: true });
       writeFileSync(
@@ -151,16 +167,18 @@ describeIntegration('GraphRAG v7 M2 router upgrade (LLM classifier + expanded po
           `scenario: v7-m2-router-upgrade\n` +
           `date: 2026-07-12\n` +
           `operator: v7-m2-router-upgrade-driver\n` +
-          `outcome: pass\n` +
-          `summary: LLM classifier accuracy ${fmt(acc.accuracy)} (vs heuristic ${HEURISTIC_ACCURACY}); upgraded-router per-stratum recall recorded vs each strategy\n` +
+          `outcome: ${outcome}\n` +
+          `summary: LLM classifier accuracy ${fmt(acc.accuracy)} ${accuracyGained ? '>' : '<='} heuristic ${HEURISTIC_ACCURACY}` +
+          `${policyPaidOff ? '; per-class routing beats every strategy' : `; BUT the policy is suboptimal (${beaten.map((b) => `${b.s}: ${b.by!.name} ${fmt(b.by!.recall)} > router ${fmt(rec('router_v2', b.s))}`).join('; ')})`}\n` +
           `---\n\n` +
           `# ROADMAP-v7 M2 — upgraded router (LLM classifier + expanded policy), real corpus + real embeddings\n\n` +
           `<!-- machine-readable: llm_accuracy=${fmt(acc.accuracy)} heuristic_accuracy=${HEURISTIC_ACCURACY} ` +
-          `mh_multi_hop=${fmt(acc.per_class.multi_hop.recall)} router_mh=${fmt(rec('router_v2', 'multi_hop'))} ` +
-          `router_gs=${fmt(rec('router_v2', 'global_sensemaking'))} router_lf=${fmt(rec('router_v2', 'local_fact'))} -->\n\n` +
+          `classifier_multi_hop_recall=${fmt(acc.per_class.multi_hop.recall)} router_gs=${fmt(rec('router_v2', 'global_sensemaking'))} ` +
+          `router_mh=${fmt(rec('router_v2', 'multi_hop'))} router_lf=${fmt(rec('router_v2', 'local_fact'))} ` +
+          `policy_paid_off=${policyPaidOff} -->\n\n` +
           `The seed now embeds chunks with the REAL OpenAI embedder (fair vector/hybrid — the M1 vector=0\n` +
           `artifact is gone). Small-N caveat: 3 global_sensemaking / 2 local_fact / 2 multi_hop gold cases.\n\n` +
-          `## (A) LLM classifier accuracy vs the heuristic (M1 = ${HEURISTIC_ACCURACY})\n` +
+          `## (A) LLM classifier accuracy vs the heuristic (M1 = ${HEURISTIC_ACCURACY}) — ${accuracyGained ? 'GAINED ✓' : 'no gain'}\n` +
           `- overall: **${fmt(acc.accuracy)}** (heuristic 0.7143)\n` +
           `- per-class recall: global_sensemaking ${fmt(acc.per_class.global_sensemaking.recall)}, ` +
           `local_fact ${fmt(acc.per_class.local_fact.recall)}, **multi_hop ${fmt(acc.per_class.multi_hop.recall)}** (heuristic 0.00)\n\n` +
@@ -168,12 +186,16 @@ describeIntegration('GraphRAG v7 M2 router upgrade (LLM classifier + expanded po
           `| stratum | router_v2 | global | graph | hybrid | vector |\n` +
           `|---|---|---|---|---|---|\n` +
           CLASSES.map((s) => `| ${s} | **${fmt(rec('router_v2', s))}** | ${fmt(rec('global', s))} | ${fmt(rec('graph', s))} | ${fmt(rec('hybrid', s))} | ${fmt(rec('vector', s))} |`).join('\n') +
-          `\n\n## Honest reading (Rule 3, ADR-M2-4)\n` +
-          `- The upgraded router routes each class to its policy strategy (global_sensemaking→global,\n` +
-          `  multi_hop→graph, local_fact→hybrid); its per-stratum recall should match the routed strategy's\n` +
-          `  column when the LLM classifier labels that class correctly.\n` +
-          `- multi_hop: M1 routed it to vector (0.00); M2 routes it to graph. The router_v2 multi_hop recall\n` +
-          `  vs the M1 0.00 is the M2 gain (whatever it measures — a null gain is reported honestly).\n` +
+          `\n\n## Honest reading (Rule 3, ADR-M2-4) — computed from the data\n` +
+          `- The classifier upgrade ${accuracyGained ? `**WORKED** (accuracy ${fmt(acc.accuracy)} > ${HEURISTIC_ACCURACY}; multi_hop ${fmt(acc.per_class.multi_hop.recall)} vs heuristic 0.00).` : `did not beat the heuristic (${fmt(acc.accuracy)} ≤ ${HEURISTIC_ACCURACY}).`}\n` +
+          (policyPaidOff
+            ? `- The per-class policy PAID OFF: the router matches or beats every explicit strategy on every stratum.\n`
+            : `- **The per-class policy is SUBOPTIMAL** on this corpus — an explicit strategy beats the router on: ` +
+              `${beaten.map((b) => `**${b.s}** (${b.by!.name} ${fmt(b.by!.recall)} > router ${fmt(rec('router_v2', b.s))})`).join('; ')}. ` +
+              `A single strong retriever (hybrid) dominates here, so per-class routing has NO recall payoff — a valid\n` +
+              `  gated outcome (ADR-M2-4). The classifier is retained (real accuracy win + enables a data-driven policy);\n` +
+              `  the policy premise ("graph beats vector on multi_hop", v5 M20) is REFUTED on the M3 corpus; the\n` +
+              `  data-driven per-collection policy is deferred to M6.\n`) +
           `- vector is now a FAIR baseline (real embeddings) — the M1 vector=0 artifact is fixed.\n`,
         'utf8',
       );
