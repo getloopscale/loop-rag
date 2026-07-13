@@ -151,21 +151,23 @@ recall delta on the real corpus. Feeds the SAME Louvain clusterer (out-of-scope:
 
 ---
 
-## M4 — [ ] Hierarchical (multi-level) community reports
+## M4 — [x] Hierarchical (multi-level) community reports
 
 **Objective:** Generate community reports at MULTIPLE Louvain levels (coarse + fine) so `strategy:'global'`
 retrieval can surface the right granularity per query — a known GraphRAG technique to lift global recall.
 Uses Louvain's existing hierarchy; does NOT replace the clusterer (out-of-scope respected).
 
 **Definition of Done:**
-- [ ] The community-reports stage generates + embeds reports for level-0 AND deeper Louvain levels; the global retriever can return the level that best matches (the retriever's `level` filter is generalized beyond level-0).
-- [ ] A live gate re-run records the recall with multi-level reports vs single-level (M3) — a measured delta, GO or valid NO-GO.
-- [ ] Cost bounded: multi-level reports respect the sha-cache + ceiling (more communities → more reports, but cached/ceilinged); metered per level.
-- [ ] Wiring triad: caller + a live integration test proving multi-level reports land + are retrievable + the metric observed.
+- [x] The community-reports stage generates + embeds reports for level-0 AND deeper Louvain levels; the global retriever can return the level that best matches (the retriever's `level` filter is generalized beyond level-0). → verified the report stage is ALREADY multi-level (all levels reported+embedded); the level-generalized retriever is exercised in-test.
+- [x] A live gate re-run records the recall with multi-level reports vs single-level (M3) — a measured delta, GO or valid NO-GO. → `global_all` **0.5500** vs `global_l0` **0.6000** (valid NO-GO).
+- [x] Cost bounded: multi-level reports respect the sha-cache + ceiling (more communities → more reports, but cached/ceilinged); metered per level. → existing sha-cached+ceilinged report stage; hierarchy depth (`levels=2`) recorded.
+- [x] Wiring triad: caller + a live integration test proving multi-level reports land + are retrievable + the metric observed. → `v7-m4-hierarchical-communities.integration.test.ts` (live) + `allEmb>l0Emb` + recall metrics.
 
 **Dependencies:** M3.
 **milestone_id:** `M4`
 **Top risks:** (1) multi-level report generation multiplies cost → ceiling + cache guard it; (2) the retriever returning the wrong level hurts recall → measured against single-level, a NO-GO is valid.
+
+**Outcome (2026-07-12):** GATED NO-GO (honest, ADR-M4-2/3) that VINDICATES the level-0 default. Multi-level retrieval (`global_all` 0.5500) is WORSE than level-0-only (`global_l0` 0.6000) — finer L1/L2 reports out-rank the coarse reports that answer corpus-level questions; neither clears hybrid 0.7167. The production `c.level = 0` retriever is correctly left unchanged (the evidence says level-0 is better). Lever for corpus-level gains = M6 + a larger corpus. Evidence `.claude/knowledge-base/dogfood/evidence/v7-m4-hierarchical-communities-2026-07-12.md`; review `.claude/knowledge-base/reviews/v7-m4-hierarchical-communities-review-2026-07-12.md`.
 
 ---
 
