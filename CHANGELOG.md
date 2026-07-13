@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Strategic roadmap declared: `ROADMAP-v8.md` — **Corpus-scale global-sensemaking (prove it, or kill it honestly)**, successor to the RELEASED v7 (`v0.0.0-rc.74`). Fires the reopen trigger every v5/v6/v7 audit recorded: **does GraphRAG global-sensemaking beat vector at corpus SCALE?** (all prior runs used an ~8-doc corpus where vector/hybrid dominate — v7-M7 STAY, v7-M3/M4 NO-GO). Hypothesis-driven on a **public, reproducible scale corpus**, prove-first + productize-thin, with an explicit GO/NO-GO fork (M3) and a first-class willingness to conclude FUNDAMENTAL_RETHINK if scale does not flip the result (Rule 3). 9 milestones (M0 eval harness → M1 hypothesis test → M2 scale-law curve → M3 verdict fork → M4 scale ingest/cost → M5 hierarchical revisited → M6 posture RELAX → M7 dogfood → M8 north-star + release). North-star: router-auto-selected `global_sensemaking` recall > vector at scale (≥ T docs) with zero local_fact/multi_hop regression, OR an honest falsification. Out of scope (load-bearing): rigging the corpus/thresholds, full horizontal scale-out, replacing Louvain, new providers, agentic orchestration, a blanket global default. Authored via a strategic scoping interview (`.claude/knowledge-base/grills/corpus-scale-global-sensemaking-v8-roadmap-grill.md`); SOTA refs (graphrag/hipporag/lightrag/r2r/llama-index) already cloned.
 
 ### Changed
 
