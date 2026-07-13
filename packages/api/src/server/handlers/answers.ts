@@ -43,7 +43,7 @@ import type { QueryClassifier } from 'looprag/query-classifier';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { routeStrategy } from '../providers/query-router.js';
+import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
@@ -196,6 +196,12 @@ export function registerAnswersRoutes(
     const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
     const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.question);
     const effectiveStrategy = routerDecision.strategy ?? req.strategy;
+    // v7 M5 — the privacy-clean router-decision trace for the response, present ONLY when the
+    // router ran (off / explicit strategy → undefined → omitted → byte-identical, ADR-M5-5). The
+    // RETRIEVER fallback is NOT observable on the answer path (retrieval runs inside pipeline.answer,
+    // which uses the base Retriever signature — no observer hook), so the trace reflects the router
+    // class + the M0 classifier-error fallback only (retrieverFallback undefined here by design).
+    const routerTrace = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
 
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
@@ -264,6 +270,8 @@ export function registerAnswersRoutes(
               ...valid.data,
               trace_id: makeId('trc'),
               updated_at: new Date().toISOString(),
+              // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
+              ...(routerTrace !== undefined ? { router: routerTrace } : {}),
             });
           }
           // invalid shape → fall through to live (treat as miss).
@@ -329,7 +337,11 @@ export function registerAnswersRoutes(
                 confidence: valid.data.confidence,
                 cache_hit: true,
               });
-              return c.json(valid.data);
+              return c.json({
+                ...valid.data,
+                // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
+                ...(routerTrace !== undefined ? { router: routerTrace } : {}),
+              });
             }
           }
         }
@@ -391,9 +403,15 @@ export function registerAnswersRoutes(
         cache_hit: false,
         // v7 M0 — the router decision, when it ran (absent when the router is off or the caller was explicit).
         ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
-        ...(routerDecision.fallback === true ? { query_router_fallback: true } : {}),
+        ...(routerDecision.fallback === true
+          ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
+          : {}),
       });
-      return c.json(answer);
+      return c.json({
+        ...answer,
+        // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
+        ...(routerTrace !== undefined ? { router: routerTrace } : {}),
+      });
     } catch (err) {
       const mapped = mapDomainErrorToResponse(c, err);
       if (mapped !== undefined) return mapped;

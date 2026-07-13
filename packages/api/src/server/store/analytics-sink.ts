@@ -49,9 +49,29 @@ export interface QueryEvent {
    * Absent when the router is off OR the caller passed an explicit strategy.
    * Privacy-clean (a fixed low-cardinality label, never the raw query). */
   readonly query_router_class?: string | undefined;
-  /** ROADMAP-v7 M0 query router — true when the classifier errored and the request
-   * proceeded on the default strategy (a visible, non-silent fallback). Privacy-clean. */
+  /** ROADMAP-v7 M0 query router — true when ANY router fallback fired: the M0
+   * classifier error (request proceeded on the default strategy) OR the M5 retriever
+   * `graph`/`global` → vector fallback. A visible, non-silent fallback. Privacy-clean. */
   readonly query_router_fallback?: boolean | undefined;
+  /** ROADMAP-v7 M5 query router — WHY the fallback fired: `classifier_error` (M0 — the
+   * classifier threw), `retriever_empty` (M5 — the graph/global retrieval returned no rows),
+   * or `retriever_error` (M5 — a `RetrieverError` during graph/global traversal). Absent when
+   * no fallback fired. A fixed low-cardinality label, never the raw query (privacy-clean). */
+  readonly query_router_fallback_reason?: string | undefined;
+}
+
+/**
+ * ROADMAP-v7 M5 — dashboard router counters on the analytics summary.
+ *  - `class_volume`: per-class routing volume (count of events per auto-selected class).
+ *    Bounded label set (the 3 known classes); absent classes are simply omitted / 0.
+ *  - `fallback_rate`: `query_router_fallback` true / total events (0..1, safe ratio).
+ *  - `auto_global_success_rate`: auto-selected global events that did NOT fall back /
+ *    total auto-selected global events (0..1, safe ratio; 0 when there are none).
+ */
+export interface RouterCounters {
+  readonly class_volume: Readonly<Record<string, number>>;
+  readonly fallback_rate: number;
+  readonly auto_global_success_rate: number;
 }
 
 /** Live aggregate summary returned by `GET /v1/analytics`. */
@@ -64,6 +84,8 @@ export interface AnalyticsSummary {
   };
   readonly latency: { readonly p50_ms: number; readonly p95_ms: number };
   readonly confidence: { readonly high: number; readonly medium: number; readonly low: number };
+  /** ROADMAP-v7 M5 — router dashboard counters (per-class volume, fallback rate, auto-global success). */
+  readonly router: RouterCounters;
 }
 
 export interface AnalyticsSink {
@@ -73,13 +95,14 @@ export interface AnalyticsSink {
   aggregate(workspaceId: string, since: Date): Promise<AnalyticsSummary>;
 }
 
-/** Empty aggregate — zeros, never nulls (EC-3). */
+/** Empty aggregate — zeros, never nulls (EC-3). Router counters are empty/0 (safe ratio). */
 export function emptyAnalyticsSummary(since: Date): AnalyticsSummary {
   return {
     window: { since: since.toISOString() },
     totals: { retrievals: 0, answers: 0, empty_retrieval_rate: 0 },
     latency: { p50_ms: 0, p95_ms: 0 },
     confidence: { high: 0, medium: 0, low: 0 },
+    router: { class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 },
   };
 }
 
