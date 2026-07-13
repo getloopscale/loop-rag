@@ -93,10 +93,9 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
     }),
   );
 
-  // (4) The retriever graph/global→vector fallback is METERED. Drop the seeded collection's community reports
-  // (a real "ingested before graph extraction" state), then a `strategy:'global'` RETRIEVAL fails-closed to
-  // vector — a retrieval returns chunks (never a grounding 422), so this deterministically exercises + meters
-  // the M5 fallback on `fallback_rate`.
+  // (4) The retriever graph/global→vector fallback is METERED. A `strategy:'graph'` retrieval whose query
+  // anchors on NO graph entity makes the graph retriever return empty → fails-closed to vector (M22),
+  // deterministically exercising + metering the M5 fallback on `fallback_rate`. See the inline note below.
   subs.push(
     await guard('retriever_fallback_metered', async () => {
       // A `strategy:'graph'` retrieval with a query that anchors on NO graph entity → the graph retriever

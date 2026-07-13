@@ -266,7 +266,12 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       try {
         await boss.start();
         await boss.createQueue(JOB_NAMES.INGEST_DOCUMENT);
-        const handler = createIngestJobHandler({
+        // Build a FRESH handler per job (see the concurrent worker below): each carries its own LLM
+        // extractor + its own `extractionLastUsage` sink. `extract-stage.ts` documents that batchSize>1
+        // MUST NOT share one extractor/usage-sink across concurrent docs (the last-write `onUsage` sink
+        // would race), so the factory is invoked per job — never shared. Stores/pool are concurrency-safe
+        // and stay shared. Construction is object-only (no I/O), cheap enough for the harness.
+        const buildHandler = () => createIngestJobHandler({
           docsRepo: createPostgresDocumentsRepository(pool),
           checkpointsRepo: createPostgresCheckpointsRepository(pool),
           executeStage: buildDefaultStageExecutor({
@@ -317,17 +322,22 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
           logger: workerLogger,
         });
         // Throughput: fetch a batch and process it CONCURRENTLY (Promise.all), polling every 1s.
-        // pg-boss 10 has no `teamSize`; concurrency is batchSize + concurrent handling — the exact
-        // pattern the production worker (src/worker.ts) documents as desirable under the token-bucket.
-        // A single sequential worker (default batchSize=1, 2s poll) backlogged the full-catalog run so
-        // late scenarios' seeds timed out; draining ~4 heavy LLM-extraction ingests in parallel keeps
-        // seed windows reasonable. Per-job try/catch preserves the fail-loud + batch-retry semantics.
+        // pg-boss 10 has no `teamSize`; concurrency is batchSize + concurrent handling. NOTE: the
+        // production worker (src/worker.ts) keeps intra-batch execution SEQUENTIAL on purpose (its
+        // token-bucket backpressure + per-stage status re-fetch assume one doc at a time) and flags
+        // Promise.all only as a future option pending that audit — this harness is NOT bound by the
+        // prod token-bucket, so it opts into concurrency to drain the full-catalog backlog (a single
+        // sequential worker made late scenarios' seeds time out). Each job gets its OWN handler via
+        // buildHandler() (isolated extractor + usage sink), so the extract-stage.ts batchSize>1 MUST
+        // is honored. Per-job try/catch preserves fail-loud; a rejected job retries the batch (the
+        // ingest handler is idempotent on terminal status, so re-run siblings no-op).
         await boss.work<{ doc_id: string; workspace_id: string }>(
           JOB_NAMES.INGEST_DOCUMENT,
           { batchSize: 4, pollingIntervalSeconds: 1 },
           async (jobs) => {
             await Promise.all(
               jobs.map(async (job) => {
+                const handler = buildHandler();
                 try {
                   await handler({ id: job.id, data: job.data } as IngestJobPayload);
                 } catch (err) {
