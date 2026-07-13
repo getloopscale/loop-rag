@@ -64,6 +64,10 @@ function recordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
 function throwingClassifier(): QueryClassifier {
   return { classify: () => Promise.reject(new Error('boom')) };
 }
+/** A classifier returning a fixed class — proves the shared-policy mapping (M2). */
+function fixedClassifier(cls: 'local_fact' | 'global_sensemaking' | 'multi_hop'): QueryClassifier {
+  return { classify: () => Promise.resolve(cls) };
+}
 
 async function buildApp(deps: {
   retriever: Retriever;
@@ -141,6 +145,22 @@ describe('query router — HTTP handler boundary (ROADMAP-v7 M0)', () => {
     expect(res.status).toBe(200);
     expect(cap.lastStrategy()).toBe('hybrid');
     expect(rec.events.at(-1)?.query_router_class).toBeUndefined(); // router did not run
+  });
+
+  it('test_production_router_uses_shared_policy', async () => {
+    // M2: the shared policy maps each class to its strategy — multi_hop → graph, local_fact → hybrid.
+    for (const [cls, strategy] of [
+      ['multi_hop', 'graph'],
+      ['local_fact', 'hybrid'],
+      ['global_sensemaking', 'global'],
+    ] as const) {
+      const c = capturingRetriever();
+      const r = recordingSink();
+      const { app, collectionId } = await buildApp({ retriever: c.retriever, sink: r.sink, classifier: fixedClassifier(cls) });
+      await post(app, { collection_id: collectionId, query: 'any query' }); // strategy omitted
+      expect(c.lastStrategy()).toBe(strategy);
+      expect(r.events.at(-1)?.query_router_class).toBe(cls);
+    }
   });
 
   it('test_stream_endpoint_has_router_parity', async () => {

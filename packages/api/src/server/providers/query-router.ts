@@ -4,15 +4,17 @@
  * is off), whether the CALLER omitted `strategy`, and the query, it decides the effective
  * strategy + the observability metadata.
  *
- * Invariants (ADR-M0-2/M0-3):
+ * Invariants (ADR-M0-2/M0-3, extended by ADR-M2-2):
  *   - Explicit strategy always wins: if the caller passed `strategy`, the router is a no-op.
- *   - Only `global_sensemaking` auto-selects `strategy:'global'`; every other class keeps the
- *     caller's default (M0 minimal slice — richer routing is later milestones).
+ *   - The class → strategy mapping is the SHARED `routerPolicy` (M2): global_sensemaking→global,
+ *     multi_hop→graph, local_fact→hybrid — the same policy the eval router-retriever uses (DRY).
+ *     graph/global already fail-close to vector, so a routed pick is never a dead end.
  *   - Fail-soft: a classifier error never throws to the caller — the request proceeds on the
  *     default strategy and the decision is marked `fallback: true` (a VISIBLE, metered fallback).
  */
 import type { RetrievalStrategy } from 'looprag/contract/retrieval';
 import type { QueryClassifier } from 'looprag/query-classifier';
+import { routerPolicy } from 'looprag/query-classifier';
 
 export interface RouterDecision {
   /** The strategy the router chose to OVERRIDE the default with, or `undefined` to leave the default. */
@@ -35,11 +37,8 @@ export async function routeStrategy(
   if (classifier === undefined || !callerOmittedStrategy) return NO_ROUTING;
   try {
     const routerClass = await classifier.classify(query);
-    return {
-      routerClass,
-      // Only global_sensemaking overrides the default; the dispatcher already fail-closes global→vector.
-      ...(routerClass === 'global_sensemaking' ? { strategy: 'global' as RetrievalStrategy } : {}),
-    };
+    // M2: the shared policy maps EVERY class to its best strategy (global/graph/hybrid), not just global.
+    return { routerClass, strategy: routerPolicy(routerClass) };
   } catch {
     // Fail-soft: never break the request on a classifier failure (ADR-M0-3). Proceed on the default.
     return { fallback: true };
