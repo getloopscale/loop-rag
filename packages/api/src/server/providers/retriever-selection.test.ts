@@ -156,3 +156,64 @@ describe('createDispatchingRetriever (T1.1)', () => {
     expect(h.state.disposed).toBe(1);
   });
 });
+
+// ROADMAP-v7 M5 — the fallback observer makes the previously-silent graph/global→vector fallback visible.
+describe('createDispatchingRetriever fallback observer (v7 M5)', () => {
+  const emptyGraph: Retriever = { retrieve: () => Promise.resolve([]), dispose: () => undefined };
+  const hitGraph: Retriever = { retrieve: () => Promise.resolve([{ chunk_id: 'c', score: 1 } as never]), dispose: () => undefined };
+  const errGraph: Retriever = {
+    retrieve: () => Promise.reject(Object.assign(new Error('traversal failed'), { name: 'RetrieverError' })),
+    dispose: () => undefined,
+  };
+
+  it('test_onFallback_fires_from_graph_on_empty_result', async () => {
+    const v = spyRetriever();
+    const seen: [string, string][] = [];
+    const d = createDispatchingRetriever({ pool: FAKE_POOL, embedder: FAKE_EMBEDDER, overrides: { vector: v.retriever, graph: emptyGraph } });
+    await d.retrieve(params('graph'), (from, reason) => seen.push([from, reason]));
+    expect(seen).toEqual([['graph', 'retriever_empty']]);
+    expect(v.state.calls).toHaveLength(1);
+  });
+
+  it('test_onFallback_fires_from_graph_on_RetrieverError', async () => {
+    const v = spyRetriever();
+    const seen: [string, string][] = [];
+    const d = createDispatchingRetriever({ pool: FAKE_POOL, embedder: FAKE_EMBEDDER, overrides: { vector: v.retriever, graph: errGraph } });
+    await d.retrieve(params('graph'), (from, reason) => seen.push([from, reason]));
+    expect(seen).toEqual([['graph', 'retriever_error']]);
+  });
+
+  it('test_onFallback_not_called_on_graph_success', async () => {
+    const v = spyRetriever();
+    const seen: [string, string][] = [];
+    const d = createDispatchingRetriever({ pool: FAKE_POOL, embedder: FAKE_EMBEDDER, overrides: { vector: v.retriever, graph: hitGraph } });
+    await d.retrieve(params('graph'), (from, reason) => seen.push([from, reason]));
+    expect(seen).toEqual([]);
+    expect(v.state.calls).toHaveLength(0);
+  });
+
+  it('test_onFallback_fires_from_global', async () => {
+    const v = spyRetriever();
+    const seen: [string, string][] = [];
+    const d = createDispatchingRetriever({ pool: FAKE_POOL, embedder: FAKE_EMBEDDER, overrides: { vector: v.retriever, global: emptyGraph } });
+    await d.retrieve(params('global'), (from, reason) => seen.push([from, reason]));
+    expect(seen).toEqual([['global', 'retriever_empty']]);
+  });
+
+  it('test_onFallback_omitted_is_byte_identical_fallback', async () => {
+    const v = spyRetriever();
+    const d = createDispatchingRetriever({ pool: FAKE_POOL, embedder: FAKE_EMBEDDER, overrides: { vector: v.retriever, graph: emptyGraph } });
+    await d.retrieve(params('graph')); // no observer → still falls back, no throw
+    expect(v.state.calls).toHaveLength(1);
+  });
+
+  it('test_non_RetrieverError_propagates_without_observer_call', async () => {
+    const v = spyRetriever();
+    const seen: [string, string][] = [];
+    const boomGraph: Retriever = { retrieve: () => Promise.reject(new Error('boom')), dispose: () => undefined };
+    const d = createDispatchingRetriever({ pool: FAKE_POOL, embedder: FAKE_EMBEDDER, overrides: { vector: v.retriever, graph: boomGraph } });
+    await expect(d.retrieve(params('graph'), (from, reason) => seen.push([from, reason]))).rejects.toThrow('boom');
+    expect(seen).toEqual([]);
+    expect(v.state.calls).toHaveLength(0);
+  });
+});

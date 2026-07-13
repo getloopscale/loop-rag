@@ -14,7 +14,8 @@
  * raises `RetrieverError` on `strategy !== 'vector'`: each lib retriever only accepts
  * its own strategy, so dispatch (not a shared retriever) is required.
  */
-import type { RetrievalStrategy } from '@usetheo/rag/contract/retrieval';
+import type { ScoredChunk } from '@usetheo/rag/contract/chunk';
+import type { RetrievalStrategy, RetrieveParams } from '@usetheo/rag/contract/retrieval';
 import type { Embedder } from '@usetheo/rag/embedders';
 import {
   createGlobalRetriever,
@@ -23,25 +24,67 @@ import {
   createKeywordRetriever,
   createVectorRetriever,
 } from '@usetheo/rag/retrievers';
-import type { Retriever } from '@usetheo/rag/retrievers';
+import type { Retriever, RetrieverFallbackObserver as CoreRetrieverFallbackObserver } from '@usetheo/rag/retrievers';
 import type { Pool } from 'pg';
 
 /**
- * M22 (D1) — wrap the bounded graph retriever so an empty result (no graph anchor /
+ * ROADMAP-v7 M5 — the reason a `graph`/`global` retrieval fell back to vector. `retriever_empty`: the
+ * graph/global retrieval returned no rows (no anchor / unextracted collection). `retriever_error`: a
+ * `RetrieverError` traversal failure. Distinct from the M0 `classifier_error` fallback.
+ */
+export type RetrieverFallbackReason = 'retriever_empty' | 'retriever_error';
+
+/**
+ * ROADMAP-v7 M5 — per-request observer, invoked EXACTLY once when the dispatcher's `graph`/`global`
+ * retrieval fell back to vector. This is the SAME shape as the core `Retriever` port's observer
+ * (`(from: string, reason: string) => void`) — reused, not redefined (Rule 9), so a
+ * `DispatchingRetriever` stays assignable to the core `Retriever` port under strict function-param
+ * checking. The dispatcher only ever calls it with `from ∈ {'graph','global'}` + a
+ * `RetrieverFallbackReason`; the wider `string` param type is what keeps the ports compatible (a
+ * sink accepting a wider input is always safe). Privacy-clean (no query text). Default: unobserved.
+ */
+export type RetrieverFallbackObserver = CoreRetrieverFallbackObserver;
+
+/**
+ * A `Retriever` whose `retrieve` accepts the optional fallback observer (ROADMAP-v7 M5). It reuses the
+ * core `Retriever.retrieve(params, onFallback?)` signature verbatim (the core port already carries the
+ * optional observer arg), so this alias is a documentation seam: the API handlers depend on
+ * `DispatchingRetriever` to signal "this retriever DOES surface the fallback", while any plain
+ * `Retriever` remains assignable (the observer is optional).
+ */
+export type DispatchingRetriever = Retriever;
+
+/** Internal: the fallback wrapper reports only the REASON; the dispatcher adds the `from` strategy. */
+type FallbackReasonObserver = (reason: RetrieverFallbackReason) => void;
+interface FallbackWrappedRetriever {
+  retrieve(params: RetrieveParams, onReason?: FallbackReasonObserver): Promise<ScoredChunk[]>;
+  dispose(): void;
+}
+
+/**
+ * M22 (D1) — wrap the bounded graph/global retriever so an empty result (no graph anchor /
  * unextracted collection) OR a `RetrieverError` traversal failure falls back to vector
- * retrieval, so `strategy:'graph'` is always at least as useful as vector — never a 500
+ * retrieval, so `strategy:'graph'`/`'global'` is always at least as useful as vector — never a 500
  * or a silent empty. Only `RetrieverError` is swallowed (matches `answer.ts`/`query.ts`
  * name-check); any other error propagates. The graph primitive stays untouched (Rule 9).
+ *
+ * ROADMAP-v7 M5 — when the fallback path is taken, invoke the optional `onReason` observer EXACTLY once
+ * (`retriever_empty` on an empty result, `retriever_error` on a caught `RetrieverError`) so the caller can
+ * meter the previously-silent fallback. Default (no observer) → byte-identical behavior.
  */
-function graphWithVectorFallback(graph: Retriever, vector: Retriever): Retriever {
+function graphWithVectorFallback(graph: Retriever, vector: Retriever): FallbackWrappedRetriever {
   return {
-    async retrieve(params) {
+    async retrieve(params: RetrieveParams, onReason?: FallbackReasonObserver): Promise<ScoredChunk[]> {
+      let reason: RetrieverFallbackReason;
       try {
         const out = await graph.retrieve(params);
         if (out.length > 0) return out;
+        reason = 'retriever_empty';
       } catch (e) {
         if (!(e instanceof Error) || e.name !== 'RetrieverError') throw e;
+        reason = 'retriever_error';
       }
+      onReason?.(reason);
       return vector.retrieve(params);
     },
     dispose() {
@@ -67,7 +110,7 @@ export interface RetrieverSelectionOptions {
  * retrievers. `dispose()` forwards to each sub-retriever's optional cleanup hook;
  * it never closes the pool (the pool is caller-owned, per the createApp ADR).
  */
-export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Retriever {
+export function createDispatchingRetriever(opts: RetrieverSelectionOptions): DispatchingRetriever {
   const { pool, embedder, overrides } = opts;
   // M10 (ADR D1, /review ARCH-M10-03) — honor THEORAG_RECENCY_DECAY at the
   // composition root so the documented env override is live (else the decay knob
@@ -91,11 +134,20 @@ export function createDispatchingRetriever(opts: RetrieverSelectionOptions): Ret
   // fail-closed to vector (an empty/failed global retrieval falls back), mirroring graph.
   const globalBase = overrides?.global ?? createGlobalRetriever({ pool, embedder });
   const global = graphWithVectorFallback(globalBase, vector);
-  const byStrategy: Record<RetrievalStrategy, Retriever> = { vector, keyword, hybrid, graph, global };
+  // vector/keyword/hybrid never fall back (they ARE the fallback target / self-contained), so only
+  // graph + global carry the M5 observer; the dispatcher adds the `from` strategy to the reason.
+  const nonFallback: Record<'vector' | 'keyword' | 'hybrid', Retriever> = { vector, keyword, hybrid };
 
   return {
-    retrieve(params) {
-      return byStrategy[params.strategy ?? 'vector'].retrieve(params);
+    retrieve(params: RetrieveParams, onFallback?: RetrieverFallbackObserver): Promise<ScoredChunk[]> {
+      const strategy = params.strategy ?? 'vector';
+      if (strategy === 'graph') {
+        return graph.retrieve(params, onFallback && ((reason) => onFallback('graph', reason)));
+      }
+      if (strategy === 'global') {
+        return global.retrieve(params, onFallback && ((reason) => onFallback('global', reason)));
+      }
+      return nonFallback[strategy].retrieve(params);
     },
     dispose() {
       vector.dispose?.();

@@ -55,6 +55,7 @@ function recordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
           totals: { retrievals: 0, answers: 0, empty_retrieval_rate: 0 },
           latency: { p50_ms: 0, p95_ms: 0 },
           confidence: { high: 0, medium: 0, low: 0 },
+          router: { class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 },
         }),
     },
   };
