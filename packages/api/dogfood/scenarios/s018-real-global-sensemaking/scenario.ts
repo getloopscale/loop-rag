@@ -44,8 +44,10 @@ async function seedCorpus(ctx: ScenarioContext): Promise<{ collectionId: string;
     const id = ((await dRes.json().catch(() => ({}))) as { id?: string }).id ?? '';
     if (id !== '') docIds.push(id);
   }
-  // Wait for all documents to reach ready (LLM extraction + community build take time).
-  const deadline = Date.now() + 120_000;
+  // Wait for all documents to reach ready (LLM extraction + community build take time). 180s (was
+  // 120s): 8 heavy LLM-extraction docs behind the shared full-catalog ingest backlog need headroom
+  // even with the runner's now-concurrent worker; 120s left 5/8 ready under aggregate load.
+  const deadline = Date.now() + 180_000;
   let ready = 0;
   while (Date.now() < deadline) {
     ready = 0;

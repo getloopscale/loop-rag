@@ -141,7 +141,11 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // EC-2 absorbed: glob cwd is THIS file's dir (runner.ts) — NOT process.cwd()
   // which would be packages/api/ under pnpm --filter
   const runnerDir = dirname(fileURLToPath(import.meta.url));
-  const scenarioFiles = (await globby('scenarios/s*/scenario.ts', { cwd: runnerDir })).sort();
+  // Default: every scenario. `DOGFOOD_SCENARIO_GLOB` narrows the run to a subset (e.g.
+  // `scenarios/s019-*/scenario.ts`) for targeted validation of a new scenario without paying
+  // the full-catalog OpenAI cost. Regression comparison stays same-slice via SLICE_SLUG.
+  const scenarioGlob = process.env['DOGFOOD_SCENARIO_GLOB'] ?? 'scenarios/s*/scenario.ts';
+  const scenarioFiles = (await globby(scenarioGlob, { cwd: runnerDir })).sort();
 
   if (scenarioFiles.length === 0) {
     const v: VerdictJson = {
@@ -205,6 +209,13 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // `seedDefaultWorkspace` but over real HTTP with a real key.
   const dogfoodApiKey = process.env['THEORAG_API_KEY'] ?? 'dogfood-live-key';
   process.env['THEORAG_API_KEY'] = dogfoodApiKey;
+  // ROADMAP-v7 (s019): dogfood the query router in its production posture — ON. The router
+  // auto-selects a strategy only when the caller OMITS one (fail-closing to vector), so
+  // enabling it is byte-compatible for scenarios that pass an explicit strategy; scenarios
+  // that omit it exercise the router (which is the point). Forced on so a dev `.env` that
+  // leaves it off does not silently skip the router surface (s019 dogfoods it). Value MUST be
+  // '1' or 'true' — `isEnvFlagTrue` (graph-token-cap.ts) does NOT accept 'on'.
+  process.env['THEORAG_QUERY_ROUTER'] = '1';
   if (pool !== undefined) {
     await pool.query(
       "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
@@ -255,7 +266,12 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       try {
         await boss.start();
         await boss.createQueue(JOB_NAMES.INGEST_DOCUMENT);
-        const handler = createIngestJobHandler({
+        // Build a FRESH handler per job (see the concurrent worker below): each carries its own LLM
+        // extractor + its own `extractionLastUsage` sink. `extract-stage.ts` documents that batchSize>1
+        // MUST NOT share one extractor/usage-sink across concurrent docs (the last-write `onUsage` sink
+        // would race), so the factory is invoked per job — never shared. Stores/pool are concurrency-safe
+        // and stay shared. Construction is object-only (no I/O), cheap enough for the harness.
+        const buildHandler = () => createIngestJobHandler({
           docsRepo: createPostgresDocumentsRepository(pool),
           checkpointsRepo: createPostgresCheckpointsRepository(pool),
           executeStage: buildDefaultStageExecutor({
@@ -305,17 +321,31 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
           }),
           logger: workerLogger,
         });
+        // Throughput: fetch a batch and process it CONCURRENTLY (Promise.all), polling every 1s.
+        // pg-boss 10 has no `teamSize`; concurrency is batchSize + concurrent handling. NOTE: the
+        // production worker (src/worker.ts) keeps intra-batch execution SEQUENTIAL on purpose (its
+        // token-bucket backpressure + per-stage status re-fetch assume one doc at a time) and flags
+        // Promise.all only as a future option pending that audit — this harness is NOT bound by the
+        // prod token-bucket, so it opts into concurrency to drain the full-catalog backlog (a single
+        // sequential worker made late scenarios' seeds time out). Each job gets its OWN handler via
+        // buildHandler() (isolated extractor + usage sink), so the extract-stage.ts batchSize>1 MUST
+        // is honored. Per-job try/catch preserves fail-loud; a rejected job retries the batch (the
+        // ingest handler is idempotent on terminal status, so re-run siblings no-op).
         await boss.work<{ doc_id: string; workspace_id: string }>(
           JOB_NAMES.INGEST_DOCUMENT,
+          { batchSize: 4, pollingIntervalSeconds: 1 },
           async (jobs) => {
-            for (const job of jobs) {
-              try {
-                await handler({ id: job.id, data: job.data } as IngestJobPayload);
-              } catch (err) {
-                console.error('[dogfood-worker] ingest job failed:', err instanceof Error ? err.stack ?? err.message : String(err));
-                throw err;
-              }
-            }
+            await Promise.all(
+              jobs.map(async (job) => {
+                const handler = buildHandler();
+                try {
+                  await handler({ id: job.id, data: job.data } as IngestJobPayload);
+                } catch (err) {
+                  console.error('[dogfood-worker] ingest job failed:', err instanceof Error ? err.stack ?? err.message : String(err));
+                  throw err;
+                }
+              }),
+            );
           },
         );
       } catch (err) {
