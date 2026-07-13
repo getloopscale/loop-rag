@@ -171,21 +171,23 @@ Uses Louvain's existing hierarchy; does NOT replace the clusterer (out-of-scope 
 
 ---
 
-## M5 — [ ] Fallback observability + router-decision trace
+## M5 — [x] Fallback observability + router-decision trace
 
 **Objective:** Make the auto-selecting router auditable: a structured metric + trace whenever
 `strategy:'global'` fail-closes to vector, and a per-answer router-decision record — so ops sees when/why
 global was chosen and when it degraded, the trust half of "in production".
 
 **Definition of Done:**
-- [ ] Every global→vector fallback emits a structured log/metric (`query_router_fallback` with a reason) and every answer carries a router-decision trace (chosen class, chosen strategy, whether it fell back) — surfaced on the answer path where callers/ops can read it.
-- [ ] A dashboard-ready counter set: per-class routing volume, fallback rate, auto-selected-global success rate.
-- [ ] Fail-closed still holds and is now VISIBLE (the fallback is metered, not silent).
-- [ ] Wiring triad: caller + an integration test asserting the fallback metric + decision trace fire on a forced fallback + the metric observed.
+- [x] Every global→vector fallback emits a structured log/metric (`query_router_fallback` with a reason) and every answer carries a router-decision trace (chosen class, chosen strategy, whether it fell back) — surfaced on the answer path where callers/ops can read it. → retriever fallback metered (`retriever_empty`/`retriever_error`) + `retriever_fallback` log + `router` response block on all 3 surfaces (answer/stream via the core `Retriever.retrieve(params,onFallback?)` port).
+- [x] A dashboard-ready counter set: per-class routing volume, fallback rate, auto-selected-global success rate. → 3 counters in `aggregate()` (safe ratios) on `/v1/analytics`.
+- [x] Fail-closed still holds and is now VISIBLE (the fallback is metered, not silent). → `graphWithVectorFallback` behavior unchanged (ADR-M5-3); observability purely additive.
+- [x] Wiring triad: caller + an integration test asserting the fallback metric + decision trace fire on a forced fallback + the metric observed. → 16 contract tests through the real dispatcher+handlers; core 853 / api 1372 green.
 
 **Dependencies:** M0.
 **milestone_id:** `M5`
 **Top risks:** (1) trace leaks sensitive query content → the trace records the class/decision, not raw query text unless already logged; (2) metric cardinality blowup → bounded label set.
+
+**Outcome (2026-07-12):** SHIPPED real build. The silent retriever `graph`/`global`→`vector` fallback is now observable across all 3 surfaces (metered `query_router_fallback` + reason + `retriever_fallback` log), the per-response `router` decision trace is present + privacy-clean + byte-identical-when-off, and 3 dashboard counters aggregate on `/v1/analytics`. Honest SSE constraint: the stream fallback is metered on the analytics event (DoD-satisfying) but not in the `X-Router-Trace` header (HTTP headers precede the streaming body). Fresh-eyes review READY_TO_MERGE (all 4 DoD met, no BLOCKER/HIGH). Review `.claude/knowledge-base/reviews/v7-m5-fallback-observability-review-2026-07-12.md`.
 
 ---
 
