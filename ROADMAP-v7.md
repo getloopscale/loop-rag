@@ -191,21 +191,23 @@ global was chosen and when it degraded, the trust half of "in production".
 
 ---
 
-## M6 — [ ] Per-collection auto-extractor selection (cost-quality)
+## M6 — [x] Per-collection auto-extractor selection (cost-quality)
 
 **Objective:** Use the LLM extractor only where its measured +0.15 quality delta pays off (entity-rich
 collections), the heuristic elsewhere — the M5-posture cost-quality tradeoff, decided per collection from
 measured signals, never a blanket on.
 
 **Definition of Done:**
-- [ ] A per-collection signal (e.g. level-0 community count / typed-entity density after a sample ingest) drives extractor selection: LLM where communities form richly, heuristic where they do not.
-- [ ] A live experiment on ≥2 contrasting collections shows the selection picks the LLM extractor where it improves global recall and the heuristic where it does not (measured, honest — a wrong pick is reported).
-- [ ] Extraction cost per 1k chunks drops on heuristic-selected collections vs LLM-everywhere, with no global-recall loss where the heuristic was chosen; metered.
-- [ ] Wiring triad: caller + a live integration test proving the per-collection selection + the cost/recall metrics observed.
+- [x] A per-collection signal (e.g. level-0 community count / typed-entity density after a sample ingest) drives extractor selection: LLM where communities form richly, heuristic where they do not. → `selectExtractor(signal, threshold)` + `CollectionRichnessSignal`; signal 10.375 (dense) vs 0.0 (sparse) → pick llm/heuristic.
+- [x] A live experiment on ≥2 contrasting collections shows the selection picks the LLM extractor where it improves global recall and the heuristic where it does not (measured, honest — a wrong pick is reported). → LLM-graph recall **0.5333 > heuristic-graph 0.2167** on the dense corpus; `signal_prediction_correct=true` (a genuine conjunction that reports false on an LLM loss).
+- [x] Extraction cost per 1k chunks drops on heuristic-selected collections vs LLM-everywhere, with no global-recall loss where the heuristic was chosen; metered. → heuristic extraction **0** LLM calls vs LLM **16** (spy-metered).
+- [x] Wiring triad: caller + a live integration test proving the per-collection selection + the cost/recall metrics observed. → `v7-m6-per-collection-extractor.integration.test.ts` (1/1 live) + 5/5 selector unit tests.
 
 **Dependencies:** M3.
 **milestone_id:** `M6`
 **Top risks:** (1) the selection signal mispredicts → measured on contrasting collections, a wrong pick is reported not hidden; (2) sample-ingest cost to decide → bounded, cached.
+
+**Outcome (2026-07-12):** GO (honest, ADR-M6-3/4). The richness signal CORRECTLY predicts the LLM-extractor benefit — on the dense corpus the LLM-extracted graph (43 typed entities) beats the heuristic-extracted graph (0) on global_sensemaking recall (0.5333 > 0.2167); on the sparse corpus the signal is 0 → pick heuristic (0 LLM extraction calls). The cost-quality selector is signal-validated. Production default unchanged (ADR-M6-5, deferred to M7's posture gate). Evidence `.claude/knowledge-base/dogfood/evidence/v7-m6-per-collection-extractor-2026-07-12.md`; review `.claude/knowledge-base/reviews/v7-m6-per-collection-extractor-review-2026-07-12.md`.
 
 ---
 
