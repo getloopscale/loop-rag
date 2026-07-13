@@ -32,7 +32,7 @@ import { RetrieverError } from '@usetheo/rag/retrievers';
 import { streamSSE } from 'hono/streaming';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { routeStrategy } from '../providers/query-router.js';
+import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 
@@ -286,6 +286,14 @@ export function registerAnswersStreamRoute(app: OpenAPIHono, deps: AnswersRoutes
     const startedAt = Date.now(); // M5: in-handler latency
     const workspaceId = getPrincipal(c).workspaceId;
     c.header('X-Accel-Buffering', 'no');
+    // v7 M5 — router-decision trace parity with /v1/answers. The SSE body is a lib-shaped
+    // frame stream (no place for a JSON `router` block without changing AnswerDelta), so the
+    // privacy-clean trace is surfaced as an `X-Router-Trace` response header — present ONLY
+    // when the router ran (off / explicit strategy → header ABSENT → byte-identical, ADR-M5-5).
+    // The RETRIEVER fallback is not observable here (retrieval runs inside pipeline.answerStream),
+    // so the trace reflects the router class + the M0 classifier-error fallback only.
+    const routerTrace = buildRouterTrace(routerDecision, effectiveStrategy ?? req.strategy, undefined);
+    if (routerTrace !== undefined) c.header('X-Router-Trace', JSON.stringify(routerTrace));
     return streamSSE(c, (stream) =>
       pumpAnswerStream(
         stream,

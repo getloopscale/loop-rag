@@ -23,6 +23,63 @@ export interface RouterDecision {
   readonly routerClass?: string;
   /** True when the classifier errored and the request proceeded on the default strategy. */
   readonly fallback?: boolean;
+  /**
+   * ROADMAP-v7 M5 — the RETRIEVER `graph`/`global` → vector fallback, set by the HANDLER
+   * AFTER retrieval (never by `routeStrategy`, which runs before retrieval). Populates the
+   * `router.fell_back` + `router.reason` fields of the response decision trace. Privacy-clean.
+   */
+  readonly retrieverFallback?: { readonly from: 'graph' | 'global'; readonly reason: string };
+}
+
+/**
+ * ROADMAP-v7 M5 — the privacy-clean router-decision trace surfaced on the answer/retrieval
+ * RESPONSE (never the raw query). Present ONLY when the router ran (behind THEORAG_QUERY_ROUTER);
+ * absent → the response is byte-identical to the pre-M5 shape (ADR-M5-5).
+ */
+export interface RouterTrace {
+  /** The class the classifier assigned (absent when the classifier errored and fell back). */
+  readonly class?: string;
+  /** The effective strategy the request ran on. */
+  readonly strategy: string;
+  /** True when ANY fallback fired (classifier error OR retriever graph/global→vector). */
+  readonly fell_back: boolean;
+  /** WHY it fell back (`classifier_error` | `retriever_empty` | `retriever_error`). Absent when it did not. */
+  readonly reason?: string;
+}
+
+/**
+ * Build the response decision trace from the (pre-retrieval) `RouterDecision` + the
+ * (post-retrieval) retriever-fallback recorder + the effective strategy. Returns `undefined`
+ * when the router did NOT run (off, or the caller passed an explicit strategy) so the caller
+ * omits the `router` block entirely — keeping the OFF response byte-identical (ADR-M5-5).
+ *
+ * Fallback precedence mirrors the metered event: a RETRIEVER fallback (M5) reports its reason;
+ * else the classifier-error fallback (M0) reports `classifier_error`; else `fell_back:false`.
+ * Privacy-clean by construction — only the class label, the strategy, and the reason enum.
+ */
+export function buildRouterTrace(
+  decision: RouterDecision,
+  effectiveStrategy: string,
+  retrieverFallback: { from: 'graph' | 'global'; reason: string } | undefined,
+): RouterTrace | undefined {
+  const routerRan = decision.routerClass !== undefined || decision.fallback === true;
+  if (!routerRan) return undefined;
+  if (retrieverFallback !== undefined) {
+    return {
+      ...(decision.routerClass !== undefined ? { class: decision.routerClass } : {}),
+      strategy: effectiveStrategy,
+      fell_back: true,
+      reason: retrieverFallback.reason,
+    };
+  }
+  if (decision.fallback === true) {
+    return { strategy: effectiveStrategy, fell_back: true, reason: 'classifier_error' };
+  }
+  return {
+    ...(decision.routerClass !== undefined ? { class: decision.routerClass } : {}),
+    strategy: effectiveStrategy,
+    fell_back: false,
+  };
 }
 
 /** Empty decision — the router did not run (off, or the caller set an explicit strategy). */
