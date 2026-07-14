@@ -58,15 +58,20 @@ fresh collection), not a deterministic collision. The revert was correct.
   vs fall back" (blueprint D1 — recall is unmeasurable for open-ended global), not answer quality. The
   secondary LLM-judge answer-quality signal is deferred (blueprint D1 secondary).
 
-## Real-run bugs found + fixed (real-infra evidence)
+## Real-run findings (real-infra evidence)
 
-The first `eval:v8-m1` run surfaced 2 bugs the injected-fake tests could not (commit `73cd4ec`):
-1. **"failed to upsert graph edges" (run 2 died → insufficient runs):** graph_edges/entities carry deterministic
-   collection-AGNOSTIC ids; a prior run's persistent graph rows collide on re-extraction. The M0 clean-slate
-   only deleted documents. Fix: the clean-slate now clears graph entities/communities/reports/extraction_cache
-   for prior v8-scale-eval collections (scoped by name; edges + members cascade) → every run extracts fresh (the
-   variance the ≥3-run rigor requires). The re-run got 3/3 successful with real ±0.10 variance.
-2. **Audit written to `packages/core/.claude/`** (`../.claude` from eval/) → fixed to repo-root `../../../.claude/`.
+1. **Audit-path bug (real, fixed — commit `73cd4ec` audit part):** the audit was written to `packages/core/.claude/`
+   (`../.claude` from eval/) → fixed to repo-root `../../../.claude/`. The corrected re-run wrote to the right place.
+2. **A MISDIAGNOSED "graph edges collision" (honest correction, review M1):** the first run's run-2 died with
+   "failed to upsert graph edges" and I initially committed a graph clean-slate blaming deterministic
+   collection-agnostic ids. The review then verified the graph unique indexes ARE collection-scoped and each run
+   uses a FRESH unique collection — no deterministic collision is possible. The clean-slate was reverted (commit
+   `2c3d890`) and the CORRECTED re-run got **3/3 successful WITHOUT it** — empirically confirming the run-2 failure
+   was TRANSIENT. Only the real idempotency fix (deleting the fixed-id corpus documents) is kept. Honesty over a
+   false "bug found + fixed" narrative (Rule 3).
+3. **Classifier-accuracy gold-label bug (real, review H1, fixed `2c3d890`):** the guardrail hardcoded every query's
+   gold to `global_sensemaking` → a correct `local_fact`/`multi_hop` prediction scored a MISS (the misleading
+   43.8%/48). Now measured over the unique cases with each case's TRUE stratum as gold → the corrected 50.0%/16.
 
 ## DoD status
 
@@ -74,6 +79,6 @@ The first `eval:v8-m1` run surfaced 2 bugs the injected-fake tests could not (co
 |---|---|
 | Per-stratum table mean±std over ≥3 runs (router vs vector) | ✅ 3/3 runs; table above |
 | GO/NO-GO verdict | ✅ GO (honestly qualified — see caveats) |
-| Classifier-accuracy guardrail | ✅ 43.8% reported (a real low-accuracy finding) |
+| Classifier-accuracy guardrail | ✅ 50.0% reported (corrected; a real low-accuracy finding) |
 | Dated audit + methodology + reproduction command | ✅ `audits/v8-m1-hypothesis-2026-07-14.md` |
 | Wiring triad | ✅ driver caller + integration test + run-count/verdict in audit |
