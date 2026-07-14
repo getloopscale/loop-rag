@@ -88,7 +88,7 @@ cost per 1k chunks at scale stays under a declared ceiling; community-build wall
 
 ---
 
-## M0 — [ ] Corpus-scale eval harness (walking skeleton)
+## M0 — [x] Corpus-scale eval harness (walking skeleton)
 
 **Objective:** Stand up the thinnest end-to-end slice that lets us measure global-vs-vector at scale: pick
 a PUBLIC scale corpus (candidate: the GraphRAG podcast/news dataset, MultiHop-RAG, or a bounded
