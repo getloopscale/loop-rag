@@ -5,10 +5,11 @@
  * ordering (roadmap risk 2), both mechanically checkable by reading the committed files.
  * This test asserts: the ADR exists, states the `CONDITIONAL GO` verdict, its
  * `## Disconfirming evidence` section PRECEDES `## Confirming evidence` (EC-1: matched as
- * FULL heading lines — "Disconfirming" contains the substring "confirming", so a bare
- * substring search would self-match and defeat the gate), the M1+M2 audit citations
- * resolve on disk (EC-2: paths resolved from repo root, cwd-independent), and ROADMAP-v8
- * M4-M6 carry the branch annotation.
+ * FULL heading lines. Case-insensitively, "Disconfirming" contains "confirming", so a bare
+ * `/confirming/i` search would self-match inside the disconfirming heading and defeat the
+ * gate; matching the full `## Confirming evidence` line — capital C, `## ` prefix — avoids
+ * that collision), the M1+M2 audit citations resolve on disk (EC-2: paths resolved from
+ * repo root, cwd-independent), and ROADMAP-v8 M4-M6 carry the branch annotation.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
