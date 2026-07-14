@@ -36,14 +36,25 @@ beats vector, ship it":
 5. **3 points cannot fix a functional form.** M2's R²=0.832 log-linear fit is a good fit for 3 points but cannot
    discriminate ln vs linear vs saturating; and the N=4 point is noisy (±0.205). "Monotonically increasing
    within 4→16" is supported; "grows with N at any scale" is not.
+6. **The M1 factoid "no regression" guard is VACUOUS.** M1 reports `local_fact` / `multi_hop` "not regressed",
+   but BOTH router and vector score **0.00±0.00** on those strata — "no regression from a floor of zero" is
+   trivially true and proves NOTHING about whether global harms factoid retrieval at scale. It also hints at a
+   gold-coverage gap on the factoid strata of the bounded corpus. The regression guard that a GO is supposed to
+   clear is, on this evidence, not actually exercised — a real hole the CONDITIONAL verdict must carry.
+7. **The M1 headline is near-margin, not clean.** M1's 0.38±0.27 at n=3 has a std ≈ 71% of the mean; the lower
+   band (~0.11) barely clears the pre-declared 0.10 GO margin. M1 ALONE is a marginal GO-lean; the direction is
+   rescued by M2's monotone 4→8→16 trend, not by M1's headline. The verdict rests on the M1+M2 *conjunction*,
+   never M1 in isolation.
 
 ## Confirming evidence
 
 Only after the disconfirming evidence — the real, reproducible signal that justifies NOT declaring NO-GO:
 
 1. **M1 (hypothesis test):** on the bounded scale corpus, router-auto-selected `global_sensemaking` community-hit
-   **0.38±0.27** over 3/3 real runs vs always-vector **0.00**; factoid strata not regressed. GO-leaning (heavily
-   qualified). Evidence: `v8-m1-hypothesis-2026-07-14.md`.
+   **0.38±0.27** over 3/3 real runs vs always-vector **0.00**. GO-leaning but MARGINAL in isolation (lower band
+   ~0.11 barely clears the 0.10 margin — Disconfirming #7) and its factoid-regression guard is vacuous
+   (Disconfirming #6); M1 counts here ONLY in conjunction with M2's trend, not on its own. Evidence:
+   `v8-m1-hypothesis-2026-07-14.md`.
 2. **M2 (scale-law):** the router-global-minus-vector community-hit advantage is **positive at every measured
    size and increases across all 3 measured sizes** — 0.241±0.205 (N=4) → 0.259±0.094 (N=8) → 0.407±0.094
    (N=16); log-linear fit `advantage = 0.1202·ln(size) + 0.0525`, R²=0.832; crossover threshold **T = none**
@@ -76,7 +87,7 @@ scale?") as **INCONCLUSIVE** on the current evidence. Concretely:
 | Milestone | On CONDITIONAL GO | Bound / gate |
 |---|---|---|
 | **M4** — ingest throughput + cost | Measure + bound extraction cost per 1k chunks + community-build wall-clock at scale; keep LLM extraction opt-in, sha-cached, cost-ceilinged fail-closed (v6/v7 posture). | A declared cost ceiling + wall-clock budget; exceeding it fails closed. |
-| **M5** — community-report quality at scale | Revisit hierarchical community reports at the larger corpus; measure whether report quality (not just hit-rate) improves with the deeper hierarchy. | Statistical rigor: mean±std over ≥3 runs; a NO-GO on hierarchical is a valid outcome. |
+| **M5** — community-report quality at scale | Revisit hierarchical community reports at the larger corpus; measure whether report quality (not just hit-rate) improves with the deeper hierarchy. NOTE: M5 is MORE GO-branch-contingent than M4/M6 (it re-opens a v7-M4 NO-GO on the strength of the global signal); if M8 later falsifies the core question, M5's value collapses first. | Statistical rigor: mean±std over ≥3 runs; a NO-GO on hierarchical is a valid outcome. |
 | **M6** — posture RELAX (the gate) | Build the per-collection relax condition: for a given collection, auto-select global by default ONLY when a measured per-collection signal (corpus size ≥ a threshold AND a measured community-hit advantage over vector) holds; otherwise stay vector. | **Fail-closed:** absent the per-collection signal, the default is unchanged (vector). Never a blanket flip. |
 
 ### The M6 relax gate condition (exact)
