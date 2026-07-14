@@ -1,0 +1,114 @@
+{
+  "k": 5,
+  "corpus": "operation-dulce-corpus.json",
+  "cases": [
+    {
+      "id": "gq-01",
+      "stratum": "global_sensemaking",
+      "question": "What are the overarching themes that run through the entire Operation Dulce narrative?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-02",
+      "stratum": "global_sensemaking",
+      "question": "Who are the main factions or groups in the story and how do their goals conflict?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-03",
+      "stratum": "global_sensemaking",
+      "question": "What is the central conflict driving Operation Dulce from beginning to end?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-04",
+      "stratum": "global_sensemaking",
+      "question": "How does the relationship between Alex Mercer and Taylor Cruz evolve over the course of the mission?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-05",
+      "stratum": "global_sensemaking",
+      "question": "What role does the tension between protocol and improvisation play across the team's decisions?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-06",
+      "stratum": "global_sensemaking",
+      "question": "What is the nature of the extraterrestrial or unknown intelligence the team encounters, considered as a whole?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-07",
+      "stratum": "global_sensemaking",
+      "question": "How do the individual character arcs of the four agents contribute to the story's resolution?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-08",
+      "stratum": "global_sensemaking",
+      "question": "What recurring motifs of communication, signals, and interpretation appear throughout the narrative?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-09",
+      "stratum": "global_sensemaking",
+      "question": "How does the Paranormal Military Squad's institutional culture shape the mission's outcome?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-10",
+      "stratum": "global_sensemaking",
+      "question": "What are the key turning points that shift the team from routine investigation to first contact?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-11",
+      "stratum": "global_sensemaking",
+      "question": "How is the theme of trust — between teammates and toward the unknown — developed across the chapters?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-12",
+      "stratum": "global_sensemaking",
+      "question": "What does the story suggest overall about humanity's readiness to meet a non-human intelligence?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-13",
+      "stratum": "global_sensemaking",
+      "question": "How do Sam Rivera's and Jordan Hayes's technical roles influence the group's collective sensemaking?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-14",
+      "stratum": "global_sensemaking",
+      "question": "What emotional journey does the team undergo from the initial briefing to the final encounter?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-15",
+      "stratum": "global_sensemaking",
+      "question": "In what ways does the Dulce facility itself function as a symbolic setting for the story's ideas?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-16",
+      "stratum": "global_sensemaking",
+      "question": "What contrasting leadership styles emerge among the agents and how do they affect the mission?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-17",
+      "stratum": "global_sensemaking",
+      "question": "How does the narrative balance skepticism and wonder in the team's response to the anomalies?",
+      "gold_chunk_ids": []
+    },
+    {
+      "id": "gq-18",
+      "stratum": "global_sensemaking",
+      "question": "Taken as a whole, what transformation does Operation Dulce depict in the relationship between humanity and the unknown?",
+      "gold_chunk_ids": []
+    }
+  ]
+}
