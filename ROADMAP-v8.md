@@ -109,7 +109,7 @@ graded gold), and produce ONE repeatable measurement run.
 
 ---
 
-## M1 — [ ] The hypothesis test: global vs vector at scale (GO/NO-GO)
+## M1 — [x] The hypothesis test: global vs vector at scale (GO/NO-GO)
 
 **Objective:** Run the experiment v5-v7 deferred — measure ROUTER-auto-selected `strategy:'global'` recall
 vs always-vector on the `global_sensemaking` stratum of the scale corpus, with the `local_fact` /
