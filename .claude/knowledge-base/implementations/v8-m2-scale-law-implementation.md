@@ -29,10 +29,36 @@ GO/NO-GO fork a measured, reproducible input instead of a hunch.
 
 ## Automated proof
 
-- Contract suite: **890 passed** (125 files), 0 type errors — re-run 2026-07-14 post-sweep. Integration:
-  **210 passed** at implement time; the M2 changes are pure (`scale-curve`) + a driver with an injected
-  `measureAt` seam, so no real-service integration path changed — the M2 integration test
-  (`v8-m2-scale-law.integration.test.ts`, injected fakes) re-confirmed green post-sweep (3/3).
+- Contract suite: **892 passed** (125 files), 0 type errors, lint clean — re-run 2026-07-14 after the review
+  fixes (+2 `scale-curve` cases). Integration: the M2 file grew to **8 tests** (3 sweep + 2 `renderAudit` +
+  3 `combineAdvantageStd`), all injected-fake / pure, re-confirmed green. The M2 changes are pure
+  (`scale-curve`, `combineAdvantageStd`, `renderAudit`) + a driver with an injected `measureAt` seam, so no
+  real-service integration path changed.
+
+## Review fixes (2026-07-14 — no BLOCKER/HIGH, MEDIUMs closed proactively)
+
+The 6-agent `/review` returned **no BLOCKER, no HIGH** (Rule-3 honesty check CLEAN — cross-validation +
+domain independently recomputed the fit and matched the committed JSON byte-for-byte; no overclaim in the
+audit body). The MEDIUM findings were fixed rather than shipped-with-caveats (FAANG-level, no re-work):
+
+- **F-dom-1 (honesty wording):** softened the audit/CHANGELOG/summary headline from "grows monotonically with
+  corpus size" (reads as an inferential law at n=3) to "increases across all 3 measured sizes (within-range,
+  not extrapolated)". The honest-limits body already said this; the headline now matches.
+- **F-dom-testing-1 (untested fail-silent std):** extracted the advantage-std error-propagation from the
+  real-sweep-only `main()` into a pure exported `combineAdvantageStd(aggregated)` with named key constants +
+  3 unit tests (sqrt-of-squares, single-run 0, missing-stratum → 0 not NaN). A key rename now breaks a test.
+- **F-dom-testing-2 (untested renderAudit):** added 2 unit tests for `renderAudit` (banner omitted for ≥2
+  sizes; the honest "INSUFFICIENT SIZES / NOT a rigorous claim" banner fires for <2 usable).
+- **F-tests-1 (flat slope==0 branch):** added a test for identical-advantage points (exact slope 0).
+- **F-tests-3 (tautological crossover assertion):** added a literal-T test — 3 points collinear in ln(size)
+  with hand-computed T=8.0 and R²=1, which catches a `fitLogLinear`/solve regression a self-recomputed
+  `exp(-i/s)` check cannot.
+- **F-arch-6 (plan text stale on `project` reuse):** the plan's D2/T1.1 text says `project` renders the fitted
+  advantage per size, but the closed-form crossover made `project` unnecessary — a legitimate SIMPLIFICATION
+  (not a regression). Recorded here rather than editing the frozen plan (post-implementation plan edits are a
+  cycle anti-pattern). Cross-validation rated "plan drift: none".
+
+Review report: `.claude/knowledge-base/reviews/v8-m2-scale-law-review-2026-07-14.md`.
 - The sweep aggregation + curve fit + crossover solve + errored-size exclusion are proven DETERMINISTICALLY
   (injected `measureAt` fakes, no OpenAI/Postgres).
 - code-quality: **PASS (100)** — no dead code / symbol fabrication / orphan exports.
@@ -51,8 +77,8 @@ artifact `packages/core/eval/datasets/v8-scale/v8-m2-scale-curve-2026-07-14.json
 
 - **fit:** advantage = 0.1202·ln(size) + 0.0525, **R²=0.832**.
 - **crossover T:** none — global already ahead across the whole tested range.
-- **Finding:** the advantage is positive at every size AND grows monotonically with corpus size → directional
-  GO-leaning input for M3.
+- **Finding:** the advantage is positive at every measured size AND increases across all 3 measured sizes
+  (monotonically over 4→8→16 — a within-range trend, not an extrapolated law) → directional GO-leaning input for M3.
 
 ## Honest limits (Rule 3 — carried into M3's fork)
 

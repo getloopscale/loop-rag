@@ -25,7 +25,28 @@
 import { fileURLToPath } from 'node:url';
 
 import { computeScaleCurve } from '../src/domain/eval/index.js';
-import type { PerStratumMetrics, ScaleCurveResult, ScalePointAdvantage } from '../src/domain/eval/index.js';
+import type { AggregatedStrata, PerStratumMetrics, ScaleCurveResult, ScalePointAdvantage } from '../src/domain/eval/index.js';
+
+/** The two aggregated `global_sensemaking` std keys combined into the advantage std. */
+const ROUTER_HIT_STD_KEY = 'global_hit_rate_router';
+const VECTOR_HIT_STD_KEY = 'vector_hit_rate';
+
+/**
+ * Combine the router + vector aggregated global-hit stds into the advantage std.
+ * Independent approximation: `std(router − vector) ≈ sqrt(stdRouter² + stdVector²)`. This is
+ * DELIBERATELY conservative — the two paths share the per-run ingest (paired, positively
+ * correlated), so it OVER-states uncertainty; it feeds neither the fit nor the crossover
+ * (display-only). A missing stratum / missing key defaults its std to 0 — legitimate for a
+ * single-successful-run stratum (population std of one sample IS 0). Pure + testable (closes the
+ * previously real-sweep-only, untested error-propagation calc). Keys are named constants so a
+ * rename breaks the unit test rather than fail-silently reading `undefined → 0`.
+ */
+export function combineAdvantageStd(aggregated: AggregatedStrata): number {
+  const gs = aggregated['global_sensemaking'];
+  const stdRouter = gs?.[ROUTER_HIT_STD_KEY]?.std ?? 0;
+  const stdVector = gs?.[VECTOR_HIT_STD_KEY]?.std ?? 0;
+  return Math.sqrt(stdRouter ** 2 + stdVector ** 2);
+}
 
 /** The default N/2N/4N doubling ladder — small bounded sizes so 3 sizes × ≥3 runs stays feasible (plan D1). */
 export const DEFAULT_V8_M2_SIZES: readonly number[] = [4, 8, 16];
@@ -223,13 +244,9 @@ async function main(): Promise<void> {
       throw new Error(`size ${size}: only ${result.runs} of ${runsN} runs succeeded (insufficient_runs)`);
     }
     const { globalHitRouter, globalHitVector } = result.verdict;
-    // Combine the two paths' aggregated global stds honestly (independent → sqrt of sum of squares).
-    const gs = result.aggregated['global_sensemaking'];
-    const stdRouter = gs?.['global_hit_rate_router']?.std ?? 0;
-    const stdVector = gs?.['vector_hit_rate']?.std ?? 0;
     return {
       advantageMean: globalHitRouter - globalHitVector,
-      advantageStd: Math.sqrt(stdRouter ** 2 + stdVector ** 2),
+      advantageStd: combineAdvantageStd(result.aggregated),
     };
   };
 
