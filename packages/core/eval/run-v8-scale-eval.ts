@@ -219,7 +219,7 @@ function loadJson<T>(path: string): T {
 }
 
 /** Deferred-imported infra deps main() composes (kept as a loose type to avoid importing pg types at top-level). */
-interface IngestInfra {
+export interface IngestInfra {
   readonly pool: Pool;
   readonly embedder: Embedder;
   readonly collectionId: string;
@@ -231,7 +231,7 @@ interface IngestInfra {
  * community + report stages so `strategy:'global'` has community reports to hit.
  * Returns counts + a best-effort token/usd cost (M0 skeleton — refined in M4).
  */
-async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult> {
+export async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult> {
   const { makeId } = await import('../src/contract/_shared/id.js');
   const { createGraphStore, createCommunityStore } = await import('../src/domain/graph-store/index.js');
   const { createOpenAILlmProvider } = await import('../src/domain/llm-providers/index.js');
