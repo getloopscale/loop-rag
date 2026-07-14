@@ -5,6 +5,7 @@ export default defineConfig({
     include: [
       'src/**/*.test.ts',
       'tests/unit/**/*.test.ts',
+      'eval/datasets/v8-scale/**/*.test.ts',
     ],
     passWithNoTests: true,
     typecheck: {
