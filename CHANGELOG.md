@@ -9,6 +9,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Added
 - ROADMAP-v8 M1 hypothesis-test aggregation: pure `aggregatePerStratum` — computes mean +/- population std dev of per-run per-stratum metrics over >=3 runs (the ROADMAP-v8 statistical-rigor requirement, the LLM extractor's real run-to-run variance is the claim, never a single run). Aggregates only over runs that reported a finite value per metric (partial presence never produces NaN); single-run std is 0. Pure + deterministic, re-exported from `looprag/eval` (v8 M1 T1.1).
+- ROADMAP-v8 M1 per-stratum GO/NO-GO verdict: pure `computeM1Verdict` — emits GO iff the router-auto-selected `global_sensemaking` community-hit exceeds always-vector by ≥ `hitMargin` (default 0.10 absolute) AND neither factoid stratum (`local_fact`/`multi_hop`) recall regresses below vector by more than `recallTolerance` (default 0.05). Mirrors the `gate-verdict.ts` shape on the correct gold-free global metric (community-hit, not recall); renders a mean±std per-stratum audit table. A missing stratum's guard passes vacuously (documented). Re-exported from `looprag/eval` (v8 M1 T1.2).
 
 ### Changed
 
