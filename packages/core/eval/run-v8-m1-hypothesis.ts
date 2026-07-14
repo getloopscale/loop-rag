@@ -33,6 +33,7 @@ import {
 import type {
   AggregatedStrata,
   ClassificationReport,
+  EvalCase,
   M1Verdict,
   PerStratumMetrics,
 } from '../src/domain/eval/index.js';
@@ -108,6 +109,26 @@ export async function runV8M1(deps: V8M1Deps): Promise<V8M1Result> {
     ...(perRun.length < MIN_RUNS ? { flag: 'insufficient_runs' as const } : {}),
   };
   return result;
+}
+
+/**
+ * Collect the router-accuracy guardrail pairs over the UNIQUE eval cases (H1 fix).
+ * Each case is classified ONCE and labeled with its TRUE `stratum` as gold — never a
+ * hardcoded `global_sensemaking`. A correct `local_fact`/`multi_hop` prediction is a HIT,
+ * not a miss against a wrong global gold. Cases without a declared `stratum` are skipped
+ * (no fabricated gold). `EvalStratum` and `QueryClass` are the same union, so a case's
+ * stratum is a valid gold `QueryClass`. PURE-CORE: the `classify` fn is injected (DIP).
+ */
+export async function collectClassifications(
+  cases: readonly EvalCase[],
+  classify: (question: string) => Promise<QueryClass>,
+): Promise<RouterClassification[]> {
+  const pairs: RouterClassification[] = [];
+  for (const c of cases) {
+    if (c.stratum === undefined) continue;
+    pairs.push({ gold: c.stratum, predicted: await classify(c.question) });
+  }
+  return pairs;
 }
 
 /** Render the dated audit body — the mean±std verdict table + classifier accuracy + reproduction command. */
@@ -204,8 +225,6 @@ async function main(): Promise<void> {
   const llmTimeoutMs = Number.parseInt(process.env['V8_LLM_TIMEOUT_MS'] ?? '', 10);
   const timeoutMs = Number.isInteger(llmTimeoutMs) && llmTimeoutMs > 0 ? llmTimeoutMs : 30_000;
 
-  const classifications: RouterClassification[] = [];
-
   const runOnce = async (i: number): Promise<PerStratumMetrics> => {
     const pool = new Pool({ connectionString: pgUri });
     const collectionId = makeId('col');
@@ -236,7 +255,11 @@ async function main(): Promise<void> {
       };
 
       // The harness's 'global' column = the ROUTER-auto-selected path (classify → routerPolicy → sub);
-      // the 'vector' column = always-vector. The classification is recorded for the accuracy guardrail.
+      // the 'vector' column = always-vector. NOTE (H1): the classifier-accuracy guardrail is NOT
+      // collected here — measuring it inside the retrieve closure double-counts (per strategy pass)
+      // and cannot know the case's true stratum, so it was mislabeling every query as
+      // `global_sensemaking`. The guardrail is now measured once over the unique cases below via
+      // `collectClassifications` with each case's TRUE stratum as gold.
       const retrieve = async (question: string, strategy: 'global' | 'vector') => {
         if (strategy === 'vector') return retrieveWith(question, vector);
         let cls: QueryClass;
@@ -245,7 +268,6 @@ async function main(): Promise<void> {
         } catch {
           cls = 'local_fact';
         }
-        classifications.push({ gold: 'global_sensemaking', predicted: cls });
         return retrieveWith(question, subFor(routerPolicy(cls)));
       };
 
@@ -261,6 +283,27 @@ async function main(): Promise<void> {
       await pool.end();
     }
   };
+
+  // H1 fix: measure the classifier-accuracy guardrail ONCE over the UNIQUE eval cases, each labeled
+  // with its TRUE stratum as gold (the datasets carry `stratum` on every case). A dedicated bounded
+  // classifier at the composition root; the classify fn mirrors the router path's fallback (a failed
+  // classify → 'local_fact') so the guardrail reflects the router's real behavior.
+  const guardrailProvider = withLlmTimeout(
+    createOpenAILlmProvider({ apiKey: process.env['OPENAI_API_KEY'] }),
+    timeoutMs,
+  );
+  const guardrailClassifier = createLlmQueryClassifier(guardrailProvider);
+  const classifyForGuardrail = async (question: string): Promise<QueryClass> => {
+    try {
+      return await guardrailClassifier.classify(question);
+    } catch {
+      return 'local_fact';
+    }
+  };
+  const classifications = await collectClassifications(
+    [...factoidDataset.cases, ...globalDataset.cases],
+    classifyForGuardrail,
+  );
 
   const result = await runV8M1({ runOnce, runs: runsN, classifications });
 

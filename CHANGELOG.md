@@ -19,6 +19,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- ROADMAP-v8 M1 hypothesis-test audit path — `pnpm --filter looprag eval:v8-m1` now writes the dated audit to the repo-root `.claude/knowledge-base/audits/` (three levels up from `packages/core/eval/`) instead of `packages/core/.claude/`, so the M1 evidence lands where the review + release cycles read it (review H1/M1/M2).
+- ROADMAP-v8 M1 classifier-accuracy guardrail gold labels — the router-accuracy guardrail was collected inside the retrieve closure and hardcoded every query's gold to `global_sensemaking`, so a correct `local_fact`/`multi_hop` prediction was scored a MISS and the reported accuracy was not real classifier accuracy. The guardrail is now measured ONCE over the unique eval cases (`collectClassifications`), each labeled with its TRUE `stratum` as gold (the datasets carry `stratum` per case). A previously-added graph clean-slate DELETE (misdiagnosed as fixing a deterministic collection collision) was reverted after verification showed the graph unique indexes are collection-scoped and each run uses a fresh unique collection — the original run-2 failure was transient, not a collision; the real idempotency fix (deleting the fixed-id corpus documents) is kept (review H1/M1).
 
 ### Security
 
