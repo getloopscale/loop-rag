@@ -238,10 +238,20 @@ async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult> {
   const { createLlmGraphExtractor } = await import('../src/domain/extraction/index.js');
   const { extractStage, communitiesStage, communityReportsStage } = await import('../src/domain/pipeline/index.js');
 
+  const { withLlmTimeout } = await import('./with-llm-timeout.js');
+
   const { pool, embedder, collectionId } = infra;
   const graphStore = createGraphStore(pool);
   const communityStore = createCommunityStore(pool);
-  const llmProvider = createOpenAILlmProvider({ apiKey: process.env['OPENAI_API_KEY']! });
+  // HARDENING (v8 harness): wrap the real provider with a per-request timeout so a
+  // single hanging OpenAI report call cannot stall the whole ingest indefinitely.
+  // Default 30s, overridable via V8_LLM_TIMEOUT_MS. The extractor + reports stage
+  // both go through this bounded provider.
+  const llmTimeoutMs = Number.parseInt(process.env['V8_LLM_TIMEOUT_MS'] ?? '', 10);
+  const llmProvider = withLlmTimeout(
+    createOpenAILlmProvider({ apiKey: process.env['OPENAI_API_KEY']! }),
+    Number.isInteger(llmTimeoutMs) && llmTimeoutMs > 0 ? llmTimeoutMs : 30_000,
+  );
   const extractor = createLlmGraphExtractor({ llmProvider });
 
   // V8_MAX_DOCS bounds the ingest PER corpus (both factoid + global stay represented) — the M0
@@ -283,7 +293,20 @@ async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult> {
   // (only the final community state matters for the eval); one call after extraction is O(docs) and yields
   // the identical final communities. Found by the M0 skeleton run degenerating at ~O(docs²).
   await communitiesStage({ communityStore, pool, seed: '42' }, { doc_id: docs[0]!.id, collection_id: collectionId });
-  await communityReportsStage({ communityStore, llmProvider, embedder, pool }, { doc_id: docs[0]!.id, collection_id: collectionId });
+  // HARDENING (v8 harness): bound community-report cost with a per-run token cap so
+  // O(communities) report generation halts FAIL-CLOSED instead of running unbounded.
+  // Default ~20000 tokens (lets a bounded skeleton run finish), overridable via
+  // V8_REPORT_TOKEN_CAP (unset/invalid → default; explicit 0 → generate nothing).
+  const reportTokenCapRaw = process.env['V8_REPORT_TOKEN_CAP'];
+  const reportTokenCapParsed = Number.parseInt(reportTokenCapRaw ?? '', 10);
+  const tokenCap =
+    reportTokenCapRaw !== undefined && Number.isInteger(reportTokenCapParsed) && reportTokenCapParsed >= 0
+      ? reportTokenCapParsed
+      : 20_000;
+  await communityReportsStage(
+    { communityStore, llmProvider, embedder, pool, tokenCap },
+    { doc_id: docs[0]!.id, collection_id: collectionId },
+  );
 
   const communities = Number(
     (await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM graph_communities WHERE collection_id = $1', [collectionId])).rows[0]?.n ?? '0',
