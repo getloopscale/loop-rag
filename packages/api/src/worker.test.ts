@@ -146,9 +146,11 @@ describe('setupWorker', () => {
     expect(sinks[1]!.total).toBe(222);
   });
 
-  it('test_one_failed_job_does_not_fail_siblings', async () => {
-    // ROADMAP-v8 M4 (EC-1) — under batchSize>1, one job's failure must NOT fail its healthy siblings;
-    // the batch surfaces an AggregateError (so pg-boss retries only the failed job).
+  it('test_all_handlers_run_before_the_batch_surfaces_an_aggregate_error', async () => {
+    // ROADMAP-v8 M4 (EC-1, corrected per review CONC-M4-01) — pg-boss v10 fails a batch ALL-OR-NOTHING,
+    // so `allSettled` isolates EXECUTION, not pg-boss retry: every job's handler RUNS to completion (its
+    // doc-status side effects persist) even when a sibling throws, and the batch then surfaces an
+    // AggregateError of the failures. This asserts the execution-isolation half (the healthy sibling ran).
     type BatchHandler = (jobs: { id: string; data: { doc_id: string; workspace_id: string } }[]) => Promise<unknown>;
     const work = vi.fn<(name: string, opts: { batchSize: number }, handler: BatchHandler) => Promise<string>>(
       async () => 'sub',

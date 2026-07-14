@@ -442,9 +442,19 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
     { batchSize },
     async (jobs) => {
       // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY with a
-      // fresh handler (per-job extraction usage sink) per job. `Promise.allSettled` gives per-job
-      // error isolation (EC-1): one job's failure fails ONLY that job — succeeded siblings stay
-      // acked — while the batch still surfaces an AggregateError so pg-boss retries the failures.
+      // FRESH handler (per-job extraction usage sink) per job — closing the extract-stage.ts:88-91
+      // contract so concurrent docs never share the sink.
+      //
+      // HONEST pg-boss v10 semantics (review CONC-M4-01): a batch work callback is completed
+      // ALL-OR-NOTHING — pg-boss `complete(name, jobIds)` on return, `fail(name, jobIds, err)` on
+      // throw, over the WHOLE batch's ids. There is NO per-job retry from within a batch callback.
+      // `allSettled` therefore does NOT isolate pg-boss retry; it isolates only EXECUTION — every
+      // job's handler RUNS to completion (its doc-status side effects persist) before the batch
+      // surfaces an AggregateError of the failures. Because ingest is sent with `retryLimit: 0`, a
+      // failure is terminal regardless of batchSize, so batchSize>1 is an opt-in THROUGHPUT knob
+      // (concurrent execution + per-job sink), NOT a per-job-retry mechanism. True per-job
+      // completion/retry needs pg-boss manual complete/fail + retryLimit>0 — deferred to v9
+      // (r4-api-worker-horizontal-scale). Default batchSize=1 keeps one-doc-at-a-time semantics.
       if (handlerFactory !== undefined) {
         const settled = await Promise.allSettled(
           jobs.map(async (job) => {
@@ -454,9 +464,10 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
         );
         const failed = settled.filter((s): s is PromiseRejectedResult => s.status === 'rejected');
         if (failed.length > 0) {
+          // Surface every failure (pg-boss fails the whole batch — honest, not per-job).
           throw new AggregateError(
             failed.map((f): unknown => f.reason),
-            `${failed.length}/${jobs.length} ingest jobs failed`,
+            `${failed.length}/${jobs.length} ingest jobs failed (pg-boss fails the batch; retryLimit:0 → terminal)`,
           );
         }
         return;
@@ -776,7 +787,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // shared across jobs (Q3). Operators with custom needs (PDF / MD /
   // HTML loaders, custom chunker tuning) override loadModules to inject
   // their own buildStageExecutor.
-  const { buildDefaultStageExecutor } = await import('./worker-stage-executor.js');
+  const { buildDefaultStageExecutor, defaultBucket } = await import('./worker-stage-executor.js');
+  // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
+  // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
+  const sharedTokenBucket = defaultBucket(deps.env);
   // M22 (#99, D2): enable cheap graph extraction on ingest when the flag is set, so
   // `strategy:'graph'` has data. Off by default → ingest byte-identical. Best-effort in
   // the 'storing' stage (a failure never aborts ingest).
@@ -811,9 +825,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // adapter's `onUsage` callback to the stage's token metering; the cacheKey mirrors the
   // extractor's config (default entity types + provider default model) so the sha matches.
   //
-  // ROADMAP-v8 M4: build the sink + extractor + executor + handler PER JOB (a factory), so a
-  // batchSize>1 worker never shares one `extractionLastUsage` across concurrent docs (the
-  // extract-stage.ts:88-91 contract). At the default batchSize=1 the factory is invoked once per
+  // ROADMAP-v8 M4: build the extraction usage sink + extractor + executor + handler PER JOB (a
+  // factory), so the `extractionLastUsage` sink is never shared across concurrent docs (the
+  // extract-stage.ts:88-91 contract). The embedding-rate token bucket is INJECTED shared (above), so
+  // only the sink/extractor are per-job. At the default batchSize=1 the factory is invoked once per
   // sequential job — behavior-identical to the pre-M4 boot-time singleton.
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
     const extractionLastUsage = { total: 0 };
@@ -830,6 +845,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       pool,
       env: deps.env,
       logger,
+      tokenBucket: sharedTokenBucket,
       ...(graphExtraction
         ? {
             graphExtraction: true,
