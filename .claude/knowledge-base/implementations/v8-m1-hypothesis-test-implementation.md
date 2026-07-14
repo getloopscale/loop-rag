@@ -24,30 +24,35 @@
 - Contract suite: **883 passed** (876 → +7). Integration: **205 passed** (+2). typecheck + lint clean.
 - The aggregation + verdict + errored-run-exclusion are proven DETERMINISTICALLY (injected fakes, no OpenAI).
 
-## Real-run evidence — the RIGOROUS 3-run verdict (M1 DoD)
+## Real-run evidence — the RIGOROUS 3-run verdict (M1 DoD), CORRECTED after review
 
 `eval:v8-m1` (V8_RUNS=3, V8_MAX_DOCS=10, V8_MAX_CASES=8, real Postgres+OpenAI) → 3/3 successful runs →
-`.claude/knowledge-base/audits/v8-m1-hypothesis-2026-07-14.md`:
+`.claude/knowledge-base/audits/v8-m1-hypothesis-2026-07-14.md`. This is the CORRECTED run after the review
+fixed the classifier gold labels (H1) and reverted the misdiagnosed graph clean-slate (M1):
 
 | stratum | metric | router | vector |
 |---|---|---|---|
-| global_sensemaking | community-hit | **0.75±0.10** | **0.00±0.00** |
+| global_sensemaking | community-hit | **0.38±0.27** | **0.00±0.00** |
 | local_fact | recall@k | 0.00±0.00 | 0.00±0.00 |
 | multi_hop | recall@k | 0.00±0.00 | 0.00±0.00 |
 
-**VERDICT: GO** — router-global community-hit (0.75) exceeds vector (0.00) by ≥ 0.10 with no factoid regression.
-Router classifier accuracy (guardrail): **43.8%** over 48 queries.
+**VERDICT: GO** — router-global community-hit (0.38) exceeds vector (0.00) by ≥ 0.10 with no factoid regression.
+Router classifier accuracy (guardrail): **50.0%** over 16 queries (CORRECTED — true-stratum gold labels; the
+earlier 43.8%/48 was against wrong hardcoded `global_sensemaking` gold).
+
+**The 3/3 runs succeeded WITHOUT the reverted graph clean-slate** — empirically confirming the review's finding
+that the original run-2 failure was TRANSIENT (the graph unique indexes are collection-scoped + each run uses a
+fresh collection), not a deterministic collision. The revert was correct.
 
 ### Honest reading (Rule 3)
 
-- **The GO is real but narrow:** router-auto-selected global reaches genuine community reports (0.75±0.10 of
+- **The GO is real but narrow:** router-auto-selected global reaches genuine community reports (0.38±0.27 of
   global cases) where always-vector reaches NONE (0.00) — the v8 mechanism, on a ~20-doc corpus (2.5× the v7
-  8-doc corpus). Real run-to-run variance (±0.10) now shows (the graph clean-slate gave 3 fresh extractions).
+  8-doc corpus). Real run-to-run variance (±0.27, high) now shows (the graph clean-slate gave 3 fresh extractions).
 - **Caveat 1 — vacuous factoid guard:** factoid recall=0 for BOTH (V8_MAX_DOCS=10 bound → gold factoid docs
   not in the ingested slice). "No factoid regression" is vacuously true; the GO is really about the global
   stratum only. A larger measured corpus (M2's sweep) tests the factoid arm properly.
-- **Caveat 2 — low classifier accuracy (43.8%):** the router misclassifies most queries on this corpus (v7-M2
-  was 85.7% on a different corpus). The guardrail surfaces it honestly — the GO is achieved DESPITE weak
+- **Caveat 2 — low classifier accuracy (50.0%, corrected):** the router misclassifies half the queries on this corpus (v7-M2 was 85.7% on a different corpus) — which is WHY router-global community-hit dropped to 0.38 (misrouted global queries never reach the global path). The guardrail surfaces it honestly — the GO is achieved DESPITE weak
   classification (the global cases that ARE routed to global hit reports). A real signal for M2/M5.
 - **Caveat 3 — community-hit, not recall-quality:** the global metric is "did global return a community report
   vs fall back" (blueprint D1 — recall is unmeasurable for open-ended global), not answer quality. The

@@ -6,7 +6,7 @@ Successful runs: 3 (>=3 required for a rigorous verdict).
 
 | stratum | metric | router | vector |
 |---|---|---|---|
-| global_sensemaking | community-hit | 0.75±0.10 | 0.00±0.00 |
+| global_sensemaking | community-hit | 0.38±0.27 | 0.00±0.00 |
 | local_fact | recall@k | 0.00±0.00 | 0.00±0.00 |
 | multi_hop | recall@k | 0.00±0.00 | 0.00±0.00 |
 
@@ -15,6 +15,6 @@ GO rule: router-global community-hit − vector community-hit ≥ 0.10 AND no fa
 VERDICT: GO
 
 
-Router classifier accuracy (guardrail): 43.8% over 48 queries.
+Router classifier accuracy (guardrail): 50.0% over 16 queries.
 
 Reproduce: `pnpm --filter looprag eval:v8-m1` (requires LOOPKNOWLEDGE_PG_URI + OPENAI_API_KEY).
