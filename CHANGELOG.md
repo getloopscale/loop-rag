@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- ROADMAP-v8 M1 hypothesis-test aggregation: pure `aggregatePerStratum` — computes mean +/- population std dev of per-run per-stratum metrics over >=3 runs (the ROADMAP-v8 statistical-rigor requirement, the LLM extractor's real run-to-run variance is the claim, never a single run). Aggregates only over runs that reported a finite value per metric (partial presence never produces NaN); single-run std is 0. Pure + deterministic, re-exported from `looprag/eval` (v8 M1 T1.1).
 
 ### Changed
 

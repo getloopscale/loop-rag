@@ -16,3 +16,4 @@ export type {
   EvalReport,
 } from './types.js';
 export { computeGateVerdict, GLOBAL_CONFIG, HYBRID_RERANK_CONFIG, GRAPH_BOUNDED_CONFIG, type GateVerdict } from './gate-verdict.js';
+export { aggregatePerStratum, type AggregatedStrata, type MeanStd, type PerStratumMetrics } from './aggregate-runs.js';
