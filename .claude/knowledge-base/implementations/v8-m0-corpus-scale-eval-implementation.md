@@ -46,16 +46,25 @@ evidence — mirrors the earlier dogfood fallback-422 lesson), all fixed in `1b3
 Plus 2 harness knobs the M1 scale-law + M2 need anyway: `V8_MAX_DOCS` (bound ingest per corpus) +
 `V8_MAX_CASES` (bound measured cases).
 
-## Honest caveat — completed measurement-report artifact is LLM-latency-bound (a finding, not a code gap)
+## Latency blocker — DIAGNOSED, HARDENED, and RESOLVED (M4-resilience brought forward)
 
-A COMPLETED real measurement run over even a bounded corpus is dominated by the `communityReportsStage` —
-it makes **O(communities) LLM report-generation calls with no per-request timeout**, so a run stalls on
-slow/hanging OpenAI requests (observed: node proc idle at 0% CPU, no active DB query, blocked on network
-I/O). This is a **real resilience + cost finding** that directly motivates ROADMAP-v8 M4 (cost bounding) —
-NOT a defect in M0's measurement logic (which is proven by the deterministic tests). The `eval:v8-scale`
-command IS repeatable and DOES ingest+extract+build-communities+measure end-to-end; producing a single
-completed report JSON is the latency-bound step. A long uninterrupted background run is in flight
-(`V8_MAX_DOCS=3 V8_MAX_CASES=4`, 30-min timeout) to capture the artifact.
+A completed real run initially STALLED indefinitely: `communityReportsStage` makes O(communities) LLM
+report-generation calls with no per-request timeout, so a slow/hanging OpenAI request blocked the whole run
+(observed: node proc idle at 0% CPU, no active DB query, blocked on network I/O). Per the owner's decision
+("harden the harness first — move M4 forward"), the eval harness was hardened (commit `bbcd1d0`):
+
+1. **Per-request LLM timeout decorator** (`packages/core/eval/with-llm-timeout.ts`, 4 tests) — each
+   `generate` gets an `AbortController` signal aborting after `V8_LLM_TIMEOUT_MS` (default 30s); combines a
+   caller signal via `AbortSignal.any`. The community-reports stage already isolates per-community `generate`
+   failures (`try/catch/continue`), so a timed-out call skips one community and the loop proceeds.
+2. **Bounded community-reports** — the eval passes `tokenCap` (default 20000, `V8_REPORT_TOKEN_CAP`) to
+   `communityReportsStage`, halting O(communities) generation fail-closed.
+
+**Result — the bounded real run now COMPLETES (~191s, exit 0)** and emits a real per-stratum report
+(evidence: `knowledge-base/dogfood/evidence/2026-07-13-v8-m0-scale-eval/report.md`): `global_sensemaking`
+global_hit_rate=1 vs vector_hit_rate=0 (the global path reaches community reports vector can't), 19
+communities built, factoid recall=0 (a V8_MAX_DOCS=3 bound artifact — the rigorous full-corpus recall is
+M1's job). This hardening makes M1/M2's repeated real runs viable.
 
 ## DoD status
 
