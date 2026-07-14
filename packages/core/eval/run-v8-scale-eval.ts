@@ -269,6 +269,17 @@ export async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult
   // chunks(document_id, index). Delete the corpus docs first (chunks + embeddings cascade) so the
   // harness is re-runnable. These ids are exclusive to this eval corpus, so the delete is scoped + safe.
   await infra.pool.query('DELETE FROM documents WHERE id = ANY($1)', [docs.map((d) => d.id)]);
+  // Graph clean-slate (v8 M1): graph_edges/entities carry deterministic, collection-AGNOSTIC ids, so a
+  // prior eval run's persistent graph rows collide on re-extraction (run 2 "failed to upsert graph edges").
+  // The document delete above does NOT cascade to the graph tables. Clear the graph data of ALL prior
+  // v8-scale-eval collections (scoped by name — never touches dogfood/other workspaces) so every run
+  // extracts FRESH into a clean graph — the run-to-run variance the >=3-run rigor requires. Deleting
+  // entities/communities cascades to edges + community_members (FK ON DELETE CASCADE).
+  const evalCols = `(SELECT id FROM collections WHERE name LIKE 'v8-scale-eval-%')`;
+  await infra.pool.query(`DELETE FROM graph_community_reports WHERE collection_id IN ${evalCols}`);
+  await infra.pool.query(`DELETE FROM graph_communities WHERE collection_id IN ${evalCols}`);
+  await infra.pool.query(`DELETE FROM graph_entities WHERE collection_id IN ${evalCols}`);
+  await infra.pool.query(`DELETE FROM graph_extraction_cache WHERE collection_id IN ${evalCols}`);
   let chunks = 0;
   for (const doc of docs) {
     await pool.query(

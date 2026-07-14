@@ -266,7 +266,8 @@ async function main(): Promise<void> {
 
   const date = new Date().toISOString().slice(0, 10);
   const audit = renderAudit(result, date);
-  const auditDir = toPath(new URL('../.claude/knowledge-base/audits/', import.meta.url));
+  // Repo-root .claude/ is 3 levels up from packages/core/eval/ (eval -> core -> packages -> root).
+  const auditDir = toPath(new URL('../../../.claude/knowledge-base/audits/', import.meta.url));
   mkdirSync(auditDir, { recursive: true });
   const auditPath = `${auditDir}v8-m1-hypothesis-${date}.md`;
   writeFileSync(auditPath, audit, 'utf8');
