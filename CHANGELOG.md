@@ -8,6 +8,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- ROADMAP-v8 M2 scale-law curve: pure `computeScaleCurve` — given ≥2 (corpus-size, global-advantage) points (advantage = router-global community-hit − vector community-hit, the M1 metric), fits the advantage-vs-size trend with the shipped `fitLogLinear` (log-linear in ln(size), Rule 9 — reused, not reinvented), reports r², and solves the crossover threshold T (the size where the fitted advantage crosses 0) as the closed-form `N = exp(-intercept/slope)`. Honest null + note for every degenerate case: <2/degenerate points, a flat/declining trend, advantage already positive across the whole range ("global already ahead"), a solved T outside the tested range (flagged "directional"), and a low-r² fit (flagged "directional, not definitive", floor 0.5 mirroring `scale-bench`). Pure + deterministic, re-exported from `looprag/eval` (v8 M2 T1.1).
+- ROADMAP-v8 M2 scale-law sweep driver + `pnpm --filter looprag eval:v8-m2` command: `runV8M2` sweeps the M1 hypothesis measurement over the N/2N/4N corpus-size ladder (default 4/8/16, overridable via `V8_M2_SIZES`), collects each size's global advantage, fits the curve (`computeScaleCurve`, T1.1), and emits the crossover threshold T (or an honest none). The `measureAt(size)` seam is INJECTED (EC-1) so the sweep + fit + threshold are unit-testable with zero OpenAI/Postgres; a size whose measurement throws (ingest/extraction failure or an M1 `insufficient_runs` surfaced as a throw) is honestly excluded from the curve, and fewer than 2 usable sizes yields a null fit + an "insufficient points" note (no fabricated confident T). The real `main()` sets `V8_MAX_DOCS` per size (a deterministic seeded prefix sub-sample of the committed M0 corpus — size the only variable), reuses the M0 ingest + M1 driver per run (Rule 9 — no duplicated measurement), and writes a dated audit under `.claude/knowledge-base/audits/` plus a committed curve artifact JSON under `packages/core/eval/datasets/v8-scale/` (v8 M2 T2.1).
 
 ### Changed
 
@@ -18,6 +20,18 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+
+## [0.0.0-rc.77] - 2026-07-14
+
+### Added
+- ROADMAP-v8 M1 hypothesis-test aggregation: pure `aggregatePerStratum` — computes mean +/- population std dev of per-run per-stratum metrics over >=3 runs (the ROADMAP-v8 statistical-rigor requirement, the LLM extractor's real run-to-run variance is the claim, never a single run). Aggregates only over runs that reported a finite value per metric (partial presence never produces NaN); single-run std is 0. Pure + deterministic, re-exported from `looprag/eval` (v8 M1 T1.1).
+- ROADMAP-v8 M1 per-stratum GO/NO-GO verdict: pure `computeM1Verdict` — emits GO iff the router-auto-selected `global_sensemaking` community-hit exceeds always-vector by ≥ `hitMargin` (default 0.10 absolute) AND neither factoid stratum (`local_fact`/`multi_hop`) recall regresses below vector by more than `recallTolerance` (default 0.05). Mirrors the `gate-verdict.ts` shape on the correct gold-free global metric (community-hit, not recall); renders a mean±std per-stratum audit table. A missing stratum's guard passes vacuously (documented). Re-exported from `looprag/eval` (v8 M1 T1.2).
+- ROADMAP-v8 M1 multi-run hypothesis driver + `pnpm --filter looprag eval:v8-m1` command: `runV8M1` runs the M0 harness N>=3 times (each run: a router-auto-selected path via the v7-M2 production `createLlmQueryClassifier` under the M0 LLM timeout + an always-vector path over the bounded corpus), aggregates per-stratum mean±std (T1.1), computes the GO/NO-GO verdict (T1.2), reports the router's classifier accuracy as the guardrail (`classifierMetrics`), and writes a dated audit under `.claude/knowledge-base/audits/`. The `runOnce` seam is INJECTED (EC-1) so the aggregation + errored-run exclusion are unit-testable with zero OpenAI/Postgres; a run that throws is honestly excluded and fewer than 3 successful runs sets `flag: 'insufficient_runs'` (no fabricated confident verdict). The M0 `ingestV8Corpus` is now exported and reused per run (Rule 9 — no duplicated ingest) (v8 M1 T2.1).
+
+
+### Fixed
+- ROADMAP-v8 M1 hypothesis-test audit path — `pnpm --filter looprag eval:v8-m1` now writes the dated audit to the repo-root `.claude/knowledge-base/audits/` (three levels up from `packages/core/eval/`) instead of `packages/core/.claude/`, so the M1 evidence lands where the review + release cycles read it (review H1/M1/M2).
+- ROADMAP-v8 M1 classifier-accuracy guardrail gold labels — the router-accuracy guardrail was collected inside the retrieve closure and hardcoded every query's gold to `global_sensemaking`, so a correct `local_fact`/`multi_hop` prediction was scored a MISS and the reported accuracy was not real classifier accuracy. The guardrail is now measured ONCE over the unique eval cases (`collectClassifications`), each labeled with its TRUE `stratum` as gold (the datasets carry `stratum` per case). A previously-added graph clean-slate DELETE (misdiagnosed as fixing a deterministic collection collision) was reverted after verification showed the graph unique indexes are collection-scoped and each run uses a fresh unique collection — the original run-2 failure was transient, not a collision; the real idempotency fix (deleting the fixed-id corpus documents) is kept (review H1/M1).
 
 ## [0.0.0-rc.76] - 2026-07-14
 
