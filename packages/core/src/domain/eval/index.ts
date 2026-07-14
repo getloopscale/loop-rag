@@ -1,6 +1,7 @@
 /** Barrel for `looprag/eval` (M2 eval-harness). */
 export { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
 export { classifierMetrics, type ClassMetrics, type ClassificationReport } from './classifier-metrics.js';
+export { communityReportHitRate, isCommunityHit } from './community-hit.js';
 export { runEvaluation } from './evaluator.js';
 export { compareToBaseline, parseBaseline } from './baseline.js';
 export { fitLogLinear, percentile, project } from './curve-fit.js';
