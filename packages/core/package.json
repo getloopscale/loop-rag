@@ -146,6 +146,7 @@
     "db:generate": "drizzle-kit generate",
     "publish:check": "npm publish --dry-run --tag next",
     "eval:live": "node --import tsx eval/run-live.ts",
+    "eval:v8-scale": "node --import tsx eval/run-v8-scale-eval.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts"
   },
   "dependencies": {
