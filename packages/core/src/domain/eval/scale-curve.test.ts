@@ -92,6 +92,45 @@ describe('computeScaleCurve (pure fit + crossover threshold)', () => {
     expect(curve.note.toLowerCase()).toContain('no crossover');
   });
 
+  it('test_exactly_flat_trend_slope_zero_reports_no_crossover', () => {
+    // Arrange — every size has the IDENTICAL advantage → slope is exactly 0 (the plan's
+    // distinct `flat` branch, not merely `declining`). fitLogLinear over equal ys yields slope=0.
+    const points = [
+      { size: 4, advantageMean: 0.1, advantageStd: 0.01 },
+      { size: 8, advantageMean: 0.1, advantageStd: 0.01 },
+      { size: 16, advantageMean: 0.1, advantageStd: 0.01 },
+    ];
+
+    // Act
+    const curve = computeScaleCurve(points);
+
+    // Assert — a flat (non-rising) trend that is ALREADY positive: no crossover to solve.
+    // The slope<=0 guard fires before the crossover solve; advantage is positive everywhere.
+    expect(curve.fit).not.toBeNull();
+    expect(curve.fit!.slope).toBeCloseTo(0, 10);
+    expect(curve.crossoverThreshold).toBeNull();
+  });
+
+  it('test_crossover_literal_value_for_collinear_points', () => {
+    // Arrange — 3 points COLLINEAR in ln(size): advantage = 0.2885·ln(size) − 0.6, which is
+    // exactly 0 at ln(size)=ln(8) → the analytic crossover is T=8.0 and the fit is perfect (R²=1).
+    // A literal T assertion catches a fitLogLinear / crossover-solve regression that a
+    // self-recomputed `exp(-intercept/slope)` check cannot (it would move with a broken fit).
+    const points = [
+      { size: 4, advantageMean: -0.2, advantageStd: 0.01 },
+      { size: 8, advantageMean: 0.0, advantageStd: 0.01 },
+      { size: 16, advantageMean: 0.2, advantageStd: 0.01 },
+    ];
+
+    // Act
+    const curve = computeScaleCurve(points);
+
+    // Assert — perfect fit (R²=1) and the crossover lands on the hand-computed T=8.0.
+    expect(curve.rSquared).toBeCloseTo(1, 10);
+    expect(curve.crossoverThreshold).not.toBeNull();
+    expect(curve.crossoverThreshold!).toBeCloseTo(8.0, 6);
+  });
+
   it('test_crossover_outside_range_is_flagged_directional', () => {
     // Arrange — a shallow rising trend whose solved crossover sits far above the max tested size.
     const points = [
