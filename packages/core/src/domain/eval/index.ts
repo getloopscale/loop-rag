@@ -17,3 +17,4 @@ export type {
 } from './types.js';
 export { computeGateVerdict, GLOBAL_CONFIG, HYBRID_RERANK_CONFIG, GRAPH_BOUNDED_CONFIG, type GateVerdict } from './gate-verdict.js';
 export { aggregatePerStratum, type AggregatedStrata, type MeanStd, type PerStratumMetrics } from './aggregate-runs.js';
+export { computeM1Verdict, type M1Verdict, type M1VerdictOptions } from './m1-verdict.js';
