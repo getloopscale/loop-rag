@@ -148,6 +148,7 @@
     "eval:live": "node --import tsx eval/run-live.ts",
     "eval:v8-scale": "node --import tsx eval/run-v8-scale-eval.ts",
     "eval:v8-m1": "node --import tsx eval/run-v8-m1-hypothesis.ts",
+    "eval:v8-m2": "node --import tsx eval/run-v8-m2-scale-law.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts"
   },
   "dependencies": {
