@@ -244,17 +244,28 @@ async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult> {
   const llmProvider = createOpenAILlmProvider({ apiKey: process.env['OPENAI_API_KEY']! });
   const extractor = createLlmGraphExtractor({ llmProvider });
 
+  // V8_MAX_DOCS bounds the ingest PER corpus (both factoid + global stay represented) — the M0
+  // walking-skeleton run uses a small bound to stay within the ≤20-min/≤$5 budget; M1/M2 raise it (the
+  // scale-law sweep varies exactly this N). Unset = full corpus.
+  const maxDocs = Number.parseInt(process.env['V8_MAX_DOCS'] ?? '', 10);
+  const cap = <T>(xs: readonly T[]): readonly T[] =>
+    Number.isInteger(maxDocs) && maxDocs > 0 ? xs.slice(0, maxDocs) : xs;
   const docs = [
-    ...loadJson<CorpusFile>(FACTOID_CORPUS_PATH).documents,
-    ...loadJson<CorpusFile>(GLOBAL_CORPUS_PATH).documents,
+    ...cap(loadJson<CorpusFile>(FACTOID_CORPUS_PATH).documents),
+    ...cap(loadJson<CorpusFile>(GLOBAL_CORPUS_PATH).documents),
   ];
+  // Idempotent clean-slate: the corpus doc ids are FIXED (doc-2wiki-* / doc-dulce-*) and the
+  // documents/chunks tables key globally on them, so a prior run's rows would collide on
+  // chunks(document_id, index). Delete the corpus docs first (chunks + embeddings cascade) so the
+  // harness is re-runnable. These ids are exclusive to this eval corpus, so the delete is scoped + safe.
+  await infra.pool.query('DELETE FROM documents WHERE id = ANY($1)', [docs.map((d) => d.id)]);
   let chunks = 0;
   for (const doc of docs) {
     await pool.query(
       `INSERT INTO documents (id, collection_id, workspace_id, status, current_step, name, source_type, source_uri, size_bytes, chunk_count, metadata, errors) VALUES ($1,$2,'default','ready','done',$3,'raw','inline://x',0,1,'{}',ARRAY[]::text[]) ON CONFLICT (id) DO NOTHING`,
       [doc.id, collectionId, `${doc.id}.txt`],
     );
-    const chunkId = makeId('chunk');
+    const chunkId = makeId('chk');
     await pool.query(
       `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count) VALUES ($1,$2,'default',$3,0,$4,'{}',0) ON CONFLICT (id) DO NOTHING`,
       [chunkId, doc.id, collectionId, doc.text],
@@ -266,8 +277,12 @@ async function ingestV8Corpus(infra: IngestInfra): Promise<V8IngestResult> {
     );
     chunks += 1;
     await extractStage({ extractor, graphStore, pool }, { doc_id: doc.id, collection_id: collectionId });
-    await communitiesStage({ communityStore, pool, seed: '42' }, { doc_id: doc.id, collection_id: collectionId });
   }
+  // Build communities ONCE over the fully-ingested graph, not per-doc. communitiesStage re-clusters the
+  // WHOLE collection graph + replaceCommunities on every call, so a per-doc call is O(docs²) redundant
+  // (only the final community state matters for the eval); one call after extraction is O(docs) and yields
+  // the identical final communities. Found by the M0 skeleton run degenerating at ~O(docs²).
+  await communitiesStage({ communityStore, pool, seed: '42' }, { doc_id: docs[0]!.id, collection_id: collectionId });
   await communityReportsStage({ communityStore, llmProvider, embedder, pool }, { doc_id: docs[0]!.id, collection_id: collectionId });
 
   const communities = Number(
@@ -288,16 +303,24 @@ async function main(): Promise<void> {
   const { createGlobalRetriever, createVectorRetriever } = await import('../src/domain/retrievers/index.js');
   const { RetrieveParamsSchema } = await import('../src/contract/retrieval/retrieve-params.js');
 
-  const factoidDataset = loadJson<FactoidDataset>(FACTOID_PATH);
-  const globalDataset = loadJson<EvalDataset>(GLOBAL_PATH);
+  // V8_MAX_CASES bounds the number of eval cases MEASURED per dataset (each case = 2 real retrievals).
+  // The M0 skeleton run keeps it small to stay within budget; M1's rigorous measurement raises/removes it.
+  // Unset = all cases.
+  const maxCases = Number.parseInt(process.env['V8_MAX_CASES'] ?? '', 10);
+  const capCases = <D extends { cases: readonly unknown[] }>(d: D): D =>
+    Number.isInteger(maxCases) && maxCases > 0 ? { ...d, cases: d.cases.slice(0, maxCases) } : d;
+  const factoidDataset = capCases(loadJson<FactoidDataset>(FACTOID_PATH));
+  const globalDataset = capCases(loadJson<EvalDataset>(GLOBAL_PATH));
 
   const pool = new Pool({ connectionString: pgUri });
   const collectionId = makeId('col');
   try {
     await pool.query('INSERT INTO workspaces (id, name) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING', ['default', 'Default']);
     await pool.query(
-      `INSERT INTO collections (id, name, is_default, context_aware) VALUES ($1,'v8-scale-eval',false,false) ON CONFLICT (id) DO NOTHING`,
-      [collectionId],
+      // Unique per-run name — the collections table has a UNIQUE(workspace_id, name) constraint, so a
+      // fixed name would collide across repeated runs. Suffix with the run's collection id.
+      `INSERT INTO collections (id, name, is_default, context_aware) VALUES ($1,$2,false,false) ON CONFLICT (id) DO NOTHING`,
+      [collectionId, `v8-scale-eval-${collectionId}`],
     );
     const embedder = createOpenAIEmbedder();
     const global = createGlobalRetriever({ pool, embedder });
