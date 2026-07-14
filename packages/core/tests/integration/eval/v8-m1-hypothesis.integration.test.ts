@@ -8,8 +8,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { PerStratumMetrics } from '../../../src/domain/eval/index.js';
-import { runV8M1 } from '../../../eval/run-v8-m1-hypothesis.js';
+import type { EvalCase, PerStratumMetrics } from '../../../src/domain/eval/index.js';
+import type { QueryClass } from '../../../src/domain/query-classifier/index.js';
+import { collectClassifications, runV8M1 } from '../../../eval/run-v8-m1-hypothesis.js';
 
 /** A run where router-global crushes vector and factoid does not regress → a GO over the runs. */
 function goRun(gR: number): PerStratumMetrics {
@@ -64,5 +65,51 @@ describe('v8-m1-hypothesis integration (injected fakes)', () => {
     expect(result.aggregated['global_sensemaking']?.['global_hit_rate_router']?.mean).toBeCloseTo(0.7, 10);
     // No classifications passed → no classifier report (honest absence, not fabricated).
     expect(result.classifier).toBeUndefined();
+  });
+});
+
+describe('collectClassifications (H1 guardrail gold labels)', () => {
+  const caseOf = (id: string, question: string, stratum: EvalCase['stratum']): EvalCase => ({
+    id,
+    question,
+    gold_chunk_ids: [],
+    ...(stratum === undefined ? {} : { stratum }),
+  });
+
+  it('labels each case with its TRUE stratum as gold, once — never hardcoded global_sensemaking', async () => {
+    // Arrange — mixed strata; classify echoes a per-question predicted class.
+    const cases: EvalCase[] = [
+      caseOf('c1', 'a factoid', 'local_fact'),
+      caseOf('c2', 'a sensemaking', 'global_sensemaking'),
+      caseOf('c3', 'a multihop', 'multi_hop'),
+    ];
+    const predicted: Record<string, QueryClass> = {
+      'a factoid': 'local_fact',
+      'a sensemaking': 'multi_hop', // a MISS — but gold must be the case's true stratum, not global
+      'a multihop': 'multi_hop',
+    };
+    const classify = (q: string): Promise<QueryClass> => Promise.resolve(predicted[q]!);
+
+    // Act
+    const pairs = await collectClassifications(cases, classify);
+
+    // Assert — one pair per unique case, gold = the case's TRUE stratum (not 'global_sensemaking').
+    expect(pairs).toEqual([
+      { gold: 'local_fact', predicted: 'local_fact' },
+      { gold: 'global_sensemaking', predicted: 'multi_hop' },
+      { gold: 'multi_hop', predicted: 'multi_hop' },
+    ]);
+    // A correct local_fact prediction is scored a HIT — not a miss against a wrong global gold.
+    expect(pairs[0]).toEqual({ gold: 'local_fact', predicted: 'local_fact' });
+  });
+
+  it('skips cases with no declared stratum (no fabricated gold)', async () => {
+    const cases: EvalCase[] = [caseOf('c1', 'q1', 'local_fact'), caseOf('c2', 'q2', undefined)];
+    const classify = (): Promise<QueryClass> => Promise.resolve('local_fact');
+
+    const pairs = await collectClassifications(cases, classify);
+
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]).toEqual({ gold: 'local_fact', predicted: 'local_fact' });
   });
 });
