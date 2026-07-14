@@ -147,6 +147,7 @@
     "publish:check": "npm publish --dry-run --tag next",
     "eval:live": "node --import tsx eval/run-live.ts",
     "eval:v8-scale": "node --import tsx eval/run-v8-scale-eval.ts",
+    "eval:v8-m1": "node --import tsx eval/run-v8-m1-hypothesis.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts"
   },
   "dependencies": {
