@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- ROADMAP-v8 M2 scale-law curve: pure `computeScaleCurve` — given ≥2 (corpus-size, global-advantage) points (advantage = router-global community-hit − vector community-hit, the M1 metric), fits the advantage-vs-size trend with the shipped `fitLogLinear` (log-linear in ln(size), Rule 9 — reused, not reinvented), reports r², and solves the crossover threshold T (the size where the fitted advantage crosses 0) as the closed-form `N = exp(-intercept/slope)`. Honest null + note for every degenerate case: <2/degenerate points, a flat/declining trend, advantage already positive across the whole range ("global already ahead"), a solved T outside the tested range (flagged "directional"), and a low-r² fit (flagged "directional, not definitive", floor 0.5 mirroring `scale-bench`). Pure + deterministic, re-exported from `looprag/eval` (v8 M2 T1.1).
 
 ### Changed
 
