@@ -51,6 +51,22 @@ describe('createGlobalRetriever', () => {
     expect(out[0]!.document_id).toBe('doc-1'); // mapped to representative source doc
   });
 
+  it('test_global_retriever_defaults_to_level_zero', async () => {
+    // ROADMAP-v8 M5 — the DEFAULT (no allLevels) MUST keep the production `c.level = 0` filter.
+    const { pool, query } = fakePool({ reports: [] });
+    await createGlobalRetriever({ pool, embedder: fakeEmbedder() }).retrieve(params);
+    const sql = String(query.mock.calls.find((c) => String(c[0]).includes('FROM graph_communities'))![0]);
+    expect(sql).toContain('c.level = 0');
+  });
+
+  it('test_global_retriever_all_levels_drops_level_filter', async () => {
+    // ROADMAP-v8 M5 — allLevels:true retrieves ALL Louvain levels (no `c.level = 0` filter).
+    const { pool, query } = fakePool({ reports: [] });
+    await createGlobalRetriever({ pool, embedder: fakeEmbedder(), allLevels: true }).retrieve(params);
+    const sql = String(query.mock.calls.find((c) => String(c[0]).includes('FROM graph_communities'))![0]);
+    expect(sql).not.toContain('c.level = 0');
+  });
+
   it('maps_report_to_representative_document_with_most_provenance_chunks', async () => {
     const { pool } = fakePool({
       reports: [{ id: 'c0', text: 'S', community_key: '0:0', source_chunk_ids: ['ch1', 'ch2', 'ch3'], score: 0.8 }],
