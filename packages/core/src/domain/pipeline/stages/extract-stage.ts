@@ -131,7 +131,18 @@ export async function extractStage(
     if (edgeInputs.length > 0) edge_count += await deps.graphStore.upsertEdges(scope, edgeInputs);
   }
 
+  // ROADMAP-v8 M4 — the sha-cache hit-rate: reused / (generated + reused). Omitted (undefined, never
+  // NaN) at 0 chunks; conditionally spread to satisfy exactOptionalPropertyTypes.
+  const processed = generated + reused;
   return deps.cacheKey !== undefined
-    ? { entity_count, edge_count, generated, reused, tokensUsed, halted }
+    ? {
+        entity_count,
+        edge_count,
+        generated,
+        reused,
+        tokensUsed,
+        halted,
+        ...(processed > 0 ? { cache_hit_rate: reused / processed } : {}),
+      }
     : { entity_count, edge_count };
 }
