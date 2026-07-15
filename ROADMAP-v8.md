@@ -257,18 +257,18 @@ trace. Extend the dogfood catalog with a scale scenario.
 
 ---
 
-## M8 — [ ] North-star proof + release
+## M8 — [x] North-star proof + release
 
 **Objective:** Aggregate the v8 corpus-scale evidence into the north-star verdict and release. State plainly:
 did global beat vector at scale (GO — with the threshold T and the productionized posture), or not (honest
 falsification → FUNDAMENTAL_RETHINK, the v9 pivot recommended). Cut the release; close the v8 audit trail.
 
 **Definition of Done:**
-- [ ] The north-star verdict: router-auto-selected `global_sensemaking` recall vs vector at scale, with the corpus size + margin + regression status — MET (global proven at scale) or an honest falsification with the evidence.
-- [ ] The v8 story consolidated (M0–M7 outcomes) into a release CHANGELOG section + a dated summary audit.
-- [ ] On GO: the productionized posture (per-collection size-gated relax) documented as the shipped capability. On NO-GO: the FUNDAMENTAL_RETHINK ADR + the v9 pivot recommendation are the shipped artifacts.
-- [ ] Release cut (`cycle-release`): tag + GitHub release; ROADMAP-v8 M8 flipped `[x]` → v8 COMPLETE.
-- [ ] Wiring triad: the north-star is computed from the committed harness (not hand-tallied); the release traces to a READY_TO_MERGE review; reproducible.
+- [x] The north-star verdict: router-auto-selected `global_sensemaking` recall vs vector at scale, with the corpus size + margin + regression status — MET (global proven at scale) or an honest falsification with the evidence. — **NORTH_STAR_INCONCLUSIVE** (`.claude/knowledge-base/audits/v8-m8-northstar-2026-07-15.md`): proxy grows with scale but coverage-not-quality (M5) + gold favors vector (v7-M7) + not true scale.
+- [x] The v8 story consolidated (M0–M7 outcomes) into a release CHANGELOG section + a dated summary audit. — CHANGELOG `[0.0.0-rc.80]` + the M8 north-star audit.
+- [x] On GO: the productionized posture documented. On NO-GO: the FUNDAMENTAL_RETHINK ADR + v9 pivot. — INCONCLUSIVE (ADR 0006 CONDITIONAL GO): thin-GO-path (M4 ingest + M6 fail-closed gate + M7 observability) documented as shipped; v9 answer-quality-at-scale eval recommended.
+- [x] Release cut (`cycle-release`): tag + GitHub release; ROADMAP-v8 M8 flipped `[x]` → v8 COMPLETE. — PR #116 merged (dea3167); tag `v0.0.0-rc.80`; release published; M8 flipped.
+- [x] Wiring triad: the north-star is computed from the committed harness (not hand-tallied); the release traces to a READY_TO_MERGE review; reproducible. — `computeNorthStarVerdict` + `eval:v8-m8`; review `v8-m8-northstar-review-2026-07-15.md`.
 
 **Dependencies:** M7 (dogfood), and the branch-relevant milestones (M4–M6 on GO / M3+M4 evidence on NO-GO).
 **milestone_id:** `M8`
