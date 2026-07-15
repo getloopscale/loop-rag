@@ -49,6 +49,13 @@ export interface BuildDefaultStageExecutorDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly logger: DrainLogger;
   /**
+   * ROADMAP-v8 M4 — an optional SHARED token bucket. The worker now builds a per-job stage executor
+   * (fresh extraction usage sink per job); the embedding-rate token bucket MUST stay shared across
+   * those per-job executors, else N jobs get N independent full-burst buckets (rate ceiling × N).
+   * When absent (dogfood / tests), each executor builds its own default bucket (back-compat).
+   */
+  readonly tokenBucket?: TokenBucket;
+  /**
    * r4-api-dogfood-live-foundation: optional explicit embedder (DIP seam). When
    * provided, used instead of `selectEmbedder({env})` — lets the dogfood runner
    * inject a metering embedder so ingest + query token usage flow through one
@@ -124,7 +131,9 @@ function parsePositiveEnv(
   return parsed;
 }
 
-function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
+// ROADMAP-v8 M4 — exported so the worker can build ONE shared bucket at boot and inject it into
+// every per-job stage executor (keeping the embedding-rate ceiling shared, not multiplied per job).
+export function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
   const ratePerMinute = parsePositiveEnv(env, 'LOOPKNOWLEDGE_EMBED_RPM', 3000);
   const burst = parsePositiveEnv(env, 'LOOPKNOWLEDGE_EMBED_BURST', 100);
   return createTokenBucket({ ratePerMinute, burst });
@@ -133,7 +142,9 @@ function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
 export function buildDefaultStageExecutor(
   deps: BuildDefaultStageExecutorDeps,
 ): ExecuteStageFn {
-  const tokenBucket = defaultBucket(deps.env);
+  // ROADMAP-v8 M4 — reuse the injected SHARED bucket when the worker passes one (so per-job
+  // executors share one embedding-rate ceiling); otherwise build the default (dogfood/tests).
+  const tokenBucket = deps.tokenBucket ?? defaultBucket(deps.env);
   const loader = createTxtLoader();
   // ROADMAP-v2 M3 — replays structured chunks persisted at upload for hi-res
   // (office/pdf) docs, preserving per-chunk content_type (table/image).
@@ -304,6 +315,9 @@ export function buildDefaultStageExecutor(
                   graph_extraction_llm_edges: extractResult.edge_count,
                   graph_extraction_llm_generated: extractResult.generated ?? 0,
                   graph_extraction_llm_reused: extractResult.reused ?? 0,
+                  // ROADMAP-v8 M4 (review XV-1): the sha-cache hit-rate as a production-observable
+                  // runtime metric (null when 0 chunks) — closes DoD-3 "reported" at runtime.
+                  graph_extraction_llm_cache_hit_rate: extractResult.cache_hit_rate ?? null,
                   graph_extraction_llm_tokens: extractResult.tokensUsed ?? 0,
                   graph_extraction_llm_halted: extractResult.halted ?? false,
                 },

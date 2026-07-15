@@ -223,6 +223,34 @@ describe('extractStage — LLM cache + ceiling (ROADMAP-v6 M1 T2.1)', () => {
     expect(c.calls()).toBe(3); // exactly one new call
   });
 
+  it('test_cache_hit_rate_is_reused_over_total', async () => {
+    // ROADMAP-v8 M4 — one miss + one hit → cache_hit_rate === reused/(generated+reused) === 0.5.
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage);
+    const base = { extractor: c.extractor, graphStore: store, cacheKey: (t: string) => `sha_${t}`, lastUsage };
+    await extractStage({ ...base, pool: stubPoolMulti(['Ada', 'Babbage']) as never }, { doc_id: 'd', collection_id: 'col_1' });
+    const res = await extractStage(
+      { ...base, pool: stubPoolMulti(['Ada', 'Babbage EDITED']) as never },
+      { doc_id: 'd', collection_id: 'col_1' },
+    );
+    // Arrange gave 1 generated + 1 reused; Assert the computed ratio.
+    expect(res.cache_hit_rate).toBe(0.5);
+  });
+
+  it('test_cache_hit_rate_undefined_when_no_chunks', async () => {
+    // ROADMAP-v8 M4 — zero chunks processed → cache_hit_rate is undefined, NEVER NaN (no div-by-zero).
+    const store = cachingStore();
+    const lastUsage = { total: 0 };
+    const c = countingExtractor(lastUsage);
+    const res = await extractStage(
+      { extractor: c.extractor, graphStore: store, pool: stubPoolMulti([]) as never, cacheKey: (t: string) => `sha_${t}`, lastUsage },
+      { doc_id: 'd', collection_id: 'col_1' },
+    );
+    expect(res.cache_hit_rate).toBeUndefined();
+    expect(Number.isNaN(res.cache_hit_rate as number)).toBe(false);
+  });
+
   it('test_token_cap_zero_halts_before_the_first_extraction', async () => {
     const store = cachingStore();
     const lastUsage = { total: 0 };

@@ -109,7 +109,7 @@ graded gold), and produce ONE repeatable measurement run.
 
 ---
 
-## M1 — [ ] The hypothesis test: global vs vector at scale (GO/NO-GO)
+## M1 — [x] The hypothesis test: global vs vector at scale (GO/NO-GO)
 
 **Objective:** Run the experiment v5-v7 deferred — measure ROUTER-auto-selected `strategy:'global'` recall
 vs always-vector on the `global_sensemaking` stratum of the scale corpus, with the `local_fact` /
@@ -177,6 +177,8 @@ last-write sink under `batchSize>1`, per `extract-stage.ts`), extraction sha-cac
 cost/wall-clock envelope for ingesting T documents. THIN: bound and parallelize the existing worker, do not
 build a distributed tier.
 
+> **v8 branch (M3 D1): CONDITIONAL GO** — M4 EXECUTES on the thin GO-path (bound the corpus-scale extraction cost + wall-clock; concurrency-safe worker). Valuable regardless of the final answer-quality verdict. See `.claude/knowledge-base/adrs/0006-v8-corpus-scale-global-verdict.md`.
+
 **Definition of Done:**
 - [ ] Corpus-scale ingest (T docs) completes within a declared cost ceiling (USD per 1k chunks) and wall-clock budget, both measured + committed.
 - [ ] The production ingest worker's LLM extraction is concurrency-safe under `batchSize>1` (per-job extractor + usage sink — closes the contract `extract-stage.ts` documents; the v8 dogfood runner already proved the pattern).
@@ -198,6 +200,8 @@ corpus-level questions). At scale the calculus may flip: a big corpus may need t
 summarize sub-themes a single level-0 report cannot. Measure whether multi-level community reports beat
 level-0-only for global-sensemaking AT SCALE, feeding the same Louvain hierarchy.
 
+> **v8 branch (M3 D1): CONDITIONAL GO** — M5 EXECUTES on the thin GO-path (revisit hierarchical community-report quality at scale; production `c.level` policy changes ONLY on evidence, v7-M4 discipline). See `.claude/knowledge-base/adrs/0006-v8-corpus-scale-global-verdict.md`.
+
 **Definition of Done:**
 - [ ] Per-level retrieval (`global_l0` vs `global_all` / multi-level) measured on the scale corpus's global stratum, mean ± std dev over ≥ 3 runs.
 - [ ] The verdict: does multi-level beat level-0 at scale (reversing the v7-M4 small-corpus finding), or does level-0 still win? Production retriever's `c.level` policy changed ONLY if the evidence says so (v7-M4 discipline).
@@ -218,6 +222,8 @@ vs always-vector — and, if global wins above the M2 threshold T, RELAX the opt
 corpus-size-gated default (a collection whose size ≥ T and whose measured global-advantage > 0 gets global
 auto-selected by default), never a blanket flip, always fail-closed. If NO-GO, STAY (as v7-M7 did) with the
 scale evidence recorded.
+
+> **v8 branch (M3 D1): CONDITIONAL GO** — M6 is the relax GATE, and it stays FAIL-CLOSED / per-collection / size + measured-advantage-gated, AND additionally gated on M8's answer-quality validation at scale not contradicting the community-hit proxy (the ADR's INCONCLUSIVE-on-answer-quality condition). Never a blanket global default. See `.claude/knowledge-base/adrs/0006-v8-corpus-scale-global-verdict.md`.
 
 **Definition of Done:**
 - [ ] A verdict audit at scale: RELAX or STAY, evidence-backed, with the per-stratum + per-corpus-size table (not a blanket flip — Rule 3 + Rule 4).
