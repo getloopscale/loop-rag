@@ -238,7 +238,7 @@ scale evidence recorded.
 
 ---
 
-## M7 — [ ] Live dogfood at scale + scale observability
+## M7 — [x] Live dogfood at scale + scale observability
 
 **Objective:** Dogfood the corpus-scale capability (whichever verdict) through the real surfaces
 (HTTP + SDK + MCP), and add the observability the scale regime needs: extraction cost, community-build
@@ -246,10 +246,10 @@ wall-clock, per-collection corpus size + global-advantage signal, and (on RELAX)
 trace. Extend the dogfood catalog with a scale scenario.
 
 **Definition of Done:**
-- [ ] A new dogfood scenario ingests a bounded scale corpus + asks a global-sensemaking question end-to-end through the real surfaces (real HTTP + Postgres + OpenAI), asserting the M6 posture behavior (global auto-selected on a ≥T collection OR the STAY behavior).
-- [ ] Scale observability metrics exposed on `/v1/analytics` (or the existing analytics surface): extraction cost per collection, community count/level, corpus-size signal.
-- [ ] The dogfood evidence file committed; the scale scenario added to the catalog (reusing the concurrency-safe runner from v8-dogfood + #110's list-robustness if resolved).
-- [ ] Wiring triad: the scenario runs in the catalog; the metrics are observed non-zero; evidence persisted.
+- [x] A new dogfood scenario ingests a bounded scale corpus + asks a global-sensemaking question end-to-end through the real surfaces (real HTTP + Postgres + OpenAI), asserting the M6 posture behavior (global auto-selected on a ≥T collection OR the STAY behavior). — `s021-scale-observability` DOGFOOD_PASS 8/8 ×2 runs (router auto-selects global; global fail-closes safely).
+- [x] Scale observability metrics exposed on `/v1/analytics` (or the existing analytics surface): extraction cost per collection, community count/level, corpus-size signal. — `GET /v1/analytics?collection_id=X` `scale` section: `extraction.tokens` (SUM graph_extraction_cache), `communities` count/level, `corpus` docs/chunks. All from persisted columns.
+- [x] The dogfood evidence file committed; the scale scenario added to the catalog. — `.claude/knowledge-base/dogfood/v8-m7-scale-observability-2026-07-15.md`; scenario in the runner glob.
+- [x] Wiring triad: the scenario runs in the catalog; the metrics are observed non-zero; evidence persisted. — LIVE communities 6–21, chunks 4, extraction.tokens 7280–10041; evidence committed.
 
 **Dependencies:** M4 (scale ingest), M6 (posture decision).
 **milestone_id:** `M7`
