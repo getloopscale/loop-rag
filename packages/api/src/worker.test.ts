@@ -73,7 +73,8 @@ describe('setupWorker', () => {
   it('boots queue.start() + queue.work(INGEST_DOCUMENT, batchedHandler) — pg-boss v10 work() takes (name, handler); retryLimit lives on SEND options at T4.2', async () => {
     type BatchHandler = (jobs: { id: string; data: { doc_id: string; workspace_id: string } }[]) => Promise<unknown>;
     const start = vi.fn(async () => undefined);
-    const work = vi.fn<(name: string, handler: BatchHandler) => Promise<string>>(
+    // ROADMAP-v8 M4: work() now takes (name, { batchSize }, handler) — the batchSize WorkOption.
+    const work = vi.fn<(name: string, opts: { batchSize: number }, handler: BatchHandler) => Promise<string>>(
       async () => 'subscription-id',
     );
     const stop = vi.fn(async () => undefined);
@@ -92,8 +93,9 @@ describe('setupWorker', () => {
 
     expect(start).toHaveBeenCalledOnce();
     expect(work).toHaveBeenCalledOnce();
-    const [jobName, registered] = work.mock.calls[0]!;
+    const [jobName, opts, registered] = work.mock.calls[0]!;
     expect(jobName).toBe('ingest_document');
+    expect(opts).toEqual({ batchSize: 1 }); // default sequential batchSize
     // Verify batch adapter wraps single handler — invoking the registered
     // batch handler with a 2-job array calls singleHandler twice in order.
     await registered([
@@ -103,6 +105,83 @@ describe('setupWorker', () => {
     expect(singleHandler).toHaveBeenCalledTimes(2);
     expect(singleHandler).toHaveBeenNthCalledWith(1, { id: 'job-a', data: { doc_id: 'doc_1', workspace_id: 'default' } });
     expect(singleHandler).toHaveBeenNthCalledWith(2, { id: 'job-b', data: { doc_id: 'doc_2', workspace_id: 'default' } });
+  });
+
+  it('test_concurrent_jobs_have_isolated_usage_sinks', async () => {
+    // ROADMAP-v8 M4 — with a handlerFactory + batchSize>1, each job gets a FRESH handler (its own
+    // extraction usage sink). Two concurrent jobs must write into DISTINCT sinks (no cross-write).
+    type BatchHandler = (jobs: { id: string; data: { doc_id: string; workspace_id: string } }[]) => Promise<unknown>;
+    const work = vi.fn<(name: string, opts: { batchSize: number }, handler: BatchHandler) => Promise<string>>(
+      async () => 'sub',
+    );
+    const queue = { start: vi.fn(async () => undefined), work, stop: vi.fn(async () => undefined) } as unknown as PgBoss;
+    const sinks: { total: number }[] = [];
+    const handlerFactory = (): ((job: { id: string; data: { doc_id: string; workspace_id: string } }) => Promise<void>) => {
+      const sink = { total: 0 }; // PER JOB
+      sinks.push(sink);
+      return async (job) => {
+        sink.total = job.data.doc_id === 'doc_1' ? 111 : 222; // each job writes into ITS OWN sink
+      };
+    };
+
+    await setupWorker({
+      pool: { end: vi.fn() } as unknown as Pool,
+      queue,
+      handler: vi.fn(),
+      handlerFactory,
+      batchSize: 2,
+      logger: makeLogger(),
+      setupDrain: vi.fn(),
+    });
+
+    const [, opts, registered] = work.mock.calls[0]!;
+    expect(opts).toEqual({ batchSize: 2 });
+    await registered([
+      { id: 'job-a', data: { doc_id: 'doc_1', workspace_id: 'default' } },
+      { id: 'job-b', data: { doc_id: 'doc_2', workspace_id: 'default' } },
+    ]);
+    // Isolation proof: a fresh sink per job, and each holds ONLY its own job's value (no lost-update).
+    expect(sinks).toHaveLength(2);
+    expect(sinks[0]!.total).toBe(111);
+    expect(sinks[1]!.total).toBe(222);
+  });
+
+  it('test_all_handlers_run_before_the_batch_surfaces_an_aggregate_error', async () => {
+    // ROADMAP-v8 M4 (EC-1, corrected per review CONC-M4-01) — pg-boss v10 fails a batch ALL-OR-NOTHING,
+    // so `allSettled` isolates EXECUTION, not pg-boss retry: every job's handler RUNS to completion (its
+    // doc-status side effects persist) even when a sibling throws, and the batch then surfaces an
+    // AggregateError of the failures. This asserts the execution-isolation half (the healthy sibling ran).
+    type BatchHandler = (jobs: { id: string; data: { doc_id: string; workspace_id: string } }[]) => Promise<unknown>;
+    const work = vi.fn<(name: string, opts: { batchSize: number }, handler: BatchHandler) => Promise<string>>(
+      async () => 'sub',
+    );
+    const queue = { start: vi.fn(async () => undefined), work, stop: vi.fn(async () => undefined) } as unknown as PgBoss;
+    const completed: string[] = [];
+    const handlerFactory = (): ((job: { id: string; data: { doc_id: string; workspace_id: string } }) => Promise<void>) =>
+      async (job) => {
+        if (job.data.doc_id === 'doc_fail') throw new Error('boom');
+        completed.push(job.id);
+      };
+
+    await setupWorker({
+      pool: { end: vi.fn() } as unknown as Pool,
+      queue,
+      handler: vi.fn(),
+      handlerFactory,
+      batchSize: 2,
+      logger: makeLogger(),
+      setupDrain: vi.fn(),
+    });
+
+    const [, , registered] = work.mock.calls[0]!;
+    await expect(
+      registered([
+        { id: 'job-fail', data: { doc_id: 'doc_fail', workspace_id: 'default' } },
+        { id: 'job-ok', data: { doc_id: 'doc_ok', workspace_id: 'default' } },
+      ]),
+    ).rejects.toThrow(AggregateError);
+    // The healthy sibling still ran to completion despite the sibling's throw.
+    expect(completed).toEqual(['job-ok']);
   });
 
   it('passes drainables to setupGracefulDrain in correct order [queue.stop, pool.end]', async () => {

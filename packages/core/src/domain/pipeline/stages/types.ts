@@ -71,6 +71,11 @@ export interface ExtractResult {
   tokensUsed?: number;
   /** ROADMAP-v6 M1 — true when the per-run token ceiling halted extraction (fail-closed). */
   halted?: boolean;
+  /**
+   * ROADMAP-v8 M4 — the extraction sha-cache hit-rate this run: `reused / (generated + reused)`.
+   * `undefined` when no chunks were processed (generated + reused === 0) — never NaN.
+   */
+  cache_hit_rate?: number;
 }
 
 /**

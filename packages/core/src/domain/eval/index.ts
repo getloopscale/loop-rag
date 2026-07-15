@@ -19,3 +19,4 @@ export { computeGateVerdict, GLOBAL_CONFIG, HYBRID_RERANK_CONFIG, GRAPH_BOUNDED_
 export { aggregatePerStratum, type AggregatedStrata, type MeanStd, type PerStratumMetrics } from './aggregate-runs.js';
 export { computeM1Verdict, type M1Verdict, type M1VerdictOptions } from './m1-verdict.js';
 export { computeScaleCurve, R2_FLOOR, type ScaleCurveResult, type ScalePointAdvantage } from './scale-curve.js';
+export { computeM5Verdict, renderM5Table, type M5Verdict, type M5VerdictOptions, type M5VerdictResult } from './m5-verdict.js';
