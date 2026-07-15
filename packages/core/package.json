@@ -151,6 +151,7 @@
     "eval:v8-m2": "node --import tsx eval/run-v8-m2-scale-law.ts",
     "eval:v8-m5": "node --import tsx eval/run-v8-m5-hierarchical.ts",
     "eval:v8-m6": "node --import tsx eval/run-v8-m6-posture.ts",
+    "eval:v8-m8": "node --import tsx eval/run-v8-m8-northstar.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts"
   },
   "dependencies": {
