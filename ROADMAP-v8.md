@@ -129,7 +129,7 @@ vector at scale?
 
 ---
 
-## M2 — [ ] Scale-law diagnostic: global-advantage vs corpus size
+## M2 — [x] Scale-law diagnostic: global-advantage vs corpus size
 
 **Objective:** Turn the v7 reopen trigger ("a larger corpus") from a hunch into a measured threshold.
 `/analysis`-grade: measure the router-global-minus-vector `global_sensemaking` advantage as a function of
@@ -149,7 +149,7 @@ the corpus size (if any) at which global overtakes vector.
 
 ---
 
-## M3 — [ ] Verdict fork: productionize (GO) or FUNDAMENTAL_RETHINK (NO-GO)
+## M3 — [x] Verdict fork: productionize (GO) or FUNDAMENTAL_RETHINK (NO-GO)
 
 **Objective:** Consolidate M1 + M2 into the v8 decision, with an ADR. This milestone ALWAYS executes and
 ALWAYS produces the decision document; it is the explicit fork the roadmap branches on. GO → global beats
@@ -169,7 +169,7 @@ record STAY + the de-emphasis).
 
 ---
 
-## M4 — [ ] Corpus-scale ingest throughput + cost bound
+## M4 — [x] Corpus-scale ingest throughput + cost bound
 
 **Objective (GO-gated; NO-GO records cost as rethink input):** Make corpus-scale ingest feasible and
 bounded — concurrency-safe LLM extraction (the v8-dogfood lesson: a per-job usage sink, never a shared
@@ -192,7 +192,7 @@ build a distributed tier.
 
 ---
 
-## M5 — [ ] Community-report quality at scale (hierarchical revisited)
+## M5 — [x] Community-report quality at scale (hierarchical revisited)
 
 **Objective (GO-gated):** Revisit the v7-M4 hierarchical-communities NO-GO — which found multi-level
 reports WORSE than level-0 on the SMALL corpus (finer L1/L2 reports out-rank the coarse reports that answer
