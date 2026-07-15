@@ -25,7 +25,14 @@ import type { Retriever, VectorRetrieverOptions } from './types.js';
 import { EMBEDDINGS_DIM } from './vector-retriever.js';
 
 /** Global retriever options — the pool + the query embedder (same seam as the vector retriever). */
-export type GlobalRetrieverOptions = Pick<VectorRetrieverOptions, 'pool' | 'embedder'>;
+export type GlobalRetrieverOptions = Pick<VectorRetrieverOptions, 'pool' | 'embedder'> & {
+  /**
+   * ROADMAP-v8 M5 — when true, retrieve community reports from ALL Louvain levels (drop the
+   * `c.level = 0` filter). Default (absent/false) keeps the production coarsest-level-only policy
+   * byte-identical. A COMPOSITION-time knob (which retriever is wired), not a per-request param.
+   */
+  readonly allLevels?: boolean;
+};
 
 interface RawReportRow {
   id: string;
@@ -41,6 +48,10 @@ interface RawReportRow {
  */
 export function createGlobalRetriever(opts: GlobalRetrieverOptions): Retriever {
   const { pool, embedder } = opts;
+  // ROADMAP-v8 M5 — the level policy is fixed at composition time. Default: coarsest level only
+  // (`c.level = 0`, production). allLevels:true drops the filter (all Louvain levels). Static string,
+  // no user input → no injection.
+  const levelFilter = opts.allLevels === true ? '' : 'AND c.level = 0';
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
@@ -66,7 +77,7 @@ export function createGlobalRetriever(opts: GlobalRetrieverOptions): Retriever {
            FROM graph_communities c
            WHERE ($2::text IS NULL OR c.workspace_id = $2)
              AND ($3::text IS NULL OR c.collection_id = $3)
-             AND c.embedding IS NOT NULL AND c.summary IS NOT NULL AND c.level = 0
+             AND c.embedding IS NOT NULL AND c.summary IS NOT NULL ${levelFilter}
            ORDER BY c.embedding <=> $1::vector ASC, c.id ASC
            LIMIT $4`,
           [

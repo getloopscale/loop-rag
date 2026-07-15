@@ -9,7 +9,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { runV8M2 } from '../../../eval/run-v8-m2-scale-law.js';
+import { combineAdvantageStd, renderAudit, runV8M2 } from '../../../eval/run-v8-m2-scale-law.js';
+import type { AggregatedStrata } from '../../../src/domain/eval/index.js';
 
 describe('v8-m2-scale-law integration (injected fakes)', () => {
   it('v8_m2_emits_crossover_threshold_or_none', async () => {
@@ -63,5 +64,72 @@ describe('v8-m2-scale-law integration (injected fakes)', () => {
     expect(result.curve.fit).toBeNull();
     expect(result.curve.crossoverThreshold).toBeNull();
     expect(result.curve.note.length).toBeGreaterThan(0);
+  });
+});
+
+describe('renderAudit (pure — the runtime-evidence renderer)', () => {
+  it('v8_m2_renderAudit_omits_insufficient_banner_when_two_or_more_sizes', async () => {
+    // Arrange — a 3-size sweep (≥2 usable).
+    const measureAt = (size: number): Promise<{ advantageMean: number; advantageStd: number }> =>
+      Promise.resolve({ advantageMean: size === 4 ? 0.1 : size === 8 ? 0.2 : 0.3, advantageStd: 0.02 });
+    const result = await runV8M2({ measureAt, sizes: [4, 8, 16] });
+
+    // Act
+    const audit = renderAudit(result, '2026-07-14');
+
+    // Assert — the header + reproduction line render; NO insufficient-sizes banner for ≥2 sizes.
+    expect(audit).toContain('# ROADMAP-v8 M2 scale-law');
+    expect(audit).toContain('Usable sizes: 3');
+    expect(audit).toContain('Reproduce:');
+    expect(audit).not.toContain('INSUFFICIENT SIZES');
+  });
+
+  it('v8_m2_renderAudit_shows_insufficient_banner_when_fewer_than_two_usable', async () => {
+    // Arrange — only 1 size succeeds → the honest "not a rigorous claim" banner (plan Failure-scenarios).
+    const measureAt = (size: number): Promise<{ advantageMean: number; advantageStd: number }> =>
+      size === 4
+        ? Promise.resolve({ advantageMean: 0.1, advantageStd: 0.02 })
+        : Promise.reject(new Error('extraction timeout'));
+    const result = await runV8M2({ measureAt, sizes: [4, 8, 16] });
+
+    // Act
+    const audit = renderAudit(result, '2026-07-14');
+
+    // Assert — the banner fires and is honest about non-rigour.
+    expect(audit).toContain('INSUFFICIENT SIZES');
+    expect(audit).toContain('NOT a rigorous claim');
+    expect(audit).toContain('Usable sizes: 1');
+  });
+});
+
+describe('combineAdvantageStd (pure error-propagation of the advantage std)', () => {
+  const mk = (routerStd: number, vectorStd: number): AggregatedStrata =>
+    ({
+      global_sensemaking: {
+        global_hit_rate_router: { mean: 0, std: routerStd },
+        vector_hit_rate: { mean: 0, std: vectorStd },
+      },
+    }) as unknown as AggregatedStrata;
+
+  it('combines_two_stds_as_sqrt_of_sum_of_squares', () => {
+    // Arrange — router std 0.3, vector std 0.4 → sqrt(0.09+0.16)=0.5.
+    // Act + Assert
+    expect(combineAdvantageStd(mk(0.3, 0.4))).toBeCloseTo(0.5, 12);
+  });
+
+  it('returns_zero_when_both_stds_are_zero_single_run', () => {
+    // Arrange — a single successful run per path → population std 0 both sides.
+    // Act + Assert
+    expect(combineAdvantageStd(mk(0, 0))).toBe(0);
+  });
+
+  it('defaults_missing_global_stratum_to_zero_not_nan', () => {
+    // Arrange — the global_sensemaking stratum is absent (e.g., no successful global run).
+    const aggregated = {} as unknown as AggregatedStrata;
+    // Act
+    const std = combineAdvantageStd(aggregated);
+    // Assert — 0, never NaN (no silent NaN propagation into the artifact).
+    expect(std).toBe(0);
+    expect(Number.isNaN(std)).toBe(false);
   });
 });
