@@ -42,6 +42,24 @@ describe('v8-m5 hierarchical driver (injected fakes)', () => {
     const result = await runV8M5({ measureLevel, runs: 3, onRunError: () => {} });
     expect(result.runsAll).toBe(1); // 2 excluded
     expect(result.flag).toBe('insufficient_runs');
+    // DEBT-2: under insufficient_runs the driver MUST NOT leak a definitive per-level policy — a
+    // consumer keying on `verdict.verdict` would otherwise read a CHANGE/STAY the guard meant to suppress.
+    expect(result.verdict.verdict).toBe('INSUFFICIENT_RUNS');
+  });
+
+  it('test_v8_m5_render_audit_marks_insufficient_verdict', async () => {
+    // The rendered audit must surface the INSUFFICIENT_RUNS verdict, not a definitive one, so the
+    // roadmap flip / any reader cannot mistake an under-powered run for a rigorous result.
+    let allCall = 0;
+    const measureLevel = (allLevels: boolean): Promise<number> => {
+      if (!allLevels) return Promise.resolve(0.4);
+      allCall += 1;
+      return allCall === 1 ? Promise.resolve(0.9) : Promise.reject(new Error('ingest failed'));
+    };
+    const result = await runV8M5({ measureLevel, runs: 3, onRunError: () => {} });
+    const audit = renderM5Audit(result, '2026-07-15', 'V8_MAX_DOCS=16');
+    expect(audit).toContain('INSUFFICIENT_RUNS');
+    expect(audit).not.toContain('CHANGE_TO_ALL_LEVELS'); // the 0.9-vs-0.4 delta must NOT surface as CHANGE
   });
 
   it('test_v8_m5_render_audit_shows_table_and_verdict', async () => {

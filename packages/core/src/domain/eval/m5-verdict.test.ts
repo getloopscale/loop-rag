@@ -41,4 +41,23 @@ describe('computeM5Verdict (per-level community-report policy)', () => {
     expect(res.margin).toBe(0.1);
     expect(res.verdict).toBe('CHANGE_TO_ALL_LEVELS');
   });
+
+  it('test_m5_change_at_exact_margin_boundary', () => {
+    // DEBT-3: the `>=` boundary is the single most error-prone line — delta EXACTLY === margin → CHANGE.
+    const res = computeM5Verdict({ mean: 0.4, std: 0 }, { mean: 0.5, std: 0 }, { margin: 0.1 });
+    expect(res.delta).toBeCloseTo(0.1, 10);
+    expect(res.verdict).toBe('CHANGE_TO_ALL_LEVELS');
+  });
+
+  it('test_m5_caveat_flags_retrieval_artifact_on_negative_delta', () => {
+    // DEBT-1: on a coverage-SUPERSET metric all-levels CANNOT legitimately score below level-0
+    // unless the retrieval path drops results. A negative delta is a retrieval ARTIFACT (finer
+    // communities out-rank + resolve less), NOT a report-quality signal — the caveat MUST say so,
+    // instead of only warning about the (wrong-direction) over-coverage case.
+    const res = computeM5Verdict({ mean: 0.3148, std: 0.0262 }, { mean: 0.037, std: 0.0262 }, { margin: 0.1 });
+    expect(res.delta).toBeLessThan(0);
+    const t = res.table.toLowerCase();
+    expect(t).toContain('artifact');
+    expect(t).toContain('not a'); // "NOT a quality signal" — honest direction
+  });
 });
