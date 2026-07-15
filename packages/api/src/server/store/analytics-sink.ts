@@ -88,11 +88,45 @@ export interface AnalyticsSummary {
   readonly router: RouterCounters;
 }
 
+/**
+ * ROADMAP-v8 M7 — per-collection SCALE observability for the corpus-scale regime. All three signals
+ * are read from persisted columns (never estimated): `extraction.tokens` = SUM(graph_extraction_cache
+ * .tokens) (the real LLM extraction token cost), `communities` = count + max level + per-level from
+ * graph_communities, `corpus` = document/chunk/byte totals. Zeros (never nulls) for an un-ingested
+ * collection (EC-3).
+ */
+export interface ScaleObservability {
+  readonly collection_id: string;
+  /** Corpus-size signal — how much was ingested into the collection. */
+  readonly corpus: { readonly documents: number; readonly chunks: number; readonly size_bytes: number };
+  /** Community count/level signal — the GraphRAG community structure built over the corpus. */
+  readonly communities: {
+    readonly total: number;
+    readonly max_level: number;
+    /** Per-level community counts, e.g. `{ "0": 40, "1": 12, "2": 3 }`. Empty when none. */
+    readonly per_level: Readonly<Record<string, number>>;
+  };
+  /** Extraction-cost signal — the LLM extraction token cost persisted in the extraction cache. */
+  readonly extraction: { readonly tokens: number };
+}
+
 export interface AnalyticsSink {
   /** Persist a query event. MUST NEVER throw (fail-soft). */
   record(event: QueryEvent): Promise<void>;
   /** Live windowed aggregates for one workspace since the given instant. */
   aggregate(workspaceId: string, since: Date): Promise<AnalyticsSummary>;
+  /** ROADMAP-v8 M7 — per-collection scale observability (workspace-scoped). Zeros for an un-ingested collection. */
+  aggregateScale(workspaceId: string, collectionId: string): Promise<ScaleObservability>;
+}
+
+/** Empty per-collection scale observability — zeros, never nulls (EC-3). */
+export function emptyScaleObservability(collectionId: string): ScaleObservability {
+  return {
+    collection_id: collectionId,
+    corpus: { documents: 0, chunks: 0, size_bytes: 0 },
+    communities: { total: 0, max_level: 0, per_level: {} },
+    extraction: { tokens: 0 },
+  };
 }
 
 /** Empty aggregate — zeros, never nulls (EC-3). Router counters are empty/0 (safe ratio). */
@@ -135,6 +169,9 @@ export function createNoopAnalyticsSink(): AnalyticsSink {
     },
     aggregate(_workspaceId: string, since: Date): Promise<AnalyticsSummary> {
       return Promise.resolve(emptyAnalyticsSummary(since));
+    },
+    aggregateScale(_workspaceId: string, collectionId: string): Promise<ScaleObservability> {
+      return Promise.resolve(emptyScaleObservability(collectionId));
     },
   };
 }

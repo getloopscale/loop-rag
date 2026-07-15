@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthVerifier, Principal, WorkspaceRole } from '../../src/server/auth/auth-verifier.js';
 import { createApp } from '../../src/server/app.js';
 import type { AnalyticsSink, AnalyticsSummary } from '../../src/server/store/analytics-sink.js';
+import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 
 const WS = 'ws_acme';
 const KEYS: Record<WorkspaceRole, string> = { owner: 'k-owner', admin: 'k-admin', member: 'k-member' };
@@ -31,6 +32,7 @@ function makeSink(summary: AnalyticsSummary): { sink: AnalyticsSink; calls: { ws
   const calls: { ws: string; since: Date }[] = [];
   const sink: AnalyticsSink = {
     record: vi.fn(() => Promise.resolve()),
+    aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
     aggregate: vi.fn((ws: string, since: Date) => {
       calls.push({ ws, since });
       return Promise.resolve(summary);

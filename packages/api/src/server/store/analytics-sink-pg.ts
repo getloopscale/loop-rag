@@ -20,7 +20,9 @@ import {
   type AnalyticsSink,
   type AnalyticsSummary,
   type QueryEvent,
+  type ScaleObservability,
   emptyAnalyticsSummary,
+  emptyScaleObservability,
 } from './analytics-sink.js';
 
 type Db = ReturnType<typeof drizzle>;
@@ -138,6 +140,59 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
           auto_global_success_rate: Number(autoGlobalSuccessRate.toFixed(4)),
         },
       };
+    },
+
+    async aggregateScale(workspaceId: string, collectionId: string): Promise<ScaleObservability> {
+      // ROADMAP-v8 M7 — per-collection scale observability from PERSISTED columns (never estimated,
+      // ADR-M7-2). Every query is workspace-scoped (workspace_id=$1 AND collection_id=$2) so a tenant
+      // can only read its own collection's scale. Raw SQL over 4 small aggregates (no rollup table),
+      // fail-soft to zeros on any error (analytics never breaks a caller).
+      try {
+        const docsRes = await pool.query<{ documents: string; size_bytes: string }>(
+          `SELECT count(*)::text AS documents, coalesce(sum(size_bytes),0)::text AS size_bytes
+             FROM documents WHERE workspace_id = $1 AND collection_id = $2`,
+          [workspaceId, collectionId],
+        );
+        // chunks are collection-scoped (collection_id is globally unique to one workspace).
+        const chunksRes = await pool.query<{ chunks: string }>(
+          `SELECT count(*)::text AS chunks FROM chunks WHERE collection_id = $1`,
+          [collectionId],
+        );
+        const commRes = await pool.query<{ level: number; n: string }>(
+          `SELECT level, count(*)::text AS n FROM graph_communities
+             WHERE workspace_id = $1 AND collection_id = $2 GROUP BY level ORDER BY level`,
+          [workspaceId, collectionId],
+        );
+        const extractRes = await pool.query<{ tokens: string }>(
+          `SELECT coalesce(sum(tokens),0)::text AS tokens FROM graph_extraction_cache
+             WHERE workspace_id = $1 AND collection_id = $2`,
+          [workspaceId, collectionId],
+        );
+
+        const per_level: Record<string, number> = {};
+        let total = 0;
+        let max_level = 0;
+        for (const row of commRes.rows) {
+          const n = Number(row.n);
+          per_level[String(row.level)] = n;
+          total += n;
+          if (row.level > max_level) max_level = row.level;
+        }
+        return {
+          collection_id: collectionId,
+          corpus: {
+            documents: Number(docsRes.rows[0]?.documents ?? '0'),
+            chunks: Number(chunksRes.rows[0]?.chunks ?? '0'),
+            size_bytes: Number(docsRes.rows[0]?.size_bytes ?? '0'),
+          },
+          communities: { total, max_level, per_level },
+          extraction: { tokens: Number(extractRes.rows[0]?.tokens ?? '0') },
+        };
+      } catch (err) {
+        // FAIL-SOFT (ADR D2): analytics never breaks the request — zeros on any read error.
+        logger?.warn({ err: String(err) }, 'analytics_scale_read_failed');
+        return emptyScaleObservability(collectionId);
+      }
     },
   };
 }

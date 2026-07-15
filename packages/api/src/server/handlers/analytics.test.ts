@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Principal } from '../auth/auth-verifier.js';
 import type { AnalyticsSink, AnalyticsSummary } from '../store/analytics-sink.js';
+import { emptyScaleObservability } from '../store/analytics-sink.js';
 import { registerAnalyticsRoutes } from './analytics.js';
 
 const ZERO_SUMMARY: AnalyticsSummary = {
@@ -24,6 +25,7 @@ function stubSink(): { sink: AnalyticsSink; seenWorkspace: string | undefined } 
   const state: { seenWorkspace: string | undefined } = { seenWorkspace: undefined };
   const sink: AnalyticsSink = {
     record: (): Promise<void> => Promise.resolve(),
+    aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
     aggregate: (workspaceId: string): Promise<AnalyticsSummary> => {
       state.seenWorkspace = workspaceId;
       return Promise.resolve(ZERO_SUMMARY);
@@ -91,5 +93,31 @@ describe('GET /v1/analytics — rag:read gate (M17)', () => {
     const res = await app.request('/v1/analytics?since=not-a-date');
 
     expect(res.status).toBe(422);
+  });
+
+  // ROADMAP-v8 M7 — per-collection scale observability section.
+  it('test_analytics_includes_scale_when_collection_id', async () => {
+    const s = stubSink();
+    const principal: Principal = { workspaceId: 'ws1', userId: 'u1', role: 'member', scopes: ['rag:read'] };
+    const app = appWithPrincipal(principal, s.sink);
+
+    const res = await app.request('/v1/analytics?collection_id=col_test');
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as AnalyticsSummary & { scale?: { collection_id: string } };
+    expect(body.scale).toBeDefined();
+    expect(body.scale?.collection_id).toBe('col_test');
+  });
+
+  it('test_analytics_omits_scale_without_collection_id', async () => {
+    const s = stubSink();
+    const principal: Principal = { workspaceId: 'ws1', userId: 'u1', role: 'member', scopes: ['rag:read'] };
+    const app = appWithPrincipal(principal, s.sink);
+
+    const res = await app.request('/v1/analytics');
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as AnalyticsSummary & { scale?: unknown };
+    expect(body.scale).toBeUndefined(); // backward-compatible: no collection_id → no scale section
   });
 });

@@ -14,6 +14,7 @@ import { createApp } from '../../src/server/app.js';
 import { pumpAnswerStream, type AnswerStreamRequest, type SSEWriter } from '../../src/server/handlers/answers-stream.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import { recordAnalyticsSafe, type AnalyticsSink, type QueryEvent } from '../../src/server/store/analytics-sink.js';
+import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 
 function makeRecordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
   const events: QueryEvent[] = [];
@@ -22,6 +23,7 @@ function makeRecordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
       events.push(e);
       return Promise.resolve();
     }),
+    aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
     aggregate: vi.fn(() =>
       Promise.resolve({
         window: { since: '' },
@@ -37,6 +39,7 @@ function makeRecordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
 
 const throwingSink: AnalyticsSink = {
   record: () => Promise.reject(new Error('analytics down')),
+  aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
   aggregate: () => Promise.reject(new Error('analytics down')),
 };
 
