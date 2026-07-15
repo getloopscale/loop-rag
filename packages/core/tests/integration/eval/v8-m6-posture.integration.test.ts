@@ -48,6 +48,11 @@ describe('v8-m6 posture driver (injected M2 curve + v7-M7 recall)', () => {
     expect(audit).toContain('STAY');
     expect(audit).toMatch(/coverage/i);
     expect(audit).toContain('Reproduce:');
+    // review F1 (HIGH): the N≤16 generalization caveat MUST be present (not-true-scale honesty, ADR 0006 Disconfirming #3)
+    expect(audit).toMatch(/NOT true scale/i);
+    expect(audit).toContain('4/8/16 docs');
+    // review double-print fix: the verdict token must not appear twice adjacent ("STAY — STAY —")
+    expect(audit).not.toMatch(/STAY\s+—\s+STAY\s+—/u);
   });
 
   it('test_v8_m6_audit_names_reopen_trigger_m8', () => {
