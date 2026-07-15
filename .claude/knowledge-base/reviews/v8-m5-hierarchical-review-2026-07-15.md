@@ -13,7 +13,15 @@
 
 delta = −0.2778 · margin 0.10 · **verdict = STAY_LEVEL_0** (production `c.level = 0` unchanged).
 
-## Verdicts
+## Re-review 2026-07-15 (post-fix) — HIGHS_CLOSED
+
+All 3 DEBTs were FIXED (TDD, commit on develop) and adversarially re-reviewed → **HIGHS_CLOSED**:
+- DEBT-1: caveat now branches on delta sign; a negative delta is stated as a RETRIEVAL ARTIFACT (not a coverage claim).
+- DEBT-2: `INSUFFICIENT_RUNS` sentinel verdict + re-rendered table — no leak path (no external consumer reads `verdict.verdict`).
+- DEBT-3: exact-margin test EXPOSED A REAL float bug (0.5-0.4=0.0999998 failed `>=`); fixed with tight `MARGIN_EPSILON=1e-9`. Tests added.
+902 core tests green, 0 type errors, no regression, 11/11 M5 tests pass.
+
+## Original verdicts
 
 | Agent | Verdict |
 |---|---|
