@@ -149,7 +149,7 @@ the corpus size (if any) at which global overtakes vector.
 
 ---
 
-## M3 — [ ] Verdict fork: productionize (GO) or FUNDAMENTAL_RETHINK (NO-GO)
+## M3 — [x] Verdict fork: productionize (GO) or FUNDAMENTAL_RETHINK (NO-GO)
 
 **Objective:** Consolidate M1 + M2 into the v8 decision, with an ADR. This milestone ALWAYS executes and
 ALWAYS produces the decision document; it is the explicit fork the roadmap branches on. GO → global beats
