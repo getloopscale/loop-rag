@@ -12,7 +12,7 @@
  */
 import { fileURLToPath } from 'node:url';
 
-import { computeM5Verdict } from '../src/domain/eval/index.js';
+import { computeM5Verdict, renderM5Table } from '../src/domain/eval/index.js';
 import type { M5VerdictResult, MeanStd } from '../src/domain/eval/index.js';
 
 /** Injected deps (DIP). `measureLevel(allLevels)` runs ONE community-hit measurement at that level policy. */
@@ -75,8 +75,19 @@ export async function runV8M5(deps: V8M5Deps): Promise<V8M5Result> {
   const allVals = await collect(deps.measureLevel, true, deps.runs, onRunError);
   const l0 = aggregate(l0Vals);
   const all = aggregate(allVals);
-  const verdict = computeM5Verdict(l0, all);
+  const computed = computeM5Verdict(l0, all);
   const usableEnough = l0Vals.length >= deps.runs && allVals.length >= deps.runs;
+  // DEBT-2: never leak a definitive CHANGE/STAY policy from an under-powered run — override the
+  // verdict (and re-render its table so the audit text matches) to the INSUFFICIENT_RUNS sentinel so
+  // no consumer (or the roadmap flip) can read a rigorous per-level decision from < `runs` usable
+  // measurements. The means/delta still render for transparency.
+  const verdict: M5VerdictResult = usableEnough
+    ? computed
+    : {
+        ...computed,
+        verdict: 'INSUFFICIENT_RUNS',
+        table: renderM5Table(l0, all, computed.delta, computed.margin, 'INSUFFICIENT_RUNS'),
+      };
   return {
     l0,
     all,
