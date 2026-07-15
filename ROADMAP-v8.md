@@ -169,7 +169,7 @@ record STAY + the de-emphasis).
 
 ---
 
-## M4 — [ ] Corpus-scale ingest throughput + cost bound
+## M4 — [x] Corpus-scale ingest throughput + cost bound
 
 **Objective (GO-gated; NO-GO records cost as rethink input):** Make corpus-scale ingest feasible and
 bounded — concurrency-safe LLM extraction (the v8-dogfood lesson: a per-job usage sink, never a shared
