@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';
+import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 
 const webChunk: ScoredChunk = {
   id: 'chk_aaaaaaaaaaaaaaaaaaaaaaaa',
@@ -75,6 +76,7 @@ function capturingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
         events.push(e);
         return Promise.resolve();
       },
+      aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
       aggregate: () =>
         Promise.resolve({
           window: { since: '' },
