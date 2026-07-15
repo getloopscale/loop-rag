@@ -129,7 +129,7 @@ vector at scale?
 
 ---
 
-## M2 — [ ] Scale-law diagnostic: global-advantage vs corpus size
+## M2 — [x] Scale-law diagnostic: global-advantage vs corpus size
 
 **Objective:** Turn the v7 reopen trigger ("a larger corpus") from a hunch into a measured threshold.
 `/analysis`-grade: measure the router-global-minus-vector `global_sensemaking` advantage as a function of
