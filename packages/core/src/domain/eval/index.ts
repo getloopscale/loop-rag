@@ -21,3 +21,4 @@ export { computeM1Verdict, type M1Verdict, type M1VerdictOptions } from './m1-ve
 export { computeScaleCurve, R2_FLOOR, type ScaleCurveResult, type ScalePointAdvantage } from './scale-curve.js';
 export { computeM5Verdict, renderM5Table, type M5Verdict, type M5VerdictOptions, type M5VerdictResult } from './m5-verdict.js';
 export { computePostureGate, type PostureGateInput, type PostureGateResult, type PostureVerdict } from './posture-gate.js';
+export { computeNorthStarVerdict, type NorthStarInputs, type NorthStarResult, type NorthStarVerdict } from './northstar-verdict.js';
