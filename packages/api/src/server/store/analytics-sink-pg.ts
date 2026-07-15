@@ -153,10 +153,13 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
              FROM documents WHERE workspace_id = $1 AND collection_id = $2`,
           [workspaceId, collectionId],
         );
-        // chunks are collection-scoped (collection_id is globally unique to one workspace).
+        // Chunks: workspace-scoped for uniform defense-in-depth (the chunks table carries the #60
+        // workspace backstop column), so the chunk count — the one signal that would otherwise return a
+        // non-zero scalar for a foreign collection_id — cannot leak cross-tenant even if the
+        // collection_id→workspace uniqueness invariant were ever violated.
         const chunksRes = await pool.query<{ chunks: string }>(
-          `SELECT count(*)::text AS chunks FROM chunks WHERE collection_id = $1`,
-          [collectionId],
+          `SELECT count(*)::text AS chunks FROM chunks WHERE workspace_id = $1 AND collection_id = $2`,
+          [workspaceId, collectionId],
         );
         const commRes = await pool.query<{ level: number; n: string }>(
           `SELECT level, count(*)::text AS n FROM graph_communities
