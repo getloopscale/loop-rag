@@ -10,6 +10,7 @@ import type { Answer } from 'looprag/contract/answer';
 import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';
+import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
@@ -49,6 +50,7 @@ function recordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
         events.push(e);
         return Promise.resolve();
       },
+      aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
       aggregate: () =>
         Promise.resolve({
           window: { since: '' },

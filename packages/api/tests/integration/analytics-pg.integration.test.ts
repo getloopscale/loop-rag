@@ -112,4 +112,71 @@ describeIntegration('AnalyticsSink pg (M5 real pgvector)', () => {
     // Auto-global success — 2 of 3 auto-selected global events did NOT fall back.
     expect(s.router.auto_global_success_rate).toBeCloseTo(2 / 3, 4);
   });
+
+  // ROADMAP-v8 M7 — per-collection scale observability reads the persisted columns + is workspace-scoped.
+  it('integration_aggregate_scale_reads_persisted_columns_and_is_workspace_scoped', async () => {
+    const pool = await getPool();
+    await seedWorkspace();
+    const CID = `col_m7_scale_${Date.now()}`;
+    const OTHER_WS = 'ws_m7_other';
+    // Clean any prior rows for this collection across the 4 tables.
+    for (const t of ['graph_extraction_cache', 'graph_communities', 'chunks', 'documents']) {
+      await pool.query(`DELETE FROM ${t} WHERE collection_id = $1`, [CID]);
+    }
+    await pool.query('INSERT INTO workspaces (id, name) VALUES ($1,$2) ON CONFLICT DO NOTHING', [OTHER_WS, 'm7-other']);
+    await pool.query(
+      `INSERT INTO collections (id, workspace_id, name, is_default, context_aware) VALUES ($1,$2,$3,false,false) ON CONFLICT DO NOTHING`,
+      [CID, WS, 'm7-scale'],
+    );
+    // 1 document (2048 bytes), 3 chunks (embedding nullable), communities at levels 0+1, extraction 1234 tokens.
+    await pool.query(
+      `INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type, metadata, errors, sha256_hash, size_bytes)
+       VALUES ($1,$2,$3,'ready','doc-m7','raw','{}'::jsonb,ARRAY[]::text[],'sha_m7',2048)`,
+      ['doc_m7', WS, CID],
+    );
+    for (let i = 0; i < 3; i++) {
+      await pool.query(
+        `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, workspace_id, content_type)
+         VALUES ($1,'doc_m7',$2,$3,$4,'{}'::jsonb,$5,'text')`,
+        [`chunk_m7_${i}`, CID, i, `chunk text ${i}`, WS],
+      );
+    }
+    await pool.query(
+      `INSERT INTO graph_communities (id, workspace_id, collection_id, community_key, level, size)
+       VALUES ('gc_m7_0',$1,$2,'0:a',0,5), ('gc_m7_1',$1,$2,'0:b',0,3), ('gc_m7_2',$1,$2,'1:a',1,2)`,
+      [WS, CID],
+    );
+    await pool.query(
+      `INSERT INTO graph_extraction_cache (id, workspace_id, collection_id, extraction_sha, entities, edges, tokens)
+       VALUES ('gec_m7',$1,$2,'sha_m7','[]'::jsonb,'[]'::jsonb,1234)`,
+      [WS, CID],
+    );
+
+    const sink = createPostgresAnalyticsSink(pool);
+    const scale = await sink.aggregateScale(WS, CID);
+    // corpus size from persisted columns
+    expect(scale.collection_id).toBe(CID);
+    expect(scale.corpus.documents).toBe(1);
+    expect(scale.corpus.chunks).toBe(3);
+    expect(scale.corpus.size_bytes).toBe(2048);
+    // community count/level: 3 total, max level 1, per-level {0:2, 1:1}
+    expect(scale.communities.total).toBe(3);
+    expect(scale.communities.max_level).toBe(1);
+    expect(scale.communities.per_level).toEqual({ '0': 2, '1': 1 });
+    // extraction token cost
+    expect(scale.extraction.tokens).toBe(1234);
+
+    // Workspace-scoped: a DIFFERENT workspace reading the SAME collection_id sees zeros (no cross-tenant leak).
+    const leaked = await sink.aggregateScale(OTHER_WS, CID);
+    expect(leaked.corpus.documents).toBe(0);
+    expect(leaked.corpus.chunks).toBe(0); // the chunk COUNT must not leak cross-tenant either (review F1)
+    expect(leaked.communities.total).toBe(0);
+    expect(leaked.extraction.tokens).toBe(0);
+
+    // cleanup
+    for (const t of ['graph_extraction_cache', 'graph_communities', 'chunks', 'documents']) {
+      await pool.query(`DELETE FROM ${t} WHERE collection_id = $1`, [CID]);
+    }
+    await pool.query('DELETE FROM collections WHERE id = $1', [CID]);
+  });
 });
