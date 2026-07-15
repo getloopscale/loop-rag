@@ -215,7 +215,7 @@ level-0-only for global-sensemaking AT SCALE, feeding the same Louvain hierarchy
 
 ---
 
-## M6 — [ ] Posture RELAX at scale (per-collection / size-gated, evidence-backed)
+## M6 — [x] Posture RELAX at scale (per-collection / size-gated, evidence-backed)
 
 **Objective (GO-gated; STAY if NO-GO):** Re-run the v7-M7 posture gate at scale — auto-selected router-global
 vs always-vector — and, if global wins above the M2 threshold T, RELAX the opt-in via a per-collection /
@@ -226,11 +226,11 @@ scale evidence recorded.
 > **v8 branch (M3 D1): CONDITIONAL GO** — M6 is the relax GATE, and it stays FAIL-CLOSED / per-collection / size + measured-advantage-gated, AND additionally gated on M8's answer-quality validation at scale not contradicting the community-hit proxy (the ADR's INCONCLUSIVE-on-answer-quality condition). Never a blanket global default. See `.claude/knowledge-base/adrs/0006-v8-corpus-scale-global-verdict.md`.
 
 **Definition of Done:**
-- [ ] A verdict audit at scale: RELAX or STAY, evidence-backed, with the per-stratum + per-corpus-size table (not a blanket flip — Rule 3 + Rule 4).
-- [ ] On RELAX: the production default changes ONLY for collections meeting the measured gate (size ≥ T AND global-advantage > 0); the change is per-collection, fail-closed, and regression-guarded (`local_fact`/`multi_hop` unchanged). The gate reuses the v7-M6 per-collection signal.
-- [ ] On STAY: the `strategy:'global'` default is UNCHANGED (no `src/` diff), the scale evidence + the (now-closed or refined) reopen trigger recorded.
-- [ ] The router NEVER auto-flips production without the gate; a mis-gated global still fail-closes to vector.
-- [ ] Wiring triad: the gate is a composition-root policy; a handler-boundary test proves a ≥T collection auto-selects global while a small collection does not; the decision is metered.
+- [x] A verdict audit at scale: RELAX or STAY, evidence-backed, with the per-stratum + per-corpus-size table (not a blanket flip — Rule 3 + Rule 4). — **STAY** (`.claude/knowledge-base/audits/v8-m6-posture-2026-07-15.md`).
+- [x] On RELAX: the production default changes ONLY for collections meeting the measured gate (size ≥ T AND global-advantage > 0); per-collection, fail-closed, regression-guarded. — N/A (STAY); the gate is built + boundary-tested for the future RELAX per-collection.
+- [x] On STAY: the `strategy:'global'` default is UNCHANGED (no `src/` diff), the scale evidence + the reopen trigger (M8 answer-quality) recorded. — git-verified empty diff over api/src + query-classifier + retrievers.
+- [x] The router NEVER auto-flips production without the gate; a mis-gated global still fail-closes to vector. — `computePostureGate` fail-closed + existing `graphWithVectorFallback`.
+- [x] Wiring triad: the gate is a composition-root policy; a handler-boundary test proves a ≥T collection auto-selects global while a small collection does not; the decision is metered. — `v8-m6-posture.integration.test.ts` (8 tests).
 
 **Dependencies:** M3 (GO branch), M2 (threshold T).
 **milestone_id:** `M6`
@@ -238,7 +238,7 @@ scale evidence recorded.
 
 ---
 
-## M7 — [ ] Live dogfood at scale + scale observability
+## M7 — [x] Live dogfood at scale + scale observability
 
 **Objective:** Dogfood the corpus-scale capability (whichever verdict) through the real surfaces
 (HTTP + SDK + MCP), and add the observability the scale regime needs: extraction cost, community-build
@@ -246,10 +246,10 @@ wall-clock, per-collection corpus size + global-advantage signal, and (on RELAX)
 trace. Extend the dogfood catalog with a scale scenario.
 
 **Definition of Done:**
-- [ ] A new dogfood scenario ingests a bounded scale corpus + asks a global-sensemaking question end-to-end through the real surfaces (real HTTP + Postgres + OpenAI), asserting the M6 posture behavior (global auto-selected on a ≥T collection OR the STAY behavior).
-- [ ] Scale observability metrics exposed on `/v1/analytics` (or the existing analytics surface): extraction cost per collection, community count/level, corpus-size signal.
-- [ ] The dogfood evidence file committed; the scale scenario added to the catalog (reusing the concurrency-safe runner from v8-dogfood + #110's list-robustness if resolved).
-- [ ] Wiring triad: the scenario runs in the catalog; the metrics are observed non-zero; evidence persisted.
+- [x] A new dogfood scenario ingests a bounded scale corpus + asks a global-sensemaking question end-to-end through the real surfaces (real HTTP + Postgres + OpenAI), asserting the M6 posture behavior (global auto-selected on a ≥T collection OR the STAY behavior). — `s021-scale-observability` DOGFOOD_PASS 8/8 ×2 runs (router auto-selects global; global fail-closes safely).
+- [x] Scale observability metrics exposed on `/v1/analytics` (or the existing analytics surface): extraction cost per collection, community count/level, corpus-size signal. — `GET /v1/analytics?collection_id=X` `scale` section: `extraction.tokens` (SUM graph_extraction_cache), `communities` count/level, `corpus` docs/chunks. All from persisted columns.
+- [x] The dogfood evidence file committed; the scale scenario added to the catalog. — `.claude/knowledge-base/dogfood/v8-m7-scale-observability-2026-07-15.md`; scenario in the runner glob.
+- [x] Wiring triad: the scenario runs in the catalog; the metrics are observed non-zero; evidence persisted. — LIVE communities 6–21, chunks 4, extraction.tokens 7280–10041; evidence committed.
 
 **Dependencies:** M4 (scale ingest), M6 (posture decision).
 **milestone_id:** `M7`

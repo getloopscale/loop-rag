@@ -40,6 +40,16 @@ const summarySchema = oz
         auto_global_success_rate: oz.number().openapi({ description: 'Auto-selected-global success rate (0..1): auto-selected global_sensemaking events that did NOT fall back divided by total auto-selected global events. Safe ratio (0 when there are none).' }),
       })
       .openapi({ description: 'ROADMAP-v7 M5 router dashboard counters.' }),
+    // ROADMAP-v8 M7 — per-collection scale observability (present ONLY when `?collection_id=` is passed).
+    scale: oz
+      .object({
+        collection_id: oz.string(),
+        corpus: oz.object({ documents: oz.number(), chunks: oz.number(), size_bytes: oz.number() }),
+        communities: oz.object({ total: oz.number(), max_level: oz.number(), per_level: oz.record(oz.number()) }),
+        extraction: oz.object({ tokens: oz.number() }).openapi({ description: 'LLM extraction token cost persisted per collection (SUM of graph extraction-cache tokens).' }),
+      })
+      .optional()
+      .openapi({ description: 'ROADMAP-v8 M7 per-collection scale observability: corpus size, community count/level, extraction token cost. Present only when the request carries `?collection_id=`.' }),
   })
   .openapi('AnalyticsSummary');
 
@@ -58,6 +68,10 @@ export const analyticsRouteDefs = [
           .datetime()
           .optional()
           .openapi({ description: 'ISO-8601 window start. Defaults to now − 7 days. Aggregates are computed live over [since, now]. Privacy: query_events stores NO raw query text.' }),
+        collection_id: oz
+          .string()
+          .optional()
+          .openapi({ description: 'ROADMAP-v8 M7 — when present, the response includes a per-collection `scale` section (corpus size, community count/level, extraction token cost). Workspace-scoped.' }),
       }),
     },
     responses: {
@@ -87,7 +101,16 @@ export function registerAnalyticsRoutes(app: OpenAPIHono, deps: AnalyticsRoutesD
       since = new Date(sinceParam);
     }
 
-    const summary = await deps.analyticsSink.aggregate(getPrincipal(c).workspaceId, since);
+    const workspaceId = getPrincipal(c).workspaceId;
+    const summary = await deps.analyticsSink.aggregate(workspaceId, since);
+
+    // ROADMAP-v8 M7 — attach the per-collection scale section ONLY when the caller scoped a collection.
+    // Without `?collection_id=` the response is byte-identical to the pre-M7 summary (backward-compatible).
+    const collectionId = c.req.query('collection_id');
+    if (collectionId !== undefined && collectionId !== '') {
+      const scale = await deps.analyticsSink.aggregateScale(workspaceId, collectionId);
+      return c.json({ ...summary, scale });
+    }
     return c.json(summary);
   });
 }
