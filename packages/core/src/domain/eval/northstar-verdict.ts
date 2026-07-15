@@ -71,12 +71,17 @@ export function computeNorthStarVerdict(input: NorthStarInputs): NorthStarResult
 
   // INCONCLUSIVE: the honest CONDITIONAL-GO outcome — the proxy supports global at scale (advantage grows /
   // is positive) but the gold / answer-quality signal does NOT confirm it. Production stays vector/opt-in.
+  // The reason branches on the ACTUAL state so it never asserts "answer-quality not yet confirmed" when it
+  // WAS confirmed but gold still favors vector (narrative-vs-state faithfulness — the M5 DEBT-2 lesson).
+  const unresolvedClause = input.answerQualityConfirmed
+    ? 'at-scale answer-quality was confirmed but the gold recall_at_k still favors vector (v7-M7), so global is not shown to beat vector'
+    : 'the gold recall_at_k favors vector (v7-M7) AND at-scale answer-quality is not yet confirmed';
   return {
     verdict: 'NORTH_STAR_INCONCLUSIVE',
     proxyGrowsWithScale,
     goldFavorsVector,
     productionChanged: false,
     reason:
-      'INCONCLUSIVE — the gold-free community-hit proxy supports global at scale (advantage grows with corpus size) but it is coverage-not-quality (M5) AND the gold recall_at_k favors vector (v7-M7) AND at-scale answer-quality is not yet confirmed: the core "global beats vector on answer quality at true scale" question is unresolved. Production `strategy:\'global\'` stays UNCHANGED (STAY); the shipped v8 capability is scale observability + the fail-closed per-collection relax gate, ready to relax once answer-quality confirms. A definitive answer-quality-at-scale eval is the v9 follow-up.',
+      `INCONCLUSIVE — the gold-free community-hit proxy supports global at scale (advantage grows with corpus size) but it is coverage-not-quality (M5) AND ${unresolvedClause}: the core "global beats vector on answer quality at true scale" question is unresolved. Production \`strategy:'global'\` stays UNCHANGED (STAY); the shipped v8 capability is scale observability + the fail-closed per-collection relax gate, ready to relax once answer-quality confirms. A definitive answer-quality-at-scale eval is the v9 follow-up.`,
   };
 }
