@@ -192,7 +192,7 @@ build a distributed tier.
 
 ---
 
-## M5 — [ ] Community-report quality at scale (hierarchical revisited)
+## M5 — [x] Community-report quality at scale (hierarchical revisited)
 
 **Objective (GO-gated):** Revisit the v7-M4 hierarchical-communities NO-GO — which found multi-level
 reports WORSE than level-0 on the SMALL corpus (finer L1/L2 reports out-rank the coarse reports that answer
