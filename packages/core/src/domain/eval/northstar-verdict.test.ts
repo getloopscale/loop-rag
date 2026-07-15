@@ -53,6 +53,21 @@ describe('computeNorthStarVerdict (three-way scale north-star)', () => {
     expect(r.productionChanged).toBe(false);
   });
 
+  it('test_northstar_inconclusive_reason_matches_state_when_answer_quality_confirmed_but_gold_favors_vector', () => {
+    // Review LOW (M5 DEBT-2 lesson): when answer-quality WAS confirmed but gold still favors vector, the
+    // INCONCLUSIVE reason must NOT assert "answer-quality not yet confirmed" — it must reflect the real state.
+    const r = computeNorthStarVerdict({
+      scaleSlope: 0.12,
+      scaleAdvantagePositive: true,
+      goldRouterGs: 0.3667,
+      goldVectorGs: 0.7167,
+      answerQualityConfirmed: true,
+    });
+    expect(r.verdict).toBe('NORTH_STAR_INCONCLUSIVE');
+    expect(r.reason).toMatch(/answer-quality was confirmed but the gold recall/i);
+    expect(r.reason).not.toMatch(/not yet confirmed/i);
+  });
+
   it('test_northstar_reports_production_unchanged_on_inconclusive', () => {
     // INCONCLUSIVE never flips production (Rule 4 — never a blanket flip on the proxy alone).
     const r = computeNorthStarVerdict({
