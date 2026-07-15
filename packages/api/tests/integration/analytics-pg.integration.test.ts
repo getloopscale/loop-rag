@@ -169,6 +169,7 @@ describeIntegration('AnalyticsSink pg (M5 real pgvector)', () => {
     // Workspace-scoped: a DIFFERENT workspace reading the SAME collection_id sees zeros (no cross-tenant leak).
     const leaked = await sink.aggregateScale(OTHER_WS, CID);
     expect(leaked.corpus.documents).toBe(0);
+    expect(leaked.corpus.chunks).toBe(0); // the chunk COUNT must not leak cross-tenant either (review F1)
     expect(leaked.communities.total).toBe(0);
     expect(leaked.extraction.tokens).toBe(0);
 
