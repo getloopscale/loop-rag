@@ -91,13 +91,20 @@ export function runV8M6(inputs: V8M6Inputs): V8M6Result {
 /** Render the dated M6 verdict audit — the per-size table, the contradicting gold recall, the verdict, the honest caveat, the reopen trigger. */
 export function renderM6Audit(result: V8M6Result, dateLabel: string): string {
   const r = result.recall;
+  // The gate.reason already opens with the verdict token ("STAY — …"); strip it so the audit's bold
+  // verdict is not double-printed (review F: "STAY — STAY —"). Non-verdict reasons pass through.
+  const reasonClause = result.gate.reason.replace(/^(STAY|RELAX)\s+—\s+/u, '');
   return [
     `# ROADMAP-v8 M6 posture gate — RELAX-at-scale (per-collection / size-gated) — ${dateLabel}`,
     '',
-    `Posture verdict: **${result.verdict}** — ${result.gate.reason}`,
+    `Posture verdict: **${result.verdict}** — ${reasonClause}`,
     '',
-    '## Community-hit advantage at scale (M2 — the gold-free proxy)',
+    '## Community-hit advantage across the tested 4–16-doc range (M2 — the gold-free proxy)',
     result.table,
+    '',
+    '> Caveat (Rule 3 + ADR 0006 Disconfirming #3): sizes are 4/8/16 docs — a *trend within a bounded',
+    '> range*, NOT true scale. The fit MUST NOT be extrapolated to a production corpus; this is one small',
+    '> corpus, so the gate stays fail-closed + per-collection rather than a blanket size rule.',
     '',
     '## The contradicting gold signal (v7-M7 recall_at_k on global_sensemaking)',
     `router-global ${r.routerGs} vs always-vector ${r.vectorGs} — on gold recall, **vector beat global** (the v7-M7 STAY).`,
@@ -128,10 +135,9 @@ export function renderM6Audit(result: V8M6Result, dateLabel: string): string {
 
 async function main(): Promise<void> {
   const { readFileSync, writeFileSync, mkdirSync, readdirSync } = await import('node:fs');
-  const { fileURLToPath: toPath } = await import('node:url');
 
   // Find the latest committed M2 scale-curve artifact (fail-fast if absent — never fabricate a curve).
-  const datasetsDir = toPath(new URL('./datasets/v8-scale/', import.meta.url));
+  const datasetsDir = fileURLToPath(new URL('./datasets/v8-scale/', import.meta.url));
   const curveFiles = readdirSync(datasetsDir)
     .filter((f) => /^v8-m2-scale-curve-.*\.json$/.test(f))
     .sort();
@@ -158,7 +164,7 @@ async function main(): Promise<void> {
   const date = new Date().toISOString().slice(0, 10);
   const audit = renderM6Audit(result, date);
 
-  const auditDir = toPath(new URL('../../../.claude/knowledge-base/audits/', import.meta.url));
+  const auditDir = fileURLToPath(new URL('../../../.claude/knowledge-base/audits/', import.meta.url));
   mkdirSync(auditDir, { recursive: true });
   const auditPath = `${auditDir}v8-m6-posture-${date}.md`;
   writeFileSync(auditPath, audit, 'utf8');
