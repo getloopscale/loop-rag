@@ -16,6 +16,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- Corpus size no longer reported as zero: `documents.size_bytes` is now populated at ingest (UTF-8 byte length of the content) across all three ingest surfaces (`POST /v1/documents/raw`, `POST /v1/documents/url`, multipart upload) and on re-ingest version bumps, so the M7 scale endpoint (`GET /v1/analytics?collection_id=X` → `scale.corpus.size_bytes`) reports the real corpus size instead of always `0`. Previously `create()` left the column NULL (`coalesce(sum(size_bytes),0)` → 0). Proven by a real-pgvector integration test (RED→GREEN: persisted `size_bytes` equals the UTF-8 byte length, multibyte-safe) and a new `s021-scale-observability` dogfood assertion `scale_corpus_size_bytes_nonzero`. (getloopscale/loop-rag#117)
 
 ### Security
 
