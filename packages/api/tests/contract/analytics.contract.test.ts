@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthVerifier, Principal, WorkspaceRole } from '../../src/server/auth/auth-verifier.js';
 import { createApp } from '../../src/server/app.js';
-import type { AnalyticsSink, AnalyticsSummary } from '../../src/server/store/analytics-sink.js';
-import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
+import type { AnalyticsSink, AnalyticsSummary, IngestMetering } from '../../src/server/store/analytics-sink.js';
+import { emptyIngestMetering, emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 
 const WS = 'ws_acme';
 const KEYS: Record<WorkspaceRole, string> = { owner: 'k-owner', admin: 'k-admin', member: 'k-member' };
@@ -33,6 +33,8 @@ function makeSink(summary: AnalyticsSummary): { sink: AnalyticsSink; calls: { ws
   const sink: AnalyticsSink = {
     record: vi.fn(() => Promise.resolve()),
     aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
+    recordIngest: () => Promise.resolve(),
+    aggregateIngest: (_ws: string, since: Date) => Promise.resolve(emptyIngestMetering(since)),
     aggregate: vi.fn((ws: string, since: Date) => {
       calls.push({ ws, since });
       return Promise.resolve(summary);
@@ -62,6 +64,33 @@ describe('GET /v1/analytics (M5 T4.1)', () => {
     const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
     const res = await app.request('/v1/analytics', { headers: bearer('member') });
     expect(res.status).toBe(200);
+  });
+
+  it('issue #86 — per-tier ingest section is present ONLY with ?ingest=true (opt-in, backward-compatible)', async () => {
+    const metering: IngestMetering = {
+      window: { since: '2026-06-16T00:00:00.000Z' },
+      by_tier: {
+        fast: { count: 3, avg_latency_ms: 120, avg_chunk_count: 8, total_chunks: 24 },
+        hi_res: { count: 1, avg_latency_ms: 900, avg_chunk_count: 5, total_chunks: 5 },
+      },
+      total_documents: 4,
+    };
+    const sink: AnalyticsSink = {
+      record: () => Promise.resolve(),
+      recordIngest: () => Promise.resolve(),
+      aggregate: () => Promise.resolve(sampleSummary),
+      aggregateIngest: () => Promise.resolve(metering),
+      aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
+    };
+    const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
+
+    // Without ?ingest → no `ingest` field (byte-identical to the base summary).
+    const base = (await (await app.request('/v1/analytics', { headers: bearer('member') })).json()) as Record<string, unknown>;
+    expect(base['ingest']).toBeUndefined();
+
+    // With ?ingest=true → the per-tier metering section is attached.
+    const withIngest = (await (await app.request('/v1/analytics?ingest=true', { headers: bearer('member') })).json()) as { ingest?: IngestMetering };
+    expect(withIngest.ingest).toEqual(metering);
   });
 
   it('test_analytics_returns_aggregates — admin gets the summary', async () => {

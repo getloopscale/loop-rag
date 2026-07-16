@@ -683,6 +683,38 @@ export const query_events = pgTable(
 );
 
 /**
+ * ingest_events — issue #86: per-tier ingest metering (ROADMAP-v2 M4 DoD
+ * "extends M5 analytics"). One row per SUCCESSFULLY-ingested document, emitted at
+ * the worker's `ready` completion. Privacy-first + STRUCTURAL like query_events:
+ * NO column holds document content — only typed, aggregate-able dimensions so the
+ * fast-vs-hi_res cost/latency tradeoff is measurable (north-star input). Live-
+ * aggregated by GET /v1/analytics (no rollup table). Workspace-scoped (cascade).
+ */
+export const ingest_events = pgTable(
+  'ingest_events',
+  {
+    id: text('id').primaryKey(),
+    occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id'),
+    // resolved ingest tier: 'fast' | 'hi_res'
+    ingest_mode: text('ingest_mode').notNull(),
+    // source MIME (low-cardinality dimension; no content)
+    mime: text('mime'),
+    // outcome dimensions (no PII)
+    chunk_count: integer('chunk_count').notNull(),
+    latency_ms: integer('latency_ms').notNull(),
+  },
+  (table) => [index('ingest_events_ws_time').on(table.workspace_id, table.occurred_at)],
+);
+
+/** Issue #86: row shape for the per-tier ingest metering table. */
+export type IngestEventRow = typeof ingest_events.$inferSelect;
+
+/**
  * M9 caching layer — shared (Postgres-backed) cache entries. The composite PK
  * `(workspace_id, namespace, key)` enforces multi-tenant isolation at the row
  * level (mirrors anythingllm `cache_data.belongsTo`). `value` is the cached

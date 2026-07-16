@@ -113,6 +113,39 @@ describeIntegration('AnalyticsSink pg (M5 real pgvector)', () => {
     expect(s.router.auto_global_success_rate).toBeCloseTo(2 / 3, 4);
   });
 
+  // Issue #86 — per-tier ingest metering: recordIngest persists one row per document;
+  // aggregateIngest computes per-tier count + avg latency + avg/total chunks, windowed + workspace-scoped.
+  it('integration_record_ingest_and_aggregate_per_tier', async () => {
+    const pool = await getPool();
+    await pool.query('INSERT INTO workspaces (id, name) VALUES ($1,$2) ON CONFLICT DO NOTHING', [WS, 'm86-test']);
+    await pool.query('DELETE FROM ingest_events WHERE workspace_id = $1', [WS]);
+    const sink = createPostgresAnalyticsSink(pool);
+
+    // 2 fast docs (10 + 20 chunks; 100 + 200 ms) + 1 hi_res doc (5 chunks; 900 ms).
+    await sink.recordIngest({ workspace_id: WS, collection_id: 'c1', ingest_mode: 'fast', mime: 'text/plain', chunk_count: 10, latency_ms: 100 });
+    await sink.recordIngest({ workspace_id: WS, collection_id: 'c1', ingest_mode: 'fast', mime: 'text/plain', chunk_count: 20, latency_ms: 200 });
+    await sink.recordIngest({ workspace_id: WS, collection_id: 'c1', ingest_mode: 'hi_res', mime: 'application/pdf', chunk_count: 5, latency_ms: 900 });
+
+    const m = await sink.aggregateIngest(WS, new Date(Date.now() - 60_000));
+    expect(m.total_documents).toBe(3);
+    // fast: 2 docs, avg latency (100+200)/2=150, avg chunks 15, total 30
+    expect(m.by_tier['fast']).toEqual({ count: 2, avg_latency_ms: 150, avg_chunk_count: 15, total_chunks: 30 });
+    // hi_res: 1 doc, latency 900, 5 chunks
+    expect(m.by_tier['hi_res']).toEqual({ count: 1, avg_latency_ms: 900, avg_chunk_count: 5, total_chunks: 5 });
+
+    // Workspace-scoped: a different workspace sees an empty window (no cross-tenant leak).
+    const leaked = await sink.aggregateIngest('ws_m86_other', new Date(Date.now() - 60_000));
+    expect(leaked.total_documents).toBe(0);
+    expect(leaked.by_tier).toEqual({});
+
+    // Empty window (future `since`) → zeros, never nulls (EC-3).
+    const empty = await sink.aggregateIngest(WS, new Date(Date.now() + 60_000));
+    expect(empty.total_documents).toBe(0);
+    expect(empty.by_tier).toEqual({});
+
+    await pool.query('DELETE FROM ingest_events WHERE workspace_id = $1', [WS]);
+  });
+
   // ROADMAP-v8 M7 — per-collection scale observability reads the persisted columns + is workspace-scoped.
   it('integration_aggregate_scale_reads_persisted_columns_and_is_workspace_scoped', async () => {
     const pool = await getPool();
