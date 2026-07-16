@@ -41,7 +41,7 @@
  */
 import { createId } from '@paralleldrive/cuid2';
 import { collections } from '@usetheo/rag/vectorstore';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
@@ -49,6 +49,7 @@ import type {
   Collection,
   CollectionsRepository,
   CreateCollectionInput,
+  ListCollectionsOptions,
   UpdateCollectionInput,
 } from './collections-store.js';
 
@@ -117,13 +118,29 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       return row === undefined ? undefined : _mapRow(row);
     },
 
-    async list(workspaceId: string): Promise<Collection[]> {
-      const rows = await db
+    async list(workspaceId: string, opts?: ListCollectionsOptions): Promise<Collection[]> {
+      // Issue #110: newest-first + LIMIT/OFFSET pushed into SQL so a large workspace
+      // does not load every collection into memory on each list, and a freshly-created
+      // collection is always on page 1.
+      const base = db
         .select()
         .from(collections)
         .where(eq(collections.workspace_id, workspaceId))
-        .orderBy(asc(collections.created_at));
+        .orderBy(desc(collections.created_at));
+      const offset = opts?.offset ?? 0;
+      const rows =
+        opts?.limit === undefined
+          ? await (offset > 0 ? base.offset(offset) : base)
+          : await base.limit(opts.limit).offset(offset);
       return rows.map(_mapRow);
+    },
+
+    async count(workspaceId: string): Promise<number> {
+      const rows = await db
+        .select({ n: count() })
+        .from(collections)
+        .where(eq(collections.workspace_id, workspaceId));
+      return rows[0]?.n ?? 0;
     },
 
     async update(
