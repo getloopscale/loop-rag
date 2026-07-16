@@ -7,6 +7,9 @@
  *    including EC-1 SSRF rejection + EC-2 race recovery + EC-3 DELETE
  *    coordination.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import type PgBoss from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -604,6 +607,76 @@ describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68
     });
     expect(res.status).toBe(413);
     expect(((await res.json()) as { error: string }).error).toBe('url_content_too_large');
+  });
+});
+
+// #104 — URL ingest is deliberately text-only (r4-api-elements D4/D6: content is
+// fetched via res.text()). A binary document (PDF) fetched over URL decodes to garbage
+// and would silently ingest as a title-only false-success — the SAME defect #103 closed
+// on the multipart path, still open on url/PUT-url. detectPdfOcrGap cannot run here
+// (it needs the raw bytes for pdfPageCount; the url path only holds the res.text()
+// string). We fail-fast at the boundary instead: sniff the fetched content's magic bytes
+// and reject a PDF with a typed 422 that points the caller at POST /v1/documents
+// (multipart), which DOES run ocr_gap detection. The #103 fixtures are served through the
+// injectable fetcher as a latin1 string — mirrors res.text(); the `%PDF-` header survives.
+describe('URL ingest — a binary (PDF) URL is rejected, never silently ingested (#104)', () => {
+  const PDF_AS_TEXT = (name: string): string =>
+    readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url))).toString('latin1');
+  async function appWith(fetcher: (url: string) => Promise<string>, repo = createInMemoryDocumentsRepository()) {
+    const { OpenAPIHono } = await import('@hono/zod-openapi');
+    const app = new OpenAPIHono();
+    const { registerDocumentsRoutes } = await import('../../src/server/handlers/documents.js');
+    registerDocumentsRoutes(app, { repository: repo, queue: makeFakeQueue(), fetcher, dnsResolver: fakeDns(['93.184.216.34']) });
+    return { app, repo };
+  }
+
+  it('POST /v1/documents/url → 422 binary_document_unsupported for a scanned PDF (no silent success)', async () => {
+    const { app } = await appWith(() => Promise.resolve(PDF_AS_TEXT('scanned-image-only.pdf')));
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'scan.pdf', url: 'https://example.com/scan.pdf' }),
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; detail?: string };
+    expect(body.error).toBe('binary_document_unsupported');
+    // fail-clear: the message points at the covered channel (multipart upload).
+    expect(body.detail ?? '').toMatch(/multipart|POST \/v1\/documents/i);
+  });
+
+  it('POST /v1/documents/url → 422 for a text-layer PDF too (url is text-only, cannot extract either)', async () => {
+    // Even a good text-layer PDF is garbage after res.text(); url cannot extract it.
+    const { app } = await appWith(() => Promise.resolve(PDF_AS_TEXT('text-layer.pdf')));
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'text.pdf', url: 'https://example.com/text.pdf' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('binary_document_unsupported');
+  });
+
+  it('PUT /v1/documents/:id/url → 422 binary_document_unsupported (re-ingest path covered too)', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'url', sha256_hash: 'h' });
+    const { app } = await appWith(() => Promise.resolve(PDF_AS_TEXT('scanned-image-only.pdf')), repo);
+    const res = await app.request(`/v1/documents/${doc.id}/url`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/scan.pdf' }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toBe('binary_document_unsupported');
+  });
+
+  it('POST /v1/documents/url happy path — a text resource still ingests (no regression)', async () => {
+    const { app } = await appWith(() => Promise.resolve('a normal HTML/markdown page body, all text'));
+    const res = await app.request('/v1/documents/url', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_x', name: 'page.txt', url: 'https://example.com/page' }),
+    });
+    expect([201, 202]).toContain(res.status);
   });
 });
 

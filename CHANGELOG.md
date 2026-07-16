@@ -18,6 +18,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- URL ingest of a binary document (PDF) no longer silently false-succeeds (issue #104 — closes the url half; the connector half shipped in `3505116`). `POST /v1/documents/url` and `PUT /v1/documents/:id/url` fetch content as text (`res.text()`, by design — r4-api-elements D4/D6), so a scanned/image-only PDF fetched over URL decoded to garbage and ingested as a title-only "success" with no `ocr_gap` signal — the same silent defect #103 closed on the multipart path. `detectPdfOcrGap` cannot run on this path (it needs the raw bytes for the page-count heuristic, which the url path never holds), so the fix fails **fast** at the boundary instead: the fetched content is sniffed for the `%PDF-` magic (which survives `res.text()`) and a binary document is rejected with a typed `422 binary_document_unsupported` that points the caller at `POST /v1/documents` (multipart) — the channel that DOES run scanned-document detection. Proven by contract tests over the tracked #103 fixtures (scanned + text-layer PDF via the injectable url fetcher → 422 on both url surfaces; a text resource still ingests). (getloopscale/loop-rag#104)
 
 ### Security
 
