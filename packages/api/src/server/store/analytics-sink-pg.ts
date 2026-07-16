@@ -9,7 +9,7 @@
  * AND `LOOPKNOWLEDGE_ANALYTICS !== 'off'`.
  */
 import { createId } from '@paralleldrive/cuid2';
-import { query_events } from 'looprag/vectorstore';
+import { ingest_events, query_events } from 'looprag/vectorstore';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -19,9 +19,13 @@ import type { Logger } from '../shared/logger.js';
 import {
   type AnalyticsSink,
   type AnalyticsSummary,
+  type IngestEvent,
+  type IngestMetering,
+  type IngestTierStats,
   type QueryEvent,
   type ScaleObservability,
   emptyAnalyticsSummary,
+  emptyIngestMetering,
   emptyScaleObservability,
 } from './analytics-sink.js';
 
@@ -82,6 +86,58 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
       } catch (err) {
         // FAIL-SOFT (ADR D2): never throw — analytics must not break the request.
         logger?.warn({ err: String(err) }, 'analytics_write_failed');
+      }
+    },
+
+    async recordIngest(event: IngestEvent): Promise<void> {
+      // Issue #86 — one row per successfully-ingested document (per-tier metering).
+      // FAIL-SOFT: an analytics write must never fail a successful ingest.
+      try {
+        await db.insert(ingest_events).values({
+          id: createId(),
+          workspace_id: event.workspace_id,
+          collection_id: event.collection_id ?? null,
+          ingest_mode: event.ingest_mode,
+          mime: event.mime ?? null,
+          chunk_count: event.chunk_count,
+          latency_ms: event.latency_ms,
+        });
+      } catch (err) {
+        logger?.warn({ err: String(err) }, 'ingest_analytics_write_failed');
+      }
+    },
+
+    async aggregateIngest(workspaceId: string, since: Date): Promise<IngestMetering> {
+      // Issue #86 — per-tier (fast/hi_res) count + avg latency + avg/total chunks,
+      // workspace-scoped + windowed. Fail-soft to empty on any read error.
+      try {
+        const res = await pool.query<{ ingest_mode: string; n: string; avg_latency: string; avg_chunks: string; total_chunks: string }>(
+          `SELECT ingest_mode,
+                  count(*)::text            AS n,
+                  coalesce(avg(latency_ms),0)::text  AS avg_latency,
+                  coalesce(avg(chunk_count),0)::text AS avg_chunks,
+                  coalesce(sum(chunk_count),0)::text AS total_chunks
+             FROM ingest_events
+            WHERE workspace_id = $1 AND occurred_at >= $2
+            GROUP BY ingest_mode`,
+          [workspaceId, since],
+        );
+        const by_tier: Record<string, IngestTierStats> = {};
+        let total_documents = 0;
+        for (const row of res.rows) {
+          const count = Number(row.n);
+          total_documents += count;
+          by_tier[row.ingest_mode] = {
+            count,
+            avg_latency_ms: Math.round(Number(row.avg_latency)),
+            avg_chunk_count: Number(Number(row.avg_chunks).toFixed(2)),
+            total_chunks: Number(row.total_chunks),
+          };
+        }
+        return { window: { since: since.toISOString() }, by_tier, total_documents };
+      } catch (err) {
+        logger?.warn({ err: String(err) }, 'ingest_analytics_read_failed');
+        return emptyIngestMetering(since);
       }
     },
 
