@@ -47,6 +47,11 @@ export interface ChunkedFragmentMeta {
   /** ROADMAP-v2 M0 — per-chunk modality propagated from `LoadedChunkMeta.contentType`
    * (`text|image|audio|video|table`). Persisted in `chunks.content_type`. Absent ⇒ `text`. */
   contentType?: string;
+  /** ROADMAP-v2 M2 (#81) — per-chunk media track propagated from `LoadedChunkMeta.mediaTrack`
+   * (`audio|visual`, video only). The track-aware chunker never merges across tracks, so a
+   * stored chunk carries exactly one track. Persisted in `chunks.media_track`. Absent ⇒ null
+   * (non-video chunks). */
+  mediaTrack?: 'audio' | 'visual';
   /** ROADMAP-v2 M3 — structured row/col grid propagated from `LoadedChunkMeta.table`
    * for a `table` fragment (present only when a table segment yields a single fragment;
    * an oversize split table keeps this on the first fragment only). */

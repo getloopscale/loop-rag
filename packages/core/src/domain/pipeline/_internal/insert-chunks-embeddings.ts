@@ -75,9 +75,12 @@ export async function insertChunksAndEmbeddings(
       // ROADMAP-v2 M0 — content_type is the authoritative modality column. On a
       // re-ingest (#74) the ON CONFLICT path updates it too, so a doc re-ingested
       // as a different modality reflects the new type.
-      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title, content_type)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, content_type = EXCLUDED.content_type
+      // #81 — media_track is persisted alongside content_type and is also updated on a
+      // re-ingest (ON CONFLICT), so a doc re-ingested as a different modality drops a stale
+      // track. NULL for every non-video chunk (the track-aware chunker sets it only for video).
+      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title, content_type, media_track)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, content_type = EXCLUDED.content_type, media_track = EXCLUDED.media_track
        RETURNING id`,
       [
         candidateChunkId,
@@ -91,6 +94,7 @@ export async function insertChunksAndEmbeddings(
         fragment.meta.pageNumber ?? null,
         fragment.meta.headingPath?.join(' > ') ?? null,
         fragment.meta.contentType ?? docContentType ?? 'text',
+        fragment.meta.mediaTrack ?? null,
       ],
     );
     const chunkId = chunkResult.rows[0]!.id;
