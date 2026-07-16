@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+- Internal (no API change): `packages/api/src/server/handlers/documents.ts` refactored from 842 → 355 LoC to fit the 500-LoC per-file budget (`rules/architecture.md`). The file-write surfaces (`parseMultipartUpload` + the multipart `POST /v1/documents` + the `PUT /v1/documents/:id/{raw,url}` re-ingest handlers) moved to `documents-write.ts`, and the shared ingest orchestration + boundary validators (`createOrReturnCached`, `elementAfterCreate`, `reextractElements`, `resolveIngestMode`, `notFound`, `validate*`) to `documents-ingest-shared.ts`. Behavior-preserving (verbatim move): full api suite green + all documents contract/integration tests unchanged. (getloopscale/loop-rag#83)
 
 ### Deprecated
 
