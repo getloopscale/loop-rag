@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createStubFrameSampler,
   createFfmpegFrameSampler,
+  createSemaphore,
   FrameExtractionError,
   type SpawnLike,
 } from './index.js';
@@ -166,4 +167,92 @@ describe('createFfmpegFrameSampler (M2 T1.2)', () => {
       }
     },
   );
+});
+
+describe('createSemaphore (#82)', () => {
+  it('allows up to `permits` concurrent holders; the surplus waits FIFO', async () => {
+    const sem = createSemaphore(2);
+    const r1 = await sem.acquire();
+    await sem.acquire();
+    expect(sem.available).toBe(0);
+    let thirdAcquired = false;
+    const p3 = sem.acquire().then((r) => {
+      thirdAcquired = true;
+      return r;
+    });
+    await Promise.resolve(); // flush microtasks
+    expect(thirdAcquired).toBe(false); // no free permit → blocked
+    r1(); // release one → hands the permit straight to the FIFO waiter
+    await p3;
+    expect(thirdAcquired).toBe(true);
+  });
+
+  it('release is idempotent — double-calling never over-counts the pool', async () => {
+    const sem = createSemaphore(1);
+    const r = await sem.acquire();
+    r();
+    r(); // second call is a no-op
+    expect(sem.available).toBe(1); // not 2
+  });
+
+  it('floors permits at 1 (a 0/negative size still admits one)', async () => {
+    const sem = createSemaphore(0);
+    const r = await sem.acquire();
+    expect(sem.available).toBe(0);
+    r();
+    expect(sem.available).toBe(1);
+  });
+});
+
+describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => {
+  // A spawn seam that tracks how many ffmpeg subprocesses are in-flight at once and closes
+  // each after a macrotask, so several sample() calls genuinely overlap.
+  function countingSpawn(): { spawn: SpawnLike; maxInFlight: () => number } {
+    let inFlight = 0;
+    let peak = 0;
+    const spawn: SpawnLike = (_cmd, _args) => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      const child = new FakeChild();
+      setTimeout(() => {
+        inFlight--;
+        child.emit('close', 0);
+      }, 15);
+      return child;
+    };
+    return { spawn, maxInFlight: () => peak };
+  }
+
+  it('never runs more ffmpeg subprocesses than the gate permits (permits=2, 6 uploads)', async () => {
+    const { spawn, maxInFlight } = countingSpawn();
+    const sampler = createFfmpegFrameSampler({ spawn, semaphore: createSemaphore(2) });
+    await Promise.all(Array.from({ length: 6 }, () => sampler.sample(Buffer.from('vid'))));
+    expect(maxInFlight()).toBe(2); // bounded — never 6
+  });
+
+  it('control — a wide gate lets all uploads run concurrently (proves the gate is what bounds it)', async () => {
+    const { spawn, maxInFlight } = countingSpawn();
+    const sampler = createFfmpegFrameSampler({ spawn, semaphore: createSemaphore(10) });
+    await Promise.all(Array.from({ length: 6 }, () => sampler.sample(Buffer.from('vid'))));
+    expect(maxInFlight()).toBe(6); // all 6 overlap when the gate is not the limit
+  });
+
+  it('a permit is released even when ffmpeg fails (no leak → later uploads still proceed)', async () => {
+    // First 2 spawns fail; the gate (permits=1) must still free its slot so all 3 complete.
+    let n = 0;
+    const spawn: SpawnLike = (_cmd, _args) => {
+      const child = new FakeChild();
+      const code = n++ < 2 ? 1 : 0; // first two exit non-zero
+      setTimeout(() => child.emit('close', code), 5);
+      return child;
+    };
+    const sampler = createFfmpegFrameSampler({ spawn, semaphore: createSemaphore(1) });
+    const results = await Promise.allSettled(
+      Array.from({ length: 3 }, () => sampler.sample(Buffer.from('vid'))),
+    );
+    // 2 rejected (ffmpeg exit 1), 1 fulfilled — and crucially the run completed (no deadlock
+    // from a leaked permit; a leak would hang the 2nd/3rd acquire forever).
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(2);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  });
 });
