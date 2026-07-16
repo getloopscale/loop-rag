@@ -26,7 +26,7 @@ import type { Embedder } from 'looprag/embedders';
 import type { Grader } from 'looprag/graders';
 import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
-import { createAnswerPipeline } from 'looprag/pipeline';
+import { createAnswerPipeline, createCommunityStore, createGraphStore } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
 import type { QueryClassifier } from 'looprag/query-classifier';
 import type { QueryRewriter } from 'looprag/query-rewriter';
@@ -54,6 +54,7 @@ import { registerConnectorsRoutes } from './handlers/connectors.js';
 import { registerDocumentsContentRoutes } from './handlers/documents-content.js';
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
+import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
@@ -678,6 +679,15 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M5 rag-analytics: admin-gated live aggregates read endpoint (always mounted —
   // the sink is always resolved; no-op sink returns zeros when disabled).
   registerAnalyticsRoutes(app, { analyticsSink });
+
+  // M10 — GraphRAG explorer read endpoints (graph + communities). PG-backed (the graph
+  // tables), so mount ONLY when a pool exists — mirrors collections/documents.
+  if (options.pool !== undefined) {
+    registerGraphRoutes(app, {
+      graphStore: createGraphStore(options.pool),
+      communityStore: createCommunityStore(options.pool),
+    });
+  }
 
   // M1: document content endpoints (after pipeline construction)
   registerDocumentsContentRoutes(app, {
