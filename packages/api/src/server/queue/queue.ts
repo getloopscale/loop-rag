@@ -145,3 +145,27 @@ export function resolveQueue(deps: ResolveQueueDeps): PgBoss | undefined {
     application_name: 'looprag-api',
   });
 }
+
+/**
+ * Create EVERY application queue idempotently, BEFORE any producer `boss.send`
+ * or consumer `boss.work` (issue #118). pg-boss v10 requires the target queue
+ * to exist via `createQueue` first — otherwise the producer `send`
+ * partition-fails (`execPartition.c`) and the HTTP ingest handler surfaces a
+ * 500 (docs then sit in `status='pending'` forever, because no job was ever
+ * enqueued). `createQueue` is idempotent, so this is safe to call from BOTH
+ * entrypoints — the HTTP `server.ts` boot AND the `worker.ts` boot — whichever
+ * starts first creates the queues. Centralizing the list here (instead of
+ * ad-hoc `createQueue` calls scattered across boot blocks) eliminates the whole
+ * "forgot to createQueue X" class: a NEW queue is added to `JOB_NAMES` and to
+ * this one function, and both entrypoints get it for free.
+ *
+ * The DLQ name is included (no worker registers against it, but the webhook
+ * `deadLetter` send option redirects into it at the SQL layer, so it MUST
+ * exist before the first webhook send — the EC-2 ordering invariant).
+ */
+export async function ensureQueues(boss: Pick<PgBoss, 'createQueue'>): Promise<void> {
+  await boss.createQueue(JOB_NAMES.INGEST_DOCUMENT);
+  await boss.createQueue(JOB_NAMES.WEBHOOK_DELIVERY);
+  await boss.createQueue(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
+  await boss.createQueue(JOB_NAMES.CONNECTOR_SYNC);
+}
