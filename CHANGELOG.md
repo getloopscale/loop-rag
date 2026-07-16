@@ -19,6 +19,25 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [0.0.0-rc.81] - 2026-07-16
+
+### Added
+
+### Changed
+- `GET /v1/collections` now lists **newest-first** (`created_at DESC`) and paginates at the storage layer. Previously the endpoint ordered ascending and loaded every collection into memory before slicing, so once a workspace accumulated more than the default page (100) a freshly-created collection fell off page 1 — the `s000/s001/s012` dogfood flake under DB accumulation. Now `limit`/`offset` are pushed into SQL (`ORDER BY created_at DESC LIMIT/OFFSET`), `X-Total-Count` comes from a dedicated `count`, and the newest collection is always on page 1. The `CollectionsRepository.list` signature gains an optional `{ limit, offset }` and a sibling `count(workspaceId)`. Proven by contract tests (newest-first + paginated) and a real-pgvector integration test (SQL pagination + exact total). (getloopscale/loop-rag#110)
+
+### Deprecated
+
+### Removed
+
+### Fixed
+- Integration-suite truncate/FK race hardened (issue #105): the primary cause — integration test files racing on a shared Postgres — is already prevented by `fileParallelism: false` in `vitest.integration.config.ts` (in place since 2026-06-05, predating the report); the official `npm run test:integration` lane runs 38 files / 156 tests green with zero `23503`/truncate/FK occurrences across repeated runs. As belt-and-suspenders against any residual in-flight-insert contention, `truncateAll` now retries the `TRUNCATE ... CASCADE` on transient lock errors (deadlock `40P01`, lock-not-available `55P03`, serialization `40001`) with bounded backoff. (getloopscale/loop-rag#105)
+- Corpus size no longer reported as zero: `documents.size_bytes` is now populated at ingest (UTF-8 byte length of the content) across all three ingest surfaces (`POST /v1/documents/raw`, `POST /v1/documents/url`, multipart upload) and on re-ingest version bumps, so the M7 scale endpoint (`GET /v1/analytics?collection_id=X` → `scale.corpus.size_bytes`) reports the real corpus size instead of always `0`. Previously `create()` left the column NULL (`coalesce(sum(size_bytes),0)` → 0). Proven by a real-pgvector integration test (RED→GREEN: persisted `size_bytes` equals the UTF-8 byte length, multibyte-safe) and a new `s021-scale-observability` dogfood assertion `scale_corpus_size_bytes_nonzero`. (getloopscale/loop-rag#117)
+- Async ingest no longer 500s in a fresh environment: the `ingest_document` and `connector_sync` pg-boss queues are now created at boot (`ensureQueues`) before any producer `send`, so `POST /v1/documents/raw|url` returns `202` instead of `500` and documents no longer sit in `status='pending'` forever. pg-boss v10 partition-fails a `send` to a queue that was never `createQueue`'d; only the webhook queues were created at boot. A single `ensureQueues(boss)` helper (in the queue DIP wrapper) is now called from BOTH the HTTP server boot and the worker boot — whichever starts first creates every queue, eliminating the "forgot to createQueue X" class. Proven by a unit test (all four queues created) + a real-pgvector integration test (queues exist + producer send lands). (getloopscale/loop-rag#118)
+- Dogfood runner orchestration tests are now deterministic: `dogfood/runner.test.ts` no longer passes-or-fails depending on ambient env. The runner requires `LOOPKNOWLEDGE_PG_URI` unconditionally and discovers the full (OpenAI-bound) scenario catalog, so the five orchestration tests that must run past preflight are now gated on a reachable test DB (`it.skipIf(!hasDb)`) and narrowed to the in-memory `s001-collection-crud` (no OpenAI) via `DOGFOOD_SCENARIO_GLOB`; the obsolete "non-pg slice runs in-memory" test now asserts the current unconditional-BLOCKED contract. Green in both lanes: 4 pass / 5 skip without a DB, 9 pass with one. (getloopscale/loop-rag#109)
+
+### Security
+
 ## [0.0.0-rc.80] - 2026-07-15
 
 ### Added

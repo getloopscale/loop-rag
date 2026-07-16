@@ -165,9 +165,14 @@ export function registerCollectionsRoutes(
 
   app.get('/v1/collections', requireScopeOnPrincipal('rag:read'), async (c) => {
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
-    const all = await repository.list(getPrincipal(c).workspaceId);
-    const total = all.length;
-    const items = all.slice(offset, offset + limit);
+    const workspaceId = getPrincipal(c).workspaceId;
+    // Issue #110: page at the storage layer (newest-first) instead of loading every
+    // collection into memory; total comes from a dedicated count so X-Total-Count is
+    // still exact.
+    const [items, total] = await Promise.all([
+      repository.list(workspaceId, { limit, offset }),
+      repository.count(workspaceId),
+    ]);
     c.header('X-Total-Count', String(total));
     return c.json({ items }, 200);
   });

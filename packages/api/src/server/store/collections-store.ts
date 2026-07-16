@@ -49,10 +49,24 @@ export interface UpdateCollectionInput {
  * instead of a silent cross-tenant leak. `get`/`update`/`delete` resolve to
  * undefined/false when the id belongs to a different workspace (→ 404 upstream).
  */
+/** Pagination options for `list` (issue #110). Absent → all rows (newest-first). */
+export interface ListCollectionsOptions {
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
 export interface CollectionsRepository {
   create(workspaceId: string, input: CreateCollectionInput): Promise<Collection>;
   get(workspaceId: string, id: string): Promise<Collection | undefined>;
-  list(workspaceId: string): Promise<Collection[]>;
+  /**
+   * List the workspace's collections, newest-first (created_at DESC — issue #110,
+   * so a freshly-created collection is always visible on page 1). When `opts`
+   * carries a `limit`/`offset`, the pagination is applied at the storage layer
+   * (SQL LIMIT/OFFSET) rather than by loading every row into memory.
+   */
+  list(workspaceId: string, opts?: ListCollectionsOptions): Promise<Collection[]>;
+  /** Total collection count for the workspace (for X-Total-Count alongside a paged `list`). */
+  count(workspaceId: string): Promise<number>;
   update(
     workspaceId: string,
     id: string,
@@ -94,12 +108,20 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
     get(workspaceId, id) {
       return Promise.resolve(owned(workspaceId, id));
     },
-    list(workspaceId) {
-      // Stable order by created_at ASC for deterministic clients; scoped to ws.
+    list(workspaceId, opts) {
+      // Issue #110: newest-first (created_at DESC) so a freshly-created collection
+      // is always on page 1; scoped to ws. Optional limit/offset mirror the SQL page.
       const sorted = Array.from(store.values())
         .filter((c) => c.workspace_id === workspaceId)
-        .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
-      return Promise.resolve(sorted);
+        .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+      const offset = opts?.offset ?? 0;
+      const page = opts?.limit === undefined ? sorted.slice(offset) : sorted.slice(offset, offset + opts.limit);
+      return Promise.resolve(page);
+    },
+    count(workspaceId) {
+      let n = 0;
+      for (const c of store.values()) if (c.workspace_id === workspaceId) n += 1;
+      return Promise.resolve(n);
     },
     update(workspaceId, id, input) {
       const existing = owned(workspaceId, id);
