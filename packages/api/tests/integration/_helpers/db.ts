@@ -49,9 +49,32 @@ export async function getPool(): Promise<Pool> {
  * is ON DELETE CASCADE) so we are safe even if a test happened to insert
  * a document referencing the collection.
  */
+/**
+ * Postgres error codes for TRANSIENT lock contention. A `TRUNCATE ... CASCADE`
+ * takes an ACCESS EXCLUSIVE lock; if an in-flight insert (e.g. a not-yet-drained
+ * async worker) still holds a lock on `collections`/`documents`, the truncate can
+ * deadlock or lose a serialization race. These are safe to retry (issue #105 —
+ * belt-and-suspenders on top of `fileParallelism: false`, which already serializes
+ * the file-level truncate/FK race).
+ */
+const TRANSIENT_PG_CODES = new Set(['40P01', '55P03', '40001']);
+
 export async function truncateAll(): Promise<void> {
   const pool = await getPool();
-  await pool.query('TRUNCATE TABLE collections RESTART IDENTITY CASCADE');
+  const maxAttempts = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await pool.query('TRUNCATE TABLE collections RESTART IDENTITY CASCADE');
+      return;
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (attempt === maxAttempts || code === undefined || !TRANSIENT_PG_CODES.has(code)) {
+        throw err;
+      }
+      // Let the in-flight statement settle, then retry (bounded exponential backoff).
+      await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
+    }
+  }
 }
 
 export async function closePool(): Promise<void> {
