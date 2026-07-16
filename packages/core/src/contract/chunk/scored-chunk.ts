@@ -25,5 +25,13 @@ export const ScoredChunkSchema = z.object({
    * A defaulted field keeps existing consumers backward-compatible.
    */
   content_type: z.string().default('text'),
+  /**
+   * ROADMAP-v2 M2 (#81) — per-chunk media track for video chunks (`audio` = transcript,
+   * `visual` = sampled-frame OCR). Mirrors `content_type` as a promoted, filterable column
+   * (`filter={media_track:{$eq:'visual'}}`). Nullable + optional (`nullish`) because only
+   * video-derived chunks have a track: the retrievers always emit it (the track or `null`),
+   * while synthesized chunks (web-search hits) omit it entirely (N/A).
+   */
+  media_track: z.enum(['audio', 'visual']).nullish(),
 });
 export type ScoredChunk = z.infer<typeof ScoredChunkSchema>;

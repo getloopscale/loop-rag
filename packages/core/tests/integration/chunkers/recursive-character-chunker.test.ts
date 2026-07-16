@@ -65,6 +65,44 @@ describe('createRecursiveCharacterChunker (T2.1)', () => {
     tokenizer.dispose?.();
   });
 
+  // #81 — the recursive chunker MUST be track-aware: the video loader emits alternating
+  // audio + visual chunks that all carry contentType='video', so segmenting by contentType
+  // ALONE merges both tracks into one stored chunk and loses the audio-vs-visual origin.
+  // A track change starts a new segment, exactly like a modality change.
+  it('#81 does NOT merge across mediaTrack — audio and visual video chunks stay separate', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer });
+    async function* videoInput(): AsyncIterable<LoadedChunk> {
+      // Same contentType='video' for both — only mediaTrack differs (the loader shape).
+      yield { text: 'spoken words from the audio transcript track', meta: { sourceUri: 'memory://vid', chunkIndex: 0, contentType: 'video', mediaTrack: 'audio' } };
+      yield { text: 'on-screen caption text read from a sampled frame', meta: { sourceUri: 'memory://vid', chunkIndex: 1, contentType: 'video', mediaTrack: 'visual' } };
+    }
+    const chunks = await collect(chunker.chunk(videoInput()));
+    const audio = chunks.filter((c) => c.meta.mediaTrack === 'audio');
+    const visual = chunks.filter((c) => c.meta.mediaTrack === 'visual');
+    // Both tracks survive as their own chunk(s) — not merged into one.
+    expect(audio.length).toBeGreaterThanOrEqual(1);
+    expect(visual.length).toBeGreaterThanOrEqual(1);
+    // Every video chunk carries exactly one track (never both texts fused).
+    for (const c of audio) expect(c.text).not.toContain('on-screen caption');
+    for (const c of visual) expect(c.text).not.toContain('audio transcript');
+    // contentType still rides every fragment alongside the track.
+    for (const c of [...audio, ...visual]) expect(c.meta.contentType).toBe('video');
+    tokenizer.dispose?.();
+  });
+
+  it('#81 propagates mediaTrack to every fragment of a split track (survives recursive splitting)', async () => {
+    const tokenizer = createTiktokenTokenizer();
+    const chunker = createRecursiveCharacterChunker({ tokenizer, chunkSize: 8, chunkOverlap: 2 });
+    async function* audioInput(): AsyncIterable<LoadedChunk> {
+      yield { text: 'alpha beta gamma delta epsilon zeta eta theta', meta: { sourceUri: 'memory://vid', chunkIndex: 0, contentType: 'video', mediaTrack: 'audio' } };
+    }
+    const chunks = await collect(chunker.chunk(audioInput()));
+    expect(chunks.length).toBeGreaterThan(1); // split into several fragments
+    for (const c of chunks) expect(c.meta.mediaTrack).toBe('audio');
+    tokenizer.dispose?.();
+  });
+
   it('text below chunkSize emits exactly one chunk (D7 default)', async () => {
     const tokenizer = createTiktokenTokenizer();
     const chunker = createRecursiveCharacterChunker({ tokenizer });

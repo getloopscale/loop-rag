@@ -154,6 +154,10 @@ function recursiveSplit(
 interface Segment {
   parts: string[];
   contentType: string | undefined;
+  // #81 — the media track (audio|visual) this segment belongs to. A track change starts a
+  // new segment (like a modality change) so audio and visual video chunks never merge and
+  // the audio-vs-visual origin survives to the stored chunk.
+  mediaTrack: 'audio' | 'visual' | undefined;
   pageNumber: number | undefined;
   headingPath: string[] | undefined;
   table: { rows: string[][]; columns?: string[] } | undefined;
@@ -180,21 +184,25 @@ async function collectInput(
       );
     }
     const contentType = chunk.meta.contentType;
+    const mediaTrack = chunk.meta.mediaTrack;
     const hasTable = chunk.meta.table !== undefined;
     // Start a new segment when: no segment yet, THIS chunk is a table (atomic),
-    // the PREVIOUS segment was a table (do not append to it), or the modality
-    // changed. A homogeneous stream (one contentType, no tables) collapses to a
+    // the PREVIOUS segment was a table (do not append to it), the modality changed,
+    // OR the media track changed (#81 — audio vs visual video chunks must not merge).
+    // A homogeneous stream (one contentType, one track, no tables) collapses to a
     // single segment ⇒ exactly the pre-M3 behavior (backward-compatible).
     const startNew =
       current === undefined ||
       hasTable ||
       current.table !== undefined ||
-      current.contentType !== contentType;
+      current.contentType !== contentType ||
+      current.mediaTrack !== mediaTrack;
     // NB: `|| current === undefined` is load-bearing for TS narrowing in the else branch.
     if (startNew || current === undefined) {
       current = {
         parts: [],
         contentType,
+        mediaTrack,
         pageNumber: chunk.meta.pageNumber,
         headingPath: chunk.meta.headingPath,
         table: chunk.meta.table,
@@ -253,6 +261,8 @@ export function createRecursiveCharacterChunker(
               ...(segment.pageNumber !== undefined ? { pageNumber: segment.pageNumber } : {}),
               ...(segment.headingPath !== undefined ? { headingPath: segment.headingPath } : {}),
               ...(segment.contentType !== undefined ? { contentType: segment.contentType } : {}),
+              // #81 — the media track rides every fragment of the segment (audio|visual).
+              ...(segment.mediaTrack !== undefined ? { mediaTrack: segment.mediaTrack } : {}),
               // D2 — the structured grid rides only the FIRST fragment of a table segment.
               ...(segment.table !== undefined && firstInSegment ? { table: segment.table } : {}),
               ...(tokenCount > internal.chunkSize ? { oversize_atomic: true } : {}),
