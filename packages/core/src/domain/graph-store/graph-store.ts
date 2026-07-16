@@ -57,6 +57,28 @@ export interface CachedExtraction {
   readonly tokens: number;
 }
 
+/** M10 — one node in the read-for-visualization graph view. */
+export interface GraphNodeView {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  /** Number of edges touching this entity (used to size + rank nodes). */
+  readonly degree: number;
+  /** The community this entity belongs to at the requested level, or null. */
+  readonly communityKey: string | null;
+}
+/** M10 — one edge in the read-for-visualization graph view (undirected). */
+export interface GraphEdgeView {
+  readonly source: string;
+  readonly target: string;
+  readonly weight: number;
+}
+/** M10 — the top-N-by-degree subgraph for a collection at a Leiden level. */
+export interface GraphView {
+  readonly nodes: readonly GraphNodeView[];
+  readonly edges: readonly GraphEdgeView[];
+}
+
 export interface GraphStore {
   /** Upsert entities; returns a map of normalizedName → persisted entity id (new or existing). */
   upsertEntities(scope: GraphScope, entities: readonly GraphEntityInput[]): Promise<Map<string, string>>;
@@ -64,6 +86,12 @@ export interface GraphStore {
   upsertEdges(scope: GraphScope, edges: readonly GraphEdgeInput[]): Promise<number>;
   /** Count entities + edges for a workspace (tenant-isolation assertion helper). */
   countByWorkspace(workspaceId: string): Promise<{ entities: number; edges: number }>;
+  /**
+   * M10 — read the persisted graph for visualization: the top-`limit` entities by degree, the
+   * edges among exactly those entities, and each node's community at `level`. Read-only; scoped
+   * to (workspace, collection). Top-N-by-degree keeps the payload bounded on large graphs.
+   */
+  listGraph(scope: GraphScope, opts: { level: number; limit: number }): Promise<GraphView>;
   /** ROADMAP-v6 M1: read a cached extraction by content sha; null on miss. */
   getCachedExtraction(scope: GraphScope, extractionSha: string): Promise<CachedExtraction | null>;
   /** ROADMAP-v6 M1: cache an extraction by content sha (idempotent on the scope+sha unique index). */
@@ -222,6 +250,71 @@ export function createGraphStore(db: Queryable): GraphStore {
         );
       } catch (err) {
         throw new GraphStoreError('failed to write extraction cache', err);
+      }
+    },
+
+    async listGraph(scope, opts) {
+      const limit = Math.max(1, Math.min(opts.limit, 2000)); // bound the payload
+      try {
+        // Top-N entities by degree (degree = edges touching the entity), with the community_key
+        // at the requested level. Degree is aggregated over the union of edge endpoints so the
+        // cost is O(edges), not O(entities × edges).
+        const nodesRes = await db.query<{
+          id: string;
+          name: string;
+          type: string;
+          degree: string;
+          community_key: string | null;
+        }>(
+          `WITH deg AS (
+             SELECT ent, COUNT(*)::int AS degree
+             FROM (
+               SELECT src_entity_id AS ent FROM graph_edges WHERE workspace_id = $1 AND collection_id = $2
+               UNION ALL
+               SELECT dst_entity_id AS ent FROM graph_edges WHERE workspace_id = $1 AND collection_id = $2
+             ) x
+             GROUP BY ent
+           )
+           SELECT e.id, e.name, e.type,
+                  COALESCE(d.degree, 0) AS degree,
+                  (SELECT c.community_key
+                     FROM graph_community_members m
+                     JOIN graph_communities c ON c.id = m.community_id
+                    WHERE m.entity_id = e.id
+                      AND c.workspace_id = $1 AND c.collection_id = $2 AND c.level = $3
+                    LIMIT 1) AS community_key
+           FROM graph_entities e
+           LEFT JOIN deg d ON d.ent = e.id
+           WHERE e.workspace_id = $1 AND e.collection_id = $2
+           ORDER BY COALESCE(d.degree, 0) DESC, e.name ASC
+           LIMIT $4`,
+          [scope.workspaceId, scope.collectionId, opts.level, limit],
+        );
+        const nodes = nodesRes.rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          type: r.type,
+          degree: Number(r.degree),
+          communityKey: r.community_key,
+        }));
+        if (nodes.length === 0) return { nodes: [], edges: [] };
+        const ids = nodes.map((n) => n.id);
+        // Only edges whose BOTH endpoints are in the returned node set (a self-contained subgraph).
+        const edgesRes = await db.query<{ source: string; target: string; weight: number }>(
+          `SELECT src_entity_id AS source, dst_entity_id AS target, weight
+           FROM graph_edges
+           WHERE workspace_id = $1 AND collection_id = $2
+             AND src_entity_id = ANY($3::text[]) AND dst_entity_id = ANY($3::text[])`,
+          [scope.workspaceId, scope.collectionId, ids],
+        );
+        const edges = edgesRes.rows.map((e) => ({
+          source: e.source,
+          target: e.target,
+          weight: Number(e.weight),
+        }));
+        return { nodes, edges };
+      } catch (err) {
+        throw new GraphStoreError('failed to read graph', err);
       }
     },
   };
