@@ -478,6 +478,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
       external_id: body.external_id ?? null,
+      // Issue #117: corpus byte length (UTF-8) so M7 scale reports non-zero size.
+      size_bytes: Buffer.byteLength(body.content, 'utf8'),
       // M4 — persist the tier (raw/url are text, so the tier is a no-op for output but recorded).
       metadata: { ...callerMetadata, raw_content: body.content, ingest_mode: mode },
     };
@@ -555,6 +557,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       sha256_hash: hash,
       idempotency_key: body.idempotency_key ?? null,
       external_id: body.external_id ?? null,
+      // Issue #117: corpus byte length (UTF-8) so M7 scale reports non-zero size.
+      size_bytes: Buffer.byteLength(content, 'utf8'),
       // M4 — persist the tier (url content is text; tier recorded for auditability).
       metadata: { ...callerMetadata, raw_content: content, ingest_mode: mode },
     };
@@ -687,6 +691,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       source_type: 'raw',
       sha256_hash: parsed.hash,
       external_id: parsed.externalId,
+      // Issue #117: corpus byte length (UTF-8) of the extracted text so M7 scale reports non-zero size.
+      size_bytes: Buffer.byteLength(parsed.content, 'utf8'),
       // ROADMAP-v2 M0 — persist the upload modality alongside raw_content so the
       // worker tags chunks (`content_type='image'` for an image upload).
       metadata: { ...parsed.metadata, raw_content: parsed.content, content_type: parsed.contentType },

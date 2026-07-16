@@ -54,6 +54,13 @@ export interface CreateDocumentInput {
   readonly idempotency_key?: string | null;
   /** M11: the caller's stable document id (nullable/optional; drives external_id re-ingest). */
   readonly external_id?: string | null;
+  /**
+   * Issue #117: UTF-8 byte length of the ingested content. Persisted so the M7
+   * scale endpoint (`aggregateScale` → `sum(size_bytes)`) reports a non-zero
+   * corpus size. Optional/nullable — callers that do not have the content bytes
+   * (e.g. metadata-only paths) leave it NULL. The PG store defaults it to NULL.
+   */
+  readonly size_bytes?: number | null;
   readonly metadata?: Record<string, unknown>;
 }
 
