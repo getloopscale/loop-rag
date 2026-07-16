@@ -325,6 +325,12 @@ export const chunks = pgTable(
     // PG ≥ 11, existing rows resolve to 'text'. The authority for the response
     // `content_type` field; `extractContentType(metadata)` remains a legacy fallback.
     content_type: text('content_type').notNull().default('text'),
+    // ROADMAP-v2 M2 (#81) — per-chunk media track for video chunks (`audio|visual`).
+    // NULLABLE (unlike content_type): only video-derived chunks carry a track; every
+    // other modality (text/image/table/audio-file) is NULL. Typed column (not a metadata
+    // key) so it is filterable as a promoted column, mirroring content_type. The track-aware
+    // chunker guarantees a stored chunk spans exactly one track.
+    media_track: text('media_track'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({

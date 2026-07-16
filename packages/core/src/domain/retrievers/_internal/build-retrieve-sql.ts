@@ -47,6 +47,7 @@ export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
           c.index,
           c.metadata,
           c.content_type,
+          c.media_track,
           c.document_id,
           c.created_at,
           d.name AS document_name,

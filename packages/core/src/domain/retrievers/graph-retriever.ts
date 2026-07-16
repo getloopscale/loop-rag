@@ -46,6 +46,7 @@ interface RawRow {
   index: number;
   metadata: unknown;
   content_type: string | null;
+  media_track: string | null;
   document_id: string;
   document_name: string;
   document_metadata: unknown;
@@ -101,7 +102,7 @@ export function createGraphRetriever(options: GraphRetrieverOptions): Retriever 
                  AND ($4::text IS NULL OR e.collection_id = $4)
              ),
              scored AS (SELECT chunk_id, SUM(weight) AS gscore FROM edge_chunks GROUP BY chunk_id)
-           SELECT c.id, c.text, c.index, c.metadata, c.content_type, c.document_id,
+           SELECT c.id, c.text, c.index, c.metadata, c.content_type, c.media_track, c.document_id,
                   d.name AS document_name, d.metadata AS document_metadata, s.gscore::float AS score
            FROM scored s
            JOIN chunks c ON c.id = s.chunk_id
@@ -133,6 +134,8 @@ function mapRow(row: RawRow): ScoredChunk {
     document_metadata: row.document_metadata ?? {},
     links: {},
     content_type: row.content_type ?? 'text',
+    // #81 — nullable media track (NULL for non-video chunks).
+    media_track: row.media_track === 'audio' || row.media_track === 'visual' ? row.media_track : null,
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {

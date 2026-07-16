@@ -69,7 +69,7 @@ const NUMERIC_SQL_OPS: Record<string, string> = {
  * from THIS fixed compile-time allowlist — never user input — so emitting `c.<key>`
  * as a literal carries no injection risk; the compared VALUE stays a bound param.
  */
-const PROMOTED_COLUMNS = new Set(['content_type']);
+const PROMOTED_COLUMNS = new Set(['content_type', 'media_track']);
 
 /** Top-level entry. The caller supplies the `ParamBuilder` it is using for
  * its own SQL composition; this composer binds values directly into it so
