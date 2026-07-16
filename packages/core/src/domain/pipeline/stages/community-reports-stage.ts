@@ -124,7 +124,7 @@ export async function communityReportsStage(
 
     // Best-effort per community: a persist failure here does not abort the remaining communities.
     try {
-      await deps.communityStore.updateCommunityReport(scope, community.id, record.summary, record.embedding);
+      await deps.communityStore.updateCommunityReport(scope, community.id, record.summary, record.embedding, sha);
     } catch {
       continue;
     }

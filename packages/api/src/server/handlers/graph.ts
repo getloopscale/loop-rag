@@ -123,4 +123,23 @@ export function registerGraphRoutes(app: OpenAPIHono, deps: GraphRoutesDeps): vo
       })),
     });
   });
+
+  // M13 (theo-cloud) — the full community report (title + full_content + findings), for the
+  // explorer's report drill-down. rag:read + workspace-scoped like the sibling reads. 404 when
+  // the community has no generated report (report_sha null).
+  app.get('/v1/collections/:id/communities/:key/report', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const scope = { workspaceId: getPrincipal(c).workspaceId, collectionId: c.req.param('id') };
+    const level = intParam(c.req.query('level'), 0, 100);
+    const report = await deps.communityStore.getCommunityReport(scope, c.req.param('key'), level);
+    if (report === null) {
+      return c.json({ error: 'report_not_found' }, 404);
+    }
+    return c.json({
+      community_key: c.req.param('key'),
+      title: report.title,
+      summary: report.summary,
+      full_content: report.fullContent,
+      findings: report.findings,
+    });
+  });
 }

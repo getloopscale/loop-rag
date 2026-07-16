@@ -42,6 +42,20 @@ function stubCommunityStore(cap: Capture): CommunityStore {
     getCachedReport: () => Promise.resolve(null),
     putCachedReport: () => Promise.resolve(),
     updateCommunityReport: () => Promise.resolve(),
+    getCommunityReport: (scope, communityKey) => {
+      cap.scope = scope;
+      if (communityKey === '0:1') {
+        return Promise.resolve({
+          reportSha: 'sha1',
+          title: 'The People Community',
+          summary: 'A community about people',
+          fullContent: '# The People Community\n\nAlice and Bob collaborate closely.',
+          findings: [{ summary: 'Alice leads', explanation: 'She is the CTO.' }] as never,
+          embedding: null,
+        });
+      }
+      return Promise.resolve(null);
+    },
     listCommunities: (scope, opts) => {
       cap.scope = scope;
       cap.opts = opts;
@@ -111,6 +125,31 @@ describe('GET /v1/collections/:id/communities (M10)', () => {
     const writer: Principal = { workspaceId: 'ws1', userId: 'u1', role: 'member', scopes: ['rag:write'] };
     const app = appWith(writer, stubGraphStore({}), stubCommunityStore({}));
     const res = await app.request('/v1/collections/col_1/communities');
+    expect(res.status).toBe(403);
+  });
+
+  it('M13 — GET /communities/:key/report returns the full report + findings', async () => {
+    const reader: Principal = { workspaceId: 'ws-r', userId: 'u1', role: 'member', scopes: ['rag:read'] };
+    const app = appWith(reader, stubGraphStore({}), stubCommunityStore({}));
+    const res = await app.request('/v1/collections/col_1/communities/0:1/report');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { title: string; full_content: string; findings: unknown[] };
+    expect(body.title).toBe('The People Community');
+    expect(body.full_content).toContain('Alice and Bob collaborate');
+    expect(body.findings).toHaveLength(1);
+  });
+
+  it('M13 — report drill-down is 404 when the community has no generated report', async () => {
+    const reader: Principal = { workspaceId: 'ws-r', userId: 'u1', role: 'member', scopes: ['rag:read'] };
+    const app = appWith(reader, stubGraphStore({}), stubCommunityStore({}));
+    const res = await app.request('/v1/collections/col_1/communities/9:9/report');
+    expect(res.status).toBe(404);
+  });
+
+  it('M13 — report drill-down is 403 without rag:read', async () => {
+    const writer: Principal = { workspaceId: 'ws1', userId: 'u1', role: 'member', scopes: ['rag:write'] };
+    const app = appWith(writer, stubGraphStore({}), stubCommunityStore({}));
+    const res = await app.request('/v1/collections/col_1/communities/0:1/report');
     expect(res.status).toBe(403);
   });
 });

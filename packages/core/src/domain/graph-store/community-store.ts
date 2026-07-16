@@ -96,13 +96,23 @@ export interface CommunityStore {
   getCachedReport(scope: GraphScope, reportSha: string): Promise<CommunityReportRecord | null>;
   /** M1 — cache a generated report (idempotent by sha; ON CONFLICT DO NOTHING). */
   putCachedReport(scope: GraphScope, report: CommunityReportRecord): Promise<void>;
-  /** M1 — write a report's summary + embedding onto a (fresh) community row. */
+  /** M1 — write a report's summary + embedding onto a (fresh) community row.
+   *  M13 (theo-cloud) — also links the community to its full report via reportSha. */
   updateCommunityReport(
     scope: GraphScope,
     communityId: string,
     summary: string,
     embedding: number[] | null,
+    reportSha: string,
   ): Promise<void>;
+
+  /** M13 (theo-cloud) — the full report (title + full_content + findings) for a community
+   *  at a level, joined via the community's report_sha. Null when no report was generated. */
+  getCommunityReport(
+    scope: GraphScope,
+    communityKey: string,
+    level: number,
+  ): Promise<CommunityReportRecord | null>;
 }
 
 /** Serialize an embedding to the pgvector text format, or null. */
@@ -329,16 +339,51 @@ export function createCommunityStore(pool: PoolLike): CommunityStore {
       }
     },
 
-    async updateCommunityReport(scope, communityId, summary, embedding) {
+    async updateCommunityReport(scope, communityId, summary, embedding, reportSha) {
       try {
         await pool.query(
           `UPDATE graph_communities
-           SET summary = $4, embedding = $5::vector
+           SET summary = $4, embedding = $5::vector, report_sha = $6
            WHERE id = $3 AND workspace_id = $1 AND collection_id = $2`,
-          [scope.workspaceId, scope.collectionId, communityId, summary, toVector(embedding)],
+          [scope.workspaceId, scope.collectionId, communityId, summary, toVector(embedding), reportSha],
         );
       } catch (err) {
         throw new CommunityStoreError('failed to update community report', err);
+      }
+    },
+
+    async getCommunityReport(scope, communityKey, level) {
+      try {
+        const res = await pool.query<{
+          title: string;
+          summary: string;
+          full_content: string;
+          findings: ReportFinding[];
+        }>(
+          `SELECT r.title, r.summary, r.full_content, r.findings
+           FROM graph_communities c
+           JOIN graph_community_reports r
+             ON r.workspace_id = c.workspace_id
+            AND r.collection_id = c.collection_id
+            AND r.report_sha = c.report_sha
+           WHERE c.workspace_id = $1 AND c.collection_id = $2
+             AND c.community_key = $3 AND c.level = $4
+             AND c.report_sha IS NOT NULL
+           LIMIT 1`,
+          [scope.workspaceId, scope.collectionId, communityKey, level],
+        );
+        const row = res.rows[0];
+        if (row === undefined) return null;
+        return {
+          reportSha: '',
+          title: row.title,
+          summary: row.summary,
+          fullContent: row.full_content,
+          findings: row.findings ?? [],
+          embedding: null,
+        };
+      } catch (err) {
+        throw new CommunityStoreError('failed to read community report', err);
       }
     },
 
