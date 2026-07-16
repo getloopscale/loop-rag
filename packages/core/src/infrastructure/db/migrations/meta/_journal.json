@@ -169,6 +169,13 @@
       "when": 1783959097778,
       "tag": "0023_pink_next_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1784186388669,
+      "tag": "0024_far_colleen_wing",
+      "breakpoints": true
     }
   ]
 }

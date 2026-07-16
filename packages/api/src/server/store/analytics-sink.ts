@@ -110,13 +110,73 @@ export interface ScaleObservability {
   readonly extraction: { readonly tokens: number };
 }
 
+/**
+ * Issue #86 — one privacy-clean per-document ingest metering event, emitted at
+ * the worker's `ready` completion. NO document content — only the resolved tier,
+ * the source MIME (low cardinality), and outcome dimensions (chunk count +
+ * latency) so the fast-vs-hi_res cost/latency tradeoff is aggregatable.
+ */
+export interface IngestEvent {
+  readonly workspace_id: string;
+  readonly collection_id?: string | undefined;
+  /** resolved ingest tier: 'fast' | 'hi_res'. */
+  readonly ingest_mode: string;
+  /** source MIME (low-cardinality dimension; never content). */
+  readonly mime?: string | undefined;
+  readonly chunk_count: number;
+  readonly latency_ms: number;
+}
+
+/** Per-tier ingest stats (issue #86 — the north-star cost/latency tradeoff input). */
+export interface IngestTierStats {
+  readonly count: number;
+  readonly avg_latency_ms: number;
+  readonly avg_chunk_count: number;
+  readonly total_chunks: number;
+}
+
+/** Live per-tier ingest metering returned by `GET /v1/analytics?...` (issue #86). */
+export interface IngestMetering {
+  readonly window: { readonly since: string };
+  /** Keyed by ingest_mode ('fast' | 'hi_res'); absent tiers are simply omitted. */
+  readonly by_tier: Readonly<Record<string, IngestTierStats>>;
+  readonly total_documents: number;
+}
+
 export interface AnalyticsSink {
   /** Persist a query event. MUST NEVER throw (fail-soft). */
   record(event: QueryEvent): Promise<void>;
+  /** Issue #86 — persist a per-document ingest metering event. MUST NEVER throw (fail-soft). */
+  recordIngest(event: IngestEvent): Promise<void>;
   /** Live windowed aggregates for one workspace since the given instant. */
   aggregate(workspaceId: string, since: Date): Promise<AnalyticsSummary>;
+  /** Issue #86 — live per-tier ingest metering for one workspace since the given instant. */
+  aggregateIngest(workspaceId: string, since: Date): Promise<IngestMetering>;
   /** ROADMAP-v8 M7 — per-collection scale observability (workspace-scoped). Zeros for an un-ingested collection. */
   aggregateScale(workspaceId: string, collectionId: string): Promise<ScaleObservability>;
+}
+
+/** Empty ingest metering — no tiers, zero documents (EC-3: zeros never nulls). */
+export function emptyIngestMetering(since: Date): IngestMetering {
+  return { window: { since: since.toISOString() }, by_tier: {}, total_documents: 0 };
+}
+
+/**
+ * Belt-and-suspenders fail-soft ingest emit (mirrors `recordAnalyticsSafe`). A
+ * compliant `recordIngest` already never throws, but a buggy impl MUST still
+ * never fail a successful ingest — so the worker uses this wrapper. No-op when
+ * the sink is absent.
+ */
+export async function recordIngestSafe(
+  sink: AnalyticsSink | undefined,
+  event: IngestEvent,
+): Promise<void> {
+  if (sink === undefined) return;
+  try {
+    await sink.recordIngest(event);
+  } catch {
+    /* fail-soft: analytics never breaks an ingest */
+  }
 }
 
 /** Empty per-collection scale observability — zeros, never nulls (EC-3). */
@@ -167,8 +227,14 @@ export function createNoopAnalyticsSink(): AnalyticsSink {
     record(): Promise<void> {
       return Promise.resolve();
     },
+    recordIngest(): Promise<void> {
+      return Promise.resolve();
+    },
     aggregate(_workspaceId: string, since: Date): Promise<AnalyticsSummary> {
       return Promise.resolve(emptyAnalyticsSummary(since));
+    },
+    aggregateIngest(_workspaceId: string, since: Date): Promise<IngestMetering> {
+      return Promise.resolve(emptyIngestMetering(since));
     },
     aggregateScale(_workspaceId: string, collectionId: string): Promise<ScaleObservability> {
       return Promise.resolve(emptyScaleObservability(collectionId));
