@@ -10,6 +10,20 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.0.0-rc.81] - 2026-07-16
+
+### Added
+
+### Changed
 - `GET /v1/collections` now lists **newest-first** (`created_at DESC`) and paginates at the storage layer. Previously the endpoint ordered ascending and loaded every collection into memory before slicing, so once a workspace accumulated more than the default page (100) a freshly-created collection fell off page 1 — the `s000/s001/s012` dogfood flake under DB accumulation. Now `limit`/`offset` are pushed into SQL (`ORDER BY created_at DESC LIMIT/OFFSET`), `X-Total-Count` comes from a dedicated `count`, and the newest collection is always on page 1. The `CollectionsRepository.list` signature gains an optional `{ limit, offset }` and a sibling `count(workspaceId)`. Proven by contract tests (newest-first + paginated) and a real-pgvector integration test (SQL pagination + exact total). (getloopscale/loop-rag#110)
 
 ### Deprecated
