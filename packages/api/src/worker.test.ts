@@ -78,7 +78,7 @@ describe('setupWorker', () => {
       async () => 'subscription-id',
     );
     const stop = vi.fn(async () => undefined);
-    const queue = { start, work, stop } as unknown as PgBoss;
+    const queue = { start, createQueue: vi.fn(async () => undefined), work, stop } as unknown as PgBoss;
     const pool = { end: vi.fn() } as unknown as Pool;
     const singleHandler = vi.fn(async () => undefined);
     const setupDrain = vi.fn();
@@ -114,7 +114,7 @@ describe('setupWorker', () => {
     const work = vi.fn<(name: string, opts: { batchSize: number }, handler: BatchHandler) => Promise<string>>(
       async () => 'sub',
     );
-    const queue = { start: vi.fn(async () => undefined), work, stop: vi.fn(async () => undefined) } as unknown as PgBoss;
+    const queue = { start: vi.fn(async () => undefined), createQueue: vi.fn(async () => undefined), work, stop: vi.fn(async () => undefined) } as unknown as PgBoss;
     const sinks: { total: number }[] = [];
     const handlerFactory = (): ((job: { id: string; data: { doc_id: string; workspace_id: string } }) => Promise<void>) => {
       const sink = { total: 0 }; // PER JOB
@@ -155,7 +155,7 @@ describe('setupWorker', () => {
     const work = vi.fn<(name: string, opts: { batchSize: number }, handler: BatchHandler) => Promise<string>>(
       async () => 'sub',
     );
-    const queue = { start: vi.fn(async () => undefined), work, stop: vi.fn(async () => undefined) } as unknown as PgBoss;
+    const queue = { start: vi.fn(async () => undefined), createQueue: vi.fn(async () => undefined), work, stop: vi.fn(async () => undefined) } as unknown as PgBoss;
     const completed: string[] = [];
     const handlerFactory = (): ((job: { id: string; data: { doc_id: string; workspace_id: string } }) => Promise<void>) =>
       async (job) => {
@@ -189,6 +189,7 @@ describe('setupWorker', () => {
     const poolEnd = vi.fn(async () => undefined);
     const queue = {
       start: vi.fn(async () => undefined),
+      createQueue: vi.fn(async () => undefined),
       work: vi.fn(async () => 'sub'),
       stop: queueStop,
     } as unknown as PgBoss;

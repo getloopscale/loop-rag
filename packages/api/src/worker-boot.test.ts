@@ -44,6 +44,8 @@ function makeFakePool(): Pool {
 function makeFakeQueue(): PgBoss {
   return {
     start: vi.fn(() => Promise.resolve(undefined)),
+    // Issue #118: setupWorker now calls ensureQueues → createQueue before work().
+    createQueue: vi.fn(() => Promise.resolve(undefined)),
     work: vi.fn(() => Promise.resolve('subscription-id')),
     stop: vi.fn(() => Promise.resolve(undefined)),
     cancel: vi.fn(() => Promise.resolve(undefined)),
