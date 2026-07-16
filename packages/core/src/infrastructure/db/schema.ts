@@ -456,6 +456,10 @@ export const graph_communities = pgTable(
     // Populated by M1 (community report + embedding); nullable in M0.
     summary: text('summary'),
     embedding: vector('embedding'),
+    // M13 (loop-console) — content-sha FK to the community's full report in
+    // graph_community_reports, written alongside summary at report-generation time so the
+    // explorer can drill down to full_content + findings without content-matching.
+    report_sha: text('report_sha'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
