@@ -12,6 +12,8 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/web-crawler-connector-blueprint.md § 5-6
  */
+import { Readable } from 'node:stream';
+
 import robotsParser from 'robots-parser';
 import { Agent } from 'undici';
 
@@ -219,27 +221,42 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver } = {}): Raw
   const resolve = deps.resolve ?? defaultResolve;
   const agent = new Agent({
     connect: {
+      // undici 8.x expects the net.connect `lookup` callback in ARRAY form
+      // (`cb(err, [{ address, family }])`); the legacy dns.lookup
+      // `cb(err, address, family)` surfaces as "Invalid IP address: undefined".
       lookup: (host, _options, callback) => {
         pinPublicIp(host, resolve).then(
-          ({ address, family }) => callback(null, address, family),
-          (err: Error) => callback(err, '', 0),
+          ({ address, family }) => callback(null, [{ address, family }]),
+          (err: Error) => callback(err, []),
         );
       },
     },
   });
   return async (url: string) => {
-    // `dispatcher` is an undici extension to RequestInit not in the DOM lib types.
-    const init = {
-      dispatcher: agent,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    const u = new URL(url);
+    // Use undici's OWN Dispatcher.request — NOT the Node global `fetch`, and NOT undici's
+    // `fetch`. A userland-undici Agent handed to the Node built-in fetch throws
+    // "invalid onRequestStart method" (cross-version handler mismatch); importing undici's
+    // own `fetch` pulls in its CacheStorage, which needs Node ≥ 22.13
+    // (`webidl.util.markAsUncloneable`) and crashes the worker on 22.12. `request()` has
+    // NEITHER problem and still routes through the SSRF-pinned Agent. Redirects are NOT
+    // auto-followed (`fetchPageVia` drives them via the 3xx branch).
+    const res = await agent.request({
+      origin: u.origin,
+      path: u.pathname + u.search,
+      method: 'GET',
       headers: { 'user-agent': USER_AGENT },
-    } as unknown as RequestInit;
-    const res = await fetch(url, init);
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
     return {
-      status: res.status,
-      headers: { get: (n: string) => res.headers.get(n) },
-      body: res.body as unknown as Awaited<ReturnType<RawFetch>>['body'],
+      status: res.statusCode,
+      headers: {
+        get: (n: string) => {
+          const v = res.headers[n.toLowerCase()];
+          return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
+        },
+      },
+      body: Readable.toWeb(res.body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
     };
   };
 }
