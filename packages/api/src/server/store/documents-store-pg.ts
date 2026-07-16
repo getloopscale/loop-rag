@@ -83,8 +83,11 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       //     the r4-api-worker-pipeline-wiring backlog slice).
       //   - external_id: NULL (nullable; caller-supplied idempotency-axis
       //     parallel to idempotency_key; partial unique idx allows null).
-      //   - size_bytes / page_count / chunk_count: NULL (nullable; written
-      //     by the real pipeline.ingest stages, not the placeholder).
+      //   - size_bytes: issue #117 — persisted from input when the ingest
+      //     handler supplies the UTF-8 byte length of the content (so the M7
+      //     scale endpoint reports a non-zero corpus size); NULL otherwise.
+      //   - page_count / chunk_count: NULL (nullable; written by the real
+      //     pipeline.ingest stages, not the placeholder).
       //   - errors: ARRAY[]::text[] (DB default; worker writes parsing /
       //     embedding errors as a text[] when r4-api-worker-pipeline-wiring
       //     ships; today no caller writes to it).
@@ -109,6 +112,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           // boundary — it is the caller's stable document identity that drives
           // the re-ingest path. `version` falls to the DB default (1).
           external_id: input.external_id ?? null,
+          // Issue #117: persist the corpus byte length so M7 scale reports it.
+          size_bytes: input.size_bytes ?? null,
           metadata: input.metadata ?? {},
         })
         .returning();
@@ -388,6 +393,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             source_type: input.source_type,
             source_uri: input.source_uri ?? null,
             sha256_hash: input.sha256_hash,
+            // Issue #117: a re-ingest with new content updates the corpus byte length.
+            size_bytes: input.size_bytes ?? null,
             metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
             status: 'pending',
             version: sql`${documents.version} + 1`,

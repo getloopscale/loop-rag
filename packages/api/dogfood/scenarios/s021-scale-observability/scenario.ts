@@ -122,6 +122,13 @@ export default async function run(ctx: ScenarioContext): Promise<ScenarioResult>
     passed: (scale?.corpus.chunks ?? 0) > 0,
     ...((scale?.corpus.chunks ?? 0) > 0 ? {} : { error: `corpus.chunks=${scale?.corpus.chunks ?? 0} (expected > 0)` }),
   });
+  // Issue #117 — corpus size (SUM of documents.size_bytes) MUST be non-zero. Before the ingest fix the
+  // column was never written (always NULL → coalesce 0), so the dogfood asserted chunks but never size.
+  subs.push({
+    name: 'scale_corpus_size_bytes_nonzero',
+    passed: (scale?.corpus.size_bytes ?? 0) > 0,
+    ...((scale?.corpus.size_bytes ?? 0) > 0 ? {} : { error: `corpus.size_bytes=${scale?.corpus.size_bytes ?? 0} (expected > 0; documents.size_bytes not populated at ingest — issue #117)` }),
+  });
   subs.push({
     name: 'scale_extraction_tokens_nonzero',
     passed: (scale?.extraction.tokens ?? 0) > 0,
