@@ -41,6 +41,7 @@ import {
   notFound,
   queueUnavailable,
   reextractElements,
+  rejectBinaryUrlContent,
   resolveIngestMode,
   type DocumentsRoutesDeps,
 } from './documents-ingest-shared.js';
@@ -291,6 +292,10 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
       throw err;
     }
+    // #104: url re-ingest is text-only — reject a binary document (PDF) before the CAS
+    // instead of silently re-ingesting garbage. Typed 422 → multipart path (ocr_gap).
+    const binaryReject = rejectBinaryUrlContent(c, content);
+    if (binaryReject !== undefined) return binaryReject;
 
     // Issue #71 + #70: the CAS runs ONLY after the fetch succeeds — a failed
     // fetch (502 above) returns before any mutation, and only the CAS winner

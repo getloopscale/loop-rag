@@ -109,6 +109,44 @@ export function queueUnavailable(c: Context): Response {
 }
 
 /**
+ * #104 — URL ingest is deliberately text-only (r4-api-elements D4/D6: the handler
+ * fetches content via `res.text()`). A binary document (a PDF, first) fetched over
+ * URL decodes to garbage text and would silently ingest as a title-only false-success —
+ * the exact defect #103 closed on the multipart path, still open on the url paths.
+ *
+ * `detectPdfOcrGap` cannot run here: it needs the raw bytes for `pdfPageCount`, and the
+ * url path never holds them (only the `res.text()` string). So instead of silently
+ * ingesting garbage, we FAIL-FAST at the boundary (`rules/error-handling.md`): sniff the
+ * fetched content's magic bytes and reject a binary document with a typed error that
+ * points the caller at `POST /v1/documents` (multipart) — the channel that DOES run
+ * scanned-document (`ocr_gap`) detection.
+ *
+ * The `%PDF-` magic survives `res.text()` (its header is ASCII), so the 5-char prefix is a
+ * reliable signal regardless of the upstream `Content-Type` (some servers mislabel PDFs).
+ */
+export function isBinaryDocumentContent(content: string): boolean {
+  return content.startsWith('%PDF-');
+}
+
+/**
+ * Returns a typed 422 Response when the fetched URL content is a binary document that the
+ * text-only url ingest cannot process; `undefined` when the content is safe to ingest as
+ * text. Shared by `POST /v1/documents/url` and `PUT /v1/documents/:id/url` (DRY).
+ */
+export function rejectBinaryUrlContent(c: Context, content: string): Response | undefined {
+  if (!isBinaryDocumentContent(content)) return undefined;
+  return c.json(
+    {
+      error: 'binary_document_unsupported',
+      detail:
+        'URL ingest supports text resources only. Upload binary documents (PDF, etc.) ' +
+        'via POST /v1/documents (multipart), which runs scanned-document detection.',
+    },
+    422,
+  );
+}
+
+/**
  * M11 ingest resolution + async enqueue live in `../ingest/resolve-ingest.js`
  * (M12 T4.1 — shared with the connector sync). This handler-side function maps
  * the typed `IngestOutcome` to the HTTP response the M11 contract expects.

@@ -48,6 +48,7 @@ import {
   elementAfterCreate,
   notFound,
   queueUnavailable,
+  rejectBinaryUrlContent,
   resolveIngestMode,
   validateDocumentName,
   validateIdempotencyKey,
@@ -218,6 +219,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       if (err instanceof UrlFetchError) return urlFetchErrorResponse(c, err, safeUrl);
       throw err;
     }
+    // #104: url ingest is text-only — a binary document (PDF) fetched here would
+    // decode to garbage and silently false-succeed. Fail-fast with a typed 422 that
+    // points the caller at the multipart path (which runs ocr_gap detection).
+    const binaryReject = rejectBinaryUrlContent(c, content);
+    if (binaryReject !== undefined) return binaryReject;
     const hash = sha256(content);
     // F#2 (code review 2026-06-13): persist the already-fetched content as
     // metadata.raw_content so the default worker can parse a source_type='url'
