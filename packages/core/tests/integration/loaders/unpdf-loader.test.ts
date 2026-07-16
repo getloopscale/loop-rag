@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
 
 import { createUnpdfLoader } from '../../../src/domain/loaders/unpdf-loader.js';
+import { extractPdfImages } from '../../../src/domain/loaders/pdf-images.js';
 import { LoaderError } from '../../../src/domain/loaders/types.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
@@ -139,4 +140,38 @@ describe('UnpdfLoader (T1.2)', () => {
     expect(seen[0]).toBe(3); // the bound is threaded to the extractor
     expect(chunks.filter((c) => c.meta.contentType === 'image')).toHaveLength(3);
   });
+});
+
+// #84 (TQ-M3-01) — the tests above drive the image-emission logic through an INJECTED
+// `extractImages` seam; the DEFAULT unpdf binding (real `getDocumentProxy` + `extractImages`
+// call shape, hand-written as `UnpdfModule`) was never exercised against a real
+// PDF-with-embedded-image, so a drift in unpdf's API would fail only in production
+// (silent degrade to text-only). These integration tests close that gap against a REAL
+// image-embedded PDF fixture (`embedded-image.pdf`: 1 page, one extractable 1000×1300
+// raster) with NO injected seams.
+describe('UnpdfLoader — real unpdf embedded-image binding (#84 TQ-M3-01)', () => {
+  it('extractPdfImages() drives the REAL unpdf binding → ≥1 valid BMP buffer (no seams)', async () => {
+    const buf = await readFile(fixturePath('pdf/embedded-image.pdf'));
+    // Default path: dynamic import('unpdf') → getDocumentProxy → extractImages → encodeBmp.
+    // Proves the UnpdfModule interface matches unpdf's real API shape (else this throws or
+    // returns []).
+    const images = await extractPdfImages(buf, 4);
+    expect(Array.isArray(images)).toBe(true);
+    expect(images.length).toBeGreaterThanOrEqual(1);
+    const first = images[0]!;
+    expect(Buffer.isBuffer(first)).toBe(true);
+    // encodeBmp output — BITMAPFILEHEADER magic 'BM' + a non-trivial pixel array.
+    expect(first.subarray(0, 2).toString('ascii')).toBe('BM');
+    expect(first.length).toBeGreaterThan(54); // header + at least one row of pixels
+  });
+
+  it('createUnpdfLoader() (no seams) emits ≥1 content_type=image chunk from a real image PDF', async () => {
+    // Full default path incl. real tesseract OCR of the extracted image (~4s). The scanned
+    // page carries visible text, so OCR is non-empty and the image chunk is emitted.
+    const buf = await readFile(fixturePath('pdf/embedded-image.pdf'));
+    const chunks = await collect(createUnpdfLoader().load(buf));
+    const imageChunks = chunks.filter((c) => c.meta.contentType === 'image');
+    expect(imageChunks.length).toBeGreaterThanOrEqual(1);
+    expect(imageChunks[0]?.text.length).toBeGreaterThan(0);
+  }, 60_000);
 });
