@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 import { createUnpdfLoader } from '../../../src/domain/loaders/unpdf-loader.js';
 import { extractPdfImages } from '../../../src/domain/loaders/pdf-images.js';
+import { createOcrLoader } from '../../../src/domain/loaders/ocr-loader.js';
 import { LoaderError } from '../../../src/domain/loaders/types.js';
 import { collect } from '../_helpers/collect.js';
 import { fixturePath } from '../_helpers/fixtures.js';
@@ -173,5 +174,27 @@ describe('UnpdfLoader — real unpdf embedded-image binding (#84 TQ-M3-01)', () 
     const imageChunks = chunks.filter((c) => c.meta.contentType === 'image');
     expect(imageChunks.length).toBeGreaterThanOrEqual(1);
     expect(imageChunks[0]?.text.length).toBeGreaterThan(0);
+  }, 60_000);
+});
+
+// #85 (TQ-M3-02) — encodeBmp's unit test proves SPEC-conformant bytes; the deterministic
+// round-trip decode (pdf-images.test.ts) proves a standard decoder consumes the layout.
+// This closes the load-bearing claim end-to-end: a REAL encodeBmp output (produced by the
+// real extractPdfImages pipeline from the image PDF) is fed straight to the real tesseract
+// OCR loader and must decode into READABLE text — a padding / bottom-up / BGR-swap bug
+// would yield garbage OCR (no anchor-word match), not merely a non-empty string.
+describe('encodeBmp output is decodable by real tesseract (#85 TQ-M3-02)', () => {
+  it('a real encodeBmp buffer OCRs to readable text through createOcrLoader (no seams)', async () => {
+    const buf = await readFile(fixturePath('pdf/embedded-image.pdf'));
+    const bmps = await extractPdfImages(buf, 1); // real unpdf extract → encodeBmp
+    expect(bmps.length).toBeGreaterThanOrEqual(1);
+    const bmp = bmps[0]!;
+    expect(bmp.subarray(0, 2).toString('ascii')).toBe('BM'); // it IS an encodeBmp output
+    // Feed the BMP DIRECTLY to the real tesseract loader (isolates BMP→OCR).
+    const chunks = await collect(createOcrLoader().load(bmp));
+    const text = chunks.map((c) => c.text).join(' ');
+    // The scanned page reads "…this scanned page is a raster image with no text layer".
+    // Anchor words survive OCR noise; garbage from a bad layout would match none of them.
+    expect(text).toMatch(/scanned|raster|page|image|text/i);
   }, 60_000);
 });
