@@ -11,6 +11,7 @@ import {
   JOB_NAMES,
   WEBHOOK_DELIVERY_DLQ_QUEUE_NAME,
   WEBHOOK_DELIVERY_SEND_OPTIONS,
+  ensureQueues,
   resolveQueue,
 } from './queue.js';
 
@@ -47,6 +48,29 @@ describe('resolveQueue (lib/queue.ts env→Boss)', () => {
     const config = buildQueue.mock.calls[0]?.[0];
     expect(config?.connectionString).toBe('postgresql://user:pass@host:5432/db');
     expect(config?.application_name).toBe('@usetheo/rag-api');
+  });
+});
+
+describe('ensureQueues (issue #118 — createQueue every app queue at boot BEFORE any producer send)', () => {
+  it('creates ingest_document, webhook_delivery, DLQ, and connector_sync', async () => {
+    // Arrange: a fake boss that records each created queue name.
+    const created: string[] = [];
+    const boss = {
+      createQueue: vi.fn(async (name: string) => {
+        created.push(name);
+      }),
+    } as unknown as PgBoss;
+
+    // Act
+    await ensureQueues(boss);
+
+    // Assert: the two queues the DP9 hotfix was missing MUST be created…
+    expect(created).toContain(JOB_NAMES.INGEST_DOCUMENT);
+    expect(created).toContain(JOB_NAMES.CONNECTOR_SYNC);
+    // …alongside the webhook + DLQ queues (regression: don't drop the existing ones).
+    expect(created).toContain(JOB_NAMES.WEBHOOK_DELIVERY);
+    expect(created).toContain(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
+    expect(boss.createQueue).toHaveBeenCalledTimes(4);
   });
 });
 

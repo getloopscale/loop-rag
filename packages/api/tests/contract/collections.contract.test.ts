@@ -101,7 +101,7 @@ describe('GET /v1/collections — list (R4.1.1 close-out)', () => {
     expect(body.items).toEqual([]);
   });
 
-  it('returns 200 with all created collections in created_at ASC order', async () => {
+  it('returns 200 with created collections in created_at DESC order (newest first — issue #110)', async () => {
     const app = createApp();
     const a = await postCollection(app, { name: 'alpha' });
     const b = await postCollection(app, { name: 'bravo' });
@@ -110,8 +110,30 @@ describe('GET /v1/collections — list (R4.1.1 close-out)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as ListBody;
     expect(body.items).toHaveLength(2);
-    expect(body.items[0]?.id).toBe(a.id);
-    expect(body.items[1]?.id).toBe(b.id);
+    // Newest-first: the last-created collection is at the top.
+    expect(body.items[0]?.id).toBe(b.id);
+    expect(body.items[1]?.id).toBe(a.id);
+  });
+
+  it('paginates newest-first with X-Total-Count so a new collection stays visible on page 1 (issue #110)', async () => {
+    const app = createApp();
+    const a = await postCollection(app, { name: 'first' });
+    const b = await postCollection(app, { name: 'second' });
+    const c = await postCollection(app, { name: 'third' });
+
+    // Page 1 with limit=2 must be the TWO NEWEST (third, second) — never the two
+    // oldest. Under the old asc+cap behavior, a freshly-created collection past
+    // the default window was invisible on page 1 (the #110 dogfood flake).
+    const page1 = await app.request('/v1/collections?limit=2');
+    expect(page1.status).toBe(200);
+    expect(page1.headers.get('X-Total-Count')).toBe('3');
+    const p1 = (await page1.json()) as ListBody;
+    expect(p1.items.map((i) => i.id)).toEqual([c.id, b.id]);
+
+    // Page 2 (offset=2) has the remaining oldest.
+    const page2 = await app.request('/v1/collections?limit=2&offset=2');
+    const p2 = (await page2.json()) as ListBody;
+    expect(p2.items.map((i) => i.id)).toEqual([a.id]);
   });
 });
 

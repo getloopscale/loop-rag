@@ -107,7 +107,7 @@ describeIntegration('PostgresCollectionsRepository — @usetheo/rag-api integrat
   });
 
   // 5
-  it('GET /v1/collections returns items previously POSTed in stable order', async () => {
+  it('GET /v1/collections returns items newest-first (created_at DESC — issue #110)', async () => {
     const pool = await getPool();
     const app = createApp({ pool });
 
@@ -118,7 +118,30 @@ describeIntegration('PostgresCollectionsRepository — @usetheo/rag-api integrat
     expect(res.status).toBe(200);
     const body = (await res.json()) as ListBody;
     expect(body.items).toHaveLength(2);
-    expect(body.items.map((c) => c.name)).toEqual(['a', 'b']);
+    // Newest-first: 'b' (created last) is at the top.
+    expect(body.items.map((c) => c.name)).toEqual(['b', 'a']);
+  });
+
+  it('GET /v1/collections paginates at the SQL layer with an exact X-Total-Count (issue #110)', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+
+    await postCollection(app, { name: 'p1' });
+    await postCollection(app, { name: 'p2' });
+    await postCollection(app, { name: 'p3' });
+
+    // Page 1 (limit 2) = the two NEWEST, in DESC order; X-Total-Count is the full total.
+    const page1 = await app.request('/v1/collections?limit=2');
+    expect(page1.status).toBe(200);
+    expect(page1.headers.get('X-Total-Count')).toBe('3');
+    const b1 = (await page1.json()) as ListBody;
+    expect(b1.items.map((c) => c.name)).toEqual(['p3', 'p2']);
+
+    // Page 2 (offset 2) = the remaining oldest.
+    const page2 = await app.request('/v1/collections?limit=2&offset=2');
+    const b2 = (await page2.json()) as ListBody;
+    expect(b2.items.map((c) => c.name)).toEqual(['p1']);
+    expect(page2.headers.get('X-Total-Count')).toBe('3');
   });
 
   // F-tests-3 absorbed: each it() exercises ONE behavior; previous merged
