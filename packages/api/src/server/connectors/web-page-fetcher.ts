@@ -13,7 +13,7 @@
  * @see .claude/knowledge-base/discoveries/blueprints/web-crawler-connector-blueprint.md § 5-6
  */
 import robotsParser from 'robots-parser';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Agent } from 'undici';
 
 import { assertPublicUrl, defaultResolve, isPublicIp, SsrfBlockedError, type HostResolver } from './ssrf-guard.js';
 
@@ -219,14 +219,10 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver } = {}): Raw
   const resolve = deps.resolve ?? defaultResolve;
   const agent = new Agent({
     connect: {
-      // undici 8.x expects the `net.connect` lookup callback in ARRAY form
-      // (`cb(err, [{ address, family }])`), NOT the legacy dns.lookup
-      // `cb(err, address, family)` — the latter surfaces as
-      // "Invalid IP address: undefined" at connect time.
       lookup: (host, _options, callback) => {
         pinPublicIp(host, resolve).then(
-          ({ address, family }) => callback(null, [{ address, family }]),
-          (err: Error) => callback(err, []),
+          ({ address, family }) => callback(null, address, family),
+          (err: Error) => callback(err, '', 0),
         );
       },
     },
@@ -239,10 +235,7 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver } = {}): Raw
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
       headers: { 'user-agent': USER_AGENT },
     } as unknown as RequestInit;
-    // Use undici's OWN `fetch` (not the Node global): a userland-undici Agent handed to
-    // the Node built-in fetch (a different bundled undici) fails with
-    // "invalid onRequestStart method" — a cross-version handler-API mismatch.
-    const res = await undiciFetch(url, init as unknown as Parameters<typeof undiciFetch>[1]);
+    const res = await fetch(url, init);
     return {
       status: res.status,
       headers: { get: (n: string) => res.headers.get(n) },
