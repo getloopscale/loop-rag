@@ -69,11 +69,27 @@ export interface CommunityReportRecord {
   readonly embedding: number[] | null;
 }
 
+/** M10 — one community for visualization: its report summary (always-generated at ingest) + top members. */
+export interface CommunityView {
+  readonly communityKey: string;
+  readonly level: number;
+  readonly size: number;
+  /** The LLM community report summary materialized onto the row (M1); null if not generated yet. */
+  readonly summary: string | null;
+  /** Top member entity names (by mention count) — a preview of what the community is about. */
+  readonly memberNames: readonly string[];
+}
+
 export interface CommunityStore {
   /** Replace ALL communities for the scope with `communities` (transactional). Returns count persisted. */
   replaceCommunities(scope: GraphScope, communities: readonly CommunityInput[]): Promise<number>;
   /** Count communities for a workspace (tenant-isolation assertion helper). */
   countByWorkspace(workspaceId: string): Promise<{ communities: number }>;
+  /**
+   * M10 — read the scope's communities at `level` for visualization: report summary + size + top
+   * member names, ordered by size. Read-only; the "always-generated sensemaking" surface.
+   */
+  listCommunities(scope: GraphScope, opts: { level: number }): Promise<CommunityView[]>;
   /** M1 — list the scope's communities with member names + provenance, for report generation. */
   listCommunitiesForReport(scope: GraphScope): Promise<CommunityForReport[]>;
   /** M1 — look up a cached report by content sha (survives M0's community wipe); null on miss. */
@@ -323,6 +339,41 @@ export function createCommunityStore(pool: PoolLike): CommunityStore {
         );
       } catch (err) {
         throw new CommunityStoreError('failed to update community report', err);
+      }
+    },
+
+    async listCommunities(scope, opts) {
+      try {
+        const res = await pool.query<{
+          community_key: string;
+          level: number;
+          size: number;
+          summary: string | null;
+          member_names: string[] | null;
+        }>(
+          `SELECT c.community_key, c.level, c.size, c.summary,
+                  (SELECT array_agg(nm) FROM (
+                     SELECT e.name AS nm
+                     FROM graph_community_members m
+                     JOIN graph_entities e ON e.id = m.entity_id
+                     WHERE m.community_id = c.id
+                     ORDER BY e.mention_count DESC, e.name ASC
+                     LIMIT 12
+                   ) t) AS member_names
+           FROM graph_communities c
+           WHERE c.workspace_id = $1 AND c.collection_id = $2 AND c.level = $3
+           ORDER BY c.size DESC, c.community_key ASC`,
+          [scope.workspaceId, scope.collectionId, opts.level],
+        );
+        return res.rows.map((r) => ({
+          communityKey: r.community_key,
+          level: Number(r.level),
+          size: Number(r.size),
+          summary: r.summary,
+          memberNames: r.member_names ?? [],
+        }));
+      } catch (err) {
+        throw new CommunityStoreError('failed to list communities', err);
       }
     },
   };
