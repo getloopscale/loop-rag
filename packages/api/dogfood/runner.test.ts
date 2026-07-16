@@ -16,6 +16,16 @@ import { runDogfood } from './runner.js';
 
 const ORIGINAL_ENV = { ...process.env };
 
+// Issue #109: the runner now requires LOOPRAG_PG_URI UNCONDITIONALLY (runner.ts:180) and
+// discovers the FULL scenario catalog via globby — many scenarios call OpenAI. Orchestration
+// tests that must PROCEED past preflight (discover/run/evidence/regression) therefore need a
+// real Postgres AND a scenario subset that does not call OpenAI. They are gated on a reachable
+// test DB and narrowed to the in-memory `s001-collection-crud` (pure /v1/collections CRUD, no
+// OpenAI) via DOGFOOD_SCENARIO_GLOB — deterministic: they run in the PG lane, skip otherwise.
+// The preflight tests below stay in the unit lane (they assert the BLOCKED contract).
+const hasDb = Boolean(process.env['LOOPRAG_PG_URI']);
+const S001_ONLY_GLOB = 'scenarios/s001-collection-crud/scenario.ts';
+
 describe('runDogfood orchestration', () => {
   let tmpRoot: string;
 
@@ -62,19 +72,23 @@ describe('runDogfood orchestration', () => {
     expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');
   });
 
-  it('NON-pg-bound slice does NOT trigger pg-uri preflight (rc.9 backward compat)', async () => {
+  it('LOOPRAG_PG_URI is required UNCONDITIONALLY — even a non-pg-bound slice BLOCKS without it (runner.ts:176-180)', async () => {
+    // Issue #109 / H6: the rc.9 "non-pg slice runs in-memory" behavior was intentionally
+    // removed — a missing DB is now a loud BLOCKED for EVERY slice (never a silent in-memory
+    // pass that would 503 on async-ingest endpoints). This asserts the current contract.
     delete process.env['LOOPRAG_PG_URI'];
     const verdict = await runDogfood({ writeEvidence: false, slice: 'rc-9-baseline-non-pg' });
-    // Should NOT be BLOCKED by the pg-uri preflight; it runs scenarios
-    // against the in-memory fallback (just like rc.9 did).
-    expect(verdict.hard_caps_triggered).not.toContain('dogfood_run_postgres_uri_missing');
+    expect(verdict.verdict).toBe('DOGFOOD_BLOCKED');
+    expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');
+    expect(verdict.scenarios_run).toBe(0);
   });
 
-  it('discovers and runs scenarios via globby against the seeded s001', async () => {
+  it.skipIf(!hasDb)('discovers and runs scenarios via globby against the seeded s001', async () => {
     // The actual repo contains s001-collection-crud (T3.2). Boot the runner;
-    // it will discover at least one scenario and exit with PASS or REGRESSION
-    // (depending on whether s001 succeeds — collections endpoint is in-memory
-    // so this should always pass in a healthy state).
+    // it will discover s001 and exit with PASS or REGRESSION (collections endpoint
+    // is CRUD-only, no OpenAI, so this passes in a healthy state). Narrowed to s001
+    // so the full OpenAI catalog is not paid for (issue #109).
+    process.env['DOGFOOD_SCENARIO_GLOB'] = S001_ONLY_GLOB;
     const verdict = await runDogfood({ writeEvidence: false, slice: 'runner-test' });
 
     // Either PASS (s001 works) or REGRESSION (s001 fails) — both are valid
@@ -84,7 +98,7 @@ describe('runDogfood orchestration', () => {
     expect(verdict.scenarios_run).toBeGreaterThanOrEqual(1);
   });
 
-  it('always exits cleanly even if a scenario throws on import', async () => {
+  it.skipIf(!hasDb)('always exits cleanly even if a scenario throws on import', async () => {
     // Stub the runner with a scenario file that throws on import.
     // We do this by pointing the runner at a tmp project root with our own
     // fake scenario tree — but the current implementation discovers relative
@@ -92,6 +106,7 @@ describe('runDogfood orchestration', () => {
     // wrap around each scenario import. The orchestration-level proof is
     // that we never throw — verified above. This test asserts the verdict
     // structure has all required fields under happy path.
+    process.env['DOGFOOD_SCENARIO_GLOB'] = S001_ONLY_GLOB;
     const verdict = await runDogfood({ writeEvidence: false, slice: 'runner-test' });
     expect(verdict).toHaveProperty('verdict');
     expect(verdict).toHaveProperty('score_cap');
@@ -100,8 +115,9 @@ describe('runDogfood orchestration', () => {
     expect(verdict).toHaveProperty('regression_count');
   });
 
-  it('writes evidence files when DOGFOOD_WRITE_EVIDENCE != "0"', async () => {
+  it.skipIf(!hasDb)('writes evidence files when DOGFOOD_WRITE_EVIDENCE != "0"', async () => {
     // Seed the evidence dir under tmpRoot
+    process.env['DOGFOOD_SCENARIO_GLOB'] = S001_ONLY_GLOB;
     const evidenceRoot = join(tmpRoot, '.claude', 'knowledge-base', 'dogfood', 'evidence');
     await mkdir(evidenceRoot, { recursive: true });
 
@@ -134,7 +150,8 @@ describe('runDogfood orchestration', () => {
     expect(runMd).toMatch(/^dogfood_run_version:/m);
   });
 
-  it('detects first-of-slice as non-regressive (no baseline)', async () => {
+  it.skipIf(!hasDb)('detects first-of-slice as non-regressive (no baseline)', async () => {
+    process.env['DOGFOOD_SCENARIO_GLOB'] = S001_ONLY_GLOB;
     const evidenceRoot = join(tmpRoot, '.claude', 'knowledge-base', 'dogfood', 'evidence');
     await mkdir(evidenceRoot, { recursive: true });
 
@@ -148,10 +165,11 @@ describe('runDogfood orchestration', () => {
     expect(verdict.regression_count).toBe(0);
   });
 
-  it('regression comparator finds same-slice baseline only (EC-3)', async () => {
+  it.skipIf(!hasDb)('regression comparator finds same-slice baseline only (EC-3)', async () => {
     // Seed a baseline evidence for slice "shared-name" with the s001 scenario
     // marked as "fail" — then run for a DIFFERENT slice. The comparator MUST
     // NOT detect regression (different slice).
+    process.env['DOGFOOD_SCENARIO_GLOB'] = S001_ONLY_GLOB;
     const evidenceRoot = join(tmpRoot, '.claude', 'knowledge-base', 'dogfood', 'evidence');
     const baselineDir = join(evidenceRoot, '2026-01-01-000000-shared-name');
     await mkdir(baselineDir, { recursive: true });

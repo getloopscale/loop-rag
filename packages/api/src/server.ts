@@ -31,7 +31,7 @@ import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
-import { JOB_NAMES, WEBHOOK_DELIVERY_DLQ_QUEUE_NAME, resolveQueue } from './server/queue/queue.js';
+import { JOB_NAMES, ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
 import { createWebhookDeliveryHandler } from './server/webhooks/webhook-delivery-worker.js';
 import { startReconciler, type ReconcilerHandle } from './server/webhooks/webhook-reconciler.js';
@@ -107,12 +107,13 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   if (queue !== undefined) {
     await queue.start();
 
-    // R4.1.6 T5.2 — webhook delivery worker registration.
-    // EC-2 absorbed: createQueue for DLQ MUST run BEFORE any boss.send
-    // with deadLetter option; pg-boss v10 requires the target queue to
-    // exist or silently drops the redirect on retry exhaustion.
-    await queue.createQueue(JOB_NAMES.WEBHOOK_DELIVERY);
-    await queue.createQueue(WEBHOOK_DELIVERY_DLQ_QUEUE_NAME);
+    // Issue #118: create EVERY app queue (ingest_document, webhook_delivery,
+    // DLQ, connector_sync) BEFORE any producer send. pg-boss v10 partition-fails
+    // a send to a queue that was never createQueue'd — which surfaced as HTTP 500
+    // on POST /v1/documents/raw in fresh environments (only ingest/connector were
+    // missing here). EC-2 ordering (DLQ before the first webhook deadLetter send)
+    // is preserved: ensureQueues creates the DLQ too.
+    await ensureQueues(queue);
 
     if (pool !== undefined) {
       const webhookRepo = createPostgresWebhookEndpointsRepository(pool);

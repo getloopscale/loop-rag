@@ -63,7 +63,7 @@ import { selectEmbedder } from './server/providers/embedder-selection.js';
 import { selectLlmProvider } from './server/providers/llm-provider-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
-import { JOB_NAMES } from './server/queue/queue.js';
+import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
@@ -435,6 +435,10 @@ interface SetupWorkerDeps {
  */
 export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   await deps.queue.start();
+  // Issue #118: create every app queue before registering consumers. pg-boss v10
+  // requires the queue to exist; whichever entrypoint (server or worker) boots
+  // first creates them — createQueue is idempotent, so calling it from both is safe.
+  await ensureQueues(deps.queue);
   const batchSize = deps.batchSize ?? 1;
   const { handlerFactory } = deps;
   await deps.queue.work<{ doc_id: string; workspace_id: string }>(

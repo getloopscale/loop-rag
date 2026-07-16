@@ -372,6 +372,35 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
     expect(queue.send).toHaveBeenCalledOnce();
   });
 
+  // Issue #117 — `documents.size_bytes` must be populated at ingest so the M7
+  // scale endpoint (`aggregateScale` → `coalesce(sum(size_bytes),0)`) reports a
+  // non-zero corpus size. Before the fix, `create()` left the column NULL and
+  // `scale.corpus.size_bytes` was always 0. The byte length is the UTF-8 length
+  // of the ingested content (multibyte-safe — asserted with a non-ASCII probe).
+  it('10. POST raw persists size_bytes = UTF-8 byte length of content (issue #117)', async () => {
+    await seedCollection('col_size');
+    const queue = makeFakeQueue();
+    const pool = await getPool();
+    const app = createApp({ pool, queue });
+
+    const content = 'size-bytes probe — multibyte: café ☕ résumé';
+    const res = await app.request('/v1/documents/raw', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ collection_id: 'col_size', name: 'sized.txt', content }),
+    });
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as DocumentBody;
+
+    // bigint column → pg returns it as a string; NULL means the ingest never wrote it.
+    const rows = await pool.query<{ size_bytes: string | null }>(
+      'SELECT size_bytes FROM documents WHERE id = $1',
+      [body.id],
+    );
+    expect(rows.rows[0]?.size_bytes).not.toBeNull();
+    expect(Number(rows.rows[0]?.size_bytes)).toBe(Buffer.byteLength(content, 'utf8'));
+  });
+
   // F-arch-pass2-1 absorbed (re-review v1.5 HIGH): pending→failed direct
   // transition is now permitted by the state machine. Concrete consumer
   // is the worker.ts catch lane — when pending→processing entry update
