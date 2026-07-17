@@ -70,6 +70,17 @@ describe('DocumentSourceSchema (D11 — discriminated union)', () => {
         .success,
     ).toBe(true);
   });
+
+  it('accepts wiki+null (Open Wiki T1.1)', () => {
+    expect(
+      DocumentSourceSchema.safeParse({ source_type: 'wiki', source_uri: null }).success,
+    ).toBe(true);
+  });
+  it('REJECTS wiki+uri (no URI allowed for wiki)', () => {
+    expect(
+      DocumentSourceSchema.safeParse({ source_type: 'wiki', source_uri: 'http://x' }).success,
+    ).toBe(false);
+  });
 });
 
 describe('ModeSchema', () => {

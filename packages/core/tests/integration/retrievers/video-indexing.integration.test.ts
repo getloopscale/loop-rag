@@ -11,9 +11,10 @@
  *  3. Modality-filtered retrieval (`filter={content_type:{$eq:'video'}}`) returns the
  *     video chunks and excludes the text document.
  *
- * (Per-chunk `mediaTrack` is distinguished at the loader level — see
- * `video-loader.test.ts`; persisting it per stored chunk needs a track-aware chunker,
- * a documented followup, because the recursive chunker merges heterogeneous chunks.)
+ *  4. (#81) Per-chunk `mediaTrack` is now PERSISTED per stored chunk: the track-aware
+ *     chunker never merges across tracks, so `chunks.media_track` is `audio` on the
+ *     transcript chunk and `visual` on the frame-OCR chunk (NULL for non-video docs), and
+ *     `filter={media_track:{$eq:'visual'}}` returns only the frame-derived chunks.
  */
 
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
@@ -174,5 +175,54 @@ describeIntegration('video indexing e2e (ROADMAP-v2 M2 T3.1)', () => {
     });
     expect(hits.length).toBeGreaterThan(0);
     for (const h of hits) expect(h.content_type).toBe('video');
+  });
+
+  // #81 — the track-aware chunker persists the audio-vs-visual origin per stored chunk.
+  it('#81 video ingest persists chunks.media_track per track (audio vs visual, never merged); text is NULL', async () => {
+    const pool = await getPool();
+    const videoDoc = await ingestVideo();
+    const textDoc = await ingestText();
+
+    const v = await pool.query<{ media_track: string | null; content_type: string; text: string }>(
+      `SELECT media_track, content_type, text FROM chunks WHERE document_id = $1 ORDER BY index`,
+      [videoDoc],
+    );
+    expect(v.rows.length).toBeGreaterThan(0);
+    // Every video chunk carries exactly one track — no null/blended row.
+    for (const r of v.rows) expect(['audio', 'visual']).toContain(r.media_track);
+    const audioRows = v.rows.filter((r) => r.media_track === 'audio');
+    const visualRows = v.rows.filter((r) => r.media_track === 'visual');
+    expect(audioRows.length).toBeGreaterThanOrEqual(1);
+    expect(visualRows.length).toBeGreaterThanOrEqual(1);
+    // The transcript text rides the 'audio' chunk; the frame-OCR text the 'visual' chunk.
+    expect(audioRows.map((r) => r.text).join(' ')).toContain('Poseidon');
+    expect(visualRows.map((r) => r.text).join(' ')).toContain('revenue chart');
+    // Never fused into one row.
+    for (const r of audioRows) expect(r.text).not.toContain('revenue chart');
+    for (const r of visualRows) expect(r.text).not.toContain('Poseidon');
+
+    // A non-video (text) doc has NULL media_track.
+    const t = await pool.query<{ media_track: string | null }>(
+      `SELECT media_track FROM chunks WHERE document_id = $1`,
+      [textDoc],
+    );
+    expect(t.rows.length).toBeGreaterThan(0);
+    for (const r of t.rows) expect(r.media_track).toBeNull();
+  });
+
+  it('#81 media_track filter ($eq visual) returns only the frame-derived chunks (excludes audio + text)', async () => {
+    await ingestVideo();
+    await ingestText();
+    const pipeline = await pipelineWith(textLoader() as unknown as Loader<unknown>);
+    const hits = await pipeline.query('Poseidon revenue chart', {
+      collection: collectionId,
+      top_k: 10,
+      filter: { media_track: { $eq: 'visual' } },
+    });
+    expect(hits.length).toBeGreaterThan(0);
+    for (const h of hits) {
+      expect(h.media_track).toBe('visual');
+      expect(h.content_type).toBe('video');
+    }
   });
 });

@@ -34,6 +34,9 @@ export interface StoreStageTarget {
    * applied to chunks whose fragment meta carries no per-chunk contentType.
    * Threaded from the API upload MIME so a real image upload lands `image`. */
   readonly content_type?: string;
+  /** M24 — OKF filterable fields propagated to chunk metadata. */
+  readonly okf_type?: string;
+  readonly okf_tags?: readonly string[];
 }
 
 export async function storeStage(
@@ -55,6 +58,8 @@ export async function storeStage(
           embedded.provider,
           embedded.model,
           target.content_type,
+          target.okf_type,
+          target.okf_tags,
         );
         await client.query('COMMIT');
       } catch (innerErr) {

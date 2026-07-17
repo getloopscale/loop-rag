@@ -32,6 +32,7 @@ interface RawKeywordRow {
   index: number;
   metadata: Record<string, unknown> | null;
   content_type: string | null;
+  media_track: string | null;
   document_id: string;
   document_name: string;
   document_metadata: Record<string, unknown> | null;
@@ -84,7 +85,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
       const sql = `
         SELECT
-          c.id, c.text, c.index, c.metadata, c.content_type,
+          c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,
           c.document_id, d.name AS document_name, d.metadata AS document_metadata,
           ts_rank(c.text_search, ${tsQueryExpr}) AS score
         FROM chunks c
@@ -123,6 +124,8 @@ function mapKeywordRow(row: RawKeywordRow): ScoredChunk {
     links: {},
     // ROADMAP-v2 M0 (ADR D3) — column authority; metadata resolver is the fallback.
     content_type: row.content_type ?? extractContentType(row.metadata),
+    // #81 — nullable media track (NULL for non-video chunks).
+    media_track: row.media_track === 'audio' || row.media_track === 'visual' ? row.media_track : null,
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {

@@ -19,11 +19,33 @@ import { mkdtemp, writeFile, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createSemaphore, type Semaphore } from './semaphore.js';
 import { FrameExtractionError } from './types.js';
 import type { FrameSampleOptions, FrameSampler } from './types.js';
 
 /** Minimal structural type of the spawn seam we use (test injection). */
 export type SpawnLike = (command: string, args: readonly string[]) => ChildProcess;
+
+/**
+ * #82 — default ffmpeg concurrency, env-overridable via `LOOPKNOWLEDGE_FFMPEG_MAX_CONCURRENCY`.
+ * Conservative (2): ffmpeg is CPU/memory heavy and the worker also runs OCR + embedding.
+ */
+function defaultMaxConcurrency(): number {
+  const raw = Number.parseInt(process.env['LOOPKNOWLEDGE_FFMPEG_MAX_CONCURRENCY'] ?? '', 10);
+  return Number.isInteger(raw) && raw > 0 ? raw : 2;
+}
+
+/**
+ * Process-wide shared gate (lazy — env read once). Every sampler instance that does not
+ * inject its own semaphore shares this ONE, so the bound is GLOBAL across concurrent uploads
+ * regardless of how many sampler instances exist (the #82 fix; a per-instance gate would not
+ * bound the fan-out).
+ */
+let sharedGate: Semaphore | undefined;
+function getSharedGate(): Semaphore {
+  sharedGate ??= createSemaphore(defaultMaxConcurrency());
+  return sharedGate;
+}
 
 export interface FfmpegFrameSamplerOptions {
   /** ffmpeg binary path/name. Default `'ffmpeg'` (must be on PATH). */
@@ -41,6 +63,9 @@ export interface FfmpegFrameSamplerOptions {
   inputExt?: string;
   /** Injected spawn (test seam). Default `child_process.spawn`. */
   spawn?: SpawnLike;
+  /** #82 — concurrency gate bounding in-flight ffmpeg spawns. Default: the process-wide
+   * shared semaphore sized from `LOOPKNOWLEDGE_FFMPEG_MAX_CONCURRENCY` (2). Injected in tests. */
+  semaphore?: Semaphore;
 }
 
 /** Run ffmpeg once, resolving on exit 0, rejecting (typed) on error/non-zero/timeout. */
@@ -114,6 +139,8 @@ export function createFfmpegFrameSampler(opts: FfmpegFrameSamplerOptions = {}): 
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const inputExt = opts.inputExt ?? 'mp4';
   const spawn: SpawnLike = opts.spawn ?? nodeSpawn;
+  // #82 — inject a custom gate for tests; otherwise share the process-wide one.
+  const gate: Semaphore = opts.semaphore ?? getSharedGate();
 
   return {
     sampler: 'ffmpeg' as const,
@@ -132,13 +159,21 @@ export function createFfmpegFrameSampler(opts: FfmpegFrameSamplerOptions = {}): 
         // maxDimension² (SECURITY — bounds a decode-bomb's per-frame surface).
         const outPattern = join(dir, 'f-%03d.png');
         const vf = `fps=1,scale=${maxDimension}:${maxDimension}:force_original_aspect_ratio=decrease`;
-        await runFfmpeg(
-          spawn,
-          ffmpegPath,
-          ['-loglevel', 'error', '-i', inPath, '-vf', vf, '-frames:v', String(maxFrames), '-y', outPattern],
-          timeoutMs,
-          sampleOpts?.signal,
-        );
+        // #82 — acquire a permit BEFORE spawning ffmpeg so the process-wide count of
+        // concurrent ffmpeg subprocesses never exceeds the gate; release in `finally` so a
+        // timeout/non-zero-exit/abort throw still frees the slot (no permit leak).
+        const release = await gate.acquire();
+        try {
+          await runFfmpeg(
+            spawn,
+            ffmpegPath,
+            ['-loglevel', 'error', '-i', inPath, '-vf', vf, '-frames:v', String(maxFrames), '-y', outPattern],
+            timeoutMs,
+            sampleOpts?.signal,
+          );
+        } finally {
+          release();
+        }
         const files = (await readdir(dir))
           .filter((f) => f.startsWith('f-') && f.endsWith('.png'))
           .sort();

@@ -325,6 +325,12 @@ export const chunks = pgTable(
     // PG ≥ 11, existing rows resolve to 'text'. The authority for the response
     // `content_type` field; `extractContentType(metadata)` remains a legacy fallback.
     content_type: text('content_type').notNull().default('text'),
+    // ROADMAP-v2 M2 (#81) — per-chunk media track for video chunks (`audio|visual`).
+    // NULLABLE (unlike content_type): only video-derived chunks carry a track; every
+    // other modality (text/image/table/audio-file) is NULL. Typed column (not a metadata
+    // key) so it is filterable as a promoted column, mirroring content_type. The track-aware
+    // chunker guarantees a stored chunk spans exactly one track.
+    media_track: text('media_track'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
@@ -450,6 +456,10 @@ export const graph_communities = pgTable(
     // Populated by M1 (community report + embedding); nullable in M0.
     summary: text('summary'),
     embedding: vector('embedding'),
+    // M13 (loop-console) — content-sha FK to the community's full report in
+    // graph_community_reports, written alongside summary at report-generation time so the
+    // explorer can drill down to full_content + findings without content-matching.
+    report_sha: text('report_sha'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
@@ -681,6 +691,38 @@ export const query_events = pgTable(
   },
   (table) => [index('query_events_ws_time').on(table.workspace_id, table.occurred_at)],
 );
+
+/**
+ * ingest_events — issue #86: per-tier ingest metering (ROADMAP-v2 M4 DoD
+ * "extends M5 analytics"). One row per SUCCESSFULLY-ingested document, emitted at
+ * the worker's `ready` completion. Privacy-first + STRUCTURAL like query_events:
+ * NO column holds document content — only typed, aggregate-able dimensions so the
+ * fast-vs-hi_res cost/latency tradeoff is measurable (north-star input). Live-
+ * aggregated by GET /v1/analytics (no rollup table). Workspace-scoped (cascade).
+ */
+export const ingest_events = pgTable(
+  'ingest_events',
+  {
+    id: text('id').primaryKey(),
+    occurred_at: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+    workspace_id: text('workspace_id')
+      .notNull()
+      .default('default')
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    collection_id: text('collection_id'),
+    // resolved ingest tier: 'fast' | 'hi_res'
+    ingest_mode: text('ingest_mode').notNull(),
+    // source MIME (low-cardinality dimension; no content)
+    mime: text('mime'),
+    // outcome dimensions (no PII)
+    chunk_count: integer('chunk_count').notNull(),
+    latency_ms: integer('latency_ms').notNull(),
+  },
+  (table) => [index('ingest_events_ws_time').on(table.workspace_id, table.occurred_at)],
+);
+
+/** Issue #86: row shape for the per-tier ingest metering table. */
+export type IngestEventRow = typeof ingest_events.$inferSelect;
 
 /**
  * M9 caching layer — shared (Postgres-backed) cache entries. The composite PK

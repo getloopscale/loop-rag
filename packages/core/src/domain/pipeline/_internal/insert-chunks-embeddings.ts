@@ -38,6 +38,10 @@ export async function insertChunksAndEmbeddings(
   // the document's modality (derived from the upload MIME) here. Precedence:
   // fragment meta → doc-level → 'text'.
   docContentType?: string,
+  // M24 — OKF filterable fields propagated onto chunk metadata (mirrors content_type),
+  // so the shipped filter-composer can constrain wiki-page chunks by okf type/tags.
+  okfType?: string,
+  okfTags?: readonly string[],
 ): Promise<void> {
   // issue #60 — resolve the chunk workspace from the authoritative parent document
   // ONCE (not a per-row subquery). If the doc was concurrently DELETE-d (EC-3), the
@@ -70,14 +74,19 @@ export async function insertChunksAndEmbeddings(
     const { table: tableStructure, ...flatMeta } = fragment.meta;
     const persistedMeta: Record<string, unknown> = { ...flatMeta };
     if (tableStructure !== undefined) persistedMeta['table'] = JSON.stringify(tableStructure);
+    if (okfType !== undefined) persistedMeta['okf_type'] = okfType;
+    if (okfTags !== undefined && okfTags.length > 0) persistedMeta['okf_tags'] = [...okfTags];
 
     const chunkResult = await client.query<{ id: string }>(
       // ROADMAP-v2 M0 — content_type is the authoritative modality column. On a
       // re-ingest (#74) the ON CONFLICT path updates it too, so a doc re-ingested
       // as a different modality reflects the new type.
-      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title, content_type)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, content_type = EXCLUDED.content_type
+      // #81 — media_track is persisted alongside content_type and is also updated on a
+      // re-ingest (ON CONFLICT), so a doc re-ingested as a different modality drops a stale
+      // track. NULL for every non-video chunk (the track-aware chunker sets it only for video).
+      `INSERT INTO chunks (id, document_id, workspace_id, collection_id, index, text, metadata, token_count, page_number, section_title, content_type, media_track)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (document_id, index) DO UPDATE SET text = EXCLUDED.text, content_type = EXCLUDED.content_type, media_track = EXCLUDED.media_track
        RETURNING id`,
       [
         candidateChunkId,
@@ -91,6 +100,7 @@ export async function insertChunksAndEmbeddings(
         fragment.meta.pageNumber ?? null,
         fragment.meta.headingPath?.join(' > ') ?? null,
         fragment.meta.contentType ?? docContentType ?? 'text',
+        fragment.meta.mediaTrack ?? null,
       ],
     );
     const chunkId = chunkResult.rows[0]!.id;

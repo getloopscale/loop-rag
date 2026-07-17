@@ -48,6 +48,7 @@ export const SUPPORTED_OPERATORS = [
   '$lte',
   '$in',
   '$nin',
+  '$contains',
   '$and',
   '$or',
   '$not',
@@ -69,7 +70,7 @@ const NUMERIC_SQL_OPS: Record<string, string> = {
  * from THIS fixed compile-time allowlist — never user input — so emitting `c.<key>`
  * as a literal carries no injection risk; the compared VALUE stays a bound param.
  */
-const PROMOTED_COLUMNS = new Set(['content_type']);
+const PROMOTED_COLUMNS = new Set(['content_type', 'media_track']);
 
 /** Top-level entry. The caller supplies the `ParamBuilder` it is using for
  * its own SQL composition; this composer binds values directly into it so
@@ -328,6 +329,15 @@ function composeOperator(
     const inExpr = `c.metadata->>${keyPh}::text = ANY(${vPh}::text[])`;
     // M4 (ADR D2): `$nin` is a negation → NULL-safe so absent-key rows match.
     return op === '$in' ? inExpr : negateNullSafe(keyPh, inExpr);
+  }
+  if (op === '$contains') {
+    // M24 — jsonb array/key membership (e.g. okf_tags contains 'revenue'). NULL-safe:
+    // an absent key yields NULL → the row is dropped (correct for a positive filter).
+    if (typeof val !== 'string') {
+      throw new RetrieverError(`${op} expects a string`, null, { received: typeof val });
+    }
+    const vPh = builder.bind(val);
+    return `jsonb_exists(c.metadata->${keyPh}::text, ${vPh}::text)`;
   }
   throw new RetrieverError('unknown value-level operator', null, {
     key,
