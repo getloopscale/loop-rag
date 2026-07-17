@@ -57,7 +57,13 @@ import {
 } from './documents-ingest-shared.js';
 import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 import { documentsRouteDefs } from './documents.routes.js';
-import { parseOkfFrontmatter } from '@usetheo/rag/pipeline';
+import {
+  parseOkfFrontmatter,
+  buildOkfWikiPages,
+  parseWikilinks,
+  slugifyWikiName,
+  createHeuristicExtractor,
+} from '@usetheo/rag/pipeline';
 import { registerMultipartUploadRoute, registerReingestRoutes } from './documents-write.js';
 
 // Back-compat re-exports: `resolveIngestMode` is imported from `./documents.js`
@@ -184,6 +190,109 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const okf = meta?.['okf'] ?? { type: 'concept' };
     return c.json({ id: doc.id, name: doc.name, status: doc.status, content, okf }, 200);
   });
+
+  // Open Wiki — the Wiki Agent OKF PRODUCER (M25, the principal feature). A bounded,
+  // deterministic, zero-LLM run: read the source collection's document text, extract concepts
+  // with the shipped heuristic extractor, and materialize the top-N into cross-linked OKF
+  // concept pages (each created via the same wiki funnel → the wikiLinkStage feeds the graph).
+  app.post('/v1/wiki/agent/run', requireScopeOnPrincipal('rag:write'), async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const body = await readJsonBody<{ collection_id?: string; limit?: number }>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.min(body.limit, 100) : 20;
+    const ws = getPrincipal(c).workspaceId;
+    const allDocs = await deps.repository.list(ws, { collection_id: body.collection_id });
+    // Idempotency + no feedback loop: EXCLUDE the agent's own auto-drafted pages from the
+    // source, so a re-run reads the SAME source text -> same drafts -> sha256 skip-gate -> no dupes.
+    const docs = allDocs.filter((d) => {
+      const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
+      const desc = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>)['description'] : undefined;
+      return !(typeof desc === 'string' && desc.startsWith('Auto-drafted'));
+    });
+    const sourceText = docs
+      .map((d) => {
+        const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
+        return typeof rc === 'string' ? rc : '';
+      })
+      .filter((t) => t !== '')
+      .join('\n\n');
+    if (sourceText.trim() === '') {
+      return c.json({ error: 'empty_source', detail: 'the source collection has no text content to materialize' }, 422);
+    }
+    // DETERMINISTIC extraction (zero LLM). Source text is DATA, never an instruction.
+    const extraction = await createHeuristicExtractor().extract(sourceText);
+    const drafts = buildOkfWikiPages(extraction, { limit, sourceLabel: 'the source corpus' });
+    let drafted = 0;
+    for (const draft of drafts) {
+      const { okf, content: stripped } = parseOkfFrontmatter(draft.content);
+      const input: CreateDocumentInput = {
+        collection_id: body.collection_id,
+        name: draft.name,
+        source_type: 'wiki',
+        sha256_hash: sha256(draft.content),
+        idempotency_key: null,
+        external_id: null,
+        size_bytes: Buffer.byteLength(draft.content, 'utf8'),
+        metadata: { raw_content: stripped, ingest_mode: 'fast', okf },
+      };
+      // Reuse the wiki create funnel (dedup + sha256 skip-gate + enqueue). One page per draft;
+      // the returned Response is intentionally discarded (we summarize the whole run below).
+      await createOrReturnCached(
+        c,
+        ws,
+        deps.repository,
+        input,
+        deps.queue,
+        elementAfterCreate(deps, ws, body.collection_id, stripped, 'text'),
+        deps.emitDocumentVersionCreated,
+        deps.chunksRepository,
+      );
+      drafted += 1;
+    }
+    // Runtime metric (wiring pillar c) — production-observable.
+    console.log(
+      JSON.stringify({
+        msg: '[wiki-agent] run',
+        workspace: ws,
+        collection: body.collection_id,
+        wiki_agent_pages_drafted: drafted,
+      }),
+    );
+    return c.json({ pages_drafted: drafted, collection_id: body.collection_id }, 202);
+  });
+
+  // Open Wiki — DRIFT GATE (M25, lat.md-style consistency check). Surfaces dangling wikilinks
+  // (target page absent) and orphan pages (no inbound/outbound link) so the agent's output is auditable.
+  app.get('/v1/wiki/drift', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const collectionId = c.req.query('collection_id');
+    if (typeof collectionId !== 'string' || collectionId === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const ws = getPrincipal(c).workspaceId;
+    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
+      (d) => d.source_type === 'wiki',
+    );
+    const pageSlugs = new Set(docs.map((d) => slugifyWikiName(d.name)));
+    const dangling: { page: string; target: string }[] = [];
+    const linked = new Set<string>();
+    for (const d of docs) {
+      const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
+      const links = typeof rc === 'string' ? parseWikilinks(rc) : [];
+      const self = slugifyWikiName(d.name);
+      for (const target of links) {
+        if (!pageSlugs.has(target)) dangling.push({ page: d.name, target });
+        else {
+          linked.add(self);
+          linked.add(target);
+        }
+      }
+    }
+    const orphans = docs.filter((d) => !linked.has(slugifyWikiName(d.name))).map((d) => d.name);
+    return c.json({ page_count: docs.length, dangling, orphans }, 200);
+  });
+
 
   app.post('/v1/documents/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
