@@ -548,7 +548,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M25 — [ ] Wiki Agent — the per-tenant OKF producer that grows + cross-links the wiki (the principal feature)
+## M25 — [x] Wiki Agent — the per-tenant OKF producer that grows + cross-links the wiki (the principal feature)
 
 > Added 2026-07-17 by `/roadmap-feature` (slug: `wiki-agent-okf-producer`). See CHANGELOG `[Unreleased] § Added`.
 
