@@ -45,13 +45,9 @@ describe('parseOkfFrontmatter', () => {
     expect(r.okf.type).toBe('concept');
     expect(r.content).toBe(body);
   });
-it('captures path (normalized traversal-safe) + categories', () => {
-    const body = '---
-type: metric
-path: /tables/../tables/customers.md
-categories: [tables, finance]
----
-Body.';
+
+  it('captures path (normalized traversal-safe) + categories', () => {
+    const body = '---\ntype: metric\npath: /tables/../tables/customers.md\ncategories: [tables, finance]\n---\nBody.';
     const r = parseOkfFrontmatter(body);
     expect(r.okf.path).toBe('tables/customers.md');
     expect(r.okf.categories).toEqual(['tables', 'finance']);
