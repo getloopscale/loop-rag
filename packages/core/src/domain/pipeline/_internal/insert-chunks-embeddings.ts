@@ -38,6 +38,10 @@ export async function insertChunksAndEmbeddings(
   // the document's modality (derived from the upload MIME) here. Precedence:
   // fragment meta → doc-level → 'text'.
   docContentType?: string,
+  // M24 — OKF filterable fields propagated onto chunk metadata (mirrors content_type),
+  // so the shipped filter-composer can constrain wiki-page chunks by okf type/tags.
+  okfType?: string,
+  okfTags?: readonly string[],
 ): Promise<void> {
   // issue #60 — resolve the chunk workspace from the authoritative parent document
   // ONCE (not a per-row subquery). If the doc was concurrently DELETE-d (EC-3), the
@@ -70,6 +74,8 @@ export async function insertChunksAndEmbeddings(
     const { table: tableStructure, ...flatMeta } = fragment.meta;
     const persistedMeta: Record<string, unknown> = { ...flatMeta };
     if (tableStructure !== undefined) persistedMeta['table'] = JSON.stringify(tableStructure);
+    if (okfType !== undefined) persistedMeta['okf_type'] = okfType;
+    if (okfTags !== undefined && okfTags.length > 0) persistedMeta['okf_tags'] = [...okfTags];
 
     const chunkResult = await client.query<{ id: string }>(
       // ROADMAP-v2 M0 — content_type is the authoritative modality column. On a
