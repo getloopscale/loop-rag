@@ -14,6 +14,7 @@ export const DocumentSourceSchema = z.discriminatedUnion('source_type', [
   z.object({ source_type: z.literal('raw'), source_uri: z.null() }),
   z.object({ source_type: z.literal('url'), source_uri: z.string().url() }),
   z.object({ source_type: z.literal('upload'), source_uri: z.string().nullable() }),
+  z.object({ source_type: z.literal('wiki'), source_uri: z.null() }),
 ]);
 export type DocumentSource = z.infer<typeof DocumentSourceSchema>;
 

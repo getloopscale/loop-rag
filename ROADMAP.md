@@ -525,6 +525,53 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M24 — [ ] OKF frontmatter on wiki pages — structured metadata (type/tags/description/timestamp) for filterable retrieval
+
+> Added 2026-07-17 by `/roadmap-feature` (slug: `open-wiki-okf-frontmatter`). See CHANGELOG `[Unreleased] § Added`.
+
+**Objective:** Parse + persist **Open Knowledge Format (OKF v0.1)** YAML frontmatter on wiki pages — `type` (required) + optional `title` / `description` / `tags` / `timestamp` — into `documents.metadata.okf`, surfaced on read and usable as a **filterable-retrieval** axis (Ask/retrieve constrained by `type` and/or `tags`). Aligns wiki pages with the Google-backed vendor-neutral OKF standard so Theo wiki bundles are portable + consumable by any OKF consumer, and adds the RAG half of the OKF integration (the link-graph half shipped in the Open Wiki link-graph slice, 2026-07-17).
+
+**Why now:** the Open Wiki link-graph slice (2026-07-17, commits `72f125ca` / `d01305bb` / `3e6f292c`) proved the wiki→GraphRAG integration LIVE (wikilinks → `wiki_page` nodes + `wiki_link` edges, rendered in the GraphRAG explorer). Frontmatter is the small, dependency-free next increment: the community identifies structured frontmatter as exactly the machine-readable metadata that makes an OKF bundle queryable ("AI can parse the `tags`/`type` property and know which domains a note belongs to without parsing the body"). Low-risk — "it's just files".
+
+**Definition of Done:**
+
+- [ ] **Frontmatter parsed + persisted:** a leading `---` YAML block on `POST /v1/wiki/pages` is parsed (safe-load only, size-bounded); `type` required with default `concept` when the block is absent; optional `title`/`description`/`tags`/`timestamp` captured into `documents.metadata.okf`; the body still chunked/embedded. Asserted by create tests (frontmatter present → `okf` metadata; absent → default `type=concept`; malformed → fail-closed to default, never 500).
+- [ ] **Surfaced on read:** `GET /v1/wiki/pages/:id` returns the parsed `okf` object; `GET /v1/wiki/pages` list includes `type` + `tags`. Request/response-schema + OpenAPI-drift test (the M22/M23 drift-guard pattern).
+- [ ] **Filterable retrieval:** the retrieve/ask path accepts an optional `okf` filter (`type` and/or `tags`) that constrains wiki-page candidates; a test proves the filter narrows the set with no cross-`type` leakage; default (no filter) preserves today's behavior.
+- [ ] **Dashboard surface (theo-cloud):** the `/rag/wiki` create form + page Sheet expose `type`/`tags`/`description` (edit on create, display on read), via `@usetheo/ui`; no internal terms (product language only).
+- [ ] **Proven LIVE in Google Chrome** on `app-dev.usetheo.dev`: create a wiki page carrying OKF frontmatter through the dashboard; confirm `okf` metadata persists + renders + narrows an Ask by `type`/`tags`; screenshot captured. (Standing INQUEBRÁVEL mandate — no delivery without LIVE Chrome proof.)
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **Open Wiki slice-1** (wiki `source_type` + create/list/get — shipped) + **Open Wiki link-graph slice** (frontmatter-less wiki→GraphRAG — shipped 2026-07-17). Both shipped — pure additive metadata; no schema migration (reuses `documents.metadata` jsonb).
+**milestone_id:** `M24`
+**New risks:** (1) **YAML injection / parser-DoS** — untrusted tenant-authored YAML parsed server-side is a type-confusion + resource-exhaustion surface — mitigated by a size-bounded, safe-load-only parse (no custom tags, no code execution), failing closed to `type=concept` on any parse error, never a 500. (2) **Frontmatter/body delimiter ambiguity** — a `---` used as a horizontal rule mid-document vs a frontmatter fence — mitigated by treating a `---` block as frontmatter ONLY when it is the first non-whitespace bytes of the body (the OKF convention); otherwise it stays body content.
+
+---
+
+## M25 — [ ] Wiki Agent — the per-tenant OKF producer that grows + cross-links the wiki (the principal feature)
+
+> Added 2026-07-17 by `/roadmap-feature` (slug: `wiki-agent-okf-producer`). See CHANGELOG `[Unreleased] § Added`.
+
+**Objective:** A per-tenant **Wiki Agent** that walks a source (a RAG collection / connector corpus), drafts **OKF concept pages** (frontmatter-conformant per M24), enriches them with citations back to source chunks, and **auto-maintains the cross-link graph** between concepts. Each wikilink it writes flows through the shipped link-graph feed into `graph_edges` (`wiki_link`), so the wiki **grows itself AND enriches the knowledge graph** with zero human bookkeeping — Karpathy's thesis that "the bookkeeping that causes humans to abandon personal wikis is exactly what LLMs are good at". This is the "agente evolui a wiki" principal feature, per-tenant.
+
+**Why now:** the community-validated producer pattern (`nashsu/llm_wiki` "the LLM auto-maintains the link graph between concepts"; Google's BigQuery **enrichment agent** reference implementation for OKF) + our shipped foundation (link-graph→GraphRAG slice + M24 frontmatter) make the agent the natural capstone. It is the feature named as PRINCIPAL by the project owner.
+
+**Definition of Done:**
+
+- [ ] **Producer run (bounded, idempotent):** an agent run over a chosen source collection drafts N OKF concept pages as `source_type='wiki'` documents (frontmatter per M24), each with ≥ 1 citation to a source chunk; re-running is idempotent — the existing sha256 content-hash skip-gate (`checkContentHash`) is REUSED, NOT reinvented (Rule 9). Asserted by a run test (drafts pages; re-run = zero duplicates).
+- [ ] **Auto cross-linking → graph:** the agent inserts wikilinks between related concept pages; a test asserts one run yields ≥ 1 `wiki_page` node + ≥ 1 `wiki_link` edge in the graph store, scoped to the tenant (reusing the shipped `wikiLinkStage` feed).
+- [ ] **Drift gate (`lat check`-style):** a check surfaces dangling wikilinks (target page absent) + orphan pages (no inbound/outbound links), exposed on an endpoint + the dashboard so the agent's output is auditable (the community-proven `lat.md` consistency-check pattern).
+- [ ] **Injection-safe (FAANG diligence):** wiki content the agent writes from tenant/source input is treated as UNTRUSTED data when later read back into a prompt — a negative test proves an indirect-prompt-injection payload in a source doc does NOT execute/exfiltrate via the agent loop (content is data, never instructions); per-tenant isolation (workspace-scoped, Model B) — no cross-tenant read.
+- [ ] **Per-tenant + observable + cost-bounded:** the run is workspace-scoped; runtime metrics (`wiki_agent_pages_drafted`, `wiki_agent_links_written`) emitted (wiring pillar c); token/cost bounded by a fail-closed ceiling (the M22 extraction-cap pattern).
+- [ ] **Proven LIVE in Google Chrome** on `app-dev.usetheo.dev`: trigger a Wiki Agent run for a tenant collection; watch it draft cross-linked OKF pages; see the wiki graph grow in the `/rag/graphrag` explorer; screenshot captured. (Standing INQUEBRÁVEL mandate.)
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M24** (OKF frontmatter — the agent produces frontmatter-conformant pages) + **Open Wiki link-graph slice** (the `wikiLinkStage` feed — shipped 2026-07-17) + **M19/M22** (GraphRAG entity store + retriever — shipped). M24 MUST be `[x]` before M25 starts.
+**milestone_id:** `M25`
+**New risks:** (1) **Indirect prompt injection via the agent-maintained KB** — the highest-severity risk the OKF community flags ("an agent-updated knowledge base is a real attack surface: if an agent writes from untrusted input, a bundle becomes a vector for indirect prompt injection") — mitigated by treating wiki content as untrusted data on read-back, a dedicated injection negative-test, and strict per-tenant isolation (no cross-tenant read/write). (2) **Nondeterministic quality / frozen mistakes** — "a bad summary or vague link becomes context for later questions" (community caveat); the wiki is a living draft, not a deterministic compiler — mitigated by the drift gate (surfaces dangling/orphan links), citations-required (every drafted claim links to a source chunk), and a **bounded fixed-policy** producer run (NOT open-ended multi-hop query orchestration). Scope guard: the Wiki Agent is an OFFLINE content PRODUCER, materially distinct from the query-time internal RAG agent the `## Out of scope` rejects — see the scope-clarifying note in that section (added 2026-07-17).
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
@@ -537,3 +584,4 @@ M4 (filter parity + $not) ── independent quick win, no deps
 - Adopting LangGraph or any graph-orchestration framework (Rule 9 — we implement the technique as pipeline stages).
 - **Agentic / multi-hop / multi-tool orchestration — by design, NOT YAGNI.** Adaptive retrieval, query decomposition, multi-hop reasoning, and tool selection are the responsibility of the **Agent that consumes** theo-rag, not of theo-rag itself. We deliberately stay a high-quality RAG **primitive**: the best possible single-call `retrieve`/`ask` (with citations + `confidence` + measurable faithfulness), and stop there. An internal RAG agent (a loop inside `ask` before responding to the host) is explicitly rejected — it would (a) duplicate orchestration the host already owns (SRP), and (b) break the M2 thesis that quality must be measurable (a bounded primitive is testable; a non-deterministic internal agent is not). M0/M1's corrective loop is a fixed-policy quality step, NOT an open-ended agent — and it stays that way. Decision recorded 2026-06-24.
 - Self-RAG "retrieve-on-demand" router as a separate feature (the adaptive router is folded into M1's relevance gate; a standalone router is deferred).
+- **Scope clarification (2026-07-17, added with M25):** the "no agentic orchestration" boundary above rejects a **query-time** agent (a loop inside `ask`/`retrieve` before responding, and adaptive multi-hop/tool-selection at query time). It does NOT reject an **offline content PRODUCER** — the **Wiki Agent (M25)** drafts OKF concept pages + cross-links them as a bounded, fixed-policy, async producer (like Google's OKF enrichment agent). It never runs inside the query path, so the "theo-rag stays a high-quality RAG primitive at query time" invariant is preserved. The producer/query-time distinction is the load-bearing line.

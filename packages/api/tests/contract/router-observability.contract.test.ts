@@ -29,7 +29,7 @@ import { createApp } from '../../src/server/app.js';
 import { createDispatchingRetriever } from '../../src/server/providers/retriever-selection.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';
-import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
+import { emptyIngestMetering, emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 import type { Logger } from '../../src/server/shared/logger.js';
 
 const HIT: ScoredChunk = {
@@ -69,6 +69,8 @@ function recordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
         return Promise.resolve();
       },
       aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
+      recordIngest: () => Promise.resolve(),
+      aggregateIngest: (_ws: string, since: Date) => Promise.resolve(emptyIngestMetering(since)),
       aggregate: () =>
         Promise.resolve({
           window: { since: '' },

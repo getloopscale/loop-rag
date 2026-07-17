@@ -169,6 +169,27 @@
       "when": 1783959097778,
       "tag": "0023_pink_next_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1784186388669,
+      "tag": "0024_far_colleen_wing",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1784209203051,
+      "tag": "0025_stormy_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1784209204051,
+      "tag": "0026_add_community_report_sha",
+      "breakpoints": true
     }
   ]
 }

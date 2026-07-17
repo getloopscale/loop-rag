@@ -10,7 +10,7 @@ import type { Answer } from '@usetheo/rag/contract/answer';
 import type { Embedder } from '@usetheo/rag/embedders';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';
-import { emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
+import { emptyIngestMetering, emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
@@ -51,6 +51,8 @@ function recordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
         return Promise.resolve();
       },
       aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
+      recordIngest: () => Promise.resolve(),
+      aggregateIngest: (_ws: string, since: Date) => Promise.resolve(emptyIngestMetering(since)),
       aggregate: () =>
         Promise.resolve({
           window: { since: '' },

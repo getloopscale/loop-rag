@@ -28,6 +28,7 @@ import {
   embedStage,
   storeStage,
   extractStage,
+  wikiLinkStage,
   communitiesStage,
   communityReportsStage,
   type ChunkedDoc,
@@ -273,6 +274,16 @@ export function buildDefaultStageExecutor(
         // from the file MIME, e.g. `image`) so the worker tags chunks. Absent ⇒
         // insert defaults to 'text' (raw / url / text uploads).
         const docContentType = doc.metadata['content_type'];
+        // M24 — thread the page's OKF type/tags (persisted at wiki-create) onto chunk
+        // metadata so retrieval is filterable by okf type/tags. Absent ⇒ omitted.
+        const okfMeta = doc.metadata['okf'];
+        const okfObj =
+          okfMeta !== null && typeof okfMeta === 'object' ? (okfMeta as Record<string, unknown>) : undefined;
+        const okfType = typeof okfObj?.['type'] === 'string' ? (okfObj['type'] as string) : undefined;
+        const okfTagsRaw = okfObj?.['tags'];
+        const okfTags = Array.isArray(okfTagsRaw)
+          ? okfTagsRaw.filter((t): t is string => typeof t === 'string')
+          : undefined;
         const stored = await storeStage(
           { pool: deps.pool },
           ctx.embedded as EmbeddedDoc,
@@ -282,8 +293,31 @@ export function buildDefaultStageExecutor(
             ...(typeof docContentType === 'string' && docContentType !== ''
               ? { content_type: docContentType }
               : {}),
+            ...(okfType !== undefined ? { okf_type: okfType } : {}),
+            ...(okfTags !== undefined && okfTags.length > 0 ? { okf_tags: okfTags } : {}),
           },
         );
+
+        // Open Wiki / OKF (2026) — deterministic wiki LINK-graph feed. ALWAYS-ON for
+        // wiki pages (NOT gated on graphExtraction): parses the page's wikilinks into
+        // `wiki_page` nodes + `wiki_link` edges in the SAME graph store, complementary
+        // to the LLM entity-graph. Zero LLM, best-effort — a failure NEVER aborts ingest
+        // (the chunks are committed; the graph is a derived index). Sidesteps #121.
+        if (stored.aborted !== true && doc.source_type === 'wiki' && deps.graphStore !== undefined) {
+          try {
+            const wikiRes = await wikiLinkStage(
+              { pool: deps.pool, graphStore: deps.graphStore },
+              { doc_id: doc.id },
+            );
+            deps.logger.info(
+              { docId: doc.id, wiki_graph_nodes: wikiRes.node_count, wiki_graph_edges: wikiRes.edge_count },
+              '[wiki-link] fed graph',
+            );
+          } catch (err) {
+            deps.logger.error({ docId: doc.id, err }, '[wiki-link] feed failed (non-fatal)');
+          }
+        }
+
         // M22 (#99, D2) — cheap graph extraction AFTER store (needs persisted chunk ids),
         // flag-gated + best-effort. A failure NEVER aborts ingest: the chunks are committed;
         // the graph is a derived index. Mirrors pipeline/ingest.ts:133.

@@ -9,3 +9,5 @@ export { createStubFrameSampler } from './stub-frame-sampler.js';
 export type { StubFrameSamplerOptions } from './stub-frame-sampler.js';
 export { createFfmpegFrameSampler } from './ffmpeg-frame-sampler.js';
 export type { FfmpegFrameSamplerOptions, SpawnLike } from './ffmpeg-frame-sampler.js';
+export { createSemaphore } from './semaphore.js';
+export type { Semaphore } from './semaphore.js';

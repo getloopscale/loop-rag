@@ -26,7 +26,7 @@ export interface Document {
   readonly collection_id: string;
   readonly status: DocumentStatus;
   readonly name: string;
-  readonly source_type: 'raw' | 'url';
+  readonly source_type: 'raw' | 'url' | 'wiki';
   readonly source_uri: string | null;
   readonly sha256_hash: string;
   readonly idempotency_key: string | null;
@@ -48,7 +48,7 @@ export interface Document {
 export interface CreateDocumentInput {
   readonly collection_id: string;
   readonly name: string;
-  readonly source_type: 'raw' | 'url';
+  readonly source_type: 'raw' | 'url' | 'wiki';
   readonly source_uri?: string | null;
   readonly sha256_hash: string;
   readonly idempotency_key?: string | null;

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Principal } from '../auth/auth-verifier.js';
 import type { AnalyticsSink, AnalyticsSummary } from '../store/analytics-sink.js';
-import { emptyScaleObservability } from '../store/analytics-sink.js';
+import { emptyIngestMetering, emptyScaleObservability } from '../store/analytics-sink.js';
 import { registerAnalyticsRoutes } from './analytics.js';
 
 const ZERO_SUMMARY: AnalyticsSummary = {
@@ -26,6 +26,8 @@ function stubSink(): { sink: AnalyticsSink; seenWorkspace: string | undefined } 
   const sink: AnalyticsSink = {
     record: (): Promise<void> => Promise.resolve(),
     aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
+    recordIngest: () => Promise.resolve(),
+    aggregateIngest: (_ws: string, since: Date) => Promise.resolve(emptyIngestMetering(since)),
     aggregate: (workspaceId: string): Promise<AnalyticsSummary> => {
       state.seenWorkspace = workspaceId;
       return Promise.resolve(ZERO_SUMMARY);

@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '../auth/auth-verifier.js';
 import { createInMemoryCollectionsRepository } from '../store/collections-store.js';
 import type { AnalyticsSink, QueryEvent } from '../store/analytics-sink.js';
-import { emptyScaleObservability } from '../store/analytics-sink.js';
+import { emptyIngestMetering, emptyScaleObservability } from '../store/analytics-sink.js';
 import { registerAnswersStreamRoute } from './answers-stream.js';
 import { registerRetrievalsRoutes } from './retrievals.js';
 
@@ -50,6 +50,8 @@ function recordingSink(): { sink: AnalyticsSink; events: QueryEvent[] } {
         return Promise.resolve();
       },
       aggregateScale: (_ws: string, cid: string) => Promise.resolve(emptyScaleObservability(cid)),
+      recordIngest: () => Promise.resolve(),
+      aggregateIngest: (_ws: string, since: Date) => Promise.resolve(emptyIngestMetering(since)),
       aggregate: () =>
         Promise.resolve({
           window: { since: '' },
