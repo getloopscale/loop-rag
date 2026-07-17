@@ -19,6 +19,22 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [v0.0.0-rc.84] - 2026-07-17
+
+### Added
+- **OKF directory structure (M26)** — the Open Wiki gains the OKF directory conventions as a VIRTUAL tree over the flat store: a `path`/`categories` frontmatter field (parsed traversal-safe via `normalizeOkfPath`); a deterministic `index.md` (`GET /v1/wiki/index`) generated purely from each page description — ZERO LLM (OpenWiki-0.2 recipe); an agent-written `log.md` changelog (the M25 Wiki Agent appends a dated block per run, `GET /v1/wiki/log`); and a zip-slip-safe OKF **bundle export** (`GET /v1/wiki/bundle` -> `.tar.gz` of the materialized tree with re-serialized frontmatter + index.md/log.md, consumable by the Google OKF visualizer). No schema migration (reuses jsonb). Path traversal normalized at BOTH parse + export (defense in depth). BFF proxy + dashboard OKF-index panel. Benchmark: index generation over 500 pages = 1.23+-0.98ms. Proven LIVE via HTTP (index groups by category; agent run writes a dated log; bundle extracts to tables/customers.md with frontmatter round-trip + zero-.. entries) + 23 core unit tests (path 7, index 5, log 4, bundle 7).
+- Roadmap amended: added M26 OKF directory structure — path/index.md/log.md + bundle export (`/roadmap-feature okf-directory-structure`)
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
 ## [v0.0.0-rc.83] - 2026-07-17
 
 ### Added
