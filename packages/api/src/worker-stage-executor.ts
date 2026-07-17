@@ -28,6 +28,7 @@ import {
   embedStage,
   storeStage,
   extractStage,
+  wikiLinkStage,
   communitiesStage,
   communityReportsStage,
   type ChunkedDoc,
@@ -284,6 +285,27 @@ export function buildDefaultStageExecutor(
               : {}),
           },
         );
+
+        // Open Wiki / OKF (2026) — deterministic wiki LINK-graph feed. ALWAYS-ON for
+        // wiki pages (NOT gated on graphExtraction): parses the page's wikilinks into
+        // `wiki_page` nodes + `wiki_link` edges in the SAME graph store, complementary
+        // to the LLM entity-graph. Zero LLM, best-effort — a failure NEVER aborts ingest
+        // (the chunks are committed; the graph is a derived index). Sidesteps #121.
+        if (stored.aborted !== true && doc.source_type === 'wiki' && deps.graphStore !== undefined) {
+          try {
+            const wikiRes = await wikiLinkStage(
+              { pool: deps.pool, graphStore: deps.graphStore },
+              { doc_id: doc.id },
+            );
+            deps.logger.info(
+              { docId: doc.id, wiki_graph_nodes: wikiRes.node_count, wiki_graph_edges: wikiRes.edge_count },
+              '[wiki-link] fed graph',
+            );
+          } catch (err) {
+            deps.logger.error({ docId: doc.id, err }, '[wiki-link] feed failed (non-fatal)');
+          }
+        }
+
         // M22 (#99, D2) — cheap graph extraction AFTER store (needs persisted chunk ids),
         // flag-gated + best-effort. A failure NEVER aborts ingest: the chunks are committed;
         // the graph is a derived index. Mirrors pipeline/ingest.ts:133.
