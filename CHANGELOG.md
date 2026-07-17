@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- Roadmap amended: added M26 OKF directory structure — path/index.md/log.md + bundle export (`/roadmap-feature okf-directory-structure`)
 
 ### Changed
 
