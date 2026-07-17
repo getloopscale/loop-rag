@@ -883,10 +883,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       env: deps.env,
       logger,
       tokenBucket: sharedTokenBucket,
+      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY so the always-on wiki
+      // LINK-graph feed (source_type='wiki') runs even when LLM graph extraction is off.
+      graphStore: createGraphStore(pool),
       ...(graphExtraction
         ? {
             graphExtraction: true,
-            graphStore: createGraphStore(pool),
             extractor: llmExtractor ?? createHeuristicExtractor(),
             ...(graphExtractionLlm
               ? {
