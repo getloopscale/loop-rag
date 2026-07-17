@@ -153,7 +153,22 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const docs = await deps.repository.list(getPrincipal(c).workspaceId, { collection_id: collectionId });
     const items = docs
       .filter((d) => d.source_type === 'wiki')
-      .map((d) => ({ id: d.id, name: d.name, status: d.status, updated_at: d.updated_at }));
+      .map((d) => {
+        // M24 — surface the OKF type + tags so the wiki list is filterable/browsable.
+        const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
+        const okfObj = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : undefined;
+        const tags = Array.isArray(okfObj?.['tags'])
+          ? (okfObj!['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
+          : [];
+        return {
+          id: d.id,
+          name: d.name,
+          status: d.status,
+          updated_at: d.updated_at,
+          type: typeof okfObj?.['type'] === 'string' ? (okfObj!['type'] as string) : 'concept',
+          tags,
+        };
+      });
     return c.json({ items }, 200);
   });
 
@@ -162,9 +177,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (doc === undefined || doc.source_type !== 'wiki') {
       return c.json({ error: 'wiki_page_not_found' }, 404);
     }
-    const rc = (doc.metadata as Record<string, unknown> | undefined)?.['raw_content'];
+    const meta = doc.metadata as Record<string, unknown> | undefined;
+    const rc = meta?.['raw_content'];
     const content = typeof rc === 'string' ? rc : '';
-    return c.json({ id: doc.id, name: doc.name, status: doc.status, content }, 200);
+    // M24 — surface the parsed OKF frontmatter (type/title/description/tags/timestamp).
+    const okf = meta?.['okf'] ?? { type: 'concept' };
+    return c.json({ id: doc.id, name: doc.name, status: doc.status, content, okf }, 200);
   });
 
   app.post('/v1/documents/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
