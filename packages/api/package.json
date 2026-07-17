@@ -43,6 +43,7 @@
     "pg-boss": "^10.4.2",
     "rehype-parse": "^9.0.1",
     "robots-parser": "^3.0.1",
+    "tar": "^7.5.20",
     "tsx": "^4.19.0",
     "undici": "^8.7.0",
     "unified": "^11.0.5",
@@ -50,17 +51,18 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "@types/node": "^20.0.0",
     "@types/pg": "^8.11.0",
+    "@types/tar": "^7.0.87",
+    "looprag-mcp": "workspace:*",
+    "looprag-sdk": "workspace:*",
     "eslint": "^9.0.0",
     "eslint-plugin-import": "^2.30.0",
     "globby": "^14.0.0",
     "typescript": "^5.4.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^4.0.0",
-    "looprag-sdk": "workspace:*",
-    "looprag-mcp": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.29.0"
+    "vitest": "^4.0.0"
   },
   "repository": {
     "type": "git",
