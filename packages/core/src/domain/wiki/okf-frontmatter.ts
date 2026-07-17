@@ -11,6 +11,8 @@
  */
 import { JSON_SCHEMA, load } from 'js-yaml';
 
+import { normalizeOkfPath } from './okf-path.js';
+
 export interface OkfFrontmatter {
   /** The only required OKF field; defaults to `concept`. */
   type: string;
@@ -18,6 +20,9 @@ export interface OkfFrontmatter {
   description?: string;
   tags?: string[];
   timestamp?: string;
+  /** M26 — virtual-tree location (normalized, traversal-safe). */
+  path?: string;
+  categories?: string[];
 }
 
 export interface ParsedOkf {
@@ -71,6 +76,16 @@ export function parseOkfFrontmatter(body: string): ParsedOkf {
   if (Array.isArray(tags)) {
     const clean = tags.filter((t): t is string => typeof t === 'string');
     if (clean.length > 0) okf.tags = clean;
+  }
+  // M26 — virtual-tree location. Path is normalized traversal-safe at parse time (defense in depth).
+  if (typeof m['path'] === 'string') {
+    const np = normalizeOkfPath(m['path']);
+    if (np !== '') okf.path = np;
+  }
+  const cats = m['categories'];
+  if (Array.isArray(cats)) {
+    const cc = cats.filter((t): t is string => typeof t === 'string');
+    if (cc.length > 0) okf.categories = cc;
   }
 
   return { okf, content };
