@@ -19,6 +19,7 @@ import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { parseLimit } from '../shared/parse-limit.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
+import type { Embedder } from 'looprag/embedders';
 
 const ChunkResponseSchema = z.object({
   id: z.string(),
@@ -86,6 +87,7 @@ export function registerChunksRoutes(
   // before returning any chunk, so a caller cannot read another workspace's
   // chunks even though ChunksRepository itself stays unscoped.
   documentsRepo: DocumentsRepository,
+  embedder: Embedder,
 ): void {
   // Register route definitions in the OpenAPI registry so they appear in
   // /v1/openapi.json. Handler wiring uses plain app.get() to avoid
@@ -126,5 +128,27 @@ export function registerChunksRoutes(
       return c.json({ error: 'chunk_not_found', id }, 404);
     }
     return c.json(chunk, 200);
+  });
+
+  app.patch('/v1/chunks/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
+    const id = c.req.param('id');
+    const ws = getPrincipal(c).workspaceId;
+    const body = (await c.req.json().catch(() => null)) as { text?: unknown } | null;
+    if (body === null || typeof body.text !== 'string' || body.text.trim() === '') {
+      return c.json({ error: 'empty_chunk_text', message: 'text must be a non-empty string' }, 400);
+    }
+    const chunk = await repository.getById(ws, id);
+    if (chunk === null) return c.json({ error: 'chunk_not_found', id }, 404);
+    const doc = await documentsRepo.get(ws, chunk.document_id);
+    if (doc === undefined) return c.json({ error: 'chunk_not_found', id }, 404);
+    let embedding: number[];
+    try {
+      embedding = await embedder.embed(body.text);
+    } catch {
+      return c.json({ error: 'reembed_failed', message: 'could not regenerate the embedding' }, 502);
+    }
+    const updated = await repository.updateText(ws, id, body.text, embedding);
+    if (updated === null) return c.json({ error: 'chunk_not_found', id }, 404);
+    return c.json({ ...updated, reembedded: true }, 200);
   });
 }
