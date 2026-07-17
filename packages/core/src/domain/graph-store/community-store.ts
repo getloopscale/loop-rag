@@ -69,24 +69,50 @@ export interface CommunityReportRecord {
   readonly embedding: number[] | null;
 }
 
+/** M10 — one community for visualization: its report summary (always-generated at ingest) + top members. */
+export interface CommunityView {
+  readonly communityKey: string;
+  readonly level: number;
+  readonly size: number;
+  /** The LLM community report summary materialized onto the row (M1); null if not generated yet. */
+  readonly summary: string | null;
+  /** Top member entity names (by mention count) — a preview of what the community is about. */
+  readonly memberNames: readonly string[];
+}
+
 export interface CommunityStore {
   /** Replace ALL communities for the scope with `communities` (transactional). Returns count persisted. */
   replaceCommunities(scope: GraphScope, communities: readonly CommunityInput[]): Promise<number>;
   /** Count communities for a workspace (tenant-isolation assertion helper). */
   countByWorkspace(workspaceId: string): Promise<{ communities: number }>;
+  /**
+   * M10 — read the scope's communities at `level` for visualization: report summary + size + top
+   * member names, ordered by size. Read-only; the "always-generated sensemaking" surface.
+   */
+  listCommunities(scope: GraphScope, opts: { level: number }): Promise<CommunityView[]>;
   /** M1 — list the scope's communities with member names + provenance, for report generation. */
   listCommunitiesForReport(scope: GraphScope): Promise<CommunityForReport[]>;
   /** M1 — look up a cached report by content sha (survives M0's community wipe); null on miss. */
   getCachedReport(scope: GraphScope, reportSha: string): Promise<CommunityReportRecord | null>;
   /** M1 — cache a generated report (idempotent by sha; ON CONFLICT DO NOTHING). */
   putCachedReport(scope: GraphScope, report: CommunityReportRecord): Promise<void>;
-  /** M1 — write a report's summary + embedding onto a (fresh) community row. */
+  /** M1 — write a report's summary + embedding onto a (fresh) community row.
+   *  M13 (loop-console) — also links the community to its full report via reportSha. */
   updateCommunityReport(
     scope: GraphScope,
     communityId: string,
     summary: string,
     embedding: number[] | null,
+    reportSha: string,
   ): Promise<void>;
+
+  /** M13 (loop-console) — the full report (title + full_content + findings) for a community
+   *  at a level, joined via the community's report_sha. Null when no report was generated. */
+  getCommunityReport(
+    scope: GraphScope,
+    communityKey: string,
+    level: number,
+  ): Promise<CommunityReportRecord | null>;
 }
 
 /** Serialize an embedding to the pgvector text format, or null. */
@@ -313,16 +339,86 @@ export function createCommunityStore(pool: PoolLike): CommunityStore {
       }
     },
 
-    async updateCommunityReport(scope, communityId, summary, embedding) {
+    async updateCommunityReport(scope, communityId, summary, embedding, reportSha) {
       try {
         await pool.query(
           `UPDATE graph_communities
-           SET summary = $4, embedding = $5::vector
+           SET summary = $4, embedding = $5::vector, report_sha = $6
            WHERE id = $3 AND workspace_id = $1 AND collection_id = $2`,
-          [scope.workspaceId, scope.collectionId, communityId, summary, toVector(embedding)],
+          [scope.workspaceId, scope.collectionId, communityId, summary, toVector(embedding), reportSha],
         );
       } catch (err) {
         throw new CommunityStoreError('failed to update community report', err);
+      }
+    },
+
+    async getCommunityReport(scope, communityKey, level) {
+      try {
+        const res = await pool.query<{
+          title: string;
+          summary: string;
+          full_content: string;
+          findings: ReportFinding[];
+        }>(
+          `SELECT r.title, r.summary, r.full_content, r.findings
+           FROM graph_communities c
+           JOIN graph_community_reports r
+             ON r.workspace_id = c.workspace_id
+            AND r.collection_id = c.collection_id
+            AND r.report_sha = c.report_sha
+           WHERE c.workspace_id = $1 AND c.collection_id = $2
+             AND c.community_key = $3 AND c.level = $4
+             AND c.report_sha IS NOT NULL
+           LIMIT 1`,
+          [scope.workspaceId, scope.collectionId, communityKey, level],
+        );
+        const row = res.rows[0];
+        if (row === undefined) return null;
+        return {
+          reportSha: '',
+          title: row.title,
+          summary: row.summary,
+          fullContent: row.full_content,
+          findings: row.findings ?? [],
+          embedding: null,
+        };
+      } catch (err) {
+        throw new CommunityStoreError('failed to read community report', err);
+      }
+    },
+
+    async listCommunities(scope, opts) {
+      try {
+        const res = await pool.query<{
+          community_key: string;
+          level: number;
+          size: number;
+          summary: string | null;
+          member_names: string[] | null;
+        }>(
+          `SELECT c.community_key, c.level, c.size, c.summary,
+                  (SELECT array_agg(nm) FROM (
+                     SELECT e.name AS nm
+                     FROM graph_community_members m
+                     JOIN graph_entities e ON e.id = m.entity_id
+                     WHERE m.community_id = c.id
+                     ORDER BY e.mention_count DESC, e.name ASC
+                     LIMIT 12
+                   ) t) AS member_names
+           FROM graph_communities c
+           WHERE c.workspace_id = $1 AND c.collection_id = $2 AND c.level = $3
+           ORDER BY c.size DESC, c.community_key ASC`,
+          [scope.workspaceId, scope.collectionId, opts.level],
+        );
+        return res.rows.map((r) => ({
+          communityKey: r.community_key,
+          level: Number(r.level),
+          size: Number(r.size),
+          summary: r.summary,
+          memberNames: r.member_names ?? [],
+        }));
+      } catch (err) {
+        throw new CommunityStoreError('failed to list communities', err);
       }
     },
   };

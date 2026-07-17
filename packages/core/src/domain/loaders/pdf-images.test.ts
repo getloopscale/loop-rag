@@ -48,6 +48,47 @@ describe('encodeBmp (M3 T3.1 — raw pixels → BMP for OCR, stdlib-only)', () =
     expect(rgb[55]).toBe(20);
     expect(rgb[56]).toBe(10);
   });
+
+  // #85 (TQ-M3-02) — the assertions above prove SPEC-conformance (header/offsets/BGR).
+  // They do NOT prove the byte layout is DECODABLE: a subtle row-padding or bottom-up
+  // ordering bug can pass every header check yet make leptonica/tesseract reject or
+  // mis-read the image. This test round-trips the output through a minimal standard BMP
+  // decode (the exact reader shape leptonica uses) and asserts the pixels come back
+  // byte-identical — so a padding / row-order / BGR-swap regression fails loudly here.
+  it('#85 output round-trips through a standard BMP decode (padding + bottom-up + BGR consumable)', () => {
+    // 3×2 RGB: width 3 → rowSize 9 → 3 bytes of row padding (exercises the padding path);
+    // height 2 → bottom-up row order matters; every pixel a distinct colour so any
+    // misplacement is caught.
+    const width = 3;
+    const height = 2;
+    const rgb = new Uint8ClampedArray([
+      10, 20, 30, 40, 50, 60, 70, 80, 90, // top row (y=0)
+      100, 110, 120, 130, 140, 150, 160, 170, 180, // bottom row (y=1)
+    ]);
+    const bmp = encodeBmp(rgb, width, height, 3);
+
+    // Minimal spec decoder: read the pixel offset + dimensions from the header, then read
+    // bottom-up BGR rows with 4-byte row padding back into top-down RGB.
+    const pixelOffset = bmp.readUInt32LE(10);
+    const w = bmp.readInt32LE(18);
+    const h = bmp.readInt32LE(22);
+    expect([w, h]).toEqual([width, height]);
+    const rowSize = w * 3;
+    const padding = (4 - (rowSize % 4)) % 4;
+    const decoded: number[] = [];
+    for (let y = 0; y < h; y++) {
+      const storedRow = h - 1 - y; // BMP stores rows bottom-up
+      let off = pixelOffset + storedRow * (rowSize + padding);
+      for (let x = 0; x < w; x++) {
+        const b = bmp[off]!;
+        const g = bmp[off + 1]!;
+        const r = bmp[off + 2]!;
+        decoded.push(r, g, b); // BGR → RGB
+        off += 3;
+      }
+    }
+    expect(decoded).toEqual(Array.from(rgb));
+  });
 });
 
 describe('rawImageToBmp — decode-bomb pixel cap (SECURITY)', () => {

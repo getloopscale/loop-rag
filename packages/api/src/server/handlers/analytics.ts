@@ -50,6 +50,22 @@ const summarySchema = oz
       })
       .optional()
       .openapi({ description: 'ROADMAP-v8 M7 per-collection scale observability: corpus size, community count/level, extraction token cost. Present only when the request carries `?collection_id=`.' }),
+    // Issue #86 — per-tier (fast/hi_res) ingest metering (present ONLY when `?ingest=true`).
+    ingest: oz
+      .object({
+        window: oz.object({ since: oz.string() }),
+        by_tier: oz.record(
+          oz.object({
+            count: oz.number(),
+            avg_latency_ms: oz.number(),
+            avg_chunk_count: oz.number(),
+            total_chunks: oz.number(),
+          }),
+        ).openapi({ description: 'Per ingest tier (fast | hi_res): document count, avg ingest latency (ms), avg + total chunk count. Tiers with zero volume are omitted.' }),
+        total_documents: oz.number(),
+      })
+      .optional()
+      .openapi({ description: 'Issue #86 per-tier ingest metering (fast-vs-hi_res cost/latency tradeoff). Present only when the request carries `?ingest=true`.' }),
   })
   .openapi('AnalyticsSummary');
 
@@ -72,6 +88,10 @@ export const analyticsRouteDefs = [
           .string()
           .optional()
           .openapi({ description: 'ROADMAP-v8 M7 — when present, the response includes a per-collection `scale` section (corpus size, community count/level, extraction token cost). Workspace-scoped.' }),
+        ingest: oz
+          .string()
+          .optional()
+          .openapi({ description: 'Issue #86 — when `true`, the response includes a per-tier `ingest` metering section (fast-vs-hi_res document count, avg latency, chunk counts) over the same window. Workspace-scoped.' }),
       }),
     },
     responses: {
@@ -104,13 +124,19 @@ export function registerAnalyticsRoutes(app: OpenAPIHono, deps: AnalyticsRoutesD
     const workspaceId = getPrincipal(c).workspaceId;
     const summary = await deps.analyticsSink.aggregate(workspaceId, since);
 
-    // ROADMAP-v8 M7 — attach the per-collection scale section ONLY when the caller scoped a collection.
-    // Without `?collection_id=` the response is byte-identical to the pre-M7 summary (backward-compatible).
+    // Additive, opt-in sections. Without their gating params the response is
+    // byte-identical to the base summary (backward-compatible).
+    const extra: Record<string, unknown> = {};
+    // ROADMAP-v8 M7 — per-collection scale ONLY when the caller scoped a collection.
     const collectionId = c.req.query('collection_id');
     if (collectionId !== undefined && collectionId !== '') {
-      const scale = await deps.analyticsSink.aggregateScale(workspaceId, collectionId);
-      return c.json({ ...summary, scale });
+      extra['scale'] = await deps.analyticsSink.aggregateScale(workspaceId, collectionId);
     }
-    return c.json(summary);
+    // Issue #86 — per-tier ingest metering ONLY when `?ingest=true`.
+    const ingestParam = c.req.query('ingest');
+    if (ingestParam === 'true' || ingestParam === '1') {
+      extra['ingest'] = await deps.analyticsSink.aggregateIngest(workspaceId, since);
+    }
+    return c.json(Object.keys(extra).length > 0 ? { ...summary, ...extra } : summary);
   });
 }

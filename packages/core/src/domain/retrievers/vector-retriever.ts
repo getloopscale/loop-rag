@@ -67,6 +67,7 @@ interface RawRetrievalRow {
   index: number;
   metadata: unknown;
   content_type: string | null;
+  media_track: string | null;
   document_id: string;
   created_at: Date | string;
   document_name: string;
@@ -198,6 +199,8 @@ function mapRow(row: RawRetrievalRow): ScoredChunk {
     // ROADMAP-v2 M0 (ADR D3) — the column is the modality authority; the
     // metadata resolver is the legacy fallback for rows written before the column.
     content_type: row.content_type ?? extractContentType(row.metadata),
+    // #81 — the media track is a nullable promoted column (NULL for non-video chunks).
+    media_track: row.media_track === 'audio' || row.media_track === 'visual' ? row.media_track : null,
   };
   const parsed = ScoredChunkSchema.safeParse(candidate);
   if (!parsed.success) {

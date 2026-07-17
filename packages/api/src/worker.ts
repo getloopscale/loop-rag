@@ -64,6 +64,9 @@ import { selectLlmProvider } from './server/providers/llm-provider-selection.js'
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
+import type { StoreResult } from 'looprag/pipeline';
+import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
+import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';
 import type { Document, DocumentsRepository } from './server/store/documents-store.js';
@@ -143,6 +146,12 @@ interface IngestJobDeps {
    * but never fails the ingest.
    */
   readonly collectionsRepo?: CollectionsRepository;
+  /**
+   * Issue #86 — per-tier ingest metering sink. When present, the worker emits one
+   * `IngestEvent` at `ready` completion (fail-soft — an analytics write never fails
+   * the ingest). Absent → no metering (the noop sink is used in queue-less/off mode).
+   */
+  readonly analyticsSink?: AnalyticsSink;
 }
 
 // Q3/T3.3 — tokenBucket consume moved INTO embedStage (lib closure
@@ -244,6 +253,10 @@ export function createIngestJobHandler(
     if (initial.status === 'deleting') return; // EC-3 cancel before work started
     if (isTerminal(initial.status)) return; // already done/failed; idempotent skip
 
+    // Issue #86 — start the ingest-latency clock at claim time (used by the
+    // per-tier metering event emitted on `ready` completion).
+    const startedAt = Date.now();
+
     // T3.2 — per-job AbortController + background status poll (extracted for CC).
     const { controller, pollTimer } = createStatusPoll(workspaceId, docId, job.id, deps);
 
@@ -344,6 +357,26 @@ export function createIngestJobHandler(
           at: new Date(),
         });
       }
+
+      // Issue #86 — emit per-tier ingest metering at the authoritative completion
+      // point (one row per successfully-ingested document). Fail-soft: a metering
+      // write never fails the ingest. `ingest_mode` is the resolved tier persisted
+      // at create (default 'fast'); `chunk_count` comes from the store stage's
+      // StoreResult; `mime` is the modality dimension (metadata.content_type).
+      const stored = ctx.stored as StoreResult | undefined;
+      const chunkCount = typeof stored?.chunk_count === 'number' ? stored.chunk_count : 0;
+      const ingestMode =
+        typeof initial.metadata['ingest_mode'] === 'string' ? initial.metadata['ingest_mode'] : 'fast';
+      const mime =
+        typeof initial.metadata['content_type'] === 'string' ? initial.metadata['content_type'] : undefined;
+      await recordIngestSafe(deps.analyticsSink, {
+        workspace_id: workspaceId,
+        collection_id: initial.collection_id,
+        ingest_mode: ingestMode,
+        mime,
+        chunk_count: chunkCount,
+        latency_ms: Date.now() - startedAt,
+      });
     } catch (err) {
       // F-dom-inf-2026-06-07-3 absorbed (re-review MEDIUM): clear the
       // poll timer FIRST so it cannot race the failed-state transition
@@ -850,10 +883,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       env: deps.env,
       logger,
       tokenBucket: sharedTokenBucket,
+      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY so the always-on wiki
+      // LINK-graph feed (source_type='wiki') runs even when LLM graph extraction is off.
+      graphStore: createGraphStore(pool),
       ...(graphExtraction
         ? {
             graphExtraction: true,
-            graphStore: createGraphStore(pool),
             extractor: llmExtractor ?? createHeuristicExtractor(),
             ...(graphExtractionLlm
               ? {
@@ -885,11 +920,15 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
           }
         : {}),
     });
+    // Issue #86 — resolve the per-tier ingest metering sink (honors
+    // LOOPRAG_ANALYTICS=off + pool presence, same as the HTTP app).
+    const analyticsSink = resolveAnalyticsSink({ env: deps.env, pool });
     return createIngestJobHandler({
       docsRepo,
       checkpointsRepo,
       executeStage,
       logger,
+      analyticsSink,
       ...(collectionsRepo !== undefined ? { collectionsRepo } : {}),
     });
   };

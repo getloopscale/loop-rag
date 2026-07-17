@@ -43,6 +43,9 @@ function recordingStore(): { store: GraphStore; upserted: GraphEntityInput[] } {
     async putCachedExtraction() {
       /* no-op stub */
     },
+    async listGraph() {
+      return { nodes: [], edges: [] };
+    },
   };
   return { store, upserted };
 }
@@ -119,6 +122,9 @@ describe('extractStage — async extractor support (ROADMAP-v6 M0 T0.1)', () => 
       async putCachedExtraction() {
         /* no-op */
       },
+      async listGraph() {
+        return { nodes: [], edges: [] };
+      },
     };
     await extractStage(
       { extractor: describedExtractor, graphStore: store, pool: stubPool('Ada Babbage') as never },
@@ -157,6 +163,9 @@ function cachingStore(): GraphStore {
     },
     async putCachedExtraction(scope, sha, ext) {
       cache.set(`${scope.collectionId}:${sha}`, ext);
+    },
+    async listGraph() {
+      return { nodes: [], edges: [] };
     },
   };
 }
