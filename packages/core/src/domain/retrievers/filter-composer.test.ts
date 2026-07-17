@@ -91,7 +91,7 @@ describe('filter-composer M4 — empty logical arrays (EC-1)', () => {
 describe('filter-composer M4 — SUPPORTED_OPERATORS export (parity source)', () => {
   it('test_supported_operators_is_the_full_set', () => {
     expect(new Set(SUPPORTED_OPERATORS)).toEqual(
-      new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$and', '$or', '$not']),
+      new Set(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$contains', '$and', '$or', '$not']),
     );
   });
 });
