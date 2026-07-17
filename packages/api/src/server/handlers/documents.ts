@@ -100,6 +100,45 @@ const PatchDocumentSchema = z.object({
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
   for (const def of documentsRouteDefs) app.openAPIRegistry.registerPath(def);
 
+  // Open Wiki (slice-1 T1.2): a wiki page is a source_type='wiki' document. Reuses the
+  // same createOrReturnCached funnel as /raw (dedup + sha256 skip-gate + enqueue) so wiki
+  // pages inherit ingest/retrieval/Ask. Markdown content is sent inline.
+  app.post('/v1/wiki/pages', requireScopeOnPrincipal('rag:write'), async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const body = await readJsonBody<PostRawBody>(c);
+    if (typeof body.collection_id !== 'string' || body.collection_id === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const nameErr = validateDocumentName(c, body.name);
+    if (nameErr !== undefined) return nameErr;
+    if (typeof body.content !== 'string') {
+      return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
+    }
+    if (body.content.trim().length === 0) {
+      return c.json({ error: 'empty_wiki_content', detail: 'content must be non-empty' }, 422);
+    }
+    if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
+      return c.json({ error: 'content_too_large', detail: 'content exceeds max bytes' }, 413);
+    }
+    const hash = sha256(body.content);
+    const input: CreateDocumentInput = {
+      collection_id: body.collection_id,
+      name: body.name,
+      source_type: 'wiki',
+      sha256_hash: hash,
+      idempotency_key: null,
+      external_id: null,
+      size_bytes: Buffer.byteLength(body.content, 'utf8'),
+      metadata: { raw_content: body.content, ingest_mode: 'fast' },
+    };
+    return createOrReturnCached(
+      c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
+      elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, 'text'),
+      deps.emitDocumentVersionCreated,
+      deps.chunksRepository,
+    );
+  });
+
   app.post('/v1/documents/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<PostRawBody>(c);
