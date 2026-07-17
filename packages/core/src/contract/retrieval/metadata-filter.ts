@@ -22,6 +22,8 @@ const ValueOperatorObjectSchema = z
     $lte: z.number().optional(),
     $in: z.union([z.array(z.string()), z.array(z.number())]).optional(),
     $nin: z.union([z.array(z.string()), z.array(z.number())]).optional(),
+    // M24 — jsonb array/key membership (e.g. okf_tags contains a tag).
+    $contains: z.string().optional(),
   })
   .strict()
   .refine((o) => Object.keys(o).length > 0, { message: 'empty operator object' });
