@@ -572,7 +572,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M26 — [ ] OKF directory structure — path/categories + deterministic index.md + agent-written log.md + OKF bundle export
+## M26 — [x] OKF directory structure — path/categories + deterministic index.md + agent-written log.md + OKF bundle export
 
 > Added 2026-07-17 by `/roadmap-feature` (slug: `okf-directory-structure`). See CHANGELOG `[Unreleased] § Added`.
 

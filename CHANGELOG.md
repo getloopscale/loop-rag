@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [v0.0.0-rc.85] - 2026-07-17
+- Wiki page lifecycle: `PUT /v1/wiki/pages/:id` — OKF-aware in-place update (re-parses frontmatter type/tags/description/path, re-embeds the stripped body via the same concurrency-safe re-ingest path as PUT /raw). A changed frontmatter path is a rename/move. Delete already exists (`DELETE /v1/documents/:id`).
+
 ### Added
 
 ### Changed
