@@ -8,6 +8,21 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [v0.0.0-rc.82] - 2026-07-17
+
+### Added
+- **OKF frontmatter on wiki pages (M24)** — wiki pages now carry Open Knowledge Format (OKF v0.1) YAML frontmatter (`type` required + `title`/`description`/`tags`/`timestamp`), parsed safely (js-yaml `JSON_SCHEMA`, first-bytes-only fence, fail-closed to `type: concept`, size-capped against parser-DoS) into `documents.metadata.okf`; the frontmatter-STRIPPED body is what gets chunked/embedded (no YAML pollution). `okf_type`/`okf_tags` propagate onto chunk metadata at store time (mirrors `content_type`) so retrieval is filterable by OKF fields — a new `$contains` operator (`jsonb_exists`, NULL-safe) filters the `okf_tags` array (`{okf_tags:{$contains:'revenue'}}`) alongside scalar `okf_type` equality. `GET /v1/wiki/pages/:id` surfaces the parsed `okf`; the list surfaces `type`+`tags`. No schema migration (reuses jsonb). Benchmark (500 chunks, 7 runs): filtered retrieval 1.4-1.6ms vs 3.9ms unfiltered — the jsonb filter adds no measurable overhead. Proven end-to-end LIVE via the tenant path on app-dev (create with frontmatter → okf persisted + stripped + chunk-propagated + filter narrows 500→250 with clean negatives) + unit tests (parser 6/6, filter 62/62).
 - Roadmap amended: added M24 OKF frontmatter on wiki pages (`/roadmap-feature open-wiki-okf-frontmatter`)
 - Roadmap amended: added M25 Wiki Agent — per-tenant OKF producer (`/roadmap-feature wiki-agent-okf-producer`)
 - **Chunk edit + re-embed (chunk editor)** -- `PATCH /v1/chunks/:id` (`rag:write`, workspace-scoped via document ownership) updates a chunk text and regenerates its embedding server-side with the pipeline embedder, so the corrected text becomes retrievable. Typed failures: non-empty text (`400 empty_chunk_text`), chunk + document ownership (`404 chunk_not_found`), re-embed error (`502 reembed_failed`). New `ChunksRepository.updateText` (PG transaction: text on `chunks`, vector on `embeddings`). Backs the TheoCloud dashboard chunk viewer/editor; regression-locked by 4 contract tests.
