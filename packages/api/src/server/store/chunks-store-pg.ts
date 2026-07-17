@@ -6,7 +6,7 @@
  * because the unique index `chunks_document_id_index(document_id, index)`
  * guarantees ordering + uniqueness per document.
  */
-import { chunks } from 'looprag/vectorstore';
+import { chunks, embeddings } from 'looprag/vectorstore';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -81,6 +81,22 @@ export function createPostgresChunksRepository(pool: Pool): ChunksRepository {
         .where(and(eq(chunks.workspace_id, workspaceId), eq(chunks.document_id, documentId)))
         .returning({ id: chunks.id });
       return result.length;
+    },
+
+    async updateText(workspaceId: string, chunkId: string, text: string, embedding: number[]): Promise<ChunkRecord | null> {
+      // chunk-edit: text lives on `chunks`; the vector lives on the separate
+      // `embeddings` table (chunk_id FK). Update both atomically so retrieval
+      // (which vector-searches `embeddings`) reflects the edited text.
+      return await db.transaction(async (tx) => {
+        const rows = await tx
+          .update(chunks)
+          .set({ text })
+          .where(and(eq(chunks.workspace_id, workspaceId), eq(chunks.id, chunkId)))
+          .returning();
+        if (rows[0] === undefined) return null;
+        await tx.update(embeddings).set({ vector: embedding }).where(eq(embeddings.chunk_id, chunkId));
+        return mapRow(rows[0]);
+      });
     },
   };
 }
