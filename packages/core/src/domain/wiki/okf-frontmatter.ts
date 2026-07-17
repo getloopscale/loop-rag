@@ -60,13 +60,13 @@ export function parseOkfFrontmatter(body: string): ParsedOkf {
   const m = parsed as Record<string, unknown>;
   const okf: OkfFrontmatter = {
     type:
-      typeof m['type'] === 'string' && (m['type'] as string).trim() !== ''
-        ? (m['type'] as string)
+      typeof m['type'] === 'string' && m['type'].trim() !== ''
+        ? m['type']
         : DEFAULT_TYPE,
   };
-  if (typeof m['title'] === 'string') okf.title = m['title'] as string;
-  if (typeof m['description'] === 'string') okf.description = m['description'] as string;
-  if (typeof m['timestamp'] === 'string') okf.timestamp = m['timestamp'] as string;
+  if (typeof m['title'] === 'string') okf.title = m['title'];
+  if (typeof m['description'] === 'string') okf.description = m['description'];
+  if (typeof m['timestamp'] === 'string') okf.timestamp = m['timestamp'];
   const tags = m['tags'];
   if (Array.isArray(tags)) {
     const clean = tags.filter((t): t is string => typeof t === 'string');
