@@ -48,6 +48,7 @@ export const SUPPORTED_OPERATORS = [
   '$lte',
   '$in',
   '$nin',
+  '$contains',
   '$and',
   '$or',
   '$not',
@@ -328,6 +329,15 @@ function composeOperator(
     const inExpr = `c.metadata->>${keyPh}::text = ANY(${vPh}::text[])`;
     // M4 (ADR D2): `$nin` is a negation → NULL-safe so absent-key rows match.
     return op === '$in' ? inExpr : negateNullSafe(keyPh, inExpr);
+  }
+  if (op === '$contains') {
+    // M24 — jsonb array/key membership (e.g. okf_tags contains 'revenue'). NULL-safe:
+    // an absent key yields NULL → the row is dropped (correct for a positive filter).
+    if (typeof val !== 'string') {
+      throw new RetrieverError(`${op} expects a string`, null, { received: typeof val });
+    }
+    const vPh = builder.bind(val);
+    return `jsonb_exists(c.metadata->${keyPh}::text, ${vPh}::text)`;
   }
   throw new RetrieverError('unknown value-level operator', null, {
     key,
