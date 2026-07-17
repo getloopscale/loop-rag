@@ -87,6 +87,8 @@ export { extractStage } from './stages/extract-stage.js';
 export type { ExtractStageDeps, ExtractStageTarget } from './stages/extract-stage.js';
 export { wikiLinkStage } from './stages/wiki-link-stage.js';
 export type { WikiLinkStageDeps, WikiLinkResult } from './stages/wiki-link-stage.js';
+export { parseOkfFrontmatter } from '../wiki/okf-frontmatter.js';
+export type { OkfFrontmatter, ParsedOkf } from '../wiki/okf-frontmatter.js';
 // ROADMAP-v5.md M0: the community-detection stage (runs after extract).
 export { communitiesStage } from './stages/communities-stage.js';
 export type {
