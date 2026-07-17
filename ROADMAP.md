@@ -525,7 +525,7 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
-## M24 — [ ] OKF frontmatter on wiki pages — structured metadata (type/tags/description/timestamp) for filterable retrieval
+## M24 — [x] OKF frontmatter on wiki pages — structured metadata (type/tags/description/timestamp) for filterable retrieval
 
 > Added 2026-07-17 by `/roadmap-feature` (slug: `open-wiki-okf-frontmatter`). See CHANGELOG `[Unreleased] § Added`.
 
