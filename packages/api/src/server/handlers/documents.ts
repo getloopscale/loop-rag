@@ -139,6 +139,29 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     );
   });
 
+  // Open Wiki (slice-1): list wiki pages in a collection + fetch one page markdown.
+  app.get('/v1/wiki/pages', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const collectionId = c.req.query('collection_id');
+    if (typeof collectionId !== 'string' || collectionId === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const docs = await deps.repository.list(getPrincipal(c).workspaceId, { collection_id: collectionId });
+    const items = docs
+      .filter((d) => d.source_type === 'wiki')
+      .map((d) => ({ id: d.id, name: d.name, status: d.status, updated_at: d.updated_at }));
+    return c.json({ items }, 200);
+  });
+
+  app.get('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, c.req.param('id'));
+    if (doc === undefined || doc.source_type !== 'wiki') {
+      return c.json({ error: 'wiki_page_not_found' }, 404);
+    }
+    const rc = (doc.metadata as Record<string, unknown> | undefined)?.['raw_content'];
+    const content = typeof rc === 'string' ? rc : '';
+    return c.json({ id: doc.id, name: doc.name, status: doc.status, content }, 200);
+  });
+
   app.post('/v1/documents/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<PostRawBody>(c);
