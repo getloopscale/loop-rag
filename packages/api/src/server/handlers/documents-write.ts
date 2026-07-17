@@ -16,6 +16,7 @@ import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime,
 import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { sha256 } from '../shared/sha256-hash.js';
+import { parseOkfFrontmatter } from 'looprag/pipeline';
 import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
@@ -321,6 +322,67 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
     // T4.2: re-extract elements over the freshly-fetched content.
     await reextractElements(deps, getPrincipal(c).workspaceId, id, doc.collection_id, content, 'text');
+    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    return c.json(updated, 202);
+  });
+
+  // KB0 — Wiki page lifecycle: update an existing wiki page in place (rag:write).
+  // OKF-aware sibling of PUT /v1/documents/:id/raw — re-parses the frontmatter
+  // (type/tags/description/path), embeds the frontmatter-STRIPPED body, maps okf ->
+  // doc metadata, and re-embeds via the same concurrency-safe re-ingest path.
+  // Rename/move is a content update (the OKF `path` lives in the frontmatter).
+  app.put('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
+    if (deps.queue === undefined) return queueUnavailable(c);
+    const id = c.req.param('id');
+    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    if (doc === undefined || doc.source_type !== 'wiki') {
+      return c.json({ error: 'wiki_page_not_found' }, 404);
+    }
+    if (doc.status === 'deleting') return documentDeleting(c, id);
+
+    const body = await readJsonBody<{ name?: string; content?: string }>(c);
+    if (typeof body.content !== 'string' || body.content.trim().length === 0) {
+      return c.json({ error: 'invalid_content', detail: 'content must be a non-empty string' }, 422);
+    }
+    if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
+      return c.json({ error: 'content_too_large', detail: `content exceeds ${MAX_RAW_CONTENT_BYTES} bytes` }, 413);
+    }
+
+    // OKF-aware: parse frontmatter, embed the STRIPPED body, surface okf as metadata.
+    const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
+    const nextName =
+      typeof body.name === 'string' && body.name.trim() !== '' ? body.name : doc.name;
+
+    const outcome = await deps.repository.updateIfUnchanged(
+      getPrincipal(c).workspaceId,
+      id,
+      {
+        status: 'pending',
+        name: nextName,
+        metadata: reingestMetadata(doc.metadata, {
+          raw_content: strippedContent,
+          content_type: 'text',
+          okf,
+        }),
+      },
+      { status: doc.status, jobId: observedJobId(doc.metadata) },
+    );
+    if (outcome.outcome === 'not_found') return notFound(c, id);
+    if (outcome.outcome === 'conflict') return documentConflict(c, id);
+
+    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
+    if (deps.chunksRepository !== undefined) {
+      await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
+    }
+    await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
+    await reextractElements(
+      deps,
+      getPrincipal(c).workspaceId,
+      id,
+      doc.collection_id,
+      strippedContent,
+      'text',
+    );
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
     return c.json(updated, 202);
   });
