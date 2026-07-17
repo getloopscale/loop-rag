@@ -92,6 +92,12 @@ export type { OkfFrontmatter, ParsedOkf } from '../wiki/okf-frontmatter.js';
 export { buildOkfWikiPages, sanitizeConceptName } from '../wiki/okf-producer.js';
 export type { WikiPageDraft, ProducerOptions } from '../wiki/okf-producer.js';
 export { parseWikilinks, slugifyWikiName } from '../wiki/wikilink-parser.js';
+export { normalizeOkfPath } from '../wiki/okf-path.js';
+export { buildOkfIndex } from '../wiki/okf-index.js';
+export type { OkfIndexPage } from '../wiki/okf-index.js';
+export { buildLogEntry, prependLogEntry } from '../wiki/okf-log.js';
+export { buildBundleEntries, bundleEntryPath } from '../wiki/okf-bundle.js';
+export type { OkfBundlePage, BundleEntry } from '../wiki/okf-bundle.js';
 // ROADMAP-v5.md M0: the community-detection stage (runs after extract).
 export { communitiesStage } from './stages/communities-stage.js';
 export type {

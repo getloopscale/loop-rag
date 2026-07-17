@@ -19,7 +19,23 @@
  * @see ADR D8 (separate POST /raw vs POST /url)
  * @see EC-1, EC-2, EC-3 absorbed (plan v1.1)
  */
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import {
+  parseOkfFrontmatter,
+  buildOkfWikiPages,
+  parseWikilinks,
+  slugifyWikiName,
+  createHeuristicExtractor,
+  buildOkfIndex,
+  buildLogEntry,
+  prependLogEntry,
+  buildBundleEntries,
+} from '@usetheo/rag/pipeline';
+import { create as tarCreate } from 'tar';
 import { z } from 'zod';
 
 import { isCancellable } from '../ingest/ingest-state-machine.js';
@@ -56,15 +72,10 @@ import {
   type IngestMode,
 } from './documents-ingest-shared.js';
 import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
-import { documentsRouteDefs } from './documents.routes.js';
-import {
-  parseOkfFrontmatter,
-  buildOkfWikiPages,
-  parseWikilinks,
-  slugifyWikiName,
-  createHeuristicExtractor,
-} from '@usetheo/rag/pipeline';
 import { registerMultipartUploadRoute, registerReingestRoutes } from './documents-write.js';
+import { documentsRouteDefs } from './documents.routes.js';
+
+
 
 // Back-compat re-exports: `resolveIngestMode` is imported from `./documents.js`
 // by `documents-content.ts` + contract tests; `IngestMode` /
@@ -164,14 +175,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
         const okfObj = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : undefined;
         const tags = Array.isArray(okfObj?.['tags'])
-          ? (okfObj!['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
+          ? (okfObj['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
           : [];
         return {
           id: d.id,
           name: d.name,
           status: d.status,
           updated_at: d.updated_at,
-          type: typeof okfObj?.['type'] === 'string' ? (okfObj!['type'] as string) : 'concept',
+          type: typeof okfObj?.['type'] === 'string' ? (okfObj['type']) : 'concept',
           tags,
         };
       });
@@ -208,7 +219,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // source, so a re-run reads the SAME source text -> same drafts -> sha256 skip-gate -> no dupes.
     const docs = allDocs.filter((d) => {
       const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
-      const desc = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>)['description'] : undefined;
+      const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
+      const desc = o['description'];
+      const t = o['type'];
+      // Exclude the agent's own output (auto-drafted pages) AND generated artifacts (log/index).
+      if (t === 'log' || t === 'index') return false;
       return !(typeof desc === 'string' && desc.startsWith('Auto-drafted'));
     });
     const sourceText = docs
@@ -222,7 +237,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'empty_source', detail: 'the source collection has no text content to materialize' }, 422);
     }
     // DETERMINISTIC extraction (zero LLM). Source text is DATA, never an instruction.
-    const extraction = await createHeuristicExtractor().extract(sourceText);
+    const extraction = createHeuristicExtractor().extract(sourceText);
     const drafts = buildOkfWikiPages(extraction, { limit, sourceLabel: 'the source corpus' });
     let drafted = 0;
     for (const draft of drafts) {
@@ -251,6 +266,34 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       );
       drafted += 1;
     }
+    // M26 — append a dated changelog block to log.md (update-in-place by external_id).
+    const draftedNames = drafts.map((d) => d.name);
+    const logDoc = allDocs.find((d) => d.name === 'log.md');
+    const existingLog =
+      logDoc !== undefined && typeof (logDoc.metadata as Record<string, unknown> | undefined)?.['raw_content'] === 'string'
+        ? ((logDoc.metadata as Record<string, unknown>)['raw_content'] as string)
+        : '';
+    const newLog = prependLogEntry(existingLog, buildLogEntry(new Date().toISOString().slice(0, 10), draftedNames));
+    const logInput: CreateDocumentInput = {
+      collection_id: body.collection_id,
+      name: 'log.md',
+      source_type: 'wiki',
+      sha256_hash: sha256(newLog),
+      idempotency_key: null,
+      external_id: 'wiki-log',
+      size_bytes: Buffer.byteLength(newLog, 'utf8'),
+      metadata: { raw_content: newLog, ingest_mode: 'fast', okf: { type: 'log' } },
+    };
+    await createOrReturnCached(
+      c,
+      ws,
+      deps.repository,
+      logInput,
+      deps.queue,
+      elementAfterCreate(deps, ws, body.collection_id, newLog, 'text'),
+      deps.emitDocumentVersionCreated,
+      deps.chunksRepository,
+    );
     // Runtime metric (wiring pillar c) — production-observable.
     console.log(
       JSON.stringify({
@@ -292,6 +335,97 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const orphans = docs.filter((d) => !linked.has(slugifyWikiName(d.name))).map((d) => d.name);
     return c.json({ page_count: docs.length, dangling, orphans }, 200);
   });
+
+  // M26 — deterministic OKF index.md (progressive disclosure, generated purely from frontmatter).
+  app.get('/v1/wiki/index', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const collectionId = c.req.query('collection_id');
+    if (typeof collectionId !== 'string' || collectionId === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const ws = getPrincipal(c).workspaceId;
+    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
+      (d) => d.source_type === 'wiki' && d.name !== 'log.md' && d.name !== 'index.md',
+    );
+    const pages = docs.map((d) => {
+      const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
+      const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
+      return {
+        name: d.name,
+        ...(typeof o['path'] === 'string' ? { path: o['path'] } : {}),
+        ...(typeof o['description'] === 'string' ? { description: o['description'] } : {}),
+        ...(Array.isArray(o['categories'])
+          ? { categories: (o['categories'] as unknown[]).filter((x): x is string => typeof x === 'string') }
+          : {}),
+      };
+    });
+    return c.json({ markdown: buildOkfIndex(pages) }, 200);
+  });
+
+  // M26 — the agent-written log.md changelog.
+  app.get('/v1/wiki/log', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const collectionId = c.req.query('collection_id');
+    if (typeof collectionId !== 'string' || collectionId === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const ws = getPrincipal(c).workspaceId;
+    const logDoc = (await deps.repository.list(ws, { collection_id: collectionId })).find((d) => d.name === 'log.md');
+    const rc = (logDoc?.metadata as Record<string, unknown> | undefined)?.['raw_content'];
+    return c.json({ markdown: typeof rc === 'string' ? rc : '' }, 200);
+  });
+
+  // M26 — OKF bundle export: a zip-slip-safe .tar.gz of the materialized virtual tree.
+  app.get('/v1/wiki/bundle', requireScopeOnPrincipal('rag:read'), async (c) => {
+    const collectionId = c.req.query('collection_id');
+    if (typeof collectionId !== 'string' || collectionId === '') {
+      return c.json({ error: 'invalid_collection_id' }, 422);
+    }
+    const ws = getPrincipal(c).workspaceId;
+    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
+      (d) => d.source_type === 'wiki' && d.name !== 'index.md',
+    );
+    const pages = docs.map((d) => {
+      const meta = (d.metadata as Record<string, unknown> | undefined) ?? {};
+      const okf = meta['okf'];
+      const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
+      const body = typeof meta['raw_content'] === 'string' ? (meta['raw_content']) : '';
+      return {
+        name: d.name,
+        body,
+        ...(typeof o['type'] === 'string' ? { type: o['type'] } : {}),
+        ...(typeof o['title'] === 'string' ? { title: o['title'] } : {}),
+        ...(typeof o['description'] === 'string' ? { description: o['description'] } : {}),
+        ...(Array.isArray(o['tags'])
+          ? { tags: (o['tags'] as unknown[]).filter((x): x is string => typeof x === 'string') }
+          : {}),
+        ...(typeof o['path'] === 'string' ? { path: o['path'] } : {}),
+        ...(Array.isArray(o['categories'])
+          ? { categories: (o['categories'] as unknown[]).filter((x): x is string => typeof x === 'string') }
+          : {}),
+      };
+    });
+    const entries = buildBundleEntries(pages);
+    const dir = await mkdtemp(join(tmpdir(), 'okf-bundle-'));
+    try {
+      for (const e of entries) {
+        const full = join(dir, e.path);
+        await mkdir(dirname(full), { recursive: true });
+        await writeFile(full, e.content, 'utf8');
+      }
+      const chunks: Buffer[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const stream = tarCreate({ gzip: true, cwd: dir }, entries.map((e) => e.path));
+        stream.on('data', (d: Buffer) => chunks.push(Buffer.from(d)));
+        stream.on('end', () => resolve());
+        stream.on('error', (err: unknown) => reject(err instanceof Error ? err : new Error(String(err))));
+      });
+      c.header('Content-Type', 'application/gzip');
+      c.header('Content-Disposition', 'attachment; filename="okf-wiki-bundle.tar.gz"');
+      return c.body(Buffer.concat(chunks), 200);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
 
 
   app.post('/v1/documents/raw', requireScopeOnPrincipal('rag:write'), async (c) => {
