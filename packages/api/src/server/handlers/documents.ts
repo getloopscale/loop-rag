@@ -19,7 +19,23 @@
  * @see ADR D8 (separate POST /raw vs POST /url)
  * @see EC-1, EC-2, EC-3 absorbed (plan v1.1)
  */
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import {
+  parseOkfFrontmatter,
+  buildOkfWikiPages,
+  parseWikilinks,
+  slugifyWikiName,
+  createHeuristicExtractor,
+  buildOkfIndex,
+  buildLogEntry,
+  prependLogEntry,
+  buildBundleEntries,
+} from 'looprag/pipeline';
+import { create as tarCreate } from 'tar';
 import { z } from 'zod';
 
 import { isCancellable } from '../ingest/ingest-state-machine.js';
@@ -56,24 +72,10 @@ import {
   type IngestMode,
 } from './documents-ingest-shared.js';
 import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
-import { documentsRouteDefs } from './documents.routes.js';
-import { create as tarCreate } from 'tar';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-
-import {
-  parseOkfFrontmatter,
-  buildOkfWikiPages,
-  parseWikilinks,
-  slugifyWikiName,
-  createHeuristicExtractor,
-  buildOkfIndex,
-  buildLogEntry,
-  prependLogEntry,
-  buildBundleEntries,
-} from 'looprag/pipeline';
 import { registerMultipartUploadRoute, registerReingestRoutes } from './documents-write.js';
+import { documentsRouteDefs } from './documents.routes.js';
+
+
 
 // Back-compat re-exports: `resolveIngestMode` is imported from `./documents.js`
 // by `documents-content.ts` + contract tests; `IngestMode` /
@@ -173,14 +175,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
         const okfObj = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : undefined;
         const tags = Array.isArray(okfObj?.['tags'])
-          ? (okfObj!['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
+          ? (okfObj['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
           : [];
         return {
           id: d.id,
           name: d.name,
           status: d.status,
           updated_at: d.updated_at,
-          type: typeof okfObj?.['type'] === 'string' ? (okfObj!['type'] as string) : 'concept',
+          type: typeof okfObj?.['type'] === 'string' ? (okfObj['type']) : 'concept',
           tags,
         };
       });
@@ -235,7 +237,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'empty_source', detail: 'the source collection has no text content to materialize' }, 422);
     }
     // DETERMINISTIC extraction (zero LLM). Source text is DATA, never an instruction.
-    const extraction = await createHeuristicExtractor().extract(sourceText);
+    const extraction = createHeuristicExtractor().extract(sourceText);
     const drafts = buildOkfWikiPages(extraction, { limit, sourceLabel: 'the source corpus' });
     let drafted = 0;
     for (const draft of drafts) {
@@ -349,8 +351,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
       return {
         name: d.name,
-        ...(typeof o['path'] === 'string' ? { path: o['path'] as string } : {}),
-        ...(typeof o['description'] === 'string' ? { description: o['description'] as string } : {}),
+        ...(typeof o['path'] === 'string' ? { path: o['path'] } : {}),
+        ...(typeof o['description'] === 'string' ? { description: o['description'] } : {}),
         ...(Array.isArray(o['categories'])
           ? { categories: (o['categories'] as unknown[]).filter((x): x is string => typeof x === 'string') }
           : {}),
@@ -385,17 +387,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       const meta = (d.metadata as Record<string, unknown> | undefined) ?? {};
       const okf = meta['okf'];
       const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
-      const body = typeof meta['raw_content'] === 'string' ? (meta['raw_content'] as string) : '';
+      const body = typeof meta['raw_content'] === 'string' ? (meta['raw_content']) : '';
       return {
         name: d.name,
         body,
-        ...(typeof o['type'] === 'string' ? { type: o['type'] as string } : {}),
-        ...(typeof o['title'] === 'string' ? { title: o['title'] as string } : {}),
-        ...(typeof o['description'] === 'string' ? { description: o['description'] as string } : {}),
+        ...(typeof o['type'] === 'string' ? { type: o['type'] } : {}),
+        ...(typeof o['title'] === 'string' ? { title: o['title'] } : {}),
+        ...(typeof o['description'] === 'string' ? { description: o['description'] } : {}),
         ...(Array.isArray(o['tags'])
           ? { tags: (o['tags'] as unknown[]).filter((x): x is string => typeof x === 'string') }
           : {}),
-        ...(typeof o['path'] === 'string' ? { path: o['path'] as string } : {}),
+        ...(typeof o['path'] === 'string' ? { path: o['path'] } : {}),
         ...(Array.isArray(o['categories'])
           ? { categories: (o['categories'] as unknown[]).filter((x): x is string => typeof x === 'string') }
           : {}),
