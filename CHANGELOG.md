@@ -19,6 +19,21 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+## [v0.0.0-rc.83] - 2026-07-17
+
+### Added
+- **Wiki Agent — OKF producer (M25, the principal feature)** — `POST /v1/wiki/agent/run {collection_id, limit}` runs a per-tenant, bounded, DETERMINISTIC (zero-LLM) producer: reads the source collection document text, extracts concepts with the shipped heuristic extractor, and materializes the top-N into cross-linked OKF concept pages (`type: concept`) — each created via the wiki funnel so the shipped `wikiLinkStage` feeds the `wiki_link` graph (the wiki grows itself AND enriches the knowledge graph). Idempotent (excludes its own auto-drafted pages from the source + sha256 skip-gate -> re-runs create zero duplicates). Injection-safe (`sanitizeConceptName` strips wikilink/markdown/control metacharacters; extracted names are data, never instructions). `GET /v1/wiki/drift` is a lat.md-style drift gate surfacing dangling wikilinks + orphan pages. Runtime metric `wiki_agent_pages_drafted`. Proven LIVE via HTTP (agent run -> 4 concept pages READY -> 8 wiki_page nodes + 8 wiki_link edges; drift returns dangling:[] + orphans; re-run idempotent 9->9). Producer core unit-tested 6/6.
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
 ## [v0.0.0-rc.82] - 2026-07-17
 
 ### Added
