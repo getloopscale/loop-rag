@@ -203,7 +203,14 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
     const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.min(body.limit, 100) : 20;
     const ws = getPrincipal(c).workspaceId;
-    const docs = await deps.repository.list(ws, { collection_id: body.collection_id });
+    const allDocs = await deps.repository.list(ws, { collection_id: body.collection_id });
+    // Idempotency + no feedback loop: EXCLUDE the agent's own auto-drafted pages from the
+    // source, so a re-run reads the SAME source text -> same drafts -> sha256 skip-gate -> no dupes.
+    const docs = allDocs.filter((d) => {
+      const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
+      const desc = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>)['description'] : undefined;
+      return !(typeof desc === 'string' && desc.startsWith('Auto-drafted'));
+    });
     const sourceText = docs
       .map((d) => {
         const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
