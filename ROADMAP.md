@@ -572,6 +572,40 @@ M4 (filter parity + $not) ── independent quick win, no deps
 
 ---
 
+## M26 — [ ] OKF directory structure — path/categories + deterministic index.md + agent-written log.md + OKF bundle export
+
+> Added 2026-07-17 by `/roadmap-feature` (slug: `okf-directory-structure`). See CHANGELOG `[Unreleased] § Added`.
+
+**Objective:** Add the OKF **directory conventions** to the Open Wiki as a VIRTUAL tree over the flat
+store (no physical nesting): a `path`/`categories` field in the OKF frontmatter, a DETERMINISTICALLY
+generated `index.md` per category (progressive disclosure built purely from each page's `description`
+— zero LLM), a `log.md` changelog the Wiki Agent writes at the end of each run, and an **OKF bundle
+export** that materializes the virtual tree into a real directory tree (`.md` files with re-serialized
+OKF frontmatter + the generated index.md/log.md), consumable by Google's OKF visualizer / OpenWiki.
+
+**Why now:** M24 (frontmatter with `description`) + M25 (the Wiki Agent + its runs) make the directory
+conventions nearly free — `index.md` is deterministic from `description` (exactly as LangChain's
+**OpenWiki 0.2** describes, 2026-07-16: "deterministically generate the index.md files by extracting
+the description field from the front matter"), and `log.md` is a few lines in the agent. The community
+adopted OKF for precisely this — "when a wiki has hundreds of files, structure becomes important for
+discovery, updates, search and review". This closes OKF interoperability (export → the Google visualizer).
+
+**Definition of Done:**
+
+- [ ] **`path`/`categories` on frontmatter:** parsed into `documents.metadata.okf.path` (+ `categories`); surfaced on read; a malformed/absolute/`..` path is normalized to a safe relative path (fail-closed). Tests: present → persisted; traversal payload → sanitized.
+- [ ] **Deterministic `index.md`:** `GET /v1/wiki/index?collection_id=[&path=]` returns a progressive-disclosure index grouped by category — each entry = page title + its `description` — generated PURELY from frontmatter (no LLM, no chunk read). Test: the index lists the right pages per category with descriptions; regenerating is byte-identical.
+- [ ] **Agent-written `log.md`:** a Wiki Agent run appends a dated changelog block (`## <date>` + `Created`/`Updated [[page]]` lines) to a `log.md` wiki artifact; `GET /v1/wiki/log?collection_id=` returns it. Test: a run produces a dated log entry naming the pages it drafted.
+- [ ] **OKF bundle export:** `GET /v1/wiki/bundle?collection_id=` streams a tarball (`.tar.gz`) whose entries are the materialized directory tree (paths from the `path` field), each page a `.md` file with its OKF frontmatter re-serialized, plus the generated `index.md` + `log.md`. Zip-slip-safe (entry paths normalized within root). Test: the bundle round-trips a page's frontmatter + contains the index at the right level; no entry escapes the root.
+- [ ] **Dashboard (theo-cloud):** a category/tree navigation on `/rag/wiki` + an index view; no internal terms; `@usetheo/ui` only.
+- [ ] **Proven LIVE in Google Chrome** on `app-dev.usetheo.dev`: pages with `path` group into a tree; the deterministic index renders; a Wiki Agent run appends a `log.md` entry; the exported bundle downloads + opens in the Google OKF visualizer. Screenshot captured. (Standing INQUEBRÁVEL mandate.)
+- [ ] `pnpm -r test` + `typecheck` + `lint` green; `/code-quality` ∈ {PASS, PASS_WITH_CAVEATS}; secrets never logged; CHANGELOG updated; `/review` = READY_TO_MERGE.
+
+**Dependencies:** **M24** (OKF frontmatter — `description` powers the deterministic index; `path` extends it) + **M25** (the Wiki Agent — writes `log.md`; its cross-links are the graph axis complementary to the tree). Both `[x]`.
+**milestone_id:** `M26`
+**New risks:** (1) **Path traversal / zip-slip in bundle export** (HIGH) — a hostile `path` (`../../etc`) could escape the tarball root or, on a consumer's extract, overwrite files — mitigated by normalizing every `path` to a safe relative path (reject `..`, absolute, drive) at BOTH write (frontmatter) and export (tar entry) time, with a negative test asserting a traversal payload is neutralized. (2) **index.md/log.md drift vs generated artifacts** (MEDIUM) — if stored as ordinary editable wiki pages they'd be re-chunked/embedded and could be hand-edited out of sync with the deterministic generation — mitigated by marking them `okf.type: index` / `okf.type: log` and REGENERATING `index.md` on read (never trusting a stored copy), while `log.md` is append-only agent-owned.
+
+---
+
 ## How to drive this roadmap
 
 - Per milestone: `/auto-plan M<N>` (runs the full discover→plan→implement→review→release chain, persisting `milestone_id: M<N>` in the plan frontmatter) — OR run the cycle skills manually slice by slice.
