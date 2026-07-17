@@ -492,7 +492,6 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // (so we have the API key to use as rate-limit key).
   app.use('/v1/*', rateLimitMiddleware({ rpm: options.rateLimitRpm }));
 
-  registerChunksRoutes(app, chunksRepo, documentsRepo);
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
   const collectionsWebhookDeps =
@@ -604,6 +603,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   });
   // Pipeline deps construction extracted for CC reduction (T1.3).
   const { retriever, pipeline, reranker, embedder } = buildPipelineDeps(options, cache);
+  registerChunksRoutes(app, chunksRepo, documentsRepo, embedder);
   // M9 semantic cache (ADR D3) — OFF by default. When THEORAG_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
   const semanticCacheEnabled = process.env['THEORAG_SEMANTIC_CACHE'] === 'on';

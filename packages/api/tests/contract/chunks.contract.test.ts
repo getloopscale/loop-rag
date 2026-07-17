@@ -9,6 +9,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
 import type { Document, DocumentsRepository } from '../../src/server/store/documents-store.js';
+import type { Embedder } from '@usetheo/rag/embedders';
 
 /**
  * r4-api-workspace-isolation: chunks routes gate on document ownership, so the
@@ -158,3 +159,71 @@ describe('GET /v1/chunks/{id} (R4.1.7 T2.1)', () => {
     expect(body.id).toBe('chk_nonexist');
   });
 });
+
+
+/**
+ * chunk-editor — PATCH /v1/chunks/{id} regression lock. The mutation is deployed +
+ * LIVE-proven (the pgvector embedding changed end-to-end); this pins the 200/400/404
+ * contract so the edit + re-embed path cannot silently regress. Hermetic: injected
+ * stub embedder + in-memory repo, no OpenAI, no pool.
+ */
+function stubEmbedder(): Embedder {
+  return {
+    provider: 'stub',
+    model: 'stub',
+    embed: (text: string) => Promise.resolve([text.length, 0.5, -0.25]),
+    embedBatch: (texts: string[]) => Promise.resolve(texts.map((t) => [t.length, 0.5, -0.25])),
+  };
+}
+
+describe('PATCH /v1/chunks/{id} — edit + re-embed (chunk-editor)', () => {
+  let repo: ReturnType<typeof createInMemoryChunksRepository>;
+  let app: ReturnType<typeof createApp>;
+
+  beforeEach(() => {
+    repo = createInMemoryChunksRepository();
+    repo.seed(makeChunk('chk_a', 'doc_1', 0, 'original chunk text'));
+    app = createApp({
+      chunksRepository: repo,
+      documentsRepository: stubDocsRepo(['doc_1']),
+      embedder: stubEmbedder(),
+    });
+  });
+
+  const patch = (id: string, payload: unknown) =>
+    app.request(`/v1/chunks/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+  it('200 updates the chunk text and reports reembedded=true', async () => {
+    const res = await patch('chk_a', { text: 'corrected text' });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { text: string; reembedded: boolean };
+    expect(body.text).toBe('corrected text');
+    expect(body.reembedded).toBe(true);
+  });
+
+  it('persists the edit so a subsequent GET returns the new text', async () => {
+    await patch('chk_a', { text: 'persisted edit' });
+    const res = await app.request('/v1/chunks/chk_a');
+    const body = (await res.json()) as { text: string };
+    expect(body.text).toBe('persisted edit');
+  });
+
+  it('400 empty_chunk_text when text is missing, empty, or blank', async () => {
+    for (const payload of [{}, { text: '' }, { text: '   ' }]) {
+      const res = await patch('chk_a', payload);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe('empty_chunk_text');
+    }
+  });
+
+  it('404 chunk_not_found for an unknown chunk id', async () => {
+    const res = await patch('chk_missing', { text: 'x' });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('chunk_not_found');
+  });
+});
+
