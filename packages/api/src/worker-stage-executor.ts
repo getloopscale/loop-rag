@@ -274,6 +274,16 @@ export function buildDefaultStageExecutor(
         // from the file MIME, e.g. `image`) so the worker tags chunks. Absent ⇒
         // insert defaults to 'text' (raw / url / text uploads).
         const docContentType = doc.metadata['content_type'];
+        // M24 — thread the page's OKF type/tags (persisted at wiki-create) onto chunk
+        // metadata so retrieval is filterable by okf type/tags. Absent ⇒ omitted.
+        const okfMeta = doc.metadata['okf'];
+        const okfObj =
+          okfMeta !== null && typeof okfMeta === 'object' ? (okfMeta as Record<string, unknown>) : undefined;
+        const okfType = typeof okfObj?.['type'] === 'string' ? (okfObj['type'] as string) : undefined;
+        const okfTagsRaw = okfObj?.['tags'];
+        const okfTags = Array.isArray(okfTagsRaw)
+          ? okfTagsRaw.filter((t): t is string => typeof t === 'string')
+          : undefined;
         const stored = await storeStage(
           { pool: deps.pool },
           ctx.embedded as EmbeddedDoc,
@@ -283,6 +293,8 @@ export function buildDefaultStageExecutor(
             ...(typeof docContentType === 'string' && docContentType !== ''
               ? { content_type: docContentType }
               : {}),
+            ...(okfType !== undefined ? { okf_type: okfType } : {}),
+            ...(okfTags !== undefined && okfTags.length > 0 ? { okf_tags: okfTags } : {}),
           },
         );
 

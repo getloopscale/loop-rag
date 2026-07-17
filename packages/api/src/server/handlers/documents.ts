@@ -57,6 +57,7 @@ import {
 } from './documents-ingest-shared.js';
 import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 import { documentsRouteDefs } from './documents.routes.js';
+import { parseOkfFrontmatter } from '@usetheo/rag/pipeline';
 import { registerMultipartUploadRoute, registerReingestRoutes } from './documents-write.js';
 
 // Back-compat re-exports: `resolveIngestMode` is imported from `./documents.js`
@@ -120,6 +121,10 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
       return c.json({ error: 'content_too_large', detail: 'content exceeds max bytes' }, 413);
     }
+    // M24 — split OKF frontmatter from the body. Hash the FULL body (frontmatter
+    // distinguishes pages, so different okf never false-dedups); store + chunk the
+    // frontmatter-STRIPPED body (no YAML pollution in embeddings); okf → doc metadata.
+    const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
     const hash = sha256(body.content);
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
@@ -129,11 +134,11 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       idempotency_key: null,
       external_id: null,
       size_bytes: Buffer.byteLength(body.content, 'utf8'),
-      metadata: { raw_content: body.content, ingest_mode: 'fast' },
+      metadata: { raw_content: strippedContent, ingest_mode: 'fast', okf },
     };
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
-      elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, 'text'),
+      elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, strippedContent, 'text'),
       deps.emitDocumentVersionCreated,
       deps.chunksRepository,
     );
