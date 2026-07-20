@@ -23,7 +23,9 @@ concurrency:
 jobs:
   integration:
     name: integration (pgvector + test:integration)
-    runs-on: ubuntu-latest
+    # Self-hosted (loopscale-ci-runner) — GitHub-hosted minutes are billing-blocked
+    # for the org, so ubuntu-latest jobs never dispatch (they fail in seconds).
+    runs-on: [self-hosted, linux, x64]
 
     services:
       postgres:
@@ -32,8 +34,11 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: postgres
+        # Ephemeral host port (NOT 5432:5432): the self-hosted runner host is
+        # SHARED across repos' runners, so a fixed host port would collide with a
+        # concurrent job's postgres service. The mapped port is resolved below.
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -41,13 +46,15 @@ jobs:
           --health-retries 10
 
     env:
-      LOOPRAG_PG_URI: postgres://postgres:postgres@localhost:5432/postgres
       # Fail loud (issue #73) — a required lane that cannot reach the DB must be
       # RED, never green-with-skips.
       REQUIRE_INTEGRATION: "true"
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve Postgres URI (dynamic host port — shared self-hosted host)
+        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
