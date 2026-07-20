@@ -11,9 +11,13 @@ COMPOSE=(docker compose -f docker-compose.yaml -f docker-compose.deploy.yml)
 
 cd "$(dirname "$0")/.."
 
-# Pull the just-built image and restart ONLY api + worker (pgvector stays up).
+# Pull the just-built app image (api/worker only — pgvector is the pinned base image).
 "${COMPOSE[@]}" pull api worker
-"${COMPOSE[@]}" up -d api worker
+# Bring up pgvector + api + worker together so all three share the compose network and
+# api/worker resolve the DB by service name (pgvector:5432). pgvector binds a non-default
+# host port (POSTGRES_PORT in .env) to avoid colliding with a sibling pgvector on this
+# shared box; its named volume (therag_pgdata) preserves data across recreation.
+"${COMPOSE[@]}" up -d pgvector api worker
 
 # Health gate — the deploy only succeeds when the API answers healthy.
 for _ in $(seq 1 30); do

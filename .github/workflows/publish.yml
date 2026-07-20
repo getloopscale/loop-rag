@@ -60,6 +60,8 @@ jobs:
           ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" \
             'cat > /home/paulo/loopscale-data-plane/looprag/.env' <<EOF
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
+          POSTGRES_BIND=127.0.0.1
+          POSTGRES_PORT=5433
           EOF
 
       - name: Sync the deploy mirror, log into GHCR, and deploy
