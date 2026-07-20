@@ -36,6 +36,19 @@ describe('credential-vault (M12 T1.2)', () => {
     expect(() => vault.decrypt(tampered)).toThrow(CredentialDecryptError);
   });
 
+  it('rejects a truncated (12-byte) auth tag — enforces the full 128-bit tag length', () => {
+    // GCM accepts truncated tags by default (a 12-byte prefix of a 16-byte tag is a
+    // valid 96-bit tag), which weakens forgery resistance. Pinning authTagLength=16
+    // makes decrypt reject any non-16-byte tag on LENGTH grounds. (semgrep gcm-no-tag-length)
+    const vault = createCredentialVault(KEY);
+    const blob = vault.encrypt('super-secret-token');
+    const truncated = {
+      ...blob,
+      tag: Buffer.from(blob.tag, 'base64').subarray(0, 12).toString('base64'),
+    };
+    expect(() => vault.decrypt(truncated)).toThrow(CredentialDecryptError);
+  });
+
   it('decrypt with tampered ciphertext throws (never returns a partial string)', () => {
     const vault = createCredentialVault(KEY);
     const blob = vault.encrypt('token');
