@@ -56,6 +56,7 @@ import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
 import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute } from './handlers/healthz.js';
+import { registerVersionRoute } from './handlers/version.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
@@ -455,6 +456,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   app.use('*', observability({ logger: options.logger ?? createJsonLogger(), tracer }));
 
   registerHealthzRoute(app);
+  registerVersionRoute(app);
 
   // r4-api-openapi-public T1.1: publish auto-generated OpenAPI 3.1 spec.
   // Mount BEFORE bearer middleware so /v1/openapi.json is auth-exempt
