@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- `docs/cd-pipeline-playbook.md` — a portable runbook to replicate this repo's CI/CD (self-hosted runner → build → GHCR → dev deploy with a version+health gate; `v*` tag → signed release image, no deploy) across ecosystem capabilities. Eight per-capability phases with real snippets, the gotchas behind each choice, and an onboarding checklist.
+
 ## [v0.0.0-rc.86] - 2026-07-20
 
 ### Added
