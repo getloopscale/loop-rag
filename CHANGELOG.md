@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- CD (infra) — image publish pipeline: `publish.yml` calls the org-standard reusable `getloopscale/loop-runtime/.github/workflows/build-publish.yml`, so a push to `develop` builds `packages/api/Dockerfile` and publishes `ghcr.io/getloopscale/loop-rag:develop` (+ `:develop-<sha>`) behind a Trivy CRITICAL/HIGH gate; a `v*` tag (cut by `/release`) publishes `:X.Y.Z`/`:latest` with SBOM + SLSA provenance + keyless cosign signature. Builds run on the self-hosted runner. Tag builds are NOT deployed (the prod host is provisioned later).
+
 ### Changed
 - CI restored (infra, no product change): the `Integration (Postgres)` and `Security SAST` workflows now run on the org self-hosted runner (`runs-on: [self-hosted, linux, x64]`) instead of `ubuntu-latest`. GitHub-hosted minutes are billing-blocked for the org, so every looprag CI run had been failing in seconds (no runner to dispatch to) — the pipeline was fully red on every push to `develop`/`main`. A repo-scoped runner (`loopscale-ci-looprag`) was registered on the shared build host (mirroring the sibling `loop-console`/`loopmem` runners). The integration job's Postgres service now binds an **ephemeral** host port (resolved via `job.services.postgres.ports['5432']`) instead of a fixed `5432:5432`, so it never collides with a concurrent repo's Postgres service on the shared runner host.
 
