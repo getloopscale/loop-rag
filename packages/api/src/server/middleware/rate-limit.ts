@@ -71,7 +71,12 @@ export function createSlidingWindowCounter(rpm: number, maxBuckets = MAX_BUCKETS
   };
 }
 
-const RATE_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/version', '/v1/openapi.json']);
+const RATE_EXEMPT_PATHS = new Set([
+  '/v1/healthz',
+  '/v1/healthz/ready',
+  '/v1/version',
+  '/v1/openapi.json',
+]);
 
 export interface RateLimitOptions {
   readonly rpm?: number | undefined;
