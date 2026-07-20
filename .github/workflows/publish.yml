@@ -54,14 +54,20 @@ jobs:
 
       - name: Provision runtime env on the dev host
         # Written over stdin (never argv) so the secret is not exposed in the process
-        # list; GitHub masks it in logs. Compose reads this .env for ${OPENAI_API_KEY}.
+        # list; GitHub masks it in logs. Compose reads this .env. LOOPRAG_GIT_SHA/VERSION/
+        # BUILD_TIME feed GET /v1/version so ops can confirm the deployed commit.
         # .env is gitignored, so the git sync below never clobbers it.
         run: |
+          SHA='${{ github.sha }}'
+          BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" \
             'cat > /home/paulo/loopscale-data-plane/looprag/.env' <<EOF
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           POSTGRES_BIND=127.0.0.1
           POSTGRES_PORT=5433
+          LOOPRAG_GIT_SHA=${SHA}
+          LOOPRAG_VERSION=develop-${SHA:0:7}
+          LOOPRAG_BUILD_TIME=${BUILT}
           EOF
 
       - name: Sync the deploy mirror, log into GHCR, and deploy

@@ -8,6 +8,11 @@ services:
   api:
     image: ghcr.io/getloopscale/loop-rag:develop
     pull_policy: always
+    # Build metadata surfaced by GET /v1/version — written into .env by the deploy job.
+    environment:
+      LOOPRAG_GIT_SHA: ${LOOPRAG_GIT_SHA:-unknown}
+      LOOPRAG_VERSION: ${LOOPRAG_VERSION:-dev}
+      LOOPRAG_BUILD_TIME: ${LOOPRAG_BUILD_TIME:-unknown}
   worker:
     image: ghcr.io/getloopscale/loop-rag:develop
     pull_policy: always
