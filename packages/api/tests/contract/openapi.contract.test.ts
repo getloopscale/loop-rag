@@ -20,6 +20,8 @@ import { BearerAuthVerifier } from '../../src/server/auth/bearer-verifier.js';
 const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   // existing (rc.18)
   ['get', '/v1/healthz'],
+  ['get', '/v1/healthz/ready'],
+  ['get', '/v1/version'],
   ['get', '/v1/documents/{doc_id}/chunks'],
   ['get', '/v1/chunks/{id}'],
   // collections (5)
@@ -161,7 +163,8 @@ describe('GET /v1/openapi.json — complete v1 contract (T6.1)', () => {
     });
   });
 
-  it.each(ALL_V1_ROUTES.filter(([, p]) => p !== '/v1/healthz'))(
+  const AUTH_EXEMPT = new Set(['/v1/healthz', '/v1/healthz/ready', '/v1/version']);
+  it.each(ALL_V1_ROUTES.filter(([, p]) => !AUTH_EXEMPT.has(p)))(
     'protects %s %s with bearerAuth',
     (method, path) => {
       expect(spec.paths[path]?.[method]?.security).toEqual([{ bearerAuth: [] }]);
@@ -170,5 +173,9 @@ describe('GET /v1/openapi.json — complete v1 contract (T6.1)', () => {
 
   it('keeps /v1/healthz auth-exempt (no security in spec)', () => {
     expect(spec.paths['/v1/healthz']?.['get']?.security).toBeUndefined();
+  });
+
+  it('keeps /v1/version auth-exempt (no security in spec)', () => {
+    expect(spec.paths['/v1/version']?.['get']?.security).toBeUndefined();
   });
 });

@@ -1,0 +1,18 @@
+# Deploy override for the dev host — run api + worker from the GHCR-published image
+# (built once on the CI runner) instead of building on the box. Layered on top of
+# docker-compose.yaml by scripts/deploy-dev.sh:
+#   docker compose -f docker-compose.yaml -f docker-compose.deploy.yml pull  api worker
+#   docker compose -f docker-compose.yaml -f docker-compose.deploy.yml up -d api worker
+# pgvector is inherited unchanged from the base file (left running, not rebuilt).
+services:
+  api:
+    image: ghcr.io/usetheodev/theo-rag:develop
+    pull_policy: always
+    # Build metadata surfaced by GET /v1/version — written into .env by the deploy job.
+    environment:
+      THEORAG_GIT_SHA: ${THEORAG_GIT_SHA:-unknown}
+      THEORAG_VERSION: ${THEORAG_VERSION:-dev}
+      THEORAG_BUILD_TIME: ${THEORAG_BUILD_TIME:-unknown}
+  worker:
+    image: ghcr.io/usetheodev/theo-rag:develop
+    pull_policy: always
