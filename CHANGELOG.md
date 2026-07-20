@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [v0.0.0-rc.86] - 2026-07-20
+
 ### Added
 - **`GET /v1/healthz/ready`** — readiness probe completing the K8s-idiomatic two-tier health model. `/v1/healthz` stays pure **liveness** (200 `{status:'ok'}` unconditionally, the Docker HEALTHCHECK target — a DB blip never restarts the process), while the new **readiness** endpoint probes the DB (injected `dbProbe`, `SELECT 1`, 2s timeout via `Promise.race`) so a load-balancer / k8s readinessProbe stops routing when Postgres is unreachable: 200 `{status:'ready',checks:{db:'ok'}}` / 503 `{status:'not_ready',checks:{db:'fail'}}`; in-memory mode (no pool) is ready with `db:'skipped'`. Both auth-exempt + rate-exempt; documented in `/v1/openapi.json`. DIP-clean (the handler never imports `pg`; the composition root injects the probe from the pool) — proven by happy/negative/timeout/in-memory handler tests + the OpenAPI contract.
 - **`GET /v1/version`** — a build-info probe (auth-exempt + rate-exempt, like `/v1/healthz`) returning `{ name, version, git_sha, built_at, node }` so ops can `curl` a running instance and confirm exactly which commit is deployed, without a key. The fields come from env injected at deploy (`THEORAG_GIT_SHA` / `THEORAG_VERSION` / `THEORAG_BUILD_TIME`) with safe fallbacks (never throws); on the dev host the `deploy-dev` job writes the deployed `github.sha` + build timestamp into `.env` and `docker-compose.deploy.yml` passes them to the api container. Documented in `/v1/openapi.json`. `readBuildInfo(env)` is pure + injectable — proven by handler, auth-exemption, and OpenAPI-contract tests.
