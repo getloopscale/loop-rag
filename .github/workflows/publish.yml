@@ -1,0 +1,30 @@
+# Image publish — thin caller of the org-standard reusable build-publish (in `theo`).
+# preview: push to develop → ghcr.io/usetheodev/theo-rag:develop (+ :develop-<sha>)
+# release: tag v*        → :X.Y.Z + :X.Y + :latest, SBOM+SLSA mode=max + keyless cosign sign+verify
+# The Trivy CRITICAL/HIGH gate (ignore-unfixed) runs before every push.
+#
+# This publishes the image ONLY. The develop image is deployed to the dev host by
+# the sibling `deploy-dev.yml` (which runs after this succeeds). A tag push builds
+# the release image but is NOT deployed — the future prod host is provisioned later.
+name: publish
+on:
+  push:
+    branches: [develop]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+  id-token: write   # keyless cosign via GitHub OIDC (release only)
+jobs:
+  image:
+    uses: usetheodev/theo/.github/workflows/build-publish.yml@develop
+    with:
+      image: theo-rag
+      dockerfile: ./packages/api/Dockerfile
+      context: .
+      trivy: true
+      sign: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      runner: '["self-hosted","linux","x64"]'   # GitHub-hosted minutes are billing-blocked
+    secrets: inherit
