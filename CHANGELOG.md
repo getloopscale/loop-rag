@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Changed
+- CI restored (infra, no product change): the `Integration (Postgres)` and `Security SAST` workflows now run on the org self-hosted runner (`runs-on: [self-hosted, linux, x64]`) instead of `ubuntu-latest`. GitHub-hosted minutes are billing-blocked for the org, so every theo-rag CI run had been failing in seconds (no runner to dispatch to) — the pipeline was fully red on every push to `develop`/`main`. A repo-scoped runner (`theo-ci-theo-rag`) was registered on the shared build host (mirroring the sibling `theo-cloud`/`theo-memory` runners). The integration job's Postgres service now binds an **ephemeral** host port (resolved via `job.services.postgres.ports['5432']`) instead of a fixed `5432:5432`, so it never collides with a concurrent repo's Postgres service on the shared runner host.
+
 ## [v0.0.0-rc.85] - 2026-07-17
 - Wiki page lifecycle: `PUT /v1/wiki/pages/:id` — OKF-aware in-place update (re-parses frontmatter type/tags/description/path, re-embeds the stripped body via the same concurrency-safe re-ingest path as PUT /raw). A changed frontmatter path is a rename/move. Delete already exists (`DELETE /v1/documents/:id`).
 

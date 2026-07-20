@@ -18,7 +18,9 @@ permissions:
 jobs:
   semgrep:
     name: semgrep (TypeScript / OWASP)
-    runs-on: ubuntu-latest
+    # Self-hosted (theo-ci-runner) — GitHub-hosted minutes are billing-blocked
+    # for the org. The job body runs inside the semgrep container on the host.
+    runs-on: [self-hosted, linux, x64]
     container:
       image: semgrep/semgrep
     steps:
