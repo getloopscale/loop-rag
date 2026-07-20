@@ -241,6 +241,16 @@ describe('bearerAuth fail-closed multi-tenant mode (M13)', () => {
     });
   });
 
+  it('exempt path (version) stays 200 under require — build info is public', async () => {
+    await withoutApiKey(async () => {
+      const app = new Hono();
+      app.use('/v1/*', bearerAuth(undefined, { requireCredential: true }));
+      app.get('/v1/version', (c) => c.json({ git_sha: 'abc' }));
+      const res = await app.request('/v1/version');
+      expect(res.status).toBe(200);
+    });
+  });
+
   it('backward compat: no config + require OFF → the dev-default owner Principal resolves (200)', async () => {
     await withoutApiKey(async () => {
       const app = new Hono();
