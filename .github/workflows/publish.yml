@@ -80,10 +80,12 @@ jobs:
           DIR=/home/paulo/theo-data-plane/theo-rag
           git config --global --add safe.directory "$DIR"
           cd "$DIR"
+          # Sync to the EXACT commit being deployed (not the branch tip) so the checkout,
+          # the compose files, and the version gate all agree even if develop advanced.
           git fetch --quiet origin develop
-          git reset --hard --quiet FETCH_HEAD
+          git reset --hard --quiet '${{ github.sha }}'
           echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
-          bash scripts/deploy-dev.sh
+          EXPECTED_SHA='${{ github.sha }}' bash scripts/deploy-dev.sh
           REMOTE
 
       - name: Remove the deploy key from the runner

@@ -19,16 +19,34 @@ cd "$(dirname "$0")/.."
 # shared box; its named volume (therag_pgdata) preserves data across recreation.
 "${COMPOSE[@]}" up -d pgvector api worker
 
-# Health gate — the deploy only succeeds when the API answers healthy.
+# Version gate — assert the RUNNING image is the exact commit we deployed. The image
+# carries the git sha as an OCI label (org.opencontainers.image.revision, stamped at
+# build), so comparing it to the expected sha catches a stale `:develop` pull or a
+# container that never recreated — the "did the version actually update?" failure this
+# check exists for. EXPECTED_SHA is injected by the deploy job; falls back to HEAD.
+EXPECTED_SHA="${EXPECTED_SHA:-$(git rev-parse HEAD)}"
+RUNNING_SHA="$(docker inspect therag_api --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null || true)"
+if [ "$RUNNING_SHA" != "$EXPECTED_SHA" ]; then
+  echo "deploy FAILED — running api image revision '${RUNNING_SHA}' != expected '${EXPECTED_SHA}'" >&2
+  echo "  (a stale :develop image was pulled, or the container did not recreate)" >&2
+  "${COMPOSE[@]}" ps api worker || true
+  exit 1
+fi
+echo "version verified — api running image revision ${RUNNING_SHA}"
+
+# Health gate — the deploy only succeeds when the API is alive (liveness) AND its DB is
+# reachable (readiness). Gating on readiness means a deploy that cannot reach Postgres is
+# reported failed, never silently green.
 for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:${PORT}/v1/healthz" >/dev/null 2>&1; then
-    echo "deploy ok — /v1/healthz healthy on :${PORT}"
+  if curl -fsS "http://127.0.0.1:${PORT}/v1/healthz" >/dev/null 2>&1 \
+    && curl -fsS "http://127.0.0.1:${PORT}/v1/healthz/ready" >/dev/null 2>&1; then
+    echo "deploy ok — /v1/healthz + /v1/healthz/ready green on :${PORT}"
     "${COMPOSE[@]}" ps api worker
     exit 0
   fi
   sleep 2
 done
 
-echo "deploy FAILED — /v1/healthz not healthy after 60s" >&2
+echo "deploy FAILED — liveness/readiness not green after 60s" >&2
 "${COMPOSE[@]}" logs --tail=50 api worker || true
 exit 1
