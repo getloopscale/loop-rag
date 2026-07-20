@@ -1,11 +1,19 @@
 /**
- * Minimal liveness probe consumed by `scripts/smoke.sh`. Returns 200 +
- * `{ status: 'ok' }` unconditionally. Future iterations replace with the
- * `loopmem` two-tier model (`/v1/health` warming-up + `/v1/health/db`
- * connection probe).
+ * Two-tier health, K8s-idiomatic (loopmem pattern):
  *
- * r4-api-openapi-public T1.2: migrated from plain app.get() to
- * app.openapi(createRoute(...)) so the route appears in /v1/openapi.json.
+ *   GET /v1/healthz        — LIVENESS. 200 { status:'ok' } unconditionally. Never
+ *                            touches the DB, so a DB blip does NOT get the process
+ *                            restarted. This is the Docker HEALTHCHECK target.
+ *   GET /v1/healthz/ready  — READINESS. Probes the injected dbProbe (2s timeout) so a
+ *                            load-balancer / k8s readinessProbe stops routing when the
+ *                            DB is unreachable. 200 ready / 503 not_ready. In-memory
+ *                            mode (no probe) is ready (nothing to depend on).
+ *
+ * DIP: this module never imports `pg` — the composition root injects `dbProbe`
+ * (a thin `SELECT 1`), so it stays unit-testable with a stub.
+ *
+ * r4-api-openapi-public T1.2: routes go through app.openapi(createRoute(...)) so they
+ * appear in /v1/openapi.json.
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
@@ -24,4 +32,51 @@ const healthzRoute = createRoute({
 
 export function registerHealthzRoute(app: OpenAPIHono): void {
   app.openapi(healthzRoute, (c) => c.json({ status: 'ok' as const }, 200));
+}
+
+/** Readiness probe wraps the DB check in this timeout so a hung DB can't hang the probe. */
+const READY_DB_TIMEOUT_MS = 2_000;
+
+const readySchema = z.object({
+  status: z.enum(['ready', 'not_ready']),
+  checks: z.object({ db: z.enum(['ok', 'fail', 'skipped']) }),
+});
+
+const readyzRoute = createRoute({
+  method: 'get',
+  path: '/v1/healthz/ready',
+  responses: {
+    200: {
+      content: { 'application/json': { schema: readySchema } },
+      description: 'Service is ready to serve traffic',
+    },
+    503: {
+      content: { 'application/json': { schema: readySchema } },
+      description: 'Service is not ready — a required dependency is unavailable',
+    },
+  },
+  tags: ['health'],
+});
+
+/**
+ * Register GET /v1/healthz/ready. `dbProbe` (injected by the composition root) resolves
+ * when the DB answers and rejects/hangs otherwise; absent → in-memory mode, always ready.
+ */
+export function registerReadyzRoute(app: OpenAPIHono, dbProbe?: () => Promise<void>): void {
+  app.openapi(readyzRoute, async (c) => {
+    if (dbProbe === undefined) {
+      return c.json({ status: 'ready' as const, checks: { db: 'skipped' as const } }, 200);
+    }
+    try {
+      await Promise.race([
+        dbProbe(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('db_probe_timeout')), READY_DB_TIMEOUT_MS),
+        ),
+      ]);
+      return c.json({ status: 'ready' as const, checks: { db: 'ok' as const } }, 200);
+    } catch {
+      return c.json({ status: 'not_ready' as const, checks: { db: 'fail' as const } }, 503);
+    }
+  });
 }
