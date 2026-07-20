@@ -28,7 +28,12 @@ jobs:
       sign: ${{ startsWith(github.ref, 'refs/tags/v') }}
       verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
       runner: '["self-hosted","linux","x64"]'   # GitHub-hosted minutes are billing-blocked
-    secrets: inherit
+    # Explicit (not `secrets: inherit`) — all optional/empty here; looprag uses neither a
+    # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
+    secrets:
+      GOMOD_TOKEN: ${{ secrets.GOMOD_TOKEN }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
 
   # Deploy the freshly-published :develop image to the dev host. develop-only: a v* tag
   # publishes the release image but never deploys.
@@ -50,17 +55,28 @@ jobs:
       - name: Provision runtime env on the dev host
         # Written over stdin (never argv) so the secret is not exposed in the process
         # list; GitHub masks it in logs. Compose reads this .env for ${OPENAI_API_KEY}.
+        # .env is gitignored, so the git sync below never clobbers it.
         run: |
           ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" \
             'cat > /home/paulo/loopscale-data-plane/looprag/.env' <<EOF
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           EOF
 
-      - name: Log the dev host into GHCR and deploy
+      - name: Sync the deploy mirror, log into GHCR, and deploy
+        # Sync the box checkout to the published commit FIRST (it carries the deploy script
+        # + compose override), then pull the image and restart api+worker. safe.directory
+        # lets root operate the paulo-owned mirror without a dubious-ownership refusal.
         run: |
-          ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" \
-            "echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin \
-             && bash /home/paulo/loopscale-data-plane/looprag/scripts/deploy-dev.sh"
+          ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" bash -s <<'REMOTE'
+          set -euo pipefail
+          DIR=/home/paulo/loopscale-data-plane/looprag
+          git config --global --add safe.directory "$DIR"
+          cd "$DIR"
+          git fetch --quiet origin develop
+          git reset --hard --quiet FETCH_HEAD
+          echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          bash scripts/deploy-dev.sh
+          REMOTE
 
       - name: Remove the deploy key from the runner
         if: always()
