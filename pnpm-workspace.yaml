@@ -1,2 +1,10 @@
 packages:
   - "packages/*"
+
+# Supply-chain hardening (semgrep pnpm-* rules; pnpm >= 10.26).
+# minimumReleaseAge: don't resolve a package published < 7 days ago (10080 min).
+# blockExoticSubdeps: refuse git/tarball/link transitive deps (only registry sources).
+# trustPolicy: no-downgrade — never accept a lower trust level than already locked.
+minimumReleaseAge: 10080
+blockExoticSubdeps: true
+trustPolicy: no-downgrade
