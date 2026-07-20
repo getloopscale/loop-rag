@@ -16,6 +16,10 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 const ALGORITHM = 'aes-256-gcm';
 const KEY_BYTES = 32;
 const IV_BYTES = 12; // GCM standard nonce length
+// Pin the GCM auth tag to the full 128 bits. Without this, GCM accepts truncated
+// tags (a 12-byte prefix is a valid 96-bit tag), weakening forgery resistance —
+// createDecipheriv would silently accept a shortened tag. (CWE-310 / semgrep gcm-no-tag-length)
+const AUTH_TAG_BYTES = 16;
 
 /** Encrypted blob persisted in the `connections` table (all base64). */
 export interface EncryptedCredential {
@@ -80,7 +84,7 @@ export function createCredentialVault(key: Buffer | string): CredentialVault {
   return {
     encrypt(plaintext: string): EncryptedCredential {
       const iv = randomBytes(IV_BYTES);
-      const cipher = createCipheriv(ALGORITHM, keyBuf, iv);
+      const cipher = createCipheriv(ALGORITHM, keyBuf, iv, { authTagLength: AUTH_TAG_BYTES });
       const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
       const tag = cipher.getAuthTag();
       return {
@@ -92,7 +96,9 @@ export function createCredentialVault(key: Buffer | string): CredentialVault {
 
     decrypt(blob: EncryptedCredential): string {
       try {
-        const decipher = createDecipheriv(ALGORITHM, keyBuf, Buffer.from(blob.iv, 'base64'));
+        const decipher = createDecipheriv(ALGORITHM, keyBuf, Buffer.from(blob.iv, 'base64'), {
+          authTagLength: AUTH_TAG_BYTES,
+        });
         decipher.setAuthTag(Buffer.from(blob.tag, 'base64'));
         const plaintext = Buffer.concat([
           decipher.update(Buffer.from(blob.ciphertext, 'base64')),
