@@ -1,0 +1,18 @@
+# Deploy override for the dev host — run api + worker from the GHCR-published image
+# (built once on the CI runner) instead of building on the box. Layered on top of
+# docker-compose.yaml by scripts/deploy-dev.sh:
+#   docker compose -f docker-compose.yaml -f docker-compose.deploy.yml pull  api worker
+#   docker compose -f docker-compose.yaml -f docker-compose.deploy.yml up -d api worker
+# pgvector is inherited unchanged from the base file (left running, not rebuilt).
+services:
+  api:
+    image: ghcr.io/getloopscale/loop-rag:develop
+    pull_policy: always
+    # Build metadata surfaced by GET /v1/version — written into .env by the deploy job.
+    environment:
+      LOOPKNOWLEDGE_GIT_SHA: ${LOOPKNOWLEDGE_GIT_SHA:-unknown}
+      LOOPKNOWLEDGE_VERSION: ${LOOPKNOWLEDGE_VERSION:-dev}
+      LOOPKNOWLEDGE_BUILD_TIME: ${LOOPKNOWLEDGE_BUILD_TIME:-unknown}
+  worker:
+    image: ghcr.io/getloopscale/loop-rag:develop
+    pull_policy: always

@@ -1,0 +1,11 @@
+# Trivy ignore list — CD image gate (getloopscale/loop-runtime/.github/workflows/build-publish.yml).
+# Every entry MUST have a justification and a review date. Prefer fixing (dep bump / base
+# patch) over ignoring; this file is only for CVEs whose fix is a risky major bump.
+
+# pnpm HIGH. The runtime image carries pnpm ONLY as the corepack-managed launcher for the
+# start command (`tsx src/server.ts`); it never resolves or installs packages from
+# untrusted input at container runtime. The fix requires pnpm 11.x — a major bump that
+# changes lockfile handling and risks breaking `pnpm install --frozen-lockfile` in CI and
+# in the image build. Deferred until the pnpm-10→11 migration is validated end-to-end.
+# Tracking: pnpm-11-migration. Review by: 2026-10-18.
+CVE-2026-55697
