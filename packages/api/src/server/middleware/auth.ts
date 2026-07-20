@@ -20,7 +20,12 @@ const BEARER_RE = /^bearer\s+(.+)$/i;
 const PRINCIPAL_KEY = 'principal';
 
 /** Paths under /v1/* that are auth-exempt (healthz, version, openapi spec). */
-const AUTH_EXEMPT_PATHS = new Set(['/v1/healthz', '/v1/version', '/v1/openapi.json']);
+const AUTH_EXEMPT_PATHS = new Set([
+  '/v1/healthz',
+  '/v1/healthz/ready',
+  '/v1/version',
+  '/v1/openapi.json',
+]);
 
 /**
  * r4-api-workspace-isolation — read the request's Principal. Defaults to the
