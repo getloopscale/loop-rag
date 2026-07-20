@@ -22,6 +22,13 @@ COPY packages/api ./packages/api
 FROM node:20-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# Patch OS packages (libssl3/libcrypto3 et al.) to clear fixable CVEs the Trivy gate
+# blocks on — the base image lags the alpine security repo between node:20-alpine bumps.
+RUN apk upgrade --no-cache
+# The app uses pnpm (via corepack), NEVER npm. Drop the npm CLI that ships in the base
+# image — its vendored deps (tar/sigstore/cross-spawn/glob/minimatch) carry the bulk of
+# the fixable HIGH CVEs the Trivy gate blocks on, and nothing in this image invokes npm.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 RUN corepack enable
 COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder /app/package.json ./
