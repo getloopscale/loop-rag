@@ -19,20 +19,26 @@ jobs:
   semgrep:
     name: semgrep (TypeScript / OWASP)
     # Self-hosted (loopscale-ci-runner) — GitHub-hosted minutes are billing-blocked
-    # for the org. The job body runs inside the semgrep container on the host.
+    # for the org.
     runs-on: [self-hosted, linux, x64]
-    container:
-      image: semgrep/semgrep
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: Run semgrep
+        # semgrep runs in a `docker run` (NOT a job-level `container:`). A container
+        # job runs EVERY step — including actions/checkout — as root, leaving
+        # root-owned files in the shared self-hosted `_work` that break the next
+        # host-run job's checkout ("insufficient permission … .git/objects"). Here
+        # the checkout runs on the host (runner-owned) and only the scan runs in the
+        # container, mounting the workspace so no root-owned files are left behind.
         run: |
-          semgrep scan \
-            --config p/typescript \
-            --config p/javascript \
-            --config p/owasp-top-ten \
-            --error \
-            --exclude '.claude/knowledge-base/references' \
-            --exclude 'node_modules' \
-            --exclude 'dist' \
-            --exclude '**/*.test.ts'
+          docker run --rm -v "$PWD:/src" semgrep/semgrep \
+            semgrep scan \
+              --config p/typescript \
+              --config p/javascript \
+              --config p/owasp-top-ten \
+              --error \
+              --exclude '.claude/knowledge-base/references' \
+              --exclude node_modules \
+              --exclude dist \
+              --exclude '**/*.test.ts' \
+              /src
