@@ -55,7 +55,7 @@ import { registerDocumentsContentRoutes } from './handlers/documents-content.js'
 import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
 import { registerGraphRoutes } from './handlers/graph.js';
-import { registerHealthzRoute } from './handlers/healthz.js';
+import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
@@ -124,6 +124,13 @@ export interface CreateAppOptions {
   readonly logger?: Logger;
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
+  /**
+   * Readiness DB probe for GET /v1/healthz/ready — resolves when the DB answers,
+   * rejects otherwise. Defaults to a `SELECT 1` on `pool` when a pool is present;
+   * absent (in-memory mode) → the readiness endpoint reports ready with db:'skipped'.
+   * Injectable so the readiness handler stays unit-testable without a real DB.
+   */
+  readonly dbProbe?: () => Promise<void>;
   /**
    * Postgres pool (`pg.Pool`) for collections + documents persistence.
    * When provided, both repositories persist to Postgres; when absent,
@@ -457,6 +464,14 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
 
   registerHealthzRoute(app);
   registerVersionRoute(app);
+  // Readiness probes the DB. Default the probe from the pool (SELECT 1) when present;
+  // in-memory mode has no DB dependency, so no probe → ready with db:'skipped'.
+  const dbProbe =
+    options.dbProbe ??
+    (options.pool !== undefined
+      ? (): Promise<void> => options.pool!.query('SELECT 1').then(() => undefined)
+      : undefined);
+  registerReadyzRoute(app, dbProbe);
 
   // r4-api-openapi-public T1.1: publish auto-generated OpenAPI 3.1 spec.
   // Mount BEFORE bearer middleware so /v1/openapi.json is auth-exempt
