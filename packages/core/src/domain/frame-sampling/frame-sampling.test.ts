@@ -218,7 +218,10 @@ describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => 
         inFlight--;
         child.emit('close', 0);
       }, 15);
-      return child;
+      // FakeChild implements exactly the slice the sampler consumes (`on`, `kill`,
+      // `stderr`); `SpawnLike` is typed to node's full ChildProcess, so the double
+      // needs an explicit cast at the seam.
+      return child as unknown as ReturnType<SpawnLike>;
     };
     return { spawn, maxInFlight: () => peak };
   }
@@ -244,7 +247,7 @@ describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => 
       const child = new FakeChild();
       const code = n++ < 2 ? 1 : 0; // first two exit non-zero
       setTimeout(() => child.emit('close', code), 5);
-      return child;
+      return child as unknown as ReturnType<SpawnLike>;
     };
     const sampler = createFfmpegFrameSampler({ spawn, semaphore: createSemaphore(1) });
     const results = await Promise.allSettled(
