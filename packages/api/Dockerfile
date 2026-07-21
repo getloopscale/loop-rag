@@ -7,7 +7,7 @@
 # M18: this image is what the hermetic edge e2e builds (loop-console tests/e2e) — the
 # container the ForwardAuth isolation proof runs against.
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
@@ -19,11 +19,15 @@ RUN pnpm install --frozen-lockfile
 COPY packages/core ./packages/core
 COPY packages/api ./packages/api
 
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# Node 22: `undici@8` (the SSRF-pinned Agent in connectors/web-page-fetcher) declares
+# `engines: node >=22.19.0` — on Node 20 it throws `webidl.util.markAsUncloneable is not a
+# function` at import and the worker crash-loops. CI already tests on Node 22; the image
+# must match, or green tests ship a dead container.
 # Patch OS packages (libssl3/libcrypto3 et al.) to clear fixable CVEs the Trivy gate
-# blocks on — the base image lags the alpine security repo between node:20-alpine bumps.
+# blocks on — the base image lags the alpine security repo between base-image bumps.
 RUN apk upgrade --no-cache
 # The app uses pnpm (via corepack), NEVER npm. Drop the npm CLI that ships in the base
 # image — its vendored deps (tar/sigstore/cross-spawn/glob/minimatch) carry the bulk of

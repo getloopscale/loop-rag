@@ -7,7 +7,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+- **The async-ingest worker was dead on the dev host — 3342 restarts, every deploy green.** `undici@8.7.0` (the SSRF-pinned `Agent` in `connectors/web-page-fetcher.ts`) declares `engines: node >=22.19.0`; constructing its `CacheStorage` at import throws `webidl.util.markAsUncloneable is not a function` on Node 20, so `worker.ts` crashed at boot and pg-boss never processed a job. The runtime image ran `node:20-alpine` while CI tested on Node 22 — green tests shipped a dead container. The image (both stages) is now `node:22-alpine` and `engines` declares the real floor (`>=22.19.0`) so the mismatch fails fast at install instead of silently at runtime.
+
 ### Added
+- **Worker deploy gate** — the worker has no HTTP surface, so its crash loop was invisible to the API health checks. `scripts/deploy-dev.sh` now asserts the container is `running` **and** that its restart counter does not advance over a 15s window, dumping the last 40 log lines and failing the deploy otherwise.
+- **`ci.yml` — a correctness gate across every workspace package.** CI previously ran only `--filter looprag-api test:integration`, so the unit suites of `core` (971), `sdk` (68) and **`mcp` (59)** plus every package's typecheck and build never ran — a broken MCP server or SDK shipped undetected. The new job runs `pnpm -r typecheck`, `pnpm -r test` and `pnpm -r build` on Node 22 (matching the runtime image). It immediately surfaced two latent defects, both fixed here: a `core` typecheck failure (a `FakeChild` test double not satisfying `SpawnLike`) and an `sdk` contract failure (the new probe routes absent from the SDK surface).
 - `docs/cd-pipeline-playbook.md` — a portable runbook to replicate this repo's CI/CD (self-hosted runner → build → GHCR → dev deploy with a version+health gate; `v*` tag → signed release image, no deploy) across ecosystem capabilities. Eight per-capability phases with real snippets, the gotchas behind each choice, and an onboarding checklist.
 
 ## [v0.0.0-rc.86] - 2026-07-20
