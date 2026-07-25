@@ -55,6 +55,11 @@ htmlcov/
 security-output/
 .claude/security-audit-loop.local.md
 
+# loop-system-design output (generated audit artifacts; not source)
+# The durable evidence is copied to .claude/knowledge-base/audits/ and committed.
+system-design-output/
+.claude/system-design-loop.local.md
+
 # loop-codebase-architect output (generated audit artifacts; not source)
 architect-output/
 .claude/codebase-architect-loop.local.md
