@@ -33,7 +33,8 @@ Do NOT invoke when:
 
 ```
 /auto-plan                                   # ROADMAP-DRIVEN: read ROADMAP.md, pick next eligible milestone
-/auto-plan M<N>                              # ROADMAP-DRIVEN: target specific milestone (M0..M8)
+/auto-plan M<N>                              # ROADMAP-DRIVEN: target specific milestone (M0, M1, ... no upper cap)
+/auto-plan M<N> --roadmap ROADMAP-v9.md      # ROADMAP-DRIVEN against a versioned roadmap file
 /auto-plan {topic-slug}                      # AD-HOC: full pipeline with a free-form slug (no roadmap link)
 /auto-plan {topic-slug} --plan-only          # legacy: stop after plan; user runs /implement manually
 /auto-plan {topic-slug} --depth=none         # skip discover; depth is auto-derived from confidence band otherwise
@@ -47,7 +48,9 @@ Do NOT invoke when:
 **Slug resolution order:**
 
 1. If no arg AND `ROADMAP.md` exists → roadmap-driven mode: select next eligible milestone (see Step 0).
-2. If arg matches `^M[0-8]$` AND `ROADMAP.md` exists → roadmap-driven mode targeting that milestone.
+2. If arg matches `^M\d+$` AND the roadmap file exists → roadmap-driven mode targeting that milestone.
+   The roadmap file is `ROADMAP.md` unless `--roadmap <file>` is passed (versioned roadmaps: `ROADMAP-v9.md`).
+   There is NO upper milestone cap — `/roadmap-feature` extends roadmaps freely past M9.
 3. Otherwise → ad-hoc mode with the arg as free-form slug. Emit `INFO ad-hoc: no milestone_id will be persisted; release will skip checkbox flip`.
 
 If no arg AND `ROADMAP.md` is MISSING → refuse with `BLOCKED roadmap-init-required: run /roadmap-init {project-slug} first, or invoke /auto-plan {topic-slug} for ad-hoc work`.
@@ -60,9 +63,10 @@ Skip this step in ad-hoc mode.
 
 ```bash
 # 0.1  Pick target milestone
-if [ -z "$ARG" ] || [[ "$ARG" =~ ^M[0-8]$ ]]; then
+ROADMAP_FILE="${ROADMAP_FILE:-ROADMAP.md}"   # overridden by --roadmap <file>
+if [ -z "$ARG" ] || [[ "$ARG" =~ ^M[0-9]+$ ]]; then
   TARGET_MILESTONE=$(python3 skills/auto-plan/scripts/select_next_milestone.py \
-    --roadmap ROADMAP.md \
+    --roadmap "$ROADMAP_FILE" \
     ${ARG:+--prefer "$ARG"} \
     --json)
 fi
