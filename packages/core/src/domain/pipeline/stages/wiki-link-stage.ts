@@ -55,7 +55,7 @@ export async function wikiLinkStage(
 
   const rawContent =
     doc.metadata !== null && typeof doc.metadata['raw_content'] === 'string'
-      ? (doc.metadata['raw_content'] as string)
+      ? (doc.metadata['raw_content'])
       : '';
   const targets = parseWikilinks(rawContent);
 
