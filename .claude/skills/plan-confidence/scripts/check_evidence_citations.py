@@ -237,13 +237,31 @@ def _section_exists(file_path: Path, section: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _resolve_blueprints_dir(project_root: Path) -> Path | None:
+    """Locate the blueprints dir. None if absent.
+
+    Mirrors `_resolve_rule_file`'s multi-candidate strategy: a repo may keep its
+    knowledge-base at the root OR nested under `.claude/`. Resolving only the
+    root layout reported every genuine blueprint citation as fabricated in
+    `.claude/`-nested repos — a hard cap at 49 on a sound plan.
+    """
+    candidates = [
+        project_root / "knowledge-base" / "discoveries" / "blueprints",
+        project_root / ".claude" / "knowledge-base" / "discoveries" / "blueprints",
+    ]
+    for c in candidates:
+        if c.is_dir():
+            return c
+    return None
+
+
 def _scan_blueprint_refs(
     prose: str, line_index: list[int], project_root: Path
 ) -> list[tuple[Citation, bool]]:
     out: list[tuple[Citation, bool]] = []
-    blueprints_dir = project_root / "knowledge-base" / "discoveries" / "blueprints"
+    blueprints_dir = _resolve_blueprints_dir(project_root)
     available = []
-    if blueprints_dir.exists():
+    if blueprints_dir is not None and blueprints_dir.exists():
         try:
             available = [p for p in blueprints_dir.iterdir() if p.is_file() and p.suffix == ".md"]
         except OSError:
