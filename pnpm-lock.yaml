@@ -122,6 +122,15 @@ importers:
       '@paralleldrive/cuid2':
         specifier: ^2.3.1
         version: 2.3.1
+      '@types/hast':
+        specifier: ^3.0.4
+        version: 3.0.4
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
+      '@types/papaparse':
+        specifier: ^5.3.0
+        version: 5.5.2
       drizzle-orm:
         specifier: ^0.45.0
         version: 0.45.2(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.21.0)
@@ -134,6 +143,9 @@ importers:
       js-yaml:
         specifier: 4.2.0
         version: 4.2.0
+      openai:
+        specifier: ^6.41.0
+        version: 6.42.0(zod@3.25.76)
       pg:
         specifier: ^8.13.0
         version: 8.21.0
@@ -165,21 +177,12 @@ importers:
         specifier: ^3.25.0
         version: 3.25.76
     devDependencies:
-      '@types/hast':
-        specifier: ^3.0.4
-        version: 3.0.4
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
-      '@types/mdast':
-        specifier: ^4.0.4
-        version: 4.0.4
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
-      '@types/papaparse':
-        specifier: ^5.3.0
-        version: 5.5.2
       '@types/pg':
         specifier: ^8.11.0
         version: 8.20.0
@@ -223,9 +226,6 @@ importers:
       officeparser:
         specifier: ^7.2.1
         version: 7.2.1
-      openai:
-        specifier: ^6.41.0
-        version: 6.42.0(zod@3.25.76)
       papaparse:
         specifier: ^5.5.4
         version: 5.5.4
@@ -6307,7 +6307,6 @@ snapshots:
   openai@6.42.0(zod@3.25.76):
     optionalDependencies:
       zod: 3.25.76
-    optional: true
 
   openapi3-ts@4.6.0:
     dependencies:
