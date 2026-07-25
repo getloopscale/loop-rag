@@ -12,7 +12,7 @@ export default tseslint.config(
   ...tseslint.configs.recommendedTypeChecked,
   ...tseslint.configs.stylistic,
   {
-    files: ['packages/*/src/**/*.ts', 'packages/*/eval/**/*.ts'],
+    files: ['packages/*/src/**/*.ts', 'packages/*/eval/**/*.ts', 'packages/*/scripts/**/*.ts'],
     plugins: {
       import: importPlugin,
     },
@@ -37,7 +37,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/*/src/**/*.test*.ts'],
+    files: ['packages/*/src/**/*.test*.ts', 'packages/*/scripts/**/*.test*.ts'],
     rules: {
       '@typescript-eslint/no-unused-vars': 'off',
       '@typescript-eslint/require-await': 'off',
