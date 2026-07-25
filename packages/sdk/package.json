@@ -1,7 +1,7 @@
 {
   "name": "looprag-sdk",
   "version": "0.0.0-rc.0",
-  "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written, zero runtime dependencies.",
+  "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written; depends only on looprag for its published type contracts.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -24,10 +24,11 @@
     "test": "vitest run --config vitest.config.ts",
     "build": "tsc -p tsconfig.build.json"
   },
-  "dependencies": {},
+  "dependencies": {
+    "looprag": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "^20.0.0",
-    "looprag": "workspace:*",
     "looprag-api": "workspace:*",
     "eslint": "^9.0.0",
     "typescript": "^5.4.0",
