@@ -54,3 +54,33 @@ jobs:
 
       - name: Build (every package that ships a build — includes the MCP binary)
         run: pnpm -r build
+
+  # Standalone so its verdict is legible in the PR checks list rather than buried in a
+  # composite step. This is the PRIMARY gate of milestone v9-M0: no other CI step can
+  # see a dev-vs-prod dependency defect, because every command above resolves modules
+  # through the pnpm workspace, where a devDependency always resolves from the shared
+  # store. Deliberately NOT continue-on-error — a gate that reports green on failure is
+  # worse than no gate.
+  dependencies:
+    name: dependency integrity (dev-vs-prod)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        # The linter runs through `tsx`, which lives in packages/core/node_modules.
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependency integrity (dev-vs-prod)
+        run: pnpm test:deps
