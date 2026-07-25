@@ -146,7 +146,7 @@
     "db:push": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPRAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push",
     "db:push:ci": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPRAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push --force",
     "db:generate": "drizzle-kit generate",
-    "publish:check": "npm publish --dry-run --tag next",
+    "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
     "eval:v8-scale": "node --import tsx eval/run-v8-scale-eval.ts",
     "eval:v8-m1": "node --import tsx eval/run-v8-m1-hypothesis.ts",
@@ -154,7 +154,8 @@
     "eval:v8-m5": "node --import tsx eval/run-v8-m5-hierarchical.ts",
     "eval:v8-m6": "node --import tsx eval/run-v8-m6-posture.ts",
     "eval:v8-m8": "node --import tsx eval/run-v8-m8-northstar.ts",
-    "scale-bench": "node --import tsx eval/scale-bench.ts"
+    "scale-bench": "node --import tsx eval/scale-bench.ts",
+    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",

@@ -194,3 +194,62 @@ describe('cross-surface registry parity — enum, SDK re-export, MCP tool schema
     expect(diffProviderSets([...CONNECTOR_PROVIDERS], reversed)).toEqual([]);
   });
 });
+
+describe('publishing from a developer machine is blocked by default (T3.2 / ADR D6)', () => {
+  interface PublishManifest {
+    readonly private?: boolean;
+    readonly scripts?: Record<string, string>;
+  }
+
+  /** Derives the publishable set from the workspace — never a hard-coded list of three. */
+  function publishableManifests(): { name: string; manifest: PublishManifest }[] {
+    const out: { name: string; manifest: PublishManifest }[] = [];
+    for (const entry of readdirSync(join(REPO_ROOT, 'packages'))) {
+      const file = join(REPO_ROOT, 'packages', entry, 'package.json');
+      const manifest = JSON.parse(readFileSync(file, 'utf8')) as PublishManifest & { name: string };
+      if (manifest.private !== true) out.push({ name: manifest.name, manifest });
+    }
+    return out;
+  }
+
+  it('declares a prepublishOnly guard on every publishable package', () => {
+    // looprag has no npm-publish job today, so THIS is the moment to encode the
+    // invariant — after a publish habit forms, the guard reads as an obstacle.
+    const manifests = publishableManifests();
+
+    expect(manifests.length).toBeGreaterThan(0);
+    for (const { name, manifest } of manifests) {
+      expect(manifest.scripts?.['prepublishOnly'], `${name} has no prepublishOnly guard`).toContain('exit 1');
+    }
+  });
+
+  it('names the intended publish path in the guard message', () => {
+    // A guard that only says "no" teaches nothing when it fires.
+    for (const { manifest } of publishableManifests()) {
+      expect(manifest.scripts?.['prepublishOnly'] ?? '').toContain('pnpm');
+    }
+  });
+
+  it('uses npm pack or npm publish in no publishable manifest script', () => {
+    // D6: `npm pack` leaves the workspace protocol in place, so the install fails with
+    // EUNSUPPORTEDPROTOCOL and MASKS the dependency defect behind a tooling error.
+    for (const { name, manifest } of publishableManifests()) {
+      for (const [script, body] of Object.entries(manifest.scripts ?? {})) {
+        // \b matters: "pnpm pack" contains "npm pack" as a substring, and the guard
+        // message itself names the pnpm path. Only a REAL npm invocation may fail this.
+        expect(body, `${name} script "${script}" uses npm where pnpm is required`).not.toMatch(
+          /\bnpm\s+(pack|publish)\b/u,
+        );
+      }
+    }
+  });
+
+  it('declares a packaging job in CI that is not continue-on-error', () => {
+    const block = jobBlock(workflow, 'packaging');
+
+    expect(block).not.toBeNull();
+    expect(block?.join('\n')).toContain('test:pack');
+    expect(block?.some((l) => l.includes('continue-on-error'))).toBe(false);
+    expect(block?.find((l) => l.trim().startsWith('runs-on:'))).toContain('self-hosted');
+  });
+});
