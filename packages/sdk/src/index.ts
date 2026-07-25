@@ -1,7 +1,43 @@
 /**
  * `@usetheo/rag-sdk` — typed TypeScript client for the TheoRag REST API.
- * Public entrypoint (plan r4-sdk-typescript). Hand-written, zero runtime deps.
+ * Public entrypoint (plan r4-sdk-typescript).
  */
+import type { ConnectorProvider } from '@usetheo/rag/contract/connector';
+
+export type { ConnectorProvider, ConnectParams } from '@usetheo/rag/contract/connector';
+
+/**
+ * Runtime connector-provider list.
+ *
+ * Declared HERE rather than re-exported from `@usetheo/rag` because that package ships
+ * `.ts` SOURCE (no compiled `dist`, and every `exports` `default` condition targets a
+ * `.ts` file). Node does not type-strip inside `node_modules`, so a value re-export
+ * would emit a specifier a consumer cannot load — relocating BND-1 from `mcp` to `sdk`
+ * instead of closing it (plan v9-m0 ADR D2, as corrected by EC-1). The type re-export
+ * above is safe precisely because it is erased at emit.
+ *
+ * The two assertions below make divergence from core's `ConnectorProvider` union a
+ * COMPILE ERROR in both directions:
+ *   - `satisfies readonly ConnectorProvider[]` — every entry here is a valid provider.
+ *   - `connector-providers.test-d.ts` — every core provider appears here.
+ * Do NOT relax either to `string[]`: that silently restores the very drift they exist
+ * to prevent, and this list is public API for both the SDK and the MCP tool schema.
+ */
+export const CONNECTOR_PROVIDERS = [
+  'google-drive',
+  'dropbox',
+  'gmail',
+  'box',
+  'zendesk',
+  'salesforce',
+  'microsoft-365',
+  'notion',
+  'github',
+  's3',
+  'web',
+  'slack',
+] as const satisfies readonly ConnectorProvider[];
+
 export { RagClient, DEFAULT_BASE_URL } from './client.js';
 export type { FetchLike, RagClientOptions, RequestOptions, QueryParams, QueryValue } from './client.js';
 

@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { CONNECTOR_PROVIDERS, type ConnectParams } from '@usetheo/rag/contract/connector';
-import { RagAPIError, type RagClient } from '@usetheo/rag-sdk';
+import { CONNECTOR_PROVIDERS, RagAPIError, type ConnectParams, type RagClient } from '@usetheo/rag-sdk';
 import { z } from 'zod';
 
 import { type AnswerLike, formatAnswer, formatRetrieval } from './format.js';

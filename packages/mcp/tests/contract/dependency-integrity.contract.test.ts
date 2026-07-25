@@ -10,7 +10,7 @@
  * has no YAML parser available (borrowing core's `js-yaml` would create exactly the
  * `mcp -> core` edge T1.1 exists to avoid).
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,5 +68,45 @@ describe('CI declares the dependency-integrity gate as its own job', () => {
 
     expect(runsOn).toBeDefined();
     expect(runsOn).toContain('self-hosted');
+  });
+});
+
+describe('package topology — mcp keeps `mcp -> sdk` as its only edge (T1.1)', () => {
+  const MCP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+  interface Manifest {
+    readonly dependencies?: Record<string, string>;
+    readonly devDependencies?: Record<string, string>;
+    readonly peerDependencies?: Record<string, string>;
+    readonly optionalDependencies?: Record<string, string>;
+  }
+
+  function sourceFiles(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir)) {
+      const abs = join(dir, entry);
+      if (statSync(abs).isDirectory()) out.push(...sourceFiles(abs));
+      else if (abs.endsWith('.ts')) out.push(abs);
+    }
+    return out;
+  }
+
+  it('imports @usetheo/rag nowhere in its source', () => {
+    // Routing the single core import through the SDK keeps MCP's dependency graph at
+    // one edge — the topology ROADMAP-v9 § M0 Top risks explicitly asks us to preserve.
+    const offenders = sourceFiles(join(MCP_ROOT, 'src')).filter((file) =>
+      /from\s+['"]@usetheo\/rag(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
+    );
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('declares @usetheo/rag in no manifest block', () => {
+    // Leaving the declaration behind would keep the `mcp -> core` edge alive on paper.
+    const m = JSON.parse(readFileSync(join(MCP_ROOT, 'package.json'), 'utf8')) as Manifest;
+
+    for (const block of [m.dependencies, m.devDependencies, m.peerDependencies, m.optionalDependencies]) {
+      expect(block?.['@usetheo/rag']).toBeUndefined();
+    }
   });
 });

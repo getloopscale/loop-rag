@@ -248,9 +248,6 @@ importers:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
-      '@usetheo/rag':
-        specifier: workspace:*
-        version: link:../core
       eslint:
         specifier: ^9.0.0
         version: 9.39.4(jiti@2.7.0)
@@ -265,13 +262,14 @@ importers:
         version: 4.1.8(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(vite@8.0.16(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
 
   packages/sdk:
+    dependencies:
+      '@usetheo/rag':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
-      '@usetheo/rag':
-        specifier: workspace:*
-        version: link:../core
       '@usetheo/rag-api':
         specifier: workspace:*
         version: link:../api
