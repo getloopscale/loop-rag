@@ -279,7 +279,7 @@ export function buildDefaultStageExecutor(
         const okfMeta = doc.metadata['okf'];
         const okfObj =
           okfMeta !== null && typeof okfMeta === 'object' ? (okfMeta as Record<string, unknown>) : undefined;
-        const okfType = typeof okfObj?.['type'] === 'string' ? (okfObj['type'] as string) : undefined;
+        const okfType = typeof okfObj?.['type'] === 'string' ? (okfObj['type']) : undefined;
         const okfTagsRaw = okfObj?.['tags'];
         const okfTags = Array.isArray(okfTagsRaw)
           ? okfTagsRaw.filter((t): t is string => typeof t === 'string')
