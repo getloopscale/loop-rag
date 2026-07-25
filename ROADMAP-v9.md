@@ -116,12 +116,20 @@ a deriva do registry de conectores duplicado em 3 superfícies (`confluence` e `
 SDK e pelo MCP).
 
 **Definition of Done:**
-- [ ] `npm pack` de `looprag-mcp` seguido de instalação limpa **fora do workspace** (sem hoisting do pnpm) inicia o servidor MCP sem `ERR_MODULE_NOT_FOUND` — teste executado, output committado. [BND-1]
+- [ ] `pnpm pack` de `looprag-mcp` seguido de instalação limpa **fora do workspace** (sem hoisting do pnpm) inicia o servidor MCP sem `ERR_MODULE_NOT_FOUND` — teste executado, output committado. [BND-1]
+- [ ] `looprag-sdk` declara as dependências que seus `.d.ts` publicados exigem: 10 arquivos type-importam 8 subpaths `looprag/contract/*` com `dependencies: {}`, o que dá **10× TS2307** num consumidor real. Runtime-limpo, tipo-quebrado. [defeito NOVO — fora dos 106 da auditoria]
 - [ ] `packages/core/src/contract/index.ts` exporta as 9 slices (inclui `connector`) OU a decisão de mantê-lo em 8 é registrada em ADR com o motivo — a omissão silenciosa acaba. [BND-10 — `low`, mas é a causa-raiz de BND-1; entra por ser metade da prioridade #1 do relatório]
 - [ ] `pnpm install --no-optional` seguido de import de cada barrel público de `looprag` não lança — provado por job de CI, não por inspeção. `openai` passa a ser `await import` como seus seis irmãos, OU sai de `optionalDependencies` para `dependencies` (a auditoria não decide qual; a ADR decide). [SIS-3]
 - [ ] O registry de provedores de conector tem **uma única fonte de verdade**; `confluence` e `jira` ficam alcançáveis pelo SDK e pelo MCP, ou são removidos do enum público. Teste de contrato prova que as 3 superfícies não podem divergir de novo. [DEL-17]
 - [ ] ADR promovida de `system-design-output/adr/0012-contrato-de-optional-dependencies.md`.
-- [ ] Wiring triad: job de CI que empacota e instala limpo os 4 pacotes (o gate que teria pego BND-1); teste de contrato do registry; a falha de packaging é observável no CI.
+- [ ] Wiring triad: job de CI que empacota e instala limpo os **3 pacotes publicáveis** (`api` é `private`); teste de contrato do registry; a falha de packaging é observável no CI. O gate primário é um **linter estático de dependência dev-vs-prod** — o discover mediu que ele pega os três defeitos-alvo numa passada, sem precisar publicar, enquanto publint/attw **não** pegam BND-1.
+
+> **Emenda ao DoD — 2026-07-25, pós-discover** (`.claude/knowledge-base/discoveries/blueprints/v9-m0-published-package-integrity-blueprint.md`, SHIPPABLE 94,3). Três correções medidas, registradas em vez de editadas em silêncio:
+> 1. `npm pack` → `pnpm pack`: `npm pack` não reescreve `workspace:*` e produz tarball ininstalável (`EUNSUPPORTEDPROTOCOL`) — o gate falharia pelo motivo errado e **mascararia** o BND-1.
+> 2. "4 pacotes" → 3: `looprag-api` é `private`, não publicável.
+> 3. Critério novo para o defeito de `.d.ts` do SDK, que a auditoria não capturou porque analisou o fonte, não o artefato publicado.
+>
+> **Urgência recalibrada:** os três pacotes retornam 404 no npm — nenhum está publicado. BND-1 é **latente-no-publish**, não live. Continua sendo o primeiro milestone porque o custo de fechar é baixo e o de descobrir no primeiro publish é alto, mas a redação original ("já quebrado para quem instala") estava errada.
 
 **Dependencies:** nenhuma.
 **milestone_id:** `M0`
