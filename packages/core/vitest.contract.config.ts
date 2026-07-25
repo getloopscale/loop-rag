@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     include: [
       'src/**/*.test.ts',
+      'scripts/**/*.test.ts',
       'tests/unit/**/*.test.ts',
       'eval/datasets/v8-scale/**/*.test.ts',
       'eval/run-v8-scale-eval.test.ts',
