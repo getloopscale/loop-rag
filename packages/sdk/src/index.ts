@@ -36,6 +36,8 @@ export const CONNECTOR_PROVIDERS = [
   's3',
   'web',
   'slack',
+  'confluence',
+  'jira',
 ] as const satisfies readonly ConnectorProvider[];
 
 export { RagClient, DEFAULT_BASE_URL } from './client.js';
