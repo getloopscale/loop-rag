@@ -84,3 +84,37 @@ jobs:
 
       - name: Dependency integrity (dev-vs-prod)
         run: pnpm test:deps
+
+  # The SECONDARY gate of milestone v9-M0 (ADR D1): packs every publishable package with
+  # `pnpm pack`, installs the tarballs into a scratch directory OUTSIDE the repository
+  # tree, and runs a two-tier import assertion per package. It catches what the static
+  # linter structurally cannot — `await import()` subtrees, and any resolution failure
+  # that only appears once the artifact leaves the workspace.
+  #
+  # Its own job so the slowest gate never slows the per-commit feedback loop, and so a
+  # network failure during the scratch install fails LOUDLY rather than being skipped.
+  packaging:
+    name: packaging smoke (pack + clean install + import)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build (the SDK and MCP tarballs ship compiled dist)
+        run: pnpm -r build
+
+      - name: Packaging smoke (pnpm pack -> clean install -> two-tier import)
+        run: pnpm test:pack
