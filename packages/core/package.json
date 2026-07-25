@@ -157,6 +157,9 @@
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",
+    "@types/hast": "^3.0.4",
+    "@types/mdast": "^4.0.4",
+    "@types/papaparse": "^5.3.0",
     "drizzle-orm": "^0.45.0",
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "^2.0.2",
@@ -173,11 +176,8 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
-    "@types/hast": "^3.0.4",
     "@types/js-yaml": "^4.0.9",
-    "@types/mdast": "^4.0.4",
     "@types/node": "^20.0.0",
-    "@types/papaparse": "^5.3.0",
     "@types/pg": "^8.11.0",
     "@types/seedrandom": "^3.0.8",
     "drizzle-kit": "^0.31.0",
@@ -194,7 +194,6 @@
     "@huggingface/transformers": "^3.0.0",
     "cohere-ai": "^8.0.0",
     "officeparser": "^7.2.1",
-    "openai": "^6.41.0",
     "papaparse": "^5.5.4",
     "tesseract.js": "^7.0.0"
   },
@@ -206,5 +205,13 @@
   "bugs": {
     "url": "https://github.com/getloopscale/rag-engine/issues"
   },
-  "homepage": "https://getloopscale.com"
+  "homepage": "https://getloopscale.com",
+  "peerDependencies": {
+    "openai": "^6.41.0"
+  },
+  "peerDependenciesMeta": {
+    "openai": {
+      "optional": true
+    }
+  }
 }

@@ -29,8 +29,7 @@
  * __tests__/openai-llm-provider.test.ts` (12 tests).
  */
 
-import OpenAI from 'openai';
-
+import { OptionalDependencyMissingError, loadOptionalModule } from '../_internal/load-optional-module.js';
 import { executeWithBackoff } from '../embedders/_internal/execute-with-backoff.js';
 
 import { LlmProviderError } from './types.js';
@@ -65,6 +64,9 @@ export interface OpenAILlmProviderOptions {
   /** Dependency-injection for testing — bypasses the default OpenAI client
    * construction. */
   client?: OpenAIChatClient;
+  /** Injection seam for the dynamic `openai` import. Internal — exists so the
+   * absent-peer path is testable without uninstalling the package. */
+  moduleImporter?: (specifier: string) => Promise<unknown>;
 }
 
 const MODEL_DEFAULT = 'gpt-4o-mini';
@@ -128,6 +130,10 @@ function parseUsage(
 function wrapLlmError(e: unknown, context: string, model: string): never {
   if (e instanceof Error && e.name === 'AbortError') throw e;
   if (e instanceof LlmProviderError) throw e;
+  // A missing optional peer is a SETUP fault, not a completion failure. Wrapping it as
+  // "OpenAI completion failed" would hide the one thing the operator must act on
+  // (rules/error-handling.md § 2 — distinguish failure classes; never mask).
+  if (e instanceof OptionalDependencyMissingError) throw e;
   throw new LlmProviderError(context, e, { model });
 }
 
@@ -138,13 +144,23 @@ export function createOpenAILlmProvider(
     throw new LlmProviderError('apiKey is required', null, { provided: typeof opts.apiKey });
   }
 
-  const client: OpenAIChatClient =
-    opts.client ??
-    (new OpenAI({
+  // Lazy client (ADR D4): `openai` is an optional peer, so importing this module — or
+  // the llm-providers barrel — must never require it. Only a generate/stream call does.
+  let client = opts.client;
+  const ensureClient = async (): Promise<OpenAIChatClient> => {
+    if (client !== undefined) return client;
+    const mod = await loadOptionalModule<{ default: new (o: Record<string, unknown>) => unknown }>(
+      'openai',
+      'OpenAI LLM provider',
+      opts.moduleImporter,
+    );
+    client = new mod.default({
       apiKey: opts.apiKey,
       ...(opts.organizationId && { organization: opts.organizationId }),
       ...(opts.baseURL && { baseURL: opts.baseURL }),
-    }) as unknown as OpenAIChatClient);
+    }) as OpenAIChatClient;
+    return client;
+  };
 
   const defaultModel = opts.model ?? MODEL_DEFAULT;
 
@@ -153,7 +169,8 @@ export function createOpenAILlmProvider(
       const model = callOpts?.model ?? defaultModel;
       try {
         const result = await executeWithBackoff(async () => {
-          const raw = await client.chat.completions.create(
+          const openai = await ensureClient();
+          const raw = await openai.chat.completions.create(
             buildChatParams(model, messages, callOpts),
             buildRequestOptions(callOpts),
           );
@@ -180,7 +197,8 @@ export function createOpenAILlmProvider(
     async *generateStream(messages: Message[], callOpts?: GenerateOptions): AsyncIterable<LlmDelta> {
       const model = callOpts?.model ?? defaultModel;
       try {
-        const stream = await client.chat.completions.create(
+        const openai = await ensureClient();
+        const stream = await openai.chat.completions.create(
           buildChatParams(model, messages, callOpts, true),
           buildRequestOptions(callOpts),
         );
