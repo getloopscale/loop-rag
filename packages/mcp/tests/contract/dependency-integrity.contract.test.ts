@@ -14,7 +14,10 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { CONNECTOR_PROVIDERS } from 'looprag-sdk';
 import { describe, expect, it } from 'vitest';
+
+import { registerTools } from '../../src/tools.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const CI_WORKFLOW = join(REPO_ROOT, '.github/workflows/ci.yml');
@@ -108,5 +111,86 @@ describe('package topology — mcp keeps `mcp -> sdk` as its only edge (T1.1)', 
     for (const block of [m.dependencies, m.devDependencies, m.peerDependencies, m.optionalDependencies]) {
       expect(block?.['looprag']).toBeUndefined();
     }
+  });
+});
+
+describe('cross-surface registry parity — enum, SDK re-export, MCP tool schema (T2.2)', () => {
+  /**
+   * Compares two provider sets and renders the symmetric difference on failure.
+   * Both inputs are always DERIVED by the callers below — never a restated literal.
+   */
+  function diffProviderSets(left: readonly string[], right: readonly string[]): string[] {
+    const l = new Set(left);
+    const r = new Set(right);
+    return [...new Set([...left.filter((p) => !r.has(p)), ...right.filter((p) => !l.has(p))])].sort();
+  }
+
+  /**
+   * Reads the provider options out of the REGISTERED connect-tool schema — the exact
+   * object an MCP client receives — by driving `registerTools` against a stub server
+   * and capturing what it hands over. Never a literal, and never a re-derivation from
+   * the enum (that would make the assertion compare a value with itself).
+   */
+  function providersInConnectToolSchema(): string[] {
+    const captured = new Map<string, { provider?: { options?: readonly string[] } }>();
+    const stubServer = {
+      registerTool(name: string, config: { inputSchema?: Record<string, unknown> }) {
+        captured.set(name, (config.inputSchema ?? {}) as { provider?: { options?: readonly string[] } });
+      },
+    };
+    const stubClient = {};
+    registerTools(
+      stubServer as unknown as Parameters<typeof registerTools>[0],
+      stubClient as unknown as Parameters<typeof registerTools>[1],
+    );
+    return [...(captured.get('connect_source')?.provider?.options ?? [])].sort();
+  }
+
+  /**
+   * Reads core's canonical enum from DISK as text.
+   *
+   * Deliberately not an import: `packages/mcp` must not gain a `mcp -> core` edge
+   * (T1.1). A test-only filesystem read gives the assertion an INDEPENDENT source —
+   * without it, comparing the MCP schema against the SDK array compares one value with
+   * itself, since the schema is built from that very array.
+   */
+  function providersInCoreEnum(): string[] {
+    const file = join(REPO_ROOT, 'packages/core/src/contract/connector/connect-params.ts');
+    const text = readFileSync(file, 'utf8');
+    const block = text.slice(text.indexOf('export const CONNECTOR_PROVIDERS'), text.indexOf('] as const;'));
+    return [...block.matchAll(/^\s*'([a-z0-9-]+)',/gmu)].map((m) => m[1] ?? '').sort();
+  }
+
+  it('keeps the SDK registry identical to core\'s canonical enum', () => {
+    const fromCore = providersInCoreEnum();
+    const fromSdk = [...CONNECTOR_PROVIDERS].sort();
+
+    expect(fromCore.length).toBeGreaterThan(0);
+    expect(diffProviderSets(fromCore, fromSdk)).toEqual([]);
+  });
+
+  it('exposes the same providers in the MCP connect tool schema as in the SDK registry', () => {
+    // MCP consumes the enum through looprag-sdk (the topology T1.1 established),
+    // so this is the assertion that the schema a client actually sees is complete.
+    const fromSchema = providersInConnectToolSchema();
+    const fromSdk = [...CONNECTOR_PROVIDERS].sort();
+
+    expect(fromSchema.length).toBeGreaterThan(0);
+    expect(diffProviderSets(fromSchema, fromSdk)).toEqual([]);
+  });
+
+  it('reports the differing member when two surfaces disagree', () => {
+    // Negative case: proves the comparison CAN fail, and names what drifted. A parity
+    // helper that cannot fail is decoration.
+    const drifted = [...CONNECTOR_PROVIDERS, 'a-drifted-provider'];
+
+    expect(diffProviderSets([...CONNECTOR_PROVIDERS], drifted)).toEqual(['a-drifted-provider']);
+  });
+
+  it('compares order-insensitively', () => {
+    // z.enum options are a readonly tuple; a future reordering must not read as drift.
+    const reversed = [...CONNECTOR_PROVIDERS].reverse();
+
+    expect(diffProviderSets([...CONNECTOR_PROVIDERS], reversed)).toEqual([]);
   });
 });
