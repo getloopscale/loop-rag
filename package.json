@@ -21,6 +21,7 @@
     "postinstall": "git config core.hooksPath .githooks || true",
     "test": "pnpm -r test",
     "test:deps": "pnpm --filter looprag run test:deps",
+    "test:pack": "pnpm --filter looprag run test:pack",
     "test:integration": "pnpm -r test:integration",
     "test:e2e": "pnpm -r test:e2e",
     "typecheck": "pnpm -r typecheck",
