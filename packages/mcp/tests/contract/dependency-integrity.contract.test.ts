@@ -10,7 +10,7 @@
  * has no YAML parser available (borrowing core's `js-yaml` would create exactly the
  * `mcp -> core` edge T1.1 exists to avoid).
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -251,5 +251,65 @@ describe('publishing from a developer machine is blocked by default (T3.2 / ADR 
     expect(block?.join('\n')).toContain('test:pack');
     expect(block?.some((l) => l.includes('continue-on-error'))).toBe(false);
     expect(block?.find((l) => l.trim().startsWith('runs-on:'))).toContain('self-hosted');
+  });
+});
+
+describe('the optional-dependency decision is recorded, not just executed (T4.1)', () => {
+  const ADR = join(REPO_ROOT, '.claude/knowledge-base/adrs/0007-contrato-de-optional-dependencies.md');
+  const DRAFT = join(REPO_ROOT, 'system-design-output/adr/0012-contrato-de-optional-dependencies.md');
+
+  it('publishes ADR 0007 with the frontmatter its siblings use', () => {
+    expect(existsSync(ADR)).toBe(true);
+    const text = readFileSync(ADR, 'utf8');
+    expect(text).toMatch(/\*\*Status:\*\*\s*Accepted/u);
+    expect(text).toMatch(/\*\*Deciders:\*\*/u);
+    expect(text).toMatch(/\*\*Milestone:\*\*/u);
+  });
+
+  it('records at least two rejected alternatives, each with a reason', () => {
+    const text = readFileSync(ADR, 'utf8');
+    const rejected = [...text.matchAll(/^###\s+Rejected\s+—/gmu)];
+
+    expect(rejected.length).toBeGreaterThanOrEqual(2);
+    // "Rejected" without a reason is a list, not a decision record.
+    for (const section of text.split(/^###\s+Rejected\s+—/mu).slice(1)) {
+      expect(section.toLowerCase()).toMatch(/because|rejected because|reason|—/u);
+    }
+  });
+
+  it('states the decision as EXECUTED, not as an open choice', () => {
+    // The draft explicitly declines to pick, saying "escolher A ou B". An ADR that
+    // records a decision not yet taken is a proposal, not a record.
+    const text = readFileSync(ADR, 'utf8');
+
+    expect(text).not.toMatch(/escolher\s+\*{0,2}A\s+ou\s+B/iu);
+    for (const token of ['peerDependenciesMeta', 'await import', 'OptionalDependencyMissingError']) {
+      expect(text).toContain(token);
+    }
+  });
+
+  it('marks the audit draft superseded and points it at 0007, when the draft is present', () => {
+    // Leaving the draft `proposed` after the decision shipped is the orphan-draft
+    // failure mode ROADMAP-v9 § M2 names explicitly.
+    //
+    // CONDITIONAL by necessity, not by convenience: `system-design-output/` is
+    // .gitignored, so the draft exists on the auditor's machine but never in a fresh
+    // checkout. Asserting unconditionally would make this suite fail in CI for a reason
+    // that has nothing to do with the code. The committed, always-checkable half of the
+    // contract is ADR 0007 itself, asserted above.
+    if (!existsSync(DRAFT)) return;
+    const draft = readFileSync(DRAFT, 'utf8');
+
+    expect(draft).toMatch(/status:\s*superseded/u);
+    expect(draft).toContain('0007');
+  });
+
+  it('records the milestone in the CHANGELOG for consumers', () => {
+    const changelog = readFileSync(join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+    const unreleased = changelog.slice(changelog.indexOf('## [Unreleased]'), changelog.indexOf('## [v0.'));
+
+    for (const claim of ['peerDependenciesMeta', '@usetheo/rag-mcp', 'test:deps']) {
+      expect(unreleased).toContain(claim);
+    }
   });
 });
