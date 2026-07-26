@@ -32,6 +32,8 @@ import type PgBoss from 'pg-boss';
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues, resolveQueue } from './server/queue/queue.js';
+import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
+import { createJsonLogger } from './server/shared/logger.js';
 import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
 import { createWebhookDeliveryHandler } from './server/webhooks/webhook-delivery-worker.js';
 import { startReconciler, type ReconcilerHandle } from './server/webhooks/webhook-reconciler.js';
@@ -39,6 +41,21 @@ import { createHttpWebhookSender, realClock } from './server/webhooks/webhook-se
 import { signWebhookBody, verifyWebhookSignature } from './server/webhooks/webhook-signing.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
+
+/**
+ * v9-M1 EC-12 — replace the userinfo of any postgres URI with `***` before it reaches a
+ * log sink. A dependency's own bootstrap error can embed the connection configuration,
+ * and this entrypoint deliberately makes stdout a durable, scraped sink — which would
+ * turn a transient stderr trace nobody ingests into a password in the log store.
+ */
+export const redactUri = (text: string): string =>
+  text.replace(/(postgres(?:ql)?:\/\/)[^@\s]*@/gi, '$1***@');
+
+/** Emitted once at boot when the ephemeral opt-in is honored (ADR 0008 D4). */
+const EPHEMERAL_BANNER =
+  '[looprag-api] EPHEMERAL MODE — LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE is set, so this ' +
+  'process runs on in-memory stores. Every write is lost on restart, and /v1/healthz/ready ' +
+  'reports not_ready so no orchestrator routes production traffic here.';
 
 /**
  * F-tests-6 absorbed: extract Pool resolution so it is testable as a
@@ -74,10 +91,23 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
   });
 }
 
-// Boot — only executed when this file is the entry point (not when
-// imported by tests).
-if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
-  /* eslint-disable no-console */
+/* eslint-disable no-console */
+/**
+ * v9-M1 T1.3 — the whole boot sequence, so a single top-level `.catch` owns every
+ * failure path. The FIRST statement is the environment guard: it runs before any
+ * `Pool` or `PgBoss` is constructed, because pg-boss's own config assert is a
+ * truthiness check and it hands the config to `new pg.Pool()`, which falls back to
+ * libpq localhost defaults — so a client built before validation can silently connect
+ * to a phantom database (ADR 0008 D2).
+ */
+async function bootServer(): Promise<void> {
+  const logger = createJsonLogger();
+  const bootEnv = validateBootEnvironment(process.env);
+  if (bootEnv.mode === 'ephemeral') {
+    logger.warn({ mode: 'ephemeral', persistence: false }, EPHEMERAL_BANNER);
+  }
+  const warn = (msg: string): void => logger.warn({ component: 'boot' }, msg);
+
   // r4-api-workspace-isolation: the F-dom-5 `LOOPKNOWLEDGE_ACK_NO_AUTH` refuse-to-boot
   // guard is REMOVED. Per-workspace authorization now scopes every /v1 object to
   // the workspace resolved from the API key (cross-workspace access → 404), so
@@ -87,8 +117,8 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   // neither, the server runs in single-"default"-workspace dev mode (no
   // cross-tenant surface). OWASP A01:2021 — closed.
   const port = Number(process.env['PORT'] ?? 8787);
-  const pool = resolvePool({ env: process.env, warn: (msg) => console.warn(msg) });
-  const queue = resolveQueue({ env: process.env, warn: (msg) => console.warn(msg) });
+  const pool = resolvePool({ env: process.env, warn });
+  const queue = resolveQueue({ env: process.env, warn });
 
   const opts: { pool?: Pool; queue?: PgBoss } = {};
   if (pool !== undefined) opts.pool = pool;
@@ -207,5 +237,29 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       error: (obj, msg) => console.error(`[looprag-api] ${msg}`, obj),
     },
   });
-  /* eslint-enable no-console */
 }
+
+// Boot — only executed when this file is the entry point (not when
+// imported by tests).
+if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  bootServer().catch((error: unknown) => {
+    const logger = createJsonLogger();
+    if (error instanceof BootConfigError) {
+      logger.error({ variable: error.variable }, error.message);
+    } else {
+      // EC-15: keep the stack — a bare string conversion of the error would drop it and
+      // make a queue/pool bootstrap failure LESS diagnosable than before this guard.
+      // EC-12: redact both fields; a dependency's error can embed the connection URI.
+      const detail = error instanceof Error ? error.message : `non-Error throw: ${typeof error}`;
+      const stack = error instanceof Error ? (error.stack ?? '') : '';
+      logger.error({ err: redactUri(detail), stack: redactUri(stack) }, 'boot failed');
+    }
+    // EC-1: NEVER terminate the process eagerly here — on a pipe (Docker/k8s/CI) that
+    // discards the buffered
+    // stdout write above, dropping the refusal in exactly the context that made this
+    // defect high-risk. Assigning exitCode lets the event loop drain and exit 1 anyway;
+    // nothing is left running, because the guard fires before any listener/pool/queue.
+    process.exitCode = 1;
+  });
+}
+/* eslint-enable no-console */

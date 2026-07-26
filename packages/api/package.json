@@ -21,7 +21,7 @@
     "test": "vitest run --config vitest.contract.config.ts",
     "test:dogfood": "vitest run --config vitest.dogfood.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "start": "tsx src/server.ts",
+    "start": "node --env-file-if-exists=../../.env --import tsx src/server.ts",
     "worker": "tsx src/worker.ts",
     "smoke": "bash scripts/smoke.sh",
     "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
