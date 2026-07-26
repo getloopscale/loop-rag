@@ -60,14 +60,20 @@ const SHUTDOWN_DEADLINE_MS = 30_000;
  * transient stderr line nobody ingests.
  */
 const CREDENTIAL_PATTERNS: readonly (readonly [RegExp, string])[] = [
-  // URI userinfo. Greedy up to the LAST `@` before the host, so an unencoded `@`
-  // inside the password cannot terminate the match early; `[^/\s]` keeps it from
-  // crossing into the path or spanning separate URIs on one line.
-  [/(postgres(?:ql)?:\/\/)[^/]*@/gi, '$1***@'],
+  // URI userinfo. Anchored on the HOST DELIMITER, not on greed: everything between the
+  // scheme and the LAST `@` that is still followed by a host is userinfo, so an
+  // unencoded `@`, `/` or space inside the password cannot terminate the match early —
+  // while `[^\r\n]` plus the host lookahead keep it from spanning newlines or swallowing
+  // the hostname when a later `@` appears elsewhere on the line (re-review M-7: the
+  // previous `[^/]*@` ate `hostA` out of a two-URI stack frame and collapsed traces).
+  // `[\w+.-]+` covers `postgresql+psycopg2://` and friends.
+  [/([\w+.-]+:\/\/)[^\r\n]*?@(?=[\w.[][^\s@]*(?:[\s/:)\]]|$))/gi, '$1***@'],
   // `?password=` / `&password=` query parameter.
   [/([?&]password=)[^&\s]+/gi, '$1***'],
-  // libpq DSN keyword form: `password=secret` outside a URI.
-  [/(\bpassword=)(?!\*\*\*)[^\s&]+/gi, '$1***'],
+  // libpq DSN keyword form: `password=secret` outside a URI. No idempotence guard —
+  // `(?!\*\*\*)` was itself a bypass, leaving any value that merely STARTS with `***`
+  // untouched (re-review M-6). Re-redacting an already-redacted value is harmless.
+  [/(\bpassword=)[^\s&]+/gi, '$1***'],
   // `PGPASSWORD=secret` as an env assignment.
   [/(\bPGPASSWORD=)[^\s]+/gi, '$1***'],
 ];
