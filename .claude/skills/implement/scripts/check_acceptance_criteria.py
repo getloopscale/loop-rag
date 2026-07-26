@@ -150,6 +150,40 @@ def _changed_files(repo_root: Path, shas: list[str]) -> list[str]:
     return seen
 
 
+#: Files that are generated or append-only by contract. The <= N-line budget in
+#: `rules/architecture.md` is a heuristic about hand-authored SOURCE MODULES; a
+#: lockfile is machine-written, and Unbreakable Rule 6 *requires* CHANGELOG.md to
+#: grow by appending — capping it would set two unbreakable rules against each other.
+_SIZE_BUDGET_EXEMPT_NAMES = frozenset({
+    "CHANGELOG.md",
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock",
+    "bun.lockb",
+    "Cargo.lock",
+    "poetry.lock",
+    "go.sum",
+    "uv.lock",
+    "composer.lock",
+})
+
+
+def _is_size_budget_exempt(rel: str) -> bool:
+    return Path(rel).name in _SIZE_BUDGET_EXEMPT_NAMES
+
+
+def _loc_before(repo_root: Path, rel: str, first_sha: str) -> int | None:
+    """LOC of `rel` at the commit BEFORE `first_sha`. None if it did not exist."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo_root), "show", f"{first_sha}~1:{rel}"],
+            capture_output=True, text=True, timeout=20, check=True,
+        )
+    except (subprocess.SubprocessError, FileNotFoundError):
+        return None
+    return result.stdout.count("\n")
+
+
 def _file_size_limit(criteria: list[Criterion]) -> int:
     for c in criteria:
         if c.category == "file_size":
@@ -181,11 +215,19 @@ def check_acceptance_criteria(
         limit = _file_size_limit(criteria)
         for rel in changed:
             path = repo_root / rel
-            if not path.is_file():
+            if not path.is_file() or _is_size_budget_exempt(rel):
                 continue
             try:
                 loc = sum(1 for _ in path.open(encoding="utf-8", errors="ignore"))
             except OSError:
+                continue
+            # Only flag a REGRESSION this slice introduced. A file that was already
+            # over budget and got smaller is net-negative — precisely what a plan
+            # means by "no net growth allowed". Flagging inherited debt would force
+            # every slice to bundle an unrelated refactor, which
+            # `cycle-roadmap` forbids ("one milestone, one release cut").
+            prior = _loc_before(repo_root, rel, shas[0])
+            if prior is not None and loc <= prior:
                 continue
             if loc > limit:
                 findings.append(Finding(
