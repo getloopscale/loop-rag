@@ -32,6 +32,8 @@ import type PgBoss from 'pg-boss';
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues, resolveQueue } from './server/queue/queue.js';
+import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
+import { createJsonLogger } from './server/shared/logger.js';
 import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
 import { createWebhookDeliveryHandler } from './server/webhooks/webhook-delivery-worker.js';
 import { startReconciler, type ReconcilerHandle } from './server/webhooks/webhook-reconciler.js';
@@ -39,6 +41,51 @@ import { createHttpWebhookSender, realClock } from './server/webhooks/webhook-se
 import { signWebhookBody, verifyWebhookSignature } from './server/webhooks/webhook-signing.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
+
+/**
+ * v9-M1 EC-12 — replace the userinfo of any postgres URI with `***` before it reaches a
+ * log sink. A dependency's own bootstrap error can embed the connection configuration,
+ * and this entrypoint deliberately makes stdout a durable, scraped sink — which would
+ * turn a transient stderr trace nobody ingests into a password in the log store.
+ */
+/**
+ * Credential shapes a connection string can take. Table-driven because the v9-M1
+ * /review defeated a single-pattern version 6 times out of 10: it assumed the
+ * userinfo held no `@`, stopped at whitespace, and knew only the URI form — so an
+ * unencoded `@`, a space in the password, `?password=`, a libpq DSN and a
+ * `PGPASSWORD=` prefix all reached the sink intact.
+ *
+ * EC-12 makes this load-bearing: this milestone routes boot failures through the
+ * DURABLE structured logger, so a leak here is a password in the log store, not a
+ * transient stderr line nobody ingests.
+ */
+const CREDENTIAL_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  // URI userinfo. Anchored on the HOST DELIMITER, not on greed: everything between the
+  // scheme and the LAST `@` that is still followed by a host is userinfo, so an
+  // unencoded `@`, `/` or space inside the password cannot terminate the match early —
+  // while `[^\r\n]` plus the host lookahead keep it from spanning newlines or swallowing
+  // the hostname when a later `@` appears elsewhere on the line (re-review M-7: the
+  // previous `[^/]*@` ate `hostA` out of a two-URI stack frame and collapsed traces).
+  // `[\w+.-]+` covers `postgresql+psycopg2://` and friends.
+  [/([\w+.-]+:\/\/)[^\r\n]*?@(?=[\w.[][^\s@]*(?:[\s/:)\]]|$))/gi, '$1***@'],
+  // `?password=` / `&password=` query parameter.
+  [/([?&]password=)[^&\s]+/gi, '$1***'],
+  // libpq DSN keyword form: `password=secret` outside a URI. No idempotence guard —
+  // `(?!\*\*\*)` was itself a bypass, leaving any value that merely STARTS with `***`
+  // untouched (re-review M-6). Re-redacting an already-redacted value is harmless.
+  [/(\bpassword=)[^\s&]+/gi, '$1***'],
+  // `PGPASSWORD=secret` as an env assignment.
+  [/(\bPGPASSWORD=)[^\s]+/gi, '$1***'],
+];
+
+export const redactUri = (text: string): string =>
+  CREDENTIAL_PATTERNS.reduce((acc, [pattern, replacement]) => acc.replace(pattern, replacement), text);
+
+/** Emitted once at boot when the ephemeral opt-in is honored (ADR 0008 D4). */
+const EPHEMERAL_BANNER =
+  '[looprag-api] EPHEMERAL MODE — LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE is set, so this ' +
+  'process runs on in-memory stores. Every write is lost on restart, and /v1/healthz/ready ' +
+  'reports not_ready so no orchestrator routes production traffic here.';
 
 /**
  * F-tests-6 absorbed: extract Pool resolution so it is testable as a
@@ -50,12 +97,21 @@ const SHUTDOWN_DEADLINE_MS = 30_000;
  */
 export interface ResolvePoolDeps {
   readonly env: NodeJS.ProcessEnv;
+  /**
+   * The URI already validated (and trimmed) by `validateBootEnvironment`. The boot
+   * path passes it so the pool is built from the value the guard actually checked.
+   * Without it `resolvePool` re-read the raw env var, which made the guard's trim
+   * dead code and let the two paths drift — a validated value nobody consumes is a
+   * validation that does not exist (review H-2). Optional so the many test call
+   * sites that only inject `env` keep working.
+   */
+  readonly uri?: string;
   readonly warn: (msg: string) => void;
   readonly buildPool?: (config: PoolConfig) => Pool;
 }
 
 export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
-  const pgUri = deps.env['LOOPRAG_PG_URI'];
+  const pgUri = deps.uri ?? deps.env['LOOPRAG_PG_URI'];
   if (pgUri === undefined || pgUri === '') {
     deps.warn(
       '[looprag-api] LOOPRAG_PG_URI not set — using in-memory store (data will NOT persist across restarts).',
@@ -74,10 +130,23 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
   });
 }
 
-// Boot — only executed when this file is the entry point (not when
-// imported by tests).
-if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
-  /* eslint-disable no-console */
+/* eslint-disable no-console */
+/**
+ * v9-M1 T1.3 — the whole boot sequence, so a single top-level `.catch` owns every
+ * failure path. The FIRST statement is the environment guard: it runs before any
+ * `Pool` or `PgBoss` is constructed, because pg-boss's own config assert is a
+ * truthiness check and it hands the config to `new pg.Pool()`, which falls back to
+ * libpq localhost defaults — so a client built before validation can silently connect
+ * to a phantom database (ADR 0008 D2).
+ */
+async function bootServer(): Promise<void> {
+  const logger = createJsonLogger();
+  const bootEnv = validateBootEnvironment(process.env);
+  if (bootEnv.mode === 'ephemeral') {
+    logger.warn({ mode: 'ephemeral', persistence: false }, EPHEMERAL_BANNER);
+  }
+  const warn = (msg: string): void => logger.warn({ component: 'boot' }, msg);
+
   // r4-api-workspace-isolation: the F-dom-5 `LOOPRAG_ACK_NO_AUTH` refuse-to-boot
   // guard is REMOVED. Per-workspace authorization now scopes every /v1 object to
   // the workspace resolved from the API key (cross-workspace access → 404), so
@@ -87,10 +156,22 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   // neither, the server runs in single-"default"-workspace dev mode (no
   // cross-tenant surface). OWASP A01:2021 — closed.
   const port = Number(process.env['PORT'] ?? 8787);
-  const pool = resolvePool({ env: process.env, warn: (msg) => console.warn(msg) });
-  const queue = resolveQueue({ env: process.env, warn: (msg) => console.warn(msg) });
+  // `pgUri` lives only on the persistent branch of the discriminated union, so narrow
+  // rather than reach: in ephemeral mode there is no validated URI to pass and
+  // resolvePool correctly falls through to its no-pool path.
+  const pool = resolvePool({
+    env: process.env,
+    ...(bootEnv.mode === 'persistent' ? { uri: bootEnv.pgUri } : {}),
+    warn,
+  });
+  const queue = resolveQueue({ env: process.env, warn });
 
-  const opts: { pool?: Pool; queue?: PgBoss } = {};
+  // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
+  // operator who sets both the URI and the opt-in gets a real Pool AND a 503, and that
+  // precedence is deliberate (ADR 0008 D5).
+  const opts: { pool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
+    ephemeral: bootEnv.mode === 'ephemeral',
+  };
   if (pool !== undefined) opts.pool = pool;
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
@@ -167,7 +248,7 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
     () =>
       new Promise<void>((resolve) => {
         server.close((err) => {
-          if (err) console.error('[looprag-api] server.close() failed during shutdown:', err);
+          if (err) console.error('[looprag-api] server.close() failed during shutdown:', redactUri(String(err)));
           resolve();
         });
       }),
@@ -186,7 +267,7 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       try {
         await queue.stop();
       } catch (err) {
-        console.error('[looprag-api] queue.stop() failed during shutdown:', err);
+        console.error('[looprag-api] queue.stop() failed during shutdown:', redactUri(String(err)));
       }
     });
   }
@@ -195,7 +276,7 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       try {
         await pool.end();
       } catch (err) {
-        console.error('[looprag-api] pool.end() failed during shutdown:', err);
+        console.error('[looprag-api] pool.end() failed during shutdown:', redactUri(String(err)));
       }
     });
   }
@@ -207,5 +288,29 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
       error: (obj, msg) => console.error(`[looprag-api] ${msg}`, obj),
     },
   });
-  /* eslint-enable no-console */
 }
+
+// Boot — only executed when this file is the entry point (not when
+// imported by tests).
+if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
+  bootServer().catch((error: unknown) => {
+    const logger = createJsonLogger();
+    if (error instanceof BootConfigError) {
+      logger.error({ variable: error.variable }, error.message);
+    } else {
+      // EC-15: keep the stack — a bare string conversion of the error would drop it and
+      // make a queue/pool bootstrap failure LESS diagnosable than before this guard.
+      // EC-12: redact both fields; a dependency's error can embed the connection URI.
+      const detail = error instanceof Error ? error.message : `non-Error throw: ${typeof error}`;
+      const stack = error instanceof Error ? (error.stack ?? '') : '';
+      logger.error({ err: redactUri(detail), stack: redactUri(stack) }, 'boot failed');
+    }
+    // EC-1: NEVER terminate the process eagerly here — on a pipe (Docker/k8s/CI) that
+    // discards the buffered
+    // stdout write above, dropping the refusal in exactly the context that made this
+    // defect high-risk. Assigning exitCode lets the event loop drain and exit 1 anyway;
+    // nothing is left running, because the guard fires before any listener/pool/queue.
+    process.exitCode = 1;
+  });
+}
+/* eslint-enable no-console */

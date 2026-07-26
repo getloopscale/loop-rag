@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-from mini_review import _compute_verdict, run_mini_review
+from mini_review import _compute_verdict, default_output_dir, run_mini_review
 
 
 # ---------- verdict aggregation ----------------------------------------
@@ -261,3 +261,26 @@ def test_report_filename_format(tmp_path: Path) -> None:
     assert report_path.name.startswith("alpha-phase1-review-")
     assert report_path.name.endswith(".md")
     assert report_path.parent == output_dir
+
+
+def test_default_output_dir_follows_a_dot_claude_nested_knowledge_base(tmp_path: Path) -> None:
+    """The default output dir must track where knowledge-base actually lives.
+
+    Regression: the default was the bare `knowledge-base/mini-reviews`, so in a repo
+    whose knowledge-base is nested at `.claude/knowledge-base/` the phase-boundary
+    report was written to a NEW top-level `knowledge-base/` directory — invisible to
+    every consumer that reads `.claude/knowledge-base/`, and untracked clutter at the
+    repo root. Same class as the plan-confidence citation resolver: a default that
+    assumes one of two legal layouts.
+    """
+    nested = tmp_path / ".claude" / "knowledge-base"
+    nested.mkdir(parents=True)
+
+    assert default_output_dir(tmp_path) == nested / "mini-reviews"
+
+
+def test_default_output_dir_falls_back_to_root_layout(tmp_path: Path) -> None:
+    """A repo with a root-level knowledge-base keeps the original behaviour."""
+    (tmp_path / "knowledge-base").mkdir()
+
+    assert default_output_dir(tmp_path) == tmp_path / "knowledge-base" / "mini-reviews"
