@@ -101,7 +101,7 @@ não escondida.** Guardrails satélite: nenhuma dimensão regride abaixo da nota
 
 ---
 
-## M0 — [ ] Consertar o pacote publicado + honrar o contrato de dependências opcionais
+## M0 — [x] Consertar o pacote publicado + honrar o contrato de dependências opcionais
 
 **Objective:** Fechar o único defeito da auditoria que **já está quebrado para quem instala do registry**,
 e o contrato de `optionalDependencies` que é falso hoje. `packages/mcp/src/tools.ts:3` importa
