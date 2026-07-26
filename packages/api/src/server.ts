@@ -48,8 +48,32 @@ const SHUTDOWN_DEADLINE_MS = 30_000;
  * and this entrypoint deliberately makes stdout a durable, scraped sink — which would
  * turn a transient stderr trace nobody ingests into a password in the log store.
  */
+/**
+ * Credential shapes a connection string can take. Table-driven because the v9-M1
+ * /review defeated a single-pattern version 6 times out of 10: it assumed the
+ * userinfo held no `@`, stopped at whitespace, and knew only the URI form — so an
+ * unencoded `@`, a space in the password, `?password=`, a libpq DSN and a
+ * `PGPASSWORD=` prefix all reached the sink intact.
+ *
+ * EC-12 makes this load-bearing: this milestone routes boot failures through the
+ * DURABLE structured logger, so a leak here is a password in the log store, not a
+ * transient stderr line nobody ingests.
+ */
+const CREDENTIAL_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  // URI userinfo. Greedy up to the LAST `@` before the host, so an unencoded `@`
+  // inside the password cannot terminate the match early; `[^/\s]` keeps it from
+  // crossing into the path or spanning separate URIs on one line.
+  [/(postgres(?:ql)?:\/\/)[^/]*@/gi, '$1***@'],
+  // `?password=` / `&password=` query parameter.
+  [/([?&]password=)[^&\s]+/gi, '$1***'],
+  // libpq DSN keyword form: `password=secret` outside a URI.
+  [/(\bpassword=)(?!\*\*\*)[^\s&]+/gi, '$1***'],
+  // `PGPASSWORD=secret` as an env assignment.
+  [/(\bPGPASSWORD=)[^\s]+/gi, '$1***'],
+];
+
 export const redactUri = (text: string): string =>
-  text.replace(/(postgres(?:ql)?:\/\/)[^@\s]*@/gi, '$1***@');
+  CREDENTIAL_PATTERNS.reduce((acc, [pattern, replacement]) => acc.replace(pattern, replacement), text);
 
 /** Emitted once at boot when the ephemeral opt-in is honored (ADR 0008 D4). */
 const EPHEMERAL_BANNER =
@@ -67,12 +91,21 @@ const EPHEMERAL_BANNER =
  */
 export interface ResolvePoolDeps {
   readonly env: NodeJS.ProcessEnv;
+  /**
+   * The URI already validated (and trimmed) by `validateBootEnvironment`. The boot
+   * path passes it so the pool is built from the value the guard actually checked.
+   * Without it `resolvePool` re-read the raw env var, which made the guard's trim
+   * dead code and let the two paths drift — a validated value nobody consumes is a
+   * validation that does not exist (review H-2). Optional so the many test call
+   * sites that only inject `env` keep working.
+   */
+  readonly uri?: string;
   readonly warn: (msg: string) => void;
   readonly buildPool?: (config: PoolConfig) => Pool;
 }
 
 export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
-  const pgUri = deps.env['THEORAG_PG_URI'];
+  const pgUri = deps.uri ?? deps.env['THEORAG_PG_URI'];
   if (pgUri === undefined || pgUri === '') {
     deps.warn(
       '[@usetheo/rag-api] THEORAG_PG_URI not set — using in-memory store (data will NOT persist across restarts).',
@@ -117,7 +150,14 @@ async function bootServer(): Promise<void> {
   // neither, the server runs in single-"default"-workspace dev mode (no
   // cross-tenant surface). OWASP A01:2021 — closed.
   const port = Number(process.env['PORT'] ?? 8787);
-  const pool = resolvePool({ env: process.env, warn });
+  // `pgUri` lives only on the persistent branch of the discriminated union, so narrow
+  // rather than reach: in ephemeral mode there is no validated URI to pass and
+  // resolvePool correctly falls through to its no-pool path.
+  const pool = resolvePool({
+    env: process.env,
+    ...(bootEnv.mode === 'persistent' ? { uri: bootEnv.pgUri } : {}),
+    warn,
+  });
   const queue = resolveQueue({ env: process.env, warn });
 
   // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
@@ -202,7 +242,7 @@ async function bootServer(): Promise<void> {
     () =>
       new Promise<void>((resolve) => {
         server.close((err) => {
-          if (err) console.error('[@usetheo/rag-api] server.close() failed during shutdown:', err);
+          if (err) console.error('[@usetheo/rag-api] server.close() failed during shutdown:', redactUri(String(err)));
           resolve();
         });
       }),
@@ -221,7 +261,7 @@ async function bootServer(): Promise<void> {
       try {
         await queue.stop();
       } catch (err) {
-        console.error('[@usetheo/rag-api] queue.stop() failed during shutdown:', err);
+        console.error('[@usetheo/rag-api] queue.stop() failed during shutdown:', redactUri(String(err)));
       }
     });
   }
@@ -230,7 +270,7 @@ async function bootServer(): Promise<void> {
       try {
         await pool.end();
       } catch (err) {
-        console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', err);
+        console.error('[@usetheo/rag-api] pool.end() failed during shutdown:', redactUri(String(err)));
       }
     });
   }
