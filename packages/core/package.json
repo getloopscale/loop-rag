@@ -165,7 +165,7 @@
     "drizzle-orm": "^0.45.0",
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "^2.0.2",
-    "js-yaml": "4.2.0",
+    "js-yaml": "4.3.0",
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",
