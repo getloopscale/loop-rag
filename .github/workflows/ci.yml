@@ -47,6 +47,17 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Typecheck (every package)
+        # `packages/api` genuinely needs > 2 GB to typecheck (measured locally:
+        # 2.17 GB peak RSS). The runner's default V8 old-space cap is ~1 GB, so
+        # `tsc --noEmit` died with `FATAL ERROR: Ineffective mark-compacts near
+        # heap limit` / exit 134 at ~984 MB — a red CI on `develop` since
+        # 2026-07-21 that had nothing to do with the code being checked.
+        # 4 GB leaves headroom over the measured peak without starving the
+        # shared self-hosted runner.
+        # The 2.17 GB itself is a smell for a 20k-LoC package; splitting the
+        # api tsconfig into project references is tracked separately.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm -r typecheck
 
       - name: Unit + contract suites (every package — includes looprag-mcp)
