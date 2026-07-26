@@ -16,3 +16,7 @@ export {
   createOpenAITranscriptionProvider,
   type OpenAITranscriptionOptions,
 } from './openai-transcription-provider.js';
+
+// ADR 0007 — a caller of this subpath must be able to `instanceof` the typed
+// failure this subpath can throw, without reaching into `_internal/`.
+export { OptionalDependencyMissingError } from '../_internal/load-optional-module.js';
