@@ -188,3 +188,32 @@ describe('resolvePool consumes the validated URI (review H-2)', () => {
     expect(seen?.connectionString).toBe('postgres://fallback@host/db');
   });
 });
+
+describe('redactUri — shapes the table-driven version still let through (re-review M-6/M-7)', () => {
+  // The re-review ran 41 probes against the five-pattern version and broke 6. Four are
+  // leaks; the fifth and sixth are OVER-redaction, which is its own defect — a pattern
+  // greedy enough to be safe but which eats a hostname has traded one failure for another.
+  it.each([
+    ['a value that itself starts with ***', 'password=***hunter2', 'hunter2'],
+    ['unencoded / in password, with path', 'postgres://u:p/ss@host/db', 'p/ss'],
+    ['unencoded / in password, no path', 'postgres://u:p/ss@host', 'p/ss'],
+    ['scheme with +driver suffix', 'postgresql+psycopg2://u:hunter2@host/db', 'hunter2'],
+  ])('redacts %s', (_label, input, secret) => {
+    expect(redactUri(input)).not.toContain(secret);
+  });
+
+  it('does not swallow a hostname between two @ signs (over-redaction)', () => {
+    const line = 'at Pool.connect (postgres://u:p@hostA) then retry at other@hostB';
+    const out = redactUri(line);
+    expect(out).not.toContain(':p@');   // credential gone
+    expect(out).toContain('hostA');     // diagnostic intact
+    expect(out).toContain('hostB');
+  });
+
+  it('does not span newlines — a stack trace keeps its frames', () => {
+    const trace = 'postgres://u:p@host\n  at frameOne\n  at frameTwo@internal';
+    const out = redactUri(trace);
+    expect(out.split('\n')).toHaveLength(3);
+    expect(out).toContain('frameOne');
+  });
+});
