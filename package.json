@@ -14,7 +14,8 @@
   },
   "pnpm": {
     "overrides": {
-      "esbuild@>=0.17.0 <0.28.1": ">=0.28.1"
+      "esbuild@>=0.17.0 <0.28.1": ">=0.28.1",
+      "brace-expansion@2": "2.1.2"
     }
   },
   "scripts": {
