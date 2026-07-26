@@ -112,7 +112,7 @@ Per `.claude/rules/architecture.md`:
 
 **Rationale:** `Blueprint §"Coverage Corner 3 — Tools"` measured 0/18 peers shipping any CVE suppression file (`.nsprc`, `audit-ci.json`, `.snyk`, `.trivyignore` — all absent corpus-wide) against 8 shipping auto-bump policy; `.claude/knowledge-base/references/bullmq/renovate.json` explicitly pairs `"rangeStrategy": "pin"` with `:enableVulnerabilityAlerts`, which is precisely theo-rag's situation (exact pin + open advisory). `.claude/rules/deps-audit-allowlist.txt` states it is for CVEs that cannot be fixed within the iteration; a patch bump inside the same major is fixable by definition.
 
-**Alternatives considered:** (i) allowlist with a sunset date — rejected: it spends a sunset-tracked exemption plus a CHANGELOG entry to avoid a one-token change, strictly more expensive in effort and audit debt. (ii) Loosen the pin to `^4.2.0` so a lockfile refresh eventually carries the fix — rejected: 2/2 of the JS peers that take a YAML runtime dependency pin exactly (`nango` `4.1.1`, `superglue` `4.2.0`), and reproducibility of a published package is worth more than automatic drift. (iii) Do nothing, since `JSON_SCHEMA` already neutralises the merge-key vector — rejected: it leaves an undefended lead, which is the whole subject of issue #128.
+**Alternatives considered:** (i) allowlist with a sunset date — rejected: it spends a sunset-tracked exemption plus a CHANGELOG entry to avoid a one-token change, strictly more expensive in effort and audit debt. (ii) Loosen the pin to `^4.2.0` so a lockfile refresh eventually carries the fix — rejected: 2/2 of the JS peers that take a YAML runtime dependency pin exactly (`nango` `4.1.1`, `superglue` `4.2.0`), and reproducibility of a published package is worth more than automatic drift. (iii) Do nothing, since `JSON_SCHEMA` already neutralises the merge-key vector — rejected: it leaves an undefended lead, which is the whole subject of issue #128. (iv) Move to `js-yaml@5.x` — **`5.2.2` is the current `latest` dist-tag, measured against the npm registry on 2026-07-26 during `/deps-audit`** (neither the blueprint nor this plan's v1.0 had observed that a 5.x line exists; the advisory's "patched in 4.3.0" wording was the only version signal either document used). Rejected for this slice: the advisory is fully remediated at `4.3.0` (OSV reports zero vulnerabilities for `js-yaml@4.3.0`), whereas a major move would re-open the `JSON_SCHEMA` constant contract that ADR D3's facade is built on — a larger slice than issue #128 scopes. Recorded here so the deferral is a deliberate decision rather than an unnoticed omission; see `.claude/knowledge-base/audits/issue-128-js-yaml-safe-schema-deps-audit-2026-07-26.md`.
 
 **Consequences:** The bump must be *verified* against a baseline oracle rather than assumed safe (D2). `@types/js-yaml` (`^4.0.9`) is a caret range and needs no change.
 
@@ -180,10 +180,10 @@ Per `.claude/rules/architecture.md`:
 
 ## Unresolved Questions
 
-- **Q1 — Is `js-yaml@4.3.0` behavior-compatible for the 12-construct OKF corpus?** Unanswerable until the install runs; that is the entire point of T0.1 → T1.1. If the oracle diffs, the plan halts at T1.1 and the finding is filed as a new issue rather than absorbed silently.
-- **Q2 — Does the repository's semgrep SAST pass already flag this call site?** `.github/workflows/security-sast.yml` runs `p/typescript`, `p/javascript` and `p/owasp-top-ten` with `--error`. Whether any ruleset contains a js-yaml schema rule was outside the discovery budget (`Blueprint §"What could NOT be verified"` item 2). If such a rule exists and is silent today, that is itself worth knowing. **This plan does not modify `.github/` under any circumstance** — the check is observational only, deferred to a follow-up.
-- **Q3 — Should `parseOkfFrontmatter` emit a runtime signal on the fail-closed path?** Silent data loss is the bug class this plan defends against, yet the parser degrades to `{ type: 'concept' }` with no log line or counter (`okf-frontmatter.ts:60-62`). Adding observability is genuinely valuable and genuinely out of scope for a slice the issue itself framed as "fatia própria, pequena". Deferred; recorded here so the next planner does not have to rediscover it.
-- **Q4 — Do any `packages/*/tests/**` files already import `js-yaml`?** A source grep found none, but the ban in `eslint.tests.config.ts` is the first rule ever applied to that path set for this import. T4.1's `pnpm -r lint` run is the authoritative answer; the plan pre-commits to triaging whatever it finds rather than to a predicted count.
+- Q1 — **Is `js-yaml@4.3.0` behavior-compatible for the 12-construct OKF corpus?** Unanswerable until the install runs; that is the entire point of T0.1 → T1.1. If the oracle diffs, the plan halts at T1.1 and the finding is filed as a new issue rather than absorbed silently.
+- Q2 — **Does the repository's semgrep SAST pass already flag this call site?** `.github/workflows/security-sast.yml` runs `p/typescript`, `p/javascript` and `p/owasp-top-ten` with `--error`. Whether any ruleset contains a js-yaml schema rule was outside the discovery budget (`Blueprint §"What could NOT be verified"` item 2). If such a rule exists and is silent today, that is itself worth knowing. **This plan does not modify `.github/` under any circumstance** — the check is observational only, deferred to a follow-up.
+- Q3 — **Should `parseOkfFrontmatter` emit a runtime signal on the fail-closed path?** Silent data loss is the bug class this plan defends against, yet the parser degrades to `{ type: 'concept' }` with no log line or counter (`okf-frontmatter.ts:60-62`). Adding observability is genuinely valuable and genuinely out of scope for a slice the issue itself framed as "fatia própria, pequena". Deferred; recorded here so the next planner does not have to rediscover it.
+- Q4 — **Do any `packages/*/tests/**` files already import `js-yaml`?** A source grep found none, but the ban in `eslint.tests.config.ts` is the first rule ever applied to that path set for this import. T4.1's `pnpm -r lint` run is the authoritative answer; the plan pre-commits to triaging whatever it finds rather than to a predicted count.
 
 ## Dependency Graph
 
@@ -303,9 +303,7 @@ VERIFY:  pnpm --filter @usetheo/rag test -- okf-parse-oracle
 
 #### Concurrency tests
 
-```
 (none — single-threaded)
-```
 
 `parseOkfFrontmatter` is a pure synchronous function over a string; the oracle adds no shared state, no async, and no I/O. The word "concurrent" appears in this plan only in reference to the *other agent's* v9-M0 run, which is a working-tree hazard (see `## Drawbacks & Risks`), not a runtime concurrency property of this code.
 
@@ -316,9 +314,9 @@ VERIFY:  pnpm --filter @usetheo/rag test -- okf-parse-oracle
 - [ ] The `date-like-timestamp` entry's `expected.okf.timestamp` is the **string** `"2024-01-01"`, not an ISO datetime
 - [ ] The oracle test imports `parseOkfFrontmatter` and does **not** import `js-yaml`
 - [ ] `git log -1 --format=%H -- packages/core/package.json` is unchanged by this task (the oracle precedes the bump)
-- [ ] Pass: complexity — the oracle test has cyclomatic complexity ≤ 10
+- [ ] Pass: complexity — the oracle test has cyclomatic complexity ≤ 10 (one `for` over the 12 corpus entries, no nested branching); verified by reading the file, which is under 20 lines
 - [ ] Pass: lint — `pnpm --filter @usetheo/rag lint` zero warnings on changed files
-- [ ] Pass: size — every changed file ≤ 500 lines (`.claude/rules/architecture.md`)
+- [ ] Pass: size — every changed file ≤ 500 lines, measured by `wc -l` over the paths listed by `git diff --name-only` (`.claude/rules/architecture.md`)
 
 #### DoD
 
@@ -415,9 +413,7 @@ VERIFY:  pnpm --filter @usetheo/rag test && pnpm --filter @usetheo/rag typecheck
 
 #### Concurrency tests
 
-```
 (none — single-threaded)
-```
 
 The change is a manifest edit; no runtime code path, shared state, or async boundary is introduced.
 
@@ -426,12 +422,12 @@ The change is a manifest edit; no runtime code path, shared state, or async boun
 - [ ] `packages/core/package.json` declares `"js-yaml": "4.3.0"` with **no** caret or tilde
 - [ ] `packages/core/package.json:181` (`@types/js-yaml`) is byte-identical to before
 - [ ] `pnpm why js-yaml` reports exactly one resolved version, `4.3.0`
-- [ ] The Phase 0 oracle passes unchanged — all 12 entries match the committed snapshot
+- [ ] The Phase 0 oracle passes unchanged — all 12 entries match the committed snapshot; `pnpm --filter @usetheo/rag test -- okf-parse-oracle` exits 0
 - [ ] The snapshot file `okf-parse-baseline.json` is **not modified** by this task (`git diff --stat` shows it untouched)
 - [ ] `npm audit` / `/deps-audit` reports no HIGH or CRITICAL advisory on `js-yaml`
 - [ ] `CHANGELOG.md` gains an `[Unreleased] § Security` entry naming GHSA-52cp-r559-cp3m
 - [ ] Pass: lint — `pnpm -r lint` zero new warnings
-- [ ] Pass: size — every changed file ≤ 500 lines
+- [ ] Pass: size — every changed file ≤ 500 lines, measured by `wc -l` over the paths listed by `git diff --name-only`
 
 #### DoD
 
@@ -546,9 +542,7 @@ VERIFY:  pnpm --filter @usetheo/rag test -- okf-frontmatter
 
 #### Concurrency tests
 
-```
 (none — single-threaded)
-```
 
 Pure synchronous parse assertions; no shared state, no async, no I/O.
 
@@ -558,8 +552,8 @@ Pure synchronous parse assertions; no shared state, no async, no I/O.
 - [ ] The case formerly named `does NOT execute an unsafe YAML tag (js-yaml safe-load)` is renamed to describe unknown-tag rejection and carries a comment stating it is not a schema guard
 - [ ] Both new cases were observed **RED** with the `schema:` argument removed, and **GREEN** with it restored (mutation check recorded in the commit body)
 - [ ] Neither new case imports `js-yaml` or references a schema constant
-- [ ] All 7 pre-existing cases still pass
-- [ ] Pass: complexity — every changed file has cyclomatic complexity ≤ 10
+- [ ] All 7 pre-existing cases still pass — `pnpm --filter @usetheo/rag test -- okf-frontmatter` reports 9 passed / 0 failed
+- [ ] Pass: complexity — every changed file has cyclomatic complexity ≤ 10 (no nested conditional is introduced by any task); verified by reading each path in `git diff --name-only`
 - [ ] Pass: lint — `pnpm --filter @usetheo/rag lint` zero warnings
 - [ ] Pass: size — `okf-frontmatter.test.ts` ≤ 500 lines
 
@@ -693,9 +687,7 @@ VERIFY:  pnpm --filter @usetheo/rag test -- safe-yaml okf-frontmatter okf-parse-
 
 #### Concurrency tests
 
-```
 (none — single-threaded)
-```
 
 `parseYamlSafely` is a pure synchronous function with no captured state, no module-level mutable variable, and no async boundary. Two concurrent callers share nothing.
 
@@ -707,12 +699,12 @@ VERIFY:  pnpm --filter @usetheo/rag test -- safe-yaml okf-frontmatter okf-parse-
 - [ ] `grep -rn "from 'js-yaml'" packages/*/src` returns exactly one hit, and it is the facade
 - [ ] `parseOkfFrontmatter`'s exported signature is byte-identical to before; the three API call sites are unmodified
 - [ ] The facade is **not** exported from `packages/core/src/index.ts` or any `domain/*/index.ts` barrel
-- [ ] The T0.1 oracle passes with all 12 entries unchanged
-- [ ] The two T2.1 assertions pass
-- [ ] Pass: complexity — every changed file has cyclomatic complexity ≤ 10
-- [ ] Pass: coverage — the facade has 100% line coverage (it is a critical path)
+- [ ] The T0.1 oracle passes with all 12 entries unchanged — `pnpm --filter @usetheo/rag test -- okf-parse-oracle` exits 0
+- [ ] The two T2.1 assertions pass — `pnpm --filter @usetheo/rag test -- okf-frontmatter` exits 0
+- [ ] Pass: complexity — every changed file has cyclomatic complexity ≤ 10 (no nested conditional is introduced by any task); verified by reading each path in `git diff --name-only`
+- [ ] Pass: coverage — the facade has 100% line coverage (it is a critical path), reported by an explicit `pnpm --filter @usetheo/rag test -- --coverage safe-yaml` run. NOTE: `vitest.contract.config.ts` sets `coverage: { enabled: false }`, so this is a deliberate one-off invocation, not something the default `test` script reports
 - [ ] Pass: lint — `pnpm --filter @usetheo/rag lint` zero warnings
-- [ ] Pass: size — every changed file ≤ 500 lines
+- [ ] Pass: size — every changed file ≤ 500 lines, measured by `wc -l` over the paths listed by `git diff --name-only`
 
 #### DoD
 
@@ -820,9 +812,7 @@ The four REDs are executed as the step-5 mutation check and their outcome is rec
 
 #### Concurrency tests
 
-```
 (none — single-threaded)
-```
 
 Lint configuration; no runtime code path is added.
 
@@ -834,9 +824,9 @@ Lint configuration; no runtime code path is added.
 - [ ] `eslint.config.ts:40-49` (the `*.test*.ts` relax block) does **not** contain `no-restricted-imports`
 - [ ] `eslint.tests.config.ts` contains **no** exemption block
 - [ ] No `/* eslint-disable no-restricted-imports */` comment exists anywhere in the repository
-- [ ] The four mutation checks were executed and their results recorded in the commit body
+- [ ] The four mutation checks were executed and their results recorded in the commit body — `git log -1 --format=%B` contains four lines matching `MUTATION:`
 - [ ] `pnpm -r lint` exits 0 on the clean tree
-- [ ] Pass: size — every changed file ≤ 500 lines
+- [ ] Pass: size — every changed file ≤ 500 lines, measured by `wc -l` over the paths listed by `git diff --name-only`
 
 #### DoD
 
@@ -951,9 +941,7 @@ VERIFY:  pnpm --filter @usetheo/rag test -- yaml-import-boundary
 
 #### Concurrency tests
 
-```
 (none — single-threaded)
-```
 
 The test reads files and matches strings; no shared state, no async coordination beyond vitest's own file I/O.
 
@@ -961,15 +949,15 @@ The test reads files and matches strings; no shared state, no async coordination
 
 - [ ] `packages/core/tests/contract/yaml-import-boundary.contract.test.ts` exists and is **collected** by `pnpm --filter @usetheo/rag test` (confirmed in the collected-test list)
 - [ ] `packages/core/vitest.contract.config.ts` `include` contains `tests/contract/**/*.test.ts`
-- [ ] The test asserts the importer set **equals** exactly the facade path (not a count threshold)
-- [ ] The test asserts a scanned-file-count floor so an empty glob cannot pass vacuously
+- [ ] The test asserts the importer set **equals** exactly the facade path (not a count threshold) — the source contains `toEqual([FACADE])` and contains no `toBeLessThan`
+- [ ] The test asserts a scanned-file-count floor so an empty glob cannot pass vacuously — the source contains `expect(files.length).toBeGreaterThan(50)`
 - [ ] The test excludes `node_modules/`, `dist/` and `.claude/knowledge-base/references/`
 - [ ] The test does **not** import `js-yaml` (it would violate the T4.1 ban on `tests/**`)
-- [ ] Both mutation checks (steps 3 and 4) were executed and recorded in the commit body
-- [ ] The collected-test list gained exactly one file
-- [ ] Pass: complexity — cyclomatic complexity ≤ 10
+- [ ] Both mutation checks (steps 3 and 4) were executed and recorded in the commit body — `git log -1 --format=%B` contains two lines matching `MUTATION:`
+- [ ] The collected-test list gained exactly one file — the `vitest list` line count increases by exactly 1 across the config edit
+- [ ] Pass: complexity — cyclomatic complexity ≤ 10 (one `for` over the scanned files, one regex test per file); verified by reading the file
 - [ ] Pass: lint — `pnpm -r lint` zero warnings
-- [ ] Pass: size — every changed file ≤ 500 lines
+- [ ] Pass: size — every changed file ≤ 500 lines, measured by `wc -l` over the paths listed by `git diff --name-only`
 
 #### DoD
 
@@ -1083,12 +1071,12 @@ Failure-scenario pass (the `## Failure scenarios` rows are install-time and muta
 
 ### Acceptance Criteria
 
-- [ ] All test suites green (unit + contract + integration)
+- [ ] All test suites green (unit + contract + integration) — `pnpm -r test` exits 0 and `pnpm -r test:integration` exits 0
 - [ ] Coverage ≥ 90% on changed files; the facade at 100% (critical path)
-- [ ] Zero type errors
-- [ ] Zero lint warnings across **both** eslint passes in every package
+- [ ] Zero type errors — `pnpm -r typecheck` exits 0
+- [ ] Zero lint warnings across **both** eslint passes in every package — `pnpm -r lint` exits 0
 - [ ] `pnpm --filter @usetheo/rag test:pack` green — the published package still resolves `js-yaml@4.3.0`
-- [ ] The four-step mutation matrix above was executed on the final tree, each step produced the expected RED, and all four were reverted
+- [ ] The four-step mutation matrix above was executed on the final tree, each step produced the expected RED, and all four were reverted; `git status --porcelain` prints nothing afterwards
 - [ ] Failure scenarios green — every row of `## Failure scenarios` was either exercised (install-time rows, during T1.1) or is documented as a halt condition that did not fire
 - [ ] `git status --porcelain` clean; no scratch or mutation file survives
 - [ ] `git diff --stat origin/develop -- .github/` is empty
@@ -1099,3 +1087,38 @@ Failure-scenario pass (the `## Failure scenarios` rows are install-time and muta
 2. Fix every plan-caused failure before declaring the plan complete.
 3. Re-run the full chain to confirm.
 4. Pre-existing issues are logged in the PR description and do **not** block completion — with one exception: a pre-existing `js-yaml` import discovered by T4.1 in any package **is** in scope, because it is the exact defect this plan exists to close (Unresolved Question Q4).
+
+## Absorbed MUST-FIX items (from /edge-case-plan)
+
+### EC-1 (auto-absorbed): The oracle's JSON import form does not compile in this package
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T0.1
+- **Family:** Format
+- **Scenario:** T0.1's `#### Pseudo-code` specifies `import baseline from './fixtures/okf-parse-baseline.json'`. Measured: `packages/core/package.json` declares `"type": "module"`, and `packages/core/tsconfig.contract.json` sets `"module": "nodenext"` + `"verbatimModuleSyntax": true`. Under `nodenext` in an ESM file, TypeScript requires a JSON import attribute (`with { type: 'json' }`); Node ESM requires the same at runtime. `resolveJsonModule: true` is present but does **not** waive the attribute. There are **zero** existing JSON imports under `packages/core/src` to copy the house form from.
+- **Impact:** T0.1's DoD line `pnpm --filter @usetheo/rag typecheck` fails, blocking Phase 0 — the one task the plan says cannot be reordered. The implementer discovers this only after writing the fixture.
+- **Suggested fix:** In T0.1 `#### Pseudo-code`, load the snapshot the way the house contract template already does — `JSON.parse(readFileSync(new URL('./fixtures/okf-parse-baseline.json', import.meta.url), 'utf8'))` — or, if a static import is preferred, write it as `import baseline from './fixtures/okf-parse-baseline.json' with { type: 'json' };`.
+
+### EC-2 (auto-absorbed): T4.2's "RED = not collected" is vacuous — `passWithNoTests: true` makes it exit 0
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T4.2
+- **Family:** State
+- **Scenario:** T4.2 step 1 and its `#### TDD` block define the first RED as "not collected: the include glob is missing, so the run reports zero matching tests". Measured: `packages/core/vitest.contract.config.ts` sets `passWithNoTests: true`. A vitest run that collects nothing therefore exits **0**. The claimed RED is GREEN.
+- **Impact:** The plan would record a mutation check that never fired — the exact vacuous-guard failure mode this whole slice exists to eliminate, reproduced inside the slice's own verification. It also silently weakens the Global DoD line "Every mutation check was executed and recorded".
+- **Suggested fix:** Restate T4.2's first RED as a **collection** assertion, not an exit-code one: before the config edit, `pnpm --filter @usetheo/rag test -- --list` (or `vitest list`) must **not** contain `yaml-import-boundary.contract.test.ts`; after the edit it must. The plan already runs a collected-test-list diff at step 5 — promote it to be the RED.
+
+### EC-3 (auto-absorbed): `packages/api/dogfood/**` evades both the lint ban and the contract test
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T4.1, T4.2
+- **Family:** Boundary
+- **Scenario:** Measured directory listing of `packages/api/` returns `src/ tests/ scripts/ eval/ dogfood/`. `packages/api`'s lint script is `eslint 'src/**/*.ts' … && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' …` — `dogfood/`, `scripts/` and `eval/` are never passed to eslint, and `packages/api/eslint.config.ts:21` globs only `src/**/*.ts`. T4.2's scan glob is `packages/*/{src,tests,scripts,eval}/**/*.ts`, which recovers `scripts/` and `eval/` (defense-in-depth working as designed) but **not** `dogfood/`. `packages/api/dogfood/` is an active, growing surface per `.claude/rules/cycle-dogfood-run.md`.
+- **Impact:** A `js-yaml` import added under `packages/api/dogfood/` is caught by **neither** mechanism, while the Global DoD asserts "Exactly one `js-yaml` importer exists repo-wide … verified by the T4.2 contract test". The single uncovered directory is the same shape as the graphrag `tests/*` hole ADR D4 was written to avoid.
+- **Suggested fix:** Add `dogfood` to T4.2's scan set — `packages/*/{src,tests,scripts,eval,dogfood}/**/*.ts` — and record in T4.1's Deep Dives that `packages/api/{scripts,eval,dogfood}` are lint-unreachable by that package's script, so the contract test is their only guard.
+
+### EC-4 (auto-absorbed): T4.2 depends on a `glob()` that does not exist in this package
+- **Source:** edge-case-plan MUST FIX
+- **Affected task:** T4.2
+- **Family:** Resource
+- **Scenario:** T4.2's `#### Pseudo-code` calls `glob('packages/*/{src,tests,scripts,eval}/**/*.ts', …)`. Measured: `packages/core` declares **no** glob library in `devDependencies` (no `globby`, no `fast-glob`), and the plan's `## Dependencies` section states "No new dependency is added by this plan." The named house template, `packages/mcp/tests/contract/dependency-integrity.contract.test.ts:13`, enumerates with `readdirSync`/`statSync` recursion and `readFileSync` — no glob dependency at all.
+- **Impact:** At implement time the parsimony ladder gets walked ad hoc under pressure, and the likely outcome is a new devDependency that contradicts the plan's own `## Dependencies` table and re-opens `/deps-audit`.
+- **Suggested fix:** Replace `glob(...)` in T4.2's pseudo-code with the house `readdirSync` recursion (copy the walker at `packages/mcp/tests/contract/dependency-integrity.contract.test.ts:89`), and state in `#### Deep Dives` that rung 2/4 of the parsimony ladder is already answered by `node:fs`.
+
