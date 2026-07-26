@@ -5,11 +5,14 @@
  * frontmatter-stripped body. Convention (OKF / Jekyll / Obsidian): a `---` YAML fence is
  * frontmatter ONLY when it opens the first non-whitespace bytes of the document; a `---`
  * anywhere else is a body horizontal rule. `type` is the only required OKF field (default
- * `concept`). Parsing is SAFE (js-yaml `JSON_SCHEMA` — no custom tags, no code execution)
- * and fail-closed: any malformed / oversized / unsafe frontmatter degrades to
- * `{ type: 'concept' }` with the ORIGINAL body preserved, never a throw. Zero LLM.
+ * `concept`). Parsing is SAFE by construction, not by convention: it routes through
+ * `parseYamlSafely`, the repository's only sanctioned YAML entrypoint, whose signature has
+ * no `schema` parameter to get wrong (issue #128, ADR D3). This module owns the
+ * fail-closed policy the facade deliberately does not: any malformed / oversized / unsafe
+ * frontmatter degrades to `{ type: 'concept' }` with the ORIGINAL body preserved, never a
+ * throw. Zero LLM.
  */
-import { JSON_SCHEMA, load } from 'js-yaml';
+import { parseYamlSafely } from '../yaml/safe-yaml.js';
 
 import { normalizeOkfPath } from './okf-path.js';
 
@@ -56,7 +59,7 @@ export function parseOkfFrontmatter(body: string): ParsedOkf {
 
   let parsed: unknown;
   try {
-    parsed = load(fmText, { schema: JSON_SCHEMA });
+    parsed = parseYamlSafely(fmText);
   } catch {
     return fallback;
   }
