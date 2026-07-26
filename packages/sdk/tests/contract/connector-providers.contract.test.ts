@@ -61,11 +61,23 @@ describe('SDK exposes the connector registry as a value', () => {
     expect(CONNECTOR_PROVIDERS).toContain('slack');
   });
 
-  it('emits no core specifier into the built JavaScript (EC-1)', () => {
+  // 120s, not vitest's 5s default: this test runs a FULL `tsc` build inline. Alone it
+  // takes ~1.2s, but `pnpm -r test` compiles and tests four packages in parallel, and
+  // under that contention it blew the default and failed as `Test timed out in 5000ms`
+  // — intermittently locally, and every time in CI (8151ms there, where npx was also
+  // downloading the compiler). A test whose verdict depends on machine load is flaky,
+  // and a flaky test is a bug (rules/testing.md § 3). The ASSERTION is unchanged; only
+  // the time budget now matches what the work actually costs.
+  it('emits no core specifier into the built JavaScript (EC-1)', { timeout: 120_000 }, () => {
     // THE guard for D2's correction: if someone converts the local array back into a
     // value re-export, dist/index.js starts naming a `.ts`-resolving specifier and the
     // published SDK becomes unloadable. Build here rather than trusting a stale dist.
-    execFileSync('npx', ['tsc', '-p', 'tsconfig.build.json'], { cwd: PKG_ROOT, stdio: 'pipe' });
+    // The workspace's OWN tsc, never `npx`. Outside a node_modules tree npx fetches
+    // the LATEST published TypeScript — on 2026-07-26 that was 7.0.2 against the
+    // repo's 5.9.3, and this assertion failed on a clean CI runner while passing on
+    // a warm local cache. A contract test whose compiler floats is not a contract.
+    execFileSync(join(PKG_ROOT, 'node_modules', '.bin', 'tsc'),
+      ['-p', 'tsconfig.build.json'], { cwd: PKG_ROOT, stdio: 'pipe' });
 
     const emitted = listFilesRecursive(join(PKG_ROOT, 'dist'), (f) => f.endsWith('.js'));
     expect(emitted.length).toBeGreaterThan(0);
