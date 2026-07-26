@@ -184,13 +184,40 @@ def _loc_before(repo_root: Path, rel: str, first_sha: str) -> int | None:
     return result.stdout.count("\n")
 
 
-def _file_size_limit(criteria: list[Criterion]) -> int:
+#: A criterion may name the file it bounds — "size — `env-guard.ts` <= 120 lines".
+#: Anything in backticks that looks like a filename scopes the budget to that file.
+_SCOPED_FILE_RE = re.compile(r"`([\w./-]+\.\w+)`")
+
+
+def _file_size_budgets(criteria: list[Criterion]) -> tuple[int, dict[str, int]]:
+    """Return (global limit, {filename: limit}) from the file_size criteria.
+
+    A criterion that NAMES a file bounds only that file. Treating its number as a
+    global ceiling is how v9-M1 failed: a 120-line budget written for one small new
+    module was applied to `app.ts` (725 lines, pre-existing), to an ADR document, and
+    to the entrypoint — while the actual target sat at 110 lines, well inside budget.
+    A plan tightening the bound on ONE file must not thereby impose it repo-wide.
+    """
+    global_limit = _DEFAULT_FILE_SIZE_LIMIT
+    per_file: dict[str, int] = {}
     for c in criteria:
-        if c.category == "file_size":
-            m = _FILE_SIZE_LIMIT_RE.search(c.text)
-            if m:
-                return int(m.group(1))
-    return _DEFAULT_FILE_SIZE_LIMIT
+        if c.category != "file_size":
+            continue
+        m = _FILE_SIZE_LIMIT_RE.search(c.text)
+        if not m:
+            continue
+        limit = int(m.group(1))
+        named = _SCOPED_FILE_RE.findall(c.text)
+        if named:
+            for n in named:
+                per_file[Path(n).name] = limit
+        else:
+            global_limit = limit
+    return global_limit, per_file
+
+
+def _file_size_limit(criteria: list[Criterion]) -> int:
+    return _file_size_budgets(criteria)[0]
 
 
 def check_acceptance_criteria(
@@ -212,7 +239,7 @@ def check_acceptance_criteria(
 
     # --- file_size budget (mechanizable, NOT covered by run_validation) ----------
     if by_category.get("file_size") and repo_root is not None and changed:
-        limit = _file_size_limit(criteria)
+        limit, per_file = _file_size_budgets(criteria)
         for rel in changed:
             path = repo_root / rel
             if not path.is_file() or _is_size_budget_exempt(rel):
@@ -229,12 +256,13 @@ def check_acceptance_criteria(
             prior = _loc_before(repo_root, rel, shas[0])
             if prior is not None and loc <= prior:
                 continue
-            if loc > limit:
+            effective = per_file.get(Path(rel).name, limit)
+            if loc > effective:
                 findings.append(Finding(
                     severity="HIGH",
                     code="file_size_exceeded",
                     message=f"`{rel}` has {loc} lines, exceeding the plan's "
-                            f"<= {limit}-line acceptance criterion.",
+                            f"<= {effective}-line acceptance criterion.",
                 ))
 
     # --- CHANGELOG updated (mechanizable) ----------------------------------------

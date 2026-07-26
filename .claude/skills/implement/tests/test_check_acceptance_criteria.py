@@ -177,3 +177,51 @@ def test_oversized_file_that_grew_is_still_flagged(tmp_path: Path) -> None:
 
     sized = [f for f in report.findings if f.code == "file_size_exceeded"]
     assert len(sized) == 1, f"growth past budget must still be flagged, got: {sized}"
+
+
+def test_file_scoped_size_criterion_applies_only_to_that_file(tmp_path: Path) -> None:
+    """`size — `env-guard.ts` <= 120 lines` bounds env-guard.ts, not every changed file.
+
+    Regression: the parser pulled the NUMBER out of the criterion and applied it as a
+    global ceiling. v9-M1 wrote a criterion scoped to one small new module; the gate
+    then failed the slice over `app.ts` (725 lines, pre-existing), the ADR document
+    (235), and the entrypoint itself — while the actual target, env-guard.ts at 110
+    lines, was comfortably inside its budget. A plan that sets a tight bound on ONE
+    file must not thereby impose that bound on the whole repo.
+    """
+    repo = _repo(tmp_path)
+    plan = tmp_path / "p.md"
+    plan.write_text(
+        "# Plan\n\n## Phase 1\n\n### T1.1 — X\n\n#### Acceptance Criteria\n"
+        "- [ ] Pass: size — `env-guard.ts` <= 120 lines\n",
+        encoding="utf-8",
+    )
+
+    _commit(repo, "src/env-guard.ts", "x\n" * 110)          # the target, within budget
+    # 300 lines: over the criterion's 120 but under the 500-line global default, so the
+    # ONLY thing that could flag it is the scoped budget leaking out of its file.
+    sha = _commit(repo, "src/app.ts", "y\n" * 300)
+
+    report = check_acceptance_criteria(plan, repo_root=repo, shas=[sha])
+
+    offenders = [f for f in report.findings if f.code == "file_size_exceeded"]
+    assert offenders == [], f"a file-scoped budget must not bound other files: {offenders}"
+
+
+def test_file_scoped_size_criterion_still_flags_its_own_target(tmp_path: Path) -> None:
+    """The complement: the named file IS bound by its own budget."""
+    repo = _repo(tmp_path)
+    plan = tmp_path / "p.md"
+    plan.write_text(
+        "# Plan\n\n## Phase 1\n\n### T1.1 — X\n\n#### Acceptance Criteria\n"
+        "- [ ] Pass: size — `env-guard.ts` <= 120 lines\n",
+        encoding="utf-8",
+    )
+
+    _commit(repo, "src/env-guard.ts", "x\n" * 50)
+    sha = _commit(repo, "src/env-guard.ts", "x\n" * 200)     # grew past its own budget
+
+    report = check_acceptance_criteria(plan, repo_root=repo, shas=[sha])
+
+    offenders = [f for f in report.findings if f.code == "file_size_exceeded"]
+    assert len(offenders) == 1, f"the named target must still be bound: {offenders}"
