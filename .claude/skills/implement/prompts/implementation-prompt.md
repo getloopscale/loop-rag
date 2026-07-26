@@ -98,7 +98,7 @@ python3 .claude/skills/implement/scripts/check_wiring.py \
 
 The script emits JSON with three pillars:
 
-- **(a) Static caller** — must find ≥1 production caller (non-test file under `src/`)
+- **(a) Static caller** — must find ≥1 production caller (non-test file under `src/`). Record `n/a` ONLY when the task creates no production symbol at all (an ADR-only commit, a test-only commit, a deletion): there is nothing to call, so `pass` would claim a caller that does not exist and `defer` would promise wiring that will never come. A task that DOES add a production symbol may never answer `n/a`.
 - **(b) Integration test** — must find ≥1 file under `tests/integration/` referencing the symbol OR an explicit `<!-- ADR-DEFER-WIRING-B: reason -->` marker in the implementation task contract
 - **(c) Runtime metric** — if the plan's task or Global DoD declared a metric (`metric:name`), `.wiring-evidence.json` must show `name: count > 0`. If no metric declared, this pillar is `n/a`.
 
@@ -138,7 +138,7 @@ Standard commit instructions (apply whether routed or inline):
   {type}({scope}): {one-line description}
 
   T{N.M}: {plan task reference}
-  Wiring: a={pass/defer} b={pass/defer} c={pass/n/a}
+  Wiring: a={pass/defer/n/a} b={pass/defer/n/a} c={pass/n/a}
   Closes: {issue-ref if applicable}
   ```
   Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
