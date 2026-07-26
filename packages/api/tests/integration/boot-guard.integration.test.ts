@@ -46,6 +46,10 @@ const BOOT_DEADLINE_MS = 30_000;
 const NO_CONNECT_CEILING_MS = 7_000;
 
 interface ServerHandle {
+  /** STDOUT only — the stream the durable log sink must use (ADR 0008 D3). */
+  stdout(): string;
+  /** STDERR only — asserted EMPTY for the refusal path. */
+  stderr(): string;
   readonly child: ChildProcessWithoutNullStreams;
   /** Everything the child wrote, stdout and stderr, in arrival order. */
   output(): string;
@@ -63,15 +67,23 @@ function spawnServer(env: Record<string, string>): ServerHandle {
   });
   children.push(child);
 
-  let buffer = '';
-  child.stdout.on('data', (chunk: Buffer) => (buffer += chunk.toString()));
-  child.stderr.on('data', (chunk: Buffer) => (buffer += chunk.toString()));
+  // Two buffers, not one. Merging them made this file's own headline claim —
+  // "the refusal record reaches STDOUT rather than the stderr container platforms
+  // discard" — UNPROVABLE: swap the logger's sink to console.error and every
+  // assertion still passed (review M-2). A test that cannot fail on the thing it
+  // exists to assert is not evidence.
+  let stdoutBuf = '';
+  let stderrBuf = '';
+  child.stdout.on('data', (chunk: Buffer) => (stdoutBuf += chunk.toString()));
+  child.stderr.on('data', (chunk: Buffer) => (stderrBuf += chunk.toString()));
 
   return {
     child,
-    output: () => buffer,
+    output: () => stdoutBuf + stderrBuf,
+    stdout: () => stdoutBuf,
+    stderr: () => stderrBuf,
     records: () =>
-      buffer.split('\n').flatMap((line) => {
+      stdoutBuf.split('\n').flatMap((line) => {
         try {
           const parsed: unknown = JSON.parse(line);
           return parsed !== null && typeof parsed === 'object'
@@ -185,6 +197,18 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
     expect(failure).toBeDefined();
     expect(String(failure?.['stack'] ?? '')).not.toBe('');
     expect(server.output()).not.toContain(password);
+  }, 45_000);
+
+  it('writes the refusal to STDOUT and leaves STDERR empty (EC-1 + review M-2)', async () => {
+    // The whole point of ADR 0008 D3: container platforms ingest stdout and discard
+    // stderr, so a refusal written to stderr is a refusal nobody sees. Until the
+    // harness split its buffers this assertion was impossible to make — swapping the
+    // sink to console.error left every other test in this file green.
+    const server = spawnServer({});
+
+    expect(await server.exit()).toBe(1);
+    expect(server.stdout()).toContain('THEORAG_PG_URI');
+    expect(server.stderr()).toBe('');
   }, 45_000);
 });
 
