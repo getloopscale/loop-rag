@@ -21,7 +21,11 @@ export type { StubEmbedderOptions } from './stub-embedder.js';
 export { STUB_DIM, createStubEmbedder, stubEmbed } from './stub-embedder.js';
 
 // OpenAI provider (production)
-export type { OpenAIEmbedderOptions } from './openai-embedder.js';
+export type {
+  OpenAIClientOptions,
+  OpenAIEmbedClient,
+  OpenAIEmbedderOptions,
+} from './openai-embedder.js';
 export { createOpenAIEmbedder } from './openai-embedder.js';
 
 // Cohere provider (production) — M7 multi-provider
@@ -37,3 +41,7 @@ export {
   MODEL_TO_TOKENIZER,
   MODEL_TO_MAX_INPUT_TOKENS,
 } from './openai-tables.js';
+
+// ADR 0007 — a caller of this subpath must be able to `instanceof` the typed
+// failure this subpath can throw, without reaching into `_internal/`.
+export { OptionalDependencyMissingError } from '../_internal/load-optional-module.js';
