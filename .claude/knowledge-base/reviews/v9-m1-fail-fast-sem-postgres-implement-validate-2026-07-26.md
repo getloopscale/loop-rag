@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-26
 **Overall:** FAIL
-**Total checks:** 11 (PASS: 7, FAIL: 1, SKIP: 1)
+**Total checks:** 11 (PASS: 5, FAIL: 1, SKIP: 1)
 
 ## Checks
 
@@ -18,25 +18,30 @@
 ### npm run typecheck — `PASS`
 
 
-### npm run lint — `PASS`
+### npm run lint — `FAIL`
 
+
+```
+timeout after 180s
+```
 
 ### coverage — `SKIP`
 
 - Reason: no 'test:coverage' script in package.json
 
-### wiring_triad — `PASS`
+### wiring_triad — `N/A`
 
+- Reason: No public symbols could be independently re-verified from the committed diffs (no SHAs, git unavailable, or derived names not found in the source tree). Pillar (a) NOT independently confirmed.
 - Total tasks: 7
 - Verification: independent recheck of `check_wiring.py`
-- Symbols derived from diff: 63
-- Symbols independently resolved: 51
+- Symbols derived from diff: 0
+- Symbols independently resolved: 0
 - Pillar (a) fails (uncalled symbols): 0
 - Self-reported pillar (a) pass (claim, audited): 4
 
-### acceptance_criteria — `FAIL`
+### acceptance_criteria — `WARN`
 
-- [HIGH] file_size_exceeded: `packages/api/src/server/app.ts` has 725 lines, exceeding the plan's <= 500-line acceptance criterion.
+- [MEDIUM] changelog_not_updated: Plan DoD requires a CHANGELOG.md entry, but no committed diff in this implementation touched CHANGELOG.md (Unbreakable Rule 6).
 - [LOW] criterion_requires_human_evidence: 52 acceptance criterion(s) cannot be machine-verified and need explicit evidence in review (not a silently-ticked box): `packages/api/src/server/shared/env-guard.ts` exists and imports nothing but `zod`; The returned `pgUri` is trimmed (EC-3) — asserted by the two whitespace cases; No message and no error field contains the value of `LOOPRAG_PG_URI` (EC-12) — asserted by; The module's docstring states the scope boundary — persistence configuration only, `PORT` explicitly
 
 ### test_obligations — `PASS`
