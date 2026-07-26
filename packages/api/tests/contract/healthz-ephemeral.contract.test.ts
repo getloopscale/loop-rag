@@ -8,6 +8,9 @@
  * Row 1 below is the regression pin for that path: if it ever turns 503, D1's whole
  * placement argument has been violated and 144 contract tests are about to break.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
@@ -69,6 +72,22 @@ describe('GET /v1/healthz/ready (readiness contract)', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'ok' });
+  });
+});
+
+describe('dead-tooling excision (v9-M1 T3.2)', () => {
+  it('has no orphaned smoke script — the guard made its no-DB boot impossible', () => {
+    // scripts/smoke.sh booted the server with NO database and asserted a 201, a workflow
+    // ADR 0008 D1 makes impossible. Zero callers; its single assertion is covered twice
+    // by suites that DO run (collections.contract.test.ts + the s001 dogfood scenario).
+    const pkg = JSON.parse(
+      readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'),
+    ) as { scripts: Record<string, string> };
+
+    expect(Object.keys(pkg.scripts)).not.toContain('smoke');
+    expect(existsSync(fileURLToPath(new URL('../../scripts/smoke.sh', import.meta.url)))).toBe(
+      false,
+    );
   });
 });
 

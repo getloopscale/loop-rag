@@ -21,6 +21,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Deprecated
 
 ### Removed
+- **`pnpm --filter @usetheo/rag-api smoke` deixou de existir; `packages/api/scripts/smoke.sh` foi deletado (v9-M1).** O script subia o servidor **sem banco** e afirmava um 201 — exatamente o fluxo que a recusa de boot deste milestone torna impossível. Era o único workflow de runtime que a mudança quebrava, e nada o chamava: nenhum job de CI, nenhum hook, nenhuma doc — apenas o próprio script npm que o nomeava. Sua única asserção já é coberta duas vezes por suítes que **de fato rodam**: `packages/api/tests/contract/collections.contract.test.ts` (job `packages` do CI) e o cenário de dogfood `s001-collection-crud` (servidor real + Postgres real) — use essas. Consertá-lo provisionando Postgres pagaria manutenção por cobertura marginal zero; consertá-lo ligando o opt-in efêmero faria a tooling do próprio repositório ser a primeira consumidora documentada da flag perigosa. Um teste de contrato afirma a ausência do script e da entrada npm, para que não voltem por hábito.
 
 ### Fixed
 
