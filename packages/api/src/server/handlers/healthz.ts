@@ -6,8 +6,11 @@
  *                            restarted. This is the Docker HEALTHCHECK target.
  *   GET /v1/healthz/ready  — READINESS. Probes the injected dbProbe (2s timeout) so a
  *                            load-balancer / k8s readinessProbe stops routing when the
- *                            DB is unreachable. 200 ready / 503 not_ready. In-memory
- *                            mode (no probe) is ready (nothing to depend on).
+ *                            DB is unreachable. 200 ready / 503 not_ready. No probe
+ *                            injected (the test-double default) is ready — nothing was
+ *                            declared to depend on. v9-M1 EXCEPTION: a process that
+ *                            BOOTED without persistence answers 503 db:'ephemeral' —
+ *                            permanent incapacity, not "no dependency" (ADR 0008 D5).
  *
  * DIP: this module never imports `pg` — the composition root injects `dbProbe`
  * (a thin `SELECT 1`), so it stays unit-testable with a stub.
@@ -39,7 +42,7 @@ const READY_DB_TIMEOUT_MS = 2_000;
 
 const readySchema = z.object({
   status: z.enum(['ready', 'not_ready']),
-  checks: z.object({ db: z.enum(['ok', 'fail', 'skipped']) }),
+  checks: z.object({ db: z.enum(['ok', 'fail', 'skipped', 'ephemeral']) }),
 });
 
 const readyzRoute = createRoute({
@@ -59,11 +62,26 @@ const readyzRoute = createRoute({
 });
 
 /**
- * Register GET /v1/healthz/ready. `dbProbe` (injected by the composition root) resolves
- * when the DB answers and rejects/hangs otherwise; absent → in-memory mode, always ready.
+ * Register GET /v1/healthz/ready.
+ *
+ * `dbProbe` (injected by the composition root) resolves when the DB answers. Absent → no
+ * DB dependency declared: the TEST-DOUBLE default, which stays `ready`/`skipped`.
+ *
+ * `ephemeral` (v9-M1, ADR 0008 D5) is the other half of that distinction: the process
+ * BOOTED without persistence behind THEORAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE — permanent
+ * incapacity, so it answers 503 "to avoid directing traffic to Pods that can only respond
+ * with error messages". It is checked FIRST, so ephemeral mode never pays the probe
+ * timeout and never depends on whether a pool happened to be injected.
  */
-export function registerReadyzRoute(app: OpenAPIHono, dbProbe?: () => Promise<void>): void {
+export function registerReadyzRoute(
+  app: OpenAPIHono,
+  dbProbe?: () => Promise<void>,
+  ephemeral?: boolean,
+): void {
   app.openapi(readyzRoute, async (c) => {
+    if (ephemeral === true) {
+      return c.json({ status: 'not_ready' as const, checks: { db: 'ephemeral' as const } }, 503);
+    }
     if (dbProbe === undefined) {
       return c.json({ status: 'ready' as const, checks: { db: 'skipped' as const } }, 200);
     }

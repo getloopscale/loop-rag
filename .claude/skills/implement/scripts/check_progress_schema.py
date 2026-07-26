@@ -27,8 +27,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 _VALID_STATUSES = {"pending", "red", "green", "refactor", "wired", "committed", "blocked", "done"}
+#: Pillar (a) accepts "n/a" for a task that creates NO production symbol — an ADR-only
+#: commit, a test-only commit, a deletion. There is nothing to call, so `pass` would
+#: claim a caller that does not exist and `defer` would promise wiring that will never
+#: come. This does NOT soften the non-negotiable: run_validation re-derives the symbols
+#: from the committed diffs and re-runs check_wiring per symbol, so this field is an
+#: audited claim, never the gate's evidence.
 _VALID_WIRING = {
-    "a": {"pass", "fail", "defer", None},
+    "a": {"pass", "fail", "defer", "n/a", None},
     "b": {"pass", "fail", "defer", "n/a", None},
     "c": {"pass", "fail", "n/a", None},
 }
