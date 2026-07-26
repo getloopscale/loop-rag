@@ -17,7 +17,16 @@ goal: Refuse to boot the API without LOOPKNOWLEDGE_PG_URI unless an alarming def
 > `fabricated_citation` hard cap. Absorbs the MUST-FIX items from
 > `.claude/knowledge-base/reviews/v9-m1-fail-fast-sem-postgres-plan-edge-cases-2026-07-26.md`: EC-1 exit-code
 > flush, EC-2 `start` script env-file, EC-3 URI trimming, EC-4 mixed-stdout parsing; plus the TEST-RECOMMENDED and
-> DOCUMENT items, woven into the tasks they belong to rather than appended) — looprag's HTTP entrypoint is the only project in an 18-peer corpus that will start a
+> DOCUMENT items, woven into the tasks they belong to rather than appended.
+> **v1.3** (2026-07-26) is the cycle-plan Phase-2 resumption: a second independent edge-case pass
+> reproduced EC-1 and EC-3 without seeing the first, and added EC-12..EC-19 — one further MUST FIX
+> (EC-12, credential disclosure in the refusal/boot-failure log), three TEST-RECOMMENDED (EC-13
+> integration-lane gating, EC-14 spawn parity with the shipped CMD, EC-15 stack preservation) and four
+> DOCUMENT items (EC-16 `PORT` scope, EC-17 the worker-drain prior-art reversal, EC-18 the structure-test
+> exception, EC-19 the `fileParallelism` dependency), all woven into their owning tasks; `/deps-audit` was
+> re-run and its report corrected; and the § Dependencies table's `pg` / `pg-boss` / `vitest` rows were
+> given their real pinned ranges, which closes a latent `plan_dep_version_unset` trigger)
+> — looprag's HTTP entrypoint is the only project in an 18-peer corpus that will start a
 > server with no persistence and report itself healthy (`Blueprint §"Cross-cutting Comparison"`). Without
 > `LOOPKNOWLEDGE_PG_URI` the process boots, swaps eight repositories for in-memory `Map`s, answers the readiness
 > probe with `200 {status:'ready', checks:{db:'skipped'}}`, accepts writes, returns 2xx, and loses
