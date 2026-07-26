@@ -138,7 +138,7 @@ SDK e pelo MCP).
 
 ---
 
-## M1 — [ ] Fail-fast sem Postgres + readiness que não mente
+## M1 — [x] Fail-fast sem Postgres + readiness que não mente
 
 **Objective:** Eliminar o modo de perda silenciosa de dados. Hoje `server.ts:57-64` avisa em stderr e
 devolve `undefined`; `app.ts:281-330` troca oito repositórios por implementações em memória; e
