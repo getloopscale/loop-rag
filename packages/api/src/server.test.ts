@@ -128,3 +128,63 @@ describe('redactUri (EC-12 — credentials never reach the log sink)', () => {
     );
   });
 });
+
+describe('redactUri — credential shapes the first regex let through (review H-3)', () => {
+  // The v9-M1 /review defeated the original single-pattern redaction 6 times out of 10.
+  // Each row below is one of those escapes, reproduced as a RED test. The point of EC-12
+  // is that this milestone makes the boot log DURABLE, so a leak here is a password
+  // sitting in the log store rather than a transient stderr line nobody ingests.
+  it.each([
+    ['unencoded @ in password', 'postgres://u:p@ss@host/db', 'p@ss'],
+    ['whitespace in password', 'postgres://u:p ss@host/db', 'p ss'],
+    ['password as a query parameter', 'postgres://u@host/db?password=hunter2', 'hunter2'],
+    ['libpq DSN keyword form', 'host=h user=u password=hunter2 dbname=d', 'hunter2'],
+    ['PGPASSWORD environment form', 'PGPASSWORD=hunter2 psql -h host', 'hunter2'],
+  ])('redacts %s', (_label, input, secret) => {
+    expect(redactUri(input)).not.toContain(secret);
+  });
+
+  it('still redacts the spec-compliant percent-encoded form', () => {
+    expect(redactUri('postgres://u:p%40ss@host/db')).not.toContain('p%40ss');
+  });
+
+  it('leaves text carrying no credential untouched', () => {
+    const clean = 'connection refused to host:5432 — is Postgres running?';
+    expect(redactUri(clean)).toBe(clean);
+  });
+});
+
+describe('resolvePool consumes the validated URI (review H-2)', () => {
+  // The boot path validates and TRIMS the URI (EC-3), then resolvePool re-read the raw
+  // env var and ignored that work — so the trim was dead code and the two could drift.
+  // A validated value that nobody consumes is a validation that does not exist.
+  it('uses the caller-supplied uri rather than re-reading process.env', () => {
+    let seen: PoolConfig | undefined;
+    const pool = resolvePool({
+      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://raw@host/db' },
+      uri: 'postgres://validated@host/db',
+      warn: () => undefined,
+      buildPool: (config) => {
+        seen = config;
+        return {} as Pool;
+      },
+    });
+
+    expect(pool).toBeDefined();
+    expect(seen?.connectionString).toBe('postgres://validated@host/db');
+  });
+
+  it('falls back to the environment when no uri is supplied', () => {
+    let seen: PoolConfig | undefined;
+    resolvePool({
+      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://fallback@host/db' },
+      warn: () => undefined,
+      buildPool: (config) => {
+        seen = config;
+        return {} as Pool;
+      },
+    });
+
+    expect(seen?.connectionString).toBe('postgres://fallback@host/db');
+  });
+});
