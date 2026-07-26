@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import {
   parseTarballPath,
   renderFailures,
   runScenarios,
+  repoBin,
   scenarios,
 } from './pack-smoke.js';
 
@@ -172,5 +173,21 @@ describe('failure handling', () => {
     // Negative case per rules/testing.md § 4.1 — a gate that installs nothing and
     // reports PASSED is the documented anti-pattern this milestone exists to kill.
     expect(() => assertNoWorkspaceSpecifier('/definitely/not/a/manifest.json')).toThrowError(PackSmokeError);
+  });
+});
+
+describe('consumer toolchain determinism (review N6)', () => {
+  it('never shells out to npx — the compiler must not float', () => {
+    // The gate's verdict must not depend on what the registry published this
+    // morning. On 2026-07-26 a bare `npx tsc` resolved TypeScript 7.0.2 on a clean
+    // CI runner against the repo's 5.9.3, failing both tier-1 scenarios there while
+    // passing on a warm local cache. This asserts the fix cannot silently regress.
+    const source = readFileSync(new URL('./pack-smoke.ts', import.meta.url), 'utf8');
+    const npxCalls = source.match(/run\(\s*'npx'|execFileSync\(\s*'npx'/gu) ?? [];
+    expect(npxCalls).toEqual([]);
+  });
+
+  it('fails with the cause when the pinned toolchain is absent', () => {
+    expect(() => repoBin('definitely-not-a-real-binary')).toThrow(/consumer toolchain missing/u);
   });
 });
