@@ -1,11 +1,39 @@
 # Trivy ignore list — CD image gate (getloopscale/loop-runtime/.github/workflows/build-publish.yml).
 # Every entry MUST have a justification and a review date. Prefer fixing (dep bump / base
-# patch) over ignoring; this file is only for CVEs whose fix is a risky major bump.
+# patch) over ignoring; this file is only for CVEs whose fix is blocked by something
+# stronger than the CVE itself.
+#
+# Removed 2026-07-26: CVE-2026-55697 (pnpm). No longer applicable — the runtime image
+# stopped shipping a package manager entirely (packages/api/Dockerfile drops corepack and
+# pnpm after `pnpm install --prod`; the entrypoint calls tsx directly). That change also
+# removed pnpm's vendored `tar@7.5.16`, the gate's only CRITICAL (CVE-2026-59873,
+# gzip-bomb DoS) — it reached the image through corepack, never through this repo's
+# lockfile, which resolves tar@7.5.20, already above the 7.5.19 fix.
 
-# pnpm HIGH. The runtime image carries pnpm ONLY as the corepack-managed launcher for the
-# start command (`tsx src/server.ts`); it never resolves or installs packages from
-# untrusted input at container runtime. The fix requires pnpm 11.x — a major bump that
-# changes lockfile handling and risks breaking `pnpm install --frozen-lockfile` in CI and
-# in the image build. Deferred until the pnpm-10→11 migration is validated end-to-end.
-# Tracking: pnpm-11-migration. Review by: 2026-10-18.
-CVE-2026-55697
+# brace-expansion HIGH (CVE-2026-14257). Reachable only as
+# googleapis -> gaxios -> rimraf -> glob -> minimatch@9 -> brace-expansion, where the
+# patterns expanded are rimraf's own internal glob strings, never user input — so the DoS
+# is not reachable from a request path. The companion CVE-2026-13149 IS fixed, via the
+# `brace-expansion@2: 2.1.2` override in the root package.json.
+# CVE-2026-14257's only fix is 5.0.8, published 2026-07-23 and therefore blocked by this
+# repo's own `minimumReleaseAge: 10080` (7-day supply-chain quarantine, pnpm-workspace.yaml).
+# Overriding the quarantine to patch an unreachable DoS would trade a strong control
+# (protection against a freshly-published malicious version) for a weak gain. Waiting is
+# the better trade; the quarantine lapses 2026-07-30.
+# Tracking: getloopscale/loop-rag#129. Review by: 2026-07-31.
+CVE-2026-14257
+
+# sharp HIGH (GHSA-f88m-g3jw-g9cj — inherited libvips CVE-2026-33327/33328/35590/35591).
+# sharp enters the image through exactly one edge: `@huggingface/transformers`, an
+# optionalDependency of looprag that exists solely for `createLocalReranker`. The
+# 2026-07-25 system-design audit measured that path as selected by NO deployment, NO CI
+# job, NO dogfood scenario and NO integration test (finding DEL-6), and `LOOPRAG_RERANKER`
+# has been a stale flag for 33 days — so the vulnerable image-processing code never runs.
+# The fix (sharp 0.35.0) is blocked by this repo's `trustPolicy: no-downgrade`: the
+# resulting tree pulls semver@6.3.1, which pnpm rejects because earlier versions carried
+# provenance attestation and that one does not. Weakening a supply-chain control to patch
+# dead code is the wrong trade.
+# The PERMANENT fix is deleting the dependency — ROADMAP-v9 M8 (DEL-6): "exercised by
+# CI/dogfood, or removed along with the dependency".
+# Tracking: getloopscale/loop-rag#129 + ROADMAP-v9 M8. Review by: 2026-10-24.
+GHSA-f88m-g3jw-g9cj
