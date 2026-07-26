@@ -79,13 +79,37 @@ def derive_bump(unreleased: dict[str, list[str]]) -> str | None:
     return None
 
 
-def bump_version(current: tuple[int, int, int], level: str) -> str:
+PRERELEASE_COUNTER_RE = re.compile(r"^(?P<label>[0-9A-Za-z-]+)\.(?P<n>\d+)$")
+
+
+def parse_prerelease(tag: str) -> str | None:
+    """Return the `-rc.N`-style prerelease of a tag, or None."""
+    m = re.match(r"^v?\d+\.\d+\.\d+-(?P<pre>[0-9A-Za-z.-]+)$", tag.strip())
+    return m.group("pre") if m else None
+
+
+def bump_version(current: tuple[int, int, int], level: str, prerelease: str | None = None) -> str:
+    """Compute the next version.
+
+    When the current tag sits on a counted prerelease line (`0.0.0-rc.86`) and the bump
+    is `patch`, the next version is the next COUNTER value, not a core bump. A project
+    that has cut 86 consecutive `-rc.N` releases is iterating toward a target version;
+    emitting `0.0.1` there would silently declare it out of release-candidate status —
+    a semantic claim the bump level never made.
+
+    `minor` / `major` still bump the core and drop the prerelease: asking for a different
+    target version IS the deliberate act of leaving the line.
+    """
     major, minor, patch = current
     if level == "major":
         return f"{major + 1}.0.0"
     if level == "minor":
         return f"{major}.{minor + 1}.0"
     if level == "patch":
+        if prerelease:
+            m = PRERELEASE_COUNTER_RE.match(prerelease)
+            if m:
+                return f"{major}.{minor}.{patch}-{m.group('label')}.{int(m.group('n')) + 1}"
         return f"{major}.{minor}.{patch + 1}"
     print(f"invalid bump level: {level}", file=sys.stderr)
     sys.exit(2)
@@ -118,7 +142,7 @@ def main() -> int:
     else:
         bump = args.bump
 
-    next_version = bump_version(current, bump)
+    next_version = bump_version(current, bump, prerelease=parse_prerelease(args.current))
     print(next_version)
     return 0
 

@@ -64,7 +64,16 @@ If any HARD check fails, refuse with the missing piece surfaced honestly.
 ### Step 2 — Detect current version and compute next
 
 ```bash
-LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+# NOT `git describe --tags --abbrev=0`: that returns the nearest tag REACHABLE from
+# HEAD, and in this repo's branching model tags are created on the `develop → main`
+# MERGE COMMIT, which lives on `main`. `develop` never merges `main` back, so the
+# nearest reachable tag on `develop` is stale — measured 2026-07-26: `describe`
+# returned `v0.0.0-rc.8` while the real latest was `v0.0.0-rc.86`. Computing the
+# bump from that would either collide with an existing tag (halting on hard gate 5)
+# or walk the version backwards. Sort by version instead of by ancestry.
+git fetch --tags origin >/dev/null 2>&1 || true
+LAST_TAG=$(git tag -l 'v*' --sort=-v:refname | head -1)
+LAST_TAG=${LAST_TAG:-v0.0.0}
 NEXT_VERSION=$(python3 skills/release/scripts/compute_next_version.py \
   --current "$LAST_TAG" \
   --bump "${ARGUMENTS:-auto}" \
