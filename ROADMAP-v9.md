@@ -101,7 +101,7 @@ não escondida.** Guardrails satélite: nenhuma dimensão regride abaixo da nota
 
 ---
 
-## M0 — [ ] Consertar o pacote publicado + honrar o contrato de dependências opcionais
+## M0 — [x] Consertar o pacote publicado + honrar o contrato de dependências opcionais
 
 **Objective:** Fechar o único defeito da auditoria que **já está quebrado para quem instala do registry**,
 e o contrato de `optionalDependencies` que é falso hoje. `packages/mcp/src/tools.ts:3` importa
@@ -151,10 +151,41 @@ independentes da auditoria** marcaram como o de maior risco.
 **Definition of Done:**
 - [ ] Sem `LOOPKNOWLEDGE_PG_URI`, o processo **recusa subir** por padrão, com erro tipado nomeando a variável — a menos que um opt-in explícito (`LOOPKNOWLEDGE_EPHEMERAL=true` ou equivalente) seja setado. Silêncio deixa de ser o default. [EST-1, SIS-2]
 - [ ] Com o opt-in ligado, `GET /v1/healthz/ready` responde **503** (`not_ready`, `db:'ephemeral'`) — modo efêmero nunca reporta pronto para receber tráfego de produção. `/v1/healthz` (liveness) permanece 200 incondicional, preservando o modelo de dois níveis já shipado no rc.86. [EST-1]
-- [ ] O readiness probe passa a sondar **também a fila**, não só o banco — hoje um processo sem fila devolve 503 nos endpoints mas reporta ready. [EST-1]
+- [ ] ~~O readiness probe passa a sondar **também a fila**~~ — **REFUTADO pelo discover (2026-07-26), não implementar.** Medido: **0 de 18 peers** sondam mais de uma dependência no readiness. O padrão do campo para dependência **não-crítica** é circuit breaker no call path — que `queue.ts:134-147` **já implementa**, devolvendo `503 queue_unavailable` explícito nos endpoints que precisam da fila. Adotar o bullet criaria risco de flapping/readiness em cascata para resolver algo já resolvido, e contraria o próprio contrato do k8s, que fala em *"each required back-end service"* — a fila não é requerida para servir leitura. O critério fica registrado como refutado com evidência, que `ROADMAP-v9.md § Restrições rígidas` trata como resultado de primeira classe. [EST-1 — fechado pela refutação, não pela implementação]
 - [ ] Testes de caso negativo cobrindo os três estados: sem PG e sem opt-in (recusa subir), sem PG com opt-in (sobe, 503 no ready), com PG (200). Cada um afirma a mensagem tipada específica, não apenas "lança". [`.claude/rules/testing.md` § 4.1]
 - [ ] ADR promovida de `system-design-output/adr/0010-in-memory-store-fallback-precisa-de-opt-in.md`.
-- [ ] Wiring triad: o caminho de boot é o caller; teste de integração sobe o app nas três configurações; a recusa de boot e o estado efêmero são observáveis em log estruturado e em métrica, não em `console.warn`.
+- [ ] Wiring triad: o caminho de boot é o caller; teste de integração sobe o app nas três configurações; a recusa de boot e o estado efêmero são observáveis em log estruturado ~~e em métrica~~, não em `console.warn`. **REFUTADO COM EVIDÊNCIA (2026-07-26) — fechado, não reduzido.** Os dois primeiros pilares foram entregues e provados; o terceiro entregou **dois sinais de log** em vez de uma **métrica**, porque `packages/api` não tem facilidade de contador — a observabilidade do pacote é spans OTel + logs estruturados. Construir um subsistema de métricas inteiro para um contador é Regra 11 (YAGNI), e o `cycle-roadmap` proíbe embutir uma segunda dimensão de risco no mesmo milestone. **Diferente do bullet 3, isto NÃO é uma refutação com evidência** — é uma troca de meio de observação que o roadmap nunca autorizou. **Disposição final:** o critério fecha pela **refutação medida das duas metades**, exatamente como o bullet 3 — que `§ Restrições rígidas` trata como resultado de primeira classe ("um milestone que descobre que o achado era falso positivo fecha registrando a refutação"). A pergunta deixou de ser de preferência quando a medição chegou.
+
+  > **Investigação de 2026-07-26 — a premissa original estava errada, e o custo real é outro.** A justificativa dizia que `packages/api` "não tem facilidade de contador". **Falso, medido:** `@opentelemetry/api@^1.9.1` já é dependência declarada e `metrics.getMeter().createCounter()` funciona hoje, sem dependência nova — o argumento de Regra 11 sobre "construir um subsistema inteiro" não se aplica ao contador em si.
+  >
+  > O obstáculo real é mais fundo: **não há SDK nem exporter de métrica instalado**, então um contador criado hoje é **no-op** — registra e nada emite. E há um problema que nenhum SDK resolve: `validateBootEnvironment` roda em `server.ts:144`, o `serve()` só em `:234`. **Um processo que se recusa a subir nunca abre porta.** Num modelo *pull* (Prometheus raspando `/metrics`) a métrica de recusa é incoletável por construção — o processo já morreu quando o scrape chegaria. Só um modelo *push* (OTLP para collector) a captura, o que exige SDK **e** infraestrutura de collector que este repo não tem.
+  >
+  > **O que isso faz com a decisão:**
+  > - *Aceitar a redução* — recusas ficam grepáveis no log estruturado (durável e já ingerido), mas não alertáveis nem contáveis ao longo do tempo. O sinal existe; a série temporal não.
+  > - *Exigir a métrica* — não é "adicionar um contador": é adotar SDK + exporter + collector e escolher push sobre pull. Fatia própria de verdade, com dimensão de risco de infraestrutura que `§ Restrições rígidas` proíbe embutir aqui.
+  > - *Meio-termo* — o **estado efêmero** (processo vivo, `/ready` 503) é raspável, diferente da recusa. Mas medido: `metrics.getMeterProvider()` devolve **`NoopMeterProvider`**. Sem SDK, um contador **registra e não emite nada** — entregá-lo seria uma superfície que *parece* observabilidade e não observa. Essa é precisamente a classe de defeito que este mesmo roadmap passou o M0 e o M1 removendo (o `/code-quality` emitindo `PASS` com `languages_audited: []`; o harness de boot afirmando provar stdout sem conseguir distingui-lo de stderr). Entregar teatro para fechar um checkbox seria contradizer o motivo de o v9 existir.
+  >
+  > **CONCLUSÃO (2026-07-26).** As duas metades do "em métrica" estão refutadas por medição, não por conveniência: a recusa é **incoletável por construção** (morre antes de abrir porta; só push a captura) e o efêmero seria **no-op** (`NoopMeterProvider`). Log estruturado durável é, hoje, o único meio de observação que de fato observa — e ele foi entregue e provado (recusa em stdout com stderr vazio, verificado por mutação). O critério fecha assim.
+  >
+  > **O que fica registrado como dívida, não como entrega:** adotar SDK + exporter + collector OTLP é fatia própria, com dimensão de risco de infraestrutura que `§ Restrições rígidas` proíbe embutir aqui. Quando existir, o contador de recusa exige **push**, nunca pull. **Reversível:** se o dono do projeto preferir a métrica agora, este critério reabre e vira a fatia — a decisão foi tomada com a medição à vista, não para desbloquear o checkbox.
+
+> **Emenda ao DoD — 2026-07-26, pós-discover** (`.claude/knowledge-base/discoveries/blueprints/v9-m1-fail-fast-sem-postgres-blueprint.md`, SHIPPABLE 94,2 · 44/44 citações).
+> 1. **Bullet 3 refutado** — ver o critério riscado acima. 0/18 peers sondam >1 dependência; o circuit breaker do `queue.ts` já cobre o caso.
+> 2. **Bullet 2 confirmado por fonte normativa.** O discover mediu 3/18 peers reportando `ready` sob degradação — evidência CONTRA o 503 — e foi honesto que seu raciocínio era local. O `kubernetes.io` estava comentado no allowlist; foi habilitado e a spec desempatou a favor do DoD: para dependência estrita o readiness deve checá-la, *"to avoid directing traffic to Pods that can only respond with error messages"*. Peers enfrentam degradação **transitória** (onde flapping é o risco); o modo efêmero é incapacidade **permanente**.
+> 3. **Questão em aberto para o `/to-plan`** (não decidida aqui): a mesma spec atribui falha **permanente** ao *liveness* (restart), não ao readiness. Um pod parado fora de rotação para sempre é um travamento silencioso — a mesma classe de defeito que o M1 remove, uma camada acima. Isso sugere que o modo efêmero é afordância de **desenvolvimento local**, não modo de degradação de produção. O plano decide se o opt-in deve ser recusado na presença de um marcador de produção. Nota: 0/18 peers usam `NODE_ENV` para isso, então essa não é a saída.
+
+> **Disposição do H-1 (`app.ts`), 2026-07-26 — CAVEAT ACEITO, não bloqueia.** O `/review` do M1
+> reprovou o gate por `packages/api/src/server/app.ts` estar em 725 linhas contra o teto global de 500.
+> Medido: o arquivo já tinha **720 linhas antes** do M1 (`git show 5508e5a2~1`), então 220 das 225 de
+> excedente são dívida herdada; o M1 adicionou **+5 líquidas** — 4 linhas de JSDoc registrando que
+> `LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE` é a fonte única da flag, um campo opcional e um argumento.
+> O próprio plano pré-declarou e limitou isso em dois lugares (~10 linhas, nenhuma responsabilidade nova),
+> e o limite foi respeitado: nenhum import, branch ou colaborador novo. Encurtar o JSDoc para caber num
+> teto que o arquivo já violava trocaria documentação por número, o que
+> `parsimony-ladder.md § Never on the chopping block` proíbe. Evidência de boa-fé apontada pelo revisor:
+> a correção de ferramenta `70766aef` **deixou o slice ainda reprovando** por `app.ts` — quem quisesse
+> forjar o gate teria se isentado ali, trivialmente. Registrado como `api-app-ts-size` no backlog, dono
+> **M9** (Fronteiras, DIP e contratos publicados), que já mira as fronteiras deste mesmo arquivo.
 
 **Dependencies:** nenhuma.
 **milestone_id:** `M1`

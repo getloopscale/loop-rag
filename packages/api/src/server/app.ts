@@ -132,6 +132,11 @@ export interface CreateAppOptions {
    */
   readonly dbProbe?: () => Promise<void>;
   /**
+   * v9-M1 — booted WITHOUT persistence (only source: LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE,
+   * read at the entrypoint). True → readiness answers 503 db:'ephemeral' (ADR 0008 D5).
+   */
+  readonly ephemeral?: boolean;
+  /**
    * Postgres pool (`pg.Pool`) for collections + documents persistence.
    * When provided, both repositories persist to Postgres; when absent,
    * in-memory fallback is used.
@@ -471,7 +476,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     (options.pool !== undefined
       ? (): Promise<void> => options.pool!.query('SELECT 1').then(() => undefined)
       : undefined);
-  registerReadyzRoute(app, dbProbe);
+  registerReadyzRoute(app, dbProbe, options.ephemeral);
 
   // r4-api-openapi-public T1.1: publish auto-generated OpenAPI 3.1 spec.
   // Mount BEFORE bearer middleware so /v1/openapi.json is auth-exempt

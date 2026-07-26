@@ -17,7 +17,8 @@ Verdict:
   PHASE_REVIEW_NEEDS_FIX  — at least one HIGH or BLOCKER → halt-loop BLOCKED
 
 A markdown report is written to:
-  knowledge-base/mini-reviews/{slug}-phase{N}-review-{YYYY-MM-DD}.md
+  {.claude/,}knowledge-base/mini-reviews/{slug}-phase{N}-review-{YYYY-MM-DD}.md
+  (the default follows wherever knowledge-base actually lives — see default_output_dir)
 
 This is the cheap, deterministic implementation. A future Agent-based review
 (senior-dev second opinion on design/cohesion) can plug into the report as
@@ -300,6 +301,20 @@ def run_mini_review(
     return verdict, max_severity, report_path
 
 
+def default_output_dir(project_root: Path) -> Path:
+    """Locate `mini-reviews/` under wherever knowledge-base actually lives.
+
+    Two layouts are legal: a repo-root `knowledge-base/` or one nested under
+    `.claude/`. Defaulting to the bare root path wrote the phase-boundary report
+    into a NEW top-level directory in `.claude/`-nested repos — invisible to every
+    consumer that reads `.claude/knowledge-base/`, and untracked clutter at the root.
+    """
+    nested = project_root / ".claude" / "knowledge-base"
+    if nested.is_dir():
+        return nested / "mini-reviews"
+    return project_root / "knowledge-base" / "mini-reviews"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slug", required=True)
@@ -307,12 +322,11 @@ def main() -> int:
     parser.add_argument("--progress", type=Path, required=True)
     parser.add_argument("--phase", required=True)
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
-    parser.add_argument(
-        "--output-dir", type=Path,
-        default=Path("knowledge-base/mini-reviews"),
-    )
+    parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.output_dir is None:
+        args.output_dir = default_output_dir(args.project_root)
 
     if not args.plan.exists():
         print(f"plan file not found: {args.plan}", file=sys.stderr)

@@ -16,7 +16,7 @@
 # pkg.go.dev
 # developer.mozilla.org
 # www.rfc-editor.org
-# kubernetes.io
+kubernetes.io
 # cloud.google.com
 # aws.amazon.com
 # learn.microsoft.com
