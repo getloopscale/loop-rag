@@ -56,9 +56,9 @@
         },
         "wiring": {
           "type": "object",
-          "description": "Self-reported wiring triad result. NOTE: run_validation re-verifies pillar (a) independently — this field is an audited claim, not trusted evidence.",
+          "description": "Self-reported wiring triad result. NOTE: run_validation re-verifies pillar (a) independently — this field is an audited claim, not trusted evidence. Pillar (a) accepts 'n/a' ONLY for a task that creates no production symbol (ADR-only, test-only, or a deletion): there is nothing to call, so 'pass' would claim a caller that does not exist and 'defer' would promise wiring that will never come.",
           "properties": {
-            "a": { "enum": ["pass", "fail", "defer", null] },
+            "a": { "enum": ["pass", "fail", "defer", "n/a", null] },
             "b": { "enum": ["pass", "fail", "defer", "n/a", null] },
             "c": { "enum": ["pass", "fail", "n/a", null] }
           }
