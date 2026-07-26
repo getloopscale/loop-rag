@@ -8,6 +8,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Fixed
+- **Um critério de tamanho que nomeia um arquivo passava a valer para todos.** `check_acceptance_criteria.py` extraía o número de `size — \`env-guard.ts\` <= 120 lines` e o aplicava como teto **global**. No v9-M1 isso reprovou o slice por causa de `app.ts` (725 linhas, dívida pré-existente), da própria ADR (235, documento) e do entrypoint — enquanto o alvo real, `env-guard.ts`, estava em 110 linhas, confortavelmente dentro do orçamento. Um plano que aperta o limite de **um** arquivo não pode com isso impô-lo ao repositório inteiro. Agora o orçamento é por arquivo quando o critério nomeia um, e global quando não nomeia; dois testes de regressão prendem os dois lados.
 - **O mini-review de fronteira de fase gravava num `knowledge-base/` novo na raiz do repo.** O default de `--output-dir` do `mini_review.py` era o caminho nu `knowledge-base/mini-reviews`, mas neste repo o knowledge-base vive sob `.claude/`. O relatório da Phase 1 do v9-M1 foi parar num diretório de topo recém-criado — invisível para todo consumidor que lê `.claude/knowledge-base/` e lixo não-rastreado na raiz. Mesma classe do resolvedor de citações do `plan-confidence`: um default que assume um dos dois layouts legais. Agora `default_output_dir()` segue onde o knowledge-base está de fato, com teste de regressão para os dois layouts.
 
 ### Fixed

@@ -12,6 +12,9 @@ Tracked future work that was deliberately deferred (YAGNI / out-of-scope / pre-e
 
 ## Architecture / SRP
 
+- **`api-app-ts-size`** — `packages/api/src/server/app.ts` is **725 lines**, past the 500-line budget in `.claude/rules/architecture.md`. **Measured, not estimated:** it was already 720 lines before v9-M1 touched it (`git show 5508e5a2~1`), so this is INHERITED debt, not a regression the milestone introduced. M1 added a net **+5** lines — a 4-line JSDoc recording that `THEORAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE` is the flag's single source, one optional field, and one argument. Shrinking that to fit a ceiling the file already violated would trade documentation for a number, which `parsimony-ladder.md § Never on the chopping block` forbids. **Deferred** per `ROADMAP-v9.md § Restrições rígidas` ("um milestone, um release cut"): splitting the composition root is a second, unrelated risk dimension. Natural owner is **M9 (Fronteiras, DIP e contratos publicados)**, which already targets this file's boundary concerns; see also the sibling entry `r-api-openapi-uniform-registration-locus`, which proposes a single registration locus in the same file.
+
+
 - **`r-api-documents-ts-srp-split`** — `packages/api/src/server/handlers/documents.ts` is 685 LoC (pre-existing overflow; >500 budget). Extract the pure helpers (`parseMultipartUpload`, `fetchPinned`, `createOrReturnCached`, validation helpers) and/or split the ingest handlers into co-located modules to bring it within the architecture.md §3 file-size budget. Deferred by ADR 0004 (r4-api-openapi-public) — out of scope for an additive OpenAPI-documentation slice + the slice's "handlers unchanged" / "sem re-trabalho" constraint. Already flagged by the 2026-06-19 architecture audit (documents.ts SRP).
 
 ## OpenAPI / DRY consistency
