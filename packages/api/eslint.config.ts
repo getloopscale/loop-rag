@@ -43,6 +43,20 @@ export default tseslint.config(
         prefer: 'type-imports',
         fixStyle: 'separate-type-imports',
       }],
+      // issue #128 — prophylactic: packages/api takes no js-yaml dependency today, and
+      // this rule is what keeps it that way. It owns the three document-ingest handlers
+      // that reach the frontmatter parser, so it is exactly where a second, unsafe call
+      // site would most plausibly be born. No exemption here — the sanctioned facade
+      // lives in packages/core.
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: 'js-yaml',
+          message:
+            "Import { parseYamlSafely } from looprag core's domain/yaml/safe-yaml.js instead. " +
+            'Only that facade may import js-yaml (issue #128, ADR D3/D4) — it omits the `schema` ' +
+            'parameter so the unsafe schema cannot be reached.',
+        }],
+      }],
     },
   },
   {
