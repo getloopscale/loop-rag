@@ -1,0 +1,137 @@
+[
+  {
+    "id": "scalar-string",
+    "yaml": "---\ntype: metric\ntitle: Revenue\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "title": "Revenue"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "flow-sequence",
+    "yaml": "---\ntype: metric\ntags: [revenue, finance]\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "tags": [
+          "revenue",
+          "finance"
+        ]
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "block-sequence",
+    "yaml": "---\ntype: metric\ntags:\n  - revenue\n  - finance\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "tags": [
+          "revenue",
+          "finance"
+        ]
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "quoted-with-colon",
+    "yaml": "---\ntype: metric\ntitle: \"Revenue: Q1\"\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "title": "Revenue: Q1"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "trailing-comment",
+    "yaml": "---\ntype: metric # the kind of page\ntitle: Revenue\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "title": "Revenue"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "date-like-timestamp",
+    "yaml": "---\ntype: metric\ntimestamp: 2024-01-01\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "timestamp": "2024-01-01"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "boolean-scalar",
+    "yaml": "---\ntype: metric\ndraft: true\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "null-scalar",
+    "yaml": "---\ntype: metric\ntitle: null\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "anchor-alias",
+    "yaml": "---\ntype: metric\nbase: &a Shared Title\ntitle: *a\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "title": "Shared Title"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "merge-key",
+    "yaml": "---\ntype: metric\nbase: &a\n  title: Merged Title\n<<: *a\n---\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "block-scalar-crlf",
+    "yaml": "---\r\ntype: metric\r\ndescription: |\r\n  line one\r\n  line two\r\n---\r\nBody.",
+    "expected": {
+      "okf": {
+        "type": "metric",
+        "description": "line one\nline two\n"
+      },
+      "content": "Body."
+    }
+  },
+  {
+    "id": "unicode-emoji-no-trailing-newline",
+    "yaml": "---\ntype: métrica\ntitle: Receita 📈\n---\nCorpo — sem nova linha final.",
+    "expected": {
+      "okf": {
+        "type": "métrica",
+        "title": "Receita 📈"
+      },
+      "content": "Corpo — sem nova linha final."
+    }
+  }
+]
