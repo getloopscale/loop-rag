@@ -27,6 +27,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { discoverPublishablePackages, findWorkspaceRoot } from './check-dependencies.js';
 
@@ -41,22 +42,27 @@ export class PackSmokeError extends Error {
 export type Harness = 'node' | 'tsc' | 'tsx' | 'spawn';
 
 /**
- * The consumer toolchain is PINNED and installed into the scratch dir.
+ * The consumer toolchain comes from the REPO's own node_modules, by absolute path.
  *
- * It used to run through bare `npx tsc` / `npx tsx`. The scratch dir lives outside
- * the repository (by design — see assertScratchOutsideRepo), so npx has no local
- * node_modules to resolve from and fetches the LATEST published version instead.
- * That made the gate non-deterministic and network-dependent: a developer machine
- * with a warm npx cache typechecked under one compiler while a clean CI runner
- * fetched another. On 2026-07-26 that divergence was TypeScript **7.0.2** in CI
- * versus **5.9.3** in the repo — a major-version gap that failed both tier-1
- * scenarios in CI while passing locally.
+ * It used to run through bare `npx tsc` / `npx tsx`. The scratch dir lives outside the
+ * repository (by design — see assertScratchOutsideRepo), so npx has no local
+ * node_modules to resolve from and fetches the LATEST published version instead. That
+ * made the gate non-deterministic and network-dependent: a warm-cache developer machine
+ * typechecked under one compiler while a clean CI runner fetched another. On 2026-07-26
+ * that divergence was TypeScript **7.0.2** in CI versus **5.9.3** in the repo — a major
+ * gap that failed both tier-1 scenarios in CI while passing locally.
  *
- * Pinning also fixes the SEMANTICS: this gate asks "do our published types work
- * for a consumer on the TypeScript we claim to support?", which is unanswerable
- * if the compiler floats.
+ * Installing the toolchain INTO the scratch was tried and rejected: the `--no-optional`
+ * variant strips optional deps, and `tsx` -> `esbuild` needs its platform binary, so the
+ * install died in esbuild's postinstall. Running the repo's binaries with `cwd: scratch`
+ * keeps module resolution in the scratch tree (Node resolves from the importing FILE,
+ * which lives there) while the COMPILER stays pinned to what this repo develops against —
+ * which is also the honest semantic: "do our published types work for a consumer on the
+ * TypeScript we claim to support?"
  */
-const CONSUMER_TOOLCHAIN = ['typescript@5.9.3', 'tsx@4.19.0'] as const;
+function repoBin(name: string): string {
+  return fileURLToPath(new URL(`../node_modules/.bin/${name}`, import.meta.url));
+}
 
 export interface Scenario {
   readonly pkg: string;
@@ -226,11 +232,6 @@ export function runScenarios(
   return failures;
 }
 
-/** Resolve a binary from the scratch dir's own node_modules — never PATH, never npx. */
-function localBin(scratch: string, name: string): string {
-  return join(scratch, 'node_modules', '.bin', name);
-}
-
 function run(cmd: string, args: string[], cwd: string, timeoutMs: number): string {
   return execFileSync(cmd, args, { cwd, timeout: timeoutMs, encoding: 'utf8', stdio: 'pipe' });
 }
@@ -245,11 +246,11 @@ function defaultRunner(scenario: Scenario, scratch: string): void {
     if (scenario.harness === 'tsc') {
       // NO --skipLibCheck: the E5 defect is TS2307 raised INSIDE the SDK's published
       // .d.ts files. Skipping lib checks would hide the exact failure this must catch.
-      run(localBin(scratch, 'tsc'), ['--noEmit', '--strict', '--module', 'nodenext',
+      run(repoBin('tsc'), ['--noEmit', '--strict', '--module', 'nodenext',
         '--moduleResolution', 'nodenext', '--target', 'es2022', 'consumer.ts'],
         scratch, scenario.timeoutMs);
     } else {
-      run(localBin(scratch, 'tsx'), ['consumer.ts'], scratch, scenario.timeoutMs);
+      run(repoBin('tsx'), ['consumer.ts'], scratch, scenario.timeoutMs);
     }
     return;
   }
@@ -302,7 +303,7 @@ export function runNoOptionalVariant(repoRoot: string, tarballs: readonly string
       join(scratch, 'consumer.ts'),
       "import 'looprag/llm-providers';\nimport 'looprag/embedders';\n",
     );
-    run('npx', ['tsx', 'consumer.ts'], scratch, 120_000);
+    run(repoBin('tsx'), ['consumer.ts'], scratch, 120_000);
     rmSync(scratch, { recursive: true, force: true });
     return [];
   } catch (error) {
@@ -336,11 +337,7 @@ export function packSmoke(log: (line: string) => void = (l) => process.stdout.wr
   }
 
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ name: 'pack-smoke-consumer', private: true, type: 'module' }));
-  // ONE install: tarballs AND the pinned consumer toolchain together. A second
-  // `npm install --no-save` would reconcile the tree against package.json (which
-  // declares nothing) and evict the un-saved tarballs installed by the first.
-  run('npm', ['install', '--no-save', '--no-package-lock',
-    ...tarballs, ...CONSUMER_TOOLCHAIN], scratch, 300_000);
+  run('npm', ['install', '--no-save', '--no-package-lock', ...tarballs], scratch, 300_000);
 
   for (const pkgDir of ['looprag', 'looprag-sdk', 'looprag-mcp']) {
     assertNoWorkspaceSpecifier(join(scratch, 'node_modules', pkgDir, 'package.json'));
