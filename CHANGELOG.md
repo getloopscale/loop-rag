@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+- **O flip do checkbox de milestone iria para o roadmap errado.** O `/release` fixava `--roadmap ROADMAP.md` no passo 7.5, mas ids de milestone **não são únicos entre arquivos**: este repo carrega `ROADMAP.md` mais `ROADMAP-v2..v9`, e `M0` existe em vários (medido em 26/07/2026: `ROADMAP.md`, `ROADMAP-v8.md` e `ROADMAP-v9.md` declaram um `M0`). Na melhor hipótese o flip daria no-op contra um homônimo já `[x]` e o milestone real nunca seria marcado; na pior, marcaria o **milestone errado** — o que `cycle-roadmap § No silent flip` proíbe. Agora o arquivo vem do campo `roadmap:` do frontmatter do plano, com `ROADMAP.md` como padrão para planos antigos.
+
 ### Added
 
 ### Changed

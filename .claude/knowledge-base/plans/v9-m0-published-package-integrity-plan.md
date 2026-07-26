@@ -5,6 +5,7 @@ goal: Ship a dependency-integrity gate that fails on the three publishable packa
   dev-vs-prod defects and prove the packed artifact installs and imports outside the
   workspace.
 milestone_id: M0
+roadmap: ROADMAP-v9.md
 ---
 
 # Plan: Published-package integrity — make the artifact that leaves the workspace provably installable
