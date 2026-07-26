@@ -1,0 +1,110 @@
+/**
+ * v9-M1 — boot-environment guard for the HTTP entrypoint.
+ *
+ * Answers ONE question: may this process boot, and with persistence or without?
+ * Returns a discriminated `persistent | ephemeral` result, or throws a typed
+ * `BootConfigError`. It is a pure function over the env object handed to it — it
+ * reads no global state, opens no client, and NEVER terminates the process (the
+ * caller owns exit and logging; see ADR 0008 D3).
+ *
+ * SCOPE BOUNDARY (deliberate, not an oversight): this module validates
+ * PERSISTENCE CONFIGURATION ONLY — `LOOPKNOWLEDGE_PG_URI` and the ephemeral opt-in.
+ * It does NOT validate `PORT`, `LOOPKNOWLEDGE_API_KEY`, or any other variable, so the
+ * name must not be read as "the environment is validated". Widening the scope
+ * is YAGNI for this milestone.
+ *
+ * CREDENTIAL SAFETY: a connection string carries a password, and the refusal is
+ * emitted to a durable, scraped stdout sink. The messages below therefore name
+ * the VARIABLE and never quote its VALUE, and zod's per-issue detail is never
+ * spread into the thrown error.
+ */
+import { z } from 'zod';
+
+/** Alarming, default-deny opt-in (ADR 0008 D4). Only `'true'` / `'1'` enable it. */
+export const EPHEMERAL_FLAG = 'LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE';
+
+/** The one variable this guard requires for a persistent boot. */
+export const PG_URI_VARIABLE = 'LOOPKNOWLEDGE_PG_URI';
+
+/** Emitted when `LOOPKNOWLEDGE_PG_URI` is absent or blank. Asserted verbatim by tests. */
+export const MISSING_PG_URI_MESSAGE = [
+  'LOOPKNOWLEDGE_PG_URI is not set. looprag-api refuses to start without a database because the',
+  'in-memory store loses every write on restart. Set LOOPKNOWLEDGE_PG_URI to a postgres:// or',
+  'postgresql:// connection string. To run WITHOUT persistence for local development only, set',
+  'LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true — that mode reports not_ready on',
+  '/v1/healthz/ready and must never receive production traffic.',
+].join(' ');
+
+/** Emitted when `LOOPKNOWLEDGE_PG_URI` is set but is not a PostgreSQL URI. Value never echoed. */
+export const MALFORMED_PG_URI_MESSAGE = [
+  'LOOPKNOWLEDGE_PG_URI is set but is not a PostgreSQL connection string: it must start with',
+  'postgres:// or postgresql://. The value is not shown here because it can carry a password.',
+  'A malformed value would otherwise reach pg / pg-boss, which fall back to libpq localhost',
+  'defaults and connect to a phantom database. To run WITHOUT persistence for local development',
+  'only, set LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true — that mode reports not_ready on',
+  '/v1/healthz/ready and must never receive production traffic.',
+].join(' ');
+
+/**
+ * Typed boot-configuration failure. Carries the offending variable's NAME so the
+ * caller can log it as a structured field; never its value.
+ */
+export class BootConfigError extends Error {
+  override readonly name = 'BootConfigError';
+  readonly variable: string;
+
+  constructor(message: string, variable: string) {
+    super(message);
+    this.variable = variable;
+  }
+}
+
+/** The decision the boot path acts on. */
+export type BootEnvironment =
+  | { readonly mode: 'persistent'; readonly pgUri: string }
+  | { readonly mode: 'ephemeral' };
+
+/**
+ * The requirement lives INSIDE the schema (ADR 0008 D2) and the value is trimmed
+ * BEFORE it is validated (EC-3) — a ConfigMap block scalar or a `.env` line with a
+ * trailing newline otherwise reaches `pg` malformed, and a leading space otherwise
+ * produces a shape error about a value that visibly has the right prefix.
+ */
+const PersistentEnvSchema = z.object({
+  LOOPKNOWLEDGE_PG_URI: z
+    .string()
+    .transform((value) => value.trim())
+    .pipe(
+      z
+        .string()
+        .min(1)
+        .refine((value) => value.startsWith('postgres://') || value.startsWith('postgresql://')),
+    ),
+});
+
+/** Exact-match parse so a typo fails CLOSED (refuse to boot) rather than open. */
+function isEphemeralOptIn(raw: string | undefined): boolean {
+  return raw === 'true' || raw === '1';
+}
+
+/** Absent/blank and malformed are the same error TYPE with distinguishable messages. */
+function refusalMessage(raw: string | undefined): string {
+  return raw !== undefined && raw.trim() !== '' ? MALFORMED_PG_URI_MESSAGE : MISSING_PG_URI_MESSAGE;
+}
+
+/**
+ * Decide whether this process may boot.
+ *
+ * @param env the environment to read (injected — never read globally).
+ * @throws BootConfigError when persistence is required but not configured.
+ */
+export function validateBootEnvironment(env: NodeJS.ProcessEnv): BootEnvironment {
+  if (isEphemeralOptIn(env[EPHEMERAL_FLAG])) {
+    return { mode: 'ephemeral' };
+  }
+  const result = PersistentEnvSchema.safeParse(env);
+  if (!result.success) {
+    throw new BootConfigError(refusalMessage(env[PG_URI_VARIABLE]), PG_URI_VARIABLE);
+  }
+  return { mode: 'persistent', pgUri: result.data.LOOPKNOWLEDGE_PG_URI };
+}
