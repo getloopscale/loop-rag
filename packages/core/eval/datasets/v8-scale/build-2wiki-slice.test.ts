@@ -1,8 +1,26 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { buildSlice } from './build-2wiki-slice.js';
 
-describe('build-2wiki-slice (v8 M0 T1.1 — deterministic factoid slice builder)', () => {
+// The 2WikiMultihopQA corpus is a CLONED REFERENCE (`knowledge-base/references/hipporag`),
+// not repo content — `git ls-files` returns nothing for it, and the clones are
+// shallow/blob-filtered. So the file is present on a developer machine that ran the
+// reference clone and absent on a fresh CI checkout, where `buildSlice` threw
+// `ENOENT … 2wikimultihopqa_corpus.json` and failed `pnpm -r test`.
+// Same idiom the repo already uses for the real-PDF fixture in
+// `tests/integration/loaders/pdf-layout.integration.test.ts:17`.
+const CORPUS_PATH = fileURLToPath(
+  new URL(
+    '../../../../../.claude/knowledge-base/references/hipporag/reproduce/dataset/2wikimultihopqa_corpus.json',
+    import.meta.url,
+  ),
+);
+const hasCorpus = existsSync(CORPUS_PATH);
+
+describe.skipIf(!hasCorpus)('build-2wiki-slice (v8 M0 T1.1 — deterministic factoid slice builder)', () => {
   it('test_builder_every_gold_id_resolves_to_a_corpus_doc', () => {
     const { corpus, dataset } = buildSlice(42, 400);
     const corpusIds = new Set(corpus.documents.map((d) => d.id));
