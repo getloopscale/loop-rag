@@ -60,8 +60,18 @@ export type Harness = 'node' | 'tsc' | 'tsx' | 'spawn';
  * which is also the honest semantic: "do our published types work for a consumer on the
  * TypeScript we claim to support?"
  */
-function repoBin(name: string): string {
-  return fileURLToPath(new URL(`../node_modules/.bin/${name}`, import.meta.url));
+export function repoBin(name: string): string {
+  const bin = fileURLToPath(new URL(`../node_modules/.bin/${name}`, import.meta.url));
+  if (!existsSync(bin)) {
+    // Fail with the CAUSE, not a bare ENOENT from execFileSync surfacing inside a
+    // catch that would misreport it as a scenario failure — i.e. as "the published
+    // package is broken" when the truth is "the toolchain is missing".
+    throw new PackSmokeError(
+      `consumer toolchain missing: ${bin}. The gate runs the repo's own pinned ` +
+        `binaries (never npx — see the note above). Run \`pnpm install\` in packages/core.`,
+    );
+  }
+  return bin;
 }
 
 export interface Scenario {
