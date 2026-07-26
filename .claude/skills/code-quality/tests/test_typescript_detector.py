@@ -94,3 +94,42 @@ def test_typescript_detector_handles_malformed_json(tmp_path: Path) -> None:
         findings = detector.detect_dead_code(tmp_path)
     assert len(findings) == 1
     assert "auditor_output_malformed" in findings[0].allowlist_key
+
+
+def test_cross_workspace_import_is_not_fabrication(tmp_path: Path) -> None:
+    """A sibling workspace package is not a fabricated npm package.
+
+    Regression: `_is_self_reference` skipped a package importing ITSELF, but not
+    a package importing a SIBLING in the same monorepo. Unpublished workspace
+    packages legitimately return 404 from the registry — the exact rationale
+    `_find_self_package_name`'s own docstring gives for the self-reference skip.
+    In theo-rag this made every `@usetheo/rag-*` import a HARD
+    `symbol_fabrication_typescript` finding, capping /code-quality at FAIL_HARD
+    (49) on a tree that typechecks clean and ships 2602 green tests.
+    """
+    root = tmp_path
+    (root / "pnpm-workspace.yaml").write_text("packages:\n  - 'packages/*'\n", encoding="utf-8")
+    (root / "package.json").write_text(json.dumps({"name": "root", "private": True}), encoding="utf-8")
+
+    lib = root / "packages" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "package.json").write_text(json.dumps({"name": "@acme/lib"}), encoding="utf-8")
+
+    app = root / "packages" / "app"
+    app.mkdir(parents=True)
+    (app / "package.json").write_text(
+        json.dumps({"name": "@acme/app", "dependencies": {"@acme/lib": "workspace:*"}}),
+        encoding="utf-8",
+    )
+    src = app / "src.ts"
+    src.write_text("import { thing } from '@acme/lib';\nexport const x = thing;\n", encoding="utf-8")
+
+    detector = TypescriptDetector()
+    # `@acme/lib` is unpublished, so the registry legitimately answers "absent".
+    with patch("scripts.detectors.typescript._registry.package_exists_on_npm", return_value=False):
+        findings = detector.detect_symbol_fabrication([src])
+
+    fabricated = [f for f in findings if "@acme/lib" in f.message]
+    assert fabricated == [], (
+        f"a sibling workspace package must not be reported as fabricated: {fabricated}"
+    )
