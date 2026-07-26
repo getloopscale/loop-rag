@@ -34,6 +34,31 @@ export default tseslint.config(
         prefer: 'type-imports',
         fixStyle: 'separate-type-imports',
       }],
+      // issue #128 — YAML may only be parsed through the schema-less facade, whose
+      // signature makes the unsafe schema inexpressible. A direct js-yaml import
+      // re-opens `DEFAULT_SCHEMA` / bare `load()` on attacker-influenceable tenant
+      // frontmatter. Deliberately NOT relaxed for tests (see the block below).
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: 'js-yaml',
+          message:
+            "Import { parseYamlSafely } from 'packages/core/src/domain/yaml/safe-yaml.js' instead. " +
+            'Only that facade may import js-yaml (issue #128, ADR D3/D4) — it omits the `schema` ' +
+            'parameter so the unsafe schema cannot be reached. Need a different schema? Edit the ' +
+            'facade and its lint exemption deliberately; do not add a second importer.',
+        }],
+      }],
+    },
+  },
+  {
+    // The ONE exemption, repo-wide: the facade is the sanctioned js-yaml importer.
+    // Central, enumerable and diff-visible by design — inline `eslint-disable` for this
+    // rule is forbidden, because nothing enforces a justification on an inline comment.
+    // Flat-config ordering matters: this block MUST stay AFTER the block that installs
+    // the rule, since later entries win for overlapping `files:`.
+    files: ['packages/core/src/domain/yaml/safe-yaml.ts'],
+    rules: {
+      'no-restricted-imports': 'off',
     },
   },
   {
