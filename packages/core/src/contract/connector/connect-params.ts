@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-/** The 12 connector providers theo-rag supports (`/v1/connectors/{provider}/connect`). */
+/** The connector providers theo-rag supports (`/v1/connectors/{provider}/connect`).
+ *
+ * Every member MUST have a registered connect route AND a worker builder — both
+ * directions are asserted by `packages/api/tests/contract/connector-registry-parity.contract.test.ts`,
+ * and the builder half is additionally a compile error via `ConnectorBuilderSet`.
+ * APPEND new members; the order is observable through `z.enum()` error messages and
+ * the SDK union, so inserting mid-list churns user-visible text for no reason. */
 export const CONNECTOR_PROVIDERS = [
   'google-drive',
   'dropbox',
@@ -14,6 +20,10 @@ export const CONNECTOR_PROVIDERS = [
   's3',
   'web',
   'slack',
+  // M18: the two Atlassian provider_ids, live over HTTP and wired in the worker, but
+  // absent from this enum until v9-M0 measured the 14-vs-12 drift (DEL-17).
+  'confluence',
+  'jira',
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
@@ -79,5 +89,11 @@ export const ConnectParamsSchema = z.discriminatedUnion('provider', [
   }),
   // Slack: a long-lived bot token (`xoxb-…`).
   z.object({ provider: z.literal('slack'), collection_id: collectionId, bot_token: z.string().min(1) }),
+  // Atlassian (confluence + jira): ONE OAuth app, one rotating refresh_token, stored
+  // exactly like the Microsoft-365 route — mirrors the live handler body at
+  // packages/api/src/server/handlers/connectors.ts (the M18 registration loop),
+  // not an invented shape.
+  z.object({ provider: z.literal('confluence'), collection_id: collectionId, refresh_token: z.string().min(1) }),
+  z.object({ provider: z.literal('jira'), collection_id: collectionId, refresh_token: z.string().min(1) }),
 ]);
 export type ConnectParams = z.infer<typeof ConnectParamsSchema>;

@@ -43,8 +43,14 @@ describe('RagClient construction (T1.1)', () => {
     expect(c.fetch).toBe(globalThis.fetch);
   });
 
-  it('test_package_has_zero_runtime_dependencies', () => {
-    expect(pkg.dependencies).toEqual({});
+  it('test_package_runtime_dependency_surface_is_exactly_the_core_contract_package', () => {
+    // Was `toEqual({})`. Milestone v9-M0 (ADR D2) deliberately ends the zero-dependency
+    // property: the SDK's published .d.ts reference 8 `@usetheo/rag/contract/*` subpaths,
+    // measured as 10 x TS2307 in a real consumer (E5), so the declaration is mandatory
+    // for the package to be typecheckable at all. The anti-creep intent of the original
+    // assertion is preserved — and tightened — by pinning the exact expected surface
+    // rather than merely bounding its size.
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['@usetheo/rag']);
   });
 });
 

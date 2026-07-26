@@ -299,3 +299,29 @@ def test_detector_does_not_flag_when_token_is_only_in_fenced_block(tmp_path: Pat
     assert all(
         "missing-doc.md" not in c.raw_text for c in report.unresolved_citations
     ), "fenced citation should NOT be flagged"
+
+
+def test_blueprint_refs_resolve_under_dot_claude_nested_kb(tmp_path: Path) -> None:
+    """Blueprint refs must resolve when knowledge-base lives under `.claude/`.
+
+    Regression: `_scan_blueprint_refs` hardcoded `<root>/knowledge-base/...` while
+    `_resolve_rule_file` already did multi-candidate resolution. In a repo whose
+    knowledge-base is nested at `.claude/knowledge-base/` (this repo's layout),
+    EVERY `Blueprint §"..."` citation was reported fabricated — a hard cap at 49
+    on plans whose citations were all genuine.
+    """
+    bp_dir = tmp_path / ".claude" / "knowledge-base" / "discoveries" / "blueprints"
+    bp_dir.mkdir(parents=True)
+    (bp_dir / "topic-blueprint.md").write_text(
+        "# Topic blueprint\n\n## Recommendations\n\nUse the thing.\n", encoding="utf-8"
+    )
+    plan = tmp_path / "plan.md"
+    plan.write_text(
+        '# Plan\n\nPer Blueprint §"Recommendations" we do the thing.\n', encoding="utf-8"
+    )
+
+    report = check_evidence_citations(plan, tmp_path)
+
+    assert list(report.unresolved_citations) == [], (
+        f"genuine blueprint citation reported fabricated: {report.unresolved_citations}"
+    )

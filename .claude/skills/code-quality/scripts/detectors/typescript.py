@@ -118,10 +118,46 @@ class TypescriptDetector(BaseDetector):
             return False
         return module == self_name or module.startswith(self_name + "/")
 
+    def _workspace_package_names(self, changed_files: list[Path]) -> set[str]:
+        """Every package name declared in this monorepo's workspace.
+
+        The self-reference skip above exists because "pre-publication code
+        legitimately self-references via workspace links before the package
+        ships to the npm registry". That rationale is identical for a SIBLING
+        package — `packages/mcp` importing `@usetheo/rag-sdk` is a workspace
+        link, not a fabricated dependency — but the original patch only
+        generalised to `self`. Without this, every unpublished workspace
+        package is a HARD `symbol_fabrication` finding purely because the
+        registry answers 404, which is the correct answer for code that has
+        not shipped yet.
+        """
+        if hasattr(self, "_cached_ws_names"):
+            return self._cached_ws_names
+        names: set[str] = set()
+        roots: set[Path] = set()
+        for src_file in changed_files:
+            for parent in [src_file, *src_file.parents]:
+                if (parent / "pnpm-workspace.yaml").is_file() or (
+                    parent / "package.json"
+                ).is_file() and (parent / "packages").is_dir():
+                    roots.add(parent)
+                    break
+        for root in roots:
+            for manifest in (root / "packages").glob("*/package.json"):
+                try:
+                    name = json.loads(manifest.read_text(encoding="utf-8")).get("name")
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if isinstance(name, str) and name:
+                    names.add(name)
+        self._cached_ws_names = names
+        return names
+
     def detect_symbol_fabrication(self, changed_files: list[Path]) -> list[Finding]:
         """T2.3 — Validate imports against npm. Skip relative + node: builtins + monorepo subpath (EC-16) + self-references (patch 2026-05-30)."""
         findings: list[Finding] = []
         self_name = self._find_self_package_name(changed_files)
+        workspace_names = self._workspace_package_names(changed_files)
         for src_file in changed_files:
             if not src_file.exists():
                 continue
@@ -146,6 +182,10 @@ class TypescriptDetector(BaseDetector):
                     continue
                 # Package name for npm lookup
                 pkg = module if module.startswith("@") else module.split("/")[0]
+                # A sibling workspace package is a workspace link, not a
+                # registry dependency — see _workspace_package_names.
+                if pkg in workspace_names:
+                    continue
                 exists = _registry.package_exists_on_npm(pkg)
                 if exists is True:
                     continue

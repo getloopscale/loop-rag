@@ -71,8 +71,16 @@ describe('ConnectParamsSchema', () => {
     expect(r.success).toBe(false);
   });
 
-  it('exposes exactly the 12 providers', () => {
-    expect(CONNECTOR_PROVIDERS).toHaveLength(12);
+  it('exposes one connect-params arm for every provider, with no duplicates', () => {
+    // Was `toHaveLength(12)`. v9-M0 (ADR D5) deliberately widens the enum to include
+    // `confluence` + `jira`, which were already served over HTTP. A frozen count is a
+    // maintenance tax that says nothing about correctness — every additive change
+    // breaks it. Replaced by the invariant that actually matters and that a future
+    // provider cannot silently violate: the enum and the discriminated union agree.
+    const armProviders = ConnectParamsSchema.options.map((o) => o.shape.provider.value).sort();
+
+    expect([...CONNECTOR_PROVIDERS].sort()).toEqual(armProviders);
+    expect(new Set(CONNECTOR_PROVIDERS).size).toBe(CONNECTOR_PROVIDERS.length);
     expect(CONNECTOR_PROVIDERS).toContain('microsoft-365');
   });
 });

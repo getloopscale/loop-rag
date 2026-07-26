@@ -1,7 +1,7 @@
 {
   "name": "@usetheo/rag-mcp",
   "version": "0.0.0-rc.0",
-  "description": "MCP (Model Context Protocol) stdio server for TheoRag — exposes the RAG journeys (create_collection, ingest_document, retrieve, ask) as Claude tools over the @usetheo/rag-sdk.",
+  "description": "MCP (Model Context Protocol) stdio server for TheoRag \u2014 exposes the RAG journeys (create_collection, ingest_document, retrieve, ask) as Claude tools over the @usetheo/rag-sdk.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -29,7 +29,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
     "test": "vitest run --config vitest.config.ts",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -38,7 +39,6 @@
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
-    "@usetheo/rag": "workspace:*",
     "eslint": "^9.0.0",
     "typescript": "^5.4.0",
     "typescript-eslint": "^8.0.0",

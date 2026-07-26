@@ -6,6 +6,7 @@ settings:
 
 overrides:
   esbuild@>=0.17.0 <0.28.1: '>=0.28.1'
+  brace-expansion@2: 2.1.2
 
 importers:
 
@@ -122,6 +123,15 @@ importers:
       '@paralleldrive/cuid2':
         specifier: ^2.3.1
         version: 2.3.1
+      '@types/hast':
+        specifier: ^3.0.4
+        version: 3.0.4
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
+      '@types/papaparse':
+        specifier: ^5.3.0
+        version: 5.5.2
       drizzle-orm:
         specifier: ^0.45.0
         version: 0.45.2(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.21.0)
@@ -132,8 +142,11 @@ importers:
         specifier: ^2.0.2
         version: 2.0.2(graphology-types@0.24.8)
       js-yaml:
-        specifier: 4.2.0
-        version: 4.2.0
+        specifier: 4.3.0
+        version: 4.3.0
+      openai:
+        specifier: ^6.41.0
+        version: 6.42.0(zod@3.25.76)
       pg:
         specifier: ^8.13.0
         version: 8.21.0
@@ -165,21 +178,12 @@ importers:
         specifier: ^3.25.0
         version: 3.25.76
     devDependencies:
-      '@types/hast':
-        specifier: ^3.0.4
-        version: 3.0.4
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
-      '@types/mdast':
-        specifier: ^4.0.4
-        version: 4.0.4
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
-      '@types/papaparse':
-        specifier: ^5.3.0
-        version: 5.5.2
       '@types/pg':
         specifier: ^8.11.0
         version: 8.20.0
@@ -223,9 +227,6 @@ importers:
       officeparser:
         specifier: ^7.2.1
         version: 7.2.1
-      openai:
-        specifier: ^6.41.0
-        version: 6.42.0(zod@3.25.76)
       papaparse:
         specifier: ^5.5.4
         version: 5.5.4
@@ -248,9 +249,6 @@ importers:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
-      '@usetheo/rag':
-        specifier: workspace:*
-        version: link:../core
       eslint:
         specifier: ^9.0.0
         version: 9.39.4(jiti@2.7.0)
@@ -265,13 +263,14 @@ importers:
         version: 4.1.8(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(vite@8.0.16(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.22.4)(yaml@2.9.0))
 
   packages/sdk:
+    dependencies:
+      '@usetheo/rag':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.41
-      '@usetheo/rag':
-        specifier: workspace:*
-        version: link:../core
       '@usetheo/rag-api':
         specifier: workspace:*
         version: link:../api
@@ -1371,8 +1370,8 @@ packages:
   brace-expansion@1.1.15:
     resolution: {integrity: sha512-EwOCDEex4quD37XhqM3omwtMoJjr//isUZz1JopUNWms+4Z2ViyM/k1YIRePpoVNnQhENnxtFjLaxNHrT7xIUg==}
 
-  brace-expansion@2.1.1:
-    resolution: {integrity: sha512-WR1cURNjuvBLMZBMbqM0UoE+WAfdUcEV1ccD8PVBVOI+Z3ND4+SZbN8RsfT2bMuG1qwz5RFvPukSZm5fF2D5eA==}
+  brace-expansion@2.1.2:
+    resolution: {integrity: sha512-w5JZcKgdhDOgOwm8H+KgbosopHMuGcl6qbulwjtz3SM7I7P3yW1eAjzMPLrIE+NQ9vjgANKHWeMHnrT0OXW1oA==}
 
   brace-expansion@5.0.6:
     resolution: {integrity: sha512-kLpxurY4Z4r9sgMsyG0Z9uzsBlgiU/EFKhj/h91/8yHu0edo7XuixOIH3VcJ8kkxs6/jPzoI6U9Vj3WqbMQ94g==}
@@ -2324,8 +2323,8 @@ packages:
   jose@6.2.3:
     resolution: {integrity: sha512-YYVDInQKFJfR/xa3ojUTl8c2KoTwiL1R5Wg9YCydwH0x0B9grbzlg5HC7mMjCtUJjbQ/YnGEZIhI5tCgfTb4Hw==}
 
-  js-yaml@4.2.0:
-    resolution: {integrity: sha512-ePWsvanv0DWuDRsW8dnt+R4jQ31SCRCQ7hhNcPXZPsoBZiemuZNYGf7adZdqX2D86j6rvKp3RpCxVTSb8WQlOw==}
+  js-yaml@4.3.0:
+    resolution: {integrity: sha512-1td788aAnnZ5qs7V2QIRl1owjtYpbKt749Y3xauqQgwIIGF/xXWz1wMTEBx5O3LK3lXLVuqXPdPxj2BoFHaW9Q==}
     hasBin: true
 
   json-bigint@1.0.0:
@@ -3906,7 +3905,7 @@ snapshots:
       globals: 14.0.0
       ignore: 5.3.2
       import-fresh: 3.3.1
-      js-yaml: 4.2.0
+      js-yaml: 4.3.0
       minimatch: 3.1.5
       strip-json-comments: 3.1.1
     transitivePeerDependencies:
@@ -4651,7 +4650,7 @@ snapshots:
       balanced-match: 1.0.2
       concat-map: 0.0.1
 
-  brace-expansion@2.1.1:
+  brace-expansion@2.1.2:
     dependencies:
       balanced-match: 1.0.2
 
@@ -5713,7 +5712,7 @@ snapshots:
 
   jose@6.2.3: {}
 
-  js-yaml@4.2.0:
+  js-yaml@4.3.0:
     dependencies:
       argparse: 2.0.1
 
@@ -6172,7 +6171,7 @@ snapshots:
 
   minimatch@9.0.9:
     dependencies:
-      brace-expansion: 2.1.1
+      brace-expansion: 2.1.2
 
   minimist@1.2.8: {}
 
@@ -6309,7 +6308,6 @@ snapshots:
   openai@6.42.0(zod@3.25.76):
     optionalDependencies:
       zod: 3.25.76
-    optional: true
 
   openapi3-ts@4.6.0:
     dependencies:

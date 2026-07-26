@@ -1,0 +1,141 @@
+# Per-repo correctness gate across EVERY workspace package — core, api, sdk and mcp.
+#
+# Why this exists: CI previously ran only `--filter @usetheo/rag-api test:integration`, so
+# the unit suites of core/sdk/**mcp** and every package's typecheck + build never ran. A
+# broken MCP server (or SDK, or core) shipped undetected — the same silent-surface failure
+# class as the crash-looping worker that green deploys never caught.
+#
+# Runs on the self-hosted runner (GitHub-hosted minutes are billing-blocked org-wide) and
+# needs no services: these are unit/contract suites, typecheck and build only. The
+# Postgres-backed integration suite stays in integration.yml.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: typecheck + unit + build (all packages)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        # Must match the runtime image (packages/api/Dockerfile). undici@8 requires
+        # node >= 22.19; testing on a different major than we ship is how a dead
+        # worker reached the dev host with a green pipeline.
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Build BEFORE typecheck: `@usetheo/rag-mcp` consumes `@usetheo/rag-sdk`'s
+      # published `.d.ts` from its `dist/`, so a clean checkout has nothing to
+      # resolve `@usetheo/rag-sdk` against and `tsc` emits 12x TS2307. Invisible
+      # until 2026-07-26 because `pnpm -r` aborted on the `packages/api` heap
+      # OOM before ever reaching `packages/mcp`; fixing the heap exposed it.
+      # Reproduced locally by removing `packages/sdk/dist` (12 TS2307, exact match).
+      - name: Build (every package that ships a build — includes the MCP binary)
+        run: pnpm -r build
+
+      - name: Typecheck (every package)
+        # `packages/api` genuinely needs > 2 GB to typecheck (measured locally:
+        # 2.17 GB peak RSS). The runner's default V8 old-space cap is ~1 GB, so
+        # `tsc --noEmit` died with `FATAL ERROR: Ineffective mark-compacts near
+        # heap limit` / exit 134 at ~984 MB — a red CI on `develop` since
+        # 2026-07-21 that had nothing to do with the code being checked.
+        # 4 GB leaves headroom over the measured peak without starving the
+        # shared self-hosted runner.
+        # The 2.17 GB is itself a smell: this config includes tests/**, so tsc
+        # compiles 494 files / 61,664 lines, not the ~20k LoC of src alone.
+        # Splitting the api tsconfig into project references is tracked in
+        # .claude/knowledge-base/backlog.md#build--ci-cost. This env var is a
+        # MITIGATION, not a fix — it raises the ceiling, not lowers the peak.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm -r typecheck
+
+      - name: Unit + contract suites (every package — includes @usetheo/rag-mcp)
+        run: pnpm -r test
+
+
+  # Standalone so its verdict is legible in the PR checks list rather than buried in a
+  # composite step. This is the PRIMARY gate of milestone v9-M0: no other CI step can
+  # see a dev-vs-prod dependency defect, because every command above resolves modules
+  # through the pnpm workspace, where a devDependency always resolves from the shared
+  # store. Deliberately NOT continue-on-error — a gate that reports green on failure is
+  # worse than no gate.
+  dependencies:
+    name: dependency integrity (dev-vs-prod)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        # The linter runs through `tsx`, which lives in packages/core/node_modules.
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependency integrity (dev-vs-prod)
+        run: pnpm test:deps
+
+  # The SECONDARY gate of milestone v9-M0 (ADR D1): packs every publishable package with
+  # `pnpm pack`, installs the tarballs into a scratch directory OUTSIDE the repository
+  # tree, and runs a two-tier import assertion per package. It catches what the static
+  # linter structurally cannot — `await import()` subtrees, and any resolution failure
+  # that only appears once the artifact leaves the workspace.
+  #
+  # Its own job so the slowest gate never slows the per-commit feedback loop, and so a
+  # network failure during the scratch install fails LOUDLY rather than being skipped.
+  packaging:
+    name: packaging smoke (pack + clean install + import)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build (the SDK and MCP tarballs ship compiled dist)
+        run: pnpm -r build
+
+      - name: Packaging smoke (pnpm pack -> clean install -> two-tier import)
+        run: pnpm test:pack

@@ -40,6 +40,7 @@
  * @see T3.2 PostgresDocumentsRepository
  * @see T3.3 PostgresCheckpointsRepository
  */
+import type { ConnectorProvider } from '@usetheo/rag/contract/connector';
 import type { Connector } from '@usetheo/rag/connectors';
 import {
   createGraphStore,
@@ -617,33 +618,26 @@ function redactCredentialKeys(obj: unknown): unknown {
  * Per-provider connector builder set — each builder closes over its own typed
  * client + connector constructors at the call site (so the dispatch stays a
  * pure, unit-testable function, F-arch-12 pattern). Keyed by `provider_id`.
+ *
+ * THE `Record<ConnectorProvider, …>` BELOW IS THE DRIFT GATE (plan v9-M0 ADR D5).
+ * Adding a provider to CONNECTOR_PROVIDERS without wiring a builder here is a `tsc`
+ * failure naming the missing key. Do NOT relax it to `Record<string, …>` or back to a
+ * hand-written interface — that is exactly how the 14-vs-12 gap this replaced arose
+ * (14 hand-written keys against a 12-member enum, delta `confluence` + `jira`, both
+ * already served over HTTP). The in-house precedent is
+ * `packages/core/src/domain/embedders/openai-tables.ts`, which uses
+ * `as const satisfies Record<Union, …>` three times.
+ *
+ * Provenance of the individual builders, consolidated from the per-member comments the
+ * mapped type replaces: google-drive / notion / microsoft-365 (original set); s3 (M15,
+ * raw decrypted credential JSON); web (M16, plaintext crawl config, no credential);
+ * slack (M17, resolved never-refreshing bot token); confluence + jira (M18, resolved
+ * Atlassian access token); dropbox (v4 M0), gmail (v4 M1), github (v4 M2, api-key axis),
+ * salesforce (v4 M3, config axis, self-refresh), box (v4 M4), zendesk (v4 M5).
  */
-export interface ConnectorBuilderSet {
-  readonly 'google-drive': (credentialMaterial: string) => Connector;
-  readonly notion: (credentialMaterial: string) => Connector;
-  readonly 'microsoft-365': (credentialMaterial: string) => Connector;
-  /** M15: the S3 builder receives the raw decrypted credential JSON (non-OAuth). */
-  readonly s3: (credentialMaterial: string) => Connector;
-  /** M16: the web builder receives the raw plaintext crawl config (no credential). */
-  readonly web: (credentialMaterial: string) => Connector;
-  /** M17: the slack builder receives the resolved (never-refreshing) bot token. */
-  readonly slack: (credentialMaterial: string) => Connector;
-  /** M18: the confluence + jira builders receive the resolved Atlassian access token. */
-  readonly confluence: (credentialMaterial: string) => Connector;
-  readonly jira: (credentialMaterial: string) => Connector;
-  /** ROADMAP-v4 M0: the dropbox builder receives the resolved OAuth access token. */
-  readonly dropbox: (credentialMaterial: string) => Connector;
-  /** ROADMAP-v4 M1: the gmail builder receives the resolved Google OAuth access token. */
-  readonly gmail: (credentialMaterial: string) => Connector;
-  /** ROADMAP-v4 M2: the github builder receives the raw decrypted config JSON (api-key axis). */
-  readonly github: (credentialMaterial: string) => Connector;
-  /** ROADMAP-v4 M3: the salesforce builder receives the raw decrypted config JSON (config axis, self-refresh). */
-  readonly salesforce: (credentialMaterial: string) => Connector;
-  /** ROADMAP-v4 M4: the box builder receives the resolved OAuth access token. */
-  readonly box: (credentialMaterial: string) => Connector;
-  /** ROADMAP-v4 M5: the zendesk builder receives the raw decrypted config JSON (api-key axis). */
-  readonly zendesk: (credentialMaterial: string) => Connector;
-}
+export type ConnectorBuilderSet = Readonly<
+  Record<ConnectorProvider, (credentialMaterial: string) => Connector>
+>;
 
 /**
  * Dispatch a `Connector` by `provider_id` (google-drive / notion / microsoft-365 /

@@ -11,7 +11,7 @@
  * `gpt-4o-transcribe` model falls back to `json` (no segments).
  */
 
-import OpenAI, { toFile } from 'openai';
+import { OptionalDependencyMissingError, loadOptionalModule } from '../_internal/load-optional-module.js';
 
 import { TranscriptionError } from './types.js';
 import type {
@@ -52,6 +52,9 @@ export interface OpenAITranscriptionOptions {
   /** Filename hint for `toFile` (extension helps the API pick the codec).
    * Threaded from the upload MIME so a wav/m4a/flac upload is not sent as mp3 (ADR D6). */
   filename?: string;
+  /** Injection seam for the dynamic `openai` import. Internal — exists so the
+   * absent-peer path is testable without uninstalling the package. */
+  moduleImporter?: (specifier: string) => Promise<unknown>;
   /** MIME type hint passed to `toFile({ type })` (ADR D6). */
   mimeType?: string;
 }
@@ -81,13 +84,33 @@ export function createOpenAITranscriptionProvider(
   // assertion is the single documented bridge between the concrete SDK and the seam.
   const timeoutMs =
     opts.timeoutMs ?? (Number(process.env['THEORAG_TRANSCRIPTION_TIMEOUT_MS'] ?? '') || 120_000);
-  const client: TranscriptionClientLike =
-    opts.client ??
-    (new OpenAI({
+  // Lazy module (ADR D4). BOTH values this provider needs — the `OpenAI` constructor
+  // and `toFile` — come from the same module object, so one ensureModule() serves both
+  // and a transcribe() call imports exactly once per provider instance.
+  interface OpenAIModule {
+    default: new (o: Record<string, unknown>) => unknown;
+    toFile: (data: Buffer, name: string, opts?: { type: string }) => Promise<unknown>;
+  }
+  let loaded: OpenAIModule | undefined;
+  const ensureModule = async (): Promise<OpenAIModule> => {
+    loaded ??= await loadOptionalModule<OpenAIModule>(
+      'openai',
+      'OpenAI transcription provider',
+      opts.moduleImporter,
+    );
+    return loaded;
+  };
+  let client = opts.client;
+  const ensureClient = async (): Promise<TranscriptionClientLike> => {
+    if (client !== undefined) return client;
+    const mod = await ensureModule();
+    client = new mod.default({
       apiKey,
       maxRetries: opts.maxRetries ?? 2,
       timeout: timeoutMs,
-    }) as unknown as TranscriptionClientLike);
+    }) as TranscriptionClientLike;
+    return client;
+  };
   const filename = opts.filename ?? 'audio.mp3';
   const mimeType = opts.mimeType;
   const responseFormat = supportsSegments(model) ? 'verbose_json' : 'json';
@@ -103,6 +126,8 @@ export function createOpenAITranscriptionProvider(
       }
       let raw: unknown;
       try {
+        const { toFile } = await ensureModule();
+        const openai = await ensureClient();
         const file = await toFile(audio, filename, mimeType !== undefined ? { type: mimeType } : undefined);
         const body: Record<string, unknown> = {
           file,
@@ -112,13 +137,16 @@ export function createOpenAITranscriptionProvider(
         if (tOpts?.language !== undefined) body['language'] = tOpts.language;
         // `signal` goes in RequestOptions (2nd arg), matching the SDK + the embedder
         // idiom (openai-embedder.ts) — so mid-flight cancellation actually aborts.
-        raw = await client.audio.transcriptions.create(
+        raw = await openai.audio.transcriptions.create(
           body,
           tOpts?.signal !== undefined ? { signal: tOpts.signal } : undefined,
         );
       } catch (err) {
         // AbortError propagates as-is (not wrapped) so callers can distinguish cancellation.
         if (err instanceof Error && err.name === 'AbortError') throw err;
+        // Same reasoning for a missing optional peer: it is a SETUP fault, not a
+        // transcription failure (rules/error-handling.md § 2 — never mask the class).
+        if (err instanceof OptionalDependencyMissingError) throw err;
         throw new TranscriptionError(
           `OpenAI transcription failed (model=${model})`,
           err,
