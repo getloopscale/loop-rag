@@ -1,0 +1,130 @@
+/**
+ * v9-M1 T1.1 — unit tests for the boot-environment guard.
+ *
+ * Negative cases assert the SPECIFIC typed error and its EXACT message
+ * (rules/testing.md § 4.1) — never merely "it throws". The exact-match
+ * assertions are what stop the message from drifting away from the
+ * integration test that imports the same constant (T3.1).
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  BootConfigError,
+  MALFORMED_PG_URI_MESSAGE,
+  MISSING_PG_URI_MESSAGE,
+  validateBootEnvironment,
+} from './env-guard.js';
+
+describe('validateBootEnvironment — refusal (negative cases)', () => {
+  it('throws BootConfigError naming LOOPRAG_PG_URI when the variable is absent', () => {
+    let caught: unknown;
+    try {
+      validateBootEnvironment({});
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BootConfigError);
+    expect((caught as BootConfigError).message).toBe(MISSING_PG_URI_MESSAGE);
+    expect((caught as BootConfigError).variable).toBe('LOOPRAG_PG_URI');
+    expect((caught as BootConfigError).name).toBe('BootConfigError');
+  });
+
+  it('throws the same typed error when LOOPRAG_PG_URI is an empty string', () => {
+    let caught: unknown;
+    try {
+      validateBootEnvironment({ LOOPRAG_PG_URI: '' });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BootConfigError);
+    expect((caught as BootConfigError).message).toBe(MISSING_PG_URI_MESSAGE);
+  });
+
+  it('throws a shape error naming both accepted prefixes when the URI is not postgres', () => {
+    let caught: unknown;
+    try {
+      validateBootEnvironment({ LOOPRAG_PG_URI: 'mysql://x' });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(BootConfigError);
+    expect((caught as BootConfigError).message).toBe(MALFORMED_PG_URI_MESSAGE);
+    expect(MALFORMED_PG_URI_MESSAGE).toContain('postgres://');
+    expect(MALFORMED_PG_URI_MESSAGE).toContain('postgresql://');
+  });
+
+  it('never echoes the value of LOOPRAG_PG_URI in the error (EC-12 — credentials)', () => {
+    const secretUri = 'mysql://user:hunter2@h:3306/d';
+    let caught: unknown;
+    try {
+      validateBootEnvironment({ LOOPRAG_PG_URI: secretUri });
+    } catch (error) {
+      caught = error;
+    }
+
+    const err = caught as BootConfigError;
+    expect(err.message).not.toContain('hunter2');
+    expect(err.message).not.toContain(secretUri);
+    expect(JSON.stringify(err)).not.toContain('hunter2');
+    expect(JSON.stringify(err)).not.toContain(secretUri);
+  });
+});
+
+describe('validateBootEnvironment — ephemeral opt-in (fail-closed parsing)', () => {
+  it.each(['true', '1'])('returns ephemeral when the flag is the literal %s', (raw) => {
+    expect(validateBootEnvironment({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: raw })).toEqual({
+      mode: 'ephemeral',
+    });
+  });
+
+  it.each(['True', 'TRUE', 'yes', 'false', ' true', '1 '])(
+    'fails closed (refuses to boot) when the flag is %j',
+    (raw) => {
+      expect(() =>
+        validateBootEnvironment({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: raw }),
+      ).toThrow(BootConfigError);
+    },
+  );
+});
+
+describe('validateBootEnvironment — persistent mode', () => {
+  it('returns the URI when LOOPRAG_PG_URI is a well-formed connection string', () => {
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/d' })).toEqual({
+      mode: 'persistent',
+      pgUri: 'postgresql://u:p@h:5432/d',
+    });
+  });
+
+  it('accepts the postgres:// prefix as well as postgresql://', () => {
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: 'postgres://u:p@h:5432/d' })).toEqual({
+      mode: 'persistent',
+      pgUri: 'postgres://u:p@h:5432/d',
+    });
+  });
+
+  it('trims a trailing newline from the URI and returns the trimmed value (EC-3)', () => {
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/d\n' })).toEqual({
+      mode: 'persistent',
+      pgUri: 'postgresql://u:p@h:5432/d',
+    });
+  });
+
+  it('trims leading whitespace instead of reporting a confusing shape error (EC-3)', () => {
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: '  postgresql://u:p@h:5432/d' })).toEqual({
+      mode: 'persistent',
+      pgUri: 'postgresql://u:p@h:5432/d',
+    });
+  });
+
+  it('lets the ephemeral opt-in win when both the URI and the flag are set', () => {
+    expect(
+      validateBootEnvironment({
+        LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/d',
+        LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true',
+      }),
+    ).toEqual({ mode: 'ephemeral' });
+  });
+});
