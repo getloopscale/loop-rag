@@ -63,8 +63,11 @@ jobs:
         # 2026-07-21 that had nothing to do with the code being checked.
         # 4 GB leaves headroom over the measured peak without starving the
         # shared self-hosted runner.
-        # The 2.17 GB itself is a smell for a 20k-LoC package; splitting the
-        # api tsconfig into project references is tracked separately.
+        # The 2.17 GB is itself a smell: this config includes tests/**, so tsc
+        # compiles 494 files / 61,664 lines, not the ~20k LoC of src alone.
+        # Splitting the api tsconfig into project references is tracked in
+        # .claude/knowledge-base/backlog.md#build--ci-cost. This env var is a
+        # MITIGATION, not a fix — it raises the ceiling, not lowers the peak.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm -r typecheck
