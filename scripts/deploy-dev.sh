@@ -34,6 +34,21 @@ if [ "$RUNNING_SHA" != "$EXPECTED_SHA" ]; then
 fi
 echo "version verified — api running image revision ${RUNNING_SHA}"
 
+# Worker gate — the worker has NO HTTP surface, so a boot-crash loop is invisible to the
+# API health checks: it once restarted 3342 times while every deploy reported green.
+# Assert the container is genuinely up (status `running`) AND that its restart counter
+# does not advance over a window — a boot-crash loop increments it every few seconds.
+worker_status()   { docker inspect looprag_worker --format '{{.State.Status}}'  2>/dev/null || echo missing; }
+worker_restarts() { docker inspect looprag_worker --format '{{.RestartCount}}' 2>/dev/null || echo -1; }
+RESTARTS_BEFORE="$(worker_restarts)"
+sleep 15
+if [ "$(worker_status)" != "running" ] || [ "$(worker_restarts)" != "$RESTARTS_BEFORE" ]; then
+  echo "deploy FAILED — worker unstable (status=$(worker_status), restarts ${RESTARTS_BEFORE}→$(worker_restarts))" >&2
+  docker logs looprag_worker --tail 40 2>&1 | tail -40 >&2 || true
+  exit 1
+fi
+echo "worker verified — running, no restarts in a 15s window"
+
 # Health gate — the deploy only succeeds when the API is alive (liveness) AND its DB is
 # reachable (readiness). Gating on readiness means a deploy that cannot reach Postgres is
 # reported failed, never silently green.

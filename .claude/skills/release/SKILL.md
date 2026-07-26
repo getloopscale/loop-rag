@@ -64,7 +64,16 @@ If any HARD check fails, refuse with the missing piece surfaced honestly.
 ### Step 2 — Detect current version and compute next
 
 ```bash
-LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+# NOT `git describe --tags --abbrev=0`: that returns the nearest tag REACHABLE from
+# HEAD, and in this repo's branching model tags are created on the `develop → main`
+# MERGE COMMIT, which lives on `main`. `develop` never merges `main` back, so the
+# nearest reachable tag on `develop` is stale — measured 2026-07-26: `describe`
+# returned `v0.0.0-rc.8` while the real latest was `v0.0.0-rc.86`. Computing the
+# bump from that would either collide with an existing tag (halting on hard gate 5)
+# or walk the version backwards. Sort by version instead of by ancestry.
+git fetch --tags origin >/dev/null 2>&1 || true
+LAST_TAG=$(git tag -l 'v*' --sort=-v:refname | head -1)
+LAST_TAG=${LAST_TAG:-v0.0.0}
 NEXT_VERSION=$(python3 skills/release/scripts/compute_next_version.py \
   --current "$LAST_TAG" \
   --bump "${ARGUMENTS:-auto}" \
@@ -166,11 +175,25 @@ if len(parts) >= 3:
     print(meta.get('milestone_id', ''))
 ")
 
+# WHICH roadmap the milestone lives in. Milestone ids are NOT unique across files: this
+# repo carries ROADMAP.md plus ROADMAP-v2..v9, and `M0` exists in several of them
+# (measured 2026-07-26: ROADMAP.md, ROADMAP-v8.md and ROADMAP-v9.md all declare an M0).
+# Hard-coding ROADMAP.md would, at best, no-op against an already-[x] homonym and leave
+# the real milestone unflipped; at worst it flips the WRONG milestone and corrupts the
+# audit trail — which `cycle-roadmap § No silent flip` forbids outright.
+ROADMAP_FILE=$(python3 -c "
+import yaml
+raw = open('$PLAN_FILE').read()
+parts = raw.split('---', 2)
+meta = yaml.safe_load(parts[1]) if len(parts) >= 3 else {}
+print(meta.get('roadmap', 'ROADMAP.md'))
+")
+
 if [ -z "$MILESTONE_ID" ]; then
   echo "WARN roadmap-checkbox: plan has no milestone_id — skipping flip (ad-hoc release)"
 else
   python3 skills/release/scripts/flip_milestone_checkbox.py \
-    --roadmap ROADMAP.md \
+    --roadmap "$ROADMAP_FILE" \
     --milestone-id "$MILESTONE_ID" \
     --version "$NEXT_VERSION" \
     --plan "$PLAN_FILE" \
@@ -180,7 +203,7 @@ fi
 
 `flip_milestone_checkbox.py` MUST:
 
-1. Locate the literal header `## ${MILESTONE_ID} — [ ] <name>` in `ROADMAP.md`. If not found, emit `WARN roadmap-checkbox: $MILESTONE_ID not found in ROADMAP.md — skipping flip` and exit 0.
+1. Locate the literal header `## ${MILESTONE_ID} — [ ] <name>` in `$ROADMAP_FILE` (the plan's `roadmap:` frontmatter field, defaulting to `ROADMAP.md`). If not found, emit `WARN roadmap-checkbox: $MILESTONE_ID not found in $ROADMAP_FILE — skipping flip` and exit 0.
 2. If header is already `[x]`, emit `INFO roadmap-checkbox: $MILESTONE_ID already [x] — no-op` and exit 0 (idempotent).
 3. Replace `[ ]` → `[x]` in-place. NEVER use fuzzy matching.
 4. Commit on `develop` (NOT `main`): `chore(roadmap): mark $MILESTONE_ID done (v$NEXT_VERSION)`.

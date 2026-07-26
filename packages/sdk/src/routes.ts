@@ -69,5 +69,14 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'get', path: '/v1/analytics', handler: 'analytics.summary' },
 ];
 
-/** Routes excluded from SDK coverage (auth-exempt infra). */
-export const EXEMPT_PATHS: ReadonlySet<string> = new Set(['/v1/healthz', '/v1/openapi.json']);
+/**
+ * Routes excluded from SDK coverage (auth-exempt infra probes). These are operated by
+ * ops/orchestrators — a liveness, readiness or build-info probe is not an SDK call — so
+ * they are deliberately absent from the client surface.
+ */
+export const EXEMPT_PATHS: ReadonlySet<string> = new Set([
+  '/v1/healthz',
+  '/v1/healthz/ready',
+  '/v1/version',
+  '/v1/openapi.json',
+]);

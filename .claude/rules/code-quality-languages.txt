@@ -1,21 +1,30 @@
 # Languages enabled for /code-quality and post-edit-check.sh.
 #
-# Format: one language identifier per line. Lines starting with '#' are comments.
-# Identifiers match the file extensions handled by hooks/post-edit-check.sh.
+# FORMAT (parsed by skills/code-quality/scripts/_shared.py::load_languages_config):
 #
-# Default policy: empty file = no language-specific quality checks run. Each
-# project enables the languages it actually uses. Adding a language here is a
-# signal to /code-quality and the post-edit hook that the toolchain should be
-# present and consulted.
+#     LANGUAGE | MANIFEST-MARKER | STATUS | NOTES
 #
-# Supported identifiers (uncomment the ones your project uses):
+# Four pipe-separated fields; STATUS is one of ENABLED | DISABLED | DEFER.
+# Lines starting with '#' are comments. A malformed line raises at parse time.
 #
-# go
-# python
-# typescript
-# javascript
-# rust
-# java
-# kotlin
-# ruby
-# csharp
+# WARNING — this file previously documented "one language identifier per line"
+# and shipped every language commented out as a bare name (`# typescript`).
+# That format was never accepted by the parser: uncommenting a line exactly as
+# documented raised `languages.txt malformed line`, so the file stayed fully
+# commented and `load_languages_config` returned {}. The consequence was a
+# SILENT VACUOUS GATE — /code-quality reported `verdict: PASS` with
+# `languages_audited: []`, having audited nothing, while `cycle-implement`
+# treats that verdict as a HARD gate of IMPLEMENTATION_COMPLETE. Issue #130.
+#
+# An empty / all-commented file is still a legal state, but it means NO
+# language-specific checks run — never read it as a clean audit.
+
+typescript | package.json | ENABLED | The whole repo: core, api, sdk and mcp are TypeScript.
+
+# Not enabled — this repo ships no source in these languages. A line here
+# asserts the toolchain SHOULD be present, so enabling a language the repo does
+# not use yields `auditor_unavailable_*` soft-cap noise instead of signal.
+#
+# python | pyproject.toml | ENABLED | First-class detector.
+# rust   | Cargo.toml     | ENABLED | First-class detector.
+# go     | go.mod         | ENABLED | First-class detector.

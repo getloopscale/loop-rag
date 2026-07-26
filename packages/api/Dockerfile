@@ -7,7 +7,7 @@
 # M18: this image is what the hermetic edge e2e builds (loop-console tests/e2e) — the
 # container the ForwardAuth isolation proof runs against.
 
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
@@ -19,11 +19,15 @@ RUN pnpm install --frozen-lockfile
 COPY packages/core ./packages/core
 COPY packages/api ./packages/api
 
-FROM node:20-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# Node 22: `undici@8` (the SSRF-pinned Agent in connectors/web-page-fetcher) declares
+# `engines: node >=22.19.0` — on Node 20 it throws `webidl.util.markAsUncloneable is not a
+# function` at import and the worker crash-loops. CI already tests on Node 22; the image
+# must match, or green tests ship a dead container.
 # Patch OS packages (libssl3/libcrypto3 et al.) to clear fixable CVEs the Trivy gate
-# blocks on — the base image lags the alpine security repo between node:20-alpine bumps.
+# blocks on — the base image lags the alpine security repo between base-image bumps.
 RUN apk upgrade --no-cache
 # The app uses pnpm (via corepack), NEVER npm. Drop the npm CLI that ships in the base
 # image — its vendored deps (tar/sigstore/cross-spawn/glob/minimatch) carry the bulk of
@@ -38,6 +42,15 @@ COPY --from=builder /app/packages/api ./packages/api
 # `tsx src/server.ts` start command resolves; the workspace symlink resolves
 # looprag → packages/core (its exports point at src/*.ts, transpiled by tsx).
 RUN pnpm install --frozen-lockfile --prod
+# Drop the package manager once the tree is installed — the same reasoning as the npm
+# removal above, one step further. pnpm ships its own vendored `tar`, `minimatch`,
+# `glob` and `cross-spawn`, and Trivy scans them: `tar@7.5.16` (CVE-2026-59873,
+# CRITICAL, gzip-bomb DoS) reached the image through corepack's pnpm, NOT through this
+# repo's lockfile, which resolves `tar@7.5.20` — already above the 7.5.19 fix. Nothing
+# in the running container invokes a package manager; the entrypoint calls tsx directly.
+RUN corepack disable && rm -rf /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/corepack /usr/local/bin/pnpm /usr/local/bin/pnpx \
+      /root/.cache/node/corepack
 EXPOSE 8787
 # Security audit #7 (CWE-250): drop root. node:20-alpine ships a non-root `node` user;
 # 8787 is a non-privileged port.
@@ -46,4 +59,8 @@ USER node
 # process instead of routing to a dead container.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/v1/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["pnpm", "--filter", "looprag-api", "start"]
+# `pnpm --filter looprag-api start` would need the package manager at runtime.
+# The script it resolves to is exactly `tsx src/server.ts` (packages/api/package.json),
+# so invoke it directly and keep pnpm out of the shipped image entirely.
+WORKDIR /app/packages/api
+CMD ["node_modules/.bin/tsx", "src/server.ts"]

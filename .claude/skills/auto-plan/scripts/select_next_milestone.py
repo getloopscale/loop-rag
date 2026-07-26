@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Select the next eligible milestone from ROADMAP.md for cycle-roadmap.
 
-Parses milestone headers (`### M<N> — [<status>] <name>`), extracts each
+Parses milestone headers (`## M<N> — [<status>] <name>`, H3 also accepted), extracts each
 milestone's objective, definition-of-done bullets, and declared dependencies,
 then picks the lowest-N milestone whose status is `[ ]` and whose dependencies
 are all `[x]`.
@@ -33,11 +33,16 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Matches `### M<N> — [<status>] <name>` (em-dash is U+2014, also accept ASCII --)
-HEADER_RE = re.compile(r"^###\s+M(\d+)\s+[—\-]{1,2}\s+\[([x\s\-])\]\s+(.+?)\s*$", re.MULTILINE)
+# Matches `## M<N> — [<status>] <name>` (em-dash is U+2014, also accept ASCII --).
+# H2 is the contract declared in `rules/cycle-roadmap.md`; H3 stays accepted for
+# roadmaps authored against the older heading depth.
+HEADER_RE = re.compile(r"^###?\s+M(\d+)\s+[—\-]{1,2}\s+\[([x\s\-])\]\s+(.+?)\s*$", re.MULTILINE)
 
 OBJECTIVE_RE = re.compile(r"^\*\*Objective:\*\*\s*(.+?)\s*$", re.MULTILINE)
-DOD_BLOCK_RE = re.compile(r"\*\*Definition of done[^*]*\*\*\s*\n((?:- \[[ x]\] .+\n?)+)", re.MULTILINE)
+# Case-insensitive: real roadmaps write `**Definition of Done:**` (capital D).
+DOD_BLOCK_RE = re.compile(
+    r"\*\*Definition of done[^*]*\*\*\s*\n((?:- \[[ x]\] .+\n?)+)", re.MULTILINE | re.IGNORECASE
+)
 DOD_BULLET_RE = re.compile(r"^- \[[ x]\]\s+(.+?)\s*$", re.MULTILINE)
 DEPS_LINE_RE = re.compile(r"^\*\*Dependencies:\*\*\s*(.+?)\s*$", re.MULTILINE)
 DEP_ID_RE = re.compile(r"\bM(\d+)\b")
@@ -72,7 +77,7 @@ def parse_roadmap(text: str) -> list[Milestone]:
     """Parse a ROADMAP.md text into an ordered list of Milestone records."""
     headers = list(HEADER_RE.finditer(text))
     if not headers:
-        raise ValueError("no milestone headers found (expected `### M<N> — [<status>] <name>`)")
+        raise ValueError("no milestone headers found (expected `## M<N> — [<status>] <name>`)")
 
     milestones: list[Milestone] = []
     for idx, match in enumerate(headers):

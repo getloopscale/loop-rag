@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 310" width="640" height="310" role="img" aria-label="Achados por dimensao e severidade">
+<rect x="0" y="0" width="640" height="310" fill="#f7f8fa" stroke="#c9ced6" stroke-width="1"/>
+<text x="320" y="26" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="bold" fill="#1b1f27">Achados por dimensao x severidade (96 registros)</text>
+
+<g font-family="sans-serif" font-size="12" fill="#1b1f27" text-anchor="end">
+<text x="150" y="60">Boundaries (18)</text>
+<text x="150" y="98">Data Flow &amp; State (15)</text>
+<text x="150" y="136">Scaling (23)</text>
+<text x="150" y="174">Deletion (18)</text>
+<text x="150" y="212">Trade-offs (22)</text>
+</g>
+
+<!-- x scale: 16px por achado, origem x=160 -->
+<g stroke="#f7f8fa" stroke-width="1">
+<!-- Boundaries: high1 med6 low6 info5 -->
+<rect x="160" y="46" width="16" height="20" fill="#e8590c"/>
+<rect x="176" y="46" width="96" height="20" fill="#c9a227"/>
+<rect x="272" y="46" width="96" height="20" fill="#4c9a2a"/>
+<rect x="368" y="46" width="80" height="20" fill="#2f6fb3"/>
+<!-- Data Flow: high6 med7 low2 -->
+<rect x="160" y="84" width="96" height="20" fill="#e8590c"/>
+<rect x="256" y="84" width="112" height="20" fill="#c9a227"/>
+<rect x="368" y="84" width="32" height="20" fill="#4c9a2a"/>
+<!-- Scaling: crit2 high12 med6 low3 -->
+<rect x="160" y="122" width="32" height="20" fill="#b3261e"/>
+<rect x="192" y="122" width="192" height="20" fill="#e8590c"/>
+<rect x="384" y="122" width="96" height="20" fill="#c9a227"/>
+<rect x="480" y="122" width="48" height="20" fill="#4c9a2a"/>
+<!-- Deletion: high3 med12 low3 -->
+<rect x="160" y="160" width="48" height="20" fill="#e8590c"/>
+<rect x="208" y="160" width="192" height="20" fill="#c9a227"/>
+<rect x="400" y="160" width="48" height="20" fill="#4c9a2a"/>
+<!-- Trade-offs: high1 med7 low7 info7 -->
+<rect x="160" y="198" width="16" height="20" fill="#e8590c"/>
+<rect x="176" y="198" width="112" height="20" fill="#c9a227"/>
+<rect x="288" y="198" width="112" height="20" fill="#4c9a2a"/>
+<rect x="400" y="198" width="112" height="20" fill="#2f6fb3"/>
+</g>
+
+<g font-family="sans-serif" font-size="11" fill="#1b1f27" text-anchor="start">
+<text x="456" y="61">18</text><text x="408" y="99">15</text><text x="536" y="137">23</text><text x="456" y="175">18</text><text x="520" y="213">22</text>
+</g>
+
+<line x1="160" y1="228" x2="600" y2="228" stroke="#8b93a1" stroke-width="1"/>
+<g font-family="sans-serif" font-size="10" fill="#5a6270">
+<text x="160" y="242" text-anchor="middle">0</text><text x="320" y="242" text-anchor="middle">10</text><text x="480" y="242" text-anchor="middle">20</text>
+</g>
+
+<g font-family="sans-serif" font-size="11" fill="#1b1f27">
+<rect x="160" y="262" width="12" height="12" fill="#b3261e"/><text x="178" y="272">critical 2</text>
+<rect x="248" y="262" width="12" height="12" fill="#e8590c"/><text x="266" y="272">high 23</text>
+<rect x="332" y="262" width="12" height="12" fill="#c9a227"/><text x="350" y="272">medium 38</text>
+<rect x="432" y="262" width="12" height="12" fill="#4c9a2a"/><text x="450" y="272">low 21</text>
+<rect x="510" y="262" width="12" height="12" fill="#2f6fb3"/><text x="528" y="272">info 12</text>
+</g>
+<text x="160" y="294" font-family="sans-serif" font-size="10" fill="#5a6270">info inclui registros deliberados de FORCA / heuristica-rejeitada (nao sao defeitos)</text>
+</svg>
