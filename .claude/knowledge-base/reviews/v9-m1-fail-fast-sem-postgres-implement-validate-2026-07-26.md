@@ -2,15 +2,12 @@
 
 **Date:** 2026-07-26
 **Overall:** FAIL
-**Total checks:** 11 (PASS: 6, FAIL: 1, SKIP: 1)
+**Total checks:** 11 (PASS: 7, FAIL: 1, SKIP: 1)
 
 ## Checks
 
-### progress_schema — `WARN`
+### progress_schema — `PASS`
 
-- [LOW] wiring_invalid_value: tasks[1] wiring.a = 'n/a'; expected one of ['defer', 'fail', 'pass'].
-- [LOW] wiring_invalid_value: tasks[5] wiring.a = 'n/a'; expected one of ['defer', 'fail', 'pass'].
-- [LOW] wiring_invalid_value: tasks[6] wiring.a = 'n/a'; expected one of ['defer', 'fail', 'pass'].
 
 ### checkpoint_consistency — `PASS`
 
