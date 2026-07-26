@@ -120,7 +120,12 @@ async function bootServer(): Promise<void> {
   const pool = resolvePool({ env: process.env, warn });
   const queue = resolveQueue({ env: process.env, warn });
 
-  const opts: { pool?: Pool; queue?: PgBoss } = {};
+  // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
+  // operator who sets both the URI and the opt-in gets a real Pool AND a 503, and that
+  // precedence is deliberate (ADR 0008 D5).
+  const opts: { pool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
+    ephemeral: bootEnv.mode === 'ephemeral',
+  };
   if (pool !== undefined) opts.pool = pool;
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
