@@ -46,6 +46,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Build BEFORE typecheck: `looprag-mcp` consumes `looprag-sdk`'s
+      # published `.d.ts` from its `dist/`, so a clean checkout has nothing to
+      # resolve `looprag-sdk` against and `tsc` emits 12x TS2307. Invisible
+      # until 2026-07-26 because `pnpm -r` aborted on the `packages/api` heap
+      # OOM before ever reaching `packages/mcp`; fixing the heap exposed it.
+      # Reproduced locally by removing `packages/sdk/dist` (12 TS2307, exact match).
+      - name: Build (every package that ships a build — includes the MCP binary)
+        run: pnpm -r build
+
       - name: Typecheck (every package)
         # `packages/api` genuinely needs > 2 GB to typecheck (measured locally:
         # 2.17 GB peak RSS). The runner's default V8 old-space cap is ~1 GB, so
@@ -63,8 +72,6 @@ jobs:
       - name: Unit + contract suites (every package — includes looprag-mcp)
         run: pnpm -r test
 
-      - name: Build (every package that ships a build — includes the MCP binary)
-        run: pnpm -r build
 
   # Standalone so its verdict is legible in the PR checks list rather than buried in a
   # composite step. This is the PRIMARY gate of milestone v9-M0: no other CI step can
