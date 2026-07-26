@@ -33,10 +33,38 @@ describe('parseOkfFrontmatter', () => {
     expect(r.content).toBe(body);
   });
 
-  it('does NOT execute an unsafe YAML tag (js-yaml safe-load)', () => {
+  // NOT a schema guard, despite what this case used to be named (issue #128, ADR D5).
+  // Measured: `!!js/function` throws `YAMLException: unknown tag` under ALL FOUR js-yaml
+  // v4 schemas, because v4 moved the JS types out to the separate `js-yaml-js-types`
+  // package. This case therefore passes unchanged even if the `schema:` argument is
+  // deleted — it proved nothing about the schema. What it DOES measure is real and worth
+  // keeping: an unknown tag is rejected fail-closed. The actual schema invariant is
+  // pinned by the two mutation-proven cases below.
+  it('fails closed on an unknown YAML tag', () => {
     const body = '---\ntype: !!js/function "function(){return 1}"\n---\nx';
     const r = parseOkfFrontmatter(body);
     expect(r.okf.type).toBe('concept');
+  });
+
+  it('keeps a YAML merge key literal (the safe schema has no merge type)', () => {
+    // The merge is at the TOP level so its effect is observable through the public API:
+    // under DEFAULT_SCHEMA `<<` splices `title` into the root map and okf.title becomes
+    // 'Merged Title'; under JSON_SCHEMA `<<` stays a literal key and no splice happens.
+    // This is the GHSA-52cp-r559-cp3m vector (merge-key chains) asserted as behavior.
+    const body = '---\ntype: metric\nbase: &a\n  title: Merged Title\n<<: *a\n---\nBody.';
+    const r = parseOkfFrontmatter(body);
+    expect(r.okf.type).toBe('metric'); // the document parsed; it did not fail closed
+    expect(r.okf.title).toBeUndefined(); // the merge did NOT splice
+  });
+
+  it('keeps a date-like timestamp as a string (no Date coercion)', () => {
+    // Under DEFAULT_SCHEMA this scalar becomes a Date, `typeof` is 'object', and the
+    // string guard in the parser then drops the field silently — a product bug (loss of
+    // a real OKF field) that exists independently of the advisory.
+    const body = '---\ntype: metric\ntimestamp: 2024-01-01\n---\nBody.';
+    const r = parseOkfFrontmatter(body);
+    expect(typeof r.okf.timestamp).toBe('string'); // states the invariant
+    expect(r.okf.timestamp).toBe('2024-01-01'); // and its value
   });
 
   it('rejects an oversized frontmatter block (fail-closed)', () => {

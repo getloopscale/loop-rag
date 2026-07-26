@@ -135,8 +135,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.contract.json",
     "build": "tsc -p tsconfig.build.json",
     "test:type": "tsc --noEmit -p tsconfig.contract.json --strict",
-    "lint": "eslint 'src/**/*.ts' 'eval/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
+    "lint": "eslint 'src/**/*.ts' 'eval/**/*.ts' 'scripts/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
     "test": "vitest run --config vitest.contract.config.ts",
+    "test:deps": "tsx scripts/check-dependencies.ts",
+    "test:pack": "tsx scripts/pack-smoke.ts",
     "eval": "node --import tsx eval/run-fixtures.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "pretest:e2e": "pnpm run build",
@@ -144,7 +146,7 @@
     "db:push": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPKNOWLEDGE_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push",
     "db:push:ci": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.LOOPKNOWLEDGE_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push --force",
     "db:generate": "drizzle-kit generate",
-    "publish:check": "npm publish --dry-run --tag next",
+    "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
     "eval:v8-scale": "node --import tsx eval/run-v8-scale-eval.ts",
     "eval:v8-m1": "node --import tsx eval/run-v8-m1-hypothesis.ts",
@@ -152,14 +154,18 @@
     "eval:v8-m5": "node --import tsx eval/run-v8-m5-hierarchical.ts",
     "eval:v8-m6": "node --import tsx eval/run-v8-m6-posture.ts",
     "eval:v8-m8": "node --import tsx eval/run-v8-m8-northstar.ts",
-    "scale-bench": "node --import tsx eval/scale-bench.ts"
+    "scale-bench": "node --import tsx eval/scale-bench.ts",
+    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",
+    "@types/hast": "^3.0.4",
+    "@types/mdast": "^4.0.4",
+    "@types/papaparse": "^5.3.0",
     "drizzle-orm": "^0.45.0",
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "^2.0.2",
-    "js-yaml": "4.2.0",
+    "js-yaml": "4.3.0",
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",
@@ -172,11 +178,8 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
-    "@types/hast": "^3.0.4",
     "@types/js-yaml": "^4.0.9",
-    "@types/mdast": "^4.0.4",
     "@types/node": "^20.0.0",
-    "@types/papaparse": "^5.3.0",
     "@types/pg": "^8.11.0",
     "@types/seedrandom": "^3.0.8",
     "drizzle-kit": "^0.31.0",
@@ -193,7 +196,6 @@
     "@huggingface/transformers": "^3.0.0",
     "cohere-ai": "^8.0.0",
     "officeparser": "^7.2.1",
-    "openai": "^6.41.0",
     "papaparse": "^5.5.4",
     "tesseract.js": "^7.0.0"
   },
@@ -205,5 +207,13 @@
   "bugs": {
     "url": "https://github.com/getloopscale/rag-engine/issues"
   },
-  "homepage": "https://getloopscale.com"
+  "homepage": "https://getloopscale.com",
+  "peerDependencies": {
+    "openai": "^6.41.0"
+  },
+  "peerDependenciesMeta": {
+    "openai": {
+      "optional": true
+    }
+  }
 }

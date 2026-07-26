@@ -94,7 +94,10 @@ export function createInMemoryChunksRepository(): ChunksRepository & {
       return Promise.resolve(count);
     },
 
-    updateText(workspaceId: string, chunkId: string, text: string, _embedding: number[]): Promise<ChunkRecord | null> {
+    // `embedding` is intentionally omitted: the in-memory store has no vector column.
+    // A function of lower arity structurally satisfies the interface, so dropping the
+    // parameter is cleaner than an unused-var suppression.
+    updateText(workspaceId: string, chunkId: string, text: string): Promise<ChunkRecord | null> {
       const chunk = store.get(chunkId);
       if (chunk === undefined || chunk.workspace_id !== workspaceId) return Promise.resolve(null);
       const updated: ChunkRecord = { ...chunk, text };

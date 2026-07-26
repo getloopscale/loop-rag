@@ -95,7 +95,11 @@ services:
     environment:
       LOOPKNOWLEDGE_PG_URI: ${LOOPKNOWLEDGE_PG_URI:-postgresql://therag:therag@pgvector:5432/therag}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-    command: ["pnpm", "--filter", "looprag-api", "worker"]
+    # Direct tsx, not `pnpm run worker`: the runtime image no longer ships a package
+    # manager (see packages/api/Dockerfile — pnpm's vendored tar carried a CRITICAL).
+    # `worker` resolves to exactly `tsx src/worker.ts`.
+    working_dir: /app/packages/api
+    command: ["node_modules/.bin/tsx", "src/worker.ts"]
     deploy:
       replicas: 1
       # EC-4 + ADR D5 — see comment block above. Operator MUST NOT scale.

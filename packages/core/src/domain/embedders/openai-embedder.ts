@@ -26,9 +26,7 @@
  *         BPE boundary drift after decode→re-encode.
  */
 
-import OpenAI from 'openai';
-import type { ClientOptions } from 'openai';
-
+import { loadOptionalModule } from '../_internal/load-optional-module.js';
 import { createTiktokenTokenizer } from '../chunkers/tiktoken-tokenizer.js';
 import type { Tokenizer } from '../chunkers/types.js';
 
@@ -62,13 +60,44 @@ export interface OpenAIEmbedderOptions {
   initialBackoff?: number;
   /** Backoff cap in ms. Default 64000. */
   maxBackoff?: number;
-  /** Pre-constructed `OpenAI` client — injection point for tests + custom
+  /** Pre-constructed OpenAI-compatible client — injection point for tests + custom
    * configuration. When omitted, a default client reads `OPENAI_API_KEY`
-   * from the environment. */
-  client?: OpenAI;
+   * from the environment. Structurally typed (see `OpenAIEmbedClient`), so a real
+   * `OpenAI` instance is accepted without this package naming the `openai` module. */
+  client?: OpenAIEmbedClient;
   /** Forwarded to the default `OpenAI` constructor when `client` is omitted.
    * Useful for non-secret config (baseURL, organization, project). */
-  clientOptions?: ClientOptions;
+  clientOptions?: OpenAIClientOptions;
+  /** Injection seam for the dynamic `openai` import. Internal — exists so the
+   * absent-peer path is testable without uninstalling the package. */
+  moduleImporter?: (specifier: string) => Promise<unknown>;
+}
+
+/**
+ * The single method this provider consumes from the OpenAI SDK.
+ *
+ * Hand-written rather than `import type { OpenAI } from 'openai'` because
+ * `looprag` SHIPS SOURCE: a consumer typechecks these `.ts` files directly, so a
+ * surviving `import type … from 'openai'` breaks every consumer who did not install the
+ * optional peer — exactly the E5 failure mode, one package over (plan v9-M0 ADR D4).
+ * Structural typing means a real `OpenAI` instance still satisfies it.
+ */
+export interface OpenAIEmbedClient {
+  embeddings: {
+    create: (
+      body: { model: string; input: string[]; dimensions?: number },
+      options?: { signal?: AbortSignal },
+    ) => Promise<{ data: { embedding: number[] }[] }>;
+  };
+}
+
+/** The constructor options this provider actually forwards. Deliberately not the SDK's
+ * full `ClientOptions` — see the note on `OpenAIEmbedClient`. */
+export interface OpenAIClientOptions {
+  apiKey?: string;
+  baseURL?: string;
+  maxRetries?: number;
+  timeout?: number;
 }
 
 /** EC-6 absorbed: bounded re-encode-safe truncation. tiktoken BPE means a
@@ -179,7 +208,25 @@ function resolveEmbedderConfig(opts: OpenAIEmbedderOptions): {
 export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder {
   const { model, dimensions } = resolveEmbedderConfig(opts);
 
-  const client = opts.client ?? new OpenAI(opts.clientOptions);
+  // Lazy client (ADR D4) — mirrors `cohere-embedder.ts` ensureClient and five sibling
+  // providers. The factory stays SYNCHRONOUS and imports nothing: `openai` is an
+  // optional peer, so merely importing this module (or the embedders barrel) must never
+  // require it. Only an actual embed call does.
+  let client = opts.client;
+  const ensureClient = async (): Promise<OpenAIEmbedClient> => {
+    if (client !== undefined) return client;
+    const mod = await loadOptionalModule<{ default: new (o?: OpenAIClientOptions) => OpenAIEmbedClient }>(
+      'openai',
+      'OpenAI embedder',
+      opts.moduleImporter,
+    );
+    // Concurrent first calls can both land here; Node's module cache makes the second
+    // import a cache hit and the second assignment stores an equivalent instance. The
+    // guaranteed invariant is "every caller receives a usable client", not
+    // "exactly one client is constructed" — the same trade the six siblings make.
+    client = new mod.default(opts.clientOptions);
+    return client;
+  };
   const ownsTokenizer = opts.tokenizer === undefined;
   const tokenizer =
     opts.tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] });
@@ -211,7 +258,8 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
       );
 
       return executeWithBackoff(async () => {
-        const response = await client.embeddings.create(
+        const openai = await ensureClient();
+        const response = await openai.embeddings.create(
           {
             model,
             input: truncated,

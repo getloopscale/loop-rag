@@ -5,7 +5,7 @@ import { wikiLinkStage } from './wiki-link-stage.js';
 
 function fakeGraphStore() {
   const entities = new Map<string, string>(); // normalizedName -> id
-  const edges: Array<{ src: string; dst: string; description: string }> = [];
+  const edges: { src: string; dst: string; description: string }[] = [];
   const store = {
     async upsertEntities(_scope: unknown, ents: readonly { normalizedName: string }[]) {
       const map = new Map<string, string>();
