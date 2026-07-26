@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,20 @@ interface GlobalDataset {
 const read = <T>(file: string): T =>
   JSON.parse(readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8')) as T;
 
-describe('Operation Dulce global corpus + questions (v8 M0 T1.2)', () => {
+// The Operation Dulce narrative is a CLONED REFERENCE (`knowledge-base/references/graphrag`),
+// not repo content — `git ls-files` returns nothing for it and the clones are
+// shallow/blob-filtered. Present on a machine that ran the reference clone, absent on a
+// fresh CI checkout, where `chunkDulce` threw ENOENT and failed `pnpm -r test`.
+// Same idiom as `tests/integration/loaders/pdf-layout.integration.test.ts:17`.
+const DULCE_PATH = fileURLToPath(
+  new URL(
+    '../../../../../.claude/knowledge-base/references/graphrag/docs/data/operation_dulce/Operation Dulce v2 1 1.md',
+    import.meta.url,
+  ),
+);
+const hasDulce = existsSync(DULCE_PATH);
+
+describe.skipIf(!hasDulce)('Operation Dulce global corpus + questions (v8 M0 T1.2)', () => {
   it('test_global_dataset_has_at_least_15_global_cases', () => {
     const ds = read<GlobalDataset>('./global-questions.json');
     expect(ds.cases.length).toBeGreaterThanOrEqual(15);
