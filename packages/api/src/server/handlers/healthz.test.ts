@@ -55,3 +55,50 @@ describe('GET /v1/healthz/ready (readiness)', () => {
     expect(await res.json()).toEqual({ status: 'ready', checks: { db: 'skipped' } });
   });
 });
+
+/**
+ * v9-M1 T2.1 — ephemeral mode is PERMANENT incapacity, not a transient outage, so
+ * readiness must say so (ADR 0008 D5). The pool-less `skipped` path is a TEST DOUBLE
+ * and keeps answering 200 — conflating the two would either break 144 contract tests
+ * or re-open the silent-data-loss path.
+ */
+describe('GET /v1/healthz/ready (ephemeral mode)', () => {
+  it('returns 503 not_ready with db:ephemeral when the ephemeral flag is set', async () => {
+    const app = new OpenAPIHono();
+    registerReadyzRoute(app, undefined, true);
+    const res = await app.request('/v1/healthz/ready');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ status: 'not_ready', checks: { db: 'ephemeral' } });
+  });
+
+  it('lets ephemeral win over a healthy db probe, without invoking the probe', async () => {
+    const probe = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const app = new OpenAPIHono();
+    registerReadyzRoute(app, probe, true);
+
+    const res = await app.request('/v1/healthz/ready');
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ status: 'not_ready', checks: { db: 'ephemeral' } });
+    // The early return must short-circuit BEFORE the Promise.race is constructed, so no
+    // orphaned 2s timer and no unawaited probe promise are left behind.
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('still returns 200 skipped when there is no probe and ephemeral is false', async () => {
+    const app = new OpenAPIHono();
+    registerReadyzRoute(app, undefined, false);
+    const res = await app.request('/v1/healthz/ready');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'ready', checks: { db: 'skipped' } });
+  });
+
+  it('keeps liveness at 200 while the process is ephemeral', async () => {
+    const app = new OpenAPIHono();
+    registerHealthzRoute(app);
+    registerReadyzRoute(app, undefined, true);
+    const res = await app.request('/v1/healthz');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: 'ok' });
+  });
+});
