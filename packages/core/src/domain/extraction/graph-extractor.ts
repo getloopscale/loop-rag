@@ -1,13 +1,16 @@
 /**
- * ROADMAP.md M19 (GraphRAG Stage 1, plan ADR D2) — the dependency-free heuristic
- * graph extractor.
+ * The dependency-free heuristic graph extractor.
  *
  * Extracts entities as maximal runs of capitalized tokens (proper-noun spans) and
- * edges as windowed within-chunk co-occurrence. NO per-chunk LLM call (the ~75%
- * indexing-cost driver the blueprint defers), NO new dependency — pure, deterministic,
- * fast. Precision is bounded by design; the stratified eval (T3) measures whether even
- * this cheap graph beats the baseline. A too-noisy graph simply fails the gate (a valid
- * NO-GO), so a heuristic — not an LLM — is the honest Stage-1 choice.
+ * edges as windowed within-chunk co-occurrence. NO per-chunk LLM call, NO new
+ * dependency — pure, deterministic, fast. Precision is bounded by design.
+ *
+ * ROADMAP-v9 M2 (ADR 0009) — the retrieval substrate this was originally written for
+ * is removed. This module is KEPT because its surviving consumer is live product: the
+ * OKF wiki materialisation handler calls `createHeuristicExtractor().extract()`
+ * (`packages/api/src/server/handlers/documents.ts:240`) and `buildOkfWikiPages` types
+ * its only parameter as `Extraction` (`domain/wiki/okf-producer.ts:56`). Read this file
+ * as "the wiki's entity extractor", not as an ingest-pipeline stage.
  */
 
 /** One extracted entity (identity = normalizedName within its scope). */

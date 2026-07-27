@@ -505,3 +505,60 @@ describe('T2.1 — graph/global retrievers removed', () => {
     expect(grepProductionSources(/\b(createGraphRetriever|createGlobalRetriever|queryAnchors)\b/)).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T2.2 — the LLM extractors go; the heuristic one stays (the OKF wiki calls it)
+// ---------------------------------------------------------------------------
+
+describe('T2.2 — LLM extractors removed, heuristic extractor kept', () => {
+  it('llm_extractors_and_select_extractor_are_absent', () => {
+    for (const f of ['llm-graph-extractor.ts', 'llm-entity-extractor.ts', 'select-extractor.ts']) {
+      expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/extraction', f)), f).toBe(false);
+    }
+  });
+
+  it('heuristic_extractor_is_still_exported_and_callable', async () => {
+    const { createHeuristicExtractor } = await import('@usetheo/rag/pipeline');
+    const extraction = createHeuristicExtractor().extract('Alice met Bob in Berlin');
+    expect(extraction.entities.length).toBeGreaterThan(0);
+  });
+
+  it('okf_wiki_pages_still_build_from_a_heuristic_extraction', async () => {
+    // The live OKF path end to end: heuristic extraction -> wiki page drafts.
+    const { createHeuristicExtractor, buildOkfWikiPages } = await import('@usetheo/rag/pipeline');
+    const extraction = createHeuristicExtractor().extract('Alice met Bob in Berlin');
+    expect(buildOkfWikiPages(extraction, { sourceLabel: 'seed-doc' }).length).toBeGreaterThan(0);
+  });
+
+  it('okf_wiki_pages_handle_an_empty_extraction', async () => {
+    const { buildOkfWikiPages } = await import('@usetheo/rag/pipeline');
+    expect(buildOkfWikiPages({ entities: [], edges: [] }, { sourceLabel: 'seed-doc' })).toEqual([]);
+  });
+
+  it('extraction_barrel_no_longer_exports_the_llm_names', async () => {
+    const barrel = (await import('@usetheo/rag/pipeline')) as Record<string, unknown>;
+    for (const name of ['createLlmGraphExtractor', 'extractionSha', 'DEFAULT_ENTITY_TYPES', 'selectExtractor', 'parseExtraction', 'renderExtractionPrompt']) {
+      expect(barrel[name], name).toBeUndefined();
+    }
+  });
+
+  it('graph_extractor_docstring_no_longer_claims_graphrag_stage_1', () => {
+    const head = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/extraction/graph-extractor.ts'), 'utf8')
+      .split('\n')
+      .slice(0, 20)
+      .join('\n');
+    expect(head).not.toContain('GraphRAG Stage 1');
+  });
+
+  it('createHeuristicExtractor_is_still_reachable_from_the_documents_handler', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/handlers/documents.ts'), 'utf8');
+    // The live OKF wiki materialisation path — the reason this module is kept at all.
+    expect((src.match(/createHeuristicExtractor/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('extraction_directory_holds_exactly_one_source_file', () => {
+    const files = readdirSync(resolve(REPO_ROOT, 'packages/core/src/domain/extraction'))
+      .filter((f) => f.endsWith('.ts') && !f.includes('.test.'));
+    expect(files.sort()).toEqual(['graph-extractor.ts', 'index.ts']);
+  });
+});
