@@ -42,19 +42,17 @@
  */
 import type { ConnectorProvider } from '@usetheo/rag/contract/connector';
 import type { Connector } from '@usetheo/rag/connectors';
-import { createGraphStore, createCommunityStore, createHeuristicExtractor } from '@usetheo/rag/pipeline';
+import { createGraphStore, createHeuristicExtractor } from '@usetheo/rag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import { parseBatchSize, parseTokenCap } from './graph-token-cap.js';
+import { parseBatchSize } from './graph-token-cap.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
   nextStage,
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
-import { selectEmbedder } from './server/providers/embedder-selection.js';
-import { selectLlmProvider } from './server/providers/llm-provider-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
@@ -819,20 +817,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // `strategy:'graph'` has data. Off by default → ingest byte-identical. Best-effort in
   // the 'storing' stage (a failure never aborts ingest).
   const graphExtraction = deps.env['THEORAG_GRAPH_EXTRACTION'] === 'true';
-  // ROADMAP-v5.md M0: cluster the graph into communities on ingest when the flag is set,
-  // so M1/M2 (global-sensemaking) have community structure. Off by default → ingest
-  // byte-identical. Requires graph extraction (nothing to cluster otherwise). Best-effort.
-  const graphCommunities = graphExtraction && deps.env['THEORAG_GRAPH_COMMUNITIES'] === 'true';
-  // ROADMAP-v5.md M1: generate metered LLM community reports on ingest when the flag is set,
-  // so M2's strategy:'global' has summaries to answer from. Requires community detection.
-  // First ingest-path LLM caller (relaxes the worker-never-LLM convention). Off by default.
-  const graphCommunityReports = graphCommunities && deps.env['THEORAG_GRAPH_COMMUNITY_REPORTS'] === 'true';
-  // Fail-fast parse (Rule 8): a typo must NOT silently disable the cost ceiling — the
-  // fail-closed invariant is M1's headline safety. Unset → no cap; 0 → generate nothing;
-  // any non-finite/negative value throws at boot so the operator fixes it.
-  const reportsTokenCap = parseTokenCap(deps.env['THEORAG_GRAPH_REPORTS_TOKEN_CAP'], 'THEORAG_GRAPH_REPORTS_TOKEN_CAP');
-  // v9-M2 T2.2: the LLM-extraction token cap and gleaning-depth reads went with the LLM
-  // extractor; the remaining graph flags are removed in T3.1.
+  // v9-M2 T2.2/T2.3: the LLM-extraction and community flag reads went with the modules
+  // they gated; THEORAG_GRAPH_EXTRACTION itself is removed in T3.1.
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
     const executeStage = buildDefaultStageExecutor({
       pool,
@@ -846,15 +832,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
         ? {
             graphExtraction: true,
             extractor: createHeuristicExtractor(),
-          }
-        : {}),
-      ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
-      ...(graphCommunityReports
-        ? {
-            graphCommunityReports: true,
-            llmProvider: selectLlmProvider({ env: deps.env }),
-            reportEmbedder: selectEmbedder({ env: deps.env }),
-            ...(reportsTokenCap !== undefined ? { reportsTokenCap } : {}),
           }
         : {}),
     });

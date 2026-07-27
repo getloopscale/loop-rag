@@ -98,25 +98,9 @@ export type { OkfIndexPage } from '../wiki/okf-index.js';
 export { buildLogEntry, prependLogEntry } from '../wiki/okf-log.js';
 export { buildBundleEntries, bundleEntryPath } from '../wiki/okf-bundle.js';
 export type { OkfBundlePage, BundleEntry } from '../wiki/okf-bundle.js';
-// ROADMAP-v5.md M0: the community-detection stage (runs after extract).
-export { communitiesStage } from './stages/communities-stage.js';
-export type {
-  CommunitiesStageDeps,
-  CommunitiesStageTarget,
-  CommunitiesResult,
-} from './stages/communities-stage.js';
-// ROADMAP-v5.md M1: the metered community-report stage (runs after detection).
-export { communityReportsStage } from './stages/community-reports-stage.js';
-export type {
-  CommunityReportsStageDeps,
-  CommunityReportsResult,
-} from './stages/community-reports-stage.js';
-// M22 (#99): the graph store + heuristic extractor factories the worker composes to
-// enable graph extraction (re-exported here so the api worker resolves them via the
-// existing `@usetheo/rag/pipeline` subpath — no new package export needed).
+// The graph store factory the worker composes. v9-M2: the OKF wiki link stage is its
+// only writer and GET /v1/collections/{id}/graph its only reader (ADR 0009 / D4, D6).
 export { createGraphStore, type GraphStore } from '../graph-store/index.js';
-// ROADMAP-v5.md M0: the community store factory the worker composes to enable detection.
-export { createCommunityStore, type CommunityStore } from '../graph-store/index.js';
 // The heuristic extractor is re-exported for the OKF wiki materialisation path
 // (handlers/documents.ts), NOT for GraphRAG ingest — that substrate is removed (ADR 0009).
 export { createHeuristicExtractor, type GraphExtractor } from '../extraction/index.js';

@@ -26,7 +26,7 @@ import type { Embedder } from '@usetheo/rag/embedders';
 import type { Grader } from '@usetheo/rag/graders';
 import type { LlmProvider } from '@usetheo/rag/llm-providers';
 import { createTxtLoader } from '@usetheo/rag/loaders';
-import { createAnswerPipeline, createCommunityStore, createGraphStore } from '@usetheo/rag/pipeline';
+import { createAnswerPipeline, createGraphStore } from '@usetheo/rag/pipeline';
 import type { Pipeline } from '@usetheo/rag/pipeline';
 import type { QueryRewriter } from '@usetheo/rag/query-rewriter';
 import type { Reranker } from '@usetheo/rag/rerankers';
@@ -666,12 +666,11 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the sink is always resolved; no-op sink returns zeros when disabled).
   registerAnalyticsRoutes(app, { analyticsSink });
 
-  // M10 — GraphRAG explorer read endpoints (graph + communities). PG-backed (the graph
-  // tables), so mount ONLY when a pool exists — mirrors collections/documents.
+  // Entity-graph read endpoint. PG-backed (the graph tables), so mount ONLY when a pool
+  // exists — mirrors collections/documents. v9-M2: the two /communities* siblings are gone.
   if (options.pool !== undefined) {
     registerGraphRoutes(app, {
       graphStore: createGraphStore(options.pool),
-      communityStore: createCommunityStore(options.pool),
     });
   }
 
