@@ -832,13 +832,23 @@ describe('T3.1 — graph flags and parseTokenCap removed', () => {
     expect(grepProductionSources(/from '[^']*graph-token-cap/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
   });
 
-  it('is_env_flag_true_and_parse_batch_size_survive_the_rename', async () => {
-    const { isEnvFlagTrue, parseBatchSize } = await import('../../src/env-flags.js');
-    expect(isEnvFlagTrue('1')).toBe(true);
-    expect(isEnvFlagTrue('true')).toBe(true);
-    expect(isEnvFlagTrue('True')).toBe(false);
-    expect(isEnvFlagTrue(undefined)).toBe(false);
-    expect(parseBatchSize('50')).toBe(50);
+  // Review round (2026-07-27), F-envflag-7. The plan (:122) justified keeping BOTH helpers
+  // because they "have non-graph callers and MUST survive". Measured against the base
+  // commit, that premise was already false for `isEnvFlagTrue`: its only three callers were
+  // app.ts:655 (LOOPRAG_QUERY_ROUTER), worker.ts:837 and dogfood/runner.ts:289 (both
+  // LOOPRAG_GRAPH_EXTRACTION_LLM) — every one a graph or router flag, all deleted by this
+  // same milestone. The plan's own premise was invalidated by its own execution.
+  // `parseBatchSize` is the real survivor: worker.ts:1038 reads LOOPRAG_INGEST_BATCH_SIZE.
+  it('parse_batch_size_survives_the_rename_and_is_the_only_export', async () => {
+    const mod = (await import('../../src/env-flags.js')) as Record<string, unknown>;
+    expect(mod['isEnvFlagTrue']).toBeUndefined();
+    expect(typeof mod['parseBatchSize']).toBe('function');
+    expect(Object.keys(mod).sort()).toEqual(['parseBatchSize']);
+    expect((mod['parseBatchSize'] as (r?: string) => number)('50')).toBe(50);
+  });
+
+  it('no_production_source_calls_the_removed_env_flag_helper', () => {
+    expect(grepProductionSources(/\bisEnvFlagTrue\b/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
   });
 
   it('worker_wires_the_graph_store_unconditionally', () => {
