@@ -10,7 +10,7 @@
 
 - Languages audited: typescript
 - Languages skipped: _none_
-- Total findings: 301 (0 HARD, 0 SOFT_CAP, 301 SOFT_FLOOR, 0 INFO)
+- Total findings: 300 (0 HARD, 0 SOFT_CAP, 300 SOFT_FLOOR, 0 INFO)
 
 ## Findings by detector
 
@@ -45,7 +45,6 @@ _No findings._
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/mcp/src/transports/streamable-http.test.ts` | `import from '@modelcontextprotocol/sdk/client/streamableHttp.js'` | SOFT_FLOOR | Could not verify npm package '@modelcontextprotocol/sdk/client/streamableHttp.js' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/mcp/src/transports/streamable-http.ts` | `import from '@modelcontextprotocol/sdk/server/streamableHttp.js'` | SOFT_FLOOR | Could not verify npm package '@modelcontextprotocol/sdk/server/streamableHttp.js' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/mcp/src/transports/streamable-http.ts` | `import from '@modelcontextprotocol/sdk/types.js'` | SOFT_FLOOR | Could not verify npm package '@modelcontextprotocol/sdk/types.js' (ambiguous response) |
-| `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/core/tests/integration/pipeline/llm-extract-gleaning.integration.test.ts` | `import from '@usetheo/rag/llm-providers'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/llm-providers' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/core/tests/integration/pipeline/e2e.test.ts` | `import from '@usetheo/rag/chunkers'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/chunkers' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/core/tests/integration/pipeline/e2e.test.ts` | `import from '@usetheo/rag/llm-providers'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/llm-providers' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/core/tests/integration/pipeline/e2e.test.ts` | `import from '@usetheo/rag/pipeline'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/pipeline' (ambiguous response) |
