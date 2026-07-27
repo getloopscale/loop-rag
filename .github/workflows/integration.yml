@@ -36,7 +36,13 @@ concurrency:
   # Chaveado pela BRANCH, não por `github.ref` (mesma correção que theo-memory fez em seu #129).
   # Um push em `develop` e o PR desse mesmo commit carregam `github.ref` DIFERENTES
   # (`refs/heads/develop` vs `refs/pull/N/merge`), então caíam em grupos distintos e AMBOS rodavam —
-  # o dobro do trabalho para o mesmo commit, num runner de executor único compartilhado por 5 repos.
+  # o dobro do trabalho para o mesmo commit.
+  #
+  # Por que isso dói tanto aqui: cada repo tem seu PRÓPRIO processo de runner, mas os cinco rodam no
+  # MESMO host de 2 vCPU / 2 GB. A disputa é por CPU e RAM, não por um slot de fila — medido em
+  # 2026-07-27, os runners de theo-rag, theo-memory, theo-cloud e theo-db aparecem `busy=true`
+  # simultaneamente. Um run duplicado não atrasa só este repo: rouba CPU dos outros quatro.
+  #
   # Medido em 2026-07-27: 12 SHAs com run duplicado (par `push` + `pull_request`) nos últimos 60 runs.
   # `head.ref` (PR) e `ref_name` (push) resolvem ambos para `develop`, então o PR agora cancela o push:
   # um run por commit, e é o do PR (que testa o merge commit).
