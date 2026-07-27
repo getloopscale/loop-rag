@@ -41,7 +41,6 @@ import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import { z } from 'zod';
 
-
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { classifyAnswerFailureOutcome } from '../resilience/answer-outcome.js';
 import {
@@ -54,7 +53,6 @@ import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
-
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import {
   DEFAULT_ANSWER_DEADLINE_MS,
@@ -62,7 +60,6 @@ import {
   isAbortError,
   withRequestDeadline,
 } from './_internal/request-deadline.js';
-
 
 /** M3 crag-web-fallback runtime metric: true when the answer was grounded on
  * web-sourced chunks (the corpus-miss branch fired AND the web helped). Derived
