@@ -56,9 +56,9 @@ import { registerDocumentsRoutes } from './handlers/documents.js';
 import { registerElementsRoutes } from './handlers/elements.js';
 import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
-import { registerVersionRoute } from './handlers/version.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
+import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
@@ -75,6 +75,10 @@ import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
 import { selectWebSearch } from './providers/web-search-selection.js';
+import {
+  createExternalCallRecorder,
+  type ExternalCallRecorder,
+} from './resilience/external-call-metrics.js';
 import { createJsonLogger, type Logger } from './shared/logger.js';
 import type { AnalyticsSink } from './store/analytics-sink.js';
 import { createPostgresApiKeysRepository } from './store/api-keys-store-pg.js';
@@ -129,6 +133,13 @@ export interface CreateAppOptions {
    * composition root and testable without wall-clock waits.
    */
   readonly answerDeadlineMs?: number;
+  /**
+   * v9-M3 T1.2 (ADR D4): per-provider external-call outcome recorder. Absent → one is
+   * created here. Injected by tests (and, later, by the breaker wiring) so the counter
+   * is readable — an integration assertion needs a handle on the same instance
+   * production uses.
+   */
+  readonly externalCallRecorder?: ExternalCallRecorder;
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
   /**
@@ -633,7 +644,18 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // version. Switching the provider (M7) or bumping the prompt version changes
   // the tag → no stale-model answer is served for an unchanged corpus.
   const ANSWER_PROMPT_VERSION = 'v1';
-  const answerModelTag = `${process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai'}:${ANSWER_PROMPT_VERSION}`;
+  const answerLlmProvider = process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai';
+  const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_VERSION}`;
+  // v9-M3 T1.2 (ADR D4) — the recorder is built at the composition root and injected,
+  // never resolved ambiently inside a handler (`architecture.md § 2` anti-pattern:
+  // service locator / global singletons). It ships BEFORE any breaker threshold exists
+  // because D4 forbids choosing a threshold before the measurement that justifies it.
+  const externalCallRecorder =
+    options.externalCallRecorder ??
+    createExternalCallRecorder({
+      ...(options.tracer !== undefined ? { tracer: options.tracer } : {}),
+      ...(options.logger !== undefined ? { logger: options.logger } : {}),
+    });
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a
@@ -670,6 +692,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       cache,
       answerModelTag,
       answerDeadlineMs,
+      externalCalls: externalCallRecorder,
+      answerProvider: answerLlmProvider,
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
