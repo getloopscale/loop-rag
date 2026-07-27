@@ -1,0 +1,351 @@
+agent: review-v9-m3-external-call-resilience-domain-observability
+review_target: 88a3edea~1..HEAD for plan v9-m3-external-call-resilience
+domain: observability
+verdict_on_dod_metric_bullet: NOT_MET
+dod_bullet_verbatim: >-
+  Métrica de runtime por dependência externa: estado do breaker, contagem de tentativas,
+  latência. Sem observabilidade, a resiliência é invisível quando quebra.
+
+dimension_scorecard:
+  breaker_state: NOT_MET      # only onBreak hooked; recovery never emitted; state gauge has no reader
+  attempt_count: NOT_MET      # hardcoded `attempt: 0, max: 1` at all 3 production call sites
+  latency: PARTIAL            # one real value, but it is whole-handler latency, not external-call latency
+  emitted_at_all_api_path: NO # all three channels inert in production (F-dom-1)
+  emitted_at_all_worker_path: YES # structured log line only, genuinely wired (7e5a4a6c verified)
+
+domain_specific_patterns_checked:
+  - "DoD b5 — runtime metric per external dependency (state / attempts / latency)"
+  - "ADR D4 — measure before calibrating; the recorder is the calibration instrument for Q2"
+  - "Bounded-cardinality label discipline (observability.ts http.route precedent)"
+  - "Observe-only invariant — record() never throws, never alters the call outcome"
+  - "Wiring triad pillar (c) — runtime metric reachable on BOTH composition roots"
+  - "Emission vs in-process recording (the M1 NoopMeterProvider precedent)"
+  - "Per-dependency AND per-tenant attribution vs breaker keying granularity"
+
+findings:
+  - id: F-dom-1
+    severity: BLOCKER
+    file: packages/api/src/server.ts
+    line: 172
+    plan_ref: "T1.2 / ADR D4 — 'in-process counter map + span attributes + one structured log line per call'"
+    domain_anchor: "M3 DoD b5 — 'Sem observabilidade, a resiliência é invisível quando quebra'"
+    summary: >-
+      On the production API path the recorder emits NOTHING. All three declared channels are
+      inert by construction: the counter has no production reader, the span goes to a NoopTracer,
+      and the logger is never injected. This is the M1 NoopMeterProvider trap reproduced exactly
+      one milestone after the blueprint documented it.
+    evidence: |
+      `server.ts:172-177` is the ONLY production `createApp(...)` call site, and `opts` carries
+      three keys — `logger` is never among them:
+
+      ```ts
+      const opts: { pool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
+        ephemeral: bootEnv.mode === 'ephemeral',
+      };
+      if (pool !== undefined) opts.pool = pool;
+      if (queue !== undefined) opts.queue = queue;
+      const app = createApp(opts);
+      ```
+
+      `app.ts:658-663` therefore builds the recorder with an EMPTY deps object — note the
+      asymmetry against `app.ts:494`, which does apply a default in the same function:
+
+      ```ts
+      // app.ts:494  — middleware DOES default
+      app.use('*', observability({ logger: options.logger ?? createJsonLogger(), tracer }));
+      // app.ts:658-663 — recorder does NOT
+      const externalCallRecorder = options.externalCallRecorder ?? createExternalCallRecorder({
+        ...(options.tracer !== undefined ? { tracer: options.tracer } : {}),
+        ...(options.logger !== undefined ? { logger: options.logger } : {}),   // <-- never spreads in prod
+      });
+      ```
+
+      Channel by channel, in production:
+      1. LOG — `external-call-metrics.ts:104` `const logger = deps.logger;` → `undefined`;
+         `:129` `logger?.info(...)` → no-op. The only channel that leaves the process is dead.
+      2. SPAN — no OTel SDK exists anywhere in the repo. `packages/api/package.json:32` declares
+         `@opentelemetry/api` only; a repo-wide grep for `sdk-node|sdk-trace|NodeSDK|OTEL_EXPORTER`
+         returns nothing. `external-call-metrics.ts:103` `trace.getTracer(...)` → NoopTracer →
+         `setAttribute` discarded. `observability.ts:9` already concedes this: "without a
+         registered OTel SDK it is a no-op tracer (zero cost)".
+      3. COUNTER — `snapshot()` has no non-test consumer. Grep for `snapshot()` outside tests
+         returns only its own declaration/definition in `external-call-metrics.ts`. There is no
+         `/metrics` route; `registerHealthzRoute` / `registerReadyzRoute` (app.ts:58) do not
+         expose it. Its sole reader is `tests/integration/resilience/breaker-openai.test.ts:210`.
+
+      The irony: the WORKER path — the one this span "fixed" in `7e5a4a6c` — is the only one that
+      actually emits, because `worker.ts:834` passes a real logger. The path documented as
+      "already wired" is the dead one.
+    operator_impact: >-
+      "Is the OpenAI circuit open right now?", "how many calls did we shed in the last hour?" and
+      "which tenant tripped it?" are all unanswerable on the request path — the failure mode the
+      milestone's Objective is actually about (latency collapse is a request-path failure).
+    recommended_action: >-
+      One line. In `app.ts:658-663` default the recorder's logger the same way the middleware does:
+      `logger: options.logger ?? createJsonLogger()`. Add a regression test asserting that
+      `createApp({})` produces a recorder whose `record()` writes to stdout — the assertion the
+      current suite has no equivalent of, because every recorder test injects its own logger.
+
+  - id: F-dom-2
+    severity: HIGH
+    file: packages/api/src/server/resilience/cockatiel-breaker.ts
+    line: 110
+    plan_ref: "T1.2 Downstream — 'T2.1 emits breaker state transitions through this same recorder'"
+    domain_anchor: "DoD b5 — 'estado do breaker'"
+    summary: >-
+      The breaker-state dimension is not met. Exactly ONE of four available state hooks is wired,
+      recovery is never emitted, and the one transition that IS emitted collides with a different
+      event under the same label — so breaker state cannot be reconstructed even from a perfect
+      log stream.
+    evidence: |
+      ```ts
+      // cockatiel-breaker.ts:108-110
+      // State transitions are REPORTED. No reference in the corpus emits one, so an operator
+      // there cannot answer "when did the breaker for provider X open?" at all.
+      policy.onBreak(() => report('rejected_by_breaker', 0));
+      ```
+
+      Three defects in those three lines:
+
+      (a) `cockatiel` exposes four hooks — verified in
+      `packages/api/node_modules/cockatiel/dist/CircuitBreakerPolicy.d.ts`:
+      `onBreak` (:87), `onReset` (:93), `onHalfOpen` (:98), `onStateChange` (:102).
+      Only `onBreak` is hooked. **There is no close signal and no half-open signal.** An operator
+      sees the circuit open and never learns it recovered — which is strictly worse than silence,
+      because the last event on record says "open" forever.
+
+      (b) The open TRANSITION is reported under `rejected_by_breaker` — the same label a genuinely
+      shed call uses at `:128`. So `openai:rejected_by_breaker = 17` may be 1 transition + 16
+      sheds, or 17 sheds; the counter cannot separate "the circuit opened" from "a call was
+      dropped". The comment's own claim ("when did the breaker open?") is not answerable from the
+      signal it emits.
+
+      (c) The current-state gauge exists but is unreadable. `cockatiel-breaker.ts:113` exposes
+      `get state(): BreakerState`, and the plan's Drawbacks (`plan.md:492`) explicitly relies on
+      "the per-replica state gauge from T1.2" to detect replica divergence. Its only production
+      reader is `breaker-registry.ts:158`, internal to eviction. Nothing surfaces it. A monotone
+      counter cannot answer a point-in-time state question — that is what a gauge is for, and the
+      gauge is present but unwired.
+    recommended_action: >-
+      Hook `policy.onStateChange` and emit the transition on a distinct channel from call outcomes
+      (a `breaker_state_change` log event carrying `{provider, from, to}`), leaving
+      `rejected_by_breaker` to mean only "a call was shed". Expose registry state on the existing
+      healthz surface (or an admin route) so the gauge the plan's own risk register depends on is
+      actually readable.
+
+  - id: F-dom-3
+    severity: HIGH
+    file: packages/api/src/server/handlers/answers.ts
+    line: 493
+    plan_ref: "T1.2 Deep Dives — 'The one field to copy verbatim': retry:{attempt,max,waited}"
+    domain_anchor: "DoD b5 — 'contagem de tentativas'"
+    summary: >-
+      The attempt-count dimension is a hardcoded constant at every production call site. The
+      `retry:{attempt,max,waited}` field the plan singles out as the one instrumentation worth
+      copying verbatim from the prior art always emits `{attempt: 0, max: 1, waited: undefined}`.
+    evidence: |
+      All three production `record()` call sites — there are exactly three, enumerated by grep:
+
+      ```
+      cockatiel-breaker.ts:99-105   attempt: 0, max: 1
+      cockatiel-breaker.ts:168      attempt: 0, max: 1, latencyMs: 0
+      answers.ts:490-497            attempt: 0, max: 1
+      ```
+
+      This is not an oversight that a later call site fixes — it is now structural. ADR D5
+      (`openai-llm-provider.ts:188-196`) REMOVED the in-repo `executeWithBackoff` and delegated
+      retry to the vendor SDKs, whose internal attempts never surface to a recorder:
+
+      ```
+      | axis             | openai@6.42.0 | anthropic@0.105.0 | cohere-ai@8.0.0 |
+      | default attempts | 3             | 3                 | 3               |
+      ```
+      (implementation summary § "Corrections to the plan's premises")
+
+      So the system performs up to 3 upstream attempts per logical call and reports `attempt: 0,
+      max: 1` for all of them. The plan's stated value of the field — "the exact key names are the
+      contract a dashboard binds to" (`external-call-metrics.ts:134-136`) — yields a dashboard
+      panel that is a flat line by construction.
+    honest_caveat: >-
+      This is arguably a consequence of D5 rather than a defect in T1.2: once retry lives inside a
+      vendor SDK, per-attempt telemetry requires an SDK hook (openai/anthropic both expose response
+      headers and `x-should-retry`), which is real work and was not in scope. But the DoD names
+      "contagem de tentativas" as a deliverable, and it is not delivered.
+    recommended_action: >-
+      Either (a) populate `attempt`/`max` from the vendor SDK's retry telemetry, or (b) amend the
+      DoD bullet honestly — record that after D5 the attempt count is owned by the vendor SDK and
+      is out of this milestone's reach — and drop the constant field rather than shipping a
+      contract that is always the same value.
+
+  - id: F-dom-4
+    severity: MEDIUM
+    file: packages/api/src/server/resilience/cockatiel-breaker.ts
+    line: 99
+    plan_ref: "ADR D2 — one circuit per (provider, workspaceId)"
+    domain_anchor: "DoD b5 — 'por dependência externa'; cycle-review § domain attribution"
+    summary: >-
+      Observability granularity is coarser than breaker granularity. Circuits are keyed
+      `(provider, workspaceId)` but every breaker-originated event carries `provider` only, so two
+      tenants' circuits are indistinguishable in every emitted signal. "Which tenant tripped it?"
+      is unanswerable.
+    evidence: |
+      `breaker-registry.ts:167` builds the key `${provider}:${workspaceId}`, but passes only
+      `provider` down:
+
+      ```ts
+      const breaker = failOpenButReport(
+        createCockatielBreaker({ provider, threshold, ... }), provider, config.recorder);
+      ```
+
+      `CockatielBreakerConfig` (`cockatiel-breaker.ts:41-64`) has no `workspaceId` field, so
+      `report()` at `:99-105` and `failOpenButReport` at `:168` both omit it. `ExternalCallEvent`
+      supports `workspaceId` (`external-call-metrics.ts:57`) and it rides the log/span where
+      per-request cardinality is acceptable — the seam exists and is simply not filled.
+
+      Only `answers.ts:496` populates it, and that is the handler-level record, not the breaker's.
+      So on the tenant-keyed path (chat providers) the breaker's own events are tenant-blind.
+      Consistent-by-design on the ingest path: `openai-embedder.ts:241` resolves under
+      `UNKNOWN_WORKSPACE`, so embedder circuits are per-provider and have no tenant dimension to
+      lose — that part is not a defect.
+    recommended_action: >-
+      Add `workspaceId` to `CockatielBreakerConfig`, pass it from `breaker-registry.ts:167`, and
+      include it in `report()`. Keep it OFF the counter key (the bounded-cardinality discipline in
+      `external-call-metrics.ts:52-57` is correct) — put it on the log line and span only.
+
+  - id: F-dom-5
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/answers.ts
+    line: 495
+    plan_ref: "T1.2 Objective — 'the outcome class, the attempt number and the latency' per external provider call"
+    domain_anchor: "DoD b5 — 'latência' (per external dependency)"
+    summary: >-
+      The one real latency value in the system measures the wrong thing. `latencyMs` on the
+      `external_call` event is whole-handler duration — cache lookup, retrieval, reranking and
+      generation — attributed to the LLM provider label.
+    evidence: |
+      `startedAt` is taken at the top of the handler:
+      ```ts
+      answers.ts:189   const startedAt = Date.now(); // M5: in-handler latency
+      ...
+      answers.ts:495     latencyMs: Date.now() - startedAt,
+      ```
+      Between those two points sit the collection lookup (`:236`), the exact/semantic answer cache
+      (`:262-370`) and the full retrieval + rerank + generate pipeline (`:403-416`). The comment at
+      `:189` is honest — it says "in-handler latency" — but the value is emitted on an event named
+      `external_call` under a `provider` label and a span attribute literally named
+      `external.latency_ms` (`external-call-metrics.ts:119`).
+
+      Operator consequence: a slow Postgres retrieval inflates the measured "OpenAI latency". An
+      operator asking "is OpenAI slow?" gets an answer contaminated by every other component. The
+      breaker-originated records are no better — they pass `0` (`:110`) or the shed duration
+      (`:128`), which is ~0 because a shed call never leaves the process.
+    recommended_action: >-
+      Measure inside the guarded closure (the `guarded.execute(async (signal) => {...})` boundary
+      in `openai-llm-provider.ts:198`) so the value is the provider round trip, or rename the field
+      to `handler_latency_ms` and stop claiming it is external-call latency.
+
+  - id: F-dom-6
+    severity: LOW
+    file: packages/api/src/sdk
+    line: 0
+    plan_ref: "T0.3 — SDK default per-attempt request timeout (f7ef3004)"
+    domain_anchor: "cycle-implement § wiring triad pillar (c) — runtime metric"
+    summary: >-
+      T0.3 ships with no runtime metric, and this is an honest architectural limit rather than an
+      unclosed gap — but it should be recorded as a deliberate exception, not left implicit.
+    evidence: |
+      The implementation summary lists T0.3 (`f7ef3004`, "SDK default per-attempt timeout in
+      `buildRequest`") with no accompanying observability claim. That is correct: `@usetheo/rag-sdk`
+      is a published client that runs in a customer's process. It has no telemetry surface in this
+      repo, and adding one would mean the SDK phoning home — a product and privacy decision, not an
+      engineering omission. A timeout default is also observable to the SDK's own consumer as a
+      thrown timeout error, which is the appropriate feedback channel for a library.
+    recommended_action: >-
+      Record the exception explicitly (an ADR line or a note in the implementation summary's wiring
+      table) so a future reviewer does not re-litigate it. No code change.
+
+  - id: F-dom-7
+    severity: INFO
+    file: packages/api/src/server/resilience/external-call-metrics.ts
+    line: 16
+    plan_ref: "ADR D4 Consequences — 'theo-rag has no metrics backend and this plan does not introduce one'"
+    domain_anchor: "Honesty (Unbreakable Rule 3)"
+    summary: >-
+      Positive finding, recorded so it is not mistaken for a gap: the absence of a metrics backend
+      and a `/metrics` scrape endpoint is DECLARED scope, not an oversight, and the module says so
+      in its own header. The observe-only invariant is also correctly implemented and tested.
+    evidence: |
+      `external-call-metrics.ts:16-20` states the scope plainly rather than implying more coverage
+      than shipped. The counter is incremented OUTSIDE the try that guards the sinks (`:108-112`),
+      so a broken log sink cannot lose the measurement — the right ordering. Both sink calls are
+      individually guarded (`:122-126`, `:141-143`) with comments distinguishing this from the
+      swallowed-error anti-pattern in `error-handling.md § 5`, and the reasoning holds: the outcome
+      is already on the counter before either sink runs.
+
+      `snapshot()` returns a copy (`:149`), not the live map — correct, and the stated reason
+      (a leaked reference makes an integration assertion racy) is right.
+
+      Verified green: `./node_modules/.bin/vitest run src/server/resilience/external-call-metrics.test.ts`
+      → 11 passed (1 file), 386ms.
+
+      The gap this review reports is NOT "you did not build a metrics backend" — the plan said it
+      would not. It is that the ONE channel the plan did promise to ship (a structured log line)
+      is not connected on the API path (F-dom-1).
+
+worker_path_fix_verification:
+  commit: 7e5a4a6c
+  verdict: REAL — trace confirmed end to end
+  chain: |
+    worker.ts:832-836  createBreakerRegistry({ recorder: createExternalCallRecorder({ logger: {...} }) })
+      → worker.ts:838-844  buildDefaultStageExecutor({ breakers: sharedBreakerRegistry })
+      → worker-stage-executor.ts:138-140  selectEmbedder({ ..., breakers: deps.breakers })
+      → embedder-selection.ts:58-65  createOpenAIEmbedder({ breakers }) / createCohereEmbedder({ breakers })
+      → openai-embedder.ts:241  opts.breakers?.for('openai-embeddings', UNKNOWN_WORKSPACE)
+      → breaker-registry.ts:167  createCockatielBreaker({ ..., recorder: config.recorder })
+      → cockatiel-breaker.ts:99  config.recorder?.record({...})
+  logger_binding_check: >-
+    `worker.ts:834` destructures `{ info: logger.info, warn: logger.info, error: logger.error }`.
+    Checked for an unbound-`this` hazard: `worker.ts:782-785` defines `logger` as an object literal
+    of arrow functions closing over `log`, so destructuring is safe. Not a pino instance. No bug.
+  caveat: >-
+    The ingest path emits the structured log line ONLY — no scrape surface, no tracer. That is
+    stated accurately in the commit message and is within declared scope. It is, however, the only
+    path in the system that emits anything at all (see F-dom-1).
+
+operator_questions_answerable_today:
+  - question: "Is the OpenAI circuit open right now?"
+    answerable: NO
+    why: >-
+      No state gauge is exposed (F-dom-2c), and no close/half-open transition is ever emitted
+      (F-dom-2a) — so state cannot be reconstructed from the event stream either. On the API path
+      nothing is emitted at all (F-dom-1).
+  - question: "How many calls did we shed in the last hour?"
+    answerable: NO
+    why: >-
+      The counter has no production reader and no time dimension; the log line that would carry it
+      is not wired on the API path (F-dom-1). Even with the log wired, shed calls and open
+      transitions share the `rejected_by_breaker` label (F-dom-2b), so the count would be inflated
+      by one per open.
+  - question: "Which tenant tripped it?"
+    answerable: NO
+    why: >-
+      Breaker events carry `provider` only, though circuits are keyed `(provider, workspaceId)`
+      (F-dom-4).
+  - question: "Did the ingest embeddings circuit open, and when?"
+    answerable: PARTIALLY — YES on the worker path
+    why: >-
+      The worker emits a structured `external_call` line with `outcome: rejected_by_breaker` and a
+      timestamp via the sink. The open is visible; the recovery is not (F-dom-2a).
+  - question: "What is our per-provider error rate — the input ADR D4 requires for the Q2 threshold?"
+    answerable: NO
+    why: >-
+      The denominator is correctly recorded in code (`answers.ts:415` sets `outcome = 'success'`,
+      so successes ARE counted — the rate is computable in principle), but no channel carries it
+      off the API process (F-dom-1). D4's calibration path is therefore broken at the collection
+      step, not at the design step. This is the second-order cost of F-dom-1 and the reason it is
+      rated BLOCKER rather than HIGH: the milestone's own open question Q2 cannot be closed.
+
+known_issues_not_reflagged:
+  - "connectors.contract.test.ts flakiness (#144)"
+  - "check_wiring.py broken (#137)"
+  - "no test:coverage script (#140)"
