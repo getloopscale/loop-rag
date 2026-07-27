@@ -178,4 +178,20 @@ describe('GET /v1/openapi.json — complete v1 contract (T6.1)', () => {
   it('keeps /v1/version auth-exempt (no security in spec)', () => {
     expect(spec.paths['/v1/version']?.['get']?.security).toBeUndefined();
   });
+
+  /**
+   * v9-M3 review F-api-4 — every route that can SHED must say so.
+   *
+   * `mapDomainErrorToResponse` answers 429 `provider_circuit_open` for a
+   * `BreakerOpenError` regardless of which handler raised it, so any route whose
+   * pipeline touches a guarded provider can return it. `/v1/answers` declared it;
+   * `/v1/retrievals` did not, even though its embedder is behind the same breaker —
+   * an undiscoverable status is one a generated client has no branch for.
+   */
+  it.each([['/v1/answers'], ['/v1/retrievals']])(
+    'declares the 429 shed response on POST %s',
+    (path) => {
+      expect(spec.paths[path]?.['post']?.responses?.['429']).toBeDefined();
+    },
+  );
 });

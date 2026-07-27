@@ -130,7 +130,15 @@ export function createCockatielBreaker(config: CockatielBreakerConfig): CircuitB
           // The call was SHED — the provider was never contacted. Re-thrown as the
           // domain's typed error so no caller has to know `cockatiel` exists.
           report('rejected_by_breaker', Date.now() - startedAt);
-          throw new BreakerOpenError(config.provider, toDomainState(policy.state));
+          // review F-api-5: the cooldown the circuit was CONFIGURED with rides along, so
+          // `Retry-After` follows `LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS` instead of a constant.
+          // Rounded UP — telling a client to come back early is the failure mode that
+          // amplifies load.
+          throw new BreakerOpenError(
+            config.provider,
+            toDomainState(policy.state),
+            Math.ceil(config.halfOpenAfterMs / 1000),
+          );
         }
         // FAIL CLOSED, deliberately (v9-M3 review F-arch-4 / F-wire-5). Anything else
         // propagates UNTOUCHED and the guarded call is never re-run.

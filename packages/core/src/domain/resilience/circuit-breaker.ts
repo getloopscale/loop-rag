@@ -40,6 +40,21 @@ export class BreakerOpenError extends Error {
   constructor(
     readonly provider: string,
     readonly state: BreakerState,
+    /**
+     * v9-M3 review F-api-5: how long the caller should wait before retrying, in seconds,
+     * so the HTTP boundary can emit a `Retry-After` that follows the CONFIGURED cooldown
+     * instead of a hardcoded constant. An operator who lengthens the cooldown otherwise
+     * gets clients retrying INTO a still-open circuit — amplifying the very load the
+     * breaker exists to shed.
+     *
+     * An UPPER bound on the remaining wait, not the exact remainder: the adapter knows
+     * the configured cooldown but no circuit-breaker library in use exposes "time left in
+     * this open period". Over-waiting is the safe direction; under-waiting is not.
+     *
+     * OPTIONAL because the port does not require an implementation to have a cooldown at
+     * all; the boundary falls back to a documented default.
+     */
+    readonly retryAfterSeconds?: number,
   ) {
     super(`circuit for provider "${provider}" is ${state}: call shed without contacting the provider`);
   }
