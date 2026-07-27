@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Embedder } from '../embedders/types.js';
+import { BreakerOpenError } from '../resilience/circuit-breaker.js';
 
 import { createKeywordRetriever } from './keyword-retriever.js';
 import { RetrieverError } from './types.js';
@@ -44,6 +45,14 @@ export function createHybridRetriever(opts: HybridRetrieverOptions): Retriever {
           keywordRetriever.retrieve(keywordParams).catch(() => []),
         ]);
       } catch (err) {
+        // v9-M3 review F-api-2: a SHED call is not a retrieval failure — the provider
+        // was never contacted. Wrapping it made the boundary answer 422
+        // `retrieval_failed` (a client error no well-behaved client retries) for the one
+        // condition whose entire purpose is "back off and come back", while the `vector`
+        // strategy — which has no wrapping catch — answered 429 for the identical cause.
+        // Same discipline as `cohere-embedder.ts` and `openai-llm-provider.ts`, which
+        // already let this class through untouched.
+        if (err instanceof BreakerOpenError) throw err;
         throw new RetrieverError('hybrid retrieval failed', err, {
           query: params.query,
         });
