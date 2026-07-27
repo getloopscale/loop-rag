@@ -50,10 +50,7 @@ import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
-import type {
-  DispatchingRetriever,
-  RetrieverFallbackObserver,
-} from '../providers/retriever-selection.js';
+import type { DispatchingRetriever } from '../providers/retriever-selection.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
@@ -131,7 +128,7 @@ const orErr = oz.object({ error: oz.string() }).passthrough();
 export const retrievalsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/retrievals', security: [{ bearerAuth: [] }], tags: ['retrievals'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional(), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias scores toward recently-ingested chunks (additive time-decay on chunks.created_at). Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap how many chunks any single document contributes to the result set (1..50).' }) }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ query: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection. Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 naming the removal." }), top_k: oz.number().optional(), filter: oz.record(oz.unknown()).optional().openapi({ description: 'Mongo-style metadata filter (max depth 8). Value operators: $eq $ne $gt $gte $lt $lte $in $nin. Logical operators: $and / $or (array of filters) and $not (GROUP-level wrapper `{"$not": {<filter>}}` — a deliberate divergence from MongoDB field-level `$not`; field-level `{field: {"$not": ...}}` is unsupported). Negation ($ne/$nin/single-field $not) is NULL-safe: a document missing the key matches. An unknown operator returns 422 invalid_request.' }), collection_id: oz.string(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias scores toward recently-ingested chunks (additive time-decay on chunks.created_at). Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap how many chunks any single document contributes to the result set (1..50).' }) }) } } } },
     responses: {
       200: { description: 'Retrieval results. NOTE: `results[].score` semantics depend on `strategy` — `vector` returns cosine similarity (~0.7–1.0), `keyword` returns Postgres `ts_rank`, `hybrid` returns Reciprocal Rank Fusion scores (small positive fractions ~1/60). Do NOT compare scores across strategies. When `rerank=true`, the array order is authoritative (sorted by `rerank_score` from the configured reranker); the `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order, `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`.', content: { 'application/json': { schema: oz.object({ trace_id: oz.string(), results: oz.array(oz.object({}).passthrough()), router: oz.object({ class: oz.string().optional(), strategy: oz.string(), fell_back: oz.boolean(), reason: oz.string().optional() }).optional().openapi({ description: 'ROADMAP-v7 M5 router-decision trace — present ONLY when the query router ran (LOOPKNOWLEDGE_QUERY_ROUTER on AND the caller omitted `strategy`). `class` is the auto-selected query class; `strategy` the effective strategy; `fell_back` true when a fallback fired; `reason` (classifier_error | retriever_empty | retriever_error) when it did. Privacy-clean: never the raw query. Absent when the router is off or the caller passed an explicit strategy.' }) }) } } },
       400: { description: 'Empty query / invalid JSON', content: { 'application/json': { schema: orErr } } },
@@ -261,19 +258,6 @@ export function registerRetrievalsRoutes(
         }
       }
 
-      // ROADMAP-v7 M5 — per-request retriever-fallback recorder. Set EXACTLY once by the
-      // dispatcher's observer when a `graph`/`global` retrieval falls back to vector
-      // (`retriever_empty` / `retriever_error`). Request-scoped (never shared) — no concurrency
-      // hazard. Populates the metered `query_router_fallback` + reason + the response trace.
-      // The params are typed to the core observer contract (`string`); the dispatcher only ever
-      // supplies `from ∈ {'graph','global'}` + a `RetrieverFallbackReason`.
-      let retrieverFallback: { from: string; reason: string } | undefined;
-      const onRetrieverFallback: RetrieverFallbackObserver = (from, reason): void => {
-        retrieverFallback = { from, reason };
-        // Structured, privacy-clean log (NO query text) so ops see the previously-silent fallback.
-        deps.logger?.info({ from, reason }, 'retriever_fallback');
-      };
-
       // The retriever stays rerank:false (vector/keyword/hybrid reject rerank:true
       // — retriever-level rerank is deferred); reranking is a post-retrieve step.
       let scored = await retriever.retrieve(
@@ -291,9 +275,7 @@ export function registerRetrievalsRoutes(
           // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
           workspaceId: getPrincipal(c).workspaceId,
           ...(req.filter !== undefined ? { filter: req.filter } : {}),
-        },
-        onRetrieverFallback,
-      );
+      });
       // r4-api-reranking (ADR D3): re-score + reorder the candidates with the
       // injected cross-encoder when rerank=true. Composes with any strategy.
       if (req.rerank && deps.reranker !== undefined) {
@@ -325,18 +307,15 @@ export function registerRetrievalsRoutes(
         cache_hit: false,
         // v7 M0 — the router decision, when it ran (absent when off or the caller was explicit).
         ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
-        // v7 M0/M5 — the fallback is VISIBLE + carries a reason. Priority: a RETRIEVER
-        // fallback (M5 — the graph/global→vector path fired) reports its reason; else the
-        // M0 classifier-error fallback reports `classifier_error`. Either fires exactly one flag.
-        ...(retrieverFallback !== undefined
-          ? { query_router_fallback: true, query_router_fallback_reason: retrieverFallback.reason }
-          : routerDecision.fallback === true
-            ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
-            : {}),
+        // v7 M0 — the classifier-error fallback stays visible. The v7-M5 RETRIEVER
+        // fallback is gone with graph/global (v9-M2, ADR 0009): no strategy falls back.
+        ...(routerDecision.fallback === true
+          ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
+          : {}),
       });
       // v7 M5 — the privacy-clean router-decision trace, present ONLY when the router ran
       // (off / explicit strategy → undefined → omitted → byte-identical, ADR-M5-5).
-      const router = buildRouterTrace(routerDecision, effectiveStrategy, retrieverFallback);
+      const router = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
       return c.json({
         trace_id: `trc_${createId()}`,
         results: scored,

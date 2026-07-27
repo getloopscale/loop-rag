@@ -84,9 +84,9 @@ describe('queryImpl (R1.5 T3.3)', () => {
   // M23 T0.1 — the answer/ask path must honor the caller-selected strategy.
   it('query_passes_strategy_to_retriever_when_provided', async () => {
     const r = makeFakeRetriever();
-    await queryImpl(makeDeps(r), 'q', { strategy: 'graph' });
+    await queryImpl(makeDeps(r), 'q', { strategy: 'hybrid' });
     const params = r.spy.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(params['strategy']).toBe('graph');
+    expect(params['strategy']).toBe('hybrid');
   });
 
   it('query_defaults_strategy_to_vector_when_absent', async () => {
