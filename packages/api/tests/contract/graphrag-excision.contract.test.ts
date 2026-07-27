@@ -699,3 +699,46 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
     expect(src).toMatch(/graphStore\?:/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T3.1 — no LOOPRAG_GRAPH_* flag survives; graph-token-cap becomes env-flags
+// ---------------------------------------------------------------------------
+
+describe('T3.1 — graph flags and parseTokenCap removed', () => {
+  it('no_looprag_graph_flag_in_any_production_source', () => {
+    // The dogfood runner is included explicitly: it sits outside the api tsconfig
+    // include, so a stale reference there surfaces only at dogfood-run time (EC-7).
+    expect(grepProductionSources(/LOOPRAG_GRAPH/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
+  });
+
+  it('parse_token_cap_is_gone_and_the_module_is_renamed', () => {
+    expect(existsSync(resolve(REPO_ROOT, 'packages/api/src/graph-token-cap.ts'))).toBe(false);
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/env-flags.ts'), 'utf8');
+    expect(src).not.toContain('parseTokenCap');
+  });
+
+  it('no_file_under_packages_still_names_the_old_module', () => {
+    // EC-7: the sweep, not the two files the plan happened to list, is authoritative.
+    // Matches the IMPORT SPECIFIER — a prose mention of the old name in a rename note is
+    // documentation, not a broken import, and the failure mode EC-7 names is the latter.
+    expect(grepProductionSources(/from '[^']*graph-token-cap/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
+  });
+
+  it('is_env_flag_true_and_parse_batch_size_survive_the_rename', async () => {
+    const { isEnvFlagTrue, parseBatchSize } = await import('../../src/env-flags.js');
+    expect(isEnvFlagTrue('1')).toBe(true);
+    expect(isEnvFlagTrue('true')).toBe(true);
+    expect(isEnvFlagTrue('True')).toBe(false);
+    expect(isEnvFlagTrue(undefined)).toBe(false);
+    expect(parseBatchSize('50')).toBe(50);
+  });
+
+  it('worker_wires_the_graph_store_unconditionally', () => {
+    // The load-bearing invariant: worker-stage-executor requires graphStore !== undefined
+    // for the UNGATED wiki stage, so making this conditional on anything would silently
+    // disable the wiki link graph — the exact failure the roadmap's amendment caught.
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker.ts'), 'utf8');
+    expect((src.match(/createGraphStore\(pool\)/g) ?? []).length).toBe(1);
+    expect(src).not.toContain('graphExtraction');
+  });
+});
