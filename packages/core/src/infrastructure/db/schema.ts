@@ -682,13 +682,19 @@ export const query_events = pgTable(
     // M3 crag-web-fallback — true when the corpus-miss branch returned web
     // results for this answer (privacy-clean boolean, wiring-triad metric).
     web_fallback_used: boolean('web_fallback_used'),
-    // ROADMAP-v7 M0/M5 query router — privacy-clean routing observability (NO raw
-    // query text). `query_router_class`: the low-cardinality class the router
-    // auto-selected the strategy from (local_fact | global_sensemaking | multi_hop);
-    // absent when the router is off OR the caller passed an explicit strategy.
-    // `query_router_fallback`: true when ANY router fallback fired (M0 classifier
-    // error OR M5 retriever graph/global→vector). `query_router_fallback_reason`:
-    // WHY it fell back (classifier_error | retriever_empty | retriever_error).
+    // PERMANENTLY UNWRITTEN as of v9-M2 (ADR 0009). These three columns recorded
+    // the ROADMAP-v7 M0/M5 query router. That router is gone: T1.2 removed it end
+    // to end, and the v9-M2 review round removed its last reader (the `/v1/analytics`
+    // router block). No code path writes them, so every row from v9-M2 onward has
+    // NULL here — a reader cannot tell "no fallback occurred" from "nothing records
+    // fallbacks", which is why the reporting surface was removed rather than left
+    // returning a meaningless zero.
+    // Retained, not dropped: dropping columns is a destructive migration, and
+    // `drizzle push --force` would treat the removal as drift. Historical rows
+    // written before v9-M2 remain queryable. Their meaning THEN: `query_router_class`
+    // was the class the router auto-selected from (local_fact | global_sensemaking |
+    // multi_hop); `query_router_fallback` whether any fallback fired;
+    // `query_router_fallback_reason` why.
     query_router_class: text('query_router_class'),
     query_router_fallback: boolean('query_router_fallback'),
     query_router_fallback_reason: text('query_router_fallback_reason'),
