@@ -40,6 +40,47 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
   /** Whether this call is safe to retry. Default: GET true, mutations false. */
   readonly idempotent?: boolean;
+  /**
+   * v9-M3 T0.3 — per-request override of the client's default timeout, in ms.
+   * `null` DISABLES it for this call: used by the SSE streaming path, which is
+   * long-lived by design and would be truncated mid-stream by any per-request
+   * ceiling. Absent → the client's `timeoutMs`.
+   */
+  readonly timeoutMs?: number | null;
+}
+
+/**
+ * Default per-attempt request timeout, in ms.
+ *
+ * Deliberately GENEROUS, and aligned with the server's own `/v1/answers` ceiling
+ * (`LOOPKNOWLEDGE_ANSWER_DEADLINE_MS`, default 300000): the SDK must not give up on a
+ * request the API is still legitimately serving, and `/v1/answers` with
+ * `self_check` / `corrective` enabled is by far the slowest call in the surface.
+ * A deployment that lowers the server deadline should lower this too.
+ *
+ * It is a PER-ATTEMPT clock, not a total budget — `withRetry` re-invokes `run()`,
+ * which rebuilds the request, so total wall time is bounded by
+ * `(maxRetries + 1) × timeoutMs + backoff`. A tighter default is deliberately NOT
+ * guessed here; the per-provider latency data that would justify one is v9-M3 T1.2.
+ */
+export const DEFAULT_TIMEOUT_MS = 300_000; // 5 min
+
+/**
+ * Combine the caller's signal with the timeout signal. Returns the single signal
+ * when only one exists, so a caller passing `signal` to a timeout-disabled call
+ * still gets their own object through untouched.
+ *
+ * `AbortSignal.any` / `AbortSignal.timeout` are stdlib (Node >= 20.3; the package
+ * declares `engines.node >= 20.6.0`) — `parsimony-ladder.md` rung 2. Unlike the
+ * server-side deadline in `looprag-api`, there is nothing to clear here: the
+ * timer `AbortSignal.timeout` arms is unref'd, so it never holds the event loop
+ * open, and `buildRequest`'s `{url, init}` return shape is a tested public seam
+ * that has no room for a disposal handle.
+ */
+function mergeSignals(caller?: AbortSignal, timeout?: AbortSignal): AbortSignal | undefined {
+  if (caller === undefined) return timeout;
+  if (timeout === undefined) return caller;
+  return AbortSignal.any([caller, timeout]);
 }
 
 /** Constructor options for {@link RagClient}. */
@@ -53,6 +94,13 @@ export interface RagClientOptions {
   readonly maxRetries?: number;
   /** Injectable retry side-effects (sleep/random) — for tests. */
   readonly retryDeps?: RetryDeps;
+  /**
+   * v9-M3 T0.3 — per-attempt request timeout, in ms. Default
+   * {@link DEFAULT_TIMEOUT_MS}. Must be a positive finite number; to disable the
+   * timeout for a single call, pass `timeoutMs: null` in that call's
+   * {@link RequestOptions} instead.
+   */
+  readonly timeoutMs?: number;
 }
 
 function isAbortError(e: unknown): boolean {
@@ -89,6 +137,8 @@ export class RagClient {
   readonly baseURL: string;
   readonly fetch: FetchLike;
   readonly maxRetries: number;
+  /** v9-M3 T0.3 — per-attempt request timeout in ms (see {@link DEFAULT_TIMEOUT_MS}). */
+  readonly timeoutMs: number;
   private readonly retryDeps: RetryDeps;
 
   // Resource namespaces (ADR D1 / Blueprint § T1).
@@ -109,6 +159,16 @@ export class RagClient {
     this.baseURL = (opts.baseURL ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.fetch = opts.fetch ?? ((globalThis as { fetch: FetchLike }).fetch);
     this.maxRetries = opts.maxRetries ?? DEFAULT_MAX_RETRIES;
+    // Fail fast at the boundary (`error-handling.md § 2`): a 0 / negative / NaN
+    // timeout must be a loud typed error naming the option, never silently coerced
+    // — coercing 0 would abort every request the instant it is built.
+    if (opts.timeoutMs !== undefined && (!Number.isFinite(opts.timeoutMs) || opts.timeoutMs <= 0)) {
+      throw new TypeError(
+        `RagClient: timeoutMs must be a positive, finite number of milliseconds (received ${String(opts.timeoutMs)}). ` +
+          'To disable the timeout for one call, pass `timeoutMs: null` in that request\'s options.',
+      );
+    }
+    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.retryDeps = opts.retryDeps ?? realRetryDeps;
 
     this.collections = new Collections(this);
@@ -142,7 +202,17 @@ export class RagClient {
     }
     const init: RequestInit = { method, headers };
     if (body !== undefined) init.body = body;
-    if (opts.signal) init.signal = opts.signal;
+    // v9-M3 T0.3 — the default is applied HERE rather than in `request()` so the
+    // tested public seam reflects what actually goes on the wire, and so each retry
+    // attempt gets a FRESH clock for free: `withRetry` re-invokes `run()`, which
+    // calls `buildRequest` again. A single shared timeout signal would leave
+    // attempt 2 starting already-expired.
+    const budgetMs = opts.timeoutMs === undefined ? this.timeoutMs : opts.timeoutMs;
+    const timeoutSignal = budgetMs === null ? undefined : AbortSignal.timeout(budgetMs);
+    // The caller's signal is MERGED, never replaced — no existing explicit
+    // cancellation behaviour changes.
+    const signal = mergeSignals(opts.signal, timeoutSignal);
+    if (signal !== undefined) init.signal = signal;
     return { url: url.toString(), init };
   }
 
