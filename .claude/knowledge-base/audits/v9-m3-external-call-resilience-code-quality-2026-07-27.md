@@ -10,7 +10,7 @@
 
 - Languages audited: typescript
 - Languages skipped: _none_
-- Total findings: 328 (0 HARD, 0 SOFT_CAP, 328 SOFT_FLOOR, 0 INFO)
+- Total findings: 331 (0 HARD, 0 SOFT_CAP, 331 SOFT_FLOOR, 0 INFO)
 
 ## Findings by detector
 
@@ -161,6 +161,8 @@ _No findings._
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/answers-web-fallback.contract.test.ts` | `import from '@usetheo/rag/contract/answer'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/contract/answer' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/answers-web-fallback.contract.test.ts` | `import from '@usetheo/rag/contract/chunk'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/contract/chunk' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/answers-web-fallback.contract.test.ts` | `import from '@usetheo/rag/pipeline'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/pipeline' (ambiguous response) |
+| `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/external-call-metrics-wiring.contract.test.ts` | `import from '@usetheo/rag/contract/answer'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/contract/answer' (ambiguous response) |
+| `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/external-call-metrics-wiring.contract.test.ts` | `import from '@usetheo/rag/pipeline'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/pipeline' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/analytics-emit.contract.test.ts` | `import from '@usetheo/rag/embedders'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/embedders' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/analytics-emit.contract.test.ts` | `import from '@usetheo/rag/pipeline'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/pipeline' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/tests/contract/analytics-emit.contract.test.ts` | `import from '@usetheo/rag/contract/answer'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/contract/answer' (ambiguous response) |
@@ -331,6 +333,7 @@ _No findings._
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/handlers/_internal/helpers.ts` | `import from '@usetheo/rag/resilience'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/resilience' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/handlers/_internal/helpers.ts` | `import from '@usetheo/rag/retrievers'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/retrievers' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/handlers/_internal/request-deadline.ts` | `import from '@usetheo/rag/resilience'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/resilience' (ambiguous response) |
+| `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/handlers/_internal/helpers.test.ts` | `import from '@usetheo/rag/resilience'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/resilience' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/store/checkpoints-store-pg.test.ts` | `import from '@usetheo/rag/vectorstore'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/vectorstore' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/store/chunks-store-pg.ts` | `import from '@usetheo/rag/vectorstore'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/vectorstore' (ambiguous response) |
 | `home/paulo/Projetos/usetheo/theo-data/theo-rag/packages/api/src/server/store/documents-store-pg.test.ts` | `import from '@usetheo/rag/vectorstore'` | SOFT_FLOOR | Could not verify npm package '@usetheo/rag/vectorstore' (ambiguous response) |
