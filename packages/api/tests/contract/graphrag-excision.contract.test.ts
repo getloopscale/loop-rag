@@ -1044,10 +1044,24 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     }
   });
 
-  it('every_surviving_eval_barrel_export_is_reachable_from_a_real_consumer', () => {
-    // The gate knip could not provide: prove each barrel line names a module that
-    // still exists, so the subpath cannot re-accumulate orphans behind its entry-point
-    // status without this failing.
+  it('every_eval_barrel_specifier_resolves_to_an_existing_module', () => {
+    // RENAMED in the review round: this was called
+    // `every_surviving_eval_barrel_export_is_reachable_from_a_real_consumer`, which
+    // asserted more than the body checks. The body proves each barrel line names a
+    // module that EXISTS; it never resolves a symbol and never looks for a consumer.
+    // A green test whose name over-promises is worse than no test — it retires the
+    // reader's attention on exactly the gap it leaves open.
+    //
+    // What is NOT proven here, stated so nobody re-derives it: symbol-level
+    // reachability. The re-review measured 12 of 24 barrel exports with no consumer
+    // THROUGH the barrel — which is not the same as dead (several are imported
+    // directly from their module file), but is unverified either way. Closing that
+    // needs the detector fix tracked in issue #138 (knip treats a declared subpath as
+    // an entry point, so publication hides death); a hand-rolled symbol grep here
+    // would just be a second gate whose name outruns its body.
+    //
+    // What it DOES buy: the subpath cannot re-accumulate a specifier pointing at a
+    // module somebody deleted, which is the failure this milestone actually hit.
     const EVAL = resolve(REPO_ROOT, 'packages/core/src/domain/eval');
     const barrel = readFileSync(resolve(EVAL, 'index.ts'), 'utf8');
     const specifiers = [...barrel.matchAll(/from '\.\/([\w-]+)\.js'/g)].map((m) => m[1]!);

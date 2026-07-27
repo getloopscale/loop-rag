@@ -104,7 +104,7 @@ Rule 3) and would corrupt the audit trail that ADR 0006 exists to protect.
 - Nine environment flags, four declared dependencies, the v8 eval family, six dogfood scenarios.
 - **(Review round, 2026-07-27.)** Nine modules under `packages/core/src/domain/eval/` —
   `gate-verdict`, `m1-verdict`, `m5-verdict`, `scale-curve`, `posture-gate`, `northstar-verdict`,
-  `aggregate-runs`, `classifier-metrics`, `community-hit` — and the twelve symbols they published
+  `aggregate-runs`, `classifier-metrics`, `community-hit` — and the **34 symbols** they published (15 values + 19 type aliases, measured from the barrel diff)
   on the `looprag/eval` subpath. Each had exactly one consumer at `13f33e61`, a
   `packages/core/eval/run-v8-*.ts` runner this milestone deleted, and none afterwards. They are
   **not** retained as a rebuild seam: `## Verification` asks for *measurements*, and it is the six
