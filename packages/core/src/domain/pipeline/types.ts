@@ -95,7 +95,9 @@ export interface QueryOptions {
   /** Default 5. */
   top_k?: number;
   /** M23: retrieval algorithm selector threaded to the injected dispatching
-   * retriever (vector/keyword/hybrid/graph). Default 'vector' preserves every
+   * retriever. v9-M2 (ADR 0009): the accepted set is vector | keyword | hybrid —
+   * 'graph' and 'global' were removed and are now a typed 422 at the API boundary,
+   * so this comment no longer advertises them. Default 'vector' preserves every
    * existing caller. Reuses the retrieve-params strategy type (no new import). */
   strategy?: RetrieveParams['strategy'];
   filter?: RetrieveParams['filter'];
