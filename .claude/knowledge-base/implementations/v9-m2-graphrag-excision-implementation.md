@@ -55,7 +55,7 @@ holds 8 non-overlapping entries.
 
 | Quantity | Value |
 |---|---|
-| Production source (`packages/*/src`, excl. `*.test.ts`) | **−2,613 net** (100 ins / 2,713 del) |
+| Production source (`packages/*/src`, excl. `*.test.ts`) | **−2,843 net** (146 ins / 2,989 del, 42 files) |
 | Whole span | −12,745 del / +1,901 ins across 132 files |
 | `graphology` in `pnpm-lock.yaml` before T3.2 → after | **25 → 0** |
 | Positive control (`hono@` in lockfile) | 9 — the grep discriminates |
@@ -141,9 +141,16 @@ Every deleted test's subject was itself deleted.
    it is unmeasured.
 3. **`dogfood-run` and the api integration suite did not run** — both need `OPENAI_API_KEY`,
    unavailable in this environment.
-4. **Nine integration tests were invisible to the gates until the final phase.**
-   `tsconfig.contract.json` excludes `tests/integration`, so typecheck and lint were
-   structurally blind to them. Fixed in `a9be2587`. The durable lesson outlives this milestone:
+4. **Integration tests are invisible to typecheck — and this is NOT fixed.**
+   An earlier revision of this file claimed "Fixed in `a9be2587`". That was false:
+   `a9be2587` touched **zero** tsconfig files (`git show a9be2587 --name-only | grep -c
+   tsconfig` → 0). It deleted the nine subject-removed tests and one dead vitest glob;
+   it never widened the typecheck program. The blindness is intact at
+   `packages/core/tsconfig.contract.json:47`, measured by the tests reviewer at
+   **2 of 57** core test files and **0 of 34** `packages/api/dogfood` files entering
+   the program. The contract test concedes it at `:709-711` by hand-passing one file
+   into its grep. Lint was NOT blind — `packages/core` lints `tests/**/*.ts` in a
+   second eslint pass. The durable lesson stands and is now load-bearing:
    **a green typecheck is not evidence that integration tests compile.**
 
 ## Cross-references
