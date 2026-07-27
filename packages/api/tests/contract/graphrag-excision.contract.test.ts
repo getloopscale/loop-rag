@@ -832,3 +832,104 @@ describe('T3.2 — graphology / seedrandom removed from manifest and lockfile', 
     expect(grepProductionSources(/from '(graphology|graphology-communities-louvain|seedrandom)/)).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T3.3 — eval/dogfood assets retired; the removal is in the public CHANGELOG
+// ---------------------------------------------------------------------------
+
+describe('T3.3 — evidence surfaces retired and recorded', () => {
+  const SCENARIOS = resolve(REPO_ROOT, 'packages/api/dogfood/scenarios');
+
+  it('the_removed_strategy_scenarios_are_gone', () => {
+    for (const s of [
+      's015-graph-strategy',
+      's016-answers-strategy',
+      's017-global-sensemaking',
+      's018-real-global-sensemaking',
+      's019-router-observability',
+      's021-scale-observability',
+    ]) {
+      expect(existsSync(resolve(SCENARIOS, s)), s).toBe(false);
+    }
+  });
+
+  it('the_surviving_scenarios_are_still_discoverable_by_the_runner_glob', () => {
+    // The runner glob-discovers scenarios/s*/scenario.ts, so a deletion needs no
+    // manifest edit. Counted the way the RUNNER counts: a directory holding only an
+    // expected.md is a planned-but-unimplemented scenario the glob never picks up, so
+    // asserting on directory count would overstate live coverage.
+    const runnable = readdirSync(SCENARIOS)
+      .filter((d) => d.startsWith('s'))
+      .filter((d) => existsSync(resolve(SCENARIOS, d, 'scenario.ts')));
+    expect(runnable.length).toBe(15);
+    expect(runnable).toContain('s000-multisurface-parity');
+    expect(runnable).toContain('s020-document-subsurfaces');
+  });
+
+  it('no_surviving_scenario_references_a_removed_strategy', () => {
+    // EC-15: the scenarios NOT on the deletion list matter most — s000 asserts parity
+    // across API + SDK + MCP and would break silently if it named a removed strategy.
+    const offenders: string[] = [];
+    for (const d of readdirSync(SCENARIOS).filter((x) => x.startsWith('s'))) {
+      const f = resolve(SCENARIOS, d, 'scenario.ts');
+      if (!existsSync(f)) continue;
+      const src = readFileSync(f, 'utf8');
+      if (/strategy:\s*'(graph|global)'/.test(src) || /THEORAG_(GRAPH|QUERY_ROUTER)/.test(src)) offenders.push(d);
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('no_eval_asset_references_a_removed_strategy', () => {
+    const evalDir = resolve(REPO_ROOT, 'packages/core/eval');
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (e.name.endsWith('.ts') && /strategy:\s*'(graph|global)'/.test(readFileSync(full, 'utf8'))) {
+          offenders.push(full.slice(REPO_ROOT.length + 1));
+        }
+      }
+    };
+    walk(evalDir);
+    expect(offenders).toEqual([]);
+  });
+
+  it('changelog_unreleased_removed_section_names_the_two_strategies', () => {
+    const body = readFileSync(resolve(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+    const unreleased = body.slice(body.indexOf('## [Unreleased]'), body.indexOf('## [0.0.0-rc.88]'));
+    const removed = unreleased.slice(unreleased.indexOf('### Removed'), unreleased.indexOf('### Fixed'));
+    expect(removed.length).toBeGreaterThan(200);
+    for (const token of ['graph', 'global', '0009', 'graphology', 'seedrandom', 'THEORAG_GRAPH']) {
+      expect(removed, `§ Removed must name ${token}`).toContain(token);
+    }
+  });
+
+  it('row_count_baseline_file_exists_and_names_all_six_tables', () => {
+    const f = resolve(REPO_ROOT, '.claude/knowledge-base/releases/graph-table-row-counts-2026-07-26.md');
+    expect(existsSync(f)).toBe(true);
+    const body = readFileSync(f, 'utf8');
+    for (const t of [
+      'graph_entities',
+      'graph_edges',
+      'graph_communities',
+      'graph_community_members',
+      'graph_community_reports',
+      'graph_extraction_cache',
+    ]) {
+      expect(body, t).toContain(t);
+    }
+    // The counts are dev-environment zeros; the file must say so rather than let a
+    // reader mistake them for a production measurement (Unbreakable Rule 3).
+    expect(body).toMatch(/development-environment counts/i);
+    expect(body).toMatch(/production counts are outstanding/i);
+  });
+
+  it('the_v8_m3_adr_structural_gate_survives', () => {
+    // Its subject is ADR 0006's STRUCTURE, which T0.1 deliberately preserved. Deleting
+    // it would remove the guard that stops a future edit rewriting a superseded record.
+    expect(
+      existsSync(resolve(REPO_ROOT, 'packages/core/tests/integration/eval/v8-m3-verdict-adr.integration.test.ts')),
+    ).toBe(true);
+  });
+});
