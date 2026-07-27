@@ -83,8 +83,6 @@ export { embedStage } from './stages/embed-stage.js';
 export type { EmbedStageDeps, EmbedStageOptions } from './stages/embed-stage.js';
 export { storeStage } from './stages/store-stage.js';
 export type { StoreStageDeps, StoreStageTarget } from './stages/store-stage.js';
-export { extractStage } from './stages/extract-stage.js';
-export type { ExtractStageDeps, ExtractStageTarget } from './stages/extract-stage.js';
 export { wikiLinkStage } from './stages/wiki-link-stage.js';
 export type { WikiLinkStageDeps, WikiLinkResult } from './stages/wiki-link-stage.js';
 export { parseOkfFrontmatter } from '../wiki/okf-frontmatter.js';
@@ -109,6 +107,5 @@ export type {
   ChunkedDoc,
   EmbeddedDoc,
   StoreResult,
-  ExtractResult,
   TokenBucket,
 } from './stages/types.js';

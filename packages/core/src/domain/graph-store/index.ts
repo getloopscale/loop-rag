@@ -5,5 +5,4 @@ export {
   type GraphScope,
   type GraphEntityInput,
   type GraphEdgeInput,
-  type CachedExtraction,
 } from './graph-store.js';

@@ -12,7 +12,6 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool, PoolClient } from 'pg';
 
-import type { ExtractedEdge, ExtractedEntity } from '../extraction/graph-extractor.js';
 
 /** Raised on any graph-store persistence failure — typed, carries the cause. */
 export class GraphStoreError extends Error {
@@ -50,13 +49,6 @@ export interface GraphEdgeInput {
   readonly description?: string;
 }
 
-/** A cached LLM extraction (ROADMAP-v6 M1) — the parsed output + its token cost. */
-export interface CachedExtraction {
-  readonly entities: readonly ExtractedEntity[];
-  readonly edges: readonly ExtractedEdge[];
-  readonly tokens: number;
-}
-
 /** M10 — one node in the read-for-visualization graph view. */
 export interface GraphNodeView {
   readonly id: string;
@@ -92,10 +84,6 @@ export interface GraphStore {
    * to (workspace, collection). Top-N-by-degree keeps the payload bounded on large graphs.
    */
   listGraph(scope: GraphScope, opts: { level: number; limit: number }): Promise<GraphView>;
-  /** ROADMAP-v6 M1: read a cached extraction by content sha; null on miss. */
-  getCachedExtraction(scope: GraphScope, extractionSha: string): Promise<CachedExtraction | null>;
-  /** ROADMAP-v6 M1: cache an extraction by content sha (idempotent on the scope+sha unique index). */
-  putCachedExtraction(scope: GraphScope, extractionSha: string, extraction: CachedExtraction): Promise<void>;
 }
 
 type Queryable = Pick<Pool | PoolClient, 'query'>;
@@ -213,45 +201,6 @@ export function createGraphStore(db: Queryable): GraphStore {
       }
     },
 
-    async getCachedExtraction(scope, extractionSha) {
-      try {
-        const res = await db.query<{ entities: unknown; edges: unknown; tokens: number }>(
-          `SELECT entities, edges, tokens FROM graph_extraction_cache
-           WHERE workspace_id = $1 AND collection_id = $2 AND extraction_sha = $3`,
-          [scope.workspaceId, scope.collectionId, extractionSha],
-        );
-        const row = res.rows[0];
-        if (row === undefined) return null;
-        return {
-          entities: row.entities as ExtractedEntity[],
-          edges: row.edges as ExtractedEdge[],
-          tokens: Number(row.tokens),
-        };
-      } catch (err) {
-        throw new GraphStoreError('failed to read extraction cache', err);
-      }
-    },
-
-    async putCachedExtraction(scope, extractionSha, extraction) {
-      try {
-        await db.query(
-          `INSERT INTO graph_extraction_cache (id, workspace_id, collection_id, extraction_sha, entities, edges, tokens)
-           VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)
-           ON CONFLICT (workspace_id, collection_id, extraction_sha) DO NOTHING`,
-          [
-            randomUUID(),
-            scope.workspaceId,
-            scope.collectionId,
-            extractionSha,
-            JSON.stringify(extraction.entities),
-            JSON.stringify(extraction.edges),
-            extraction.tokens,
-          ],
-        );
-      } catch (err) {
-        throw new GraphStoreError('failed to write extraction cache', err);
-      }
-    },
 
     async listGraph(scope, opts) {
       const limit = Math.max(1, Math.min(opts.limit, 2000)); // bound the payload
