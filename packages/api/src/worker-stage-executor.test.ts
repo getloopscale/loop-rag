@@ -335,6 +335,93 @@ describe('worker-stage-executor — embedding stage precondition', () => {
   it.todo('F-dom-pipe-PASS2-2 — EMBEDDINGS_DIM=1536 parity guard fires on wrong-dim embedder');
 });
 
+/**
+ * v9-M3 review F-conc-3 — the ingest path had NO bound on a parked caller.
+ *
+ * `cockatiel`'s half-open parks every caller beyond the single probe on
+ * `state.decision.promise` (`dist/CircuitBreakerPolicy.js:194`), and that await is NOT
+ * signal-aware — the abort is only re-checked AFTER the decision resolves. So a hung
+ * probe holds every other caller indefinitely, and handing the stage an `AbortSignal`
+ * does not free them. `/v1/answers` is covered because it RACES its pipeline against a
+ * deadline (`request-deadline.ts`); the ingest worker had no race, no `expireInSeconds`
+ * and no `clientOptions.timeout`, so its only bound was the OpenAI SDK's 600 s default
+ * multiplied by that SDK's own retries.
+ *
+ * The test therefore drives a HANGING call, not a slow one: a promise that never settles
+ * is the only shape that distinguishes "bounded" from "eventually returns".
+ */
+describe('worker-stage-executor — embedding deadline (review F-conc-3)', () => {
+  /** An embedder whose batch call never settles — the parked-caller shape. */
+  function hangingEmbedder(): Embedder {
+    return {
+      provider: 'stub',
+      model: 'hanging',
+      embed: () => new Promise<number[]>(() => undefined),
+      embedBatch: () => new Promise<number[][]>(() => undefined),
+    } as unknown as Embedder;
+  }
+
+  async function chunkedCtx(): Promise<{ chunked: unknown }> {
+    const executor = buildDefaultStageExecutor({ pool: fakePool(), env: {}, logger: silentLogger() });
+    const doc = makeDoc({ source_type: 'raw', metadata: { raw_content: 'one two three four' } });
+    const { ctx } = await executor('parsing', doc, {}, undefined);
+    return ctx as { chunked: unknown };
+  }
+
+  it('test_ingest_embedding_stage_is_bounded_when_the_call_never_returns', async () => {
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: { THEORAG_INGEST_EMBED_DEADLINE_MS: '60' },
+      logger: silentLogger(),
+      embedder: hangingEmbedder(),
+    });
+    const ctx = await chunkedCtx();
+
+    // If the stage were unbounded this rejects only when vitest kills the test.
+    await expect(
+      executor('embedding', makeDoc(), ctx, undefined),
+    ).rejects.toThrow(/deadline/i);
+  });
+
+  it('an abort signal alone would not have been a ceiling — the deadline fires regardless', async () => {
+    // The negative case that names WHY a race was chosen over "just pass the signal
+    // down": the caller here supplies a signal that never aborts, so nothing but the
+    // stage's own deadline can end the call.
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: { THEORAG_INGEST_EMBED_DEADLINE_MS: '60' },
+      logger: silentLogger(),
+      embedder: hangingEmbedder(),
+    });
+    const ctx = await chunkedCtx();
+    const neverAborts = new AbortController();
+
+    await expect(
+      executor('embedding', makeDoc(), ctx, { signal: neverAborts.signal }),
+    ).rejects.toThrow(/deadline/i);
+  });
+
+  it('a healthy embedding call is untouched by the deadline', async () => {
+    // The guardrail: a ceiling that bites normal traffic is worse than no ceiling.
+    const executor = buildDefaultStageExecutor({
+      pool: fakePool(),
+      env: {},
+      logger: silentLogger(),
+      embedder: {
+        provider: 'stub',
+        model: 'fast',
+        embed: () => Promise.resolve(new Array(1536).fill(0.1) as number[]),
+        embedBatch: (texts: string[]) =>
+          Promise.resolve(texts.map(() => new Array(1536).fill(0.1) as number[])),
+      } as unknown as Embedder,
+    });
+    const ctx = await chunkedCtx();
+
+    const { outputRef } = await executor('embedding', makeDoc(), ctx, undefined);
+    expect(outputRef).toMatch(/^embedded:doc_test:/);
+  });
+});
+
 describe('worker-stage-executor — storing stage precondition', () => {
   it('throws when ctx.embedded is missing (embedding did not run)', async () => {
     const executor = buildDefaultStageExecutor({
