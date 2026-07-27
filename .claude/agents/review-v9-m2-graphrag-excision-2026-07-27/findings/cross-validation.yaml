@@ -1,0 +1,491 @@
+agent: review-v9-m2-graphrag-excision-cross-validation
+review_target: 13f33e61..HEAD (15 commits) for plan v9-m2-graphrag-excision
+plan: .claude/knowledge-base/plans/v9-m2-graphrag-excision-plan.md
+implementation: .claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md
+
+plan_tasks_summary:
+  total_tasks: 10
+  fully_implemented: 8
+  partial: 1        # T3.3
+  missing: 0
+  diverged: 1       # T2.4 — authorized by the plan's own EC-6 escape hatch
+
+acceptance_criteria_summary:
+  total: 77          # 67 task-level + 10 Final Phase
+  satisfied: 59
+  not_met: 4         # 3 in T2.4, 1 in T3.3
+  unverified: 10     # coverage x2, dogfood-run, api integration, failure scenarios, wiki-path gate proof, runtime-metric proof, T3.1 PG integration test, DoD "all tasks validated" x2
+  oracle_literally_fails_intent_met: 4
+  false_claims: 0    # no plan checkbox is ticked; nothing is claimed-and-false in the plan itself
+
+adr_compliance:
+  total_adrs: 7      # D1..D7
+  respected: 7
+  diverged_without_new_adr: 0
+  notes: |
+    D1 hard-remove + custom message — REMOVED_STRATEGY_MESSAGE exported (strategy.ts:17), 422 proven live
+      by the contract suite (78/78 pass, re-run by this reviewer).
+    D2 semver-major framing structural, not measured — CHANGELOG carries BREAKING entries; ADR 0009 states
+      npm blast radius zero-measured, edge unmeasured.
+    D3 carrying cost, eval DECLINED — ADR 0009:49 is the ONLY occurrence of /falsif/i in the file; the
+      invariant holds. ADR 0006 status line diff is exactly 1 added / 1 deleted (numstat verified).
+    D4 no table drop — no migration file added anywhere in the span (`--diff-filter=A` over non-.md/.ts
+      returns exactly one file, and it is not a migration).
+    D5 rerankers untouched — `selectReranker` x3 in app.ts; `"./rerankers"` subpath present in the manifest.
+    D6 /graph kept, communities removed — `grep -c "app.get('/v1/collections"` = 1; level-inertness
+      documented and asserted.
+    D7 router removed — `routerPolicy|QueryClassifier|routeStrategy` = 0 hits in packages/*/src.
+
+plan_drift:
+  plan_edited_after_implement: false
+  details: |
+    Last commit touching the plan file is 13f33e61 (2026-07-26 21:17:49 -03), which IS the diff base.
+    First implement commit db4a85c1 is 2026-07-26 21:23:42 -03. `git diff 13f33e61..HEAD --name-only --
+    .claude/knowledge-base/plans/` and `-- ROADMAP-v9.md` are both EMPTY. The plan and the roadmap were
+    frozen before implementation began and were not touched during it. Review is reliable on this axis.
+
+declared_divergences_verified:
+  - id: DIV-1
+    claim: "EC-6 fired — countByWorkspace KEPT; port has 4 members not 3"
+    real: true
+    authorized: true
+    honestly_recorded: true
+    evidence: |
+      Plan AUTHORIZES it verbatim, twice:
+        plan:1111 (T2.4 task step 0) — "If such a test exists, either keep the method (three lines) or
+          port the assertion to a direct SQL count in this same commit — never drop the coverage."
+        plan:1607 (EC-6 suggested fix) — "if any test asserts cross-workspace isolation with it, keep the
+          method (it is three lines) or port the assertion..."
+      Trigger is real: packages/core/tests/integration/graph-store/graph-store-isolation.integration.test.ts
+      uses countByWorkspace at :35,:57,:58,:82,:117 to prove workspace A/B row separation.
+      Port today (graph-store.ts:76,78,80,86) = upsertEntities, upsertEdges, countByWorkspace, listGraph = 4.
+      Contract test :658-662 records the keep in-code with the EC-6 rationale.
+    consequence: |
+      The plan's T2.4 acceptance criterion "GraphStore declares exactly three methods" is therefore NOT
+      met and was never amended. Authorized behaviour, unamended criterion — see F-xval-2.
+
+  - id: DIV-2
+    claim: "Two file-size budgets missed AS A CONSEQUENCE of DIV-1: graph-store.ts 270 (<=240), pipeline/index.ts 111 (<=105)"
+    real: true
+    authorized: false
+    honestly_recorded: partially
+    evidence: |
+      Measurements confirmed by `wc -l`: graph-store.ts = 270 (budget 240, from 321 at base);
+      pipeline/index.ts = 111 (budget 105, from 135 at base).
+      THE CAUSAL STORY DOES NOT HOLD — see F-xval-3. `grep -c countByWorkspace
+      packages/core/src/domain/pipeline/index.ts` = 0: nothing in that file is attributable to DIV-1.
+      In graph-store.ts countByWorkspace costs ~18 lines (interface :79-80 + impl :188-202 + blank);
+      removing it lands the file at ~252, still 12 lines over the 240 budget.
+
+  - id: DIV-3
+    claim: "Plan arithmetic off by one — predicted 17 surviving dogfood scenarios; actual 18 dirs / 15 runnable"
+    real: true
+    authorized: n/a
+    honestly_recorded: true
+    evidence: |
+      `git ls-tree -d 13f33e61 packages/api/dogfood/scenarios/` = 24 dirs; 6 deleted (s015..s019, s021)
+      => 18 remain (`ls | wc -l` = 18). Three hold only expected.md and no scenario.ts
+      (s003-vector-retrieval-top1, s004-answer-with-citations, s006-webhook-document-created) — all three
+      pre-date the base commit, so this milestone did not create the discrepancy. Runnable
+      (`ls */scenario.ts | wc -l`) = 15. The plan's "17" was simply wrong arithmetic (24 - 6 = 18).
+      The CHANGELOG carries the corrected "Restam 15 cenários executáveis".
+
+claims_confronted_with_measurement:
+  - claim: "-2,613 net production source lines (packages/*/src, excl *.test.ts) — 100 ins / 2,713 del"
+    verdict: DOES_NOT_REPRODUCE
+    measured: "-2,843 net — 146 ins / 2,989 del across 42 files"
+    method: "git diff <span> --numstat --no-renames | awk '$3 ~ /^packages\\/[^/]+\\/src\\// && $3 !~ /\\.test\\.ts$/'"
+    robustness: "Identical (-2,843) for 13f33e61..HEAD, db4a85c1..50bcbf92, db4a85c1^..50bcbf92, 13f33e61..50bcbf92, 13f33e61..a9be2587, and with -M rename detection on. The figure is span-independent."
+    note: "The project's own CHANGELOG (§ Removed, 3rd bullet) states -2.843 — i.e. the CHANGELOG is RIGHT and the implementation summary contradicts it. Direction of the error is conservative (under-claims the deletion by 230 lines), so it is an accuracy defect, not an inflation."
+  - claim: "Whole span: -12,745 del / +1,901 ins across 132 files"
+    verdict: VERIFIED_EXACTLY
+    measured: "db4a85c1..50bcbf92 (the summary's declared span) = 132 files, 1,901 ins, 12,745 del. 13f33e61..HEAD = 133 files / 2,055 ins / 12,745 del; the delta is exactly commit 64a475d1, which adds the 154-line summary itself."
+  - claim: "graphology in pnpm-lock.yaml: 25 -> 0"
+    verdict: VERIFIED
+    measured: "`git show 13f33e61:pnpm-lock.yaml | grep -c graphology` = 25; `grep -c graphology pnpm-lock.yaml` = 0. seedrandom = 0. Positive control `grep -c 'hono@'` = 9, so the pattern discriminates."
+  - claim: "CHANGELOG § Removed holds 8 non-overlapping entries and NO false claims"
+    verdict: VERIFIED
+    measured: "8 top-level bullets under [Unreleased] § Removed; subjects are disjoint (community routes / query router / extractors+retrievers / deps / env flags / dogfood scenarios / tables-NOT-dropped / the two strategies)."
+  - claim: "No residue of the two mid-flight false claims (`looprag-core/query-classifier`; '~7.9k net lines')"
+    verdict: VERIFIED
+    measured: |
+      `grep -rn "rag-core/query-classifier\|looprag-core"` over CHANGELOG.md, ROADMAP-v9.md and ADR
+      0009 => NONE. `grep -rn "7\.9k"` over the same three + the implementation summary => a single hit,
+      implementation summary:50, which is the author's own disclosure of the retracted claim, not the
+      claim itself. The surviving CHANGELOG text names the correct subpath `looprag/query-classifier`
+      and the correct figure -2.843. Both corrections landed and neither original survives anywhere.
+  - claim: "Contract suite: 78 passed"
+    verdict: VERIFIED
+    measured: "Re-run by this reviewer: `vitest run --config vitest.contract.config.ts tests/contract/graphrag-excision.contract.test.ts` => 1 file, 78 tests, 78 passed. All ten task IDs T0.1..T3.3 have their own describe block, satisfying the Final Phase 'every assertion present' criterion."
+
+four_unverified_items_adjudicated:
+  - id: "(a) wiring_triad SKIPped"
+    genuinely_unverified: true
+    correctly_labelled: true
+    blocking: false
+    reasoning: |
+      Confirmed at .claude/knowledge-base/reviews/v9-m2-graphrag-excision-implement-validate-2026-07-27.md:29-31
+      — "wiring_triad — SKIP — no progress file found". The summary labels it correctly and warns the
+      reviewer to treat wiring as claimed-not-gate-proven. Mitigating: this is a subtraction milestone whose
+      only new production symbols are REMOVED_STRATEGY_MESSAGE and the env-flags.ts helpers, and the 78-test
+      contract suite exercises the 422 path end-to-end through the real app (independently re-run above).
+      Not blocking on its own; the wiring agent owns the final call.
+  - id: "(b) coverage unmeasured, no test:coverage script"
+    genuinely_unverified: true
+    correctly_labelled: true
+    blocking: false
+    reasoning: |
+      Confirmed: validation report :25-27 "coverage — SKIP — no 'test:coverage' script in package.json";
+      `grep '"test:coverage"' packages/core/package.json packages/api/package.json` returns nothing.
+      The summary is right that the DoD item has "no evidence either way". Note the plan wrote two criteria
+      (T1.1 coverage AC; Final Phase "coverage does not regress vs the v0.0.0-rc.88 baseline") that NO
+      tooling in this repo can satisfy — unmeasurable by construction, not by omission.
+  - id: "(c) dogfood-run + api integration not run (need OPENAI_API_KEY)"
+    genuinely_unverified: true
+    correctly_labelled: true
+    blocking: false
+    reasoning: |
+      Neither appears in the validation report's 11 checks. This is the highest-value gap of the four,
+      because the Final Phase AC "DOGFOOD_PASS over the surviving scenarios" and the Global DoD wiki-path
+      proof are the milestone's only guards against having broken live product. Partially compensated: the
+      summary reports a real-Postgres wiki proof (wikiLinkStage -> node_count 3 / edge_count 2; GET
+      /v1/collections/col_wikiproof/graph -> 200, 3 nodes, every community_key null) with zero LOOPKNOWLEDGE_GRAPH_*
+      set — but that run is implementer-reported and not reproducible from any committed artifact. Under
+      cycle-review § Hard gates this is not a BLOCKER (no failing test, no secret, no main commit, CHANGELOG
+      present); it is the item review should weigh most heavily before RELEASE.
+  - id: "(d) 9 integration tests gate-invisible via tsconfig.contract.json"
+    genuinely_unverified: false
+    correctly_labelled: false
+    blocking: false
+    reasoning: |
+      The FACT is real and was serious. The LABEL is wrong on two counts — see F-xval-6. (1) "Fixed in
+      a9be2587" overstates: a9be2587 deleted the nine broken tests and removed one stale vitest glob; it did
+      NOT change tsconfig.contract.json, whose `include` is still ["src/**/*.ts","scripts/**/*.ts",
+      "eval/**/*.ts"] with no tests/ entry, and `typecheck` is still `tsc --noEmit -p tsconfig.contract.json`.
+      The structural blindness is intact and will hide the next such test. (2) "typecheck and lint were
+      structurally blind" is inaccurate for lint: packages/core's lint script explicitly runs a second eslint
+      pass over 'tests/**/*.ts'. Only typecheck was blind.
+
+findings:
+  - id: F-xval-1
+    severity: HIGH
+    file: packages/core/eng.traineddata
+    plan_ref: "No task declares it. Absent from every '#### Files to edit' block in the plan; absent from the implementation summary; absent from the CHANGELOG."
+    summary: >-
+      A 5,199,098-byte (5.0 MB) binary blob was silently committed in a9be2587 — a commit whose entire
+      stated subject is deleting nine integration tests — and is not gitignored, so it is permanent in
+      history and will be re-committed forever.
+    evidence: |
+      `git log --oneline --all -- packages/core/eng.traineddata` => a9be2587 only.
+      `git ls-files packages/core/eng.traineddata` => tracked.
+      `git cat-file -s HEAD:packages/core/eng.traineddata` => 5199098 bytes.
+      `git diff 13f33e61..HEAD --name-status --diff-filter=A | grep -v '\.md$' | grep -v '\.ts$'`
+        => exactly one line: "A  packages/core/eng.traineddata" — it is the ONLY non-source addition
+        in the entire 15-commit span.
+      `grep -rn traineddata .gitignore` => no match (NOT ignored).
+      Provenance: it is the tesseract.js English language model, downloaded at runtime by
+      packages/core/src/domain/loaders/ocr-loader.ts:24 (`await import('tesseract.js')` -> createWorker).
+      The implementer ran `pnpm --filter looprag test:integration` against real Postgres during the
+      Final Phase (a9be2587's own commit message says so), tesseract fetched the model into the package
+      root, and an unscoped `git add` swept it in.
+      It is invisible to every LOC metric quoted in the summary and the CHANGELOG (a binary contributes
+      0 ins / 0 del to --numstat), so "132 files" hides it in plain sight.
+    why_it_matters: >-
+      This is the exact inverse of the milestone's thesis. M2 exists to prove the codebase "sabe subtrair"
+      (ROADMAP-v9.md:44-46); it ships a 5 MB accidental addition. Because it is untracked by .gitignore, the
+      next integration run re-dirties the tree, and because it is already in history the bytes cannot be
+      removed by a later `rm` — only by history rewrite, which git-safety.md forbids on develop.
+    recommended_action: >-
+      (a) `git rm --cached packages/core/eng.traineddata` and delete it from the working tree, in a
+      dedicated commit BEFORE the release cut; (b) add `*.traineddata` (or `packages/core/eng.traineddata`)
+      to .gitignore in the same commit so the OCR integration run cannot re-introduce it; (c) note it in the
+      CHANGELOG under § Fixed or § Removed — a 5 MB blob entering the published repo is consumer-visible.
+      Do NOT rewrite history to purge the blob.
+
+  - id: F-xval-2
+    severity: MEDIUM
+    file: packages/core/src/domain/graph-store/graph-store.ts
+    plan_ref: "T2.4 Acceptance Criteria — 'GraphStore declares exactly three methods'; 'Pass: size — graph-store.ts <= 240 lines'; 'Pass: size — pipeline/index.ts <= 105 lines' (plan:1146,1149,1150)"
+    summary: >-
+      Three of T2.4's eight acceptance criteria are NOT met. The port keeps four members and both declared
+      file-size budgets are breached. The keep itself is authorized by the plan's EC-6 escape hatch, but the
+      plan's criteria were never amended to match, so the task ships with criteria that fail as written.
+    evidence: |
+      Port members (graph-store.ts:76,78,80,86): upsertEntities, upsertEdges, countByWorkspace, listGraph = 4.
+      The plan's own oracle `grep -cE "^  (upsertEntities|upsertEdges|listGraph)\(" ...` returns 3 only
+      because it does not count countByWorkspace — the criterion's prose ("exactly three methods") is false.
+      `wc -l packages/core/src/domain/graph-store/graph-store.ts` => 270 (budget <= 240; base 321).
+      `wc -l packages/core/src/domain/pipeline/index.ts`          => 111 (budget <= 105; base 135).
+      All other T2.4 criteria PASS: `grep -c CachedExtraction graph-store.ts` = 0; `ls stages/*.ts |
+      grep -v test | wc -l` = 6; `grep -c '\.\./extraction/' graph-store.ts` = 0; wiki-link-stage.ts does
+      not appear in `git diff 13f33e61..HEAD --name-only`.
+    recommended_action: >-
+      Amend the plan's T2.4 criteria to "exactly four members, countByWorkspace retained per EC-6" and
+      re-derive the two size budgets from the EC-6 outcome (graph-store.ts <= 270, pipeline/index.ts <= 111),
+      recording the amendment in the review report. No code change is warranted — deleting countByWorkspace
+      would delete the tenant-isolation proof, which parsimony-ladder.md § Never on the chopping block forbids.
+
+  - id: F-xval-3
+    severity: MEDIUM
+    file: .claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md:112-114
+    plan_ref: "Declared divergence #2 — 'Two file-size budgets missed, as a direct consequence of (1)'"
+    summary: >-
+      The causal story attached to the two missed budgets is materially wrong. It converts a plan
+      estimation error into an "unavoidable consequence of an authorized keep", which is the one framing
+      the evidence does not support.
+    evidence: |
+      pipeline/index.ts — `grep -c countByWorkspace packages/core/src/domain/pipeline/index.ts` = 0. The
+        file never referenced the method (it re-exports only `createGraphStore, type GraphStore`). ZERO of
+        its 6-line overage is attributable to DIV-1. The budget was simply an optimistic estimate
+        (135 -> <=105 asked for -30; the achievable narrowing was -24).
+      graph-store.ts — countByWorkspace occupies ~18 lines (interface doc+sig at :79-80, impl at :188-202,
+        plus a blank). 270 - 18 = ~252, still 12 lines OVER the 240 budget. So even the fully-counterfactual
+        deletion does not bring the file inside budget; the overage is majority plan-estimate, minority DIV-1.
+      The summary's own words: "Both budgets were written assuming countByWorkspace would be deleted."
+        That is true for graph-store.ts and false for pipeline/index.ts.
+    recommended_action: >-
+      Restate divergence #2 as two separate facts: (i) graph-store.ts is over budget partly because of EC-6
+      (~18 lines) and partly because the 240 target was unreachable (~12 lines); (ii) pipeline/index.ts is
+      over budget purely because the 105 target was an over-estimate, with no relation to EC-6.
+
+  - id: F-xval-4
+    severity: MEDIUM
+    file: .claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md:58
+    plan_ref: "§ 'Measured, not estimated' — the table is explicitly offered as measurement, not estimate"
+    summary: >-
+      The headline production-LOC figure (-2,613 net; 100 ins / 2,713 del) does not reproduce with the
+      method the row itself declares, and it contradicts the project's own CHANGELOG.
+    evidence: |
+      Reviewer measurement, span-independent (5 spans tried incl. the summary's own db4a85c1..50bcbf92,
+      with and without -M): 42 files, 146 ins, 2,989 del => -2,843 net.
+      CHANGELOG.md [Unreleased] § Removed, 3rd bullet: "Corte medido: -2.843 linhas liquidas de codigo de
+      producao" — the CHANGELOG carries the reproducible number.
+      Delta: the summary understates the deletion by 230 lines and disagrees with the artifact that the
+      public actually reads.
+      Every OTHER row of the same table reproduces exactly (whole span 132/-12,745/+1,901; lockfile 25->0;
+      positive control 9), which is why this single row reads as an arithmetic slip rather than a pattern.
+    recommended_action: >-
+      Correct the row to "-2,843 net (146 ins / 2,989 del, 42 files)" so the summary agrees with the
+      CHANGELOG and with `git`. State the exact command used, so the figure is re-derivable.
+
+  - id: F-xval-5
+    severity: MEDIUM
+    file: packages/core/src/domain/eval/gate-verdict.ts:10
+    plan_ref: "Objective bullet 2 — 'Every module reachable ONLY from graph/global is deleted'; Unresolved Question Q4 (plan:306) raised only the EvalStratum labels, not the verdict family"
+    summary: >-
+      A whole family of GraphRAG-global evaluation modules survives in packages/core/src/domain/eval/ with
+      no surviving non-test consumer, exported from the public `looprag/eval` barrel, and still
+      describing a production `strategy:'global'` that no longer exists.
+    evidence: |
+      Surviving modules whose subject is the removed strategy: gate-verdict.ts (`export const GLOBAL_CONFIG
+      = 'global'` :10, plus GRAPH_BOUNDED_CONFIG), community-hit.ts, posture-gate.ts, northstar-verdict.ts,
+      m1-verdict.ts, m5-verdict.ts, scale-curve.ts. All are re-exported from
+      packages/core/src/domain/eval/index.ts:18,23,24 (and :19,:20,:21).
+      Their only non-test consumers were run-v8-m1/m2/m5/m6/m8, run-v8-scale-eval, run-graphrag-baseline,
+      run-graphrag-global-gate and eval/router-retriever.ts — ALL deleted in 41c13ad9/89df798b (T1.2).
+      `grep -rn GLOBAL_CONFIG packages/ --include='*.ts'` (excl. node_modules/dist) hits only gate-verdict.ts,
+      its own barrel line, and its own unit test. Same shape for posture-gate / northstar-verdict.
+      They also carry now-false prose, e.g. posture-gate.ts:13 "the production `strategy:'global'` default"
+      and northstar-verdict.ts:38 "Does this verdict change the production `strategy:'global'` default?".
+      Related stale comment: packages/core/src/infrastructure/db/schema.ts:502 "used by M2's `strategy:'global'`".
+    why_it_matters: >-
+      These are exported-but-unconsumed public surface — the `soft_cap_orphan_export_typescript` shape from
+      code-quality-golden-rule.md § 2 — and they are documentation lies of exactly the kind
+      architecture.md § 6 names and that the plan itself condemns (it made T2.2/T2.3 rewrite docstrings for
+      this reason). /code-quality returned 0 HARD only because the barrel keeps them formally "exported".
+    recommended_action: >-
+      Do NOT expand this milestone's scope. Record the family explicitly as the deferred slice's remit,
+      alongside the plan's Q4 (which under-scoped the problem to EvalStratum labels), and at minimum correct
+      the three false prose claims (posture-gate.ts:13, northstar-verdict.ts:38, schema.ts:502) so the
+      surviving code does not assert a production default that was deleted.
+
+  - id: F-xval-6
+    severity: MEDIUM
+    file: .claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md:144-147
+    plan_ref: "§ 'What is NOT verified — carry into review', item 4"
+    summary: >-
+      Item 4 is labelled "Fixed in a9be2587". It is not fixed. The nine broken tests were deleted; the
+      structural blindness that hid them is untouched and will hide the next one.
+    evidence: |
+      packages/core/tsconfig.contract.json `include` = ["src/**/*.ts","scripts/**/*.ts","eval/**/*.ts"] —
+      no tests/ entry, at HEAD. packages/core/package.json:131 `"typecheck": "tsc --noEmit -p
+      tsconfig.contract.json"`. `git show a9be2587 -- packages/core/vitest.contract.config.ts` shows the
+      ONLY config change was removing one dead glob line ('eval/run-v8-scale-eval.test.ts'); the tsconfig
+      was not touched by a9be2587 or by any commit in the span.
+      Second inaccuracy in the same sentence: "typecheck and lint were structurally blind to them" — lint
+      was NOT blind. packages/core/package.json:134 runs a second eslint pass over 'tests/**/*.ts'
+      explicitly. Only typecheck was blind.
+    why_it_matters: >-
+      The item was surfaced precisely so review would carry it; marking it "Fixed" discharges the carry
+      while leaving the defect. The author clearly knows this — the next sentence says "The durable lesson
+      outlives this milestone" — which makes the "Fixed" label an editing slip with real consequences
+      rather than a claim made in bad faith.
+    recommended_action: >-
+      Relabel to "Nine broken tests deleted in a9be2587; the tsconfig blindness that hid them is STILL OPEN",
+      and open a follow-up (add tests/** to a typecheck project, or a dedicated tsconfig.tests.json wired
+      into `pnpm typecheck`). Correct the lint half of the sentence.
+
+  - id: F-xval-7
+    severity: MEDIUM
+    file: .git (commit 41c13ad9)
+    plan_ref: "cycle-implement.md § Anti-patterns — 'Commits that mix multiple tasks. Each commit references one task ID.'"
+    summary: >-
+      Commit 41c13ad9 is titled "docs(changelog): record the M2 breaking removal and the ADR supersession"
+      yet deletes 4,411 lines across 36 files — the entire deletion half of T1.2. Commit-level traceability
+      from plan task to diff is broken for T1.2.
+    evidence: |
+      `git show 41c13ad9 --stat`: CHANGELOG.md (+4) plus deletions of
+      packages/api/src/server/providers/query-router.ts (-103), query-classifier-selection.ts (-43), the
+      whole packages/core/src/domain/query-classifier/ (5 files, -347), packages/core/eval/router-retriever.ts,
+      run-graphrag-baseline.ts, run-graphrag-global-gate.ts, run-v8-m1/m2/m5/m6/m8, run-v8-scale-eval(.test).ts,
+      and 15 tests/integration/eval/* files. 36 files, 4 insertions, 4,411 deletions.
+      The implementation summary itself maps T1.2 to 89df798b alone (line 39) and describes 41c13ad9 merely
+      as a mid-flight CHANGELOG commit written "to clear a stop-hook block" (line 48-52) — the summary does
+      not disclose that this commit carries most of T1.2's production deletions.
+    why_it_matters: >-
+      An auditor following the summary's task->commit table to `git show 89df798b` sees 7 files and would
+      conclude the query-classifier directory was never deleted. The audit trail this milestone's own ADR
+      exists to protect is degraded at the commit layer.
+    recommended_action: >-
+      No history rewrite (git-safety.md § 2). Correct the summary's Tasks table to read
+      "T1.2 | 41c13ad9 + 89df798b" and add one line explaining that the deletion set landed in the
+      mislabelled commit, so the trail is navigable from the artifact even though the commit subject lies.
+
+  - id: F-xval-8
+    severity: LOW
+    file: packages/core/eval/datasets/graphrag-v6-real-README.md:44-48
+    plan_ref: "T3.3 Objective — 'Delete every eval harness, integration test and dogfood scenario whose subject is a removed strategy or a removed module'"
+    summary: >-
+      The GraphRAG eval datasets survive as orphans, and their README documents a removed env flag and two
+      consumers that no longer exist. It is also the sole non-test reason T3.1's own acceptance oracle fails.
+    evidence: |
+      Surviving orphans: packages/core/eval/datasets/graphrag-stage1.json, graphrag-v6-real.json,
+      graphrag-v6-real-corpus.json, graphrag-v6-real.test.ts, graphrag-v6-real-README.md.
+      README § Consumers names (i) "M4's gate driver ... with LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM=1" — the driver
+      run-graphrag-global-gate.ts was deleted in 41c13ad9 and the flag in ecc7613e; (ii) "The M3 `s018`
+      dogfood scenario" — deleted in 783d261a.
+      This README is the ONLY production-tree hit for T3.1's acceptance oracle
+      `grep -rn "LOOPKNOWLEDGE_GRAPH" packages/ | grep -v dogfood/scenarios` (the other 4 hits are inside the
+      guard test that asserts the absence).
+    recommended_action: >-
+      Either delete the orphaned graphrag-v6-real* dataset family with the rest of T3.3's assets, or add a
+      one-line header to the README stating the consumers were removed in v9-M2 (ADR 0009) and the dataset
+      is retained only as corpus material. Prefer deletion — it is the parsimony-ladder rung-1 answer and it
+      makes T3.1's oracle honest.
+
+  - id: F-xval-9
+    severity: LOW
+    file: .claude/knowledge-base/plans/v9-m2-graphrag-excision-plan.md:602,603,1244,1246
+    plan_ref: "T1.1 AC 2-3; T3.1 AC 3 and 5"
+    summary: >-
+      Four acceptance-criteria oracles fail literally while their intent is fully satisfied, because the
+      greps cannot distinguish a live strategy value from prose describing its removal, nor from the guard
+      test that asserts the absence.
+    evidence: |
+      T1.1 "`'graph'` appears zero times as a strategy value in production source" => 10 hits, ALL prose:
+        strategy.ts:6,17 (the removal notice and REMOVED_STRATEGY_MESSAGE itself), the three oz.enum
+        `description:` strings (retrievals.ts:124, answers.ts:143, answers-stream.ts:92), answers.ts:68,
+        answers-stream.ts:56, sdk/types.ts:28, mcp/tools.ts:125,151. Zero are live enum members.
+      T1.1 "`'global'` ... zero" => 18 hits: the same prose set plus the domain/eval family covered by
+        F-xval-5 plus schema.ts:502.
+      T3.1 "`grep -rn LOOPKNOWLEDGE_GRAPH packages/ | grep -v dogfood/scenarios` returns no lines" => 5 hits:
+        4 inside packages/api/tests/contract/graphrag-excision.contract.test.ts (the guard asserting the
+        absence) + 1 in the stale README of F-xval-8.
+      T3.1 "`grep -rn graph-token-cap packages/` returns no lines" => 4 hits, ALL inside the same guard test.
+      The behavioural intent is proven independently: the enum has exactly 3 members, the 422 fires on all
+      three routes, and grepProductionSources() inside the contract test (which excludes tests) returns [].
+    recommended_action: >-
+      Record in the review report that these four oracles are over-broad rather than violated; if the plan
+      is ever re-run, scope them with `--include='*.ts' | grep -v tests/ | grep -v '^\\s*\\*'`.
+
+  - id: F-xval-10
+    severity: LOW
+    file: .git (commits 5e659333, 35f27821)
+    plan_ref: "T1.2 '#### Files to edit' (router-observability.contract.test.ts, query-router.test.ts); T2.1 '#### Files to edit' (global-retriever.test.ts)"
+    summary: >-
+      Three files land one task earlier than the plan assigns them. Every file is deleted, none is missed,
+      and no commit ships a red tree — but the task->commit mapping in the summary is imprecise.
+    evidence: |
+      5e659333 (T1.1) deletes packages/api/tests/contract/router-observability.contract.test.ts (-512),
+      packages/api/src/server/handlers/query-router.test.ts (-215) and
+      packages/core/src/domain/retrievers/global-retriever.test.ts (-114) — the plan assigns the first two
+      to T1.2 (plan:654-655) and the third to T2.1 (plan:769).
+      Cause is the EC-2 rule the plan itself established ("the task that removes a symbol removes every file
+      importing it") applied one hop earlier than the plan anticipated: all three import symbols the T1.1
+      enum narrowing already invalidated. Consistent with the plan's spirit, ahead of its letter.
+    recommended_action: >-
+      No action beyond noting it. Optionally annotate the summary's Tasks table so T1.1's row acknowledges
+      it absorbed three deletions the plan scheduled later.
+
+  - id: F-xval-11
+    severity: INFO
+    file: .claude/knowledge-base/reviews/v9-m2-graphrag-excision-implement-validate-2026-07-27.md
+    plan_ref: "Global Definition of Done — 'Coverage on changed files does not regress'; Final Phase AC 2"
+    summary: >-
+      Two plan criteria are unmeasurable by construction in this repository: no `test:coverage` script
+      exists in any package, so neither the Global DoD coverage item nor the Final Phase coverage AC can
+      ever be satisfied or refuted by any implementer.
+    evidence: |
+      Validation report :25-27 — "coverage — SKIP — no 'test:coverage' script in package.json".
+      `grep '"test:coverage"' packages/core/package.json packages/api/package.json` => no match.
+      packages/core/vitest.contract.config.ts sets `coverage: { enabled: false }`.
+    recommended_action: >-
+      Not a defect of this implementation. Either add a `test:coverage` script (v9 backlog) or strike the
+      criterion from future plan templates rather than carrying an item no run can discharge.
+
+dod_bullets_m2_roadmap:
+  source: ROADMAP-v9.md:211-218 (8 DoD bullets, plus two amendment blocks at :220-236)
+  assessment:
+    - bullet: ":211 — ADR superseding 0006 with reversal evidence, what is removed, the semver-major cost, and the reopen condition"
+      status: MET
+      evidence: "ADR 0009 exists (194 lines). Header carries **Supersedes:** 0006 (:6); ADR 0006 status line carries the reciprocal 'Superseded by [ADR 0009]' (:3, diff exactly 1/1). All nine required sections present: Context, Decision, Why this is NOT a falsification, Alternatives considered (5 bullets), Consequences, Declined proposals, Verification, References. /falsif/i occurs exactly once, on the denial heading itself (:49) — the plan's central honesty invariant holds."
+    - bullet: ":212 — graph/global + the nested flag chain removed from enum, OpenAPI and worker; strategy:'graph' returns a TYPED validation error, not a silent vector fallback"
+      status: MET
+      evidence: "Enum has exactly 3 members at all 7 sites (contract test openapi_document_advertises_exactly_three_strategies passes). 422 verified live on /v1/retrievals, /v1/answers and /v1/answers/stream (no SSE frame) with REMOVED_STRATEGY_MESSAGE in the body; strategy omitted still 200. graphWithVectorFallback deleted; retriever-selection.ts:68 is now a plain `byStrategy` record with 3 keys (the plan's declared REFACTOR was performed). 7 LOOPKNOWLEDGE_GRAPH_* flags gone from all production source."
+    - bullet: ":213 — domain-extraction, domain-graph-store, community-detection, select-extractor and the graph/global retrievers removed; pipeline/index.ts stops re-exporting graph-store and extraction; the wiki re-export REMAINS"
+      status: "MET AS AMENDED (roadmap text superseded by the 2026-07-26 second amendment + plan ADRs D5/D6)"
+      evidence: "Removed: both retrievers, both LLM extractors, select-extractor, community-detection/-report/-store. KEPT deliberately and correctly: domain/extraction's heuristic extractor (createHeuristicExtractor x2 in documents.ts) and domain/graph-store (port narrowed, not deleted). The bullet as ORIGINALLY written demanded deleting both — the amendment at :222 and :236 supersedes it with measurement. pipeline/index.ts still re-exports createGraphStore + createHeuristicExtractor by design (plan Coverage Matrix rows 5 and 11); the wiki block is fully intact. NOTE the amendment at :228 also lists `rerankers` in the deletion set — plan ADR D5 refuses it on measurement and Q1 asks the human to correct the roadmap; that correction has NOT been made (ROADMAP-v9.md is byte-untouched in the span), so the roadmap still carries a factually wrong deletion target."
+    - bullet: ":214 — graphology, graphology-communities-louvain and seedrandom removed from packages/core/package.json; pnpm install + build + full suite green without them"
+      status: "MET (install/build UNVERIFIED by this reviewer)"
+      evidence: "Manifest: `grep -c 'graphology\\|seedrandom' packages/core/package.json` = 0; `./rerankers` subpath survives. Lockfile: 25 -> 0 with a discriminating positive control (hono@ = 9). No source imports either name. `pnpm install --frozen-lockfile` and `pnpm --filter looprag build` were run by the implementer (T3.2 commit) but not re-run here; validation report records test/typecheck/lint PASS."
+    - bullet: ":215 — [STRUCK 2026-07-26] migration dropping the graph tables — DEFERRED to its own slice"
+      status: "MET (as struck)"
+      evidence: "No migration file exists anywhere in the span (`--diff-filter=A` over non-.md/.ts returns exactly one file, the eng.traineddata blob of F-xval-1). ADR 0009 § Consequences and the CHANGELOG's 7th § Removed bullet both record the deferral and its prerequisite. Row-count baseline captured at .claude/knowledge-base/releases/graph-table-row-counts-2026-07-26.md, naming all six tables."
+    - bullet: ":216 — the two objectless ADR drafts (TRD-2 / TRD-15) are retired EXPLICITLY, not abandoned"
+      status: MET
+      evidence: "ADR 0009 § Declined proposals (:150-159) declines both by name, states each was never written, and cites the audit lines that are their only provenance (2026-07-25-system-design.md:786,789). The contract test asserts neither 0008-indice-de-grafo-derivado-best-effort.md nor 0011-criterio-de-kill-do-graphrag.md exists on disk."
+    - bullet: ":217 — MAJOR bump published with a release note naming the public-surface removal, and CHANGELOG under § Removed"
+      status: "PARTIALLY MET — CHANGELOG done, the major bump and release note are the RELEASE cycle's, not yet performed"
+      evidence: "CHANGELOG [Unreleased] § Removed carries 8 non-overlapping entries, 4 explicitly prefixed BREAKING, naming the two strategies, the two routes, the subpath export, the nine flags, the four deps and the six scenarios, and linking ADR 0009. No version bump or GitHub release exists yet — correctly so: cycle-release.md owns that step and it runs AFTER this review returns READY_TO_MERGE. Not a defect of the implementation; it is simply not yet measurable."
+    - bullet: ":218 — Wiring triad: eval/dogfood suites referencing removed strategies updated or removed; a contract test proves the enum rejects graph/global; no orphan symbol survives (verified by /code-quality)"
+      status: "PARTIALLY MET"
+      evidence: |
+        Contract-test half: MET — graphrag-excision.contract.test.ts, 78/78 passing, with a describe block
+          for every one of the ten tasks.
+        Asset-retirement half: MET for dogfood (6 scenarios deleted, 18 dirs / 15 runnable remain, none
+          references a removed strategy) and for the v8 eval harnesses + 9 integration tests. NOT met for
+          the orphaned graphrag-v6-real* dataset family and its stale README (F-xval-8).
+        Orphan-symbol half: /code-quality returned PASS_WITH_CAVEATS (89) with zero
+          dead_code_unallowlisted_typescript and zero symbol_fabrication_typescript — but its ONE cap is
+          `symbol_fab_unverifiable_typescript`, i.e. the TypeScript symbol detector could not verify
+          resolution in this environment. The "no orphan symbol survives" claim therefore rests on a
+          detector that declared itself unable to check, and the domain/eval family of F-xval-5 is a
+          concrete counter-example the barrel hides from it.
+        Wiring-triad half: NOT VERIFIED — the wiring_triad gate SKIPped (see (a) above).
+  totals:
+    met: 5
+    partially_met: 2      # :217 (release step pending, correctly), :218
+    met_as_amended: 1     # :213
+    not_met: 0
+    unmeasured: 0         # every bullet has at least partial evidence; the unmeasured items are AC-level, not DoD-bullet-level
+
+verdict_input:
+  blockers: 0
+  rationale: >-
+    No plan task lacks an implementing commit; the plan was frozen before implementation and untouched
+    during it; all 7 ADRs are respected; the milestone's Goal metric (a typed 422 naming the removal) is
+    proven by a contract suite this reviewer re-ran to 78/78. The single HIGH is a 5 MB binary accidentally
+    committed — serious, permanent, and trivially fixable before the release cut, but not a correctness
+    defect in the excision itself. The MEDIUMs are concentrated in the implementation SUMMARY's accuracy
+    (three inaccurate claims) rather than in the code, plus one genuine scope residue (domain/eval) that
+    the plan under-scoped in its own Q4.
