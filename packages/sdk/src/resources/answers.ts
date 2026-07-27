@@ -22,6 +22,11 @@ export class Answers extends APIResource {
       body: params,
       headers: { Accept: 'text/event-stream' },
       ...(opts?.signal ? { signal: opts.signal } : {}),
+      // v9-M3 T0.3 — opt OUT of the client's default per-request timeout. An SSE
+      // answer is long-lived by design; a per-request ceiling would truncate a
+      // perfectly healthy stream mid-token. Caller-supplied `signal` above still
+      // cancels, so this removes the automatic bound, not the ability to cancel.
+      timeoutMs: null,
     };
     const { url, init } = this.client.buildRequest('POST', '/v1/answers/stream', reqOpts);
     const res = await this.client.fetch(url, init);
