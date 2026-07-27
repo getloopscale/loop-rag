@@ -30,7 +30,8 @@
  */
 
 import { OptionalDependencyMissingError, loadOptionalModule } from '../_internal/load-optional-module.js';
-import { executeWithBackoff } from '../embedders/_internal/execute-with-backoff.js';
+import { BreakerOpenError, PASS_THROUGH_BREAKER, UNKNOWN_WORKSPACE } from '../resilience/index.js';
+import type { BreakerRegistry } from '../resilience/index.js';
 
 import { LlmProviderError } from './types.js';
 import type {
@@ -67,6 +68,15 @@ export interface OpenAILlmProviderOptions {
   /** Injection seam for the dynamic `openai` import. Internal — exists so the
    * absent-peer path is testable without uninstalling the package. */
   moduleImporter?: (specifier: string) => Promise<unknown>;
+  /**
+   * v9-M3 T2.2 (ADR D2/D3, EC-1) — OPTIONAL circuit-breaker registry.
+   *
+   * A REGISTRY, not a resolved breaker: this provider is built once at the composition
+   * root, but the `(provider, workspaceId)` key is only knowable per call. Absent → the
+   * pass-through breaker, which is what keeps `packages/core` free of any knowledge of
+   * `cockatiel` and lets every existing core test run with no resilience stub at all.
+   */
+  breakers?: BreakerRegistry;
 }
 
 const MODEL_DEFAULT = 'gpt-4o-mini';
@@ -108,12 +118,14 @@ function buildChatParams(
 }
 
 /** Build the SDK request options (2nd arg of `create`). Carries the
- * AbortSignal so the underlying HTTP call is actually cancellable. */
-function buildRequestOptions(
-  callOpts?: GenerateOptions,
-): { signal?: AbortSignal } | undefined {
-  if (callOpts?.signal === undefined) return undefined;
-  return { signal: callOpts.signal };
+ * AbortSignal so the underlying HTTP call is actually cancellable.
+ *
+ * v9-M3 T2.2: the signal now arrives from the breaker, which composes the caller's
+ * cancellation with its own. With no breaker injected it IS the caller's signal, so the
+ * `code review #15` regression pin (signal in the request OPTIONS, never the body) holds
+ * unchanged. */
+function buildRequestOptions(signal: AbortSignal): { signal: AbortSignal } {
+  return { signal };
 }
 
 /** EC-5: defensive partial-usage coercion. */
@@ -130,6 +142,11 @@ function parseUsage(
 function wrapLlmError(e: unknown, context: string, model: string): never {
   if (e instanceof Error && e.name === 'AbortError') throw e;
   if (e instanceof LlmProviderError) throw e;
+  // v9-M3 T2.2: a SHED call is not a completion failure — the provider was never
+  // contacted. Wrapping it would erase the distinction the caller acts on: back off
+  // (circuit open) vs retry (provider hiccup), and 429 vs 503 at the HTTP boundary
+  // (`error-handling.md § 2` — distinguish failure classes; never mask).
+  if (e instanceof BreakerOpenError) throw e;
   // A missing optional peer is a SETUP fault, not a completion failure. Wrapping it as
   // "OpenAI completion failed" would hide the one thing the operator must act on
   // (rules/error-handling.md § 2 — distinguish failure classes; never mask).
@@ -167,15 +184,29 @@ export function createOpenAILlmProvider(
   return {
     async generate(messages: Message[], callOpts?: GenerateOptions): Promise<LlmResponse> {
       const model = callOpts?.model ?? defaultModel;
+      // v9-M3 T2.2 (EC-1) — resolve the circuit PER CALL from the tenant. Resolving it
+      // once at construction would compile and would silently make every tenant share
+      // one circuit, which is the global breaker ADR D2 rejected.
+      const guarded =
+        opts.breakers?.for('openai', callOpts?.workspaceId ?? UNKNOWN_WORKSPACE) ??
+        PASS_THROUGH_BREAKER;
       try {
-        const result = await executeWithBackoff(async () => {
+        // v9-M3 T2.2 (ADR D5) — the outer `executeWithBackoff` is GONE from this call
+        // site. It was 3 attempts stacked on the vendor SDK's own 3 = nine upstream
+        // calls per logical /v1/answers request. The vendor's retry is kept because it
+        // is strictly broader (honours `Retry-After`, filters on status, respects the
+        // `x-should-retry` server override — none of which the 72-LoC helper did); its
+        // one weakness, an UNCAPPED `Retry-After`, is bounded by T0.2's absolute request
+        // deadline rather than re-implemented. Breaker OUTSIDE the retry, so a transient
+        // blip costs one breaker failure instead of three.
+        const result = await guarded.execute(async (signal) => {
           const openai = await ensureClient();
           const raw = await openai.chat.completions.create(
             buildChatParams(model, messages, callOpts),
-            buildRequestOptions(callOpts),
+            buildRequestOptions(signal),
           );
           return raw as OpenAIChatCompletion;
-        });
+        }, callOpts?.signal);
 
         const choice = result.choices[0];
         if (!choice) {
@@ -198,9 +229,15 @@ export function createOpenAILlmProvider(
       const model = callOpts?.model ?? defaultModel;
       try {
         const openai = await ensureClient();
+        // v9-M3 T2.2 — the STREAMING path is deliberately NOT guarded by the breaker.
+        // `execute` bounds one promise; a stream's failures arrive across an async
+        // iteration whose success is only knowable at the end, so "did this call
+        // succeed" has no answer at the moment the breaker would need one. Declaring
+        // the gap beats a half-guard that reports a verdict it cannot know. The SSE
+        // path keeps its existing cancellation (`answers-stream.ts` AbortController).
         const stream = await openai.chat.completions.create(
           buildChatParams(model, messages, callOpts, true),
-          buildRequestOptions(callOpts),
+          buildRequestOptions(callOpts?.signal ?? new AbortController().signal),
         );
 
         for await (const chunk of stream as AsyncIterable<{

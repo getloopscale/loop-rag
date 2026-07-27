@@ -51,6 +51,11 @@ export async function answerImpl(
     if (opts.temperature !== undefined) generateOpts.temperature = opts.temperature;
     if (opts.maxTokens !== undefined) generateOpts.maxTokens = opts.maxTokens;
     if (opts.signal !== undefined) generateOpts.signal = opts.signal;
+    // v9-M3 T2.2 (EC-1): the tenant is what makes the per-workspace circuit reachable.
+    // Without this copy the provider always resolves the shared UNKNOWN_WORKSPACE key,
+    // and ADR D2's per-tenant breaker degrades — silently, and while still compiling —
+    // into the global breaker D2 explicitly rejected.
+    if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
     const llmResult = await deps.llmProvider.generate(messages, generateOpts);
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
@@ -130,7 +135,11 @@ export async function answerImpl(
       (e.name === 'PipelineError' ||
         e.name === 'LlmProviderError' ||
         e.name === 'EmbedderError' ||
-        e.name === 'RetrieverError')
+        e.name === 'RetrieverError' ||
+        // v9-M3 T2.2: a SHED call is not a pipeline failure. Wrapped in PipelineError it
+        // becomes a 422 `answer_failed` at the boundary — telling the caller its request
+        // was invalid when the truth is "we declined to ask the provider; back off".
+        e.name === 'BreakerOpenError')
     ) {
       throw e;
     }

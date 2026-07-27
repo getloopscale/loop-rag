@@ -7,6 +7,7 @@ import { EmbedderError } from 'looprag/embedders';
 import { LlmProviderError } from 'looprag/llm-providers';
 import { PipelineError } from 'looprag/pipeline';
 import { RerankerError } from 'looprag/rerankers';
+import { BreakerOpenError } from 'looprag/resilience';
 import { RetrieverError } from 'looprag/retrievers';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
@@ -118,6 +119,24 @@ export function mapDomainErrorToResponse(
   c: Context,
   err: unknown,
 ): Response | undefined {
+  // v9-M3 T2.2 — a SHED call, ordered FIRST because it is the only branch here that did
+  // not contact anything: the provider was never asked. 429 rather than 503 is
+  // deliberate and required by the plan's Acceptance Criteria (status < 500): a 5xx says
+  // "we broke", and a caller's client library will often retry it immediately, which is
+  // precisely the traffic load-shedding exists to stop. 429 + Retry-After says "back
+  // off, come back later" — the reaction the breaker actually wants
+  // (`error-handling.md § 2` — errors are explicit and typed; § 3 — fail clear).
+  if (err instanceof BreakerOpenError) {
+    return c.json(
+      {
+        error: 'provider_circuit_open',
+        detail: err.message,
+        provider: err.provider,
+        state: err.state,
+      },
+      { status: 429, headers: { 'Retry-After': '30' } },
+    );
+  }
   if (err instanceof EmbedderError) {
     return c.json(
       { error: 'embedder_unavailable', detail: (err as Error).message },
