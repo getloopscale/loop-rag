@@ -48,6 +48,12 @@ import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
+import {
+  DEFAULT_ANSWER_DEADLINE_MS,
+  RequestAbortedError,
+  isAbortError,
+  withRequestDeadline,
+} from './_internal/request-deadline.js';
 
 
 /** M3 crag-web-fallback runtime metric: true when the answer was grounded on
@@ -115,6 +121,11 @@ export interface AnswersRoutesDeps {
    * log line (shared with the streaming sibling). Absent → the fallback is metered on the
    * analytics event only (no log). */
   readonly logger?: Logger;
+  /** v9-M3 T0.2 (ADR D1): absolute request deadline, in ms, for the whole logical
+   * `/v1/answers` call. OPTIONAL and defaulted on purpose — the SSE sibling imports
+   * this very type (`answers-stream.ts:239`), so a required field would force it to
+   * change for a feature it does not use (EC-8). Absent → `DEFAULT_ANSWER_DEADLINE_MS`. */
+  readonly answerDeadlineMs?: number;
 }
 
 /** Answer-cache TTL (ms). Answers are invalidated structurally by the
@@ -145,8 +156,10 @@ export const answersRouteDefs = [
       200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPKNOWLEDGE_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
+      408: { description: 'The client disconnected before the answer was ready (v9-M3 T0.2). Upstream provider work is cancelled; the body is empty because there is no longer a caller to read it.' },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
       503: { description: 'LLM / embedder / retrieval infra unavailable', content: { 'application/json': { schema: oaErr } } },
+      504: { description: 'The absolute request deadline elapsed before the answer completed (v9-M3 T0.2, ADR D1). Distinct from 503: the provider did not fail, it did not finish in time. Upstream work is cancelled. The ceiling is `LOOPKNOWLEDGE_ANSWER_DEADLINE_MS` (default 300000 ms); the response echoes it as `deadline_ms`.', content: { 'application/json': { schema: oaErr } } },
     },
   }),
 ];
@@ -161,6 +174,22 @@ export function registerAnswersRoutes(
   // export) — here we only mount the live handler.
   app.post('/v1/answers', requireScopeOnPrincipal('rag:read'), async (c) => {
     const startedAt = Date.now(); // M5: in-handler latency
+
+    // v9-M3 T0.2 (ADR D1) — read the client signal EAGERLY, before anything else.
+    // `@hono/node-server@1.19.14` creates the request AbortController LAZILY
+    // (`dist/index.mjs:117`: `this[abortControllerKey] ||= new AbortController()`)
+    // and its client-close handler is a no-op guarded by `if (abortController)`
+    // (`:591-592`). Reading `.signal` late — or only inside the catch — means the
+    // controller never exists when the client goes away, so the disconnect aborts
+    // NOTHING and the upstream LLM call keeps burning tokens for a caller that left.
+    // This read is what arms the whole mechanism; it is not stylistic.
+    const clientSignal = c.req.raw.signal;
+
+    // Negative case: a caller that is already gone must not reach ANY provider —
+    // the same guard `tavily-web-search.ts:101` applies before its own call.
+    // 408 (not a 200-shaped body) because there is nobody left to read a payload.
+    if (clientSignal.aborted) return c.body(null, 408);
+
     let body: unknown;
     try {
       body = await c.req.json();
@@ -198,6 +227,12 @@ export function registerAnswersRoutes(
         id: req.collection_id,
       });
     }
+
+    // v9-M3 T0.2 — arm the deadline once the request is known to be servable. It
+    // covers every external call the handler can make from here (the semantic-cache
+    // embed and the pipeline); the two reads above it are local (validation + a
+    // repository lookup), so the ceiling still bounds all metered work.
+    const deadline = withRequestDeadline(clientSignal, deps.answerDeadlineMs ?? DEFAULT_ANSWER_DEADLINE_MS);
 
     try {
       // M9 exact answer cache: key includes the collection epoch, so a corpus
@@ -331,7 +366,12 @@ export function registerAnswersRoutes(
         }
       }
 
-      const answer = await pipeline.answer(req.question, {
+      // v9-M3 T0.2 — race the pipeline against the deadline. `signal` is threaded
+      // into `pipeline.answer` (already forwarded to the LLM at
+      // `pipeline/answer.ts:53`) so a cooperative provider stops immediately; the
+      // race is what bounds a provider that ignores its signal.
+      const answer = await Promise.race([pipeline.answer(req.question, {
+        signal: deadline.signal,
         top_k: req.top_k,
         // Honor the selected retriever; the pipeline's dispatcher routes it.
         // Default 'vector' via the schema.
@@ -349,7 +389,7 @@ export function registerAnswersRoutes(
         self_check: req.self_check,
         corrective: req.corrective,
         corrective_web_fallback: req.corrective_web_fallback,
-      });
+      }), deadline.expired]);
       const liveLatency = Date.now() - startedAt;
       // Store on miss (fail-open). Persist the baseline latency for EC-4.
       if (deps.cache !== undefined && ck !== undefined) {
@@ -390,9 +430,29 @@ export function registerAnswersRoutes(
         ...answer,
       });
     } catch (err) {
+      // v9-M3 T0.2 — an abort is NOT an unexpected failure, so it must never reach
+      // the generic re-throw and surface as a 500 (`error-handling.md § 2`: errors are
+      // explicit and typed). The two causes get distinguishable outcomes:
+      //   - client disconnected → nobody is left to read a body; answer bodyless.
+      //   - deadline exceeded   → a typed 504 the caller can back off on, and which
+      //     is distinguishable from a provider failure (503) in the logs and, from
+      //     T1.2 onward, in the metrics.
+      // A bare AbortError is handled too: once the merged signal fires, a cooperative
+      // provider may reject before the race's own branch is scheduled.
+      if (err instanceof RequestAbortedError || isAbortError(err)) {
+        const clientGone =
+          err instanceof RequestAbortedError ? err.reason === 'client_disconnected' : clientSignal.aborted;
+        return clientGone
+          ? c.body(null, 408)
+          : jsonErr(c, 504, { error: 'deadline_exceeded', deadline_ms: deps.answerDeadlineMs ?? DEFAULT_ANSWER_DEADLINE_MS });
+      }
       const mapped = mapDomainErrorToResponse(c, err);
       if (mapped !== undefined) return mapped;
       throw err;
+    } finally {
+      // Timer hygiene: without this a pending timer per in-flight request keeps the
+      // event loop alive and retains the closure until it fires.
+      deadline.clear();
     }
   });
 }

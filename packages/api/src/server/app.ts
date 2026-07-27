@@ -41,6 +41,7 @@ import { resolveAuthVerifier } from './auth/api-key-pg-verifier.js';
 import type { AuthVerifier } from './auth/auth-verifier.js';
 import { consumeBootstrap } from './auth/bootstrap-store.js';
 import { createCredentialVault, type CredentialVault } from './connectors/credential-vault.js';
+import { DEFAULT_ANSWER_DEADLINE_MS } from './handlers/_internal/request-deadline.js';
 import { registerAdminKeysRoutes } from './handlers/admin-keys.js';
 import { registerAnalyticsRoutes } from './handlers/analytics.js';
 import { answersStreamRouteDefs, registerAnswersStreamRoute } from './handlers/answers-stream.js';
@@ -121,6 +122,13 @@ export interface CreateAppOptions {
   readonly tracer?: Tracer;
   /** r4-api-observability: injectable structured logger (test seam). Default JSON→stdout. */
   readonly logger?: Logger;
+  /**
+   * v9-M3 T0.2 (ADR D1): absolute request deadline, in ms, for one `POST /v1/answers`
+   * logical call. Precedence: this option → `LOOPKNOWLEDGE_ANSWER_DEADLINE_MS` →
+   * `DEFAULT_ANSWER_DEADLINE_MS`. Present so the ceiling is injectable at the
+   * composition root and testable without wall-clock waits.
+   */
+  readonly answerDeadlineMs?: number;
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
   /**
@@ -626,6 +634,17 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the tag → no stale-model answer is served for an unchanged corpus.
   const ANSWER_PROMPT_VERSION = 'v1';
   const answerModelTag = `${process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai'}:${ANSWER_PROMPT_VERSION}`;
+  // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
+  // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
+  // handler. Env-overridable so a mis-set ceiling is a config change rather than a
+  // redeploy; a non-numeric or non-positive value falls back to the documented default
+  // instead of silently coercing to 0 (which would abort every request instantly).
+  const envAnswerDeadlineMs = Number.parseInt(process.env['LOOPKNOWLEDGE_ANSWER_DEADLINE_MS'] ?? '', 10);
+  const answerDeadlineMs =
+    options.answerDeadlineMs ??
+    (Number.isFinite(envAnswerDeadlineMs) && envAnswerDeadlineMs > 0
+      ? envAnswerDeadlineMs
+      : DEFAULT_ANSWER_DEADLINE_MS);
   // M5 rag-analytics: fail-soft sink (no-op when LOOPKNOWLEDGE_ANALYTICS=off or no pool).
   const analyticsSink = resolveAnalyticsSink({
     explicit: options.analyticsSink,
@@ -650,6 +669,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       analyticsSink,
       cache,
       answerModelTag,
+      answerDeadlineMs,
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
