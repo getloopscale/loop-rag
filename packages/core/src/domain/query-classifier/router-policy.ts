@@ -13,9 +13,14 @@ import type { RetrievalStrategy } from '../../contract/retrieval/index.js';
 
 import type { QueryClass } from './types.js';
 
+// v9-M2 T1.1 step 6 (EC-2): THROWAWAY. Removing 'graph'/'global' from
+// RetrievalStrategy makes the original mapping a compile error. These two lines
+// exist ONLY to keep this commit typechecking; T1.2 deletes this whole file,
+// because a policy where every class maps to 'hybrid' is a constant function —
+// a paid no-op behind an LLM call (ADR D7). Do NOT read this as a decision.
 const POLICY: Readonly<Record<QueryClass, RetrievalStrategy>> = {
-  global_sensemaking: 'global',
-  multi_hop: 'graph',
+  global_sensemaking: 'hybrid',
+  multi_hop: 'hybrid',
   local_fact: 'hybrid',
 };
 

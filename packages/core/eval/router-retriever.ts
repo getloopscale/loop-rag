@@ -23,12 +23,11 @@ export interface RouterSubRetrievers {
   readonly vector: Pick<Retriever, 'retrieve'>;
 }
 
+// v9-M2 T1.1 step 6 (EC-2): THROWAWAY. The 'global' / 'graph' switch arms no longer
+// typecheck once those strategies leave RetrievalStrategy. This shape exists ONLY to
+// keep this commit green; T1.2 deletes this file and every importer (ADR D7).
 function subForStrategy(subs: RouterSubRetrievers, s: RetrievalStrategy): Pick<Retriever, 'retrieve'> {
   switch (s) {
-    case 'global':
-      return subs.global;
-    case 'graph':
-      return subs.graph;
     case 'hybrid':
       return subs.hybrid;
     default:
