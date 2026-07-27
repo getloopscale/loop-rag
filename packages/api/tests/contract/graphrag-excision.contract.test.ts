@@ -742,3 +742,93 @@ describe('T3.1 — graph flags and parseTokenCap removed', () => {
     expect(src).not.toContain('graphExtraction');
   });
 });
+
+// ---------------------------------------------------------------------------
+// T3.2 — the three dependencies are gone from the manifest AND the lockfile
+// ---------------------------------------------------------------------------
+
+const REMOVED_DEPS = ['graphology', 'graphology-communities-louvain', 'seedrandom', '@types/seedrandom'] as const;
+
+/**
+ * Direct dependencies declared by each workspace importer in `pnpm-lock.yaml`.
+ *
+ * EC-5 — the naive scan of the flat `packages:` section was REJECTED: pnpm keys that
+ * section as `name@version:`, so a pattern requiring a colon straight after the bare
+ * name matches nothing whether or not the removal happened. An assertion that cannot
+ * fail is worse than no assertion, and certifying an unperformed removal is precisely
+ * the graphrag failure this task cites as prior art (its CHANGELOG claims a NetworkX
+ * removal its pyproject.toml still pins). The `importers:` section keys direct deps by
+ * BARE name, so it is the section that can actually discriminate.
+ */
+function lockfileDirectDepsByImporter(): Map<string, Set<string>> {
+  const raw = readFileSync(resolve(REPO_ROOT, 'pnpm-lock.yaml'), 'utf8');
+  const start = raw.indexOf('\nimporters:\n');
+  expect(start, 'pnpm-lock.yaml has no importers: section').toBeGreaterThan(-1);
+  const end = raw.indexOf('\npackages:\n', start);
+  const block = raw.slice(start, end === -1 ? undefined : end);
+
+  const out = new Map<string, Set<string>>();
+  let importer = '';
+  let inDeps = false;
+  for (const line of block.split('\n')) {
+    const importerMatch = /^ {2}(\S.*):$/.exec(line);
+    if (importerMatch) {
+      importer = importerMatch[1]!;
+      out.set(importer, new Set());
+      inDeps = false;
+      continue;
+    }
+    if (/^ {4}(dependencies|devDependencies|optionalDependencies):$/.test(line)) {
+      inDeps = true;
+      continue;
+    }
+    if (/^ {4}\S/.test(line)) {
+      inDeps = false;
+      continue;
+    }
+    const depMatch = /^ {6}'?([^':]+)'?:$/.exec(line);
+    if (inDeps && depMatch && importer !== '') out.get(importer)!.add(depMatch[1]!);
+  }
+  return out;
+}
+
+describe('T3.2 — graphology / seedrandom removed from manifest and lockfile', () => {
+  it('core_manifest_declares_none_of_the_removed_deps', () => {
+    const manifest = JSON.parse(readFileSync(resolve(REPO_ROOT, 'packages/core/package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      exports: Record<string, unknown>;
+    };
+    for (const dep of REMOVED_DEPS) {
+      expect(manifest.dependencies?.[dep], `dependencies.${dep}`).toBeUndefined();
+      expect(manifest.devDependencies?.[dep], `devDependencies.${dep}`).toBeUndefined();
+    }
+    // D5 guard on the task with the only plausible reach into it.
+    expect(Object.keys(manifest.exports)).toContain('./rerankers');
+  });
+
+  it('lockfile_parser_actually_sees_the_workspace_importers', () => {
+    // Guard on the guard: if the parser returned an empty map (a format change, a
+    // renamed section), every assertion below would pass vacuously.
+    const byImporter = lockfileDirectDepsByImporter();
+    expect(byImporter.has('packages/core')).toBe(true);
+    expect(byImporter.get('packages/core')!.size).toBeGreaterThan(5);
+    expect(byImporter.get('packages/core')).toContain('zod');
+  });
+
+  it('lockfile_core_importer_declares_none_of_the_removed_deps', () => {
+    const core = lockfileDirectDepsByImporter().get('packages/core')!;
+    for (const dep of REMOVED_DEPS) expect(core, dep).not.toContain(dep);
+  });
+
+  it('lockfile_has_no_remaining_entry_from_any_importer', () => {
+    // EC-5 companion: catches a re-introduction under a different workspace package.
+    for (const [importer, deps] of lockfileDirectDepsByImporter()) {
+      for (const dep of REMOVED_DEPS) expect(deps, `${importer} -> ${dep}`).not.toContain(dep);
+    }
+  });
+
+  it('no_source_imports_any_of_the_removed_deps', () => {
+    expect(grepProductionSources(/from '(graphology|graphology-communities-louvain|seedrandom)/)).toEqual([]);
+  });
+});
