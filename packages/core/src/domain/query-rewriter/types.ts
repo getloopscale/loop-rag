@@ -10,6 +10,12 @@
 export interface RewriteOptions {
   /** Optional AbortSignal — propagated to the underlying LLM call. */
   signal?: AbortSignal;
+  /**
+   * v9-M3 review F-wire-3: the tenant this rewrite belongs to, propagated to
+   * `LlmProvider.generate` so the rewrite resolves the SAME per-`(provider, workspace)`
+   * circuit as the completion it serves, instead of the shared `openai:__unknown__` one.
+   */
+  workspaceId?: string;
 }
 
 export interface QueryRewriter {

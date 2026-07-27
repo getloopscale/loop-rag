@@ -342,4 +342,35 @@ describe('correctiveRetrieve — M3 web fallback', () => {
     expect(out).toEqual([chunk('2', 'better')]);
     expect(seen).toEqual([]); // web NOT called
   });
+
+  it('threads the tenant into BOTH the grader and the rewriter (review F-wire-3)', async () => {
+    // The CRAG corrective loop makes two LLM calls (relevance grade + query rewrite).
+    // Both went out without a tenant, so both resolved the shared `openai:__unknown__`
+    // circuit while the main completion resolved a per-workspace one — the split ADR D2
+    // exists to prevent.
+    const { retriever } = mapRetriever({ q: [chunk('1', 'irrelevant')], q2: [chunk('2', 'better')] });
+    const graderSaw: (string | undefined)[] = [];
+    const rewriterSaw: (string | undefined)[] = [];
+    const grader: Grader = {
+      gradeGroundedness: () => Promise.resolve(true),
+      gradeRelevance: (_q, _c, opts) => {
+        graderSaw.push(opts?.workspaceId);
+        return Promise.resolve(false);
+      },
+    };
+    const rewriter: QueryRewriter = {
+      rewrite: (_q, opts) => {
+        rewriterSaw.push(opts?.workspaceId);
+        return Promise.resolve('q2');
+      },
+    };
+
+    await correctiveRetrieve(deps(retriever, grader, rewriter), 'q', {
+      corrective: true,
+      workspaceId: 'ws_tenant_a',
+    });
+
+    expect(graderSaw).toEqual(['ws_tenant_a']);
+    expect(rewriterSaw).toEqual(['ws_tenant_a']);
+  });
 });

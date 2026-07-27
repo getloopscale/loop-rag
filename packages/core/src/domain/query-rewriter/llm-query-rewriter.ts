@@ -22,10 +22,13 @@ export function createLlmQueryRewriter(llmProvider: LlmProvider): QueryRewriter 
         { role: 'system', content: TRANSFORM_QUERY_SYSTEM_PROMPT },
         { role: 'user', content: question },
       ];
-      const result = await llmProvider.generate(
-        messages,
-        opts.signal !== undefined ? { signal: opts.signal } : {},
-      );
+      // v9-M3 review F-wire-3: the tenant rides along so the rewrite resolves the same
+      // per-`(provider, workspace)` circuit as the completion it serves, not the shared
+      // `openai:__unknown__` one that any single noisy tenant can open.
+      const result = await llmProvider.generate(messages, {
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+      });
       const rewritten = result.text.trim();
       if (rewritten === '') {
         throw new QueryRewriterError('empty rewrite from LLM');
