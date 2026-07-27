@@ -49,16 +49,18 @@ export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvi
   const provider = (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase();
   const anthropicKey = env['ANTHROPIC_API_KEY'] ?? '';
   if (provider === 'anthropic' && anthropicKey.length > 0) {
-    return createAnthropicLlmProvider({ apiKey: anthropicKey });
+    return createAnthropicLlmProvider({
+      apiKey: anthropicKey,
+      ...(opts.breakers !== undefined ? { breakers: opts.breakers } : {}),
+    });
   }
 
   const apiKey = env['OPENAI_API_KEY'] ?? '';
   return apiKey.length > 0
     ? createOpenAILlmProvider({
         apiKey,
-        // v9-M3 T2.2: only the OpenAI branch is guarded in this task. Anthropic joins in
-        // T3.1, after its own per-SDK audit — the stub needs no breaker (it makes no
-        // external call), and claiming otherwise would be resilience theatre.
+        // v9-M3 T3.1: both real branches are guarded. The stub gets no breaker — it
+        // makes no external call, and guarding it would be resilience theatre.
         ...(opts.breakers !== undefined ? { breakers: opts.breakers } : {}),
       })
     : createStubLlmProvider();

@@ -4,8 +4,10 @@
  * Mirrors `createOpenAIEmbedder`: a factory returning the `TranscriptionProvider`
  * interface, eager credential validation at construct, an injectable `client`
  * (test seam). Uses the installed `openai ^6.41.0` SDK's native retry
- * (`new OpenAI({ maxRetries })`) instead of the embedder's cross-feature
- * `executeWithBackoff` (ADR D5 — no cross-adapter import). Converts the loader's
+ * (`new OpenAI({ maxRetries })`) — the posture v9-M3 later adopted repo-wide for
+ * every metered AI adapter (ADR D5). NOT guarded by the circuit breaker: v9-M3
+ * scoped itself to the four `executeWithBackoff` call sites, and this one already
+ * carries an explicit per-attempt `timeout`. Converts the loader's
  * `Buffer` to an `Uploadable` via `toFile` (ADR D6). Default model `whisper-1`
  * with `response_format='verbose_json'` for segment timestamps (ADR D2); a
  * `gpt-4o-transcribe` model falls back to `json` (no segments).
