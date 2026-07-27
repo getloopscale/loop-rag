@@ -369,10 +369,11 @@ describe('worker-stage-executor — embedding deadline (review F-conc-3)', () =>
   }
 
   it('test_ingest_embedding_stage_is_bounded_when_the_call_never_returns', async () => {
+    const logger = silentLogger();
     const executor = buildDefaultStageExecutor({
       pool: fakePool(),
       env: { LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS: '60' },
-      logger: silentLogger(),
+      logger,
       embedder: hangingEmbedder(),
     });
     const ctx = await chunkedCtx();
@@ -381,6 +382,14 @@ describe('worker-stage-executor — embedding deadline (review F-conc-3)', () =>
     await expect(
       executor('embedding', makeDoc(), ctx, undefined),
     ).rejects.toThrow(/deadline/i);
+
+    // Wiring-triad pillar (c): the ceiling firing must be VISIBLE. The worker re-throws
+    // the stage error to pg-boss without logging it, so this line is the only place an
+    // operator can tell a hung provider from a bad payload.
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ stage: 'embedding', reason: 'deadline_exceeded', deadline_ms: 60 }),
+      'ingest_stage_deadline',
+    );
   });
 
   it('an abort signal alone would not have been a ceiling — the deadline fires regardless', async () => {
