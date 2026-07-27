@@ -18,7 +18,6 @@ import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
-import type { GraphExtractor } from '../extraction/index.js';
 import type { Grader } from '../graders/types.js';
 import type { GraphStore } from '../graph-store/index.js';
 import type { LlmProvider } from '../llm-providers/types.js';
@@ -42,14 +41,9 @@ export interface PipelineDeps {
   chunker: Chunker<unknown>;
   embedder: Embedder;
   retriever: Retriever;
-  /** ROADMAP.md M19 (GraphRAG Stage 1): cheap graph extractor. When present AND
-   * `graphExtraction` is true, ingest extracts entities/edges into the graph store
-   * after chunks are committed (best-effort — a failure never aborts ingest). */
-  extractor?: GraphExtractor;
-  /** M19: the pgvector graph store the extractor upserts into. Paired with `extractor`. */
+  /** The pgvector entity-graph store. v9-M2 (ADR 0009): the GraphRAG extraction stage is
+   * removed; the ungated OKF wiki link stage is the only remaining writer. */
   graphStore?: GraphStore;
-  /** M19: flag gating graph extraction. Off by default → ingest byte-identical to today. */
-  graphExtraction?: boolean;
   /** R2.2: optional reranker. When present AND QueryOptions.rerank is true,
    * runs post-retrieval reranking. When absent, reranking is skipped. */
   reranker?: Reranker;

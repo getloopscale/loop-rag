@@ -42,7 +42,7 @@
  */
 import type { ConnectorProvider } from 'looprag/contract/connector';
 import type { Connector } from 'looprag/connectors';
-import { createGraphStore, createHeuristicExtractor } from 'looprag/pipeline';
+import { createGraphStore } from 'looprag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -813,10 +813,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
   // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
   const sharedTokenBucket = defaultBucket(deps.env);
-  // M22 (#99, D2): enable cheap graph extraction on ingest when the flag is set, so
-  // `strategy:'graph'` has data. Off by default → ingest byte-identical. Best-effort in
-  // the 'storing' stage (a failure never aborts ingest).
-  const graphExtraction = deps.env['LOOPKNOWLEDGE_GRAPH_EXTRACTION'] === 'true';
   // v9-M2 T2.2/T2.3: the LLM-extraction and community flag reads went with the modules
   // they gated; LOOPKNOWLEDGE_GRAPH_EXTRACTION itself is removed in T3.1.
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
@@ -828,12 +824,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY so the always-on wiki
       // LINK-graph feed (source_type='wiki') runs even when LLM graph extraction is off.
       graphStore: createGraphStore(pool),
-      ...(graphExtraction
-        ? {
-            graphExtraction: true,
-            extractor: createHeuristicExtractor(),
-          }
-        : {}),
     });
     // Issue #86 — resolve the per-tier ingest metering sink (honors
     // LOOPKNOWLEDGE_ANALYTICS=off + pool presence, same as the HTTP app).
