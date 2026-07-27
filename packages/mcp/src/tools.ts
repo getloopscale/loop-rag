@@ -22,6 +22,36 @@ export const TOOL_NAMES = [
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
+/**
+ * The message an MCP client sees when it sends a removed strategy value (EC-11).
+ *
+ * v9-M2 review round. Before this, the tool schemas carried the narrowed enum but no
+ * message override, so a client passing `strategy:'graph'` read zod's default —
+ * `"Invalid enum value. Expected 'vector' | 'keyword' | 'hybrid', received 'graph'"` —
+ * which names neither the removal, nor the version, nor the ADR, nor the replacement.
+ * The `.describe()` on the field is SCHEMA documentation and never reaches the error
+ * path. Fail-closed already held; the affordance did not, and only on this surface: the
+ * three HTTP routes have given the full message since T1.1.
+ *
+ * The real server surfaces this text verbatim — `McpServer.validateToolInput`
+ * safeParses the input shape and throws `McpError(InvalidParams, 'Input validation
+ * error: Invalid arguments for tool <name>: <zod issue message>')`.
+ *
+ * HAND-DUPLICATED from `looprag`'s `REMOVED_STRATEGY_MESSAGE`, deliberately:
+ * `looprag-mcp` depends only on `looprag-sdk`, and the SDK is contract-tested
+ * to emit no core specifier into its build (EC-1). Adding core here to import one string
+ * would fight that boundary for no runtime benefit. This is the same trade the strategy
+ * literal itself already makes across the four contract surfaces, and it carries the same
+ * protection: a drift-guard test asserts this constant is byte-identical to core's.
+ */
+export const REMOVED_STRATEGY_MESSAGE =
+  "strategy must be one of: vector, keyword, hybrid. 'graph' and 'global' were removed in v9-M2 (see CHANGELOG and ADR 0009); use 'hybrid'.";
+
+/** The narrowed strategy enum, shared by `retrieve` and `ask` so the two cannot drift. */
+const strategySchema = z
+  .enum(['vector', 'keyword', 'hybrid'], { message: REMOVED_STRATEGY_MESSAGE })
+  .optional();
+
 /** MCP text-content tool result (ADR D4) — the SDK's CallToolResult shape. */
 function ok(text: string): CallToolResult {
   return { content: [{ type: 'text', text }] };
@@ -122,7 +152,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
       inputSchema: {
         collection_id: z.string().trim().min(1).describe('Collection id to search.'),
         query: z.string().trim().min(1).describe('Search query.'),
-        strategy: z.enum(['vector', 'keyword', 'hybrid']).optional().describe("Retriever selection. Default vector. 'graph'/'global' were removed in v9-M2 (ADR 0009)."),
+        strategy: strategySchema.describe("Retriever selection. Default vector. 'graph'/'global' were removed in v9-M2 (ADR 0009)."),
         top_k: z.number().int().positive().optional(),
         filter: z.record(z.string(), z.unknown()).optional().describe('Metadata filter.'),
       },
@@ -148,7 +178,7 @@ export function registerTools(server: McpServer, client: RagClient): void {
       inputSchema: {
         collection_id: z.string().trim().min(1).describe('Collection id to answer from.'),
         question: z.string().trim().min(1).describe('The question to answer.'),
-        strategy: z.enum(['vector', 'keyword', 'hybrid']).optional().describe("Retriever selection (vector/keyword/hybrid). Default vector. 'graph'/'global' were removed in v9-M2 (ADR 0009)."),
+        strategy: strategySchema.describe("Retriever selection (vector/keyword/hybrid). Default vector. 'graph'/'global' were removed in v9-M2 (ADR 0009)."),
         self_check: z.boolean().optional().describe('M0: groundedness self-check → confidence.'),
         corrective: z.boolean().optional().describe('M1: corrective retrieval (relevance-gate + rewrite).'),
         top_k: z.number().int().positive().optional(),

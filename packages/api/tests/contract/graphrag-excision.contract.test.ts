@@ -341,13 +341,29 @@ describe('T1.1 — strategy enum narrowed to three, graph/global rejected 422', 
   });
 
   it('mcp_tool_schemas_declare_exactly_three_strategies', () => {
+    // v9-M2 review round (F-mcp-5): the two hand-duplicated enums were collapsed into one
+    // shared `strategySchema` const carrying the removal message, so this now asserts ONE
+    // declaration (which both tools reference) rather than two. Fewer copies is the point:
+    // the previous shape let `retrieve` and `ask` drift apart independently.
     const src = readFileSync(resolve(REPO_ROOT, 'packages/mcp/src/tools.ts'), 'utf8');
-    const enums = src.match(/z\.enum\(\[[^\]]*'vector'[^\]]*\]\)/g) ?? [];
-    expect(enums.length).toBe(2); // retrieve + ask
+    const enums = src.match(/z\s*\n?\s*\.enum\(\[[^\]]*'vector'[^\]]*\]/g) ?? [];
+    expect(enums.length).toBe(1);
     for (const e of enums) {
       expect(e).not.toContain("'graph'");
       expect(e).not.toContain("'global'");
     }
+    // Both tools MUST consume that single declaration — otherwise the count above could
+    // pass while one tool quietly declared its own inline enum under a different shape.
+    expect((src.match(/strategy: strategySchema/g) ?? []).length).toBe(2);
+  });
+
+  it('mcp_strategy_rejection_message_matches_the_core_contract_message', async () => {
+    // EC-11 (plan :587). MCP hand-duplicates the message because looprag-mcp depends
+    // only on the SDK, which is itself contract-tested to emit no core specifier. This is
+    // the fourth contract surface joining the three HTTP routes on the SAME wording.
+    const mcpSrc = readFileSync(resolve(REPO_ROOT, 'packages/mcp/src/tools.ts'), 'utf8');
+    expect(mcpSrc).toContain(REMOVED_STRATEGY_MESSAGE);
+    expect(mcpSrc).toMatch(/message: REMOVED_STRATEGY_MESSAGE/);
   });
 
   it('dispatcher_has_no_fallback_wrapper_left', () => {
