@@ -66,7 +66,7 @@ import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { resolveCache } from './providers/cache-selection.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
-// v9-M2 T1.2: the router's isEnvFlagTrue/parseTokenCap reads are gone with the router.
+// v9-M2 T1.2: the router's env-flag and token-cap reads are gone with the router.
 // T3.1 renames the module and deletes parseTokenCap outright.
 import { selectGrader } from './providers/grader-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';

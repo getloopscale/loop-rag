@@ -6,16 +6,15 @@
  * A file whose name describes a helper it no longer contains is the leak
  * `.claude/rules/architecture.md` § 6 names, so it was renamed rather than left with
  * a stale identity.
+ *
+ * v9-M2 review round: the lenient boolean-flag helper went too. The plan kept it on the
+ * premise that it "has non-graph callers", but measured against the base commit its only
+ * three callers read a router flag and a graph-extraction flag — every one deleted by this
+ * same milestone, so the premise was invalidated by the plan's own execution. The flags are
+ * named in the CHANGELOG rather than here, because three contract sweeps assert that no
+ * production source mentions them at all, and those guards are worth more than the detail.
+ * `parseBatchSize` is the genuine survivor (it reads the ingest batch-size variable).
  */
-
-/**
- * A lenient boolean env flag: accepts both `true` and `1` (operators write either), so
- * a documented `=1` is never silently ignored. Anything else (unset, empty, `false`,
- * `0`, `True`) is false.
- */
-export function isEnvFlagTrue(raw: string | undefined): boolean {
-  return raw === 'true' || raw === '1';
-}
 
 /**
  * Fail-fast parse for `LOOPKNOWLEDGE_INGEST_BATCH_SIZE` (the pg-boss WorkOption batchSize).
