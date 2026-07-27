@@ -18,7 +18,7 @@
  */
 import { APIConnectionError as AnthropicConnectionError, APIError as AnthropicAPIError, APIUserAbortError as AnthropicAbortError, RetryableError as AnthropicRetryableError } from '@anthropic-ai/sdk';
 import { CohereError, CohereTimeoutError } from 'cohere-ai';
-import { APIConnectionError as OpenAIConnectionError, APIError as OpenAIAPIError, APIUserAbortError as OpenAIAbortError } from 'openai';
+import OpenAI, { APIConnectionError as OpenAIConnectionError, APIError as OpenAIAPIError, APIUserAbortError as OpenAIAbortError } from 'openai';
 import { describe, expect, it } from 'vitest';
 
 import { classifyExternalFailure, explainExternalFailure } from './classify-failure.js';
@@ -163,6 +163,20 @@ describe('classifyExternalFailure — real vendor error objects (EC-3)', () => {
     expect((openaiConn.cause as { code?: string } | undefined)?.code).toBe('ECONNRESET');
     expect(openaiConn.name).toBe('Error'); // NOT 'APIConnectionError'
     expect(openaiConn.constructor.name).toBe('APIConnectionError');
+  });
+
+  it('test_openai_sdk_default_retry_count_has_not_drifted', () => {
+    // v9-M3 review F-tests-3. The declared attempt budget
+    // (`packages/api/tests/integration/resilience/attempt-budget.test.ts`) is
+    // `in-call layer × VENDOR SDK attempts`, and after ADR D5 removed our layer the
+    // vendor factor is the ONLY multiplier left. It was written there as a hand-copied
+    // literal with a source comment — a citation, not a check, so an SDK upgrade that
+    // changed the default would have left a declared budget quietly wrong.
+    //
+    // Asserted against the INSTALLED client rather than against a comment. The value is
+    // `maxRetries ?? 2` (`openai/client.js:159`); total attempts = 1 + maxRetries.
+    const client = new OpenAI({ apiKey: 'sk-not-used-no-request-is-made' });
+    expect(client.maxRetries).toBe(2);
   });
 });
 
