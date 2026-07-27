@@ -309,6 +309,57 @@ describe('circuit breaker — kill switch and fail-closed', () => {
   });
 });
 
+/**
+ * v9-M3 review F-conc-5 — the sliding window does NOT age failures out by time.
+ *
+ * This is a PROPERTY OF THE LIBRARY, pinned here so it is a documented decision instead
+ * of a surprise during an incident. `SamplingBreaker.push()`
+ * (`cockatiel@4.0.0/dist/breaker/SamplingBreaker.js`) rotates AT MOST ONE window per
+ * call, and only when a call arrives:
+ *
+ *     const now = Date.now();
+ *     let window = this.windows[this.currentWindow];
+ *     if (now - window.startedAt >= this.windowSize) { window = this.rotateWindow(now); }
+ *
+ * There is no timer and no catch-up loop, so elapsed wall-clock time never clears the
+ * ring on its own. "50% of calls over a 30s window" is therefore accurate about the
+ * ARITHMETIC and wrong about the TIME BOUND: on a quiet tenant the window is effectively
+ * "the last N calls, however long they took".
+ *
+ * Consequence, and it is the wrong way round: the eager-open protection (`minimumRps`)
+ * is weakest exactly where it matters most. A low-traffic tenant accumulates failures
+ * indefinitely until it crosses the volume floor, then opens on a "failure rate" computed
+ * over calls that span hours.
+ *
+ * NOT FIXED HERE, deliberately. A real time bound needs a background sweeper per circuit
+ * — a mechanism `cockatiel` does not offer and this milestone did not scope — and the
+ * honest interim is a comment that matches the code plus this test, which fails loudly if
+ * an upgrade ever changes the behaviour.
+ */
+describe('sampling window — no time bound (review F-conc-5)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('test_failures_do_not_age_out_by_time_over_a_quiet_tenant', async () => {
+    // The registry's own defaults: 30s window, minimumRps 1 → a floor of 30 calls.
+    const b = registry({
+      threshold: 0.5,
+      samplingDurationMs: 30_000,
+      minimumRps: 1,
+      halfOpenAfterMs: 30_000,
+    }).for('openai', 'ws_quiet');
+
+    // Thirty failures, ONE HOUR APART. Under a genuine 30-second window not one of them
+    // would still be in scope when the next arrives, and the circuit could never open.
+    for (let i = 0; i < 30; i += 1) {
+      await fail(b, 1);
+      if (i < 29) await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    }
+
+    expect(b.state).toBe('open');
+  });
+});
+
 describe('breaker registry — keying and bounds', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
