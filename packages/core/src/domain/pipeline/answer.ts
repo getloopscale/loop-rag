@@ -69,7 +69,14 @@ export async function answerImpl(
     // a grader/regen failure leaves confidence unset and never fails the answer.
     let confidence: Confidence | undefined;
     if (opts.self_check === true && deps.grader !== undefined && chunks.length > 0) {
-      const gradeOpts = opts.signal !== undefined ? { signal: opts.signal } : {};
+      // v9-M3 review F-wire-3: the tenant rides into the critique calls too. Without it
+      // the grader/rewriter resolved the shared `openai:__unknown__` circuit while the
+      // completion above resolved a per-workspace one, so one noisy tenant could open the
+      // shared circuit and deny grading to every other — ADR D2's counter-example.
+      const gradeOpts = {
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+      };
       try {
         if (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts)) {
           confidence = 'high';
