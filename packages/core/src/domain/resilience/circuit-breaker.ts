@@ -46,6 +46,35 @@ export class BreakerOpenError extends Error {
 }
 
 /**
+ * The bucket every call with no tenant in scope shares (v9-M3 T2.2, EC-1).
+ *
+ * ONE shared circuit, deliberately. A per-call throwaway would never accumulate enough
+ * failures to open, which is a breaker in name only; a single shared bucket is the
+ * honest behaviour for untenanted traffic.
+ *
+ * It lives here, beside the port, because BOTH sides need it: the core provider resolves
+ * the key with it, and the adapter's registry re-exports it. Two literals would drift.
+ */
+export const UNKNOWN_WORKSPACE = '__unknown__';
+
+/**
+ * Lends one circuit per `(provider, workspaceId)` (v9-M3 T2.2, EC-1).
+ *
+ * The provider is constructed ONCE at the composition root, but the tenant is only
+ * knowable per call — so what gets injected is the REGISTRY, never a resolved breaker.
+ * Injecting a resolved breaker would compile, and would silently collapse the per-tenant
+ * circuit (ADR D2) into the global one D2 explicitly rejects: one noisy tenant denying
+ * service to every other.
+ *
+ * The port declares only what a provider needs. The concrete registry in
+ * `@usetheo/rag-api` adds `size()` for its own eviction tests and satisfies this
+ * structurally.
+ */
+export interface BreakerRegistry {
+  for(provider: string, workspaceId: string): CircuitBreaker;
+}
+
+/**
  * A breaker that guards nothing.
  *
  * Exists so `packages/core` providers can declare an OPTIONAL breaker dependency and

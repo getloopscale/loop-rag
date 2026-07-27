@@ -28,7 +28,7 @@
  * replica forms its own opinion, and a restart forgets — is recorded in the plan's
  * Drawbacks with the metric that would detect it.
  */
-import type { CircuitBreaker } from '@usetheo/rag/resilience';
+import type { BreakerRegistry as BreakerRegistryPort, CircuitBreaker } from '@usetheo/rag/resilience';
 import { classifyExternalFailure } from '@usetheo/rag/resilience';
 
 import { createCockatielBreaker, failOpenButReport } from './cockatiel-breaker.js';
@@ -39,10 +39,14 @@ import type { ExternalCallRecorder } from './external-call-metrics.js';
  *
  * ONE shared circuit, deliberately — not a per-call throwaway, which would never
  * accumulate enough failures to open and would therefore be a breaker in name only.
+ *
+ * v9-M3 T2.2: re-exported from the domain rather than re-declared. Both sides need the
+ * literal — the core provider to resolve the key, this registry to bound it — and two
+ * copies would drift into two circuits that never meet.
  */
-export const UNKNOWN_WORKSPACE = '__unknown__';
+export { UNKNOWN_WORKSPACE } from '@usetheo/rag/resilience';
 
-export interface BreakerRegistry {
+export interface BreakerRegistry extends BreakerRegistryPort {
   /** The SAME instance for the same key — state is shared, which is the whole point. */
   for(provider: string, workspaceId: string): CircuitBreaker;
   /** Live circuit count. Exposed so the eviction bound is assertable. */
