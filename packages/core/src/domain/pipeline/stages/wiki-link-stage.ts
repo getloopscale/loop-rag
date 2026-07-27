@@ -1,9 +1,11 @@
 /**
  * Open Wiki / OKF (2026) — the wiki LINK-graph feed stage.
  *
- * Sibling of `extract-stage.ts` (the LLM ENTITY-graph extractor). Runs for
- * `source_type='wiki'` documents AFTER store, ALWAYS-ON (NOT gated on the expensive
- * `graphExtraction` flag) because it is deterministic and cheap — zero LLM. It parses the
+ * Runs for `source_type='wiki'` documents AFTER store, UNCONDITIONALLY — it is
+ * deterministic and cheap (zero LLM), so it has no flag to be gated on. v9-M2 (ADR 0009):
+ * this used to be described as the always-on sibling of the LLM entity-graph extract
+ * stage, gated off by contrast with it; that stage and its flag are gone, so the only
+ * writer of the graph tables on the ingest path is now this one. It parses the
  * page's authoritative markdown (`documents.metadata.raw_content`) for wikilinks and feeds
  * the SAME `graph_entities` / `graph_edges` store complementarily:
  *   - the page itself       -> one `type='wiki_page'` entity (node)

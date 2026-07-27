@@ -436,11 +436,15 @@ interface SetupWorkerDeps {
   readonly queue: PgBoss;
   readonly handler: (job: IngestJobPayload) => Promise<void>;
   /**
-   * ROADMAP-v8 M4 — a factory that builds a FRESH ingest handler (with its own per-job extraction
-   * usage sink) per job. When present, the work callback uses it per job under `Promise.allSettled`
-   * so concurrent jobs at `batchSize>1` never share the extraction usage sink (the extract-stage
-   * contract) AND one job's failure does not fail its siblings (EC-1). Absent → the sequential
-   * `handler` for-of path (byte-identical to the pre-M4 behavior).
+   * ROADMAP-v8 M4 — a factory that builds a FRESH ingest handler per job. When present, the
+   * work callback uses it per job under `Promise.allSettled` so one job's failure does not
+   * fail its siblings (EC-1). Absent → the sequential `handler` for-of path (byte-identical
+   * to the pre-M4 behavior).
+   *
+   * v9-M2 (ADR 0009): the ORIGINAL reason for the per-job factory was the LLM extract
+   * stage's shared-usage-sink race. That stage is deleted, so this no longer isolates a
+   * usage sink. The factory is kept for the surviving reason above — per-job failure
+   * isolation — and this note exists so the next reader does not go looking for the sink.
    */
   readonly handlerFactory?: () => (job: IngestJobPayload) => Promise<void>;
   /** ROADMAP-v8 M4 — pg-boss WorkOption batchSize (default 1 — the sequential default). */
@@ -470,9 +474,10 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
     JOB_NAMES.INGEST_DOCUMENT,
     { batchSize },
     async (jobs) => {
-      // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY with a
-      // FRESH handler (per-job extraction usage sink) per job — closing the extract-stage.ts:88-91
-      // contract so concurrent docs never share the sink.
+      // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY
+      // with a FRESH handler per job, so one job's failure is isolated from its siblings.
+      // (Its original driver — the deleted LLM extract stage's shared usage sink — is gone;
+      // see the handlerFactory docstring.)
       //
       // HONEST pg-boss v10 semantics (review CONC-M4-01): a batch work callback is completed
       // ALL-OR-NOTHING — pg-boss `complete(name, jobIds)` on return, `fail(name, jobIds, err)` on
@@ -819,8 +824,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       env: deps.env,
       logger,
       tokenBucket: sharedTokenBucket,
-      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY so the always-on wiki
-      // LINK-graph feed (source_type='wiki') runs even when LLM graph extraction is off.
+      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY: the wiki LINK-graph feed
+      // (source_type='wiki') is the only remaining writer of the graph tables on this path
+      // and has no flag of its own, so a conditional here would silently disable it.
       graphStore: createGraphStore(pool),
     });
     // Issue #86 — resolve the per-tier ingest metering sink (honors
