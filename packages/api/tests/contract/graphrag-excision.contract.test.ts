@@ -472,3 +472,36 @@ describe('T1.2 — the query router is removed', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// T2.1 — the graph and global retrievers are gone; the three survivors are not
+// ---------------------------------------------------------------------------
+
+describe('T2.1 — graph/global retrievers removed', () => {
+  it('graph_and_global_retriever_modules_are_absent', () => {
+    for (const f of [
+      'packages/core/src/domain/retrievers/graph-retriever.ts',
+      'packages/core/src/domain/retrievers/global-retriever.ts',
+    ]) {
+      expect(existsSync(resolve(REPO_ROOT, f)), f).toBe(false);
+    }
+  });
+
+  it('retrievers_barrel_does_not_export_graph_or_global_factories', async () => {
+    const barrel = (await import('@usetheo/rag/retrievers')) as Record<string, unknown>;
+    for (const name of ['createGraphRetriever', 'createGlobalRetriever', 'queryAnchors']) {
+      expect(barrel[name], name).toBeUndefined();
+    }
+  });
+
+  it('retrievers_barrel_still_exports_the_three_survivors', async () => {
+    const barrel = (await import('@usetheo/rag/retrievers')) as Record<string, unknown>;
+    for (const name of ['createVectorRetriever', 'createKeywordRetriever', 'createHybridRetriever']) {
+      expect(typeof barrel[name], name).toBe('function');
+    }
+  });
+
+  it('no_source_references_the_deleted_retriever_factories', () => {
+    expect(grepProductionSources(/\b(createGraphRetriever|createGlobalRetriever|queryAnchors)\b/)).toEqual([]);
+  });
+});
