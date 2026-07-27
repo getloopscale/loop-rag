@@ -315,6 +315,19 @@ export function buildDefaultStageExecutor(
             embedStage({ embedder, tokenBucket, embedKey }, ctx.chunked as ChunkedDoc, { signal }),
             deadline.expired,
           ]);
+        } catch (err) {
+          // Wiring-triad pillar (c) for the ceiling. NOT the duplicate-log anti-pattern
+          // (`error-handling.md § 5`): the worker's own catch logs only a FAILED-TRANSITION
+          // error and then re-throws the stage error to pg-boss, so nothing else in the
+          // process ever names WHY the stage ended. Without this line an operator sees a
+          // document in `failed` and no way to tell a hung provider from a bad payload.
+          if (err instanceof IngestStageDeadlineError) {
+            deps.logger.error(
+              { doc_id: doc.id, stage: 'embedding', reason: err.reason, deadline_ms: err.deadlineMs },
+              'ingest_stage_deadline',
+            );
+          }
+          throw err;
         } finally {
           // Timer + listener hygiene on EVERY path: a pending timer per in-flight job
           // keeps the event loop alive and retains the closure until it fires.
