@@ -18,14 +18,12 @@ import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
-import type { GraphExtractor } from '../extraction/index.js';
 import type { Grader } from '../graders/types.js';
-import type { GraphStore } from '../graph-store/index.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
 import type { QueryRewriter } from '../query-rewriter/types.js';
 import type { Reranker } from '../rerankers/types.js';
-import type { Retriever, RetrieverFallbackObserver } from '../retrievers/types.js';
+import type { Retriever } from '../retrievers/types.js';
 import type { WebSearch } from '../web-search/types.js';
 
 /** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
@@ -42,14 +40,6 @@ export interface PipelineDeps {
   chunker: Chunker<unknown>;
   embedder: Embedder;
   retriever: Retriever;
-  /** ROADMAP.md M19 (GraphRAG Stage 1): cheap graph extractor. When present AND
-   * `graphExtraction` is true, ingest extracts entities/edges into the graph store
-   * after chunks are committed (best-effort — a failure never aborts ingest). */
-  extractor?: GraphExtractor;
-  /** M19: the pgvector graph store the extractor upserts into. Paired with `extractor`. */
-  graphStore?: GraphStore;
-  /** M19: flag gating graph extraction. Off by default → ingest byte-identical to today. */
-  graphExtraction?: boolean;
   /** R2.2: optional reranker. When present AND QueryOptions.rerank is true,
    * runs post-retrieval reranking. When absent, reranking is skipped. */
   reranker?: Reranker;
@@ -105,7 +95,9 @@ export interface QueryOptions {
   /** Default 5. */
   top_k?: number;
   /** M23: retrieval algorithm selector threaded to the injected dispatching
-   * retriever (vector/keyword/hybrid/graph). Default 'vector' preserves every
+   * retriever. v9-M2 (ADR 0009): the accepted set is vector | keyword | hybrid —
+   * 'graph' and 'global' were removed and are now a typed 422 at the API boundary,
+   * so this comment no longer advertises them. Default 'vector' preserves every
    * existing caller. Reuses the retrieve-params strategy type (no new import). */
   strategy?: RetrieveParams['strategy'];
   filter?: RetrieveParams['filter'];
@@ -121,14 +113,6 @@ export interface QueryOptions {
   recency_bias?: boolean;
   /** M10: cap chunks per document (threaded to the retriever). */
   max_chunks_per_document?: number;
-  /**
-   * ROADMAP-v7 M5 — optional per-request observer forwarded to the retriever's `retrieve`
-   * so a transparent `graph`/`global` → vector fallback is visible to the pipeline caller
-   * (the `/v1/answers` + stream handlers meter it). Threaded through `correctiveRetrieve`
-   * → `queryImpl` so both the direct AND the corrective re-retrieve paths are covered.
-   * Default (absent) → byte-identical behavior. Privacy-clean (no query text).
-   */
-  onRetrieverFallback?: RetrieverFallbackObserver;
 }
 
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side

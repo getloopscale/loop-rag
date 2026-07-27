@@ -1,22 +1,31 @@
 /**
- * M23 T1.1 — the answers request contract accepts `strategy` (vector/keyword/hybrid/graph)
- * and the answer cache key discriminates by it. Mirrors the M22 retrievals-strategy.test.ts
- * (schema + OpenAPI drift guard). The full HTTP path is proven by dogfood s016-answers-strategy.
+ * ROADMAP-v9 M2 T1.1 — the answers request contract REJECTS `strategy: 'graph'` and
+ * `'global'` (ADR 0009), keeps the vector default, and the answer cache key still
+ * discriminates by the three surviving strategies.
  */
 import { answerCacheKey } from '@usetheo/rag/caches';
+import { REMOVED_STRATEGY_MESSAGE } from '@usetheo/rag/contract/retrieval';
 import { describe, expect, it } from 'vitest';
 
 import { AnswerRequestSchema, answersRouteDefs } from './answers.js';
 import { RetrievalRequestSchema } from './retrievals.js';
 
-describe('AnswerRequestSchema — strategy (M23 T1.1)', () => {
-  it('accepts strategy: graph', () => {
+describe('AnswerRequestSchema — removed strategies', () => {
+  it('rejects strategy: graph with a message naming the removal', () => {
     const r = AnswerRequestSchema.safeParse({ collection_id: 'col_1', question: 'q', strategy: 'graph' });
-    expect(r.success).toBe(true);
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toBe(REMOVED_STRATEGY_MESSAGE);
+    expect(r.error?.issues[0]?.path).toEqual(['strategy']);
   });
 
-  it('accepts every strategy and rejects unknown', () => {
-    for (const s of ['vector', 'keyword', 'hybrid', 'graph', 'global'] as const) {
+  it('rejects strategy: global with a message naming the removal', () => {
+    const r = AnswerRequestSchema.safeParse({ collection_id: 'col_1', question: 'q', strategy: 'global' });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toBe(REMOVED_STRATEGY_MESSAGE);
+  });
+
+  it('accepts the three surviving strategies and rejects unknown', () => {
+    for (const s of ['vector', 'keyword', 'hybrid'] as const) {
       expect(AnswerRequestSchema.safeParse({ collection_id: 'col_1', question: 'q', strategy: s }).success).toBe(true);
     }
     expect(AnswerRequestSchema.safeParse({ collection_id: 'col_1', question: 'q', strategy: 'ftp' }).success).toBe(false);
@@ -28,42 +37,36 @@ describe('AnswerRequestSchema — strategy (M23 T1.1)', () => {
     if (r.success) expect(r.data.strategy).toBe('vector');
   });
 
-  // T1.1 drift guard: the hand-written OpenAPI enum (answersRouteDefs) must accept 'graph'
-  // too — else the documented contract drifts from the runtime AnswerRequestSchema.
-  it('the OpenAPI route schema accepts strategy: graph (no enum drift)', () => {
+  it('the OpenAPI route schema also rejects the removed strategies (no enum drift)', () => {
     const schema = (answersRouteDefs[0] as { request: { body: { content: Record<string, { schema: { safeParse: (v: unknown) => { success: boolean } } }> } } })
       .request.body.content['application/json']!.schema;
-    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'graph' }).success).toBe(true);
+    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'graph' }).success).toBe(false);
+    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'global' }).success).toBe(false);
+    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'hybrid' }).success).toBe(true);
     expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'ftp' }).success).toBe(false);
   });
 });
 
-describe('answerCacheKey — strategy discrimination (M23 T1.1 / D2)', () => {
+describe('answerCacheKey — strategy discrimination survives the narrowing', () => {
   const base = { workspaceId: 'ws_1', collectionId: 'col_1', epoch: 1, query: 'q', top_k: 5 };
 
-  it('produces distinct keys for graph vs vector (all else equal)', () => {
-    const graph = answerCacheKey({ ...base, strategy: 'graph' });
-    const vector = answerCacheKey({ ...base, strategy: 'vector' });
-    expect(graph.key).not.toBe(vector.key);
-  });
-
-  // ROADMAP-v5 M2: a global answer must never be served for a vector/graph request.
-  it('produces a distinct key for global (all else equal)', () => {
-    const global = answerCacheKey({ ...base, strategy: 'global' });
-    expect(global.key).not.toBe(answerCacheKey({ ...base, strategy: 'vector' }).key);
-    expect(global.key).not.toBe(answerCacheKey({ ...base, strategy: 'graph' }).key);
+  it('produces a distinct key for each surviving strategy', () => {
+    const keys = (['vector', 'keyword', 'hybrid'] as const).map((s) => answerCacheKey({ ...base, strategy: s }).key);
+    expect(new Set(keys).size).toBe(3);
   });
 });
 
-// M23 T2.1 (gap #8) — the answer-path strategy enum MUST match the retrieval-path
-// enum: both accept the same set and reject the same unknowns (no cross-surface drift).
-describe('answer/retrieval strategy parity (M23 T2.1)', () => {
-  it('both request schemas accept the same strategy set and reject unknown', () => {
-    for (const s of ['vector', 'keyword', 'hybrid', 'graph', 'global'] as const) {
+// The answer-path strategy enum MUST match the retrieval-path enum: both accept the
+// same set and reject the same values (no cross-surface drift).
+describe('answer/retrieval strategy parity', () => {
+  it('both request schemas accept the same three and reject the same removals', () => {
+    for (const s of ['vector', 'keyword', 'hybrid'] as const) {
       expect(AnswerRequestSchema.safeParse({ collection_id: 'c', question: 'q', strategy: s }).success).toBe(true);
       expect(RetrievalRequestSchema.safeParse({ collection_id: 'c', query: 'q', strategy: s }).success).toBe(true);
     }
-    expect(AnswerRequestSchema.safeParse({ collection_id: 'c', question: 'q', strategy: 'ftp' }).success).toBe(false);
-    expect(RetrievalRequestSchema.safeParse({ collection_id: 'c', query: 'q', strategy: 'ftp' }).success).toBe(false);
+    for (const s of ['graph', 'global', 'ftp'] as const) {
+      expect(AnswerRequestSchema.safeParse({ collection_id: 'c', question: 'q', strategy: s }).success).toBe(false);
+      expect(RetrievalRequestSchema.safeParse({ collection_id: 'c', query: 'q', strategy: s }).success).toBe(false);
+    }
   });
 });

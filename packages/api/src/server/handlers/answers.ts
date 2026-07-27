@@ -39,12 +39,9 @@ import { type Answer, AnswerSchema } from '@usetheo/rag/contract/answer';
 import { RetrievalStrategySchema } from '@usetheo/rag/contract/retrieval';
 import type { Embedder } from '@usetheo/rag/embedders';
 import type { Pipeline } from '@usetheo/rag/pipeline';
-import type { QueryClassifier } from '@usetheo/rag/query-classifier';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
-import type { RetrieverFallbackObserver } from '../providers/retriever-selection.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
@@ -67,9 +64,9 @@ export const AnswerRequestSchema = z
   .object({
     question: z.string().max(8192),
     collection_id: z.string().min(1),
-    // M23: retriever selection on the ask path, identical enum to /v1/retrievals.
-    // Default 'vector' → existing callers unchanged; graph + global fail-close to vector
-    // via the injected dispatcher (createDispatchingRetriever + graphWithVectorFallback).
+    // Retriever selection on the ask path, identical enum to /v1/retrievals.
+    // Default 'vector' → existing callers unchanged. v9-M2 (ADR 0009): 'graph' and
+    // 'global' were REMOVED; the schema rejects them with REMOVED_STRATEGY_MESSAGE.
     strategy: RetrievalStrategySchema.default('vector'),
     top_k: z.number().int().min(1).max(50).default(5),
     // r4-api-reranking: opt-in cross-encoder reranking (R2.2). Default false →
@@ -114,10 +111,6 @@ export interface AnswersRoutesDeps {
    * version) folded into the answer-cache key so a model/prompt change never
    * serves a stale-model answer. Defaults to a provider+version tag in app.ts. */
   readonly answerModelTag?: string;
-  /** ROADMAP-v7 M0 query router: when present (THEORAG_QUERY_ROUTER on), a request
-   * that OMITS `strategy` has its strategy auto-selected from the question class
-   * (global_sensemaking → 'global'). Absent → the router is a no-op (byte-identical). */
-  readonly queryClassifier?: QueryClassifier;
   /** r4-api-observability / ROADMAP-v7 M5: structured logger for the retriever-fallback
    * log line (shared with the streaming sibling). Absent → the fallback is metered on the
    * analytics event only (no log). */
@@ -147,7 +140,7 @@ const oaErr = oz.object({ error: oz.string() }).passthrough();
 export const answersRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional().openapi({ description: 'M23: retriever selection on the ask path (vector/keyword/hybrid/graph/global). Default vector. graph + global fail-close to vector when the graph store is empty or traversal errors.' }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection on the ask path (vector/keyword/hybrid). Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 naming the removal." }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
     responses: {
       200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `THEORAG_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `THEORAG_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
@@ -194,19 +187,9 @@ export function registerAnswersRoutes(
       return jsonErr(c, 400, { error: 'empty_question' });
     }
 
-    // ROADMAP-v7 M0 — query router: when enabled AND the caller OMITTED `strategy`, classify the
-    // question and auto-select one (global_sensemaking → 'global'; else keep the default). Explicit
-    // strategy always wins; a classifier error fails soft to the default (ADR-M0-2/M0-3). Computed
-    // BEFORE the cache key so the effective strategy discriminates the cache (a global answer must
-    // never be served for a vector key).
-    const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
-    const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.question);
-    const effectiveStrategy = routerDecision.strategy ?? req.strategy;
-    // v7 M5 — the privacy-clean router-decision trace for a CACHE HIT, present ONLY when the router
-    // ran (off / explicit strategy → undefined → omitted → byte-identical, ADR-M5-5). A cache hit
-    // SKIPS retrieval, so there is no retriever fallback to observe on that path (undefined). The
-    // LIVE path rebuilds the trace WITH the observed retriever fallback (below).
-    const cachedRouterTrace = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
+    // v9-M2 (ADR D7): the query router is removed. The caller's strategy (or the schema
+    // default 'vector') IS the effective strategy — no intercept, no per-request classify call.
+    const effectiveStrategy = req.strategy;
 
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
@@ -275,8 +258,6 @@ export function registerAnswersRoutes(
               ...valid.data,
               trace_id: makeId('trc'),
               updated_at: new Date().toISOString(),
-              // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-              ...(cachedRouterTrace !== undefined ? { router: cachedRouterTrace } : {}),
             });
           }
           // invalid shape → fall through to live (treat as miss).
@@ -344,29 +325,16 @@ export function registerAnswersRoutes(
               });
               return c.json({
                 ...valid.data,
-                // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-                ...(cachedRouterTrace !== undefined ? { router: cachedRouterTrace } : {}),
               });
             }
           }
         }
       }
 
-      // ROADMAP-v7 M5 — per-request retriever-fallback recorder. Threaded into the pipeline via
-      // AnswerOptions.onRetrieverFallback → queryImpl → the dispatcher's graph/global→vector
-      // fallback, so the previously-unobservable answer-path fallback is now VISIBLE. Request-scoped
-      // (never shared). Params typed to the core observer contract (`string`); the dispatcher only
-      // ever supplies `from ∈ {'graph','global'}` + a `RetrieverFallbackReason`.
-      let retrieverFallback: { from: string; reason: string } | undefined;
-      const onRetrieverFallback: RetrieverFallbackObserver = (from, reason): void => {
-        retrieverFallback = { from, reason };
-        // Structured, privacy-clean log (NO question text) so ops see the fallback on the answer path.
-        deps.logger?.info({ from, reason }, 'retriever_fallback');
-      };
       const answer = await pipeline.answer(req.question, {
         top_k: req.top_k,
-        // M23 — honor the selected retriever; the pipeline's dispatcher routes it
-        // (graph + global fail-close to vector). Default 'vector' via the schema.
+        // Honor the selected retriever; the pipeline's dispatcher routes it.
+        // Default 'vector' via the schema.
         strategy: effectiveStrategy,
         collection: req.collection_id,
         // issue #61 — 2nd-layer tenant isolation from the resolved Principal (never the body).
@@ -381,8 +349,6 @@ export function registerAnswersRoutes(
         self_check: req.self_check,
         corrective: req.corrective,
         corrective_web_fallback: req.corrective_web_fallback,
-        // v7 M5 — observe a graph/global→vector fallback inside the pipeline's retrieve stage.
-        onRetrieverFallback,
       });
       const liveLatency = Date.now() - startedAt;
       // Store on miss (fail-open). Persist the baseline latency for EC-4.
@@ -419,24 +385,9 @@ export function registerAnswersRoutes(
         completion_tokens: answer.usage?.completion_tokens,
         total_tokens: answer.usage?.total_tokens,
         cache_hit: false,
-        // v7 M0 — the router decision, when it ran (absent when the router is off or the caller was explicit).
-        ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
-        // v7 M0/M5 — the fallback is VISIBLE + carries a reason (parity with /v1/retrievals). Priority:
-        // a RETRIEVER fallback (M5 — graph/global→vector, now observable on the answer path) reports its
-        // reason; else the M0 classifier-error fallback reports `classifier_error`. Either fires one flag.
-        ...(retrieverFallback !== undefined
-          ? { query_router_fallback: true, query_router_fallback_reason: retrieverFallback.reason }
-          : routerDecision.fallback === true
-            ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
-            : {}),
       });
-      // v7 M5 — rebuild the trace WITH the observed retriever fallback so the response
-      // `router.fell_back` / `router.reason` reflect a graph/global→vector fallback on the answer path.
-      const liveRouterTrace = buildRouterTrace(routerDecision, effectiveStrategy, retrieverFallback);
       return c.json({
         ...answer,
-        // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-        ...(liveRouterTrace !== undefined ? { router: liveRouterTrace } : {}),
       });
     } catch (err) {
       const mapped = mapDomainErrorToResponse(c, err);

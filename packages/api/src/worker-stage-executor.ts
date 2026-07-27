@@ -27,15 +27,10 @@ import {
   chunkStage,
   embedStage,
   storeStage,
-  extractStage,
   wikiLinkStage,
-  communitiesStage,
-  communityReportsStage,
+  type WikiLinkStageDeps,
   type ChunkedDoc,
-  type CommunitiesStageDeps,
-  type CommunityReportsStageDeps,
   type EmbeddedDoc,
-  type ExtractStageDeps,
   type ParsedDoc,
 } from '@usetheo/rag/pipeline';
 import type { Pool } from 'pg';
@@ -65,45 +60,11 @@ export interface BuildDefaultStageExecutorDeps {
    */
   readonly embedder?: Embedder;
   /**
-   * M22 (#99, D2) — cheap graph extraction (M19), flag-gated + best-effort. When
-   * `graphExtraction` is true AND both `extractor` + `graphStore` are present, the
-   * 'storing' stage extracts entities/edges into the graph store AFTER chunks commit,
-   * so `strategy:'graph'` has data. A failure NEVER aborts ingest (the graph is a
-   * derived index). Off by default → ingest byte-identical.
+   * The entity-graph store. v9-M2 (ADR 0009): the GraphRAG extraction stage is removed;
+   * the ONLY remaining writer is the always-on OKF wiki link stage below, which is
+   * ungated — so this dep must stay optional-but-supplied, never flag-conditional.
    */
-  readonly extractor?: ExtractStageDeps['extractor'];
-  /** ROADMAP-v6 M0: true when `extractor` is the LLM extractor — gates the
-   * `graph_extraction_llm_*` runtime metric. Purely observational. */
-  readonly graphExtractionLlm?: boolean;
-  /** ROADMAP-v6 M1: the extraction cache key + fail-closed ceiling + usage ref
-   * (all present only on the LLM path — the stage caches + meters when they are). */
-  readonly extractionCacheKey?: ExtractStageDeps['cacheKey'];
-  readonly extractionTokenCap?: ExtractStageDeps['tokenCap'];
-  readonly extractionLastUsage?: ExtractStageDeps['lastUsage'];
-  readonly graphStore?: ExtractStageDeps['graphStore'];
-  readonly graphExtraction?: boolean;
-  /**
-   * ROADMAP-v5.md M0 — community detection (Louvain over the entity graph), flag-gated
-   * + best-effort. When `graphCommunities` is true AND `communityStore` is present, the
-   * 'storing' stage clusters the (workspace, collection) graph into `graph_communities`
-   * AFTER extraction, so M1/M2 (global-sensemaking) have community structure. A failure
-   * NEVER aborts ingest (communities are a derived index). Off by default. Requires graph
-   * extraction to be on (there is nothing to cluster otherwise).
-   */
-  readonly communityStore?: CommunitiesStageDeps['communityStore'];
-  readonly graphCommunities?: boolean;
-  readonly communitySeed?: string;
-  /**
-   * ROADMAP-v5.md M1 — metered LLM community-report generation, flag-gated + best-effort.
-   * When `graphCommunityReports` is true AND `llmProvider` + `embedder` are present, the
-   * 'storing' stage generates (or sha-reuses) a report + embedding per community AFTER
-   * detection. First ingest-path LLM caller (relaxes the worker-never-LLM convention). A
-   * failure NEVER aborts ingest. `reportsTokenCap` halts generation fail-closed.
-   */
-  readonly llmProvider?: CommunityReportsStageDeps['llmProvider'];
-  readonly reportEmbedder?: CommunityReportsStageDeps['embedder'];
-  readonly graphCommunityReports?: boolean;
-  readonly reportsTokenCap?: number;
+  readonly graphStore?: WikiLinkStageDeps['graphStore'];
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -299,7 +260,7 @@ export function buildDefaultStageExecutor(
         );
 
         // Open Wiki / OKF (2026) — deterministic wiki LINK-graph feed. ALWAYS-ON for
-        // wiki pages (NOT gated on graphExtraction): parses the page's wikilinks into
+        // wiki pages (UNGATED — this is the graph's only writer now): parses the page's wikilinks into
         // `wiki_page` nodes + `wiki_link` edges in the SAME graph store, complementary
         // to the LLM entity-graph. Zero LLM, best-effort — a failure NEVER aborts ingest
         // (the chunks are committed; the graph is a derived index). Sidesteps #121.
@@ -318,95 +279,6 @@ export function buildDefaultStageExecutor(
           }
         }
 
-        // M22 (#99, D2) — cheap graph extraction AFTER store (needs persisted chunk ids),
-        // flag-gated + best-effort. A failure NEVER aborts ingest: the chunks are committed;
-        // the graph is a derived index. Mirrors pipeline/ingest.ts:133.
-        if (
-          stored.aborted !== true &&
-          deps.graphExtraction === true &&
-          deps.extractor !== undefined &&
-          deps.graphStore !== undefined
-        ) {
-          try {
-            const extractResult = await extractStage(
-              {
-                extractor: deps.extractor,
-                graphStore: deps.graphStore,
-                pool: deps.pool,
-                ...(deps.extractionCacheKey !== undefined ? { cacheKey: deps.extractionCacheKey } : {}),
-                ...(deps.extractionTokenCap !== undefined ? { tokenCap: deps.extractionTokenCap } : {}),
-                ...(deps.extractionLastUsage !== undefined ? { lastUsage: deps.extractionLastUsage } : {}),
-              },
-              { doc_id: doc.id, collection_id: doc.collection_id },
-            );
-            // ROADMAP-v6 M0/M1 — when the LLM extractor is active, emit its counts +
-            // cache/token metrics (wiring pillar c). Off/heuristic path is unaffected.
-            if (deps.graphExtractionLlm === true) {
-              deps.logger.info(
-                {
-                  docId: doc.id,
-                  graph_extraction_llm_entities: extractResult.entity_count,
-                  graph_extraction_llm_edges: extractResult.edge_count,
-                  graph_extraction_llm_generated: extractResult.generated ?? 0,
-                  graph_extraction_llm_reused: extractResult.reused ?? 0,
-                  // ROADMAP-v8 M4 (review XV-1): the sha-cache hit-rate as a production-observable
-                  // runtime metric (null when 0 chunks) — closes DoD-3 "reported" at runtime.
-                  graph_extraction_llm_cache_hit_rate: extractResult.cache_hit_rate ?? null,
-                  graph_extraction_llm_tokens: extractResult.tokensUsed ?? 0,
-                  graph_extraction_llm_halted: extractResult.halted ?? false,
-                },
-                '[graph-extract-llm] extracted',
-              );
-            }
-            // ROADMAP-v5.md M0 — cluster the graph into communities AFTER extraction,
-            // flag-gated + best-effort. Emits `graph_communities_detected` (wiring pillar c).
-            if (deps.graphCommunities === true && deps.communityStore !== undefined) {
-              const { community_count } = await communitiesStage(
-                {
-                  communityStore: deps.communityStore,
-                  pool: deps.pool,
-                  ...(deps.communitySeed !== undefined ? { seed: deps.communitySeed } : {}),
-                },
-                { doc_id: doc.id, collection_id: doc.collection_id },
-              );
-              deps.logger.info(
-                { docId: doc.id, graph_communities_detected: community_count },
-                '[graph-communities] detected',
-              );
-              // ROADMAP-v5.md M1 — generate (or sha-reuse) a metered report + embedding
-              // per community AFTER detection. Best-effort; a failure never aborts ingest.
-              if (
-                deps.graphCommunityReports === true &&
-                deps.communityStore !== undefined &&
-                deps.llmProvider !== undefined &&
-                deps.reportEmbedder !== undefined
-              ) {
-                const rep = await communityReportsStage(
-                  {
-                    communityStore: deps.communityStore,
-                    llmProvider: deps.llmProvider,
-                    embedder: deps.reportEmbedder,
-                    pool: deps.pool,
-                    ...(deps.reportsTokenCap !== undefined ? { tokenCap: deps.reportsTokenCap } : {}),
-                  },
-                  { doc_id: doc.id, collection_id: doc.collection_id },
-                );
-                deps.logger.info(
-                  {
-                    docId: doc.id,
-                    graph_community_reports_generated: rep.generated,
-                    graph_community_reports_reused: rep.reused,
-                    graph_community_reports_tokens: rep.tokensUsed,
-                    graph_community_reports_halted: rep.halted,
-                  },
-                  '[graph-community-reports] generated',
-                );
-              }
-            }
-          } catch (err) {
-            deps.logger.error({ err, docId: doc.id }, '[graph-extract] failed; chunks stored, graph skipped');
-          }
-        }
         const nextCtx: PipelineCtx = {
           ...ctx,
           stored,

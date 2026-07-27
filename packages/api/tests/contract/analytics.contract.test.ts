@@ -48,11 +48,6 @@ const sampleSummary: AnalyticsSummary = {
   totals: { retrievals: 42, answers: 17, empty_retrieval_rate: 0.1 },
   latency: { p50_ms: 30, p95_ms: 120 },
   confidence: { high: 10, medium: 5, low: 2 },
-  router: {
-    class_volume: { global_sensemaking: 7, local_fact: 5, multi_hop: 2 },
-    fallback_rate: 0.05,
-    auto_global_success_rate: 0.9,
-  },
 };
 
 describe('GET /v1/analytics (M5 T4.1)', () => {
@@ -110,7 +105,6 @@ describe('GET /v1/analytics (M5 T4.1)', () => {
       totals: { retrievals: 0, answers: 0, empty_retrieval_rate: 0 },
       latency: { p50_ms: 0, p95_ms: 0 },
       confidence: { high: 0, medium: 0, low: 0 },
-      router: { class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 },
     };
     const { sink } = makeSink(zeros);
     const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
@@ -138,15 +132,14 @@ describe('GET /v1/analytics (M5 T4.1)', () => {
     expect(calls[0]!.ws).toBe(WS);
   });
 
-  it('test_analytics_surfaces_router_counters (v7 M5)', async () => {
-    // The three dashboard counters flow through /v1/analytics unchanged.
+  it('test_analytics_response_carries_no_router_block (v9-M2 review round)', async () => {
+    // The ROADMAP-v7 M5 counters were removed with their producers (ADR 0009). A required
+    // response field pinned at {}/0 cannot be distinguished from a healthy one — the exact
+    // silent-degradation pattern this milestone exists to remove.
     const { sink } = makeSink(sampleSummary);
     const app = createApp({ authVerifier: roleVerifier, analyticsSink: sink });
     const res = await app.request('/v1/analytics', { headers: bearer('member') });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as AnalyticsSummary;
-    expect(body.router.class_volume).toEqual({ global_sensemaking: 7, local_fact: 5, multi_hop: 2 });
-    expect(body.router.fallback_rate).toBe(0.05);
-    expect(body.router.auto_global_success_rate).toBe(0.9);
+    expect(await res.json()).not.toHaveProperty('router');
   });
 });

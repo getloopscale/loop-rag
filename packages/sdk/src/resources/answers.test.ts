@@ -82,7 +82,7 @@ describe('Answers corrective (M1)', () => {
   });
 });
 
-describe('Answers strategy (M23)', () => {
+describe('Answers strategy', () => {
   it('create sends strategy in the body', async () => {
     let body: unknown;
     const fetch: FetchLike = async (_u, init) => {
@@ -90,8 +90,8 @@ describe('Answers strategy (M23)', () => {
       return new Response(JSON.stringify({ id: 'a1' }), { status: 200 });
     };
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
-    await c.answers.create({ question: 'q', collection_id: 'c1', strategy: 'graph' });
-    expect(JSON.parse(body as string)).toMatchObject({ strategy: 'graph' });
+    await c.answers.create({ question: 'q', collection_id: 'c1', strategy: 'hybrid' });
+    expect(JSON.parse(body as string)).toMatchObject({ strategy: 'hybrid' });
   });
 
   it('stream sends strategy in the body', async () => {
@@ -101,7 +101,7 @@ describe('Answers strategy (M23)', () => {
       return new Response(sseBody([DELTA, DONE]), { status: 200 });
     };
     const c = new RagClient({ apiKey: 'k', baseURL: 'http://h', fetch });
-    for await (const _d of c.answers.stream({ question: 'q', collection_id: 'c1', strategy: 'graph' })) void _d;
-    expect(JSON.parse(body as string)).toMatchObject({ strategy: 'graph' });
+    for await (const _d of c.answers.stream({ question: 'q', collection_id: 'c1', strategy: 'hybrid' })) void _d;
+    expect(JSON.parse(body as string)).toMatchObject({ strategy: 'hybrid' });
   });
 });

@@ -42,9 +42,6 @@ export async function queryImpl(
         // issue #61 — thread the tenant workspace into the retriever's chunk SELECT.
         ...(opts.workspaceId && { workspaceId: opts.workspaceId }),
       },
-      // ROADMAP-v7 M5 — forward the fallback observer so a graph/global→vector
-      // fallback is visible on the answer path (undefined → unobserved, as before).
-      opts.onRetrieverFallback,
     );
 
     // R2.2: optional reranking post-retrieval

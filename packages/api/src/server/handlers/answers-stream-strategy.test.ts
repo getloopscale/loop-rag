@@ -53,9 +53,9 @@ describe('pumpAnswerStream — strategy (M23 T1.2)', () => {
   it('forwards strategy to pipeline.answerStream', async () => {
     const { pipeline, opts } = capturingPipeline([CITATIONS, DELTA, DONE]);
     const { writer } = fakeWriter();
-    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x', strategy: 'graph' };
+    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x', strategy: 'hybrid' };
     await pumpAnswerStream(writer, pipeline, req);
-    expect(opts()?.strategy).toBe('graph');
+    expect(opts()?.strategy).toBe('hybrid');
   });
 
   it('emits a clean ordered sequence with no error frame (fail-closed never corrupts the stream)', async () => {
@@ -64,17 +64,20 @@ describe('pumpAnswerStream — strategy (M23 T1.2)', () => {
     // clean citations→delta→done sequence — no 'error' frame, correct order.
     const { pipeline } = capturingPipeline([CITATIONS, DELTA, DONE]);
     const { writer, frames } = fakeWriter();
-    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x', strategy: 'graph' };
+    const req: AnswerStreamRequest = { question: 'q', top_k: 5, collection_id: 'col_x', strategy: 'hybrid' };
     await pumpAnswerStream(writer, pipeline, req);
     expect(frames.map((f) => f.event)).toEqual(['citations', 'delta', 'done']);
     expect(frames.some((f) => f.event === 'error')).toBe(false);
   });
 
-  // T1.2 drift guard: the streaming OpenAPI enum must accept 'graph' too.
-  it('the streaming OpenAPI route schema accepts strategy: graph (no enum drift)', () => {
+  // Drift guard: the streaming OpenAPI enum is an INDEPENDENT declaration (it cannot
+  // import RetrievalStrategySchema), so it must be asserted to reject the removals too.
+  it('the streaming OpenAPI route schema rejects the removed strategies (no enum drift)', () => {
     const schema = (answersStreamRouteDefs[0] as { request: { body: { content: Record<string, { schema: { safeParse: (v: unknown) => { success: boolean } } }> } } })
       .request.body.content['application/json']!.schema;
-    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'graph' }).success).toBe(true);
+    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'graph' }).success).toBe(false);
+    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'global' }).success).toBe(false);
+    expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'hybrid' }).success).toBe(true);
     expect(schema.safeParse({ question: 'q', collection_id: 'col_1', strategy: 'ftp' }).success).toBe(false);
   });
 });
