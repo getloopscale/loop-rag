@@ -16,7 +16,7 @@
  *   T3.2 — the three dependencies are gone from manifest AND lockfile
  *   T3.3 — no eval/dogfood asset references a removed strategy
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -44,6 +44,36 @@ const FALSIFICATION_DENIAL_HEADING = '## Why this is NOT a falsification';
 
 function readAdr0009(): string {
   return readFileSync(ADR_0009, 'utf8');
+}
+
+/** Every production `.ts` under each package's `src` tree (tests excluded). */
+function productionSources(): string[] {
+  const roots = ['core', 'api', 'mcp', 'sdk'].map((p) => resolve(REPO_ROOT, 'packages', p, 'src'));
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    if (!existsSync(dir)) return;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = resolve(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.name.endsWith('.ts') && !e.name.includes('.test.')) out.push(full);
+    }
+  };
+  for (const r of roots) walk(r);
+  return out;
+}
+
+/** `file:line` for every production source line matching `re`. */
+function grepProductionSources(re: RegExp, extraFiles: readonly string[] = []): string[] {
+  const hits: string[] = [];
+  for (const f of [...productionSources(), ...extraFiles.map((p) => resolve(REPO_ROOT, p))]) {
+    if (!existsSync(f)) continue;
+    readFileSync(f, 'utf8')
+      .split('\n')
+      .forEach((line, i) => {
+        if (re.test(line)) hits.push(`${f.slice(REPO_ROOT.length + 1)}:${i + 1}`);
+      });
+  }
+  return hits;
 }
 
 describe('T0.1 — ADR 0009 supersedes ADR 0006 on carrying-cost grounds', () => {
@@ -342,6 +372,103 @@ describe('T1.1 — strategy enum narrowed to three, graph/global rejected 422', 
     for (const f of files) {
       const src = readFileSync(resolve(REPO_ROOT, f), 'utf8');
       expect(src, `${f} still declares 'graph' as a strategy`).not.toMatch(/'vector',\s*'keyword',\s*'hybrid',\s*'graph'/);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T1.2 — the query router is gone end to end (ADR D7)
+// ---------------------------------------------------------------------------
+
+describe('T1.2 — the query router is removed', () => {
+  let collectionsRepo: ReturnType<typeof createInMemoryCollectionsRepository>;
+  let seedCollectionId: string;
+
+  beforeEach(async () => {
+    collectionsRepo = createInMemoryCollectionsRepository();
+    const created = await collectionsRepo.create('default', { name: 'seed', metadata: {} });
+    seedCollectionId = created.id;
+  });
+
+  function makeApp() {
+    return createApp({
+      collectionsRepository: collectionsRepo,
+      retriever: makeStubRetriever(),
+      embedder: createStubEmbedder({ dimensions: 1536 }),
+      pipeline: makeStubPipeline(),
+    });
+  }
+
+  it('query_classifier_subpath_is_not_exported', () => {
+    const manifest = JSON.parse(readFileSync(resolve(REPO_ROOT, 'packages/core/package.json'), 'utf8')) as {
+      exports: Record<string, unknown>;
+    };
+    expect(Object.keys(manifest.exports)).not.toContain('./query-classifier');
+    // D5 guard — the reranking subpath is NOT collateral damage.
+    expect(Object.keys(manifest.exports)).toContain('./rerankers');
+  });
+
+  it('query_classifier_module_is_absent', () => {
+    expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/query-classifier'))).toBe(false);
+    expect(existsSync(resolve(REPO_ROOT, 'packages/api/src/server/providers/query-router.ts'))).toBe(false);
+    expect(existsSync(resolve(REPO_ROOT, 'packages/api/src/server/providers/query-classifier-selection.ts'))).toBe(false);
+  });
+
+  it('no_production_source_references_the_router_flag', () => {
+    const hits = grepProductionSources(/LOOPKNOWLEDGE_QUERY_ROUTER/);
+    expect(hits).toEqual([]);
+  });
+
+  it('no_production_source_references_the_router_symbols', () => {
+    const hits = grepProductionSources(/\b(routerPolicy|QueryClassifier|routeStrategy|buildRouterTrace)\b/);
+    expect(hits).toEqual([]);
+  });
+
+  it('selectReranker_is_still_wired_in_app', () => {
+    // D5 guard: the router removal must not reach the reranking composition.
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/app.ts'), 'utf8');
+    expect((src.match(/selectReranker/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('answers_response_has_no_router_block', async () => {
+    const res = await makeApp().request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'hi', collection_id: seedCollectionId }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('router');
+  });
+
+  it('retrievals_response_has_no_router_block', async () => {
+    const res = await makeApp().request('/v1/retrievals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'hi', collection_id: seedCollectionId }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('router');
+  });
+
+  it('answers_still_answers_without_a_classifier', async () => {
+    const res = await makeApp().request('/v1/answers', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ question: 'hi', collection_id: seedCollectionId }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { answer?: string };
+    expect(body.answer).toBeTruthy();
+  });
+
+  it('no_npm_script_points_at_a_deleted_eval_file', () => {
+    const manifest = JSON.parse(readFileSync(resolve(REPO_ROOT, 'packages/core/package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    for (const [name, cmd] of Object.entries(manifest.scripts)) {
+      for (const m of cmd.matchAll(/(eval\/[\w.-]+\.ts)/g)) {
+        expect(existsSync(resolve(REPO_ROOT, 'packages/core', m[1]!)), `script "${name}" -> ${m[1]}`).toBe(true);
+      }
     }
   });
 });

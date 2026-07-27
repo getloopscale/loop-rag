@@ -39,11 +39,9 @@ import { type Answer, AnswerSchema } from 'looprag/contract/answer';
 import { RetrievalStrategySchema } from 'looprag/contract/retrieval';
 import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
-import type { QueryClassifier } from 'looprag/query-classifier';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { buildRouterTrace, routeStrategy } from '../providers/query-router.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
@@ -113,10 +111,6 @@ export interface AnswersRoutesDeps {
    * version) folded into the answer-cache key so a model/prompt change never
    * serves a stale-model answer. Defaults to a provider+version tag in app.ts. */
   readonly answerModelTag?: string;
-  /** ROADMAP-v7 M0 query router: when present (LOOPKNOWLEDGE_QUERY_ROUTER on), a request
-   * that OMITS `strategy` has its strategy auto-selected from the question class
-   * (global_sensemaking → 'global'). Absent → the router is a no-op (byte-identical). */
-  readonly queryClassifier?: QueryClassifier;
   /** r4-api-observability / ROADMAP-v7 M5: structured logger for the retriever-fallback
    * log line (shared with the streaming sibling). Absent → the fallback is metered on the
    * analytics event only (no log). */
@@ -193,19 +187,9 @@ export function registerAnswersRoutes(
       return jsonErr(c, 400, { error: 'empty_question' });
     }
 
-    // ROADMAP-v7 M0 — query router: when enabled AND the caller OMITTED `strategy`, classify the
-    // question and auto-select one (global_sensemaking → 'global'; else keep the default). Explicit
-    // strategy always wins; a classifier error fails soft to the default (ADR-M0-2/M0-3). Computed
-    // BEFORE the cache key so the effective strategy discriminates the cache (a global answer must
-    // never be served for a vector key).
-    const callerOmittedStrategy = (body as { strategy?: unknown }).strategy === undefined;
-    const routerDecision = await routeStrategy(deps.queryClassifier, callerOmittedStrategy, req.question);
-    const effectiveStrategy = routerDecision.strategy ?? req.strategy;
-    // v7 M5 — the privacy-clean router-decision trace for a CACHE HIT, present ONLY when the router
-    // ran (off / explicit strategy → undefined → omitted → byte-identical, ADR-M5-5). A cache hit
-    // SKIPS retrieval, so there is no retriever fallback to observe on that path (undefined). The
-    // LIVE path rebuilds the trace WITH the observed retriever fallback (below).
-    const cachedRouterTrace = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
+    // v9-M2 (ADR D7): the query router is removed. The caller's strategy (or the schema
+    // default 'vector') IS the effective strategy — no intercept, no per-request classify call.
+    const effectiveStrategy = req.strategy;
 
     const collection = await deps.collectionsRepo.get(getPrincipal(c).workspaceId, req.collection_id);
     if (collection === undefined) {
@@ -274,8 +258,6 @@ export function registerAnswersRoutes(
               ...valid.data,
               trace_id: makeId('trc'),
               updated_at: new Date().toISOString(),
-              // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-              ...(cachedRouterTrace !== undefined ? { router: cachedRouterTrace } : {}),
             });
           }
           // invalid shape → fall through to live (treat as miss).
@@ -343,8 +325,6 @@ export function registerAnswersRoutes(
               });
               return c.json({
                 ...valid.data,
-                // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-                ...(cachedRouterTrace !== undefined ? { router: cachedRouterTrace } : {}),
               });
             }
           }
@@ -405,19 +385,9 @@ export function registerAnswersRoutes(
         completion_tokens: answer.usage?.completion_tokens,
         total_tokens: answer.usage?.total_tokens,
         cache_hit: false,
-        // v7 M0 — the router decision, when it ran (absent when the router is off or the caller was explicit).
-        ...(routerDecision.routerClass !== undefined ? { query_router_class: routerDecision.routerClass } : {}),
-        // v7 M0 — the classifier-error fallback stays visible. The v7-M5 RETRIEVER
-        // fallback is gone with graph/global (v9-M2, ADR 0009): no strategy falls back.
-        ...(routerDecision.fallback === true
-          ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
-          : {}),
       });
-      const liveRouterTrace = buildRouterTrace(routerDecision, effectiveStrategy, undefined);
       return c.json({
         ...answer,
-        // v7 M5 — the decision trace, present only when the router ran (ADR-M5-5).
-        ...(liveRouterTrace !== undefined ? { router: liveRouterTrace } : {}),
       });
     } catch (err) {
       const mapped = mapDomainErrorToResponse(c, err);
