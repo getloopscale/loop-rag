@@ -1,0 +1,512 @@
+agent: review-v9-m2-graphrag-excision-domain-api-design
+review_target: 13f33e61..HEAD for plan v9-m2-graphrag-excision
+domain: api-design
+verdict_on_four_contract_surfaces: AGREE
+four_surface_check:
+  core_contract:
+    file: packages/core/src/contract/retrieval/strategy.ts:28
+    declares: "['vector', 'keyword', 'hybrid']"
+    clean: true
+  openapi:
+    files:
+      - packages/api/src/server/handlers/retrievals.ts:124
+      - packages/api/src/server/handlers/answers.ts:143
+      - packages/api/src/server/handlers/answers-stream.ts:92
+    declares: "oz.enum(['vector', 'keyword', 'hybrid']) x3 (hand-duplicated, guarded)"
+    clean: true
+  sdk:
+    file: packages/sdk/src/types.ts:29
+    declares: "'vector' | 'keyword' | 'hybrid'"
+    clean: true
+  mcp:
+    files:
+      - packages/mcp/src/tools.ts:125
+      - packages/mcp/src/tools.ts:151
+    declares: "z.enum(['vector', 'keyword', 'hybrid']) x2"
+    clean: true
+  verification: |
+    Verified two ways. (1) Repo-wide grep for `graph`/`global` appearing on any line
+    containing `strategy|Strategy` across packages/ — no production declaration site
+    survives; the only production hits are prose comments naming the removal.
+    (2) Executed the milestone's own contract suite:
+      pnpm --filter @usetheo/rag-api exec vitest run tests/contract/graphrag-excision.contract.test.ts
+      -> Test Files 1 passed (1) | Tests 78 passed (78)
+    That suite asserts the live /v1/openapi.json enum on all three POST routes
+    (graphrag-excision.contract.test.ts:322-333), the SDK union textually (:335-341),
+    and the MCP enums (:343+). Additional surfaces swept clean: README.md, docs/,
+    packages/*/README.md (zero hits), no apps/ dir, no JSON schema artifacts, no
+    committed openapi spec file (the doc is generated at runtime by @hono/zod-openapi
+    from the route defs above — packages/api/src/server/app.ts:476).
+  caveat: |
+    The four ENUM surfaces agree. The drift found by this review is on ADJACENT public
+    surfaces that still advertise the removed subsystem — see F-dom-1, F-dom-4, F-dom-5,
+    F-dom-6. A reviewer who only checks the enum will conclude "complete"; it is not.
+
+domain_specific_patterns_checked:
+  - "endpoint shapes match the plan's contract section (D6, D7)"
+  - "status codes: 400 malformed/semantic-empty vs 422 schema-validation vs 404 not-found"
+  - "error envelope consistency across every validation site"
+  - "`path` field convention on validation errors"
+  - "scope preservation (requireScopeOnPrincipal) on every surviving route"
+  - "auth-before-validation ordering (401 precedes 422)"
+  - "published export-subpath surface (package.json `exports`)"
+  - "SemVer / breaking-change signalling per .claude/rules/cycle-release.md § Bump-level derivation"
+  - "honesty of documented-but-inert request params and response fields (plan EC-8)"
+
+checks_that_passed:
+  - id: OK-1
+    check: "Error envelope is the pre-existing generic one, not a bespoke shape"
+    evidence: |
+      All three routes emit the identical `{error:'invalid_request', detail, path}`
+      envelope from the same zod-failure branch:
+        retrievals.ts:151-164, answers.ts:171-183, answers-stream.ts:250-262
+      `detail` is `firstIssue.message`, which the narrowed enum overrides to
+      REMOVED_STRATEGY_MESSAGE (strategy.ts:16-17). `path` is
+      `firstIssue.path.join('.')` -> "strategy" — the same derivation every other
+      validation error uses (cf. analytics.ts:119 emitting path:'since').
+      No new envelope was invented for this removal.
+  - id: OK-2
+    check: "422 is the right status here, not 400"
+    evidence: |
+      The API's established split is: 400 for malformed JSON (retrievals.ts:148) and
+      for semantically-empty-but-well-formed input (empty_query :169, empty_question
+      answers.ts:187); 422 for schema-validation failure (:158,:161). A rejected enum
+      value is a schema-validation failure, so 422 is the consistent choice. Changing
+      it to 400 would be the inconsistency.
+  - id: OK-3
+    check: "422 fires BEFORE the SSE stream commits on /v1/answers/stream"
+    evidence: |
+      answers-stream.ts:250-262 (parse + 422) runs in the pre-stream block; `streamSSE`
+      is not called until :280. The client gets a normal JSON 422 with the correct
+      status line, never a 200 text/event-stream carrying an error event. Matches the
+      OpenAPI description at :92 ("returns 422 before the first SSE token").
+  - id: OK-4
+    check: "GET /v1/collections/:id/graph survived with its scope intact"
+    evidence: |
+      packages/api/src/server/handlers/graph.ts:73 —
+      `app.get('/v1/collections/:id/graph', requireScopeOnPrincipal('rag:read'), ...)`.
+      The OpenAPI def at :47-63 keeps `security: [{ bearerAuth: [] }]` and the 403
+      INSUFFICIENT_SCOPE response. No scope regressed on any surviving route in the
+      touched handlers (retrievals.ts:142, answers.ts, answers-stream.ts:241 all keep
+      `requireScopeOnPrincipal('rag:read')`; analytics.ts:112 unchanged).
+  - id: OK-5
+    check: "Auth ordering (401 before 422) is consistent and is the correct posture"
+    evidence: |
+      `app.use('/v1/*', bearerAuth(authVerifier))` is mounted app-wide at
+      packages/api/src/server/app.ts:503, AFTER the auth-exempt healthz + openapi.json
+      and BEFORE every domain route. So the ordering is structural, not per-route:
+      401 -> 403 (route scope middleware) -> 422 (handler body parse) holds uniformly
+      for all /v1/* routes. This is the intended posture — an unauthenticated caller
+      learns nothing about the request schema.
+  - id: OK-6
+    check: "The `level` query param inertness is documented as the plan (EC-8) required"
+    evidence: |
+      graph.ts:54 openapi description states the parameter "is Accepted but currently
+      has NO effect: community levels are no longer computed (ROADMAP-v9 M2 / ADR
+      0009)". The plan's EC-8 obligation ("the inertness is stated, not implied") is
+      met for the param. See F-dom-5 for the response field that did not get the same
+      treatment.
+  - id: OK-7
+    check: "The removed export subpath and dependencies are actually gone"
+    evidence: |
+      `packages/core/package.json` exports map no longer lists `./query-classifier`
+      (verified by parsing the manifest); `graphology`,
+      `graphology-communities-louvain`, `seedrandom` are absent from `dependencies`.
+  - id: OK-8
+    check: "CHANGELOG § Removed is complete and marks the breaks"
+    evidence: |
+      CHANGELOG.md `[Unreleased] § Removed` carries 8 entries, 4 prefixed **BREAKING**,
+      covering: the two /communities routes (with an explicit note that /graph stays
+      under rag:read), the query router + `@usetheo/rag/query-classifier` subpath + the
+      `router` response block + `X-Router-Trace` + the two flags + the six `eval:v8-*`
+      scripts, the retrievers/extractors, the three dependencies, the nine env vars,
+      the six dogfood scenarios, the deliberately-NOT-dropped tables, and the strategy
+      enum values naming REMOVED_STRATEGY_MESSAGE and ADR 0009. A client upgrading
+      blind can learn what happened and what to send instead. Migration story: honest
+      and actionable.
+
+findings:
+  - id: F-dom-1
+    severity: HIGH
+    file: packages/api/src/server/handlers/analytics.ts
+    line: 36
+    plan_ref: "ADR D7 (query router removed end to end); plan § Risks R4 and § Unresolved Questions Q2 — which scope the accepted deferral to `scale.communities` and `scale.extraction.tokens` ONLY"
+    domain_anchor: "The milestone's own thesis (ADR 0009 / plan D-series): no public surface may advertise a capability that can only ever silently no-op. Also .claude/rules/error-handling.md § 5 (a surface that cannot fail loudly about its own emptiness)."
+    summary: >-
+      `GET /v1/analytics` — a live, documented, rag:read-scoped public route — still
+      advertises the whole `router` counters block, whose sole producer (the query
+      classifier/router) was deleted by T1.2. All three counters are now structurally
+      permanent zeros, and their OpenAPI descriptions still name three removed concepts
+      (`global_sensemaking`, `multi_hop`, and "retriever graph/global→vector") as live
+      semantics. This is the exact defect class the milestone exists to remove, relocated
+      to a different route — and unlike the analytics `scale.*` fields it is NOT covered
+      by the plan's declared deferral.
+    evidence: |
+      Advertised on the public spec (packages/api/src/server/handlers/analytics.ts:36-42):
+
+        router: oz.object({
+          class_volume: ... 'count of auto-selected events per query class
+                             (local_fact | global_sensemaking | multi_hop)'
+          fallback_rate: ... 'events where any router fallback fired (classifier error
+                             OR retriever graph/global->vector) divided by total events'
+          auto_global_success_rate: ... 'auto-selected global_sensemaking events that
+                             did NOT fall back / total auto-selected global events'
+        })
+
+      Producer is gone. Grep for anything that SETS these on a QueryEvent:
+
+        $ grep -rn "query_router_class\s*:" packages/api/src packages/core/src
+        packages/api/src/server/store/analytics-sink-pg.ts:82   <- pass-through only
+        packages/core/src/infrastructure/db/schema.ts:688       <- column decl only
+
+      i.e. the only remaining writer copies `event.query_router_class ?? null`, and after
+      T1.2 no handler ever populates that field. The SQL that computes the counters
+      therefore always aggregates NULLs:
+        analytics-sink-pg.ts:158-165  (filters on query_router_class = 'local_fact' /
+        'global_sensemaking' / 'multi_hop', and on query_router_fallback)
+        analytics-sink-pg.ts:181-183  (fallbackRate, autoGlobalSuccessRate -> 0/0 -> 0)
+      Result for every caller, forever: class_volume {}, fallback_rate 0,
+      auto_global_success_rate 0.
+
+      Not disclosed. The plan's accepted risk is narrower than this:
+        plan:296  "R4 — GET /v1/analytics?collection_id= keeps returning
+                   scale.communities and scale.extraction.tokens fields that are now
+                   permanently zero"
+        plan:304  "Q2 — ... scale.communities and scale.extraction.tokens ..."
+      Neither R4 nor Q2 nor ADR 0009 (whose only analytics consequence is at
+      .claude/knowledge-base/adrs/0009-*.md:136, again scoped to scale.communities /
+      scale.extraction.tokens) mentions the `router` block. The CHANGELOG entry at
+      § Removed says "Saíram junto o bloco `router` das respostas de /v1/answers e
+      /v1/retrievals" — the ANSWER-path block. It is silent about the ANALYTICS block,
+      so a dashboard consumer is told the router is gone while /v1/analytics keeps
+      publishing three router metrics.
+    recommended_action: >-
+      Pick one and do it in this milestone, because the honest option is cheap: (a)
+      remove the `router` object from `summarySchema` (analytics.ts:36-42), from
+      `AnalyticsSummary` (analytics-sink.ts:88), from `emptyAnalyticsSummary`
+      (analytics-sink.ts:199) and from the pg aggregate (analytics-sink-pg.ts:158-196),
+      and add one CHANGELOG § Removed line next to the existing `router`-block entry;
+      or (b) if it must stay for dashboard-schema stability, rewrite the three
+      descriptions to state — as `level` already does at graph.ts:54 — that the counters
+      are retained but permanently zero because the query router was removed in v9-M2,
+      and add the `router` block to plan Q2 / ADR 0009 § Consequences so the deferred
+      slice inherits it. What is not acceptable is the current state: live descriptions
+      asserting semantics that no code can produce.
+
+  - id: F-dom-2
+    severity: HIGH
+    file: CHANGELOG.md
+    line: 11
+    plan_ref: "plan § Goal — 'a semver-major release note' (also referenced at plan:287 and plan:275)"
+    domain_anchor: ".claude/rules/cycle-release.md § Bump-level derivation; .claude/rules/public-copy.md § 3 (honesty — no v1.0 without evidence); .claude/rules/dogfood-golden-rule.md § 3"
+    summary: >-
+      SemVer signalling is a trap for the next cycle. The rule's auto-derivation says
+      "major — [Unreleased] § Removed is non-empty", and § Removed has 8 entries — so
+      `/release` run with the default bump will cut **v1.0.0** off a deletion milestone,
+      jumping from v0.0.0-rc.88. That publishes a first stable major (and an implicit
+      production-ready claim) as a side effect of removing code, with no dogfood
+      evidence behind it.
+    evidence: |
+      The rule (.claude/rules/cycle-release.md § Bump-level derivation):
+        "major — `[Unreleased] § Removed` is non-empty OR any `[Unreleased] § Changed`
+         entry begins with `BREAKING:`"
+      § Removed is non-empty (CHANGELOG.md:11-19, 8 entries).
+
+      Measured, not inferred — I executed the release skill's own derivation script:
+
+        $ git tag --sort=-v:refname | head -1
+        v0.0.0-rc.88
+        $ python3 .claude/skills/release/scripts/compute_next_version.py \
+            --current v0.0.0-rc.88 --changelog CHANGELOG.md --bump auto
+        1.0.0
+
+      The prerelease-line special case only protects `patch`
+      (compute_next_version.py:109-113); `major` unconditionally returns
+      `f"{major + 1}.0.0"` (:104-105) and drops the rc line.
+
+      Why that is wrong here: SemVer §4 states that on a 0.y.z line anything MAY change
+      at any time and the public API SHOULD NOT be considered stable — a breaking change
+      pre-1.0 is not a major bump. And .claude/rules/public-copy.md § 3 forbids the
+      production-ready framing "until v1.0 with sustained measured evidence in real
+      production"; cutting 1.0.0 asserts exactly that, off a milestone whose own ADR
+      records the flagship capability as *declined, not concluded*.
+    recommended_action: >-
+      Do NOT run `/release` with the default/auto bump on this slice. Either invoke
+      `/release patch` (staying on the counted rc line -> v0.0.0-rc.89, which is what
+      the last 88 releases did and what the breaking-on-0.y.z convention supports), or
+      `/release minor` if the team wants the break visible in the number (-> v0.1.0).
+      Separately, this is a latent bug in the shared rule for any project on a 0.x line:
+      worth an ADR + a `compute_next_version.py` guard that refuses to auto-promote
+      0.y.z -> 1.0.0 without an explicit `--bump major`. Flagging for the release
+      operator; this review does not block on it, but an unattended `/auto-plan` run
+      would trip it.
+
+  - id: F-dom-3
+    severity: MEDIUM
+    file: packages/mcp/src/tools.test.ts
+    line: 224
+    plan_ref: "T1.1 — 'Removidas de todos os sítios de declaração, incluindo as três cópias mantidas à mão fora de contract/ (mcp/src/tools.ts, sdk/src/types.ts)' (CHANGELOG.md:19)"
+    domain_anchor: ".claude/rules/testing.md § 3 (a broken/stale test is the highest-priority bug) and § 6 (commented-out or permanently-passing-but-meaningless tests are invisible debt)"
+    summary: >-
+      The MCP surface's own test suite still asserts that the `ask` tool forwards
+      `strategy: 'graph'`. It is a FALSE GREEN — the fake server discards the zod config,
+      so the test drives the callback directly past a schema that now rejects 'graph'.
+      Worse, it was the only test covering strategy pass-through on that tool, so after
+      this milestone there is zero regression coverage that a *valid* strategy still
+      reaches `answers.create`.
+    evidence: |
+      The stale assertion (packages/mcp/src/tools.test.ts:224-236):
+
+        it('ask passes strategy through to answers.create (M23)', async () => {
+          ...
+          await tools.get('ask')!({ collection_id: 'col_1', question: '...',
+                                    strategy: 'graph' });
+          expect((calls['answers.create'] as unknown[])[0]).toMatchObject({
+            ..., strategy: 'graph',
+          });
+        });
+
+      Why it cannot fail — the fake server throws the schema away
+      (packages/mcp/src/tools.test.ts:13-21):
+
+        registerTool(name: string, _config: unknown, cb: ToolCb): void {
+          tools.set(name, cb);          // <- _config (the zod shape) discarded
+        }
+
+      whereas the shipped tool declares `strategy:
+      z.enum(['vector','keyword','hybrid'])` (packages/mcp/src/tools.ts:151), so a real
+      McpServer rejects 'graph' before the callback runs. Confirmed green on HEAD:
+
+        $ pnpm --filter @usetheo/rag-mcp exec vitest run src/tools.test.ts \
+            -t "ask passes strategy through"
+        Test Files  1 passed (1) | Tests  1 passed | 17 skipped (18)
+
+      The milestone's guard does not reach it: the contract test's production sweep
+      (graphrag-excision.contract.test.ts:360-374) enumerates specific production files,
+      and its MCP check (:343+) greps `tools.ts` only — `tools.test.ts` is out of scope
+      by construction.
+    recommended_action: >-
+      Change the fixture value to a surviving strategy (`'hybrid'`) in both the call and
+      the assertion (tools.test.ts:230 and :235) and retitle the test accordingly. That
+      restores the pass-through regression guard on a value that can actually be sent.
+      Optionally also make `makeFakeServer` keep `_config` and parse the args through it,
+      so MCP schema narrowing is provable at the fake-server seam rather than by grep.
+
+  - id: F-dom-4
+    severity: MEDIUM
+    file: packages/core/src/domain/retrievers/types.ts
+    line: 20
+    plan_ref: "plan:287 — 'The v7-M5 fallback-observer machinery in retriever-selection.ts:33-58 also loses its last consumer and is removed with T1.1'"
+    domain_anchor: "ADR 0009 / the milestone thesis (no advertised no-op); .claude/rules/architecture.md § 3 (the exported names of a package ARE its contract — minimize it)"
+    summary: >-
+      The fallback-observer hook survives on TWO published export subpaths
+      (`@usetheo/rag/retrievers` and `@usetheo/rag/pipeline`) with nothing left that can
+      ever fire it, and its docstrings still describe the removed `graph`/`global` →
+      vector fallback as the reason it exists. The dispatcher one layer up already
+      declares the opposite in prose.
+    evidence: |
+      Still exported and still documented in terms of the removed feature:
+
+        packages/core/src/domain/retrievers/types.ts:20-26
+          "ROADMAP-v7 M5 — optional per-request observer invoked EXACTLY once when a
+           retriever transparently falls back ... (e.g. the API dispatcher's
+           `graph`/`global` -> vector fallback)."
+        packages/core/src/domain/retrievers/types.ts:28   export type RetrieverFallbackObserver
+        packages/core/src/domain/retrievers/types.ts:41   retrieve(params, onFallback?: ...)
+        packages/core/src/domain/retrievers/index.ts:12   export type { ... RetrieverFallbackObserver ... }
+        packages/core/src/domain/pipeline/types.ts:121-125
+          "...so a transparent `graph`/`global` -> vector fallback is visible to the
+           pipeline caller (the `/v1/answers` + stream handlers meter it)."
+          onRetrieverFallback?: RetrieverFallbackObserver;
+
+      Both sentences are now false: the fallback is deleted, and the handlers no longer
+      meter it (T1.2 removed the router trace). The value is still threaded
+      (packages/core/src/domain/pipeline/query.ts:47 forwards it to `retrieve`), but a
+      repo-wide grep finds NO production site that ever invokes the observer — the only
+      firer was the removed graph/global wrapper. The dispatcher's own header already
+      says so (packages/api/src/server/providers/retriever-selection.ts:19-20:
+      "the dispatcher no longer special-cases anything and no fallback path exists to
+      observe"), which makes the surviving port a self-contradiction inside one package.
+    honest_scope_note: >-
+      The plan sentence at :287 scopes the removal literally to
+      `retriever-selection.ts:33-58`, and that part WAS removed. So this is an
+      incomplete narrowing, not a broken plan promise. Grading MEDIUM rather than HIGH
+      on that basis: no runtime misbehaviour, contract hygiene only.
+    recommended_action: >-
+      Either delete `RetrieverFallbackObserver`, the `onFallback` second parameter
+      (types.ts:41), the `index.ts:12` re-export and `QueryOptions.onRetrieverFallback`
+      (pipeline/types.ts:125) with its forwarding at query.ts:47 — a published-surface
+      narrowing that belongs in the same § Removed block as the enum values — or, if it
+      is deliberately retained as a seam (the argument made for `level` in D6/EC-8),
+      rewrite both docstrings to stop citing graph/global and to state that no
+      implementation currently fires it. Silence is the one option that recreates the
+      defect.
+
+  - id: F-dom-5
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/graph.ts
+    line: 27
+    plan_ref: "ADR D6 / EC-8 (plan:277) — 'the inertness is stated, not implied ... An undocumented inert parameter would be the defect; a documented one is a declared seam'"
+    domain_anchor: "Same D6/EC-8 obligation, applied to the response half of the contract"
+    summary: >-
+      The `level` REQUEST parameter got the honest inertness note that EC-8 demanded.
+      The `community_key` RESPONSE field it correlates to — which is now provably `null`
+      for every node on every call — did not. The asymmetry means the documented
+      response schema still implies a value the system can no longer produce.
+    evidence: |
+      Response schema, no description (packages/api/src/server/handlers/graph.ts:23-28):
+
+        const nodeSchema = oz.object({
+          id: oz.string(), name: oz.string(), type: oz.string(),
+          degree: oz.number(),
+          community_key: oz.string().nullable(),     // <- no .openapi({ description })
+        });
+
+      Compare the sibling request param, which DOES carry the note (graph.ts:54):
+        level: ... 'Accepted but currently has NO effect: community levels are no longer
+        computed (ROADMAP-v9 M2 / ADR 0009), so every node returns community_key: null
+        regardless of this value.'
+
+      The plan's own reasoning for why `level` needed the note applies verbatim here
+      (plan:277): `listGraph` correlates a node against `graph_communities`
+      (graph-store.ts:280-285) and nothing writes that table after T2.3, so
+      `community_key` is structurally `null` forever. Note the honest phrasing already
+      exists — it is inside the `level` description, where a client reading the response
+      schema will not look.
+    recommended_action: >-
+      Add `.openapi({ description: 'Always null since ROADMAP-v9 M2 (ADR 0009):
+      community levels are no longer computed. Retained as the seam a future
+      wiki-owned graph store will use.' })` to `community_key` at graph.ts:27, and
+      extend the existing assertion that pins the `level` wording to cover it, so the
+      two halves of the contract cannot drift apart again.
+
+  - id: F-dom-6
+    severity: MEDIUM
+    file: packages/core/src/domain/eval/index.ts
+    line: 4
+    plan_ref: "plan:306 Q4 — 'packages/core/src/domain/eval/ still carries the EvalStratum labels that QueryClass was aligned to ... do they follow the router out in a later slice?'"
+    domain_anchor: ".claude/rules/architecture.md § 3 ('Public API (exported names) of a package is the contract — minimize it')"
+    summary: >-
+      `@usetheo/rag/eval` is a published export subpath, and it still exports a cluster
+      of symbols whose entire semantics are the two removed strategies — including two
+      constants literally named for them. The plan's Q4 defers the *stratum labels*; it
+      does not cover these exports.
+    evidence: |
+      `./eval` is in the manifest exports map (packages/core/package.json, verified by
+      parsing: `"./eval": { types/default -> ./src/domain/eval/index.ts }`), so any
+      consumer of `@usetheo/rag` can import it. Surviving exports keyed to removed
+      strategies (packages/core/src/domain/eval/index.ts):
+
+        :4   export { communityReportHitRate, isCommunityHit } from './community-hit.js'
+        :18  export { computeGateVerdict, GLOBAL_CONFIG, GRAPH_BOUNDED_CONFIG, ... }
+        :21  export { computeM1Verdict, ... }
+        :24  export { computePostureGate, ... }
+
+      Their own docstrings define them in terms of the deleted feature:
+        community-hit.ts:7-10   "a `strategy:'global'` retrieval that returns a
+                                 `metadata.community_id`-tagged chunk ... reuses the
+                                 existing community_id tagging (`global-retriever.ts`
+                                 mapReport)"   <- global-retriever.ts was deleted in T2.1
+        gate-verdict.ts:10,12   export const GLOBAL_CONFIG = 'global';
+                                export const GRAPH_BOUNDED_CONFIG = 'graph_bounded';
+        posture-gate.ts:13      "the production `strategy:'global'` default unchanged"
+        m1-verdict.ts:60,64     "router-global community-hit"
+
+      These are plain string labels, not typed `RetrievalStrategy`, which is why the
+      build stayed green and why the milestone's grep-based production sweep
+      (graphrag-excision.contract.test.ts:360-374, an explicit file allow-list) never
+      looked at them.
+    recommended_action: >-
+      Decide explicitly rather than by omission, and record the decision. Either drop
+      these from the `./eval` barrel (their only remaining consumers are their own unit
+      tests, since the v7/v8 eval integration suites were retired in T3.3), or widen
+      plan Q4 / ADR 0009 § Consequences from "the EvalStratum labels" to "the
+      global/graph-keyed eval exports", so the deferred slice inherits the whole set
+      instead of half of it.
+
+  - id: F-dom-7
+    severity: INFO
+    file: packages/api/src/server/handlers/analytics.ts
+    line: 48
+    plan_ref: "plan:296 (R4) and plan:304 (Q2); ADR 0009:136"
+    domain_anchor: "N/A — declared deferral"
+    summary: >-
+      `GET /v1/analytics?collection_id=` keeps `scale.communities` and
+      `scale.extraction.tokens`, both now permanently zero. Recording it as INFO rather
+      than a defect because it is fully disclosed in three places and the values are
+      honest zeros, not wrong values.
+    evidence: |
+      plan:296 "R4 — ... The fields are honest zeros, not wrong values. | v9 owner"
+      plan:304 "Q2 — ... Does it belong to the deferred wiki-store slice, or to a third
+                slice of its own?"
+      adrs/0009-*.md:136 same consequence recorded.
+      Contrast F-dom-1, whose `router` sibling on the SAME response has none of this.
+    recommended_action: >-
+      No action this slice. Keep Q2 open. If F-dom-1 is fixed by documenting rather than
+      deleting, fold the two into one consistent statement about the analytics response.
+
+  - id: F-dom-8
+    severity: INFO
+    file: packages/api/dogfood/_helpers/gqsr.ts
+    line: 7
+    plan_ref: "T3.3 — retire the dogfood scenarios whose subject was removed"
+    domain_anchor: "N/A — dead helper, not a published surface"
+    summary: >-
+      The GQSR dogfood helper survived the scenario cull; its only remaining consumer is
+      its own unit test, and its subject (global-query success rate over community
+      reports) no longer exists.
+    evidence: |
+      packages/api/dogfood/_helpers/gqsr.ts:7 "GQSR reads 1 or 0 depending on whether the
+      corpus forms communities."
+      Grep for importers outside itself finds exactly one file:
+      packages/api/dogfood/_helpers/gqsr.test.ts:3. The scenarios that used it
+      (s017/s018/s021) were deleted in T3.3 (CHANGELOG.md:17).
+    recommended_action: >-
+      Delete `gqsr.ts` + `gqsr.test.ts`. Deferring to the dead-code / tests reviewers —
+      raising here only so it is not lost between domains.
+
+  - id: F-dom-9
+    severity: INFO
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 124
+    plan_ref: "plan:87-88 — 'hand-duplicated OpenAPI enum'"
+    domain_anchor: "DRY (Unbreakable Rule 12) applied to contract declaration sites"
+    summary: >-
+      The three OpenAPI route defs still hand-duplicate the strategy enum instead of
+      deriving it from `RetrievalStrategySchema`, so the structural drift risk this
+      milestone paid to discover is retained. Recorded as INFO, not a defect, because
+      the milestone added guards and they fail CLOSED.
+    evidence: |
+      Duplication sites: retrievals.ts:124, answers.ts:143, answers-stream.ts:92 — each
+      an independent `oz.enum(['vector','keyword','hybrid'])` with no compile-time link
+      to strategy.ts:28. Same for packages/sdk/src/types.ts:29 (the file's own comment at
+      graphrag-excision.contract.test.ts:336-338 admits "the SDK union is hand-written
+      and NOT imported from core, so nothing type-checks it against strategy.ts").
+
+      Mitigation is real and passing (78/78, run above): the live spec is asserted for
+      all three routes (:322-333), and the SDK/MCP copies are pinned textually
+      (:335-341, :343+). The SDK pin is an exact-literal regex, so ADDING a value breaks
+      the match and the test goes red — it fails closed, which is the property that
+      matters. (A pure reformat would also go red: a false red, acceptable.)
+    recommended_action: >-
+      No action required for this slice. If a future slice touches these route defs,
+      prefer deriving the OpenAPI enum from `RetrievalStrategySchema.options` so the
+      guard becomes structural instead of textual.
+
+severity_counts:
+  BLOCKER: 0
+  HIGH: 2
+  MEDIUM: 4
+  LOW: 0
+  INFO: 3
+
+notes_on_method: |
+  Everything above was verified against the tree, not inferred. Commands actually run:
+    - pnpm --filter @usetheo/rag-api exec vitest run tests/contract/graphrag-excision.contract.test.ts   (78 passed)
+    - pnpm --filter @usetheo/rag-mcp exec vitest run src/tools.test.ts -t "ask passes strategy through"  (1 passed -> the false green)
+    - python3 .claude/skills/release/scripts/compute_next_version.py --current v0.0.0-rc.88 --changelog CHANGELOG.md --bump auto  (-> 1.0.0)
+    - repo-wide greps for strategy/graph/global, communities, query_router_*, onFallback
+    - python3 parse of packages/core/package.json exports + dependencies
+  Postgres (therag_pgvector :5433) was available; the contract suite did not require it
+  for the strategy assertions. No OPENAI_API_KEY, so no live LLM path was exercised —
+  none of the findings above depend on one.

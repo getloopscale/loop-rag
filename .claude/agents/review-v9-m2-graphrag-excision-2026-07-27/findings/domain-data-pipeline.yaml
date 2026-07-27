@@ -1,0 +1,397 @@
+agent: review-v9-m2-graphrag-excision-domain-data-pipeline
+review_target: 13f33e61..HEAD for plan v9-m2-graphrag-excision
+domain: data-pipeline
+date: 2026-07-27
+environment_notes: |
+  Live Postgres verified: container `therag_pgvector` (localhost:5433, user/db `therag`).
+  No OPENAI_API_KEY present. This did NOT limit the review: every LLM-dependent ingest path
+  (extract-stage, llm-graph-extractor, community-reports-stage) was DELETED by this milestone,
+  so no surviving ingest code path calls an LLM. The one surviving graph writer
+  (`wikiLinkStage`) is explicitly zero-LLM.
+domain_specific_patterns_checked:
+  - "Stage-closure contract integrity (parse -> chunk -> embed -> store envelopes in pipeline/stages/types.ts)"
+  - "DIP at the composition root (worker.ts owns concrete store construction; core declares the port)"
+  - "Best-effort derived-index discipline (a graph failure must never abort ingest)"
+  - "EC-3 abort propagation (23503 FK sentinel from a concurrent DELETE)"
+  - "EC-10 embedding-dimension guard parity between the two ingest paths"
+  - "pgvector schema/migration discipline (drizzle schema.ts vs live DB vs D4 deferral)"
+  - "Upsert idempotency semantics on re-ingest (mention_count / weight accumulation)"
+  - "Post-deletion documentation truth in surviving pipeline modules"
+
+verdict_two_ingestion_paths: |
+  CONFIRMED, and the asymmetry is real — but its history is mixed.
+
+  FACT 1. There are two ingest compositions, and only one feeds the graph:
+    - Library path: `ingestImpl` (packages/core/src/domain/pipeline/ingest.ts:66-146) chains
+      parseStage -> chunkStage -> embedStage -> storeStage. It NEVER calls `wikiLinkStage`.
+    - Product path: `buildDefaultStageExecutor` (packages/api/src/worker-stage-executor.ts)
+      runs the same four stages and then, inside `case 'storing'`, calls `wikiLinkStage`
+      at :269, guarded by `stored.aborted !== true && doc.source_type === 'wiki' &&
+      deps.graphStore !== undefined` (:267).
+
+  FACT 2. The `wikiLinkStage` half of the asymmetry is PRE-EXISTING, not M2's doing.
+    `git show 13f33e61:packages/core/src/domain/pipeline/ingest.ts` contains `extractStage`
+    (:30, :133) and NO `wikiLink` reference. The library orchestrator never called the wiki
+    stage, before or after.
+
+  FACT 3. M2 nonetheless WORSENED the library contract, and this is a genuine new defect.
+    Before M2, `PipelineDeps.graphStore` was live on the library path: `ingestImpl` passed it
+    into `extractStage` under the `deps.graphExtraction === true` flag. M2 deleted that call
+    (ingest.ts diff, -125..-147) but KEPT `graphStore?: GraphStore` on the public
+    `PipelineDeps` (types.ts:46) and rewrote its docstring (types.ts:44-45) to read
+    "the ungated OKF wiki link stage is the only remaining writer". `grep -rn graphStore
+    packages/core/src/domain/pipeline/*.ts` returns exactly ONE hit — the declaration itself.
+    So a library consumer who calls `createAnswerPipeline({ ..., graphStore })` supplies a
+    dependency that the pipeline never reads, while the field's own comment tells them a
+    writer exists. A flag-gated-but-live field became a permanently-inert field whose
+    documentation asserts it is live. That is the exact silent-no-op class this milestone
+    was created to eliminate (ADR 0009), reintroduced one layer down. See F-dom-1.
+
+  FACT 4. Is the split correct by design? Partly, and only if stated.
+    The graph is now, by ADR D6, the OKF wiki LINK-graph and nothing else. `wikiLinkStage`
+    reads `documents.metadata.raw_content` and needs `source_type='wiki'`; a raw/url/file
+    document has no wikilinks, so "no graph for non-wiki documents" is correct. The defensible
+    design is therefore "the graph is a wiki-surface concern owned by the API composition
+    root". What is NOT defensible is advertising `graphStore` on the library port that has no
+    code able to use it. The honest fixes are either (a) drop `graphStore` from `PipelineDeps`
+    (it has no reader), or (b) state in the docstring that the wiki feed lives in the API
+    composition root and that this field is retained as a seam — the same discipline ADR D6 /
+    EC-8 applied to the inert `level` parameter. Today neither was done.
+
+  FACT 5. The headline proof does NOT cover what real clients use.
+    `.claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md:81-89`
+    ("Proof: the wiki still works end to end") calls `wikiLinkStage` DIRECTLY against real
+    Postgres and then reads `GET /v1/collections/col_wikiproof/graph`. It proves the stage
+    and the read route. It does not traverse `POST /v1/documents` -> pg-boss -> worker ->
+    `buildDefaultStageExecutor`, which is the only path a real client can reach. The call site
+    is the surface M2 actually edited (`BuildDefaultStageExecutorDeps.graphStore` retyped from
+    `ExtractStageDeps['graphStore']` to `WikiLinkStageDeps['graphStore']`, and the enclosing
+    block's neighbours deleted), so the proof skips precisely the regression surface. See F-dom-2.
+
+  NET JUDGEMENT: the milestone did not break the wiki graph — I verified by reading that
+  `worker.ts:824` still passes `createGraphStore(pool)` unconditionally, that the :267 guard
+  is intact, and that the wiki block still runs before the `nextCtx` return. But the headline
+  proof is weaker than it presents itself: it is a stage-level + route-level proof marketed as
+  end-to-end, and the only artifact defending the call site is a source-text grep
+  (`worker_stage_executor_still_runs_the_wiki_stage_ungated`, contract test :686-690, which
+  asserts `src.toContain("doc.source_type === 'wiki'")`). No executable test at any level runs
+  the wiki branch through the worker executor — `worker-pipeline.integration.test.ts` seeds
+  only `source_type: 'raw'` (:62) and was not touched in this span.
+
+findings:
+  - id: F-dom-1
+    severity: HIGH
+    file: packages/core/src/domain/pipeline/types.ts
+    line: 44
+    plan_ref: "ADR D4/D6 + ADR 0009 — the wiki link stage is the graph's only remaining writer"
+    domain_anchor: ".claude/rules/architecture.md § 2 (DIP — the domain declares only ports it uses); ADR 0009's own thesis that a structurally-unreachable surface is worse than no surface"
+    summary: >-
+      `PipelineDeps.graphStore` became a permanently-dead field on the PUBLIC library contract,
+      and M2 rewrote its docstring to claim a writer that this module does not contain.
+    evidence: |
+      packages/core/src/domain/pipeline/types.ts:44-46
+        /** The pgvector entity-graph store. v9-M2 (ADR 0009): the GraphRAG extraction stage is
+         * removed; the ungated OKF wiki link stage is the only remaining writer. */
+        graphStore?: GraphStore;
+
+      $ grep -rn "graphStore" packages/core/src/domain/pipeline/*.ts
+      packages/core/src/domain/pipeline/types.ts:46:  graphStore?: GraphStore;      # <- the ONLY hit
+
+      Before this span the field had a reader (`git show 13f33e61:.../ingest.ts` :133 passed
+      `deps.graphStore` into `extractStage` under `deps.graphExtraction === true`). The T2.4
+      commit `a43368e9` removed that reader and kept the field.
+
+      `@usetheo/rag` is a published package name (packages/core/package.json:2, Apache-2.0)
+      and `createAnswerPipeline` is exported from the `./pipeline` subpath, so this is an
+      external-facing contract, not an internal type. In-repo, `createAnswerPipeline` is called
+      only from tests — which is why no compiler or dead-code detector flags it.
+    recommended_action: >-
+      Either remove `graphStore?` from `PipelineDeps` (no reader exists), or keep it and rewrite
+      the docstring to state the truth: the wiki link-graph feed lives in the API composition
+      root (`packages/api/src/worker-stage-executor.ts:269`), this field is retained as a seam,
+      and `createAnswerPipeline().ingest()` writes no graph. Apply the same "state the inertness,
+      do not imply liveness" discipline ADR D6 applied to the `level` query parameter (EC-8).
+
+  - id: F-dom-2
+    severity: MEDIUM
+    file: .claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md
+    line: 81
+    plan_ref: "T2.4 acceptance — 'wiki stage byte-untouched'; plan :1125 RED test wiki_link_stage_still_writes_nodes_and_edges(); plan :1140 worker_stage_executor_still_runs_the_wiki_stage_ungated()"
+    domain_anchor: ".claude/rules/testing.md § 2 (E2E lane covers the user-visible flow) and § 6 (tests asserting internal structure instead of behavior)"
+    summary: >-
+      The section titled "Proof: the wiki still works end to end" exercises `wikiLinkStage`
+      directly plus the read route; it never traverses the worker call site that M2 edited.
+      The only artifact guarding that call site is a source-text grep.
+    evidence: |
+      implementation summary :85-88
+        wikiLinkStage -> { node_count: 3, edge_count: 2 }
+        graph_entities: Alpha/wiki_page, beta/wiki_page, gamma/wiki_page   graph_edges: 2
+        GET /v1/collections/col_wikiproof/graph -> 200 ; 3 nodes, 2 edges, every community_key: null
+
+      The call site is only string-checked:
+      packages/api/tests/contract/graphrag-excision.contract.test.ts:686-690
+        it('worker_stage_executor_still_runs_the_wiki_stage_ungated', () => {
+          const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker-stage-executor.ts'), 'utf8');
+          expect(src).toContain("doc.source_type === 'wiki'");
+          expect(src).not.toContain('graphExtraction');
+        });
+
+      No behavioural coverage of the branch exists:
+        - packages/api/tests/integration/worker-pipeline.integration.test.ts:62 seeds
+          `source_type: 'raw'` only; the file is unchanged in 13f33e61..HEAD.
+        - packages/core/src/domain/pipeline/stages/wiki-link-stage.test.ts uses a fake pool
+          and fake store and calls the stage directly (its only change in this span was
+          dropping the two removed port members from the stub, :21-22 deleted).
+        - `ls packages/api/dogfood/scenarios/` shows no wiki scenario among the 18 dirs.
+
+      I did verify the code is in fact intact, by reading rather than by test:
+        packages/api/src/worker.ts:822-824 — `graphStore: createGraphStore(pool)` still
+          unconditional (the plan's load-bearing invariant, plan :1092 / :1201).
+        packages/api/src/worker-stage-executor.ts:267 — guard intact.
+      So this is a proof-coverage gap, not a demonstrated break. It becomes a live regression
+      risk the first time anyone edits `worker-stage-executor.ts`, because a text grep will
+      keep passing across a semantic break (e.g. the guard moved after an early return).
+    recommended_action: >-
+      Add one integration test that inserts a `source_type='wiki'` document with
+      `metadata.raw_content` containing a `[[wikilink]]`, drives `buildDefaultStageExecutor`
+      through the `storing` stage against real Postgres, and asserts `graph_entities` gains
+      `type='wiki_page'` rows and `graph_edges` gains a `description='wiki_link'` row — then
+      re-title the summary section honestly, or let the new test earn the title.
+
+  - id: F-dom-3
+    severity: MEDIUM
+    file: packages/core/src/domain/retrievers/types.ts
+    line: 41
+    plan_ref: "T2.1 — the graph and global retrievers are removed (commit 35f27821); contract test :355 asserts `graphWithVectorFallback` is absent"
+    domain_anchor: "code-quality-golden-rule.md § 2 (orphan exported symbol / dead surface); ADR 0009's carrying-cost thesis"
+    summary: >-
+      The retriever fallback-observer plumbing survived the excision with zero producers left.
+      `onFallback` is declared and threaded through three layers but is never invoked anywhere
+      in production source.
+    evidence: |
+      Declared and threaded:
+        packages/core/src/domain/retrievers/types.ts:28  export type RetrieverFallbackObserver = (from: string, reason: string) => void;
+        packages/core/src/domain/retrievers/types.ts:41  retrieve(params: RetrieveParams, onFallback?: RetrieverFallbackObserver): Promise<ScoredChunk[]>;
+        packages/core/src/domain/retrievers/index.ts:12  export type { Retriever, RetrieverFallbackObserver, ... }
+        packages/core/src/domain/pipeline/types.ts:125   onRetrieverFallback?: RetrieverFallbackObserver;
+        packages/core/src/domain/pipeline/query.ts:47    opts.onRetrieverFallback,   // forwarded
+
+      Never invoked:
+        $ grep -rn "onFallback?.(\|onFallback(" packages --include="*.ts" | grep -v node_modules | grep -v "\.test\."
+        (no output)
+        $ grep -rn "onRetrieverFallback" packages/api/src --include="*.ts"
+        (no output — the API no longer supplies an observer either)
+
+      Its sole former producer was the deleted graph->vector fallback wrapper. The residue also
+      keeps a now-false justification alive in the API:
+        packages/api/src/server/handlers/retrievals.ts:96-101
+          "Typed as `DispatchingRetriever` (ROADMAP-v7 M5) so the handler can pass the
+           per-request fallback observer as the 2nd `retrieve` arg."  — the handler passes none.
+    recommended_action: >-
+      Remove `RetrieverFallbackObserver`, the optional 2nd `retrieve` parameter,
+      `QueryOptions.onRetrieverFallback` and the `query.ts:47` forward; or, if the seam is being
+      kept for a future fallback, say so in one sentence per site and delete the ROADMAP-v7 M5
+      justification in `retrievals.ts:96-99` which is now false.
+
+  - id: F-dom-4
+    severity: MEDIUM
+    file: packages/core/src/domain/pipeline/stages/wiki-link-stage.ts
+    line: 4
+    plan_ref: "T2.3 / T2.4 — the plan mandated docstring rewrites for handlers/graph.ts (:983) and graph-extractor.ts (contract test :545); the same obligation was not applied to the surviving pipeline modules"
+    domain_anchor: ".claude/rules/architecture.md § 6 (leaky abstractions — a surviving module describing itself in terms of a deleted one)"
+    summary: >-
+      Five surviving production files still document themselves by reference to deleted
+      subjects: `extract-stage.ts`, the LLM entity extractor, the `graphExtraction` flag, and
+      the removed `graph` strategy value.
+    evidence: |
+      packages/core/src/domain/pipeline/stages/wiki-link-stage.ts:4-5
+        " * Sibling of `extract-stage.ts` (the LLM ENTITY-graph extractor). Runs for
+          * `source_type='wiki'` documents AFTER store, ALWAYS-ON (NOT gated on the expensive
+          * `graphExtraction` flag) ..."
+        -> `extract-stage.ts` was deleted in a43368e9; the `graphExtraction` flag was deleted
+           in ecc7613e. The same file at :8 also calls the store "complementar[y]" to a
+           counterpart that no longer exists.
+
+      packages/core/src/domain/wiki/wikilink-parser.ts:11
+        "... the same `graph_entities` / `graph_edges` store as the LLM ENTITY-graph extractor"
+
+      packages/core/src/domain/pipeline/types.ts:101-104
+        "M23: retrieval algorithm selector threaded to the injected dispatching
+         retriever (vector/keyword/hybrid/graph)."
+        -> `graph` is a 422 as of T1.1. This is a PUBLIC docstring on `QueryOptions.strategy`
+           advertising a value the API rejects. The contract-test guard
+           (`no_production_source_declares_graph_or_global_as_a_strategy_value`, :360-374) uses
+           the regex /'vector',\s*'keyword',\s*'hybrid',\s*'graph'/ and therefore does not see
+           prose of this shape.
+
+      packages/core/src/domain/pipeline/types.ts:119-123
+        "... so a transparent `graph`/`global` -> vector fallback is visible to the pipeline
+         caller" — describes a mechanism deleted in T2.1 (see F-dom-3).
+
+      packages/api/src/worker.ts:822-823
+        "graphStore threaded UNCONDITIONALLY so the always-on wiki LINK-graph feed
+         (source_type='wiki') runs even when LLM graph extraction is off."
+        -> there is no longer any LLM graph extraction to be off.
+
+      Note: fixing `wiki-link-stage.ts` is NOT blocked by the "untouched" gate. Contract test
+      :624-631 (`wiki_link_stage_is_untouched`) only asserts the file contains the substrings
+      `upsertEntities` and `upsertEdges`; it is not a byte or hash check.
+    recommended_action: >-
+      Rewrite the five docstrings to describe the post-M2 world: the wiki link stage is the
+      graph's sole writer (no sibling), the strategy set is vector/keyword/hybrid, and the
+      unconditional `graphStore` exists because the wiki feed is ungated (not because some
+      other extraction might be off).
+
+  - id: F-dom-5
+    severity: LOW
+    file: packages/core/src/domain/graph-store/graph-store.ts
+    line: 229
+    plan_ref: "ADR D6 + EC-8 — the `level` parameter is retained but provably inert and must be documented as such"
+    domain_anchor: "ADR 0009 — an operation that structurally cannot affect the result is the defect class this milestone exists to remove"
+    summary: >-
+      EC-8 decided the inertness of the `level` PARAMETER and documented it, but the SQL that
+      makes it inert still runs: a correlated subquery over two permanently-empty tables is
+      evaluated once per returned node on every `/graph` read.
+    evidence: |
+      packages/core/src/domain/graph-store/graph-store.ts:229-234
+        (SELECT c.community_key
+           FROM graph_community_members m
+           JOIN graph_communities c ON c.id = m.community_id
+          WHERE m.entity_id = e.id
+            AND c.workspace_id = $1 AND c.collection_id = $2 AND c.level = $3
+          LIMIT 1) AS community_key
+      evaluated per row up to `limit`, which is clamped to 2000 at :206.
+
+      Live confirmation that both correlated tables are permanently empty (no writer survives):
+        $ psql -U therag -d therag -c "select count(*) from graph_communities;"   -> 0
+        $ psql -U therag -d therag -c "select count(*) from graph_community_members;" -> 0
+      and the producers (`communities-stage`, `community-detection`, `community-store`) were
+      all deleted in 325c58fc.
+
+      This is not a correctness bug (NULL is the intended, documented answer) and it is not a
+      measured hot-path problem — I did not benchmark it, and on empty tables the index probe
+      is cheap. It is flagged because the milestone's own standard is that provable no-ops are
+      declared, and the declaration stopped at the request parameter.
+    recommended_action: >-
+      Either replace the subquery with a literal `NULL::text AS community_key` plus a one-line
+      comment pointing at EC-8/D4 (keeps the response shape and the `level` seam, removes the
+      per-row work), or add an inline comment at :229 recording that the subquery is retained
+      deliberately as the wiki-owned-store slice's seam. Do not leave it undeclared.
+
+  - id: F-dom-6
+    severity: LOW
+    file: packages/core/src/infrastructure/db/schema.ts
+    line: 437
+    plan_ref: "ADR D4 — the six graph tables are NOT dropped in this milestone (plan :247-251)"
+    domain_anchor: "pgvector/drizzle migration discipline; ADR D4's deferral + row-count baseline"
+    summary: >-
+      Orphaned schema is deliberate and correctly handled — no migration was written, the
+      drizzle schema still declares all six tables, and the deferral has a recorded baseline.
+      Recording as verified-clean with two residual notes rather than a defect.
+    evidence: |
+      No schema or migration file changed in the span:
+        $ git diff --name-only 13f33e61..HEAD | grep -iE "schema|migration|\.sql"
+        (no output)
+      This matters specifically here: had `schema.ts` dropped the tables, a later
+      `drizzle push --force` would DROP live data as drift. It did not. Correct call.
+
+      Still declared: schema.ts:437 graph_communities, :479 graph_community_members (FK to
+      graph_entities :484), :504 graph_community_reports, :537 graph_extraction_cache.
+      Live DB (`\dt`) shows all six graph_* tables present; all six at 0 rows today.
+      Baseline artifact for the deferred DROP exists and is asserted by the contract suite:
+      `.claude/knowledge-base/releases/graph-table-row-counts-2026-07-26.md`
+      (graphrag-excision.contract.test.ts:909).
+
+      Residual notes (neither introduced by M2):
+        1. `graph_entities` has NO document_id column and no FK to `documents`
+           (verified via `\d graph_entities`), so a wiki page's `wiki_page` node and its
+           `wiki_link` edges survive deletion of the document that created them. With the
+           wiki stage now the graph's only writer, this orphan-accumulation behaviour is the
+           graph's only lifecycle behaviour and deserves a line in the deferred wiki-store slice.
+        2. Four of the six tables (communities, members, reports, extraction_cache) now have no
+           writer at all; `graph_extraction_cache` also lost its last reader when T2.4 dropped
+           `getCachedExtraction`/`putCachedExtraction` from the port.
+    recommended_action: >-
+      No action for this milestone — D4's deferral is the right call and is properly recorded.
+      Carry note (1), document lifecycle, into the wiki-owned-store slice's scope alongside the
+      table DROP, so the drop slice is not the first time anyone asks who deletes a wiki node.
+
+  - id: F-dom-7
+    severity: LOW
+    file: packages/core/src/domain/graph-store/graph-store.ts
+    line: 116
+    plan_ref: "T2.4 — the wiki stage is the graph's only surviving writer"
+    domain_anchor: ".claude/rules/testing.md § 4.1 (edge cases — re-running a valid operation at its boundary); pipeline idempotency"
+    summary: >-
+      Re-ingesting the same wiki document is node-idempotent but monotonically inflates
+      `mention_count` and edge `weight`; `weight` is returned by `GET /graph`. Pre-existing
+      semantics, but M2 makes them the graph's sole accumulation behaviour, and nothing tests it.
+    evidence: |
+      packages/core/src/domain/graph-store/graph-store.ts:116
+        ON CONFLICT (workspace_id, collection_id, normalized_name)
+        DO UPDATE SET mention_count = graph_entities.mention_count + EXCLUDED.mention_count
+      packages/core/src/domain/graph-store/graph-store.ts:165
+        ON CONFLICT (workspace_id, collection_id, src_entity_id, dst_entity_id)
+        DO UPDATE SET weight = graph_edges.weight + EXCLUDED.weight, ...
+
+      `wikiLinkStage` (packages/core/src/domain/pipeline/stages/wiki-link-stage.ts:63-87)
+      re-emits the page node and one edge per parsed wikilink on every ingest, and never
+      deletes the page's prior edges. So editing and re-saving a wiki page N times yields
+      weight = N for every unchanged link.
+      Mitigations that keep this LOW: node identity is stable (`normalized_name` unique index),
+      `degree` in the `/graph` response is `COUNT(*)` over edge ROWS (:210-217), not weight, so
+      the primary ranking is unaffected; only the `weight` field inflates.
+      Neither file was modified in this span — this is inherited behaviour, not a regression.
+      No test exercises a second ingest of the same document through the wiki stage.
+    recommended_action: >-
+      Decide and document: either `weight` is a legitimate edit-frequency signal (say so in the
+      stage docstring), or the stage should delete the page's outbound `wiki_link` edges before
+      re-upserting. Add a re-ingest test alongside the F-dom-2 integration test so the chosen
+      semantics is pinned rather than inherited.
+
+verified_clean:
+  - check: "EC-3 abort propagation intact after stage removal"
+    evidence: >-
+      In `ingest.ts` the deleted extract block sat AFTER the `if (stored.aborted === true)`
+      early return (now :119-125), so removing it changed no abort path. In the worker the
+      surviving wiki block still carries the `stored.aborted !== true` guard
+      (worker-stage-executor.ts:267). The 23503 FK reasoning lives in `validateDocId`
+      (ingest.ts:42-51) and `storeStage`, neither of which was touched.
+  - check: "Error-unwrap discriminator unchanged"
+    evidence: >-
+      `ingest.ts:136-143` still re-throws `LoaderError` / `ChunkerError` / `EmbedderError`
+      verbatim. No extraction-family error name was ever in that list, so the deletion could
+      not narrow it. `PipelineError` wrapping at :144 is unchanged.
+  - check: "Stage contract types still compose; no member refers to a deleted stage"
+    evidence: >-
+      `stages/types.ts` lost only the whole `ExtractResult` interface (diff -59..-80); the four
+      surviving envelopes (`ParsedDoc`, `ChunkedDoc`, `EmbeddedDoc`, `StoreResult`) and
+      `TokenBucket` are untouched and still chain parse->chunk->embed->store. `StoreResult.aborted?`
+      (:53-57) is the only optional member and it is still read (ingest.ts:119,
+      worker-stage-executor.ts:267). No union type in the pipeline references a removed stage.
+  - check: "EC-10 embedding-dim guard parity between the two paths"
+    evidence: >-
+      `ingest.ts:92-109` (zero-vector check before `[0].length`, then DEFAULT_EMBEDDING_DIM
+      comparison) and `worker-stage-executor.ts:212-220` (same guard) both survive intact.
+  - check: "pipeline/index.ts barrel exports nothing deleted"
+    evidence: >-
+      The barrel (111 lines vs the plan's 105 budget — divergence already disclosed in the
+      implementation summary § Divergences #2) no longer exports `extractStage`,
+      `communitiesStage`, `communityReportsStage`, `createCommunityStore`,
+      `createLlmGraphExtractor`, `extractionSha`, `DEFAULT_ENTITY_TYPES` or `ExtractResult`;
+      contract test :679-684 asserts each is `undefined` on the imported barrel. Every remaining
+      re-export resolves to a file that exists. INFO-level smell only: the *pipeline* barrel
+      re-exports `createGraphStore` (:101) and `createHeuristicExtractor` (:104) for a consumer
+      outside the pipeline (`packages/api/src/server/handlers/documents.ts`) — a cohesion
+      compromise the comments now at least name honestly.
+  - check: "worker.ts composition-root invariant preserved"
+    evidence: >-
+      `packages/api/src/worker.ts:824` — `graphStore: createGraphStore(pool)` remains
+      unconditional, satisfying the plan's load-bearing invariant (plan :1092, :1201). All
+      `THEORAG_GRAPH_*` flag parsing was removed from the boot path (diff -822..-873).
+
+counts:
+  HIGH: 1
+  MEDIUM: 3
+  LOW: 3
+  INFO: 0

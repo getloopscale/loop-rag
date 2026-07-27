@@ -1,0 +1,347 @@
+agent: review-v9-m2-graphrag-excision-wiring
+review_target: 13f33e61..HEAD for plan v9-m2-graphrag-excision
+plan: .claude/knowledge-base/plans/v9-m2-graphrag-excision-plan.md
+implementation: .claude/knowledge-base/implementations/v9-m2-graphrag-excision-implementation.md
+
+context: |
+  DELETION milestone. The implementer ran WITHOUT the ralph-loop, so no
+  `.progress-v9-m2-graphrag-excision.json` exists and `run_validation.py` SKIPped the
+  `wiring_triad` gate (self-acknowledged at implementation.md:24-31). Every wiring claim
+  below was re-derived from the tree and from `git show 13f33e61:<file>`, never accepted
+  from the summary. For a deletion milestone "wiring" is inverted: the question is not
+  "does the new symbol have a caller" but "did a surviving symbol LOSE its caller".
+
+commands_actually_run:
+  - "pnpm -r typecheck  -> exit 0 (core/api/sdk/mcp all Done)"
+  - "pnpm -r build      -> exit 0 (core/sdk/mcp; @usetheo/rag-api has no build script — tsx runtime)"
+  - "pnpm --filter @usetheo/rag-api test -> 143 files, 1511 tests passed, 3 todo"
+  - "pnpm --filter @usetheo/rag test     -> 131 files, 960 tests passed, no type errors"
+  - "python3 .claude/skills/implement/scripts/check_wiring.py --symbol <12 symbols>"
+  - "git show 13f33e61:<deleted eval runners / retriever-selection.ts> (base-state caller proof)"
+  - "git grep -n <symbol> 13f33e61 -- packages (base-state caller proof)"
+
+triad_revalidation:
+  note: >
+    Pillar counts below are for the SURVIVING graph/wiki symbols the task named, not for
+    "new symbols" (this milestone adds almost none). Pillar (b) is scored by hand against
+    packages/*/tests/integration/, NOT by check_wiring.py — see F-wire-4 for why that
+    script's pillar (b) is unusable in this monorepo.
+  surviving_symbols_examined: 6
+  pillar_a_honest_pass: 5 / 6      # countByWorkspace fails: zero production callers
+  pillar_b_honest_pass: 5 / 6      # countByWorkspace has the integration test but no prod path
+  pillar_c_observed: 0 / 6         # no counter/histogram exists for any of them; see F-wire-1
+  orphaned_by_this_deletion: 2     # F-wire-2 (observer chain), F-wire-3 (eval cluster)
+
+verified_true_claims:
+  - claim: "wikiLinkStage still called in production at worker-stage-executor.ts:269"
+    verdict: VERIFIED
+    evidence: "packages/api/src/worker-stage-executor.ts:30 (import), :269 `const wikiRes = await wikiLinkStage(` — exact line as claimed. Non-test, on the ingest worker path."
+  - claim: "GET /v1/collections/:id/graph still mounted at handlers/graph.ts:73 with requireScopeOnPrincipal('rag:read')"
+    verdict: VERIFIED
+    evidence: "packages/api/src/server/handlers/graph.ts:73 `app.get('/v1/collections/:id/graph', requireScopeOnPrincipal('rag:read'), ...)`. Reached from composition root: app.ts:56 import -> app.ts:672 registerGraphRoutes(app, {...})."
+  - claim: "the heuristic extractor was kept and is live"
+    verdict: VERIFIED
+    evidence: "packages/api/src/server/handlers/documents.ts:32 (import), :240 `createHeuristicExtractor().extract(sourceText)` in the OKF wiki materialisation handler. Real call, not a dead branch."
+  - claim: "createGraphStore has production callers"
+    verdict: VERIFIED
+    evidence: "packages/api/src/server/app.ts:673 and packages/api/src/worker.ts:824 (both `graphStore: createGraphStore(pool)`), plus packages/api/dogfood/runner.ts:267."
+  - claim: "the 2 community routes are gone from the router"
+    verdict: VERIFIED
+    evidence: "Zero `app.get`/`createRoute`/`path:` registration matching `communities` anywhere in packages/api/src. Negative coverage retained at packages/api/src/server/handlers/graph.test.ts:115-122 (both paths -> 404)."
+  - claim: "no dangling import / broken barrel"
+    verdict: VERIFIED
+    evidence: "pnpm -r typecheck exit 0; pnpm -r build exit 0; 1511 api + 960 core tests green. packages/core/src/domain/pipeline/index.ts:78-105 re-exports only surviving modules."
+  - claim: "the strategy enum is narrowed at every public site"
+    verdict: VERIFIED
+    evidence: "oz.enum(['vector','keyword','hybrid']) at retrievals.ts:124, answers.ts:143, answers-stream.ts:92; z.enum same at mcp/src/tools.ts:125,151; sdk/src/types.ts:28. Single message source at core/src/contract/retrieval/strategy.ts:17."
+
+findings:
+  - id: F-wire-1
+    severity: HIGH
+    file: packages/api/src/server/handlers/analytics.ts
+    line: 36
+    plan_ref: "ADR 0009 § Consequences (router removed end to end); plan:285 rejects keeping the classifier 'for its query_router_class observability alone'"
+    summary: >
+      Pillar (c) orphan — GET /v1/analytics still publishes a REQUIRED `router` metric group
+      whose three producers were deleted in T1.2, so it can only ever return zeros, and its
+      OpenAPI description still names the removed `retriever graph/global -> vector` path.
+    evidence: |
+      Producers at base (git grep -l query_router_class 13f33e61 -- packages/api/src):
+        packages/api/src/server/handlers/answers.ts
+        packages/api/src/server/handlers/answers-stream.ts
+        packages/api/src/server/handlers/retrievals.ts
+        packages/api/src/server/providers/query-router.ts        <- DELETED this span
+      Producers at HEAD: NONE. `grep -rn 'query_router_class' packages/api/src` returns only
+      the optional type field (analytics-sink.ts:51,55,60) and the persistence mapping
+      (analytics-sink-pg.ts:82-84), which now always writes null.
+
+      Consumers that survive and therefore aggregate over a permanently-NULL column:
+        analytics-sink-pg.ts:158-165  cls_local_fact / cls_global_sensemaking / cls_multi_hop /
+                                      router_fallback_count / auto_global_total / auto_global_success
+        analytics-sink-pg.ts:193      `router: { ... }`
+        analytics-sink.ts:88          `readonly router: RouterCounters;`  (NOT optional)
+        handlers/analytics.ts:36-42   `router: oz.object({ class_volume, fallback_rate,
+                                      auto_global_success_rate })` — a REQUIRED response field.
+
+      analytics.ts:39 description, verbatim: "Router fallback rate (0..1): events where any
+      router fallback fired (classifier error OR retriever graph/global->vector) divided by
+      total events." Both named producers were deleted in this milestone.
+
+      The guarding test was deleted with the producers, not with the surface:
+        packages/api/tests/contract/router-observability.contract.test.ts  (deleted)
+        packages/api/dogfood/scenarios/s019-router-observability/          (deleted)
+      so this public surface now has zero dedicated coverage.
+
+      NOT covered by the plan's documented deferral. plan.md:296 (R4) and plan.md:304 (Q2)
+      name ONLY `scale.communities` and `scale.extraction.tokens`. Grepping the plan, ADR 0009
+      and the implementation summary for `class_volume` / `router dashboard` /
+      `auto_global_success` returns nothing (only pre-M2 CHANGELOG history). ADR 0009 § Removed
+      (:99-104) lists the router removal but never mentions the analytics counters surviving it.
+    recommended_action: >
+      Either remove the `router` block from the analytics response schema + aggregate SQL +
+      QueryEvent fields in this milestone, or add it to plan R4/Q2 and ADR 0009 § Consequences
+      as an explicit, dated deferral alongside scale.communities. Shipping a required public
+      metric that is structurally always zero, with a description naming deleted behavior, is
+      the "metric that records nothing" case cycle-implement pillar (c) exists to prevent.
+
+  - id: F-wire-2
+    severity: HIGH
+    file: packages/core/src/domain/retrievers/types.ts
+    line: 41
+    plan_ref: "T1.1 — removal of graphWithVectorFallback and the two dispatch branches (ADR 0009 § Removed:99)"
+    summary: >
+      Dead plumbing — the RetrieverFallbackObserver chain survives end to end but its ONLY two
+      invocation sites were deleted, so nothing in production can ever fire it. It is kept
+      alive exclusively by two unit tests that assert the forwarding of an unreachable path.
+    evidence: |
+      Invocation sites at base (git grep -nE "onFallback\?\.\(|onFallback\(" 13f33e61):
+        packages/api/src/server/providers/retriever-selection.ts:150
+          return graph.retrieve(params, onFallback && ((reason) => onFallback('graph', reason)));
+        packages/api/src/server/providers/retriever-selection.ts:153
+          return global.retrieve(params, onFallback && ((reason) => onFallback('global', reason)));
+      Both are inside the deleted graph/global branches.
+
+      Invocation sites at HEAD: ZERO.
+        grep -rnE "onFallback\?\.\(|onFallback\(" packages/*/src --include=*.ts (non-test) -> empty
+        grep -rn  "onRetrieverFallback" packages/api/src (non-test)                        -> empty
+
+      Surviving plumbing with no producer and no consumer:
+        packages/core/src/domain/retrievers/types.ts:28   export type RetrieverFallbackObserver
+        packages/core/src/domain/retrievers/types.ts:41   retrieve(params, onFallback?: ...)
+        packages/core/src/domain/retrievers/index.ts:12   barrel re-export
+        packages/core/src/domain/pipeline/types.ts:125    QueryOptions.onRetrieverFallback
+        packages/core/src/domain/pipeline/query.ts:47     threads opts.onRetrieverFallback into retrieve
+
+      Only surviving "callers" are tests of the plumbing itself:
+        packages/core/src/domain/pipeline/query.test.ts:101
+          'query_forwards_onRetrieverFallback_to_retrieve_second_arg'
+        packages/core/src/domain/pipeline/_internal/corrective-retrieve.test.ts:348
+          'test_corrective_forwards_onRetrieverFallback_on_both_retrieve_paths'
+      These are green and will stay green forever regardless of whether the observer can fire.
+
+      This is the direct upstream of F-wire-1: `router.fallback_rate` counts events that this
+      observer is the only thing that could ever have produced.
+    recommended_action: >
+      Delete RetrieverFallbackObserver, the optional 2nd `retrieve` parameter,
+      QueryOptions.onRetrieverFallback, the query.ts:47 threading and the two forwarding tests —
+      or, if it is being retained as a seam for a future retriever, say so in ADR 0009
+      § Kept with the same rigor the ADR applies to graph-store and the heuristic extractor.
+      Note this is a published-surface change: `Retriever` is exported from @usetheo/rag/retrievers.
+
+  - id: F-wire-3
+    severity: MEDIUM
+    file: packages/core/src/domain/eval/gate-verdict.ts
+    line: 10
+    plan_ref: "T1.2 — 'the v8 eval family moved into T1.2'; ADR 0009 § Removed:104 'the v8 eval family'"
+    summary: >
+      Dead-export cluster — ~14 exports across packages/core/src/domain/eval/ lost their only
+      production caller when the nine eval runner scripts were deleted. They survive only as
+      re-exports on the public `@usetheo/rag/eval` subpath plus their own unit tests. ADR 0009
+      claims "the v8 eval family" was removed; the runners were, the library behind them was not.
+    evidence: |
+      Deleted runners (git diff --diff-filter=D 13f33e61..HEAD) and the exports they were the
+      sole production caller of (proven by `git show 13f33e61:<file> | grep import`):
+        eval/run-v8-m1-hypothesis.ts:28-32 -> aggregatePerStratum, classifierMetrics, computeM1Verdict
+        eval/run-v8-m2-scale-law.ts:27     -> computeScaleCurve (+ R2_FLOOR, ScaleCurveResult)
+        eval/run-v8-m5-hierarchical.ts:15  -> computeM5Verdict, renderM5Table
+        eval/run-v8-m6-posture.ts:20       -> computePostureGate
+        eval/run-v8-m8-northstar.ts:18     -> computeNorthStarVerdict
+        eval/run-v8-scale-eval.ts:28       -> communityReportHitRate (and isCommunityHit via it)
+        eval/run-graphrag-global-gate.ts:18-> GLOBAL_CONFIG, GRAPH_BOUNDED_CONFIG,
+                                              HYBRID_RERANK_CONFIG, computeGateVerdict
+      package.json diff confirms the six `eval:v8-*` scripts were removed with them.
+
+      Surviving eval entrypoints (core/package.json scripts) and what they use:
+        eval/run-fixtures.ts:20  runEvaluation
+        eval/run-live.ts:19      compareToBaseline, parseBaseline, runEvaluation
+        eval/scale-bench.ts:16   fitLogLinear, percentile, project, recallAtK
+      None of them touch any symbol in the list above.
+
+      Verified zero non-test, non-barrel references for every one (the only hits are the
+      definition itself and, for two, a doc-comment mention):
+        classifierMetrics, communityReportHitRate, isCommunityHit, computeGateVerdict,
+        GLOBAL_CONFIG, HYBRID_RERANK_CONFIG, GRAPH_BOUNDED_CONFIG, aggregatePerStratum,
+        computeM1Verdict, computeScaleCurve, computeM5Verdict, renderM5Table,
+        computePostureGate, computeNorthStarVerdict
+      All 14 are still re-exported from packages/core/src/domain/eval/index.ts:3-24, which is a
+      public subpath (`"./eval"` in packages/core/package.json exports) — which is exactly why
+      /code-quality's D1 (knip) reported zero `dead_code_unallowlisted_typescript`: a barrel on a
+      declared package export is an entrypoint, so the cluster is invisible to it.
+
+      Sharpest case — gate-verdict.ts is now unproducible, not merely unused:
+        :10  export const GLOBAL_CONFIG = 'global';
+        :12  export const GRAPH_BOUNDED_CONFIG = 'graph_bounded';
+        :57  `# GraphRAG v5 M2 gate (strategy:'global') — ${dateLabel}`
+      It scores an EvalReport keyed by config names that no surviving harness can generate,
+      and renders a report titled after a strategy that now returns 422.
+    recommended_action: >
+      Delete the orphaned eval modules (gate-verdict, community-hit, classifier-metrics,
+      m1-verdict, m5-verdict, posture-gate, northstar-verdict, scale-curve, aggregate-runs) and
+      their barrel lines, or record in ADR 0009 that the eval LIBRARY is deliberately retained
+      as v9 measurement scaffolding while its RUNNERS were removed. As written, ADR 0009:104
+      ("the v8 eval family" removed) overstates what actually happened.
+
+  - id: F-wire-4
+    severity: MEDIUM
+    file: .claude/skills/implement/scripts/check_wiring.py
+    line: 1
+    plan_ref: "cycle-implement.md § Hard gates (post-halt-loop) — 'Wiring summary — independently re-verified, never self-reported'"
+    summary: >
+      The wiring gate the implementer skipped could not have caught F-wire-2 or F-wire-3 even if
+      it had run: pillar (b) hard-codes a repo-root `tests/integration/` that does not exist in
+      this monorepo, and pillar (a) counts barrel re-exports and doc comments as callers.
+    evidence: |
+      Ran check_wiring.py on 12 symbols. Pillar (b) returned FAIL for ALL 12 with the identical
+      reason "No tests/integration/ directory found in project" — including wikiLinkStage, which
+      is as well-wired as a symbol gets. This repo's integration tests live at
+      packages/core/tests/integration/ and packages/api/tests/integration/. Verdict was therefore
+      HALT for every symbol, well-wired or not.
+
+      Pillar (a) false PASSes, from the same run:
+        computeScaleCurve       -> "callers_count": 1, sample ["packages/core/src/domain/eval/index.ts"]
+                                   (that is the BARREL — the symbol has no real caller; see F-wire-3)
+        classifierMetrics       -> "callers_count": 1, sample [barrel]                    (same)
+        communityReportHitRate  -> "callers_count": 2, sample ["m1-verdict.ts", barrel]
+                                   (m1-verdict.ts:7 is a DOC COMMENT mention, not a call)
+        countByWorkspace        -> "callers_count": 1, sample ["graph-store.ts"]
+                                   (its own implementation file — see F-wire-5)
+      A grep-based caller count that cannot distinguish a re-export or a comment from a call
+      will pass any orphan that sits behind a barrel.
+    recommended_action: >
+      Teach pillar (b) to glob `packages/*/tests/integration/` (or read the workspace layout),
+      and make pillar (a) exclude the symbol's own barrel line and comment-only matches. Until
+      then, treat a `wiring_triad` PASS on this repo as advisory. This finding is about the
+      GATE, not this milestone — file it so the next slice is not gated by a broken instrument.
+
+  - id: F-wire-5
+    severity: LOW
+    file: packages/core/src/domain/graph-store/graph-store.ts
+    line: 80
+    plan_ref: "EC-6; implementation.md:109-114 divergence 1; ADR 0009:116-118"
+    summary: >
+      `countByWorkspace` survives on the narrowed GraphStore port with ZERO production callers —
+      it is exercised only by an isolation integration test. The keep was authorized, but ADR
+      0009 was not updated and still documents a three-member port.
+    evidence: |
+      Port members at HEAD (graph-store.ts:76-86): upsertEntities, upsertEdges, countByWorkspace,
+      listGraph — four, as the implementation summary states.
+      Callers of countByWorkspace:
+        packages/core/tests/integration/graph-store/graph-store-isolation.integration.test.ts:35,57,58,82,117 (real assertions)
+        packages/api/src/server/handlers/graph.test.ts:39            (interface-satisfying stub)
+        packages/core/src/domain/pipeline/stages/wiki-link-stage.test.ts:22  (vi.fn() stub)
+      Zero non-test callers. check_wiring.py's "callers_count: 1" is its own impl file, not a caller.
+      ADR 0009:116-118 still reads: "domain/graph-store, with its port narrowed to three members
+      (upsertEntities, upsertEdges, listGraph)". The 4th member is absent from the ADR.
+      Downstream cost, already conceded at implementation.md:112-114: graph-store.ts is 270 LoC
+      against a <=240 budget and pipeline/index.ts 111 against <=105.
+    recommended_action: >
+      Update ADR 0009 § Kept to say four members and why (the cross-workspace isolation proof),
+      and either re-baseline the two file-size budgets or record them as accepted overruns.
+      Keeping a port member solely to let a test assert tenancy is defensible; leaving the ADR
+      describing a port that does not exist is not.
+
+  - id: F-wire-6
+    severity: INFO
+    file: packages/api/src/server/store/analytics-sink-pg.ts
+    line: 221
+    plan_ref: "plan.md:296 (R4), plan.md:304 (Q2), ADR 0009 § Consequences (deferred)"
+    summary: >
+      `scale.communities` and `scale.extraction.tokens` on GET /v1/analytics are now permanently
+      zero — their writers were deleted. Recorded here for traceability only: this one IS
+      documented as an accepted, owned deferral.
+    evidence: |
+      analytics-sink-pg.ts:221 SELECT ... FROM graph_communities  — community substrate deleted (T2.3)
+      analytics-sink-pg.ts:226 SELECT sum(tokens) FROM graph_extraction_cache — the LLM extractors
+        that were its only writer were deleted (T2.2); schema.ts:536 states plainly "Only the LLM
+        extractor populates it; the heuristic path never touches it."
+      plan.md:296 R4 names both fields, rates them Medium, assigns them to the v9 owner, and
+      justifies the deferral by the one-risk-dimension rule; plan.md:304 Q2 carries the open
+      question. Contrast F-wire-1, where the equivalent router surface got no such record.
+    recommended_action: >
+      No action this milestone. Ensure the deferred slice that answers Q2 also picks up F-wire-1
+      so the analytics surface is narrowed once, not twice.
+
+per_pillar_verdict_table:
+  - symbol: wikiLinkStage
+    pillar_a_caller: "PASS — packages/api/src/worker-stage-executor.ts:269 (ingest worker, non-test)"
+    pillar_b_integration_test: "PASS — packages/core/src/domain/pipeline/stages/wiki-link-stage.test.ts:47,58,67 exercise it in the Act phase; the dogfood proof at implementation.md:86 is UNREPRODUCED here (needs OPENAI_API_KEY)"
+    pillar_c_runtime_metric: "UNPROVEN — returns {node_count, edge_count} to the caller; no counter/histogram/log line found. Not regressed by this milestone."
+    overall: WIRED
+  - symbol: createHeuristicExtractor
+    pillar_a_caller: "PASS — packages/api/src/server/handlers/documents.ts:240, real call in the OKF wiki materialisation path"
+    pillar_b_integration_test: "PARTIAL — packages/core/src/domain/extraction/graph-extractor.test.ts:6,53 is a unit test; no integration test crosses the documents.ts boundary"
+    pillar_c_runtime_metric: "UNPROVEN — no metric found"
+    overall: WIRED
+  - symbol: createGraphStore
+    pillar_a_caller: "PASS — packages/api/src/server/app.ts:673, packages/api/src/worker.ts:824, packages/api/dogfood/runner.ts:267"
+    pillar_b_integration_test: "PASS — packages/core/tests/integration/graph-store/graph-store-isolation.integration.test.ts:29,48,70,97,107 (real Postgres)"
+    pillar_c_runtime_metric: "UNPROVEN — no metric found"
+    overall: WIRED
+  - symbol: "GraphStore.upsertEntities / .upsertEdges"
+    pillar_a_caller: "PASS — packages/core/src/domain/pipeline/stages/wiki-link-stage.ts:67 and :87 (always-on wiki stage)"
+    pillar_b_integration_test: "PASS — graph-store-isolation.integration.test.ts:32-33,50-53,72,78-80"
+    pillar_c_runtime_metric: "UNPROVEN — no metric found"
+    overall: WIRED
+  - symbol: "GraphStore.listGraph"
+    pillar_a_caller: "PASS — packages/api/src/server/handlers/graph.ts:77, inside the mounted GET route"
+    pillar_b_integration_test: "PARTIAL — packages/api/src/server/handlers/graph.test.ts:40 drives it through the real Hono app with a stub store; no real-Postgres integration test for the route"
+    pillar_c_runtime_metric: "UNPROVEN — no metric found"
+    overall: WIRED
+  - symbol: "GraphStore.countByWorkspace"
+    pillar_a_caller: "FAIL — zero non-test callers (F-wire-5)"
+    pillar_b_integration_test: "PASS — graph-store-isolation.integration.test.ts:35,57,58,82,117"
+    pillar_c_runtime_metric: "N/A"
+    overall: TEST_ONLY
+  - symbol: "GET /v1/collections/:id/graph"
+    pillar_a_caller: "PASS — registerGraphRoutes at packages/api/src/server/handlers/graph.ts:70, mounted at :73 with requireScopeOnPrincipal('rag:read'), called from the composition root app.ts:672"
+    pillar_b_integration_test: "PARTIAL — graph.test.ts drives the real app; the live 200 at implementation.md:88 is UNREPRODUCED here"
+    pillar_c_runtime_metric: "UNPROVEN"
+    overall: WIRED
+  - symbol: RetrieverFallbackObserver
+    pillar_a_caller: "FAIL — only invocation sites (retriever-selection.ts:150,153 at 13f33e61) were deleted; zero firing sites at HEAD (F-wire-2)"
+    pillar_b_integration_test: "GAMED — query.test.ts:101 and corrective-retrieve.test.ts:348 assert the forwarding of a path that can never execute"
+    pillar_c_runtime_metric: "ORPHANED — feeds router.fallback_rate, now structurally 0 (F-wire-1)"
+    overall: DEAD
+  - symbol: "domain/eval v8 cluster (14 exports)"
+    pillar_a_caller: "FAIL — sole production callers were the 9 deleted eval runners (F-wire-3)"
+    pillar_b_integration_test: "N/A — own unit tests only"
+    pillar_c_runtime_metric: "N/A"
+    overall: DEAD
+  - symbol: "GET /v1/analytics router block"
+    pillar_a_caller: "N/A (response schema)"
+    pillar_b_integration_test: "REGRESSED — router-observability.contract.test.ts and dogfood s019 deleted with the producers; surface kept"
+    pillar_c_runtime_metric: "ORPHANED — 3 counters over a permanently-NULL column (F-wire-1)"
+    overall: ORPHANED_METRIC
+
+summary_counts:
+  BLOCKER: 0
+  HIGH: 2
+  MEDIUM: 2
+  LOW: 1
+  INFO: 1
+
+honest_limits:
+  - "No OPENAI_API_KEY in this environment, so packages/api integration + dogfood suites were NOT run. The implementation summary's live proofs (wikiLinkStage -> {node_count:3, edge_count:2}; GET .../graph -> 200 with 3 nodes / 2 edges; the four 422 responses) are UNREPRODUCED by me. I verified their static preconditions (route mounted, scope guard present, stage called, enum narrowed), not their runtime output."
+  - "Pillar (c) is reported UNPROVEN, not FAIL, for the surviving wiki/graph symbols: none of them had a runtime metric before this milestone either, so no metric was lost. The plan declares no per-symbol runtime-metric DoD for kept code."
+  - "F-wire-3's severity is a judgment call. Literally read, the agent brief's HIGH bar is 'zero production callers AND zero tests'; every symbol in the cluster retains its own unit test, and all 14 sit on a declared public subpath export. I rated it MEDIUM on that basis and state the reasoning rather than inflating it."
+  - "I did not attempt a Postgres-backed run of the core integration suite; the graph-store isolation test was read, not executed."
