@@ -97,6 +97,10 @@
       "types": "./src/domain/query-rewriter/index.ts",
       "default": "./src/domain/query-rewriter/index.ts"
     },
+    "./resilience": {
+      "types": "./src/domain/resilience/index.ts",
+      "default": "./src/domain/resilience/index.ts"
+    },
     "./web-search": {
       "types": "./src/domain/web-search/index.ts",
       "default": "./src/domain/web-search/index.ts"
