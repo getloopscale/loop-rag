@@ -9,8 +9,24 @@ name: Integration (Postgres)
 
 on:
   pull_request:
+    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
+    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
+    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
   push:
     branches: [develop, main]
+    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
+    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
+    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
 
 permissions:
   contents: read
