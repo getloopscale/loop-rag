@@ -22,10 +22,10 @@ interface Capture {
 }
 
 /**
- * A stub of the `GraphStore` port. `countByWorkspace` / `getCachedExtraction` /
- * `putCachedExtraction` still have to be implemented here because the port still
- * declares them; T2.4 narrows the interface to three members and drops them from
- * this stub, at which point the literal itself asserts the port's shape.
+ * A stub implementing exactly the members the narrowed `GraphStore` port declares.
+ * If `getCachedExtraction` / `putCachedExtraction` were still on the interface this
+ * literal would fail to satisfy it — so the stub is itself an assertion about the
+ * port's shape, not merely a fixture.
  */
 function stubGraphStore(
   cap: Capture,
@@ -37,8 +37,6 @@ function stubGraphStore(
     upsertEntities: () => Promise.resolve(new Map()),
     upsertEdges: () => Promise.resolve(0),
     countByWorkspace: () => Promise.resolve({ entities: 0, edges: 0 }),
-    getCachedExtraction: () => Promise.resolve(null),
-    putCachedExtraction: () => Promise.resolve(),
     listGraph: (scope, opts) => {
       cap.scope = scope;
       cap.opts = opts;

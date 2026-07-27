@@ -630,3 +630,72 @@ describe('T2.3 — community substrate removed, /graph kept', () => {
     expect(src).toContain('upsertEdges');
   });
 });
+
+// ---------------------------------------------------------------------------
+// T2.4 — the GraphRAG stages go; the GraphStore port narrows; barrels narrow
+// ---------------------------------------------------------------------------
+
+describe('T2.4 — stages removed, GraphStore port narrowed', () => {
+  const GRAPH_STORE = resolve(REPO_ROOT, 'packages/core/src/domain/graph-store/graph-store.ts');
+
+  it('stage_files_are_absent', () => {
+    for (const f of ['extract-stage.ts', 'communities-stage.ts', 'community-reports-stage.ts']) {
+      expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages', f)), f).toBe(false);
+    }
+  });
+
+  it('graph_store_port_drops_the_extraction_cache_members', () => {
+    const src = readFileSync(GRAPH_STORE, 'utf8');
+    for (const gone of ['getCachedExtraction', 'putCachedExtraction', 'CachedExtraction']) {
+      expect(src, gone).not.toContain(gone);
+    }
+  });
+
+  it('graph_store_port_keeps_the_four_members_with_surviving_consumers', () => {
+    const src = readFileSync(GRAPH_STORE, 'utf8');
+    // upsertEntities/upsertEdges — the wiki link stage's write path.
+    // listGraph — GET /v1/collections/{id}/graph.
+    // countByWorkspace — KEPT against the plan's literal instruction: EC-6's security
+    // grep found tests/integration/graph-store/graph-store-isolation.integration.test.ts
+    // proving cross-workspace isolation THROUGH it. parsimony-ladder.md § Never on the
+    // chopping block forbids trading security coverage for three fewer lines.
+    for (const kept of ['upsertEntities', 'upsertEdges', 'listGraph', 'countByWorkspace']) {
+      expect(src, kept).toContain(kept);
+    }
+  });
+
+  it('graph_store_no_longer_imports_from_extraction', () => {
+    // Removing the cache removes the last coupling between graph-store and extraction.
+    expect(readFileSync(GRAPH_STORE, 'utf8')).not.toContain('../extraction/');
+  });
+
+  it('pipeline_barrel_still_exports_createGraphStore_and_the_wiki_helpers', async () => {
+    const barrel = (await import('@usetheo/rag/pipeline')) as Record<string, unknown>;
+    for (const name of ['createGraphStore', 'buildOkfWikiPages', 'parseWikilinks', 'createHeuristicExtractor', 'wikiLinkStage']) {
+      expect(barrel[name], name).toBeDefined();
+    }
+  });
+
+  it('pipeline_barrel_no_longer_exports_the_graphrag_names', async () => {
+    const barrel = (await import('@usetheo/rag/pipeline')) as Record<string, unknown>;
+    for (const name of ['createCommunityStore', 'communitiesStage', 'communityReportsStage', 'extractStage', 'createLlmGraphExtractor', 'extractionSha', 'DEFAULT_ENTITY_TYPES']) {
+      expect(barrel[name], name).toBeUndefined();
+    }
+  });
+
+  it('worker_stage_executor_still_runs_the_wiki_stage_ungated', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker-stage-executor.ts'), 'utf8');
+    expect(src).toContain("doc.source_type === 'wiki'");
+    expect(src).not.toContain('graphExtraction');
+  });
+
+  it('pipeline_deps_no_longer_declare_extractor_or_graphExtraction', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/types.ts'), 'utf8');
+    expect(src).not.toMatch(/^\s*(readonly )?extractor\?:/m);
+    expect(src).not.toMatch(/^\s*(readonly )?graphExtraction\?:/m);
+    // reranker stays — reranking is strategy-agnostic live product (D5).
+    expect(src).toMatch(/reranker\?:/);
+    // graphStore stays — the wiki writes through it.
+    expect(src).toMatch(/graphStore\?:/);
+  });
+});

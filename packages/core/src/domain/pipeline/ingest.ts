@@ -27,7 +27,6 @@ import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
 
 import { chunkStage } from './stages/chunk-stage.js';
 import { embedStage } from './stages/embed-stage.js';
-import { extractStage } from './stages/extract-stage.js';
 import { parseStage } from './stages/parse-stage.js';
 import { storeStage } from './stages/store-stage.js';
 import type { IngestInput, IngestResult, PipelineDeps } from './types.js';
@@ -123,26 +122,6 @@ export async function ingestImpl(
         chunk_count: 0,
         embedding_dim: 0,
       };
-    }
-
-    // ROADMAP.md M19 (T2.2) — cheap graph extraction, flag-gated + best-effort.
-    // Runs after store (needs persisted chunk ids). A failure here NEVER aborts the
-    // ingest: the chunks are committed, the graph is a derived index. Off by default.
-    if (deps.graphExtraction === true && deps.extractor !== undefined && deps.graphStore !== undefined) {
-      try {
-        await extractStage(
-          { extractor: deps.extractor, graphStore: deps.graphStore, pool: deps.pool },
-          { doc_id, collection_id },
-        );
-      } catch (err) {
-        // Best-effort: the chunks are committed; the graph is a derived index. Surface a
-        // stderr warning (loaders' precedent) and continue — extraction never aborts ingest.
-        // eslint-disable-next-line no-console -- stderr warning; non-fatal graph-index degrade
-        console.warn(
-          `[graph-extract] extraction failed for doc ${doc_id}; chunks stored, graph skipped:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
     }
 
     return {

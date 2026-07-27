@@ -57,28 +57,6 @@ export interface StoreResult {
 }
 
 /**
- * Output of `extractStage` (ROADMAP.md M19 — GraphRAG Stage 1). Counts are upsert
- * operations, not distinct rows — the observable signal that extraction ran.
- */
-export interface ExtractResult {
-  entity_count: number;
-  edge_count: number;
-  /** ROADMAP-v6 M1 (LLM cache path) — chunks extracted via a new LLM call. */
-  generated?: number;
-  /** ROADMAP-v6 M1 — chunks served from the extraction cache (zero LLM). */
-  reused?: number;
-  /** ROADMAP-v6 M1 — cumulative extraction tokens this run. */
-  tokensUsed?: number;
-  /** ROADMAP-v6 M1 — true when the per-run token ceiling halted extraction (fail-closed). */
-  halted?: boolean;
-  /**
-   * ROADMAP-v8 M4 — the extraction sha-cache hit-rate this run: `reused / (generated + reused)`.
-   * `undefined` when no chunks were processed (generated + reused === 0) — never NaN.
-   */
-  cache_hit_rate?: number;
-}
-
-/**
  * Minimal `TokenBucket` interface consumed by `embedStage` (Q3). Lib MUST
  * NOT import from api (DIP — `architecture.md § 2`); declaring the role
  * shape here is the canonical resolution. The api package's
