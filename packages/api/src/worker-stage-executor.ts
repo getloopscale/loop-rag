@@ -29,11 +29,7 @@ import {
   storeStage,
   extractStage,
   wikiLinkStage,
-  communitiesStage,
-  communityReportsStage,
   type ChunkedDoc,
-  type CommunitiesStageDeps,
-  type CommunityReportsStageDeps,
   type EmbeddedDoc,
   type ExtractStageDeps,
   type ParsedDoc,
@@ -82,28 +78,6 @@ export interface BuildDefaultStageExecutorDeps {
   readonly extractionLastUsage?: ExtractStageDeps['lastUsage'];
   readonly graphStore?: ExtractStageDeps['graphStore'];
   readonly graphExtraction?: boolean;
-  /**
-   * ROADMAP-v5.md M0 — community detection (Louvain over the entity graph), flag-gated
-   * + best-effort. When `graphCommunities` is true AND `communityStore` is present, the
-   * 'storing' stage clusters the (workspace, collection) graph into `graph_communities`
-   * AFTER extraction, so M1/M2 (global-sensemaking) have community structure. A failure
-   * NEVER aborts ingest (communities are a derived index). Off by default. Requires graph
-   * extraction to be on (there is nothing to cluster otherwise).
-   */
-  readonly communityStore?: CommunitiesStageDeps['communityStore'];
-  readonly graphCommunities?: boolean;
-  readonly communitySeed?: string;
-  /**
-   * ROADMAP-v5.md M1 — metered LLM community-report generation, flag-gated + best-effort.
-   * When `graphCommunityReports` is true AND `llmProvider` + `embedder` are present, the
-   * 'storing' stage generates (or sha-reuses) a report + embedding per community AFTER
-   * detection. First ingest-path LLM caller (relaxes the worker-never-LLM convention). A
-   * failure NEVER aborts ingest. `reportsTokenCap` halts generation fail-closed.
-   */
-  readonly llmProvider?: CommunityReportsStageDeps['llmProvider'];
-  readonly reportEmbedder?: CommunityReportsStageDeps['embedder'];
-  readonly graphCommunityReports?: boolean;
-  readonly reportsTokenCap?: number;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -358,51 +332,7 @@ export function buildDefaultStageExecutor(
                 '[graph-extract-llm] extracted',
               );
             }
-            // ROADMAP-v5.md M0 — cluster the graph into communities AFTER extraction,
-            // flag-gated + best-effort. Emits `graph_communities_detected` (wiring pillar c).
-            if (deps.graphCommunities === true && deps.communityStore !== undefined) {
-              const { community_count } = await communitiesStage(
-                {
-                  communityStore: deps.communityStore,
-                  pool: deps.pool,
-                  ...(deps.communitySeed !== undefined ? { seed: deps.communitySeed } : {}),
-                },
-                { doc_id: doc.id, collection_id: doc.collection_id },
-              );
-              deps.logger.info(
-                { docId: doc.id, graph_communities_detected: community_count },
-                '[graph-communities] detected',
-              );
-              // ROADMAP-v5.md M1 — generate (or sha-reuse) a metered report + embedding
-              // per community AFTER detection. Best-effort; a failure never aborts ingest.
-              if (
-                deps.graphCommunityReports === true &&
-                deps.communityStore !== undefined &&
-                deps.llmProvider !== undefined &&
-                deps.reportEmbedder !== undefined
-              ) {
-                const rep = await communityReportsStage(
-                  {
-                    communityStore: deps.communityStore,
-                    llmProvider: deps.llmProvider,
-                    embedder: deps.reportEmbedder,
-                    pool: deps.pool,
-                    ...(deps.reportsTokenCap !== undefined ? { tokenCap: deps.reportsTokenCap } : {}),
-                  },
-                  { doc_id: doc.id, collection_id: doc.collection_id },
-                );
-                deps.logger.info(
-                  {
-                    docId: doc.id,
-                    graph_community_reports_generated: rep.generated,
-                    graph_community_reports_reused: rep.reused,
-                    graph_community_reports_tokens: rep.tokensUsed,
-                    graph_community_reports_halted: rep.halted,
-                  },
-                  '[graph-community-reports] generated',
-                );
-              }
-            }
+
           } catch (err) {
             deps.logger.error({ err, docId: doc.id }, '[graph-extract] failed; chunks stored, graph skipped');
           }

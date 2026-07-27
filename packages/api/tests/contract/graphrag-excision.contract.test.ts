@@ -562,3 +562,71 @@ describe('T2.2 — LLM extractors removed, heuristic extractor kept', () => {
     expect(files.sort()).toEqual(['graph-extractor.ts', 'index.ts']);
   });
 });
+
+// ---------------------------------------------------------------------------
+// T2.3 — the community substrate + its two routes go; GET .../graph stays (D6)
+// ---------------------------------------------------------------------------
+
+describe('T2.3 — community substrate removed, /graph kept', () => {
+  it('community_modules_are_absent', () => {
+    for (const f of ['community-store.ts', 'community-detection.ts', 'community-report.ts']) {
+      expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/graph-store', f)), f).toBe(false);
+    }
+  });
+
+  it('community_stages_are_absent', () => {
+    for (const f of ['communities-stage.ts', 'community-reports-stage.ts']) {
+      expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages', f)), f).toBe(false);
+    }
+  });
+
+  it('no_production_source_references_the_community_store', () => {
+    expect(grepProductionSources(/\b(createCommunityStore|CommunityStore|detectCommunities)\b/)).toEqual([]);
+  });
+
+  it('no_production_source_imports_graphology_or_seedrandom', () => {
+    expect(grepProductionSources(/from '(graphology|graphology-communities-louvain|seedrandom)/)).toEqual([]);
+  });
+
+  it('graph_handler_registers_exactly_one_route', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/handlers/graph.ts'), 'utf8');
+    expect((src.match(/app\.get\('\/v1\/collections/g) ?? []).length).toBe(1);
+    // No route PATH may mention communities (prose explaining the removal is fine and wanted).
+    expect(src).not.toMatch(/(path|app\.get\()\s*:?\s*'\/v1\/collections\/[^']*communities/);
+    expect(src).not.toContain('communityStore');
+  });
+
+  it('graph_handler_docstring_does_not_call_itself_a_graphrag_explorer', () => {
+    const head = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/handlers/graph.ts'), 'utf8')
+      .split('\n')
+      .slice(0, 20)
+      .join('\n');
+    expect(head).not.toContain('GraphRAG');
+  });
+
+  it('level_param_is_documented_as_inert', () => {
+    // EC-8 — `listGraph` uses `level` only to correlate against graph_communities, and
+    // nothing writes that table any more, so level=0 and level=99 are provably identical.
+    // Retaining a documented parameter that cannot change the response would recreate the
+    // silent-no-op defect one layer down; the OpenAPI text must SAY it is inert.
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/handlers/graph.ts'), 'utf8');
+    const levelDesc = /description: '([^']*)'/g;
+    const descriptions = [...src.matchAll(levelDesc)].map((m) => m[1]!);
+    const inert = descriptions.find((d) => /no effect|inert/i.test(d));
+    expect(inert, 'the level param description must state it currently has no effect').toBeDefined();
+  });
+
+  it('graph_store_module_survives_whole', () => {
+    // D4/D6: the wiki writes through it ungated; deleting it stops ALL ingest.
+    expect(existsSync(resolve(REPO_ROOT, 'packages/core/src/domain/graph-store/graph-store.ts'))).toBe(true);
+  });
+
+  it('wiki_link_stage_is_untouched', () => {
+    const src = readFileSync(
+      resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages/wiki-link-stage.ts'),
+      'utf8',
+    );
+    expect(src).toContain('upsertEntities');
+    expect(src).toContain('upsertEdges');
+  });
+});
