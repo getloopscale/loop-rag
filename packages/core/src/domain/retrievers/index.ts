@@ -9,7 +9,7 @@
  */
 
 // Core contract
-export type { Retriever, RetrieverFallbackObserver, VectorRetrieverOptions } from './types.js';
+export type { Retriever, VectorRetrieverOptions } from './types.js';
 export { RetrieverError } from './types.js';
 
 // Vector provider (production)
