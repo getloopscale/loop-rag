@@ -1,6 +1,6 @@
 # ADR 0006 — ROADMAP-v8 corpus-scale global-sensemaking verdict: CONDITIONAL GO
 
-**Status:** Accepted (2026-07-14)
+**Status:** Accepted (2026-07-14) — Superseded by [ADR 0009](./0009-graphrag-excision-carrying-cost.md) (2026-07-26)
 **Milestone:** ROADMAP-v8 M3 (the explicit fork the roadmap branches on)
 **Deciders:** looprag maintainers (verdict subject to owner override at PR review)
 **Consolidates:** M1 (`v8-m1-hypothesis-2026-07-14.md`) + M2 (`v8-m2-scale-law-2026-07-14.md`)
