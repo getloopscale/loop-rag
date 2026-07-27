@@ -55,6 +55,8 @@ jobs:
     # Self-hosted (loopscale-ci-runner) — GitHub-hosted minutes are billing-blocked
     # for the org, so ubuntu-latest jobs never dispatch (they fail in seconds).
     runs-on: [self-hosted, linux, x64]
+    # Medido: max 5,4 min (pgvector + schema + test:integration). ~4x o observado.
+    timeout-minutes: 20
 
     services:
       postgres:
