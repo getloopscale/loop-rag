@@ -87,30 +87,6 @@ describeIntegration('AnalyticsSink pg (M5 real pgvector)', () => {
     expect(summary.totals.retrievals).toBe(0);
     expect(summary.latency.p50_ms).toBe(0);
     expect(summary.confidence.high).toBe(0);
-    // ROADMAP-v7 M5 — empty window → safe router counters (no divide-by-zero).
-    expect(summary.router).toEqual({ class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 });
-  });
-
-  it('integration_aggregate_reports_router_counters', async () => {
-    // ROADMAP-v7 M5 — per-class volume + fallback rate + auto-global success rate over a mixed seed.
-    const pool = await getPool();
-    await seedWorkspace();
-    const sink = createPostgresAnalyticsSink(pool);
-
-    // 5 events: 3 global (1 fell back), 1 local_fact, 1 multi_hop (fell back via classifier error).
-    await sink.record(ev({ query_router_class: 'global_sensemaking', strategy: 'global' }));
-    await sink.record(ev({ query_router_class: 'global_sensemaking', strategy: 'global' }));
-    await sink.record(ev({ query_router_class: 'global_sensemaking', strategy: 'vector', query_router_fallback: true, query_router_fallback_reason: 'retriever_empty' }));
-    await sink.record(ev({ query_router_class: 'local_fact', strategy: 'hybrid' }));
-    await sink.record(ev({ query_router_class: 'multi_hop', strategy: 'vector', query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }));
-
-    const s = await sink.aggregate(WS, new Date(Date.now() - 60_000));
-    // Per-class volume — only non-zero classes surface.
-    expect(s.router.class_volume).toEqual({ global_sensemaking: 3, local_fact: 1, multi_hop: 1 });
-    // Fallback rate — 2 of 5 events fell back.
-    expect(s.router.fallback_rate).toBeCloseTo(2 / 5, 4);
-    // Auto-global success — 2 of 3 auto-selected global events did NOT fall back.
-    expect(s.router.auto_global_success_rate).toBeCloseTo(2 / 3, 4);
   });
 
   // Issue #86 — per-tier ingest metering: recordIngest persists one row per document;

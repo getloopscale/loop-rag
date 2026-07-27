@@ -461,6 +461,47 @@ describe('T1.2 — the query router is removed', () => {
     expect(body.answer).toBeTruthy();
   });
 
+  // Review round (2026-07-27), F-analytics-1. The router block outlived every producer:
+  // at base 13f33e61 three handlers wrote `query_router_class`; at HEAD zero do. A required
+  // response field that can only ever be `{}`/0 is the same silent-degradation pattern this
+  // milestone exists to remove, relocated from retrieval to analytics — a caller cannot tell
+  // "no fallback occurred" from "nothing records fallbacks anymore". The plan's declared
+  // deferral (:296 R4 / :304 Q2) and ADR 0009 :136 scope the accepted permanent zeros to
+  // `scale.communities` / `scale.extraction.tokens` ONLY, so this block was never covered.
+  // These two tests replace the coverage deleted with `router-observability.contract.test.ts`.
+  it('analytics_summary_response_has_no_router_block', async () => {
+    const res = await makeApp().request('/v1/analytics');
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('router');
+  });
+
+  it('openapi_analytics_summary_declares_no_router_counters', async () => {
+    const res = await makeApp().request('/v1/openapi.json');
+    expect(res.status).toBe(200);
+    const doc = (await res.json()) as {
+      components: { schemas: Record<string, { properties?: Record<string, unknown> }> };
+    };
+    const summary = doc.components.schemas['AnalyticsSummary'];
+    expect(summary).toBeDefined();
+    expect(Object.keys(summary!.properties ?? {})).not.toContain('router');
+    // The removed class names must not survive as prose in the published document either.
+    const asText = JSON.stringify(summary);
+    for (const removed of ['global_sensemaking', 'multi_hop', 'local_fact']) {
+      expect(asText).not.toContain(removed);
+    }
+  });
+
+  it('the_analytics_sink_port_declares_no_router_counters', async () => {
+    const mod = (await import('../../src/server/store/analytics-sink.js')) as Record<string, unknown>;
+    expect(mod['RouterCounters']).toBeUndefined();
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/store/analytics-sink.ts'), 'utf8');
+    expect(src).not.toContain('RouterCounters');
+    // The write half of the same dead pipe: no producer sets these, so the optional
+    // QueryEvent fields are dead too. The DB columns stay (ADR 0009 — the data survives).
+    expect(src).not.toContain('query_router_class');
+    expect(src).not.toContain('query_router_fallback');
+  });
+
   it('no_npm_script_points_at_a_deleted_eval_file', () => {
     const manifest = JSON.parse(readFileSync(resolve(REPO_ROOT, 'packages/core/package.json'), 'utf8')) as {
       scripts: Record<string, string>;
