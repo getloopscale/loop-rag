@@ -145,9 +145,20 @@ Re-run independently by the orchestrator, matching the implementer's figures.
 2. **Streaming is unguarded** on both chat providers. A stream's success is only knowable at
    the end, so `execute()` cannot render a verdict it does not have. Declared in code,
    commit and CHANGELOG rather than half-guarded.
-3. **Embedder circuits are per-provider, not per-workspace.** `EmbedOptions` carries no
-   tenant; adding a field nothing populates would be per-tenant keying in name only. Chat
-   *does* key per tenant.
+3. **Per-tenant keying is partial, and this entry originally overstated it.** It said "Chat
+   *does* key per tenant". **That is false and was corrected by the wiring reviewer.** Only
+   the main completion passes `workspaceId` (`answers.ts:266`). Three production call sites
+   on the *same guarded provider* omit it — `llm-grader.ts:63`, `llm-grader.ts:89`,
+   `llm-query-rewriter.ts:27` — so within a single `self_check`/`corrective` request the
+   completion uses `openai:<tenant>` while grader and rewriter use the shared
+   `openai:__unknown__`. One noisy tenant can open that circuit and deny grading to **every**
+   tenant, which is verbatim the counter-example `breaker-registry.ts:6-11` was written to
+   reject.
+   Embedder circuits are separately per-provider: `EmbedOptions` carries no tenant, and
+   adding a field nothing populates would be per-tenant keying in name only. The concurrency
+   reviewer narrowed that one — what can actually open an embedder circuit (429/5xx/socket
+   codes) are shared-API-key conditions, so shedding globally there is correct rather than a
+   leaked blast radius.
 4. **`wiring_triad` never ran** (see § Route taken), and is broken on this repo (#137).
 5. **Coverage is unmeasurable** — no `test:coverage` script exists (#140).
 6. **One unidentified single-test flake** in the core integration lane: one run reported
