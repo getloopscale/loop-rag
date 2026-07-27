@@ -284,6 +284,21 @@ describe('circuit breaker — kill switch and fail-closed', () => {
     expect(providerCall).toHaveBeenCalledTimes(1);
   });
 
+  it('a shed call carries the configured cooldown so the boundary can emit Retry-After', async () => {
+    // review F-api-5: the header used to be the literal `30` while the cooldown is
+    // env-overridable, so the API could instruct clients to retry into a still-open
+    // circuit. The value is an UPPER bound on the remaining wait (cockatiel exposes no
+    // remaining-time accessor), which is the safe direction: never too early.
+    const b = registry({ halfOpenAfterMs: 45_000 }).for('openai', 'ws_1');
+    await fail(b, 10);
+    expect(b.state).toBe('open');
+
+    const shed = await b.execute(() => Promise.resolve('never')).catch((e: unknown) => e);
+
+    expect(shed).toBeInstanceOf(BreakerOpenError);
+    expect((shed as BreakerOpenError).retryAfterSeconds).toBe(45);
+  });
+
   it('a failure of the GUARDED CALL propagates untouched', async () => {
     // The companion property: failing closed must not mean re-typing or swallowing a
     // real provider failure. The caller sees its own error, unchanged.
