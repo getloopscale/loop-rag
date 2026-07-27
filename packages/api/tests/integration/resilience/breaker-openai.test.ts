@@ -193,6 +193,8 @@ describeIntegration('v9-M3 T2.2 — the OpenAI circuit breaker, end to end', () 
 
     // (b) — THE GOAL ASSERTION. While open, the vendor is NOT contacted.
     const callsBeforeShed = vendor.calls();
+    // review F-tests-2: baselined BEFORE the shed, so (f) below can assert the DELTA.
+    const shedMetricBefore = recorder.snapshot().get('openai:rejected_by_breaker') ?? 0;
     const shedRes = await ask();
     expect(vendor.calls()).toBe(callsBeforeShed);
 
@@ -210,9 +212,14 @@ describeIntegration('v9-M3 T2.2 — the OpenAI circuit breaker, end to end', () 
       String(Math.ceil(FAST_CIRCUIT.halfOpenAfterMs / 1000)),
     );
 
-    // (f) — the runtime metric MOVED. Compiling and passing is not proof the wiring
-    // fires; the recorder snapshot is (Global DoD, "Runtime-metric proof").
-    expect(recorder.snapshot().get('openai:rejected_by_breaker') ?? 0).toBeGreaterThan(0);
+    // (f) — the runtime metric moved BY EXACTLY ONE for this one shed call.
+    //
+    // review F-tests-2: this used to be `> 0`, which is an OR across two independent
+    // producers — the one-off `onBreak` transition report and the per-shed-call report.
+    // Mutant M5 (delete the per-shed-call recording) SURVIVED it with all 39 tests green,
+    // because the transition alone kept the counter above zero. A delta of exactly 1 over
+    // one shed request kills M5: with it removed the delta is 0.
+    expect((recorder.snapshot().get('openai:rejected_by_breaker') ?? 0) - shedMetricBefore).toBe(1);
 
     // (d) — after the cooldown the circuit admits exactly ONE probe...
     await sleep(FAST_CIRCUIT.halfOpenAfterMs + 120);
@@ -231,16 +238,22 @@ describeIntegration('v9-M3 T2.2 — the OpenAI circuit breaker, end to end', () 
     // Load shedding is the whole point: a rejection that still calls upstream sheds
     // nothing. Asserted under concurrency because that is how an open circuit is met in
     // production — many callers at once, not one at a time.
-    const { vendor, registry, ask } = await boot({ halfOpenAfterMs: NO_HALF_OPEN_DURING_TEST });
+    const { vendor, recorder, registry, ask } = await boot({ halfOpenAfterMs: NO_HALF_OPEN_DURING_TEST });
     const circuit = registry.for('openai', DEFAULT_WORKSPACE_ID);
     for (let i = 0; i < MAX_FAILING_REQUESTS && circuit.state !== 'open'; i += 1) await ask();
     expect(circuit.state).toBe('open');
     vendor.reset();
 
+    const shedMetricBefore = recorder.snapshot().get('openai:rejected_by_breaker') ?? 0;
     const responses = await Promise.all(Array.from({ length: 5 }, () => ask()));
 
     expect(vendor.calls()).toBe(0);
     expect(responses.every((r) => r.status === 429)).toBe(true);
+    // review F-tests-2: FIVE shed calls must produce FIVE records. A per-call recorder
+    // that fired once (or a transition-only one) reads identically under `> 0`.
+    expect((recorder.snapshot().get('openai:rejected_by_breaker') ?? 0) - shedMetricBefore).toBe(
+      responses.length,
+    );
   });
 
   it('the breaker is keyed per tenant — the OTHER workspaces circuit is untouched', async () => {
