@@ -42,26 +42,17 @@
  */
 import type { ConnectorProvider } from 'looprag/contract/connector';
 import type { Connector } from 'looprag/connectors';
-import {
-  createGraphStore,
-  createCommunityStore,
-  createHeuristicExtractor,
-  createLlmGraphExtractor,
-  extractionSha,
-  DEFAULT_ENTITY_TYPES,
-} from 'looprag/pipeline';
+import { createGraphStore } from 'looprag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import { isEnvFlagTrue, parseBatchSize, parseTokenCap } from './graph-token-cap.js';
+import { parseBatchSize } from './env-flags.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
   nextStage,
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
-import { selectEmbedder } from './server/providers/embedder-selection.js';
-import { selectLlmProvider } from './server/providers/llm-provider-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
@@ -445,11 +436,15 @@ interface SetupWorkerDeps {
   readonly queue: PgBoss;
   readonly handler: (job: IngestJobPayload) => Promise<void>;
   /**
-   * ROADMAP-v8 M4 — a factory that builds a FRESH ingest handler (with its own per-job extraction
-   * usage sink) per job. When present, the work callback uses it per job under `Promise.allSettled`
-   * so concurrent jobs at `batchSize>1` never share the extraction usage sink (the extract-stage
-   * contract) AND one job's failure does not fail its siblings (EC-1). Absent → the sequential
-   * `handler` for-of path (byte-identical to the pre-M4 behavior).
+   * ROADMAP-v8 M4 — a factory that builds a FRESH ingest handler per job. When present, the
+   * work callback uses it per job under `Promise.allSettled` so one job's failure does not
+   * fail its siblings (EC-1). Absent → the sequential `handler` for-of path (byte-identical
+   * to the pre-M4 behavior).
+   *
+   * v9-M2 (ADR 0009): the ORIGINAL reason for the per-job factory was the LLM extract
+   * stage's shared-usage-sink race. That stage is deleted, so this no longer isolates a
+   * usage sink. The factory is kept for the surviving reason above — per-job failure
+   * isolation — and this note exists so the next reader does not go looking for the sink.
    */
   readonly handlerFactory?: () => (job: IngestJobPayload) => Promise<void>;
   /** ROADMAP-v8 M4 — pg-boss WorkOption batchSize (default 1 — the sequential default). */
@@ -479,9 +474,10 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
     JOB_NAMES.INGEST_DOCUMENT,
     { batchSize },
     async (jobs) => {
-      // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY with a
-      // FRESH handler (per-job extraction usage sink) per job — closing the extract-stage.ts:88-91
-      // contract so concurrent docs never share the sink.
+      // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY
+      // with a FRESH handler per job, so one job's failure is isolated from its siblings.
+      // (Its original driver — the deleted LLM extract stage's shared usage sink — is gone;
+      // see the handlerFactory docstring.)
       //
       // HONEST pg-boss v10 semantics (review CONC-M4-01): a batch work callback is completed
       // ALL-OR-NOTHING — pg-boss `complete(name, jobIds)` on return, `fail(name, jobIds, err)` on
@@ -822,97 +818,16 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
   // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
   const sharedTokenBucket = defaultBucket(deps.env);
-  // M22 (#99, D2): enable cheap graph extraction on ingest when the flag is set, so
-  // `strategy:'graph'` has data. Off by default → ingest byte-identical. Best-effort in
-  // the 'storing' stage (a failure never aborts ingest).
-  const graphExtraction = deps.env['LOOPRAG_GRAPH_EXTRACTION'] === 'true';
-  // ROADMAP-v5.md M0: cluster the graph into communities on ingest when the flag is set,
-  // so M1/M2 (global-sensemaking) have community structure. Off by default → ingest
-  // byte-identical. Requires graph extraction (nothing to cluster otherwise). Best-effort.
-  // ROADMAP-v6.md M0: swap the heuristic extractor for the LLM extractor when the flag is set,
-  // so the graph carries typed entities + described relationships (fixes the v5 M2 NO-GO root
-  // cause). Requires graph extraction. Off by default → ingest byte-identical (heuristic).
-  // Accept both `true` and `1` (operators write either) so the documented `=1` is never silently
-  // ignored → the wrong extractor selected (ROADMAP-v6 M3 review HIGH).
-  const graphExtractionLlm = graphExtraction && isEnvFlagTrue(deps.env['LOOPRAG_GRAPH_EXTRACTION_LLM']);
-  const graphCommunities = graphExtraction && deps.env['LOOPRAG_GRAPH_COMMUNITIES'] === 'true';
-  // ROADMAP-v5.md M1: generate metered LLM community reports on ingest when the flag is set,
-  // so M2's strategy:'global' has summaries to answer from. Requires community detection.
-  // First ingest-path LLM caller (relaxes the worker-never-LLM convention). Off by default.
-  const graphCommunityReports = graphCommunities && deps.env['LOOPRAG_GRAPH_COMMUNITY_REPORTS'] === 'true';
-  // Fail-fast parse (Rule 8): a typo must NOT silently disable the cost ceiling — the
-  // fail-closed invariant is M1's headline safety. Unset → no cap; 0 → generate nothing;
-  // any non-finite/negative value throws at boot so the operator fixes it.
-  const reportsTokenCap = parseTokenCap(deps.env['LOOPRAG_GRAPH_REPORTS_TOKEN_CAP'], 'LOOPRAG_GRAPH_REPORTS_TOKEN_CAP');
-  // ROADMAP-v6.md M1: per-run extraction token ceiling, same fail-fast discipline.
-  const extractionTokenCap = parseTokenCap(
-    deps.env['LOOPRAG_GRAPH_EXTRACTION_TOKEN_CAP'],
-    'LOOPRAG_GRAPH_EXTRACTION_TOKEN_CAP',
-  );
-  // ROADMAP-v6.md M2: bounded gleaning rounds (default 1). Fail-fast non-negative
-  // integer parse — a typo must not silently change extraction depth. (Config, read once.)
-  const extractionGleanings = parseTokenCap(deps.env['LOOPRAG_GRAPH_EXTRACTION_GLEANINGS'], 'LOOPRAG_GRAPH_EXTRACTION_GLEANINGS') ?? 1;
-  // ROADMAP-v6.md M1: the LLM-extraction cache path. The `lastUsage` ref bridges the
-  // adapter's `onUsage` callback to the stage's token metering; the cacheKey mirrors the
-  // extractor's config (default entity types + provider default model) so the sha matches.
-  //
-  // ROADMAP-v8 M4: build the extraction usage sink + extractor + executor + handler PER JOB (a
-  // factory), so the `extractionLastUsage` sink is never shared across concurrent docs (the
-  // extract-stage.ts:88-91 contract). The embedding-rate token bucket is INJECTED shared (above), so
-  // only the sink/extractor are per-job. At the default batchSize=1 the factory is invoked once per
-  // sequential job — behavior-identical to the pre-M4 boot-time singleton.
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
-    const extractionLastUsage = { total: 0 };
-    const llmExtractor = graphExtractionLlm
-      ? createLlmGraphExtractor({
-          llmProvider: selectLlmProvider({ env: deps.env }),
-          maxGleanings: extractionGleanings,
-          onUsage: (u) => {
-            extractionLastUsage.total = u.totalTokens;
-          },
-        })
-      : undefined;
     const executeStage = buildDefaultStageExecutor({
       pool,
       env: deps.env,
       logger,
       tokenBucket: sharedTokenBucket,
-      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY so the always-on wiki
-      // LINK-graph feed (source_type='wiki') runs even when LLM graph extraction is off.
+      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY: the wiki LINK-graph feed
+      // (source_type='wiki') is the only remaining writer of the graph tables on this path
+      // and has no flag of its own, so a conditional here would silently disable it.
       graphStore: createGraphStore(pool),
-      ...(graphExtraction
-        ? {
-            graphExtraction: true,
-            extractor: llmExtractor ?? createHeuristicExtractor(),
-            ...(graphExtractionLlm
-              ? {
-                  graphExtractionLlm: true,
-                  // The cache is provider- AND gleaning-scoped: both the LLM provider and
-                  // the gleaning depth change the extraction output, so both are folded into
-                  // the sha's config component. Flipping LOOPRAG_LLM_PROVIDER or raising
-                  // LOOPRAG_GRAPH_EXTRACTION_GLEANINGS yields a cache MISS on re-ingest —
-                  // never a stale extraction from the old config (ROADMAP-v6 M1/M2).
-                  extractionCacheKey: (text: string) =>
-                    extractionSha(
-                      text,
-                      DEFAULT_ENTITY_TYPES,
-                      `${(deps.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai').toLowerCase()}:g${extractionGleanings}`,
-                    ),
-                  extractionLastUsage,
-                  ...(extractionTokenCap !== undefined ? { extractionTokenCap } : {}),
-                }
-              : {}),
-          }
-        : {}),
-      ...(graphCommunities ? { graphCommunities: true, communityStore: createCommunityStore(pool) } : {}),
-      ...(graphCommunityReports
-        ? {
-            graphCommunityReports: true,
-            llmProvider: selectLlmProvider({ env: deps.env }),
-            reportEmbedder: selectEmbedder({ env: deps.env }),
-            ...(reportsTokenCap !== undefined ? { reportsTokenCap } : {}),
-          }
-        : {}),
     });
     // Issue #86 — resolve the per-tier ingest metering sink (honors
     // LOOPRAG_ANALYTICS=off + pool presence, same as the HTTP app).

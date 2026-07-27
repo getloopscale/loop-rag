@@ -26,9 +26,8 @@ import type { Embedder } from 'looprag/embedders';
 import type { Grader } from 'looprag/graders';
 import type { LlmProvider } from 'looprag/llm-providers';
 import { createTxtLoader } from 'looprag/loaders';
-import { createAnswerPipeline, createCommunityStore, createGraphStore } from 'looprag/pipeline';
+import { createAnswerPipeline, createGraphStore } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
-import type { QueryClassifier } from 'looprag/query-classifier';
 import type { QueryRewriter } from 'looprag/query-rewriter';
 import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
@@ -67,9 +66,9 @@ import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { resolveCache } from './providers/cache-selection.js';
 import { selectEmbedder } from './providers/embedder-selection.js';
-import { isEnvFlagTrue, parseTokenCap } from '../graph-token-cap.js';
+// v9-M2 T1.2: the router's env-flag and token-cap reads are gone with the router.
+// T3.1 renames the module and deletes parseTokenCap outright.
 import { selectGrader } from './providers/grader-selection.js';
-import { selectQueryClassifier } from './providers/query-classifier-selection.js';
 import { selectLlmProvider } from './providers/llm-provider-selection.js';
 import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
@@ -213,13 +212,6 @@ export interface CreateAppOptions {
    * on a corpus-miss; tests inject a deterministic stub.
    */
   readonly webSearch?: WebSearch;
-  /**
-   * ROADMAP-v7 M0 query router — injectable QueryClassifier. When absent, a
-   * heuristic classifier is built iff `LOOPRAG_QUERY_ROUTER` is on (else undefined
-   * → the router no-ops → answer/retrieval byte-identical). Auto-selects a strategy
-   * only when a request OMITS `strategy`; tests inject a deterministic stub.
-   */
-  readonly queryClassifier?: QueryClassifier;
   /**
    * R4.1.4 test seam — override the collections repository directly,
    * bypassing the pool-derived default. Contract tests inject the
@@ -640,27 +632,6 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     pool: options.pool,
     logger: options.logger,
   });
-  // ROADMAP-v7 M0/M2 query router: when LOOPRAG_QUERY_ROUTER is on, the LLM classifier (reusing the
-  // selected llmProvider, bounded: cache + ceiling + heuristic fallback) when a provider is present, else
-  // the heuristic. Explicit test seam wins. Undefined → the router intercept is a no-op (byte-identical).
-  // The LLM classifier reuses the same provider selection as the answer pipeline (a stateless client;
-  // re-selected here because the pipeline-scoped instance is not in this scope). undefined → heuristic.
-  const routerLlmProvider = selectLlmProvider(
-    options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
-  );
-  const queryClassifier = selectQueryClassifier(
-    options.queryClassifier !== undefined
-      ? { explicit: options.queryClassifier }
-      : {
-          enabled: isEnvFlagTrue(process.env['LOOPRAG_QUERY_ROUTER']),
-          ...(routerLlmProvider !== undefined ? { llmProvider: routerLlmProvider } : {}),
-          ...(cache !== undefined ? { cache } : {}),
-          ...((): { tokenCap?: number } => {
-            const cap = parseTokenCap(process.env['LOOPRAG_QUERY_ROUTER_TOKEN_CAP'], 'LOOPRAG_QUERY_ROUTER_TOKEN_CAP');
-            return cap !== undefined ? { tokenCap: cap } : {};
-          })(),
-        },
-  );
   if (retriever !== undefined) {
     // r4-api-reranking: reranker threaded so the handler can rerank post-retrieve.
     registerRetrievalsRoutes(app, {
@@ -669,8 +640,6 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       reranker,
       analyticsSink,
       cache,
-      ...(queryClassifier !== undefined ? { queryClassifier } : {}),
-      // ROADMAP-v7 M5 — the retriever-fallback log line writes through the injected logger.
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
   }
@@ -683,18 +652,13 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       answerModelTag,
       // M9 semantic cache: pass the embedder only when enabled (presence = on).
       ...(semanticCacheEnabled ? { semanticEmbedder: embedder } : {}),
-      ...(queryClassifier !== undefined ? { queryClassifier } : {}),
-      // ROADMAP-v7 M5 — the answer-path retriever-fallback log line writes through the logger.
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
     // r4-api-answers-streaming: SSE sibling of /v1/answers (same pipeline dep).
-    // v7 M0 — router parity: the stream endpoint auto-selects strategy the same way.
     registerAnswersStreamRoute(app, {
       collectionsRepo,
       pipeline,
       analyticsSink,
-      ...(queryClassifier !== undefined ? { queryClassifier } : {}),
-      // ROADMAP-v7 M5 — the stream retriever-fallback log line writes through the logger.
       ...(options.logger !== undefined ? { logger: options.logger } : {}),
     });
   }
@@ -702,12 +666,11 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the sink is always resolved; no-op sink returns zeros when disabled).
   registerAnalyticsRoutes(app, { analyticsSink });
 
-  // M10 — GraphRAG explorer read endpoints (graph + communities). PG-backed (the graph
-  // tables), so mount ONLY when a pool exists — mirrors collections/documents.
+  // Entity-graph read endpoint. PG-backed (the graph tables), so mount ONLY when a pool
+  // exists — mirrors collections/documents. v9-M2: the two /communities* siblings are gone.
   if (options.pool !== undefined) {
     registerGraphRoutes(app, {
       graphStore: createGraphStore(options.pool),
-      communityStore: createCommunityStore(options.pool),
     });
   }
 

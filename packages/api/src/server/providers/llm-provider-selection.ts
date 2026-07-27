@@ -13,13 +13,6 @@
  * the selected provider automatically. OpenAI stays the default when
  * `LOOPRAG_LLM_PROVIDER` is unset.
  *
- * History: the original ADR D7 held a "worker never invokes an LLM"
- * asymmetry (only `createApp` consumed this helper). ROADMAP-v5 M1
- * (ADR-M1-4) deliberately RELAXED it: the worker now imports this helper
- * to generate community reports at ingest, behind
- * `LOOPRAG_GRAPH_COMMUNITY_REPORTS` (off by default). It is no longer
- * dead code there.
- *
  * Per plan ADR D6 the helper is ≤ 30 LoC pure selection — no logging,
  * no side-effects. Callers add observability at their own layer.
  */

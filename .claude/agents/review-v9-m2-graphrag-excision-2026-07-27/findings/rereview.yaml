@@ -1,0 +1,459 @@
+agent: rereview-fix-batch
+slug: v9-m2-graphrag-excision
+date: 2026-07-27
+scope: "1210eca7..HEAD — 7 fix commits + 1 chore(review) audit-trail commit"
+round: 2
+mode: fix-batch-rereview
+
+# =====================================================================
+# JOB 1 — closure status of the 9 HIGH from round 1
+# =====================================================================
+
+closures:
+  - id: F-analytics-1
+    commit: 5705eb86
+    status: CLOSED
+    decision: REMOVED (not documented-as-inert)
+    evidence:
+      - "packages/api/src/server/handlers/analytics.ts — grep 'router|class_volume|fallback_rate|auto_global_success' returns ONLY the removal note at :14-15. The OpenAPI AnalyticsSummary zod schema (:32-67) declares window/totals/latency/confidence/scale/ingest and no router."
+      - "packages/api/src/server/store/analytics-sink.ts:58-67 — AnalyticsSummary interface has four members, no router. RouterCounters type absent."
+      - "packages/api/src/server/store/analytics-sink-pg.ts — the aggregation SQL is fully cleaned: the 6 count-filter columns (cls_local_fact, cls_global_sensemaking, cls_multi_hop, router_fallback_count, auto_global_total, auto_global_success), the AggregateRow fields, the class_volume/fallbackRate/autoGlobalSuccessRate derivation, AND the 3 query_router_* insert values are all removed. NO dangling reader — this was the specific risk and it is clear."
+      - "query_events COLUMNS retained deliberately per ADR 0009; packages/core/src/infrastructure/db/query-events-schema.test.ts:16 still pins them."
+      - "Coverage restored: 3 new contract tests in graphrag-excision.contract.test.ts (response has no router / OpenAPI declares none / port declares no RouterCounters)."
+      - "BREAKING declared — CHANGELOG [Unreleased] § Removed, entry beginning 'BREAKING: o bloco router saiu da resposta de GET /v1/analytics'."
+      - "RE-RUN LIVE: tests/integration/analytics-pg.integration.test.ts → 5 passed against looprag_pgvector on localhost:5433."
+
+  - id: F-wire-2
+    commit: f9273295
+    status: CLOSED
+    evidence:
+      - "grep graphStore over packages/core/src/domain/pipeline/ returns ONLY wiki-link-stage.ts:26 (its own WikiLinkStageDeps declaration), :69 (upsertEntities), :89 (upsertEdges) and its test. PipelineDeps.graphStore is gone."
+      - "No consumer broken: createGraphStore is still exported from the pipeline barrel (packages/core/src/domain/pipeline/index.ts:101) and all three real call sites target GraphRoutesDeps/StageExecutorDeps, never PipelineDeps."
+      - "BREAKING declared in CHANGELOG § Removed."
+
+  - id: F-eval-3
+    commit: c3d80799
+    status: PARTIAL
+    closed_part:
+      - "All nine modules deleted. ZERO dangling references — independently verified two ways: (a) module-path grep for eval/aggregate-runs .. eval/scale-curve = 0 hits; (b) all 34 previously-exported symbol names grepped; every surviving hit is a string literal inside a toBeUndefined() negative assertion or CHANGELOG prose."
+      - "GLOBAL_CONFIG and GRAPH_BOUNDED_CONFIG confirmed absent as exported VALUES anywhere under packages/ (excluding dist/node_modules)."
+      - "packages/core/eval/scale-bench.ts:171 declares its OWN local R2_FLOOR — confirms the commit message, not a dangling import."
+      - "All five surviving MODULES (metrics, evaluator, baseline, curve-fit, types) do have a live consumer."
+    open_part: "See NEW-2, NEW-3, NEW-5 below — the guard test's name, the barrel docstring, and the CHANGELOG/ADR symbol count."
+
+  - id: F-fallback-4
+    commit: 4a241c6c
+    status: CLOSED
+    evidence:
+      - "RetrieverFallbackObserver, onFallback and QueryOptions.onRetrieverFallback are absent from packages/core/src. The only surviving hits repo-wide are the guard assertions in graphrag-excision.contract.test.ts:777-794 and one removal-note comment at query.test.ts:100."
+      - "Gone from both published subpaths (looprag/retrievers barrel and /pipeline types)."
+      - "Deleted tests' subjects were themselves deleted: the two query.test.ts slots asserted forwarding along the dispatcher fallback branches removed in T1.1. Replaced by the inverse arity guard query_calls_retrieve_with_exactly_one_argument. The corrective-retrieve removal is the same shape — correctiveRetrieve survives, but the observer-forwarding behavior it asserted does not. No live coverage dropped."
+      - "BREAKING declared in CHANGELOG § Removed."
+
+  - id: F-mcp-5
+    commit: efd9d0ac
+    status: CLOSED
+    verification: EXECUTED (not read)
+    evidence:
+      - "Built a throwaway probe wiring the REAL McpServer + REAL Client over InMemoryTransport with the real registerTools, ran it under tsx, then deleted the probe (tree left clean)."
+      - "retrieve/strategy='graph', retrieve/strategy='global' and ask/strategy='graph' ALL return, verbatim in the message field: \"strategy must be one of: vector, keyword, hybrid. 'graph' and 'global' were removed in v9-M2 (see CHANGELOG and ADR 0009); use 'hybrid'.\" — assertions text.includes(REMOVED_STRATEGY_MESSAGE)=true, includes('v9-M2')=true, includes('ADR 0009')=true."
+      - "CAVEAT recorded honestly: on first read I mis-called this OPEN because the console output truncated before the message field. Re-ran printing the full payload. zod 3.25.76 DOES honor { message } on z.enum — verified by a direct safeParse of the exact schema."
+      - "Control: strategy='hybrid' passes validation and reaches the client stub."
+      - "The lying test IS fixed. Baseline tools.test.ts asserted strategy:'graph' PASS-THROUGH and passed only because the fake server discarded registerTool's config. The fake now normalizes the shape to z.object and safeParses (src/tools.test.ts:29-40); the test is re-pointed at strategy:'hybrid' (:202,:209,:264,:269) with an explicit note at :254-256."
+      - "mcp suite: 80 passed (11 files) — matches your baseline of 80 (was 77)."
+
+  - id: F-docs-6
+    commit: 087130ef
+    status: PARTIAL
+    closed_part:
+      - "worker.ts:435-448 (handlerFactory) and :472-479 now carry an explicit v9-M2 removal note instead of citing the deleted extract stage as live."
+      - "worker.ts:822-829 correctly states the wiki feed is the only remaining graph-table writer on that path."
+      - "dogfood/runner.ts:254-259 carries the same corrected note."
+      - "wiki-link-stage.ts:1-12 rewritten — no longer describes itself by contrast with the deleted LLM extract stage."
+      - "pipeline/types.ts:99-102 no longer advertises 'graph'/'global' as accepted strategy values."
+      - "community-hit.ts:10,14 moot — the file was deleted outright by c3d80799."
+      - "schema.ts:496-499 (community-report cache) got a correct PERMANENTLY UNWRITTEN note."
+      - "New gate: no_production_docstring_cites_a_module_this_milestone_deleted sweeps all of packages/{core,api,mcp,sdk}/src plus dogfood/runner.ts against a 19-module deletion list, with a guard-on-the-guard asserting each listed module really is absent. Its scope limit is documented in-line rather than hidden."
+    open_part: "See NEW-1 — schema.ts:685-693 was missed, in the same file the same commit edited."
+
+  - id: F-envflag-7
+    commit: 99f961ec
+    status: CLOSED
+    evidence:
+      - "isEnvFlagTrue absent from all production source. Only surviving hits are the guard assertions at graphrag-excision.contract.test.ts:844,851."
+      - "Nothing broken: packages/api/src/env-flags.ts retains parseBatchSize, which has a real caller (LOOPRAG_INGEST_BATCH_SIZE at worker.ts:1038). app.ts:69 comment updated to drop the symbol name."
+      - "Module docstring rewritten honestly, including why the flag names are NOT repeated here (three existing sweeps ban any production mention of them)."
+
+# =====================================================================
+# JOB 2 — NEW findings introduced by / left standing after the fix batch
+# =====================================================================
+
+findings:
+  - id: NEW-1
+    severity: MEDIUM
+    title: "schema.ts still describes the query_router_* columns in the present tense as live router observability — same defect class, inside this batch's own blast radius"
+    file: packages/core/src/infrastructure/db/schema.ts:685-693
+    evidence: |
+      The comment reads, present tense: "ROADMAP-v7 M0/M5 query router — privacy-clean routing
+      observability (NO raw query text). `query_router_class`: the low-cardinality class the router
+      auto-selected the strategy from ...; absent when the router is off OR the caller passed an
+      explicit strategy. `query_router_fallback`: true when ANY router fallback fired (M0 classifier
+      error OR M5 retriever graph/global→vector)."
+      There is no router. There is no classifier. There is no graph/global→vector retriever fallback.
+      Commit 5705eb86 (this batch) removed the LAST WRITER of these three columns — it deleted the
+      `query_router_class/fallback/fallback_reason` values from the pg sink's insert. The columns are
+      now permanently NULL, and this comment tells the next reader when they are populated.
+    why_it_matters: |
+      This is the exact "surface kept, producer deleted" pattern the round-1 orchestrator analysis
+      named, reproduced one layer down, by this batch. It is also inconsistent within a single file:
+      commit 087130ef edited schema.ts:496-499 and gave the community-report cache a correct
+      "PERMANENTLY UNWRITTEN — its writer and its only reader are both deleted" note, then left the
+      structurally identical case 190 lines below untouched.
+    why_the_new_guard_missed_it: |
+      no_production_docstring_cites_a_module_this_milestone_deleted DOES walk this file
+      (productionSources() at graphrag-excision.contract.test.ts:51 includes packages/core/src), but it
+      bans deleted MODULE FILENAMES only. This comment cites no filename — it describes deleted
+      BEHAVIOR. The guard is narrower than the finding class it was written for. That scope limit is
+      documented; this instance simply falls in the gap.
+    suggested_fix: "Copy the schema.ts:496-499 pattern verbatim onto the query_router_* block: state that the columns are retained per ADR 0009 and are permanently unwritten as of v9-M2."
+
+  - id: NEW-2
+    severity: MEDIUM
+    title: "A guard test's NAME asserts a guarantee the test does not provide — every_surviving_eval_barrel_export_is_reachable_from_a_real_consumer only checks that files exist"
+    file: packages/api/tests/contract/graphrag-excision.contract.test.ts:1046-1057
+    evidence: |
+      The body regexes /from '\.\/([\w-]+)\.js'/ out of the barrel and asserts existsSync(EVAL/<spec>.ts)
+      for each. It never resolves a single EXPORTED SYMBOL, and never looks for a consumer anywhere.
+      A barrel line `export type { Foo } from './types.js'` where nothing imports Foo passes.
+      Measured: 12 of the 24 current barrel exports have NO importer that goes through the barrel, and
+      three — `Fit`, `Regression`, `RegressableMetric` — have no importer anywhere outside their own
+      defining file. The test is green on all of them.
+      The inline comment is honest ("prove each barrel line names a module that still exists"); the NAME
+      is not. Commit c3d80799's message also over-claims it: "a contract test asserting EVERY barrel
+      specifier resolves" is accurate, but the CHANGELOG renders it as the reachability guarantee.
+    why_it_matters: |
+      This is the round-1 defect class applied to the guard written to close it — a surface (here, a
+      test name, which is the claim a future reviewer reads) advertising something not delivered. The
+      concrete risk is not hypothetical: it is precisely why symbol-level orphans survived to round 1,
+      and this guard does not detect them.
+    suggested_fix: "Rename to the property actually asserted (e.g. every_eval_barrel_specifier_resolves_to_an_existing_module), OR raise the body to symbol granularity. Renaming is the parsimonious fix and costs nothing."
+
+  - id: NEW-3
+    severity: MEDIUM
+    title: "CHANGELOG and ADR 0009 undercount the ./eval public-surface removal by 22 symbols on a BREAKING entry"
+    files:
+      - CHANGELOG.md ([Unreleased] § Removed, the 'looprag/eval' entry)
+      - .claude/knowledge-base/adrs/0009-graphrag-excision-carrying-cost.md:107-113
+    evidence: |
+      Both say "doze símbolos exportados ao todo" / "the twelve symbols they published".
+      Measured by diffing the barrel — `git show c3d80799^:packages/core/src/domain/eval/index.ts`
+      against the current file — the nine removed export lines carried 34 public symbols:
+        15 values: classifierMetrics, communityReportHitRate, isCommunityHit, computeGateVerdict,
+                   GLOBAL_CONFIG, HYBRID_RERANK_CONFIG, GRAPH_BOUNDED_CONFIG, aggregatePerStratum,
+                   computeM1Verdict, computeScaleCurve, R2_FLOOR, computeM5Verdict, renderM5Table,
+                   computePostureGate, computeNorthStarVerdict
+        19 types:  ClassMetrics, ClassificationReport, GateVerdict, AggregatedStrata, MeanStd,
+                   PerStratumMetrics, M1Verdict, M1VerdictOptions, ScaleCurveResult,
+                   ScalePointAdvantage, M5Verdict, M5VerdictOptions, M5VerdictResult,
+                   PostureGateInput, PostureGateResult, PostureVerdict, NorthStarInputs,
+                   NorthStarResult, NorthStarVerdict
+      The "12" is exactly the value list in the contract test at :1016-1029 — the number was taken from
+      the guard rather than from the barrel diff. It omits all 19 types and HYBRID_RERANK_CONFIG.
+    why_it_matters: |
+      Rule 6 — a changelog is written for the consumer and states blast radius. A TypeScript consumer
+      importing `type GateVerdict` or `type M5VerdictResult` from looprag/eval breaks on upgrade
+      and finds no mention. The nine module names ARE listed, so the information is recoverable, which
+      is why this is MEDIUM and not HIGH.
+    suggested_fix: "Correct the count to 34 (15 values + 19 types) in both files, or drop the number and keep the module list."
+
+  - id: NEW-4
+    severity: LOW
+    title: "Three api contract-test fixtures still construct the removed `router` block on AnalyticsSummary"
+    files:
+      - packages/api/tests/contract/answers-web-fallback.contract.test.ts:88
+      - packages/api/tests/contract/analytics-emit.contract.test.ts:35
+      - packages/api/tests/contract/answers-cache-review.contract.test.ts:62
+    evidence: |
+      Each returns `router: { class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 }` from a
+      stubbed `aggregate()`. AnalyticsSummary (analytics-sink.ts:58-67) no longer declares the field.
+      This does NOT break typecheck (confirmed: pnpm -r typecheck exit 0) even though api/tsconfig.json
+      includes tests/**/*.ts — the literal sits in return-type position inside Promise.resolve(), which
+      is assignability, not freshness, so excess-property checking does not apply.
+    why_it_matters: "Dead fixture data describing a shape the production type has dropped. Zero runtime and zero build impact; it is a tidiness/consistency residue of 5705eb86, not a defect."
+    suggested_fix: "Delete the three lines."
+
+  - id: NEW-5
+    severity: LOW
+    title: "The eval barrel docstring's 'Every export below is reachable from a live consumer' is loose — three exports have no importer anywhere"
+    file: packages/core/src/domain/eval/index.ts:13-16
+    evidence: |
+      `Fit` (curve-fit.ts:14), `Regression` (baseline.ts:21) and `RegressableMetric` (baseline.ts:15)
+      are referenced only inside their own defining module plus the barrel line that re-exports them.
+      Independently grep-confirmed. Nine more (hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK,
+      precisionAtK, Point, ConfigReport, EvalDeps) are consumed only by direct module import, never
+      through the barrel or the ./eval subpath.
+    counterweight_stated_honestly: |
+      Kept at LOW deliberately. All three ARE the structural types of exported functions that DO have
+      consumers — `Fit` is the return of fitLogLinear and the parameter of project (both used by
+      eval/scale-bench.ts); `Regression` is the element type of compareToBaseline's return (used by
+      eval/run-live.ts); `RegressableMetric` underpins MetricThresholds (used by run-live.ts:20).
+      Exporting the signature types of an exported function is correct API hygiene, not an orphan.
+      Under a transitive reading the docstring is defensible; under a literal one it is not. The
+      wording, not the export set, is what should change.
+    suggested_fix: "Soften to 'every module below has a live consumer' — which is the claim that is measurably true — or say 'directly or as the signature type of an exported function'."
+
+  - id: NEW-6
+    severity: LOW
+    title: "ADR 0009 cross-reference points at a section that does not contain the referenced item"
+    file: .claude/knowledge-base/adrs/0009-graphrag-excision-carrying-cost.md:122
+    evidence: |
+      "The `query_events` columns are NOT dropped (see § Deferred)." § Deferred (:144-156) lists three
+      items — the six graph tables, the wiki/table coupling, and the analytics scale.* zeros. It does
+      not mention the query_events columns. The retention decision is therefore asserted but never
+      recorded where the reader is sent.
+    suggested_fix: "Add a fourth § Deferred bullet for the three query_router_* columns. Pairs naturally with NEW-1."
+
+  - id: NEW-8
+    severity: LOW
+    title: "One of the two analytics response-shape guards is tautological — MUTATION-PROVEN, both directions"
+    files:
+      - "packages/api/tests/contract/analytics.contract.test.ts:135 (test_analytics_response_carries_no_router_block) — TAUTOLOGICAL"
+      - "packages/api/tests/contract/graphrag-excision.contract.test.ts:487 (analytics_summary_response_has_no_router_block) — LOAD-BEARING"
+    method: |
+      The handler is a pure echo — packages/api/src/server/handlers/analytics.ts:137 does
+      `return c.json(... summary ...)`, and the zod-openapi response schema documents but does not
+      strip. So the response shape is fully determined by whatever sink is injected.
+      MUTATION EXPERIMENT (performed, then reverted with git restore; tree verified clean):
+      re-added `router: { class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 }` to the
+      PRODUCTION `emptyAnalyticsSummary()` at analytics-sink.ts:171, then ran each guard alone:
+        graphrag-excision.contract.test.ts :: analytics_summary_response_has_no_router_block -> FAILED
+        analytics.contract.test.ts        :: test_analytics_response_carries_no_router_block -> PASSED
+    interpretation: |
+      The excision guard injects NO analyticsSink, so createApp resolves the real default and the
+      assertion runs against production `emptyAnalyticsSummary` — it genuinely pins the removal.
+      The analytics.contract.test.ts guard injects makeSink(sampleSummary), a fixture that already
+      omits `router`, so it asserts a property of its own fixture and survives a production
+      regression untouched.
+    why_only_LOW: |
+      Stated against the temptation to inflate it: the protective property IS held, three times over
+      — the mutation-proven excision guard, openapi_analytics_summary_declares_no_router_counters,
+      and the_analytics_sink_port_declares_no_router_counters. F-analytics-1's coverage is genuinely
+      restored. The weak guard is redundant, not load-bearing-and-broken.
+    correction_recorded: |
+      A parallel sweep in this re-review proposed MEDIUM on the hypothesis that BOTH guards are vacuous.
+      The mutation disproves that for the excision guard. Recording the correction rather than
+      adopting the higher severity.
+    suggested_fix: "Have analytics.contract.test.ts:135 inject a sink that DOES return a router block, and assert the response still lacks it — or delete it as redundant and rely on the excision guard."
+
+  - id: NEW-9
+    severity: LOW
+    title: "A committed eval dataset's '## Consumers' section lists only consumers this batch deleted"
+    file: packages/core/eval/datasets/graphrag-v6-real-README.md:42-47
+    evidence: |
+      The section names the M4 gate driver, `LOOPRAG_GRAPH_EXTRACTION_LLM=1`, `runGlobalGate`,
+      `computeGateVerdict` (deleted by c3d80799 in THIS batch) and the `s018` dogfood scenario
+      (deleted earlier in the milestone). Every listed consumer is gone; the dataset now has none.
+    why_the_guard_missed_it: "no_eval_asset_still_targets_a_removed_strategy walks .ts files only. Markdown assets in the very directory this batch pruned are unguarded."
+    suggested_fix: "Add a v9-M2 note stating the dataset is retained as historical evidence with no live consumer, or retire it with the modules."
+
+  - id: NEW-10
+    severity: INFO
+    title: "ROADMAP-v7.md still asserts the deleted Retriever port signature in completed checkboxes"
+    file: ROADMAP-v7.md:89,181
+    evidence: |
+      ':89  - [x] Metered: `query_router_class` + `query_router_fallback` on the analytics QueryEvent'
+      ':181 ... via the core `Retriever.retrieve(params,onFallback?)` port'
+      These are the last prose in the repo asserting the removed 2-arg port shape.
+    judgment: "Filed as INFO, not a defect. A roadmap is a historical record of what shipped at the time; rewriting past milestones to match present state would corrupt the audit trail (the same argument ADR 0009 makes for not claiming falsification). Flagged only so the next reader is not misled."
+
+  - id: NEW-11
+    severity: INFO
+    title: "env-flags.ts docstring claims 'three contract sweeps'; two are measurable"
+    file: packages/api/src/env-flags.ts:14
+    evidence: |
+      Measured: graphrag-excision.contract.test.ts:434 (grepProductionSources(/LOOPRAG_QUERY_ROUTER/))
+      and :819 (grepProductionSources(/LOOPRAG_GRAPH/)) ban the two named flags. Candidates for a
+      third — :1133 (graphExtraction, a deps FIELD not an env var) and :851 (isEnvFlagTrue itself) —
+      ban neither flag NAME. Off by one.
+    judgment: "Trivial in isolation; noted because it is an unverifiable count in a docstring shipped by the commit whose subject is docstring accuracy."
+
+  - id: NEW-7
+    severity: INFO
+    title: "HYBRID_RERANK_CONFIG is absent from the negative-assertion guard list and from the CHANGELOG's named constants"
+    file: packages/api/tests/contract/graphrag-excision.contract.test.ts:1007-1008
+    evidence: |
+      gate-verdict.ts published three config constants: GLOBAL_CONFIG, GRAPH_BOUNDED_CONFIG and
+      HYBRID_RERANK_CONFIG. The guard the_eval_barrel_publishes_no_removed_strategy_literal asserts
+      only the first two. HYBRID_RERANK_CONFIG has ZERO occurrences repo-wide (verified), so there is
+      no live defect — the guard simply covers 2 of 3.
+    suggested_fix: "Add it to the loop. One-word change."
+
+# =====================================================================
+# Inverse-defect sweep — explicitly checked, nothing found
+# =====================================================================
+
+inverse_defect_checks_clean:
+  - "DANGLING READER: analytics-sink-pg.ts aggregation SQL — fully removed alongside the response field. No SELECT still computes a column nobody reads. This was the highest-risk inverse case and it is clean."
+  - "DANGLING WRITER: the pg sink's INSERT no longer supplies query_router_* values. Columns retained by design (ADR 0009), pinned by query-events-schema.test.ts:16."
+  - "BROKEN PUBLISHED CONTRACT: all four public-surface removals (looprag/eval, /retrievers, /pipeline, and the GET /v1/analytics route) carry an explicit BREAKING: entry in CHANGELOG [Unreleased] § Removed. None is undeclared. (The eval entry's symbol COUNT is wrong — NEW-3 — but the removal itself is declared.)"
+  - "NEW ORPHANS: parseBatchSize survives isEnvFlagTrue's deletion with a real caller (worker.ts:1038). createGraphStore survives PipelineDeps.graphStore's deletion with three real call sites. correctiveRetrieve survives its observer test's deletion. No symbol was left callerless by this batch."
+  - "TESTS DELETED WHOSE SUBJECT SURVIVED: the 9 deleted *.test.ts files in c3d80799 each pair 1:1 with a module deleted in the same commit. For the removed it() blocks inside surviving files (query.test.ts x2, corrective-retrieve.test.ts x1, env-flags.test.ts x1 describe, analytics tests), the asserted BEHAVIOR was removed in the same batch in every case — no live behavior lost coverage."
+  - "MCP fail-closed still holds for both removed strategies on both tools — executed, not read."
+
+# =====================================================================
+# Carried-forward round-1 HIGH that the 7 fix commits did NOT address
+# Round 1 counted 9 HIGH; the ordered fix list covered 6 of them. These two
+# were moved out of the fix list by the round-1 orchestrator, not closed.
+# Reporting them as OPEN-WITH-MITIGATION rather than silently dropping them.
+# =====================================================================
+
+carried_forward:
+  - id: F-dom-2
+    severity: HIGH
+    status: OPEN — documented mitigation, no code fix
+    title: "`/release` with default bump still cuts v1.0.0 off a deletion milestone"
+    re_measured_today: |
+      $ git tag -l 'v*' --sort=-v:refname | head -1   ->  v0.0.0-rc.88
+      $ python3 .claude/skills/release/scripts/compute_next_version.py \
+          --current v0.0.0-rc.88 --changelog CHANGELOG.md --bump auto
+        1.0.0
+      Still 1.0.0, and the trigger is now STRONGER than in round 1: this fix batch added four more
+      `BREAKING:` entries to [Unreleased] § Removed (analytics router block, PipelineDeps.graphStore,
+      the ./eval nine, RetrieverFallbackObserver). cycle-release § Bump-level derivation promotes to
+      major when § Removed is non-empty, and the prerelease-line special case only protects `patch`.
+    impact: "Cutting a first stable 1.0.0 is an implicit production-ready claim that public-copy.md § 3 forbids without sustained measured evidence, and dogfood-golden-rule § 3 has no anchor evidence to back it."
+    mitigation: "Documented in the round-1 review § 'Release warning — do NOT use --bump auto'. Operator must pass an explicit bump level. This is an instruction, not an enforced gate — the trap remains armed for anyone who forgets."
+    note: "Not a defect of this fix batch. Flagged because the batch made the trigger condition stronger and because a merge is the step immediately before the release that would spring it."
+
+  - id: F-xval-1
+    severity: HIGH
+    status: OPEN — deliberately deferred to the repo owner
+    title: "5.2 MB Tesseract blob remains inside local commit a9be2587"
+    re_measured_today: |
+      git ls-files packages/core/eng.traineddata      -> empty (untracked at HEAD)
+      git check-ignore -v packages/core/eng.traineddata -> .gitignore:94 (*.traineddata)
+      ls -la                                           -> 5,199,098 bytes on disk
+      git log --all -- packages/core/eng.traineddata   -> a9be2587 (added), 825ad29d (untracked)
+    assessment: "HEAD is clean; the blob is untracked and gitignored. The history still carries it. The commits remain unpushed, so a rewrite is still available."
+    mitigation: "Round 1 explicitly declined to rewrite history mid-review and referred the decision to the repo owner. That referral stands and is unchanged by this batch."
+
+# =====================================================================
+# Hard gates — cycle-review § Hard gates
+# =====================================================================
+
+hard_gates:
+  co_authored_by: PASS   # git log 1210eca7..HEAD full-body grep -i 'co-authored' → 0 hits
+  secrets_committed: PASS # no .env / credentials* / *.pem / *.key in the changed-file list
+  commit_to_main: PASS   # HEAD is develop; the 8 commits are ahead of main, none on it
+  changelog_per_commit: PASS # all 7 fix commits touch CHANGELOG.md (verified per-commit, not aggregate). The chore(review) commit touches only .claude/skills audit-trail files — no production source, so Rule 6 does not apply.
+  failing_tests: PASS    # see baselines below — zero failures in any package
+  note_on_changelog_ticket_refs: "Entries use (v9-M2, review round) rather than (#NNN). This matches the pre-existing convention of every neighbouring entry in this file; not flagged as new."
+
+# =====================================================================
+# Baseline reconciliation — every number you gave, re-measured
+# =====================================================================
+
+baselines:
+  - metric: "pnpm -r typecheck"
+    yours: "exit 0 (Done x4)"
+    mine: "exit 0, Done x4 (core/api/sdk/mcp)"
+    agree: true
+  - metric: "api tests"
+    yours: "1523 (1520 passed + 3 todo), 143 files"
+    mine: "1523 (1520 passed | 3 todo), 143 files — vitest.contract.config.ts"
+    agree: true
+  - metric: "core tests"
+    yours: "915, 122 files"
+    mine: "915 passed, 122 files — vitest.contract.config.ts"
+    agree: true
+    note: "A bare `vitest run` in packages/core (no --config) instead sweeps integration+e2e and reports 1131 passed | 114 skipped over 175 files, 0 failures. Different denominator, not a deviation — the contract config is the right comparator and it matches you exactly."
+  - metric: "sdk tests"
+    yours: 72
+    mine: "72 passed, 14 files"
+    agree: true
+  - metric: "mcp tests"
+    yours: "80 (was 77; +3 is the EC-11 test)"
+    mine: "80 passed, 11 files"
+    agree: true
+  - metric: "graphrag-excision.contract.test.ts"
+    yours: "93 passed (was 78)"
+    mine: "93 passed"
+    agree: true
+  - metric: "pnpm -r build"
+    yours: not-stated
+    mine: "exit 0 (core/sdk/mcp Done)"
+    agree: n/a
+  - metric: "analytics-pg integration vs live Postgres"
+    yours: not-stated
+    mine: "5 passed against looprag_pgvector localhost:5433"
+    agree: n/a
+
+deviations_from_your_baselines: NONE
+
+# =====================================================================
+# Unverified — stated plainly
+# =====================================================================
+
+unverified:
+  - "dogfood-run did NOT execute. OPENAI_API_KEY is not exported in this shell. The repo .env contains a line for it, but I did not source it and did not run the harness, so I make no claim about live dogfood state. This remains the single largest uncovered risk, as round 1 also concluded."
+  - "The api integration suite was NOT run in full — only tests/integration/analytics-pg.integration.test.ts, deliberately, per your instruction to avoid truncating the shared DB while /code-quality may be running concurrently."
+  - "The core e2e suite (vitest.e2e.config.ts) was not run."
+  - "Whether any EXTERNAL npm consumer depends on the 34 removed looprag/eval symbols is unknowable from inside this repo. ADR 0009 § Blast radius measures the npm radius as zero (all four packages 404 at 0.0.0-rc.0); the /v1/rag/* edge radius it declares UNMEASURED, and I did not measure it either."
+  - "wiring_triad was not run. Round 1 established it is structurally broken on this monorepo; I did not re-derive that, I am carrying it forward."
+  - "Coverage remains unmeasurable — no test:coverage script exists and three configs set coverage.enabled=false. Unchanged by this batch."
+  - "ROADMAP-v9.md:393 [DEL-9] ('remove looprag/eval from public exports or justify in writing') remains an unticked box. This batch narrowed the subpath but did not close that item; I did not treat it as in scope for the fix batch."
+
+# =====================================================================
+# Verdict
+# =====================================================================
+
+non_findings_checked_and_dismissed:
+  - "packages/core/dist/domain/eval/* still contains the nine deleted modules as stale build output. `dist/` is gitignored (.gitignore:6) and untracked — local residue, not a repo defect. `pnpm -r build` exits 0."
+  - "packages/core/src/infrastructure/db/query-events-schema.test.ts:16 pinning the query_router_* columns is CONSISTENT with the deliberate ADR 0009 retention, not a stale assertion."
+  - "The three migration meta snapshots (0023/0024/0025) still describe the query_router_* columns. Snapshots are immutable historical artifacts; editing them would corrupt drizzle's migration chain."
+
+severity_counts:
+  BLOCKER: 0
+  HIGH: 0                       # newly introduced by this batch
+  HIGH_carried_forward: 2       # F-dom-2, F-xval-1 — both with documented mitigation
+  MEDIUM: 3   # NEW-1, NEW-2, NEW-3
+  LOW: 5      # NEW-4, NEW-5, NEW-6, NEW-8, NEW-9
+  INFO: 3     # NEW-7, NEW-10, NEW-11
+
+round_1_high_closure: |
+  Round 1 counted 9 HIGH and issued a 6-item ordered fix list.
+  - 6 of 6 fix-list items addressed; 4 fully CLOSED (F-analytics-1, F-wire-2, F-fallback-4, EC-11),
+    2 PARTIAL (F-eval-3, F-docs-6) with documentation/naming residue that does NOT restore the
+    original defect — the code deletions themselves are complete and dangling-reference-free.
+  - F-envflag-7 (MEDIUM in round 1) also CLOSED.
+  - 2 HIGH were moved out of the fix list by the round-1 orchestrator rather than fixed
+    (F-dom-2 semver trap, F-xval-1 blob in history). Both remain OPEN with documented mitigation.
+
+verdict: READY_TO_MERGE
+
+verdict_rationale: |
+  cycle-review § Verdicts sets READY_TO_MERGE at "no BLOCKER, <= 2 HIGH findings with documented
+  mitigation". There are 0 BLOCKER, 0 newly-introduced HIGH, and exactly 2 carried-forward HIGH —
+  F-dom-2 and F-xval-1 — each with an explicit written mitigation on record. That is the threshold,
+  met exactly, not comfortably. If a third HIGH appears the verdict flips.
+
+  The batch is materially honest. The two claims most likely to be false were executed rather than
+  read: EC-11 was proven through a real McpServer/Client pair (and I initially mis-called it OPEN
+  on truncated output before re-running in full), and the analytics aggregation SQL — the single
+  highest-risk inverse defect, a reader left computing a removed field — was checked line by line
+  and is clean. Every commit-message test count I could re-derive matched, and every baseline you
+  supplied reproduced exactly.
+
+  The three MEDIUMs are all accuracy-of-claim defects, not correctness defects: a comment that
+  describes a dead writer as live, a test name that promises more than it checks, and a symbol
+  count taken from a guard list instead of from the diff. None changes runtime behavior, breaks a
+  build, or drops coverage of live behavior. They are worth fixing precisely because this milestone
+  is about surfaces telling the truth — NEW-1 and NEW-2 are the same defect class as the round-1
+  nine, at documentation grade — but they do not meet the HIGH bar of a live surface advertising an
+  absent capability to a caller.
+
+  Recommend merging with NEW-1, NEW-2 and NEW-3 folded into the release commit (all three are
+  one-to-three-line edits) rather than gating another full review round on them.
+
+  RELEASE PRE-CONDITION, not optional: pass an EXPLICIT bump level to /release. Re-measured today,
+  `--bump auto` still returns 1.0.0 (F-dom-2), and this batch strengthened the trigger.

@@ -241,10 +241,35 @@ def main() -> int:
 
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    # Collect all findings
+    # Collect all findings.
+    #
+    # Both YAML extensions are consumed. Globbing `*.yml` alone silently dropped
+    # every `*.yaml` file an agent wrote — the verdict was then computed over a
+    # subset of the agents that actually ran, with no warning and no count
+    # mismatch to notice. That is the `META_DEFECT_FOUND` class in
+    # `cycle-judge-codex.md`: a report that looks complete because the evidence
+    # it lost never appeared in it. Deduping by resolved stem keeps an agent that
+    # hedged by writing BOTH extensions from being counted twice.
     all_findings: list[dict[str, Any]] = []
     agents_run: list[str] = []
-    for yml_path in sorted(args.findings_dir.glob("*.yml")):
+    by_stem: dict[str, Path] = {}
+    for path in sorted(args.findings_dir.glob("*.yml")) + sorted(args.findings_dir.glob("*.yaml")):
+        by_stem.setdefault(path.stem, path)
+
+    # Anything in the directory that is NOT consumed is surfaced, never ignored:
+    # a findings file the consolidator cannot see is indistinguishable from an
+    # agent that found nothing, and the two must never be conflated.
+    consumed = {p.name for p in by_stem.values()} | {
+        p.name for p in args.findings_dir.glob("*.y*ml")
+    }
+    unconsumed = [p.name for p in sorted(args.findings_dir.iterdir())
+                  if p.is_file() and p.name not in consumed]
+    if unconsumed:
+        print(f"WARNING: {len(unconsumed)} file(s) in {args.findings_dir} were not read "
+              f"as findings (unrecognized extension): {', '.join(unconsumed)}",
+              file=sys.stderr)
+
+    for yml_path in sorted(by_stem.values()):
         data = _read_findings_file(yml_path)
         agent_role = data.get("agent", yml_path.stem)
         if isinstance(agent_role, str):
