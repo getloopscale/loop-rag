@@ -736,8 +736,32 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
     expect(src).not.toMatch(/^\s*(readonly )?graphExtraction\?:/m);
     // reranker stays — reranking is strategy-agnostic live product (D5).
     expect(src).toMatch(/reranker\?:/);
-    // graphStore stays — the wiki writes through it.
-    expect(src).toMatch(/graphStore\?:/);
+  });
+
+  // Review round (2026-07-27), F-wire-2. The original assertion here read
+  // "graphStore stays — the wiki writes through it", which was factually wrong about
+  // THIS type: the wiki stage takes its own `WikiLinkStageDeps`, built at
+  // worker-stage-executor.ts:270. `grep graphStore packages/core/src/domain/pipeline/*.ts`
+  // returned exactly one hit — the declaration. A dead injection seam on a PUBLISHED
+  // package whose docstring asserted a writer the module does not contain: a library
+  // consumer passing `graphStore` to createAnswerPipeline got a silent no-op.
+  it('pipeline_deps_no_longer_declare_the_dead_graph_store_seam', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/types.ts'), 'utf8');
+    expect(src).not.toMatch(/^\s*(readonly )?graphStore\?:/m);
+    expect(src).not.toContain('GraphStore');
+  });
+
+  it('the_wiki_stage_still_declares_its_own_graph_store_dependency', () => {
+    // The invariant the deleted assertion MEANT to protect: the wiki's writer is
+    // untouched. It lives on WikiLinkStageDeps, not on PipelineDeps.
+    const stage = readFileSync(
+      resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/stages/wiki-link-stage.ts'),
+      'utf8',
+    );
+    expect(stage).toMatch(/readonly graphStore: GraphStore;/);
+    expect(stage).toContain('deps.graphStore.upsertEntities');
+    const executor = readFileSync(resolve(REPO_ROOT, 'packages/api/src/worker-stage-executor.ts'), 'utf8');
+    expect(executor).toContain('graphStore: deps.graphStore');
   });
 });
 

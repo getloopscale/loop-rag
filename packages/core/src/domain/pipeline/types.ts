@@ -19,7 +19,6 @@ import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
 import type { Grader } from '../graders/types.js';
-import type { GraphStore } from '../graph-store/index.js';
 import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
 import type { QueryRewriter } from '../query-rewriter/types.js';
@@ -41,9 +40,6 @@ export interface PipelineDeps {
   chunker: Chunker<unknown>;
   embedder: Embedder;
   retriever: Retriever;
-  /** The pgvector entity-graph store. v9-M2 (ADR 0009): the GraphRAG extraction stage is
-   * removed; the ungated OKF wiki link stage is the only remaining writer. */
-  graphStore?: GraphStore;
   /** R2.2: optional reranker. When present AND QueryOptions.rerank is true,
    * runs post-retrieval reranking. When absent, reranking is skipped. */
   reranker?: Reranker;
