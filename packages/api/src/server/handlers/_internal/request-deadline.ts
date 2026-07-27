@@ -7,6 +7,8 @@
  * 398 LoC against the 500-line budget in `rules/architecture.md`, and the deadline is
  * a distinct responsibility (bounding one logical call) from answering a question.
  */
+import { withTimeout } from '@usetheo/rag/resilience';
+
 /**
  * Default absolute deadline for one `POST /v1/answers` call.
  *
@@ -52,23 +54,23 @@ export interface RequestDeadline {
 }
 
 /**
- * v9-M3 T0.2 — merge the caller signal with an absolute deadline.
+ * v9-M3 T0.2 — merge the caller signal with an absolute deadline, and expose the
+ * merged abort as a rejecting promise so the handler can RACE it.
  *
- * TRANSIENT BY DESIGN: this is the inline form the plan's T0.2 sanctions
- * ("T0.2 can inline the two-line merge and let T1.1 replace it with the promoted
- * shared helper"). T1.1 promotes the equivalent helper out of
- * `tavily-web-search.ts:69-85` into `packages/core/src/domain/resilience/` and this
- * copy is deleted then, leaving exactly ONE implementation in the repo
- * (`parsimony-ladder.md` rung 4 / Unbreakable Rule 12).
+ * The signal merge itself is NOT implemented here: it is delegated to the shared
+ * `withTimeout` promoted in T1.1 from `tavily-web-search.ts`, so exactly one merge
+ * implementation exists in the repository (`parsimony-ladder.md` rung 4 / Unbreakable
+ * Rule 12). What remains local is the part that is genuinely handler-specific — turning
+ * the abort into a typed rejection that names WHICH cause fired, so the response can be
+ * a specific 504 or a bodyless 408 rather than a generic failure.
  *
- * Parsimony note on rung 2 (`AbortSignal.any` + `AbortSignal.timeout`, both available
- * on Node 22): rejected here because `AbortSignal.timeout` CANNOT be cancelled. A 5-min
- * uncancellable timer would be retained for 5 minutes after every fast success, i.e.
- * `RPS × 300s` live timers at steady state. The explicit `clearTimeout` releases on
- * completion, and it is also what makes "no leaked timer" assertable.
+ * Why race at all, rather than just handing the signal down: a provider that ignores its
+ * signal would otherwise hang the request forever, and a deadline that only cancels
+ * cooperatively is not a ceiling (ADR D1).
  */
 export function withRequestDeadline(clientSignal: AbortSignal, timeoutMs: number): RequestDeadline {
-  const controller = new AbortController();
+  const { signal, clear: clearTimeoutMerge } = withTimeout(clientSignal, timeoutMs);
+
   let fail!: (err: unknown) => void;
   const expired = new Promise<never>((_resolve, reject) => {
     fail = reject;
@@ -77,27 +79,21 @@ export function withRequestDeadline(clientSignal: AbortSignal, timeoutMs: number
   // unhandled rejection on every successful request.
   expired.catch(() => undefined);
 
-  const onClientAbort = (): void => controller.abort();
   const onMergedAbort = (): void => {
     // The client signal is the discriminator: if it fired, the caller went away;
     // otherwise the only other trigger is our own timer.
     fail(new RequestAbortedError(clientSignal.aborted ? 'client_disconnected' : 'deadline_exceeded'));
   };
 
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  if (clientSignal.aborted) controller.abort();
-  else clientSignal.addEventListener('abort', onClientAbort, { once: true });
-
-  if (controller.signal.aborted) onMergedAbort();
-  else controller.signal.addEventListener('abort', onMergedAbort, { once: true });
+  if (signal.aborted) onMergedAbort();
+  else signal.addEventListener('abort', onMergedAbort, { once: true });
 
   return {
-    signal: controller.signal,
+    signal,
     expired,
     clear(): void {
-      clearTimeout(timer);
-      clientSignal.removeEventListener('abort', onClientAbort);
-      controller.signal.removeEventListener('abort', onMergedAbort);
+      clearTimeoutMerge();
+      signal.removeEventListener('abort', onMergedAbort);
     },
   };
 }
