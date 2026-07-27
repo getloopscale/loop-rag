@@ -495,7 +495,11 @@ export const graph_community_members = pgTable(
 );
 
 // ROADMAP-v5.md M1 (GraphRAG global-sensemaking, plan ADR D3) — the community-report
-// cache. Keyed by a content sha over a community's stable inputs (sorted member entity
+// cache. v9-M2 (ADR 0009): this table is PERMANENTLY UNWRITTEN — its writer (the community
+// report stage) and its only reader (`strategy:'global'`) are both deleted. It is kept, not
+// dropped, because the six graph tables survive the milestone deliberately (ADR 0009
+// § Deferred) so a rebuild starts from existing rows. The description below is the historical
+// contract, retained for that rebuild; nothing exercises it today. Keyed by a content sha over a community's stable inputs (sorted member entity
 // ids + source chunk ids), so an unchanged community reuses its LLM report across ingests
 // even though M0's `replaceCommunities` DELETE+INSERTs the community rows each pass. This
 // table SURVIVES that wipe (M0 never touches it). `embedding` is the report-text vector

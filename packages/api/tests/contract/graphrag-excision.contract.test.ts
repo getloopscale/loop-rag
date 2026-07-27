@@ -1047,6 +1047,82 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     }
   });
 
+  // Review round (2026-07-27), F-docs-6. Six docstrings still cited modules this
+  // milestone deleted, presenting them as live collaborators ("Sibling of
+  // `extract-stage.ts`", "closing the extract-stage.ts:88-91 contract"). A comment that
+  // explains current behavior in terms of a file that does not exist sends the next
+  // reader hunting for it — the documentation form of the same defect. `env-flags.ts`
+  // already did this correctly, so the fix is to copy that pattern, and this test is the
+  // gate that makes the class non-recurring.
+  //
+  // It bans the module-CITATION form (`foo.ts`, foo.ts:12-15), not the bare word: naming
+  // a removed thing in prose ("the query-router handlers deleted in T1.2") is a removal
+  // note, which is documentation. That is the same line T3.1's rename sweep already draws.
+  it('no_production_docstring_cites_a_module_this_milestone_deleted', () => {
+    // Scoped to the v9-M2 deletion set on purpose. A repo-wide "every cited .ts must
+    // exist" sweep was written first and run: it also surfaced 5 stale citations that
+    // PREDATE this milestone (bootstrap-token.ts, post-connection.ts,
+    // oauth-token-refresh.ts, api-key-scopes.ts). Those are real, and they are not this
+    // milestone's to fix — absorbing them here would be scope creep, and allowlisting
+    // them would be an un-sunset exemption. They are reported to the human instead.
+    const DELETED_MODULES = [
+      'extract-stage.ts',
+      'select-extractor.ts',
+      'community-store.ts',
+      'community-detection.ts',
+      'community-report.ts',
+      'graph-retriever.ts',
+      'global-retriever.ts',
+      'query-router.ts',
+      'router-retriever.ts',
+      'graph-token-cap.ts',
+      'gate-verdict.ts',
+      'm1-verdict.ts',
+      'm5-verdict.ts',
+      'scale-curve.ts',
+      'posture-gate.ts',
+      'northstar-verdict.ts',
+      'aggregate-runs.ts',
+      'classifier-metrics.ts',
+      'community-hit.ts',
+    ];
+    // Guard on the guard: every name above must really be absent, otherwise a survivor
+    // in the list would make the sweep below assert something untrue.
+    const stillPresent = DELETED_MODULES.filter((m) =>
+      [
+        `packages/core/src/domain/pipeline/stages/${m}`,
+        `packages/core/src/domain/eval/${m}`,
+        `packages/core/src/domain/retrievers/${m}`,
+        `packages/api/src/server/providers/${m}`,
+        `packages/api/src/${m}`,
+      ].some((p) => existsSync(resolve(REPO_ROOT, p))),
+    );
+    expect(stillPresent).toEqual([]);
+
+    const offenders: string[] = [];
+    for (const f of [...productionSources(), resolve(REPO_ROOT, 'packages/api/dogfood/runner.ts')]) {
+      if (!existsSync(f)) continue;
+      readFileSync(f, 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          const trimmed = line.trim();
+          // Comment lines only — a real import is the compiler's problem, not this gate's.
+          if (!(trimmed.startsWith('*') || trimmed.startsWith('//') || trimmed.startsWith('/*'))) return;
+          for (const m of DELETED_MODULES) {
+            if (line.includes(m)) offenders.push(`${f.slice(REPO_ROOT.length + 1)}:${i + 1} -> ${m}`);
+          }
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('no_production_source_still_describes_the_removed_extraction_flag', () => {
+    // `graphExtraction` is a deleted env flag, not a module, so the citation sweep above
+    // cannot see it. wiki-link-stage.ts explained its always-on behavior by contrast with
+    // a gate that no longer exists.
+    expect(grepProductionSources(/graphExtraction/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
+  });
+
   it('no_eval_asset_references_a_removed_strategy', () => {
     const evalDir = resolve(REPO_ROOT, 'packages/core/eval');
     const offenders: string[] = [];

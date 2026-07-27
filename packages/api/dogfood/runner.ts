@@ -251,11 +251,12 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       try {
         await boss.start();
         await boss.createQueue(JOB_NAMES.INGEST_DOCUMENT);
-        // Build a FRESH handler per job (see the concurrent worker below): each carries its own LLM
-        // extractor + its own `extractionLastUsage` sink. `extract-stage.ts` documents that batchSize>1
-        // MUST NOT share one extractor/usage-sink across concurrent docs (the last-write `onUsage` sink
-        // would race), so the factory is invoked per job — never shared. Stores/pool are concurrency-safe
-        // and stay shared. Construction is object-only (no I/O), cheap enough for the harness.
+        // Build a FRESH handler per job (see the concurrent worker below) so a failure in one
+        // job is isolated from its siblings. Stores/pool are concurrency-safe and stay shared.
+        // Construction is object-only (no I/O), cheap enough for the harness.
+        // v9-M2 (ADR 0009): the original driver was the LLM extract stage's per-doc
+        // `extractionLastUsage` sink, which batchSize>1 must not share. That stage is deleted;
+        // the per-job factory is kept for the failure-isolation reason above.
         const buildHandler = () => createIngestJobHandler({
           docsRepo: createPostgresDocumentsRepository(pool),
           checkpointsRepo: createPostgresCheckpointsRepository(pool),
@@ -275,8 +276,8 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
         // Promise.all only as a future option pending that audit — this harness is NOT bound by the
         // prod token-bucket, so it opts into concurrency to drain the full-catalog backlog (a single
         // sequential worker made late scenarios' seeds time out). Each job gets its OWN handler via
-        // buildHandler() (isolated extractor + usage sink), so the extract-stage.ts batchSize>1 MUST
-        // is honored. Per-job try/catch preserves fail-loud; a rejected job retries the batch (the
+        // buildHandler(), so a failure stays local. Per-job try/catch preserves fail-loud; a
+        // rejected job retries the batch (the
         // ingest handler is idempotent on terminal status, so re-run siblings no-op).
         await boss.work<{ doc_id: string; workspace_id: string }>(
           JOB_NAMES.INGEST_DOCUMENT,
