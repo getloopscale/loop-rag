@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RagClient } from '@usetheo/rag-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { registerTools, TOOL_NAMES } from './tools.js';
 
@@ -9,12 +10,42 @@ type ToolCb = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
 }>;
 
-/** Capturing fake MCP server — records registerTool(name, config, cb). */
+/**
+ * Fake MCP server — records registerTool(name, config, cb) AND validates args the way
+ * the real server does.
+ *
+ * v9-M2 review round: the previous version DISCARDED the config (`_config: unknown`),
+ * so every tool callback ran unvalidated. That made `ask passes strategy through` pass
+ * while asserting `strategy: 'graph'` — a value the shipped schema rejects. A double that
+ * silently drops the contract half of the unit under test does not test the unit; it is
+ * why the milestone's only strategy pass-through coverage was actively wrong.
+ *
+ * The real path is `McpServer.validateToolInput` (mcp.js:166-181): it normalizes the raw
+ * shape to `z.object(...)`, `safeParseAsync`es the arguments, and on failure throws
+ * `McpError(InvalidParams, 'Input validation error: Invalid arguments for tool <n>: <msg>')`
+ * — so zod's issue message is exactly what an MCP client reads. This double mirrors that,
+ * returning the message as an `isError` tool result so a test can assert the TEXT.
+ */
 function makeFakeServer(): { server: McpServer; tools: Map<string, ToolCb> } {
   const tools = new Map<string, ToolCb>();
   const server = {
-    registerTool(name: string, _config: unknown, cb: ToolCb): void {
-      tools.set(name, cb);
+    registerTool(name: string, config: { inputSchema?: z.ZodRawShape }, cb: ToolCb): void {
+      const shape = config?.inputSchema;
+      tools.set(name, async (args) => {
+        if (shape !== undefined) {
+          const parsed = z.object(shape).safeParse(args);
+          if (!parsed.success) {
+            const msg = parsed.error.issues.map((i) => i.message).join('; ');
+            return {
+              content: [
+                { type: 'text' as const, text: `Input validation error: Invalid arguments for tool ${name}: ${msg}` },
+              ],
+              isError: true,
+            };
+          }
+        }
+        return cb(args);
+      });
     },
   } as unknown as McpServer;
   return { server, tools };
@@ -220,6 +251,9 @@ describe('registerTools', () => {
     expect(text.toLowerCase()).toContain('high');
   });
 
+  // v9-M2 review round: this test asserted pass-through of `strategy: 'graph'` and
+  // PASSED, because the old fake discarded the zod config. 'graph' has been rejected since
+  // T1.1. Re-pointed at a surviving strategy, which is the behavior it meant to cover.
   it('ask passes strategy through to answers.create (M23)', async () => {
     const { server, tools } = makeFakeServer();
     const { client, calls } = makeFakeClient();
@@ -227,13 +261,71 @@ describe('registerTools', () => {
     await tools.get('ask')!({
       collection_id: 'col_1',
       question: 'who invented the analytical engine?',
-      strategy: 'graph',
+      strategy: 'hybrid',
     });
     expect((calls['answers.create'] as unknown[])[0]).toMatchObject({
       collection_id: 'col_1',
       question: 'who invented the analytical engine?',
+      strategy: 'hybrid',
+    });
+  });
+
+  // EC-11 (plan :587). The HTTP surface answers a removed strategy with a message naming
+  // the removal, the version, the ADR and the replacement; MCP answered with zod's generic
+  // "Invalid enum value. Expected 'vector' | 'keyword' | 'hybrid', received 'graph'".
+  // The `.describe()` on the field is SCHEMA DOCUMENTATION and never reaches the error
+  // path — verified by executing the shipped schema. Fail-closed held; the affordance did not.
+  it('mcp_retrieve_tool_surfaces_a_message_naming_the_removal', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client } = makeFakeClient();
+    registerTools(server, client);
+    const res = await tools.get('retrieve')!({
+      collection_id: 'col_1',
+      query: 'who invented the analytical engine?',
       strategy: 'graph',
     });
+    expect(res.isError).toBe(true);
+    const text = res.content[0]!.text;
+    expect(text).toContain('graph');
+    expect(text).toContain('global');
+    expect(text).toContain('v9-M2');
+    expect(text).toContain('ADR 0009');
+    expect(text).toContain('hybrid');
+    // Never the bare zod default.
+    expect(text).not.toContain('Invalid enum value');
+  });
+
+  it('mcp_ask_tool_surfaces_a_message_naming_the_removal', async () => {
+    const { server, tools } = makeFakeServer();
+    const { client } = makeFakeClient();
+    registerTools(server, client);
+    const res = await tools.get('ask')!({
+      collection_id: 'col_1',
+      question: 'q?',
+      strategy: 'global',
+    });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]!.text).toContain('removed in v9-M2');
+  });
+
+  it('mcp_strategy_message_is_byte_identical_to_the_core_contract_message', async () => {
+    // Drift guard. @usetheo/rag-mcp does NOT depend on @usetheo/rag (only on the SDK),
+    // and the SDK deliberately emits no core specifier into its build — so the message is
+    // hand-duplicated here, exactly like the strategy literal already is across the four
+    // contract surfaces. This pins the copy to the original by reading core's source.
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const { dirname, resolve } = await import('node:path');
+    const here = dirname(fileURLToPath(import.meta.url));
+    const coreSrc = readFileSync(
+      resolve(here, '../../core/src/contract/retrieval/strategy.ts'),
+      'utf8',
+    );
+    const m = coreSrc.match(/export const REMOVED_STRATEGY_MESSAGE\s*=\s*\n?\s*("[^"]+"|'[^']+');/);
+    expect(m, 'core REMOVED_STRATEGY_MESSAGE not found — the drift guard would pass vacuously').toBeTruthy();
+    const canonical = m![1]!.slice(1, -1);
+    const { REMOVED_STRATEGY_MESSAGE } = await import('./tools.js');
+    expect(REMOVED_STRATEGY_MESSAGE).toBe(canonical);
   });
 
   it('list_collections returns text', async () => {
