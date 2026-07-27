@@ -822,7 +822,18 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // root and shared across per-job stage executors. Per-job registries would give each
   // job its own circuit, which could never accumulate enough failures to open.
   const { createBreakerRegistry } = await import('./server/resilience/breaker-registry.js');
-  const sharedBreakerRegistry = createBreakerRegistry();
+  const { createExternalCallRecorder } = await import('./server/resilience/external-call-metrics.js');
+  // Pillar (c) of the wiring triad on the WORKER path: without a recorder the ingest
+  // breaker would open silently and an operator could not answer "when did the
+  // embeddings circuit for this deployment open?" — the exact blind spot ADR D4 exists
+  // to remove, and the one the reference corpus has universally. The worker has no
+  // metrics HTTP surface, so the readable channel here is the structured log line; the
+  // in-process counters are still there for a future scrape endpoint.
+  const sharedBreakerRegistry = createBreakerRegistry({
+    recorder: createExternalCallRecorder({
+      logger: { info: logger.info, warn: logger.info, error: logger.error },
+    }),
+  });
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
     const executeStage = buildDefaultStageExecutor({
       pool,
