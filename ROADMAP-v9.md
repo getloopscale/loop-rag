@@ -273,6 +273,16 @@ undici, 300s).
 >
 > **Contradição no prior art que NÃO devemos copiar:** todo breaker do corpus conta falha não-retentável para abrir o circuito — o `nango` declara 3xx/4xx permanentemente não-retentáveis (`utils.ts:381-383`) e mesmo assim as conta (`utils.ts:302`). Um cliente devolvendo 401 estável abre um circuito que o próprio código já decidiu ser inútil retentar. Isso viola `error-handling.md § 2` (distinguir recuperável de irrecuperável), então seguir o prior art aqui quebraria regra do projeto.
 
+> **Emenda de escopo — 2026-07-27, pós-plan (decisão do dono do repo).** O DoD diz "circuit breaker em **toda** chamada a provider externo". O M3 entrega o **caminho de IA metrificado** (OpenAI, Anthropic, Cohere, transcrição); as 14 famílias de conector vão para follow-up (M4/M8).
+>
+> **A razão é medida, não preferência.** Um breaker precisa de um ponto de estrangulamento. No caminho de IA ele **existe** (`executeWithBackoff`, 4 importadores). Nos conectores **não**: 15 arquivos definem cada um o seu próprio `doFetch` (28 ocorrências, zero helper compartilhado), e Gmail/Drive (`googleapis`) e S3 (AWS SDK) sequer fazem `fetch` — o SDK é dono do transporte. Cobrir "tudo" seria, em ordem: construir um seam HTTP entre 15 arquivos, embrulhar ou trocar 3 SDKs, e **só então** o breaker — um refactor da camada de conectores com o breaker no fim, onde ele acabaria sendo a parte menos testada do milestone. É o oposto do que o M3 existe para fazer.
+>
+> **Proporcionalidade do dano:** brownout da OpenAI degrada **toda** resposta do produto e queima dinheiro por token retentado; um 429 do Zendesk atrasa **um** sync de **um** tenant. O DoD tratava as duas como o mesmo tamanho de dor.
+>
+> **O que fica aberto e onde:** EST-6 permanece parcialmente aberto para as 14 famílias de conector. A assimetria medida (só 4 de 14 com retry — e S3 com `maxAttempts: 5` via AWS SDK, o maior do repo) é trabalho de M4/M8, não deste milestone.
+>
+> **Advisory `@hono/node-server@1.19.14` (bloqueava T0.2):** allowlist com sunset, não bump. O advisory é path traversal em `serve-static` no **Windows**; o looprag não serve estático por esse adapter e roda em container **Linux** — exposição plausivelmente nula. O fix está só num **major**, e a base de evidência do T0.2 foi lida dos internals de 1.19.14 (`AbortController` criado preguiçosamente em `:117`; handler de close no-op sem ele em `:591-592` — por isso a leitura de `c.req.raw.signal` precisa ser ansiosa). Subir o major fecharia um advisory que não nos atinge e **apagaria evidência verificada**. O bump vira item próprio, com re-verificação dos internals — que o major exige de qualquer forma. O achado do `hono@4.12.32` é separado e barato (satisfaz o range `^4.12.25` já declarado): aplicado direto.
+
 **Dependencies:** M2 (menos call sites externos depois da excisão — o extrator LLM sai junto).
 **milestone_id:** `M3`
 **Achados cobertos:** EST-6, EST-7, EST-8 (high, consensus) · EST-12 (medium, consensus).
