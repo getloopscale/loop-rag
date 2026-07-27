@@ -23,7 +23,7 @@ import type { LlmProvider } from '../llm-providers/types.js';
 import type { Loader } from '../loaders/types.js';
 import type { QueryRewriter } from '../query-rewriter/types.js';
 import type { Reranker } from '../rerankers/types.js';
-import type { Retriever, RetrieverFallbackObserver } from '../retrievers/types.js';
+import type { Retriever } from '../retrievers/types.js';
 import type { WebSearch } from '../web-search/types.js';
 
 /** Dependencies injected by the consumer. Pool + 4 R1.x impls + LlmProvider.
@@ -111,14 +111,6 @@ export interface QueryOptions {
   recency_bias?: boolean;
   /** M10: cap chunks per document (threaded to the retriever). */
   max_chunks_per_document?: number;
-  /**
-   * ROADMAP-v7 M5 — optional per-request observer forwarded to the retriever's `retrieve`
-   * so a transparent `graph`/`global` → vector fallback is visible to the pipeline caller
-   * (the `/v1/answers` + stream handlers meter it). Threaded through `correctiveRetrieve`
-   * → `queryImpl` so both the direct AND the corrective re-retrieve paths are covered.
-   * Default (absent) → byte-identical behavior. Privacy-clean (no query text).
-   */
-  onRetrieverFallback?: RetrieverFallbackObserver;
 }
 
 /** Options for `pipeline.answer`. Extends QueryOptions and adds LLM-side
