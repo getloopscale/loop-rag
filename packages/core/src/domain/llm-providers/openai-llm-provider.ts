@@ -4,14 +4,10 @@
  * Per plan r1-5-pipeline-orchestrator v1.1 T1.3 + blueprint Q7 (snapshot
  * 9cc0f63...c867f2.md) + ADRs D2 + D4 + D5.
  *
- * ADR D5 (Rule 11 deferral): this file imports `executeWithBackoff` from
- * `src/embedders/_internal/execute-with-backoff.ts` cross-domain. Strictly,
- * `_internal/` is owned by its parent domain dir. Per Rule 11 YAGNI, we
- * defer the extraction to `src/_shared/_internal/` until R1.6 introduces
- * the 3rd consumer (likely `createAnthropicLlmProvider`). At that point
- * Rule of 3 triggers the move + single-PR migration of both call sites.
- * The function is dep-free (no embedder-specific code referenced; pure
- * retry-with-jitter + AbortSignal handling).
+ * v9-M3 (ADR D5): the cross-domain `executeWithBackoff` import this file used to
+ * carry is GONE — with it, so is the in-call retry layer. The vendor SDK's own retry
+ * is what remains, bounded by T0.2's absolute request deadline, and the call is routed
+ * through the circuit-breaker port (ADR D2/D3).
  *
  * EC-5 absorbed (defensive partial usage coercion): if any `usage.*` field
  * is null/undefined, the entire `usage` is omitted from the LlmResponse.

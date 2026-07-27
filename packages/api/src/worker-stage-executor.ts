@@ -33,6 +33,7 @@ import {
   type EmbeddedDoc,
   type ParsedDoc,
 } from 'looprag/pipeline';
+import type { BreakerRegistry } from 'looprag/resilience';
 import type { Pool } from 'pg';
 
 import { selectEmbedder } from './server/providers/embedder-selection.js';
@@ -65,6 +66,20 @@ export interface BuildDefaultStageExecutorDeps {
    * ungated — so this dep must stay optional-but-supplied, never flag-conditional.
    */
   readonly graphStore?: WikiLinkStageDeps['graphStore'];
+  /**
+   * v9-M3 T3.1 (ADR D2/D3) — circuit-breaker registry for the ingest embedder.
+   *
+   * Injected from the worker's composition root (`worker.ts`), never resolved here:
+   * `architecture.md § 2` names the service-locator/global-singleton pattern as the
+   * anti-pattern this avoids. Absent → the embedder is unguarded, which keeps the
+   * dogfood runner and every existing test working with no breaker at all.
+   *
+   * The registry is deliberately BUILT ONCE per worker process and shared across
+   * per-job stage executors, for the same reason the token bucket above is: a
+   * per-job registry would give each job its own circuit, so no circuit would ever
+   * accumulate enough failures to open — a breaker in name only.
+   */
+  readonly breakers?: BreakerRegistry;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -118,7 +133,12 @@ export function buildDefaultStageExecutor(
   // absorption — selectEmbedder honors the same `OPENAI_API_KEY`-based rule
   // used by `createApp`, guaranteeing ingest + query use the SAME embedder
   // so schema R0.2 unique idx `(chunk_id, provider, model)` semantics hold.
-  const embedder = deps.embedder ?? selectEmbedder({ env: deps.env });
+  const embedder =
+    deps.embedder ??
+    selectEmbedder({
+      env: deps.env,
+      ...(deps.breakers !== undefined ? { breakers: deps.breakers } : {}),
+    });
   const embedKey = `${embedder.provider}:${embedder.model}`;
   deps.logger.info(
     { provider: embedder.provider, model: embedder.model, embedKey },
