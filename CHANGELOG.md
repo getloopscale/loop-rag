@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+- O pipeline deixou de rodar **duas vezes** o mesmo commit. Um push em `develop` e o PR desse mesmo commit caíam em grupos de concorrência distintos (chave por `github.ref`, que difere entre `refs/heads/develop` e `refs/pull/N/merge`), então ambos executavam — o dobro do trabalho para o mesmo código, num runner de executor único compartilhado por cinco repositórios. Medido em 2026-07-27: 12 SHAs com run duplicado nos últimos 60 runs. A chave passou a ser a branch, e o run do PR (que testa o merge commit) cancela o do push. Mesma correção que loopmem aplicou em seu #129. Efeito esperado: metade da fila deste repositório, sem trocar de infraestrutura (#143)
 
 ### Deprecated
 
