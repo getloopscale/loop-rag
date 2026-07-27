@@ -10,10 +10,21 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.0.0-rc.89] - 2026-07-27
+
+### Changed
 - **A ADR 0006 (`CONDITIONAL GO` para GraphRAG em escala) foi superseded pela ADR 0009, com link bidirecional.** A base declarada é **custo de manutenção, não falsificação** — e a distinção é deliberada: o v8-M8 devolveu `NORTH_STAR_INCONCLUSIVE`, não uma refutação, e o sinal proxy que ele mediu era real e crescia com o corpus. A cláusula de revisão da 0006 dispara em *contradição*, que nunca ocorreu. A ADR 0009 registra a avaliação de qualidade-de-resposta em escala — que o v8-M8 nomeou como o follow-up do v9 — como **declinada, não concluída**, e declara a condição de reabertura. Alegar falsificação teria sido fabricação.
 
 
-### Deprecated
 
 ### Removed
 - **Removido o helper de flag booleana de ambiente `isEnvFlagTrue` (v9-M2, review round).** O plano (`:122`) o manteve alegando que ele *"tem chamadores não-graph e DEVE sobreviver"*. Medido contra o commit base `13f33e61`, a premissa já era falsa quando foi escrita: seus **únicos três** chamadores eram `app.ts:655` (`THEORAG_QUERY_ROUTER`), `worker.ts:837` e `dogfood/runner.ts:289` (ambos `THEORAG_GRAPH_EXTRACTION_LLM`) — todos flags de graph ou de router, e todos deletados por este mesmo milestone. A premissa do plano foi invalidada pela própria execução dele. `parseBatchSize` é o sobrevivente real (lê `THEORAG_INGEST_BATCH_SIZE` em `worker.ts:1038`) e continua exportado. Nenhum operador é afetado: as variáveis que o helper lia já haviam sido removidas.
@@ -31,14 +42,13 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **BREAKING: as estratégias de retrieval `graph` e `global` saíram do contrato público (v9-M2, ADR 0009).** Elas eram anunciadas no enum e no OpenAPI, mas caíam em fallback silencioso para `vector` em **todo** deployment — a auditoria de 2026-07-25 mediu que o substrato GraphRAG não executa em ambiente nenhum nem em job de CI algum (DEL-1, DEL-2). Um cliente que pedia `strategy:'graph'` recebia resultado de `vector` sem saber. Agora recebe **erro de validação tipado** com mensagem dedicada (`REMOVED_STRATEGY_MESSAGE`) nomeando a remoção e a ADR, em vez de um "invalid enum value" genérico. Removidas de todos os sítios de declaração, incluindo as três cópias mantidas à mão fora de `contract/` (`mcp/src/tools.ts`, `sdk/src/types.ts`) — uma superfície que anuncia valor que o servidor rejeita é o mesmo defeito com outra roupa. O dispatcher perdeu os branches correspondentes; o `else → vector` residual era o que manteria o fallback vivo.
 
 
+
 ### Fixed
 - **A coluna `query_router_*` em `query_events` agora se documenta como permanentemente não-escrita (v9-M2, review round).** O comentário do schema descrevia o roteador de query no presente, como observabilidade viva, 190 linhas abaixo de um bloco vizinho que já traz a nota "PERMANENTLY UNWRITTEN" correta. As três colunas são **retidas, não dropadas** — dropar coluna é migração destrutiva e o `drizzle push --force` trataria a remoção como drift —, então linhas históricas anteriores ao v9-M2 seguem consultáveis; o comentário agora diz o que elas significavam **então** e por que nada as escreve **hoje**.
 
 - **Seis docstrings descreviam o comportamento atual citando módulos deletados (v9-M2, review round).** `wiki-link-stage.ts` se apresentava como *"irmão do `extract-stage.ts`"* e explicava seu always-on por contraste com a flag `graphExtraction` — ambos removidos neste milestone. `worker.ts` e o runner de dogfood justificavam a fábrica de handler-por-job pelo *"sink de uso de extração"* e citavam `extract-stage.ts:88-91` como contrato vigente; esse estágio não existe mais, e a fábrica sobrevive por outro motivo (isolar a falha de um job dos irmãos) — agora dito explicitamente, para que o próximo leitor não vá procurar o sink. `pipeline/types.ts` ainda anunciava `graph` como estratégia aceita, que hoje é 422. `schema.ts` descrevia o cache de relatórios de comunidade como se tivesse escritor. Um comentário que explica o presente citando um arquivo inexistente manda o leitor caçar fantasma — é a forma-documentação do mesmo defeito. O `env-flags.ts` já fazia isso certo, e o padrão dele foi copiado. Um teste de contrato novo varre todo fonte de produção (mais o runner de dogfood) e falha se um comentário citar qualquer um dos 19 módulos que este milestone deletou.
 - **O cliente MCP passou a receber a mesma mensagem de remoção que o HTTP dá (v9-M2, EC-11, review round).** Quem chamava a tool `retrieve` ou `ask` com `strategy:'graph'` lia o texto padrão do zod — `"Invalid enum value. Expected 'vector' | 'keyword' | 'hybrid', received 'graph'"` — que **não nomeia** a remoção, nem a versão, nem a ADR, nem o substituto. O `.describe()` do campo é documentação de schema e **nunca** chega ao caminho de erro; isso foi verificado executando o schema publicado. O fail-closed já valia (a chamada era rejeitada); o que faltava era a mensagem que torna a falha auto-diagnosticável — e faltava **só nessa superfície**: as três rotas HTTP dão a mensagem completa desde a T1.1. Agora os dois schemas de tool compartilham um único enum com `message: REMOVED_STRATEGY_MESSAGE`, e o servidor MCP real repassa esse texto ao cliente (`McpServer.validateToolInput` faz `safeParse` e lança `Input validation error: ... <mensagem do zod>`). Um teste de drift afirma que a cópia da constante no `@usetheo/rag-mcp` é byte-idêntica à do core.
 - **Um teste do MCP afirmava o pass-through de uma estratégia que o schema rejeita — e passava (review round).** O servidor MCP falso em `tools.test.ts` **descartava** o `config` do `registerTool`, então nenhuma tool era validada nos testes: `ask passes strategy through` afirmava `strategy: 'graph'` e ficava verde, quando `'graph'` é rejeitado desde a T1.1. Era a única cobertura de pass-through de estratégia do pacote, e estava ativamente errada. O falso agora valida a entrada como o servidor real faz (normaliza para `z.object` e faz `safeParse`), e o teste foi reapontado para uma estratégia sobrevivente — que é o comportamento que ele pretendia cobrir.
-
-### Security
 
 ## [0.0.0-rc.88] - 2026-07-26
 
