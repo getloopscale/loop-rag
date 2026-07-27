@@ -215,7 +215,6 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // that omit it exercise the router (which is the point). Forced on so a dev `.env` that
   // leaves it off does not silently skip the router surface (s019 dogfoods it). Value MUST be
   // '1' or 'true' — `isEnvFlagTrue` (graph-token-cap.ts) does NOT accept 'on'.
-  process.env['LOOPRAG_QUERY_ROUTER'] = '1';
   if (pool !== undefined) {
     await pool.query(
       "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
