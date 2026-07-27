@@ -41,13 +41,6 @@ interface AggregateRow {
   readonly conf_high: number;
   readonly conf_medium: number;
   readonly conf_low: number;
-  // ROADMAP-v7 M5 — router dashboard counters (per-class volume + fallback + auto-global success).
-  readonly cls_local_fact: number;
-  readonly cls_global_sensemaking: number;
-  readonly cls_multi_hop: number;
-  readonly router_fallback_count: number;
-  readonly auto_global_total: number;
-  readonly auto_global_success: number;
 }
 
 export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): AnalyticsSink {
@@ -78,10 +71,6 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
           cache_hit: event.cache_hit ?? null,
           saved_latency_ms: event.saved_latency_ms ?? null,
           web_fallback_used: event.web_fallback_used ?? null,
-          // ROADMAP-v7 M0/M5 — router observability (nullable, additive, privacy-clean).
-          query_router_class: event.query_router_class ?? null,
-          query_router_fallback: event.query_router_fallback ?? null,
-          query_router_fallback_reason: event.query_router_fallback_reason ?? null,
         });
       } catch (err) {
         // FAIL-SOFT (ADR D2): never throw — analytics must not break the request.
@@ -154,15 +143,6 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
           conf_high: sql<number>`count(*) filter (where ${query_events.confidence} = 'high')::int`,
           conf_medium: sql<number>`count(*) filter (where ${query_events.confidence} = 'medium')::int`,
           conf_low: sql<number>`count(*) filter (where ${query_events.confidence} = 'low')::int`,
-          // ROADMAP-v7 M5 — per-class routing volume (bounded 3-label set) via count-filter.
-          cls_local_fact: sql<number>`count(*) filter (where ${query_events.query_router_class} = 'local_fact')::int`,
-          cls_global_sensemaking: sql<number>`count(*) filter (where ${query_events.query_router_class} = 'global_sensemaking')::int`,
-          cls_multi_hop: sql<number>`count(*) filter (where ${query_events.query_router_class} = 'multi_hop')::int`,
-          // Fallback rate numerator: any router fallback (classifier OR retriever). Total is total_count.
-          router_fallback_count: sql<number>`count(*) filter (where ${query_events.query_router_fallback})::int`,
-          // Auto-selected global = the router auto-selected the global_sensemaking class. Success = it did NOT fall back.
-          auto_global_total: sql<number>`count(*) filter (where ${query_events.query_router_class} = 'global_sensemaking')::int`,
-          auto_global_success: sql<number>`count(*) filter (where ${query_events.query_router_class} = 'global_sensemaking' and (${query_events.query_router_fallback} is null or not ${query_events.query_router_fallback}))::int`,
         })
         .from(query_events)
         .where(where);
@@ -172,15 +152,6 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
 
       // EC-3: percentile_cont over an empty/all-null set returns NULL → coerce to 0.
       const emptyRate = r.total_count > 0 ? r.empty_count / r.total_count : 0;
-      // ROADMAP-v7 M5 — per-class volume: include only classes with a non-zero count (bounded label set).
-      const class_volume: Record<string, number> = {};
-      if (r.cls_local_fact > 0) class_volume['local_fact'] = r.cls_local_fact;
-      if (r.cls_global_sensemaking > 0) class_volume['global_sensemaking'] = r.cls_global_sensemaking;
-      if (r.cls_multi_hop > 0) class_volume['multi_hop'] = r.cls_multi_hop;
-      // Safe ratios (EC-3): guard the denominators so an empty window never divides by zero.
-      const fallbackRate = r.total_count > 0 ? r.router_fallback_count / r.total_count : 0;
-      const autoGlobalSuccessRate =
-        r.auto_global_total > 0 ? r.auto_global_success / r.auto_global_total : 0;
       return {
         window: { since: since.toISOString() },
         totals: {
@@ -190,11 +161,6 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
         },
         latency: { p50_ms: Math.round(r.p50_ms ?? 0), p95_ms: Math.round(r.p95_ms ?? 0) },
         confidence: { high: r.conf_high, medium: r.conf_medium, low: r.conf_low },
-        router: {
-          class_volume,
-          fallback_rate: Number(fallbackRate.toFixed(4)),
-          auto_global_success_rate: Number(autoGlobalSuccessRate.toFixed(4)),
-        },
       };
     },
 
