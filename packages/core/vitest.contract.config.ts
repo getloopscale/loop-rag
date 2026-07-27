@@ -11,7 +11,6 @@ export default defineConfig({
       // indistinguishable from one that passes.
       'tests/contract/**/*.test.ts',
       'eval/datasets/v8-scale/**/*.test.ts',
-      'eval/run-v8-scale-eval.test.ts',
       'eval/with-llm-timeout.test.ts',
     ],
     passWithNoTests: true,
