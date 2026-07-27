@@ -82,6 +82,14 @@ describe('createHybridRetriever export (R2.1)', () => {
 });
 
 describe('hybrid retriever error layering (v9-M3 review F-api-2)', () => {
+  const BASE_PARAMS = {
+    query: 'q',
+    collection: 'col_1',
+    top_k: 3,
+    rerank: false,
+    recency_bias: false,
+  } as const;
+
   /** A pool double. `hybrid` runs both sub-retrievers; only the keyword leg reaches SQL,
    *  and that leg already swallows its own failures (`.catch(() => [])`). */
   function poolDouble(): Pool {
@@ -109,7 +117,7 @@ describe('hybrid retriever error layering (v9-M3 review F-api-2)', () => {
     });
 
     await expect(
-      retriever.retrieve({ query: 'q', collection_id: 'col_1', top_k: 3, strategy: 'hybrid' }),
+      retriever.retrieve({ ...BASE_PARAMS, strategy: 'hybrid' }),
     ).rejects.toBeInstanceOf(BreakerOpenError);
   });
 
@@ -120,13 +128,12 @@ describe('hybrid retriever error layering (v9-M3 review F-api-2)', () => {
     // follows from `mapDomainErrorToResponse`, which is strategy-agnostic — once the two
     // error classes match, the two statuses cannot diverge.
     const shed = (): Embedder => embedderThatThrows(new BreakerOpenError('openai-embeddings', 'open'));
-    const params = { query: 'q', collection_id: 'col_1', top_k: 3 } as const;
 
     const fromVector = await createVectorRetriever({ pool: poolDouble(), embedder: shed() })
-      .retrieve({ ...params, strategy: 'vector' })
+      .retrieve({ ...BASE_PARAMS, strategy: 'vector' })
       .then(() => undefined, (e: unknown) => e);
     const fromHybrid = await createHybridRetriever({ pool: poolDouble(), embedder: shed() })
-      .retrieve({ ...params, strategy: 'hybrid' })
+      .retrieve({ ...BASE_PARAMS, strategy: 'hybrid' })
       .then(() => undefined, (e: unknown) => e);
 
     expect((fromVector as Error).constructor).toBe((fromHybrid as Error).constructor);
@@ -143,7 +150,7 @@ describe('hybrid retriever error layering (v9-M3 review F-api-2)', () => {
     });
 
     await expect(
-      retriever.retrieve({ query: 'q', collection_id: 'col_1', top_k: 3, strategy: 'hybrid' }),
+      retriever.retrieve({ ...BASE_PARAMS, strategy: 'hybrid' }),
     ).rejects.toBeInstanceOf(RetrieverError);
   });
 });
