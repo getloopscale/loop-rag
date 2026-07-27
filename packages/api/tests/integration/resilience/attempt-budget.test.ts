@@ -114,12 +114,28 @@ describeIntegration('v9-M3 T3.2 — the declared upstream attempt budget', () =>
     expect(ordinals).toHaveLength(BUDGET.answers_request_in_call_layer);
   });
 
-  it('the total budget is the in-call layer times the vendor SDK default', () => {
-    // The arithmetic, executable. If `BUDGET.answers_request` is ever edited without the
-    // layers actually changing, this fails — which is the only thing that keeps a
-    // declared number honest once it is written down.
-    const VENDOR_SDK_ATTEMPTS = 3; // openai@6.42.0 client.js:159 — `maxRetries ?? 2`
-    expect(BUDGET.answers_request_in_call_layer * VENDOR_SDK_ATTEMPTS).toBe(BUDGET.answers_request);
+  it('the total budget is the MEASURED in-call layer times the vendor SDK default', async () => {
+    // review F-tests-4: this was arithmetic over three constants declared in this same
+    // file — it could only ever fail if someone edited a constant, never if the SYSTEM
+    // changed. One factor is now MEASURED against the real route instead of asserted, so
+    // re-adding an in-call retry layer breaks the arithmetic rather than passing it.
+    //
+    // The vendor factor stays a citation here because measuring it would mean stubbing
+    // `fetch` inside `openai-node` — testing their code, not ours. It is anchored
+    // against the INSTALLED SDK by
+    // `packages/core/src/domain/resilience/classify-failure.test.ts >
+    // test_openai_sdk_default_retry_count_has_not_drifted`, which reads
+    // `new OpenAI().maxRetries`; that is the check this file cannot make from here,
+    // because `openai` is an optional peer of core and does not resolve from this package.
+    const VENDOR_SDK_ATTEMPTS = 3; // 1 + maxRetries(2)
+
+    const { ask, ordinals } = await boot(() =>
+      Promise.reject(Object.assign(new Error('brownout'), { status: 503 })),
+    );
+    await ask();
+
+    expect(ordinals).toHaveLength(BUDGET.answers_request_in_call_layer);
+    expect(ordinals.length * VENDOR_SDK_ATTEMPTS).toBe(BUDGET.answers_request);
     // And the number this milestone replaced, stated so the improvement is not folklore:
     // 3 (our old `executeWithBackoff`) × 3 (vendor) was 9.
     expect(3 * VENDOR_SDK_ATTEMPTS).toBeGreaterThan(BUDGET.answers_request);
@@ -226,8 +242,12 @@ describeIntegration('v9-M3 T3.2 — the declared upstream attempt budget', () =>
     });
 
     expect(res.status).toBe(504);
-    expect(ordinals.length).toBeLessThanOrEqual(BUDGET.answers_request);
-    const full = Array.from({ length: BUDGET.answers_request }, (_v, i) => i);
+    // review F-tests-5: bounded by the IN-CALL factor (1), not the total budget (3).
+    // The vendor's own retries happen inside `openai-node`, which this test replaces with
+    // a client double — so anything above 1 here would be OUR layer coming back, exactly
+    // the amplification ADR D5 removed. The old bound of 3 permitted it silently.
+    expect(ordinals.length).toBeLessThanOrEqual(BUDGET.answers_request_in_call_layer);
+    const full = Array.from({ length: BUDGET.answers_request_in_call_layer }, (_v, i) => i);
     expect(ordinals).toEqual(full.slice(0, ordinals.length));
   });
 
