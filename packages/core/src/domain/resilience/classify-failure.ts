@@ -100,13 +100,39 @@ function identitiesOf(err: unknown): string[] {
   return names;
 }
 
+/**
+ * The error itself plus every `cause` beneath it, bounded in depth.
+ *
+ * Walking the chain is not defensive programming, it is the ONLY way this works: the
+ * raw vendor error never reaches a caller. `LlmProviderError` / `EmbedderError` wrap it
+ * (`llm-providers/types.ts:84-94`), so what the API handler actually sees is a wrapper
+ * whose own `status` is undefined. Reading the top level alone would classify EVERY
+ * real provider failure as `terminal` — not retried, not counted — leaving the breaker
+ * inert while every unit test still passed.
+ *
+ * The depth ceiling also makes a self-referential chain safe: a hang here would stall a
+ * request that is already failing.
+ */
+function causeChain(err: unknown): unknown[] {
+  const chain: unknown[] = [];
+  let current: unknown = err;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
+    chain.push(current);
+    if (!isRecord(current)) break;
+    const next: unknown = current['cause'];
+    if (next === undefined || next === null || next === current) break;
+    current = next;
+  }
+  return chain;
+}
+
 /** First numeric HTTP status found across the shapes the vendors actually use. */
-function statusOf(err: unknown): number | undefined {
-  if (!isRecord(err)) return undefined;
+function statusOf(node: unknown): number | undefined {
+  if (!isRecord(node)) return undefined;
   const candidates: unknown[] = [
-    err['status'],
-    err['statusCode'], // cohere-ai — there is no `status` on CohereError at all
-    isRecord(err['response']) ? err['response']['status'] : undefined, // axios-shaped
+    node['status'],
+    node['statusCode'], // cohere-ai — there is no `status` on CohereError at all
+    isRecord(node['response']) ? node['response']['status'] : undefined, // axios-shaped
   ];
   for (const c of candidates) {
     if (typeof c === 'number' && Number.isFinite(c)) return c;
@@ -114,18 +140,10 @@ function statusOf(err: unknown): number | undefined {
   return undefined;
 }
 
-/** Walk the `cause` chain: openai/anthropic connection errors carry the Node code there. */
-function hasRetryableNetworkCode(err: unknown): boolean {
-  let current: unknown = err;
-  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
-    if (!isRecord(current)) return false;
-    const code = current['code'];
-    if (typeof code === 'string' && RETRYABLE_NETWORK_CODES.has(code)) return true;
-    const next: unknown = current['cause'];
-    if (next === undefined || next === current) return false;
-    current = next;
-  }
-  return false;
+function hasRetryableNetworkCode(node: unknown): boolean {
+  if (!isRecord(node)) return false;
+  const code = node['code'];
+  return typeof code === 'string' && RETRYABLE_NETWORK_CODES.has(code);
 }
 
 /**
@@ -141,23 +159,56 @@ function hasRetryableNetworkCode(err: unknown): boolean {
  * distinct `unclassified` outcome rather than letting it be silent (EC-3).
  */
 export function classifyExternalFailure(err: unknown): FailureClass {
-  const identities = identitiesOf(err);
+  return explainExternalFailure(err).class;
+}
+
+/** The classification, plus whether any rule actually recognised the error. */
+export interface FailureExplanation {
+  readonly class: FailureClass;
+  /**
+   * `false` means NO rule matched and the safe default was applied.
+   *
+   * The distinction matters operationally: `terminal` because "this is a 401" is a
+   * correct decision, while `terminal` because "I have never seen this shape" is a
+   * blind spot that suppresses retry AND breaker counting at the same time. T1.2
+   * counts the second case as a distinct `unclassified` outcome so it is a visible
+   * number rather than silence (`error-handling.md § 5`).
+   */
+  readonly matched: boolean;
+}
+
+/**
+ * The single rule set. `classifyExternalFailure` is a one-line view of this, so the two
+ * can never disagree — asserted by a test, because "two functions over the same
+ * knowledge" is exactly the DRY failure this whole module exists to prevent.
+ */
+export function explainExternalFailure(err: unknown): FailureExplanation {
+  // Every rule is applied across the WHOLE cause chain, because the signal is usually
+  // not on the object the caller catches — see `causeChain`.
+  const chain = causeChain(err);
+  const identities = chain.flatMap(identitiesOf);
 
   // 1. Cancellation first: an abort can also carry a status-less connection shape, and
   //    misreading it as transient is the self-inflicted-outage bug.
-  if (identities.some((n) => ABORT_ERROR_NAMES.has(n))) return 'terminal';
+  if (identities.some((n) => ABORT_ERROR_NAMES.has(n))) return { class: 'terminal', matched: true };
 
-  // 2. An explicit HTTP status is the strongest signal available.
-  const status = statusOf(err);
-  if (status !== undefined) {
-    return status === 408 || status === 429 || status >= 500 ? 'retryable' : 'terminal';
+  // 2. An explicit HTTP status is the strongest signal available. Outermost wins, so a
+  //    wrapper that DOES know the status is preferred over a deeper guess.
+  for (const node of chain) {
+    const status = statusOf(node);
+    if (status !== undefined) {
+      return {
+        class: status === 408 || status === 429 || status >= 500 ? 'retryable' : 'terminal',
+        matched: true,
+      };
+    }
   }
 
-  // 3. Socket-level failure, possibly one level down the cause chain.
-  if (hasRetryableNetworkCode(err)) return 'retryable';
+  // 3. Socket-level failure — openai/anthropic put this on the cause, not the error.
+  if (chain.some(hasRetryableNetworkCode)) return { class: 'retryable', matched: true };
 
   // 4. Status-less, code-less transients the vendors express only as a class.
-  if (identities.some((n) => RETRYABLE_ERROR_NAMES.has(n))) return 'retryable';
+  if (identities.some((n) => RETRYABLE_ERROR_NAMES.has(n))) return { class: 'retryable', matched: true };
 
-  return 'terminal';
+  return { class: 'terminal', matched: false };
 }

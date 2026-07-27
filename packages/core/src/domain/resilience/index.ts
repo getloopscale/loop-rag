@@ -9,5 +9,10 @@
  *   - the published `@usetheo/rag` manifest gains no runtime dependency, so
  *     `pnpm --filter @usetheo/rag test:deps` stays green.
  */
-export { classifyExternalFailure, type FailureClass } from './classify-failure.js';
+export {
+  classifyExternalFailure,
+  explainExternalFailure,
+  type FailureClass,
+  type FailureExplanation,
+} from './classify-failure.js';
 export { withTimeout } from './with-timeout.js';
