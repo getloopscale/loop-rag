@@ -18,6 +18,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 ### Security
+- **`hono` atualizado para 4.12.31, fechando três advisories MODERATE (v9-M3).** Duas eram de isolamento de contexto por request em `hono/jsx` (divulgação de dado entre requests) e não nos atingiam — a API serve JSON, não JSX —, mas a correção satisfazia o range `^4.12.25` já declarado, então o custo era só de lockfile. O `pnpm update` também subiu o range do manifesto para `^4.12.31`; a auditoria previa mudança apenas de lockfile, e a divergência fica registrada em vez de silenciada.
+- **`@hono/node-server` mantido em 1.19.14 com allowlist e sunset em 2026-10-25 (GHSA-frvp-7c67-39w9, MODERATE).** O advisory é path traversal em `serve-static` no Windows; este adapter não serve arquivo estático e o alvo de deploy é container Linux — nenhuma das duas condições se aplica. A correção só existe num **major**, e subir agora apagaria a base de evidência do M3 sobre cancelamento de request (o `AbortController` criado preguiçosamente é a razão de `c.req.raw.signal` precisar de leitura ansiosa). O bump é item próprio, com re-verificação.
+
 
 ## [0.0.0-rc.89] - 2026-07-27
 
