@@ -15,4 +15,10 @@ export {
   type FailureClass,
   type FailureExplanation,
 } from './classify-failure.js';
+export {
+  BreakerOpenError,
+  PASS_THROUGH_BREAKER,
+  type BreakerState,
+  type CircuitBreaker,
+} from './circuit-breaker.js';
 export { withTimeout } from './with-timeout.js';
