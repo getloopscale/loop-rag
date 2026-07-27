@@ -203,7 +203,12 @@ describeIntegration('v9-M3 T2.2 — the OpenAI circuit breaker, end to end', () 
     expect(shedBody.error).toBe('provider_circuit_open');
     expect(shedBody.provider).toBe('openai');
     expect(shedBody.state).toBe('open');
-    expect(shedRes.headers.get('retry-after')).toBe('30');
+    // review F-api-5: DERIVED from the circuit's own cooldown, not the literal the
+    // handler used to hardcode. A constant here would keep passing after the header
+    // stopped agreeing with `THEORAG_BREAKER_HALF_OPEN_MS`.
+    expect(shedRes.headers.get('retry-after')).toBe(
+      String(Math.ceil(FAST_CIRCUIT.halfOpenAfterMs / 1000)),
+    );
 
     // (f) — the runtime metric MOVED. Compiling and passing is not proof the wiring
     // fires; the recorder snapshot is (Global DoD, "Runtime-metric proof").
