@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import type { AuthVerifier, Principal } from '../../src/server/auth/auth-verifier.js';
+import { CONNECTOR_SYNC_SEND_OPTIONS } from '../../src/server/queue/queue.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 import { createInMemoryConnectionsRepository } from '../../src/server/store/connections-store.js';
 
@@ -60,7 +61,55 @@ describe('connectors routes (M12 T4.3)', () => {
 
     const res = await app.request(`/v1/connectors/${created.id}/sync`, { method: 'POST' });
     expect(res.status).toBe(202);
-    expect(queue.send).toHaveBeenCalledWith('connector_sync', { connection_id: created.id, workspace_id: 'default' });
+    // v9-M3 T0.1: the enqueue now carries an explicit third argument (SendOptions).
+    expect(queue.send).toHaveBeenCalledWith(
+      'connector_sync',
+      { connection_id: created.id, workspace_id: 'default' },
+      CONNECTOR_SYNC_SEND_OPTIONS,
+    );
+  });
+
+  // v9-M3 T0.1 — `connector_sync` was the SOLE enqueue site in the repo passing no
+  // SendOptions, so it inherited pg-boss's defaults (retryLimit: 2, retryDelay: 0):
+  // three executions back-to-back with ZERO spacing. The attempt budget T3.2 declares
+  // is a fiction while any job factor is emergent rather than declared.
+  it('test_connector_sync_enqueue_declares_explicit_retry_options', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const queue = makeFakeQueue();
+    const app = createApp({ queue, connectionsRepository, collectionsRepository });
+    const created = (await (await connect(app, { collection_id: col.id, refresh_token: 'r' })).json()) as { id: string };
+
+    await app.request(`/v1/connectors/${created.id}/sync`, { method: 'POST' });
+
+    const sendMock = queue.send as unknown as { mock: { calls: unknown[][] } };
+    const opts = sendMock.mock.calls[0]?.[2] as
+      | { retryLimit?: number; retryDelay?: number; retryBackoff?: boolean }
+      | undefined;
+    expect(opts).toBeDefined();
+    expect(opts?.retryBackoff).toBe(true);
+    expect(opts?.retryDelay).toBeGreaterThan(0);
+    expect(opts?.retryLimit).toBeTypeOf('number');
+  });
+
+  it('test_connector_sync_enqueue_never_inherits_zero_retry_delay', async () => {
+    const connectionsRepository = createInMemoryConnectionsRepository();
+    const collectionsRepository = createInMemoryCollectionsRepository();
+    const col = await collectionsRepository.create('default', { name: 'c1' });
+    const queue = makeFakeQueue();
+    const app = createApp({ queue, connectionsRepository, collectionsRepository });
+    const created = (await (await connect(app, { collection_id: col.id, refresh_token: 'r' })).json()) as { id: string };
+
+    await app.request(`/v1/connectors/${created.id}/sync`, { method: 'POST' });
+
+    const sendMock = queue.send as unknown as { mock: { calls: unknown[][] } };
+    const opts = sendMock.mock.calls[0]?.[2] as { retryDelay?: number } | undefined;
+    // pins the SPECIFIC pg-boss default (retryDelay: 0) this task exists to override.
+    // `toBeTypeOf` first, so an ABSENT third argument fails here rather than passing
+    // vacuously on `undefined !== 0`.
+    expect(opts?.retryDelay).toBeTypeOf('number');
+    expect(opts?.retryDelay).not.toBe(0);
   });
 
   it('sync route 404s for an unknown connection', async () => {
