@@ -18,6 +18,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Removed
 
 ### Fixed
+- **Sync de conector deixa de retentar três vezes coladas contra um provider já em dificuldade (v9-M3, T0.1).** `POST /v1/connections/{id}/sync` era o **único** ponto de enfileiramento do repositório sem `SendOptions`, então herdava os defaults do pg-boss: `retryLimit: 2` com `retryDelay: 0`. Na prática, um scan longo e ligado à rede era executado três vezes **sem espaçamento nenhum** — multiplicando por três as chamadas ao provider exatamente no momento em que ele menos consegue atendê-las. Agora as opções são declaradas: o retry de job permanece (é a camada que sobrevive a um restart de worker no meio do scan), mas com `retryDelay: 30` e backoff exponencial, ou seja 30s e depois 60s. Declarar o valor também é parte do conserto: o orçamento de tentativas de uma chamada lógica é `retries de job × retries em chamada × tentativas do SDK`, e um fator de job emergente tornava esse total uma ficção.
+
 
 ### Security
 - **`hono` atualizado para 4.12.31, fechando três advisories MODERATE (v9-M3).** Duas eram de isolamento de contexto por request em `hono/jsx` (divulgação de dado entre requests) e não nos atingiam — a API serve JSON, não JSX —, mas a correção satisfazia o range `^4.12.25` já declarado, então o custo era só de lockfile. O `pnpm update` também subiu o range do manifesto para `^4.12.31`; a auditoria previa mudança apenas de lockfile, e a divergência fica registrada em vez de silenciada.
