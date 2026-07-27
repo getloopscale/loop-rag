@@ -495,7 +495,11 @@ export const graph_community_members = pgTable(
 );
 
 // ROADMAP-v5.md M1 (GraphRAG global-sensemaking, plan ADR D3) — the community-report
-// cache. Keyed by a content sha over a community's stable inputs (sorted member entity
+// cache. v9-M2 (ADR 0009): this table is PERMANENTLY UNWRITTEN — its writer (the community
+// report stage) and its only reader (`strategy:'global'`) are both deleted. It is kept, not
+// dropped, because the six graph tables survive the milestone deliberately (ADR 0009
+// § Deferred) so a rebuild starts from existing rows. The description below is the historical
+// contract, retained for that rebuild; nothing exercises it today. Keyed by a content sha over a community's stable inputs (sorted member entity
 // ids + source chunk ids), so an unchanged community reuses its LLM report across ingests
 // even though M0's `replaceCommunities` DELETE+INSERTs the community rows each pass. This
 // table SURVIVES that wipe (M0 never touches it). `embedding` is the report-text vector
@@ -678,13 +682,19 @@ export const query_events = pgTable(
     // M3 crag-web-fallback — true when the corpus-miss branch returned web
     // results for this answer (privacy-clean boolean, wiring-triad metric).
     web_fallback_used: boolean('web_fallback_used'),
-    // ROADMAP-v7 M0/M5 query router — privacy-clean routing observability (NO raw
-    // query text). `query_router_class`: the low-cardinality class the router
-    // auto-selected the strategy from (local_fact | global_sensemaking | multi_hop);
-    // absent when the router is off OR the caller passed an explicit strategy.
-    // `query_router_fallback`: true when ANY router fallback fired (M0 classifier
-    // error OR M5 retriever graph/global→vector). `query_router_fallback_reason`:
-    // WHY it fell back (classifier_error | retriever_empty | retriever_error).
+    // PERMANENTLY UNWRITTEN as of v9-M2 (ADR 0009). These three columns recorded
+    // the ROADMAP-v7 M0/M5 query router. That router is gone: T1.2 removed it end
+    // to end, and the v9-M2 review round removed its last reader (the `/v1/analytics`
+    // router block). No code path writes them, so every row from v9-M2 onward has
+    // NULL here — a reader cannot tell "no fallback occurred" from "nothing records
+    // fallbacks", which is why the reporting surface was removed rather than left
+    // returning a meaningless zero.
+    // Retained, not dropped: dropping columns is a destructive migration, and
+    // `drizzle push --force` would treat the removal as drift. Historical rows
+    // written before v9-M2 remain queryable. Their meaning THEN: `query_router_class`
+    // was the class the router auto-selected from (local_fact | global_sensemaking |
+    // multi_hop); `query_router_fallback` whether any fallback fired;
+    // `query_router_fallback_reason` why.
     query_router_class: text('query_router_class'),
     query_router_fallback: boolean('query_router_fallback'),
     query_router_fallback_reason: text('query_router_fallback_reason'),

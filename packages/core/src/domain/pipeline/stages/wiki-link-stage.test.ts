@@ -21,8 +21,6 @@ function fakeGraphStore() {
     },
     countByWorkspace: vi.fn(),
     listGraph: vi.fn(),
-    getCachedExtraction: vi.fn(),
-    putCachedExtraction: vi.fn(),
   } as unknown as GraphStore;
   return { store, entities, edges };
 }

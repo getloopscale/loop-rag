@@ -9,7 +9,7 @@
  */
 
 // Core contract
-export type { Retriever, RetrieverFallbackObserver, VectorRetrieverOptions } from './types.js';
+export type { Retriever, VectorRetrieverOptions } from './types.js';
 export { RetrieverError } from './types.js';
 
 // Vector provider (production)
@@ -19,8 +19,6 @@ export { createVectorRetriever, EMBEDDINGS_DIM } from './vector-retriever.js';
 export { createKeywordRetriever } from './keyword-retriever.js';
 export type { KeywordRetrieverOptions } from './keyword-retriever.js';
 export { createHybridRetriever } from './hybrid-retriever.js';
-export { createGraphRetriever, queryAnchors, type GraphRetrieverOptions } from './graph-retriever.js';
-export { createGlobalRetriever, type GlobalRetrieverOptions } from './global-retriever.js';
 export type { HybridRetrieverOptions } from './hybrid-retriever.js';
 
 // Advanced — surface the SQL filter composer + ParamBuilder for consumers

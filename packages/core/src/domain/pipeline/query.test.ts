@@ -84,9 +84,9 @@ describe('queryImpl (R1.5 T3.3)', () => {
   // M23 T0.1 — the answer/ask path must honor the caller-selected strategy.
   it('query_passes_strategy_to_retriever_when_provided', async () => {
     const r = makeFakeRetriever();
-    await queryImpl(makeDeps(r), 'q', { strategy: 'graph' });
+    await queryImpl(makeDeps(r), 'q', { strategy: 'hybrid' });
     const params = r.spy.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(params['strategy']).toBe('graph');
+    expect(params['strategy']).toBe('hybrid');
   });
 
   it('query_defaults_strategy_to_vector_when_absent', async () => {
@@ -96,20 +96,18 @@ describe('queryImpl (R1.5 T3.3)', () => {
     expect(params['strategy']).toBe('vector');
   });
 
-  // ROADMAP-v7 M5 — the fallback observer is forwarded to retrieve's 2nd arg, so a
-  // dispatching retriever can surface a graph/global→vector fallback on the answer path.
-  it('query_forwards_onRetrieverFallback_to_retrieve_second_arg', async () => {
-    const r = makeFakeRetriever();
-    const observer = vi.fn();
-    await queryImpl(makeDeps(r), 'q', { onRetrieverFallback: observer });
-    // The SAME observer instance is threaded through as the 2nd positional arg.
-    expect(r.spy.mock.calls[0]?.[1]).toBe(observer);
-  });
-
-  it('query_passes_undefined_observer_when_absent_byte_identical', async () => {
+  // v9-M2 review round (ADR 0009). These two slots held
+  // `query_forwards_onRetrieverFallback_to_retrieve_second_arg` and its
+  // `..._passes_undefined_observer_when_absent` sibling. Both asserted forwarding along a
+  // path nothing could reach after T1.1 deleted the dispatcher's fallback branches
+  // (retriever-selection.ts:150,153) — the observer's only two invocation sites. Coverage
+  // of a dead wire is indistinguishable from coverage of a live one, which is precisely
+  // how the seam stayed green while being unreachable. Replaced by the inverse assertion:
+  // retrieve is called with EXACTLY one argument, so a re-introduced 2nd positional
+  // parameter cannot slip back in unobserved.
+  it('query_calls_retrieve_with_exactly_one_argument', async () => {
     const r = makeFakeRetriever();
     await queryImpl(makeDeps(r), 'q', {});
-    // No observer requested → retrieve is called with `undefined` as the 2nd arg (unobserved).
-    expect(r.spy.mock.calls[0]?.[1]).toBeUndefined();
+    expect(r.spy.mock.calls[0]).toHaveLength(1);
   });
 });

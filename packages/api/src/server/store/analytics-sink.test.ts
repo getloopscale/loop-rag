@@ -28,8 +28,6 @@ describe('AnalyticsSink — no-op (M5)', () => {
     expect(summary).toEqual(emptyAnalyticsSummary(since));
     expect(summary.totals.retrievals).toBe(0);
     expect(summary.latency.p50_ms).toBe(0);
-    // ROADMAP-v7 M5 — the empty summary carries safe router counters (no divide-by-zero).
-    expect(summary.router).toEqual({ class_volume: {}, fallback_rate: 0, auto_global_success_rate: 0 });
   });
 });
 

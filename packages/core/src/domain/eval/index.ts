@@ -1,7 +1,21 @@
-/** Barrel for `looprag/eval` (M2 eval-harness). */
+/**
+ * Barrel for `looprag/eval` (M2 eval-harness).
+ *
+ * v9-M2 review round (ADR 0009): nine modules were removed here — the v8 verdict
+ * computations (`gate-verdict`, `m1-verdict`, `m5-verdict`, `scale-curve`,
+ * `posture-gate`, `northstar-verdict`, `aggregate-runs`) plus `classifier-metrics`
+ * and `community-hit`. Each had exactly ONE consumer at `13f33e61` — a
+ * `packages/core/eval/run-v8-*.ts` runner deleted by T1.2 — and none afterwards.
+ * They survived `/code-quality` D1 only because knip treats this declared subpath
+ * as an entry point, so publication hid the death. `gate-verdict` also published
+ * `GLOBAL_CONFIG = 'global'`, the literal the same milestone turned into a 422.
+ *
+ * Every export below is reachable from a live consumer (`eval/run-fixtures.ts`,
+ * `eval/run-live.ts`, `eval/scale-bench.ts`, or a core integration test), and a
+ * contract test asserts each specifier still resolves so the subpath cannot
+ * re-accumulate orphans behind its entry-point status.
+ */
 export { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
-export { classifierMetrics, type ClassMetrics, type ClassificationReport } from './classifier-metrics.js';
-export { communityReportHitRate, isCommunityHit } from './community-hit.js';
 export { runEvaluation } from './evaluator.js';
 export { compareToBaseline, parseBaseline } from './baseline.js';
 export { fitLogLinear, percentile, project } from './curve-fit.js';
@@ -15,10 +29,3 @@ export type {
   EvalDeps,
   EvalReport,
 } from './types.js';
-export { computeGateVerdict, GLOBAL_CONFIG, HYBRID_RERANK_CONFIG, GRAPH_BOUNDED_CONFIG, type GateVerdict } from './gate-verdict.js';
-export { aggregatePerStratum, type AggregatedStrata, type MeanStd, type PerStratumMetrics } from './aggregate-runs.js';
-export { computeM1Verdict, type M1Verdict, type M1VerdictOptions } from './m1-verdict.js';
-export { computeScaleCurve, R2_FLOOR, type ScaleCurveResult, type ScalePointAdvantage } from './scale-curve.js';
-export { computeM5Verdict, renderM5Table, type M5Verdict, type M5VerdictOptions, type M5VerdictResult } from './m5-verdict.js';
-export { computePostureGate, type PostureGateInput, type PostureGateResult, type PostureVerdict } from './posture-gate.js';
-export { computeNorthStarVerdict, type NorthStarInputs, type NorthStarResult, type NorthStarVerdict } from './northstar-verdict.js';

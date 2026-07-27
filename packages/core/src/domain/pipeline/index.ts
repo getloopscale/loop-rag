@@ -83,8 +83,6 @@ export { embedStage } from './stages/embed-stage.js';
 export type { EmbedStageDeps, EmbedStageOptions } from './stages/embed-stage.js';
 export { storeStage } from './stages/store-stage.js';
 export type { StoreStageDeps, StoreStageTarget } from './stages/store-stage.js';
-export { extractStage } from './stages/extract-stage.js';
-export type { ExtractStageDeps, ExtractStageTarget } from './stages/extract-stage.js';
 export { wikiLinkStage } from './stages/wiki-link-stage.js';
 export type { WikiLinkStageDeps, WikiLinkResult } from './stages/wiki-link-stage.js';
 export { parseOkfFrontmatter } from '../wiki/okf-frontmatter.js';
@@ -98,38 +96,16 @@ export type { OkfIndexPage } from '../wiki/okf-index.js';
 export { buildLogEntry, prependLogEntry } from '../wiki/okf-log.js';
 export { buildBundleEntries, bundleEntryPath } from '../wiki/okf-bundle.js';
 export type { OkfBundlePage, BundleEntry } from '../wiki/okf-bundle.js';
-// ROADMAP-v5.md M0: the community-detection stage (runs after extract).
-export { communitiesStage } from './stages/communities-stage.js';
-export type {
-  CommunitiesStageDeps,
-  CommunitiesStageTarget,
-  CommunitiesResult,
-} from './stages/communities-stage.js';
-// ROADMAP-v5.md M1: the metered community-report stage (runs after detection).
-export { communityReportsStage } from './stages/community-reports-stage.js';
-export type {
-  CommunityReportsStageDeps,
-  CommunityReportsResult,
-} from './stages/community-reports-stage.js';
-// M22 (#99): the graph store + heuristic extractor factories the worker composes to
-// enable graph extraction (re-exported here so the api worker resolves them via the
-// existing `looprag/pipeline` subpath — no new package export needed).
+// The graph store factory the worker composes. v9-M2: the OKF wiki link stage is its
+// only writer and GET /v1/collections/{id}/graph its only reader (ADR 0009 / D4, D6).
 export { createGraphStore, type GraphStore } from '../graph-store/index.js';
-// ROADMAP-v5.md M0: the community store factory the worker composes to enable detection.
-export { createCommunityStore, type CommunityStore } from '../graph-store/index.js';
-export {
-  createHeuristicExtractor,
-  createLlmGraphExtractor,
-  extractionSha,
-  DEFAULT_ENTITY_TYPES,
-  type GraphExtractor,
-  type LlmGraphExtractorOptions,
-} from '../extraction/index.js';
+// The heuristic extractor is re-exported for the OKF wiki materialisation path
+// (handlers/documents.ts), NOT for GraphRAG ingest — that substrate is removed (ADR 0009).
+export { createHeuristicExtractor, type GraphExtractor } from '../extraction/index.js';
 export type {
   ParsedDoc,
   ChunkedDoc,
   EmbeddedDoc,
   StoreResult,
-  ExtractResult,
   TokenBucket,
 } from './stages/types.js';

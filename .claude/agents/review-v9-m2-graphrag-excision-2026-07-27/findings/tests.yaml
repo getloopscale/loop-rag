@@ -1,0 +1,491 @@
+agent: review-v9-m2-graphrag-excision-tests
+review_target: 13f33e61..HEAD for plan v9-m2-graphrag-excision
+plan: .claude/knowledge-base/plans/v9-m2-graphrag-excision-plan.md
+date: 2026-07-27
+branch: develop
+span: 15 commits, 133 files
+
+# ---------------------------------------------------------------------------
+# CENTRAL QUESTION: "every deleted test's subject was itself deleted"
+# ---------------------------------------------------------------------------
+central_claim:
+  claim: "every deleted test's subject was itself deleted"
+  verdict: HELD
+  method: |
+    1. `git diff --diff-filter=D --name-only 13f33e61..HEAD | grep -E '\.(test|spec)\.ts$'`
+       -> 49 deleted test files (the full set).
+    2. For EACH, extracted its import specifiers from `git show 13f33e61:<path>`
+       and resolved every local subject against the CURRENT tree.
+    3. For the 4 files whose subject was NOT obvious from the path (they import a
+       SURVIVING barrel), read the deleted body and traced the concrete symbols.
+  files_checked: 49
+  files_whose_subject_survived: 0
+  ambiguous_cases_resolved:
+    - file: packages/api/src/worker-stage-executor-graph.test.ts
+      why_ambiguous: |
+        Its import subject `./worker-stage-executor.js` STILL EXISTS
+        (packages/api/src/worker-stage-executor.ts). This was the single highest-risk
+        deletion in the span.
+      resolution: SUBJECT_BEHAVIOR_DELETED
+      evidence: |
+        The file tested exactly one behavior: the `extractStage` gate inside the
+        'storing' stage (`buildDefaultStageExecutor({ graphExtraction, extractor,
+        graphStore })`). `git diff 13f33e61..HEAD -- packages/api/src/worker-stage-executor.ts`
+        removes `extractStage`, `graphExtraction`, `extractor`, `communityStore`,
+        `graphCommunities`, `llmProvider`, `reportsTokenCap` from
+        `BuildDefaultStageExecutorDeps` (worker-stage-executor.ts:60-70 now declares
+        only `graphStore?: WikiLinkStageDeps['graphStore']`).
+        `grep -rn "graphExtraction\|extractStage" packages/api/src packages/core/src`
+        -> 1 hit, and it is a PROSE mention in wiki-link-stage.ts:6.
+        The surviving executor retains its own test: packages/api/src/worker-stage-executor.test.ts.
+    - file: packages/core/tests/integration/graph-store/extraction-cache.integration.test.ts
+      why_ambiguous: imports the SURVIVING `graph-store/index.js` barrel.
+      resolution: SUBJECT_DELETED
+      evidence: |
+        It exercised `store.putCachedExtraction` / `store.getCachedExtraction`
+        (extraction-cache.integration.test.ts:38-45 at 13f33e61). Those members no
+        longer exist on the narrowed port — packages/core/src/domain/graph-store/graph-store.ts:74-87
+        declares exactly 4 members (upsertEntities, upsertEdges, countByWorkspace, listGraph).
+        `grep -rn "CachedExtraction|getCachedExtraction|putCachedExtraction" packages/*/src`
+        -> only a comment in packages/api/src/server/handlers/graph.test.ts:26.
+    - file: packages/core/tests/unit/eval/router-accuracy.test.ts
+      why_ambiguous: |
+        Imports `src/domain/eval/classifier-metrics.js`, which SURVIVES
+        (packages/core/src/domain/eval/classifier-metrics.ts).
+      resolution: SUBJECT_DELETED (measured subject), coverage retained for the helper
+      evidence: |
+        The test's SUBJECT was the heuristic query classifier's accuracy
+        (`createHeuristicQueryClassifier` from `src/domain/query-classifier/index.js` —
+        directory deleted). `classifierMetrics` was only the measuring instrument, and
+        it retains dedicated unit coverage at
+        packages/core/src/domain/eval/classifier-metrics.test.ts:8-59 (per-class
+        precision/recall/f1 + empty + all-correct). No coverage lost. See F-tests-7.
+    - file: packages/core/tests/integration/eval/real-corpus-substrate.integration.test.ts
+      why_ambiguous: imports the surviving extraction/graph-store/pipeline barrels.
+      resolution: SUBJECT_DELETED
+      evidence: |
+        Concrete symbols at 13f33e61 lines 22-25/82-98: `createLlmGraphExtractor`,
+        `createCommunityStore`, `extractStage`, `communitiesStage` — all four modules
+        are gone (contract test asserts absence at graphrag-excision.contract.test.ts:514-518,
+        571-581, 641-645).
+  non_test_deletions_cross_checked:
+    - "10 tests dropped from packages/api/src/server/providers/retriever-selection.test.ts (MODIFIED, not deleted): all 10 were graph/global dispatch + onFallback-observer tests. `grep -rn onFallback packages/*/src` -> NONE. Observer removed with them."
+    - "5 tests dropped in the R054 rename packages/api/src/graph-token-cap.test.ts -> packages/api/src/env-flags.test.ts: all 5 were `parseTokenCap` tests; parseTokenCap is gone (asserted graphrag-excision.contract.test.ts:714-718)."
+    - "1 test dropped from packages/api/src/server/handlers/graph.test.ts: the communities route it covered is gone; graph.test.ts:115-122 now asserts both community routes 404."
+
+# ---------------------------------------------------------------------------
+# COUNTS — reproduced independently, not taken from the implementation summary
+# ---------------------------------------------------------------------------
+test_counts_verified:
+  method: ran each suite locally against the working tree
+  core:
+    claimed: 960
+    measured: 960
+    files: 131
+    command: "cd packages/core && ./node_modules/.bin/vitest run --config vitest.contract.config.ts"
+    result: "131 passed (131) / 960 passed (960) / Type Errors: no errors"
+  api:
+    claimed: 1511
+    measured: 1511
+    files: 143
+    command: "cd packages/api && ./node_modules/.bin/vitest run --config vitest.contract.config.ts"
+    result: "143 passed (143) / 1508 passed | 3 todo (1511)"
+  sdk:
+    claimed: 72
+    measured: 72
+    result: "14 passed (14) / 72 passed (72)"
+  mcp:
+    claimed: 77
+    measured: 77
+    result: "11 passed (11) / 77 passed (77)"
+  new_contract_test:
+    claimed: 78
+    measured: 78
+    command: "vitest run --config vitest.contract.config.ts tests/contract/graphrag-excision.contract.test.ts"
+    result: "1 passed (1) / 78 passed (78) in 570ms"
+  integration_core:
+    command: "LOOPKNOWLEDGE_PG_URI=postgresql://therag:***@localhost:5433/therag vitest run --config vitest.integration.config.ts"
+    result: "47 passed | 4 skipped (51 files) / 315 passed | 9 skipped (324)"
+    skips_assessed: |
+      All 9 skips are pre-existing external-API gates (OpenAI dogfood-gate,
+      Anthropic live provider, Cohere embedder, docling-serve smoke). No
+      OPENAI_API_KEY in this environment. NOT M2-related.
+  integration_api:
+    result: "39 passed (39) / 164 passed (164)"
+  known_preexisting_failure:
+    file: packages/core/tests/integration/retrievers/vector-retriever.integration.test.ts
+    status: DID_NOT_REPRODUCE
+    note: "The core integration suite passed 47/47 files here, HNSW index-plan test included. Not re-flagged either way (task instructed it is pre-existing)."
+
+test_pyramid:
+  note: "This is a DELETION milestone; 'added' means net-new in the span."
+  unit_added: 0
+  contract_added: 78   # packages/api/tests/contract/graphrag-excision.contract.test.ts
+  integration_added: 0
+  e2e_added: 0
+  deleted_unit: 16
+  deleted_integration: 30
+  deleted_contract: 1
+  deleted_evidence_guards: 2
+  inversion_assessed: |
+    No inversion. The 78 net-new tests are contract-tier structural guards on an
+    excision — the correct tier for asserting absence. The 30 deleted integration
+    tests all targeted deleted subsystems; 3 integration files survive under
+    packages/core/tests/integration/{graph-store,pipeline} for the KEPT graph surface.
+
+tdd_compliance:
+  assessed: PARTIAL_BY_DESIGN
+  note: |
+    A deletion milestone cannot follow literal RED-before-GREEN per task: the
+    contract test asserts ABSENCE, so it must be authored alongside the deletion.
+    The file is structured so each task APPENDS its own describe block
+    (graphrag-excision.contract.test.ts:6-17), and commit order shows the pattern
+    held: 5e659333 (T1.1) -> 89df798b (T1.2) -> 35f27821 (T2.1) -> e6783b21 (T2.2)
+    -> 325c58fc (T2.3) -> a43368e9 (T2.4) -> ecc7613e (T3.1) -> 5a6372c4 (T3.2)
+    -> 783d261a/a9be2587 (T3.3). No finding raised.
+
+skipped_or_only_tests:
+  scan: "grep -rn 'it.only|describe.only|test.only|xit(|xdescribe(' packages/*/src packages/*/tests packages/api/dogfood"
+  result: NONE
+  todo_blocks: "3 `todo` in the api suite — pre-existing, outside the span."
+  verdict: CLEAN
+
+tautology_assessment_of_new_contract_test:
+  file: packages/api/tests/contract/graphrag-excision.contract.test.ts
+  overall: STRONG
+  typed_rejection_message_asserted: true
+  evidence_typed_message: |
+    rules/testing.md § 4.1 requires a negative-case test to assert the SPECIFIC typed
+    error and message, not merely "it throws". Satisfied:
+      :236 expect(parsed.error?.issues[0]?.message).toBe(REMOVED_STRATEGY_MESSAGE)   (graph)
+      :242 same for 'global'
+      :249-251 asserts the MESSAGE CONTENT names 'graph', 'global' AND 'hybrid' (the replacement)
+      :280 / :289 HTTP 422 body.detail === REMOVED_STRATEGY_MESSAGE with body.path === 'strategy'
+      :296-297 SSE path: asserts the rejection precedes the first `data:` token
+    Mirrored at packages/core/src/contract/retrieval/strategy.test.ts:10-21.
+  guard_on_guard_discipline: |
+    The file defends its own assertions against vacuity in three places — this is
+    above the bar for a structural-absence suite:
+      :108-113 adr_0009_falsification_guard_actually_split_the_document (proves the
+               split produced >= 2 parts, so the honesty scan is not over an empty set)
+      :810-817 lockfile_parser_actually_sees_the_workspace_importers (proves the
+               parser returns a non-empty map containing a known dep, 'zod')
+      :752-762 an explicit written rejection of a naive lockfile scan on the grounds
+               that "an assertion that cannot fail is worse than no assertion"
+  weak_assertions_found: 1   # see F-tests-1
+
+edge_cases_from_plan:
+  covered:
+    - "EC-3 — 422 formatter propagates issue.message verbatim (:258-272, asserted against an UNRELATED schema rule so it is independent of the enum edit)"
+    - "EC-5 — lockfile scan uses `importers:` (bare-name keys) not `packages:` (name@version keys) (:763-793)"
+    - "EC-6 — countByWorkspace kept because graph-store-isolation.integration.test.ts proves cross-workspace isolation through it (:654-665)"
+    - "EC-7 — the old module name swept repo-wide, not just the two files the plan listed (:720-725)"
+    - "EC-8 — the `level` param documented as inert (:607-617)"
+    - "EC-9 — the falsification-guard split guard (:108-113)"
+    - "EC-10 — answer cache keys pinned to literals so the enum edit cannot silently shift canonical form (:306-320)"
+    - "EC-15 — scenarios NOT on the deletion list scanned for removed strategies (:869-880)"
+    - "D5 — reranking not collateral damage (:407-408, :427-431, :696-697, :806-807)"
+    - "D6 — graph-store survives whole (:619-622); wiki-link-stage untouched (:624-631)"
+    - "empty input — buildOkfWikiPages on an empty extraction (:533-536)"
+    - "boundary — limit=0 returns an empty node set rather than a 500 (graph.test.ts:97-104)"
+    - "default path — request without strategy still 200s and defaults to vector (:300-304)"
+  missing:
+    - "EC-8 is asserted as DOCUMENTATION only (an OpenAPI description regex), never as EXECUTED behavior — no test proves level=0 and level=99 return identical payloads. See F-tests-2."
+
+findings:
+  - id: F-tests-1
+    severity: MEDIUM
+    file: packages/api/tests/contract/graphrag-excision.contract.test.ts
+    line: 374
+    plan_ref: T1.1 — "the enum lives at seven declaration sites and each can drift independently"
+    summary: >
+      `no_production_source_declares_graph_or_global_as_a_strategy_value` is close to
+      vacuous — it matches ONE exact literal ordering and never mentions 'global' at all,
+      despite the test name promising both.
+    evidence: |
+      graphrag-excision.contract.test.ts:374
+        expect(src, `${f} still declares 'graph' as a strategy`)
+          .not.toMatch(/'vector',\s*'keyword',\s*'hybrid',\s*'graph'/);
+
+      The regex only fires on a re-introduction APPENDED in that exact order. All of the
+      following reintroductions pass this guard silently:
+        z.enum(['graph', 'vector', 'keyword', 'hybrid'])
+        z.enum(['vector', 'graph', 'keyword', 'hybrid'])
+        z.enum(['vector', 'keyword', 'hybrid', 'global'])   <-- 'global' is never matched
+      The seven-site drift risk the test's own comment names (:361-362) is therefore
+      only partially covered by THIS test.
+    mitigating_context: |
+      Not a coverage hole in aggregate — the same drift is caught by stronger sibling
+      assertions: :254-256 (RetrievalStrategySchema.options === exactly 3, positive
+      identity, order-insensitive via .sort()), :331 (OpenAPI enum toEqual on all three
+      routes), :340 (SDK union pinned by full-line anchored regex), :345-350 (MCP enums).
+      This is why the severity is MEDIUM and not HIGH.
+    contradiction_with_file_own_standard: |
+      The same file explicitly rejects a weaker lockfile scan at :752-762 on the grounds
+      that "An assertion that cannot fail is worse than no assertion". Line 374 does not
+      meet the standard the file sets for itself.
+    recommended_action: >
+      Replace the ordering-sensitive negative regex with a positive identity assertion
+      per declaration site — parse out the enum member list and `expect(sorted).toEqual(
+      ['hybrid','keyword','vector'])` — so ANY extra member fails regardless of position,
+      and 'global' is covered too.
+
+  - id: F-tests-2
+    severity: MEDIUM
+    file: packages/core/src/domain/graph-store/graph-store.ts
+    line: 86
+    plan_ref: T2.3 / D6 — "KEEP GET /v1/collections/:id/graph"; EC-8 (level is inert)
+    summary: >
+      `listGraph` — the ONLY surviving graph READ path and one of the milestone's two
+      named keeps — has ZERO integration coverage against real Postgres, while its SQL
+      still LEFT-correlates against `graph_communities` / `graph_community_members`,
+      tables that no writer touches any more and that the milestone's own baseline file
+      stages for removal.
+    evidence: |
+      1. The SQL still depends on the orphaned community tables:
+         packages/core/src/domain/graph-store/graph-store.ts (listGraph body)
+           (SELECT c.community_key
+              FROM graph_community_members m
+              JOIN graph_communities c ON c.id = m.community_id
+             WHERE m.entity_id = e.id AND ... AND c.level = $3
+             LIMIT 1) AS community_key
+      2. No integration test executes it. The only surviving graph-store integration
+         file is packages/core/tests/integration/graph-store/graph-store-isolation.integration.test.ts
+         (unchanged in the span), whose 5 `it(` blocks exercise ONLY
+         upsertEntities / upsertEdges / countByWorkspace — grep for `listGraph` in it: no hits.
+      3. Every other assertion on this surface is a stub or a string match:
+         - packages/api/src/server/handlers/graph.test.ts:30-40 injects `stubGraphStore`
+           (no DB); it captures `opts` (:94, :103) but never runs SQL.
+         - graphrag-excision.contract.test.ts:624-631 asserts wiki-link-stage.ts
+           `toContain('upsertEntities')` — a readFileSync string match, not an execution.
+         - packages/core/src/domain/pipeline/stages/wiki-link-stage.test.ts:6-26 uses a
+           `fakeGraphStore()` + `fakePool()`.
+      4. EC-8's inertness is asserted only as OpenAPI prose
+         (graphrag-excision.contract.test.ts:607-617 greps for /no effect|inert/i in a
+         `description:` literal). Nothing proves level=0 and level=99 actually return
+         identical payloads.
+    risk: |
+      If a follow-up migration DROPs graph_communities / graph_community_members — which
+      .claude/knowledge-base/releases/graph-table-row-counts-2026-07-26.md exists to stage
+      (asserted at :908-926) — `listGraph` raises at runtime and NO test in the repo
+      catches it. The write half of the pair (upsertEntities/upsertEdges) IS covered by
+      graph-store-isolation; the read half is not.
+    honest_caveat: >
+      The absence of a listGraph integration test is PRE-EXISTING (no deleted test in the
+      span covered it either — graph-communities.integration.test.ts exercised
+      createCommunityStore/replaceCommunities/countByWorkspace, not listGraph). M2 does
+      not remove this coverage; it makes the gap materially riskier by orphaning the
+      tables the query depends on and by making this the last graph read path standing.
+    recommended_action: >
+      Add packages/core/tests/integration/graph-store/list-graph.integration.test.ts:
+      seed entities+edges via upsertEntities/upsertEdges, assert degree ordering, the
+      limit bound, and — the EC-8 claim as EXECUTED behavior — that level=0 and level=99
+      produce byte-identical payloads with communityKey null throughout.
+
+  - id: F-tests-3
+    severity: MEDIUM
+    file: packages/core/tsconfig.contract.json
+    line: 47
+    plan_ref: a9be2587 "T3.3 follow-up — retire nine subject-removed INTEGRATION tests"
+    summary: >
+      The blind spot that hid the nine integration tests was NOT closed — it was stepped
+      around. `packages/core/tsconfig.contract.json` still omits `tests/**` from `include`,
+      so 55 of 57 core test files remain outside the typecheck program. The same shape
+      also survives at `packages/api/tsconfig.json` for `dogfood/**` (34 files, 0 in program).
+    evidence: |
+      packages/core/tsconfig.contract.json:46-51
+        "include": [ "src/**/*.ts", "scripts/**/*.ts", "eval/**/*.ts" ]
+      -- `tests/**` absent. Measured:
+        $ cd packages/core && tsc -p tsconfig.contract.json --listFiles --noEmit | grep -c "packages/core/tests/"
+        2                       # 2 of 57 — and those 2 only enter transitively as imports
+        $ find packages/core/tests -name "*.test.ts" | wc -l
+        57                      # 51 integration, 4 unit, 1 contract, 1 stage1-evidence
+      packages/api/tsconfig.json:22
+        "include": ["src/**/*.ts", "tests/**/*.ts"]
+      -- `dogfood/**` absent. Measured:
+        $ cd packages/api && tsc -p tsconfig.json --listFiles --noEmit | grep -c "packages/api/dogfood/"
+        0                       # of 34 .ts files under packages/api/dogfood
+      Neither gate would surface a type error in those trees: `pnpm typecheck` does not
+      see them, and vitest strips types via esbuild rather than checking them.
+    corroboration: |
+      The excision contract test itself concedes this blind spot in a code comment and
+      works around it by hand-passing ONE file into the grep:
+        graphrag-excision.contract.test.ts:709-711
+          // The dogfood runner is included explicitly: it sits outside the api tsconfig
+          // include, so a stale reference there surfaces only at dogfood-run time (EC-7).
+          expect(grepProductionSources(/LOOPKNOWLEDGE_GRAPH/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
+      A workaround that must be repeated per-file is evidence the config is the defect.
+    recommended_action: >
+      Add "tests/**/*.ts" to packages/core/tsconfig.contract.json include and
+      "dogfood/**/*.ts" + "eval/**/*.ts" to packages/api/tsconfig.json include, then run
+      `pnpm -r typecheck` and fix what surfaces. Until then, any test file under those
+      trees can reference a deleted symbol and stay green.
+
+  - id: F-tests-4
+    severity: MEDIUM
+    file: package.json
+    line: 3
+    plan_ref: "cycle-implement — post-halt-loop coverage gate"
+    summary: >
+      Coverage is unverified AND unverifiable — there is no `test:coverage` script in the
+      root or in any of the four packages, and both integration configs explicitly disable
+      the coverage provider. A -91-test net deletion in core cannot be shown not to have
+      moved line/branch coverage.
+    evidence: |
+      $ grep -rn "coverage" packages/*/package.json package.json
+      (no matches)
+      Scripts present in root package.json: test, test:deps, test:pack, test:integration,
+      test:e2e, typecheck, build, lint, compose:up, compose:down — no coverage target.
+      Explicitly disabled in configs:
+        packages/core/vitest.integration.config.ts:22-24   coverage: { enabled: false }
+        packages/api/vitest.integration.config.ts:28-30    coverage: { enabled: false }
+        packages/core/vitest.contract.config.ts:23-25      coverage: { enabled: false }
+    risk_rating: |
+      LOW residual risk on THIS milestone, MEDIUM as a standing gap. The residual risk is
+      low specifically because the deletion was verified subject-by-subject (see
+      central_claim above: 49/49, zero orphaned deletions), so the instrument's absence
+      did not hide anything here. It is rated MEDIUM because the next deletion milestone
+      gets no such manual audit for free, and this run consumed real reviewer time doing
+      by hand what a coverage delta would have answered in one command.
+    recommended_action: >
+      Add `"test:coverage": "vitest run --config vitest.contract.config.ts --coverage"`
+      per package plus a root `pnpm -r test:coverage`, capture a baseline on develop, and
+      make the delta a reported (not necessarily blocking) number in run_validation.py.
+
+  - id: F-tests-5
+    severity: LOW
+    file: packages/api/tests/contract/graphrag-excision.contract.test.ts
+    line: 711
+    plan_ref: T3.1 / EC-7 — "no LOOPKNOWLEDGE_GRAPH_* flag survives"
+    summary: >
+      `no_loopknowledge_graph_flag_in_any_production_source` scans 1 of 34 dogfood files.
+      `grepProductionSources` walks only packages/{core,api,mcp,sdk}/src (:51), and the
+      caller adds exactly `packages/api/dogfood/runner.ts` as an extra.
+    evidence: |
+      graphrag-excision.contract.test.ts:50-63  productionSources() roots =
+        ['core','api','mcp','sdk'].map(p => resolve(REPO_ROOT,'packages',p,'src'))
+      :711  grepProductionSources(/LOOPKNOWLEDGE_GRAPH/, ['packages/api/dogfood/runner.ts'])
+      $ find packages/api/dogfood -name "*.ts" | wc -l
+      34
+      The 33 unscanned files are the scenario modules + helpers.
+    mitigating_context: |
+      Partially covered downstream — :869-880 walks every scenarios/s*/scenario.ts and
+      regexes /LOOPKNOWLEDGE_(GRAPH|QUERY_ROUTER)/. So scenario.ts files ARE checked for the
+      flag; what is unchecked is any non-scenario helper under dogfood/. I independently
+      swept the whole tree and found no live residue:
+        $ grep -rn "LOOPKNOWLEDGE_GRAPH|LOOPKNOWLEDGE_QUERY_ROUTER|createGraphRetriever|createGlobalRetriever|createCommunityStore|routerPolicy|QueryClassifier|extractStage" packages/api/dogfood packages/core/eval packages/api/eval packages/*/tests
+        -> only self-references inside graphrag-excision.contract.test.ts, plus F-tests-6.
+      So this is a robustness gap in the guard, not an escaped defect today.
+    recommended_action: >
+      Change the extras argument to a directory walk of packages/api/dogfood/**/*.ts
+      (the file already has a `walk` helper at :53-60 and :885-893 it can reuse).
+
+  - id: F-tests-6
+    severity: LOW
+    file: packages/core/eval/datasets/graphrag-v6-real-README.md
+    line: 44
+    plan_ref: T3.3 — "no eval/dogfood asset references a removed strategy"
+    summary: >
+      A surviving eval asset still instructs the reader to set a flag this milestone
+      deleted, and names a gate driver this milestone deleted. T3.3's guard cannot see it
+      because that guard only walks `.ts` files.
+    evidence: |
+      packages/core/eval/datasets/graphrag-v6-real-README.md:44
+        "- M4's gate driver ingests `graphrag-v6-real-corpus.json` (with
+           `LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM=1`), then"
+      LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM no longer exists (asserted absent for src at :708-712).
+      The named "M4 gate driver" is packages/core/eval/run-graphrag-global-gate.ts,
+      deleted in this span (git diff --diff-filter=D).
+      The guard that should have caught it:
+        graphrag-excision.contract.test.ts:882-896 no_eval_asset_references_a_removed_strategy
+        -> `else if (e.name.endsWith('.ts') && ...)` — .md assets are skipped, and the
+           regex is /strategy:\s*'(graph|global)'/ which would not match a flag name anyway.
+    impact: >
+      Documentation-only. No import, no execution path. It will mislead the next person
+      who tries to reproduce the v6 corpus run.
+    recommended_action: >
+      Either delete the stale bullet or extend the T3.3 walk to `.md` under
+      packages/core/eval with a /LOOPKNOWLEDGE_GRAPH|run-graphrag-|strategy: '(graph|global)'/ regex.
+
+  - id: F-tests-7
+    severity: LOW
+    file: packages/core/src/domain/eval/classifier-metrics.ts
+    line: 1
+    plan_ref: T1.2 — "remove the query router end to end (ADR D7)"
+    summary: >
+      `classifierMetrics` survives with a green unit test but its last production consumer
+      was deleted with the router. It is now live code kept reachable ONLY by its own test
+      — the inverse of the risk this milestone was auditing for.
+    evidence: |
+      Surviving: packages/core/src/domain/eval/classifier-metrics.ts (+ .test.ts, 2 `it(`).
+      Its only non-test consumer at 13f33e61 was
+        packages/core/tests/unit/eval/router-accuracy.test.ts:12
+          import { classifierMetrics } from '../../../src/domain/eval/classifier-metrics.js';
+      which this span deleted (its real subject, createHeuristicQueryClassifier, is gone).
+      $ grep -rn "classifierMetrics" packages --include='*.ts' | grep -v node_modules | grep -v '\.test\.'
+      -> only the definition and the eval barrel re-export.
+    why_this_is_a_TESTS_finding: >
+      A symbol whose only caller is its own test satisfies /code-quality D1 (a test counts
+      as a caller) while contributing zero product value — the exact false-green this
+      pillar exists to name. Routed here for visibility; the fix belongs to the
+      code-quality / deadcode lane.
+    recommended_action: >
+      Either delete classifier-metrics.ts + its test and drop the barrel re-export, or
+      record an allowlist entry with a sunset in .claude/rules/code-quality-allowlist.txt
+      stating the intended future consumer.
+
+  - id: F-tests-8
+    severity: INFO
+    file: packages/core/vitest.contract.config.ts
+    line: 8
+    plan_ref: "test-count arithmetic (core 1051 -> 960 = -91)"
+    summary: >
+      One of the deleted core test files was never collected by any vitest config, so it
+      contributed 0 to the 1051 baseline. The -91 arithmetic is therefore NOT inflated —
+      but the collection blind spot that made a test file invisible is the same family as
+      F-tests-3 and still exists.
+    evidence: |
+      Deleted: packages/core/eval/run-v8-scale-eval.test.ts
+      packages/core/vitest.contract.config.ts:6-16 include list:
+        'src/**/*.test.ts', 'scripts/**/*.test.ts', 'tests/unit/**/*.test.ts',
+        'tests/contract/**/*.test.ts', 'eval/datasets/v8-scale/**/*.test.ts',
+        'eval/with-llm-timeout.test.ts'
+      `eval/run-v8-scale-eval.test.ts` matches none of these globs — not the
+      `eval/datasets/v8-scale/**` prefix, not the single-file `eval/with-llm-timeout.test.ts`
+      literal. Combined with `passWithNoTests: true`, the file was silently never run.
+    corroboration: |
+      The config's own comment at :8-10 records that this exact class of bug already bit
+      once (issue #128: "without this glob the contract suite is never collected, and
+      passWithNoTests: true makes that silence exit 0. A guard that does not run is
+      indistinguishable from one that passes."). The lesson was applied to
+      tests/contract/** but not generalized to eval/*.test.ts.
+    recommended_action: >
+      Replace the two narrow eval globs with 'eval/**/*.test.ts' so no future test file
+      under eval/ can be authored into silence.
+
+severity_summary:
+  BLOCKER: 0
+  HIGH: 0
+  MEDIUM: 4
+  LOW: 3
+  INFO: 1
+
+verdict_input_from_this_pillar: READY_TO_MERGE
+verdict_rationale: |
+  The central risk of a deletion milestone — dropping a test whose subject survived —
+  did NOT materialize. I checked all 49 deleted test files individually, resolved the
+  4 genuinely ambiguous ones by reading the deleted bodies and tracing concrete symbols
+  against the current tree, and cross-checked the 16 tests dropped via MODIFY/RENAME
+  rather than DELETE. Zero orphaned deletions. All four suite counts reproduce exactly
+  (960 / 1511 / 72 / 77), both integration suites are green against live Postgres
+  (315 + 164 passing), and the 78-test contract suite is genuinely assertive: it pins
+  the typed rejection MESSAGE per rules/testing.md § 4.1, and it guards its own guards
+  against vacuity in three places.
+
+  Nothing here blocks merge. The four MEDIUMs are: one weak assertion whose gap is
+  covered by stronger siblings in the same file (F-tests-1); a config blind spot that
+  the milestone stepped around instead of closing (F-tests-3); an absent coverage
+  instrument whose absence hid nothing on this run because I audited by hand (F-tests-4);
+  and a pre-existing integration gap on `listGraph` that M2 makes riskier by orphaning
+  the tables its SQL depends on (F-tests-2). F-tests-2 and F-tests-3 are the two worth
+  fixing before the follow-up milestone that drops the graph_* tables.

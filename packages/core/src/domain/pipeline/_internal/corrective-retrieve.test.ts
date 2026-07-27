@@ -220,9 +220,9 @@ describe('correctiveRetrieve (M1)', () => {
     const rewriter = createStubQueryRewriter({ rewritten: 'better q' });
     await correctiveRetrieve(deps(retriever, grader, rewriter), 'q', {
       corrective: true,
-      strategy: 'graph',
+      strategy: 'hybrid',
     });
-    expect(strategies).toEqual(['graph', 'graph']); // original + re-retrieve both graph
+    expect(strategies).toEqual(['hybrid', 'hybrid']); // original + re-retrieve both hybrid
   });
 });
 
@@ -341,29 +341,5 @@ describe('correctiveRetrieve — M3 web fallback', () => {
     const out = await correctiveRetrieve(d, 'q', { corrective: true, corrective_web_fallback: true });
     expect(out).toEqual([chunk('2', 'better')]);
     expect(seen).toEqual([]); // web NOT called
-  });
-
-  // ROADMAP-v7 M5 — the fallback observer must reach retrieve on BOTH the direct AND the
-  // corrective re-retrieve path (correctiveRetrieve forwards the same opts to queryImpl).
-  it('test_corrective_forwards_onRetrieverFallback_on_both_retrieve_paths', async () => {
-    const observedArgs: unknown[] = [];
-    const retriever: Retriever = {
-      retrieve: (p: { query: string }, onFallback?: unknown) => {
-        observedArgs.push(onFallback);
-        // Irrelevant on the first query → forces a rewrite + re-retrieve; both must carry the observer.
-        return Promise.resolve(p.query === 'q' ? [chunk('1', 'irrelevant')] : [chunk('2', 'better')]);
-      },
-    };
-    const grader = createStubGrader({ relevant: false });
-    const rewriter = createStubQueryRewriter({ rewritten: 'better q' });
-    const observer = vi.fn();
-    await correctiveRetrieve(deps(retriever, grader, rewriter), 'q', {
-      corrective: true,
-      onRetrieverFallback: observer,
-    });
-    // retrieve was called twice (direct + re-retrieve) and BOTH received the SAME observer instance.
-    expect(observedArgs).toHaveLength(2);
-    expect(observedArgs[0]).toBe(observer);
-    expect(observedArgs[1]).toBe(observer);
   });
 });

@@ -93,10 +93,6 @@
       "types": "./src/domain/graders/index.ts",
       "default": "./src/domain/graders/index.ts"
     },
-    "./query-classifier": {
-      "types": "./src/domain/query-classifier/index.ts",
-      "default": "./src/domain/query-classifier/index.ts"
-    },
     "./query-rewriter": {
       "types": "./src/domain/query-rewriter/index.ts",
       "default": "./src/domain/query-rewriter/index.ts"
@@ -148,12 +144,6 @@
     "db:generate": "drizzle-kit generate",
     "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
-    "eval:v8-scale": "node --import tsx eval/run-v8-scale-eval.ts",
-    "eval:v8-m1": "node --import tsx eval/run-v8-m1-hypothesis.ts",
-    "eval:v8-m2": "node --import tsx eval/run-v8-m2-scale-law.ts",
-    "eval:v8-m5": "node --import tsx eval/run-v8-m5-hierarchical.ts",
-    "eval:v8-m6": "node --import tsx eval/run-v8-m6-posture.ts",
-    "eval:v8-m8": "node --import tsx eval/run-v8-m8-northstar.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts",
     "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
@@ -163,15 +153,12 @@
     "@types/mdast": "^4.0.4",
     "@types/papaparse": "^5.3.0",
     "drizzle-orm": "^0.45.0",
-    "graphology": "^0.26.0",
-    "graphology-communities-louvain": "^2.0.2",
     "js-yaml": "4.3.0",
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "seedrandom": "^3.0.5",
     "tiktoken": "^1.0.22",
     "unified": "^11.0.0",
     "unpdf": "~1.6.2",
@@ -181,7 +168,6 @@
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20.0.0",
     "@types/pg": "^8.11.0",
-    "@types/seedrandom": "^3.0.8",
     "drizzle-kit": "^0.31.0",
     "eslint": "^9.0.0",
     "eslint-plugin-import": "^2.30.0",

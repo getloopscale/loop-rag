@@ -1,0 +1,78 @@
+agent: orchestrator
+review_target: commits 13f33e61..HEAD on `develop` for plan v9-m2-graphrag-excision
+note: >
+  Findings produced by the /review orchestrator itself during Step 6 (edge-case
+  coverage), independent of the 7 spawned specialist agents.
+findings:
+  - id: F-orch-1
+    severity: MEDIUM
+    file: packages/mcp/src/tools.ts
+    line: 125
+    plan_ref: "EC-11 (plan line 587, assigned to T1.1)"
+    summary: >
+      EC-11 is unmet in substance, not merely untested. An MCP client that passes
+      strategy:'graph' receives zod's generic enum error, which never names the
+      removal, the version, the ADR, or the replacement. The HTTP surface got the
+      migration message; the MCP surface did not.
+    evidence: |
+      The plan (line 587) mandates a RED test named
+      `mcp_retrieve_tool_surfaces_a_message_naming_the_removal`, whose stated
+      purpose is: "asserts the returned error TEXT contains the removal wording
+      (an MCP client sees the tool error, never zod's success flag)".
+
+      That test does not exist anywhere in the repo:
+        $ grep -rn "mcp_retrieve_tool_surfaces_a_message_naming_the_removal" packages/
+        (no matches)
+
+      The schema WAS narrowed and its `.describe()` does mention the removal —
+      but `.describe()` is schema documentation and never reaches the error path.
+      Executed against the exact schema shipped at tools.ts:125:
+
+        z.enum(['vector','keyword','hybrid']).optional()
+          .describe("... 'graph'/'global' were removed in v9-M2 (ADR 0009).")
+          .safeParse('graph')
+
+        success: false
+        message: "Invalid enum value. Expected 'vector' | 'keyword' | 'hybrid',
+                  received 'graph'"
+
+      Compare the HTTP surface for the same input:
+        422 {"error":"invalid_request","detail":"strategy must be one of: vector,
+        keyword, hybrid. 'graph' and 'global' were removed in v9-M2 (see CHANGELOG
+        and ADR 0009); use 'hybrid'.","path":"strategy"}
+    why_it_matters: >
+      Fail-closed DOES hold on MCP — the call is rejected, not silently degraded,
+      so the milestone's core defect is fixed on this surface. What is missing is
+      the migration affordance: a client upgrading blind cannot tell from the
+      message whether 'graph' never existed, was renamed, or was removed. Rated
+      MEDIUM rather than HIGH for that reason.
+    recommended_action: >
+      Add a zod `errorMap` (or a `.superRefine`) on the strategy field in
+      packages/mcp/src/tools.ts so the rejection text carries the same wording the
+      HTTP 422 carries, then write the EC-11 test the plan specified.
+
+  - id: F-orch-2
+    severity: INFO
+    file: .claude/skills/review/scripts/edge_case_coverage.py
+    line: 0
+    plan_ref: "Step 6 of skills/review/SKILL.md"
+    summary: >
+      The edge-case coverage ratio for this milestone (10/73 = 13.7%) is a matcher
+      artifact and MUST NOT be read as a coverage number.
+    evidence: |
+      Of the 63 items reported "missing", only 3 carry an EC-N identifier, and all
+      three are the same acceptance bullet: "`pnpm -r typecheck` zero errors
+      (EC-2)" — a GATE, not a test, so no test can ever keyword-match it. The
+      remaining 60 are prose bullets from a deletion plan describing what was
+      removed; keyword matching against a test tree cannot resolve them.
+
+      Scoped by identifier instead, the plan declares EC-1..EC-15 and the tree
+      cites every one except EC-11 (see F-orch-1). Caveat on that count: EC-N
+      numbering is reused across plans (the tree also cites EC-16..EC-23, which
+      belong to other milestones), so identifier presence is suggestive, not
+      conclusive.
+    recommended_action: >
+      Report the identifier-scoped result (14/15 with EC-11 open) in the review
+      report, and record the 13.7% only alongside the reason it is meaningless
+      here. Consider teaching the script to skip acceptance bullets that name a
+      gate command rather than a behaviour.
