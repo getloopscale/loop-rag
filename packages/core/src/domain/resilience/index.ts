@@ -18,6 +18,8 @@ export {
 export {
   BreakerOpenError,
   PASS_THROUGH_BREAKER,
+  UNKNOWN_WORKSPACE,
+  type BreakerRegistry,
   type BreakerState,
   type CircuitBreaker,
 } from './circuit-breaker.js';

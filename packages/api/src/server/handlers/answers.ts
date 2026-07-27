@@ -170,6 +170,7 @@ export const answersRouteDefs = [
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       408: { description: 'The client disconnected before the answer was ready (v9-M3 T0.2). Upstream provider work is cancelled; the body is empty because there is no longer a caller to read it.' },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
+      429: { description: 'The circuit breaker for the answering LLM provider is OPEN, so the call was SHED — the provider was never contacted (v9-M3 T2.2, ADR D2/D3). Scoped to `(provider, workspace)`, so another tenant is unaffected. A 4xx rather than a 5xx on purpose: nothing broke here, and a client library retrying a 5xx immediately would resend exactly the traffic being shed. Back off and retry after `Retry-After` seconds. Body carries `provider` and `state`.', content: { 'application/json': { schema: oaErr } } },
       503: { description: 'LLM / embedder / retrieval infra unavailable', content: { 'application/json': { schema: oaErr } } },
       504: { description: 'The absolute request deadline elapsed before the answer completed (v9-M3 T0.2, ADR D1). Distinct from 503: the provider did not fail, it did not finish in time. Upstream work is cancelled. The ceiling is `LOOPRAG_ANSWER_DEADLINE_MS` (default 300000 ms); the response echoes it as `deadline_ms`.', content: { 'application/json': { schema: oaErr } } },
     },
