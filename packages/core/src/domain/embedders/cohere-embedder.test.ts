@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+  BreakerOpenError,
+  UNKNOWN_WORKSPACE,
+  type BreakerRegistry,
+  type CircuitBreaker,
+} from '../resilience/index.js';
+
 import { createCohereEmbedder, type CohereEmbedClient } from './cohere-embedder.js';
 import { EmbedderError } from './types.js';
 
@@ -82,13 +89,13 @@ describe('createCohereEmbedder', () => {
 
   it('wraps a client error in EmbedderError', async () => {
     const client: CohereEmbedClient = { embed: () => Promise.reject(new Error('boom')) };
-    const e = createCohereEmbedder({ apiKey: 'k', client, maxRetries: 0 });
+    const e = createCohereEmbedder({ apiKey: 'k', client });
     await expect(e.embed('q')).rejects.toBeInstanceOf(EmbedderError);
   });
 
   it('throws EmbedderError when the response is missing float embeddings', async () => {
     const client: CohereEmbedClient = { embed: () => Promise.resolve({ embeddings: {} }) };
-    const e = createCohereEmbedder({ apiKey: 'k', client, maxRetries: 0 });
+    const e = createCohereEmbedder({ apiKey: 'k', client });
     await expect(e.embed('q')).rejects.toBeInstanceOf(EmbedderError);
   });
 
@@ -96,11 +103,122 @@ describe('createCohereEmbedder', () => {
     const client: CohereEmbedClient = {
       embed: () => Promise.resolve({ embeddings: { float: [[0.1]] } }),
     };
-    const e = createCohereEmbedder({ apiKey: 'k', client, maxRetries: 0 });
+    const e = createCohereEmbedder({ apiKey: 'k', client });
     await expect(e.embedBatch(['a', 'b'])).rejects.toBeInstanceOf(EmbedderError);
   });
 
   it('throws when apiKey is missing and no client is injected', () => {
     expect(() => createCohereEmbedder({ apiKey: '' })).toThrow(EmbedderError);
+  });
+});
+
+/**
+ * v9-M3 T3.1 — the Cohere embeddings adapter routed through the breaker.
+ *
+ * Plan: `.claude/knowledge-base/plans/v9-m3-external-call-resilience-plan.md` § T3.1
+ *
+ * Q3 of the plan asked whether `cohere-ai` implements its own retry at all. It does —
+ * `core/fetcher/requestWithRetries.js`, 2 retries by default, and it is the ONLY one of
+ * the three vendor SDKs that CAPS `Retry-After` (at 60 s). So the vendor layer is kept
+ * here for the same reason as the other two, with one extra: it is the best of them.
+ */
+describe('createCohereEmbedder — circuit breaker wiring (v9-M3 T3.1)', () => {
+  function spyRegistry(breaker: CircuitBreaker): { registry: BreakerRegistry; keys: [string, string][] } {
+    const keys: [string, string][] = [];
+    return {
+      keys,
+      registry: {
+        for(provider: string, workspaceId: string): CircuitBreaker {
+          keys.push([provider, workspaceId]);
+          return breaker;
+        },
+      },
+    };
+  }
+
+  function countingBreaker(): { breaker: CircuitBreaker; calls: number } {
+    const state = {
+      calls: 0,
+      breaker: {
+        state: 'closed' as const,
+        execute<T>(fn: (s: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+          state.calls += 1;
+          return fn(signal ?? new AbortController().signal);
+        },
+      },
+    };
+    return state;
+  }
+
+  const okResponse = { embeddings: { float: [[0.1, 0.2]] } };
+
+  it('test_cohere_embedder_routes_through_the_injected_wrapper', async () => {
+    const guard = countingBreaker();
+    const { registry, keys } = spyRegistry(guard.breaker);
+    const client: CohereEmbedClient = { embed: () => Promise.resolve(okResponse) };
+    const e = createCohereEmbedder({ apiKey: 'k', client, breakers: registry });
+
+    await e.embed('q');
+
+    expect(guard.calls).toBe(1);
+    expect(keys).toEqual([['cohere', UNKNOWN_WORKSPACE]]);
+  });
+
+  it('defaults to pass-through when no registry is injected', async () => {
+    const client: CohereEmbedClient = { embed: () => Promise.resolve(okResponse) };
+    const e = createCohereEmbedder({ apiKey: 'k', client });
+
+    expect(await e.embed('q')).toEqual([0.1, 0.2]);
+  });
+
+  it('test_cohere_embedder_makes_at_most_its_declared_upstream_attempts', async () => {
+    let calls = 0;
+    const client: CohereEmbedClient = {
+      embed: () => {
+        calls += 1;
+        return Promise.reject(Object.assign(new Error('brownout'), { statusCode: 503 }));
+      },
+    };
+    const e = createCohereEmbedder({ apiKey: 'k', client });
+
+    await expect(e.embed('q')).rejects.toBeInstanceOf(EmbedderError);
+
+    expect(calls).toBe(1);
+  });
+
+  it('still forwards the caller signal to the vendor — the deadline seam must survive', async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const client: CohereEmbedClient = {
+      embed: (_p: Record<string, unknown>, o?: { abortSignal?: AbortSignal }) => {
+        seen.push(o?.abortSignal);
+        return Promise.resolve(okResponse);
+      },
+    };
+    const e = createCohereEmbedder({ apiKey: 'k', client });
+    const ac = new AbortController();
+
+    await e.embed('q', { signal: ac.signal });
+
+    expect(seen[0]).toBe(ac.signal);
+  });
+
+  it('a shed batch REJECTS rather than returning a silently short array', async () => {
+    // Same negative case as the OpenAI embedder: a short batch would persist fewer
+    // vectors than chunks and announce nothing.
+    let calls = 0;
+    const client: CohereEmbedClient = {
+      embed: () => {
+        calls += 1;
+        return Promise.resolve(okResponse);
+      },
+    };
+    const { registry } = spyRegistry({
+      state: 'open',
+      execute: <T>(): Promise<T> => Promise.reject(new BreakerOpenError('cohere', 'open')),
+    });
+    const e = createCohereEmbedder({ apiKey: 'k', client, breakers: registry });
+
+    await expect(e.embedBatch(['a', 'b'])).rejects.toBeInstanceOf(BreakerOpenError);
+    expect(calls).toBe(0);
   });
 });

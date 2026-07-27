@@ -385,7 +385,10 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
   // When THEORAG_CACHE=off the cache is a no-op → every get misses → the
   // decorator is a pass-through (today's behavior preserved).
   const embedder = createCachingEmbedder(
-    selectEmbedder(options.embedder !== undefined ? { explicit: options.embedder } : {}),
+    selectEmbedder({
+      ...(options.embedder !== undefined ? { explicit: options.embedder } : {}),
+      breakers,
+    }),
     cache,
   );
   // r4-api-hybrid-retrieval: pool-derived default is the strategy-dispatching
