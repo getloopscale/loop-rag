@@ -52,15 +52,34 @@ commits (`60782630`, `7b35fe87`) authored outside this milestone.
 `packages/api/tests/integration/resilience/breaker-openai.test.ts`, re-run by the
 orchestrator: **4 passed**. The assertions are substantive, not presence checks:
 
+> **Caveat on that verification, added after review.** One passing run is weaker evidence
+> than it looked. The cross-validation reviewer measured this file at **5 failures in 14
+> isolated runs (~36%)** — SQLSTATE 23503 from the shared seed/TRUNCATE harness, not from
+> the breaker. So "I re-ran it and it passed" was luck-dependent; the honest claim is that
+> **when it passes, it passes for the right reasons** (the assertions below are real), and
+> that the flake is attributable to a pre-existing lane-wide race, not to M3. Attribution
+> was established rather than assumed: `seed-corpus.ts` is untouched in the span, and the
+> pre-M3 file `answers-pg.integration.test.ts` flakes at the same ~33%. Tracked as
+> reopened issue #105 and as #146.
+
 | Line | Assertion |
 |---|---|
 | `:192` | circuit reaches `open` under sustained failure |
 | `:197` | **`vendor.calls()` unchanged after the shed** — the Goal metric |
-| `:210` | `openai:rejected_by_breaker` counted in the recorder |
+| `:210` | ~~`openai:rejected_by_breaker` counted~~ — **this one IS a presence check** (see below) |
 | `:219` | **exactly one** probe admitted after cooldown (half-open) |
 | `:222` | state returns to `closed` |
 | `:237` | a shed request costs **zero** upstream calls |
 | `:251` | breaker is **per tenant** — another workspace's circuit is untouched |
+
+**The `:210` row was wrong, and mutation proved it.** This summary listed every assertion
+above as "substantive, not presence checks". The tests reviewer removed the per-shed-call
+metric recording (mutant M5) and **all 39 tests stayed green** — `:210`'s `> 0` is an OR
+across two code paths and cannot see per-rejection recording being dropped. The other rows
+survived their mutants: notably M2 (breaker rejects but still calls the vendor — the
+blueprint's named anti-pattern) **killed 8 tests**, so `vendor.calls()` at `:197`/`:237` is
+genuinely load-bearing and the Goal metric is real. One row of six was a presence check I
+asserted was not.
 
 It runs real HTTP → real `/v1/answers` handler → real answer pipeline → real
 `createOpenAILlmProvider` → real `cockatiel` → real Postgres. The only double is the vendor
@@ -166,8 +185,12 @@ Re-run independently by the orchestrator, matching the implementer's figures.
    Not claimed as identified. Separate from the known `connectors.contract` flake (#144).
 7. **BREAKING, deliberate:** `maxRetries` / `initialBackoff` / `maxBackoff` removed from both
    embedder factories in `looprag` — they configured the deleted layer.
-8. **File growth:** `app.ts` 732→751 (+19, ~14 comments), `worker.ts` 1074→1091 (+17, ~11
-   comments). Both were already over budget before this milestone.
+8. **File growth — this entry originally understated `app.ts` by more than 3×.** It said
+   "732→751 (+19)". The pre-milestone baseline is **688** (`git show 88a3edea~1`, and the
+   plan's own Baseline Context agrees), so real growth is **688→751 = +63** (numstat 71/8).
+   "732" was a mid-milestone snapshot taken after T1.2, not the baseline. Caught by the
+   cross-validation reviewer. `worker.ts` 1074→1091 (+17) is correct. Both files were
+   already over the 500-line budget before this milestone.
 
 ## Gates
 
