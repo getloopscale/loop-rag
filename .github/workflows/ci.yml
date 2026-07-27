@@ -8,19 +8,15 @@
 # Needs no services: these are unit/contract suites, typecheck and build only. The
 # Postgres-backed integration suite stays in integration.yml.
 #
-# RUNNER — Blacksmith pilot (2026-07-27). This workflow is the pilot subject for moving the
-# loopscale-ci-runner population off the shared droplet. Measured there: jobs waited a MEDIAN of
-# 19.1 min (p90 72.0 min, max 94.2 min) to execute for 1.8 min — a 10:1 wait-to-work ratio,
-# 33.8 h of pure queue across 40 sampled runs. The bottleneck is concurrency (the droplet
-# serves 5 repos with one executor), NOT CPU, so the pilot keeps 2 vCPU to hold the compute
-# variable fixed and isolate the concurrency effect.
+# RUNNER — Blacksmith pilot ATTEMPTED and REVERTED 2026-07-27 (see #143). The label
+# `blacksmith-2vcpu-ubuntu-2404` was applied correctly but NO runner ever picked the jobs up:
+# 40+ min queued, `runner_name` empty on all three. Reverted to keep CI functional. Re-applying
+# is one line once Blacksmith actually serves the label for this repo.
 #
-# The 2 vCPU tier also carries 8 GB RAM against the droplet's 2 GB — see the typecheck step
-# below, whose measured 2.17 GB peak RSS did not fit the host at all.
-#
-# DELIBERATELY PARTIAL: integration.yml, security-sast.yml and publish.yml stay on
-# [self-hosted, linux, x64]. Same repo, same commits, two backends — that is the A/B.
-# Rollback is one line: restore `runs-on: [self-hosted, linux, x64]` on the three jobs.
+# The measurement that motivated the pilot still stands: on the shared droplet, jobs here waited a
+# MEDIAN of 19.1 min (p90 72.0 min, max 94.2 min) to execute for 1.8 min — a 10:1
+# wait-to-work ratio, 33.8 h of pure queue across 40 sampled runs. The bottleneck is
+# concurrency (one executor for 5 repos), NOT CPU.
 name: CI
 
 on:
@@ -38,7 +34,7 @@ concurrency:
 jobs:
   packages:
     name: typecheck + unit + build (all packages)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -97,7 +93,7 @@ jobs:
   # worse than no gate.
   dependencies:
     name: dependency integrity (dev-vs-prod)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
@@ -129,7 +125,7 @@ jobs:
   # network failure during the scratch install fails LOUDLY rather than being skipped.
   packaging:
     name: packaging smoke (pack + clean install + import)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 

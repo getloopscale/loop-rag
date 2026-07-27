@@ -10,7 +10,6 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 ### Changed
-- O pipeline `CI` (typecheck, testes unitários, build, integridade de dependências e smoke de empacotamento) passou a rodar em runner gerenciado, encurtando a espera até o resultado: no runner compartilhado anterior um job aguardava 19 minutos na mediana para executar por 1,8 minuto. Os demais pipelines seguem no runner antigo enquanto o piloto é avaliado (#143)
 
 ### Deprecated
 
