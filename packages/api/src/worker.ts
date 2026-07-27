@@ -46,7 +46,7 @@ import { createGraphStore } from 'looprag/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
-import { parseBatchSize } from './graph-token-cap.js';
+import { parseBatchSize } from './env-flags.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   isTerminal,
@@ -813,8 +813,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
   // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
   const sharedTokenBucket = defaultBucket(deps.env);
-  // v9-M2 T2.2/T2.3: the LLM-extraction and community flag reads went with the modules
-  // they gated; LOOPKNOWLEDGE_GRAPH_EXTRACTION itself is removed in T3.1.
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
     const executeStage = buildDefaultStageExecutor({
       pool,
