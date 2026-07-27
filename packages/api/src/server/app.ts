@@ -653,7 +653,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const cache = resolveCache({
     ...(options.cache !== undefined ? { explicit: options.cache } : {}),
     ...(options.pool !== undefined ? { pool: options.pool } : {}),
-    ...(options.logger !== undefined ? { logger: options.logger } : {}),
+    // The RESOLVED logger, not `options.logger` — same fix as the external-call recorder
+    // below (review F-dom-1). `server.ts` never sets `options.logger`, so the conditional
+    // spread handed `createPostgresCache` an `undefined` sink and its three failure
+    // warnings (`cache-store-pg.ts:48,67,80`) went nowhere: a PG cache failing every
+    // operation would degrade in total silence.
+    logger,
   });
   // v9-M3 T1.2/T2.2 — the recorder and the breaker registry are built HERE, at the
   // composition root, and injected downward (`architecture.md § 2` anti-pattern: service
