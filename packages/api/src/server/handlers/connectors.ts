@@ -22,7 +22,7 @@ import { serializeSalesforceConfig } from '../connectors/salesforce-connector.js
 import { assertPublicUrl, SsrfBlockedError } from '../connectors/ssrf-guard.js';
 import { serializeZendeskConfig } from '../connectors/zendesk-connector.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import { JOB_NAMES } from '../queue/queue.js';
+import { CONNECTOR_SYNC_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { ConnectionsRepository, Connection } from '../store/connections-store.js';
 
@@ -609,10 +609,16 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     const id = c.req.param('id') ?? '';
     const conn = await deps.connectionsRepo.get(getPrincipal(c).workspaceId, id);
     if (conn === undefined) return c.json({ error: 'connection_not_found', id }, 404);
-    await deps.queue.send(JOB_NAMES.CONNECTOR_SYNC, {
-      connection_id: id,
-      workspace_id: getPrincipal(c).workspaceId,
-    });
+    // v9-M3 T0.1: explicit SendOptions — never inherit pg-boss's defaults
+    // (retryLimit: 2, retryDelay: 0 = three executions with zero spacing).
+    await deps.queue.send(
+      JOB_NAMES.CONNECTOR_SYNC,
+      {
+        connection_id: id,
+        workspace_id: getPrincipal(c).workspaceId,
+      },
+      CONNECTOR_SYNC_SEND_OPTIONS,
+    );
     return c.json({ status: 'enqueued', connection_id: id }, 202);
   });
 }
