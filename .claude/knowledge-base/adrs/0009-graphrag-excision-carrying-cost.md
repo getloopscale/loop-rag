@@ -102,6 +102,24 @@ Rule 3) and would corrupt the audit trail that ADR 0006 exists to protect.
 - The `./query-classifier` public subpath export from `@usetheo/rag` — a published-surface removal.
 - `GET /v1/collections/{id}/communities` and `GET /v1/collections/{id}/communities/{key}/report`.
 - Nine environment flags, four declared dependencies, the v8 eval family, six dogfood scenarios.
+- **(Review round, 2026-07-27.)** Nine modules under `packages/core/src/domain/eval/` —
+  `gate-verdict`, `m1-verdict`, `m5-verdict`, `scale-curve`, `posture-gate`, `northstar-verdict`,
+  `aggregate-runs`, `classifier-metrics`, `community-hit` — and the twelve symbols they published
+  on the `@usetheo/rag/eval` subpath. Each had exactly one consumer at `13f33e61`, a
+  `packages/core/eval/run-v8-*.ts` runner this milestone deleted, and none afterwards. They are
+  **not** retained as a rebuild seam: `## Verification` asks for *measurements*, and it is the six
+  undropped tables — not these scoring functions — that keep a rebuild cheap. A rebuilt gate would
+  be written against whatever hypothesis fires the reopen condition, not against the v8 verdicts.
+  `gate-verdict` also published `GLOBAL_CONFIG = 'global'`, the exact literal this milestone turned
+  into a 422 — a published constant contradicting the contract that rejects it.
+  `metrics`, `evaluator`, `baseline`, `curve-fit` and `types` are kept: each still has a live
+  consumer (`eval/run-fixtures.ts`, `eval/run-live.ts`, `eval/scale-bench.ts`, or a core
+  integration test).
+- **(Review round, 2026-07-27.)** The `router` block of `GET /v1/analytics`, the `RouterCounters`
+  port type and the three `QueryEvent.query_router_*` write fields; and `PipelineDeps.graphStore`.
+  Both were surfaces this milestone left standing after deleting every producer that fed them —
+  the same defect class the milestone exists to remove, one layer down. See the CHANGELOG entries
+  for the measurement behind each. The `query_events` columns are NOT dropped (see § Deferred).
 
 ### Kept — deliberately, against the roadmap's own amended list
 
