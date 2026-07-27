@@ -33,6 +33,7 @@
     "@paralleldrive/cuid2": "^2.3.1",
     "@types/hast": "^3.0.4",
     "@usetheo/rag": "workspace:*",
+    "cockatiel": "^4.0.0",
     "drizzle-orm": "^0.45.0",
     "google-auth-library": "^10.9.0",
     "googleapis": "^173.0.0",
