@@ -41,11 +41,19 @@ import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import { z } from 'zod';
 
+
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { classifyAnswerFailureOutcome } from '../resilience/answer-outcome.js';
+import {
+  NOOP_RECORDER,
+  type ExternalCallOutcome,
+  type ExternalCallRecorder,
+} from '../resilience/external-call-metrics.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
+
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
 import {
@@ -126,6 +134,13 @@ export interface AnswersRoutesDeps {
    * this very type (`answers-stream.ts:239`), so a required field would force it to
    * change for a feature it does not use (EC-8). Absent → `DEFAULT_ANSWER_DEADLINE_MS`. */
   readonly answerDeadlineMs?: number;
+  /** v9-M3 T1.2 (ADR D4): per-provider outcome recorder. Absent → `NOOP_RECORDER`, so
+   * every existing test and the SSE sibling need no telemetry stub. */
+  readonly externalCalls?: ExternalCallRecorder;
+  /** v9-M3 T1.2: the metered LLM provider this deployment answers with, resolved at the
+   * composition root. It is the label the outcome is counted under — the handler must
+   * not guess it, and `app.ts` already derives the same value for `answerModelTag`. */
+  readonly answerProvider?: string;
 }
 
 /** Answer-cache TTL (ms). Answers are invalidated structurally by the
@@ -233,6 +248,15 @@ export function registerAnswersRoutes(
     // embed and the pipeline); the two reads above it are local (validation + a
     // repository lookup), so the ceiling still bounds all metered work.
     const deadline = withRequestDeadline(clientSignal, deps.answerDeadlineMs ?? DEFAULT_ANSWER_DEADLINE_MS);
+
+    // v9-M3 T1.2 (ADR D4) — one outcome per logical call, so the per-provider ERROR
+    // RATE that T2.2's breaker threshold must be derived from is a measurement rather
+    // than a guess. Recording only failures would give a count, not a rate, so the
+    // success path records too. `recorded` guards the finally: a client that vanished
+    // is not a provider outcome and must not pollute the denominator.
+    const recorder = deps.externalCalls ?? NOOP_RECORDER;
+    const provider = deps.answerProvider ?? 'unknown';
+    let outcome: ExternalCallOutcome | undefined;
 
     try {
       // M9 exact answer cache: key includes the collection epoch, so a corpus
@@ -390,6 +414,7 @@ export function registerAnswersRoutes(
         corrective: req.corrective,
         corrective_web_fallback: req.corrective_web_fallback,
       }), deadline.expired]);
+      outcome = 'success';
       const liveLatency = Date.now() - startedAt;
       // Store on miss (fail-open). Persist the baseline latency for EC-4.
       if (deps.cache !== undefined && ck !== undefined) {
@@ -442,10 +467,20 @@ export function registerAnswersRoutes(
       if (err instanceof RequestAbortedError || isAbortError(err)) {
         const clientGone =
           err instanceof RequestAbortedError ? err.reason === 'client_disconnected' : clientSignal.aborted;
+        // A client that hung up is OUR caller leaving, not the provider misbehaving —
+        // counting it would inflate the error rate the breaker threshold is derived
+        // from, and shift the threshold for a reason unrelated to provider health.
+        if (!clientGone) outcome = 'deadline_exceeded';
         return clientGone
           ? c.body(null, 408)
           : jsonErr(c, 504, { error: 'deadline_exceeded', deadline_ms: deps.answerDeadlineMs ?? DEFAULT_ANSWER_DEADLINE_MS });
       }
+      // Only failures that are genuinely EXTERNAL-PROVIDER failures are counted. A
+      // `PipelineError` (our own orchestration) or a `RetrieverError` (Postgres) says
+      // nothing about provider health; counting either would pollute the error rate
+      // T2.2's breaker threshold is derived from. `undefined` means "not a provider
+      // failure" — see `classifyAnswerFailureOutcome`.
+      outcome = classifyAnswerFailureOutcome(err);
       const mapped = mapDomainErrorToResponse(c, err);
       if (mapped !== undefined) return mapped;
       throw err;
@@ -453,6 +488,16 @@ export function registerAnswersRoutes(
       // Timer hygiene: without this a pending timer per in-flight request keeps the
       // event loop alive and retains the closure until it fires.
       deadline.clear();
+      if (outcome !== undefined) {
+        recorder.record({
+          provider,
+          outcome,
+          attempt: 0,
+          max: 1,
+          latencyMs: Date.now() - startedAt,
+          workspaceId: getPrincipal(c).workspaceId,
+        });
+      }
     }
   });
 }

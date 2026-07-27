@@ -21,7 +21,7 @@ import { CohereError, CohereTimeoutError } from 'cohere-ai';
 import { APIConnectionError as OpenAIConnectionError, APIError as OpenAIAPIError, APIUserAbortError as OpenAIAbortError } from 'openai';
 import { describe, expect, it } from 'vitest';
 
-import { classifyExternalFailure } from './classify-failure.js';
+import { classifyExternalFailure, explainExternalFailure } from './classify-failure.js';
 
 describe('classifyExternalFailure — status classes', () => {
   it('test_classify_returns_retryable_for_transient_statuses', () => {
@@ -163,5 +163,100 @@ describe('classifyExternalFailure — real vendor error objects (EC-3)', () => {
     expect((openaiConn.cause as { code?: string } | undefined)?.code).toBe('ECONNRESET');
     expect(openaiConn.name).toBe('Error'); // NOT 'APIConnectionError'
     expect(openaiConn.constructor.name).toBe('APIConnectionError');
+  });
+});
+
+/**
+ * EC-3, second half — the default branch must be DISTINGUISHABLE from a real match.
+ *
+ * `classifyExternalFailure` returns `terminal` both for "this is definitely a 401" and
+ * for "I have no idea what this is". Those are very different facts: the first is a
+ * correct decision, the second is a blind spot that suppresses BOTH retry and breaker
+ * counting — strictly worse than the pre-milestone behaviour, where every non-abort
+ * failure was retried. `explainExternalFailure` exposes which one happened so T1.2 can
+ * count the blind spot as a distinct `unclassified` outcome instead of letting it be
+ * silent (`error-handling.md § 5` names the silent swallow as the anti-pattern).
+ */
+describe('explainExternalFailure — the classifier says whether it actually matched', () => {
+  it('reports matched=true for every shape a rule recognises', () => {
+    for (const err of [
+      { status: 503 },
+      { status: 401 },
+      { statusCode: 429 },
+      { code: 'ECONNRESET' },
+      Object.assign(new Error('x'), { name: 'AbortError' }),
+      Object.assign(new Error('x'), { name: 'TimeoutError' }),
+    ]) {
+      expect(explainExternalFailure(err).matched, JSON.stringify(err)).toBe(true);
+    }
+  });
+
+  it('reports matched=false for a shape no rule recognises', () => {
+    for (const err of [null, undefined, 'a string', {}, new Error('plain')]) {
+      const explained = explainExternalFailure(err);
+      expect(explained.matched, JSON.stringify(err)).toBe(false);
+      // ...while still yielding the safe class, so no caller has to handle a third value.
+      expect(explained.class).toBe('terminal');
+    }
+  });
+
+  it('classifyExternalFailure and explainExternalFailure never disagree', () => {
+    // DRY made testable: one rule set, two views of it. If these ever diverge, the
+    // second implementation has been introduced by accident.
+    for (const err of [
+      { status: 500 }, { status: 404 }, { statusCode: 503 }, { code: 'EAI_AGAIN' },
+      null, 'x', {}, new Error('plain'), Object.assign(new Error('a'), { name: 'AbortError' }),
+    ]) {
+      expect(classifyExternalFailure(err)).toBe(explainExternalFailure(err).class);
+    }
+  });
+});
+
+/**
+ * EC-3, third half — the status may be one level DOWN, inside a wrapper.
+ *
+ * `LlmProviderError` / `EmbedderError` wrap the vendor error in `cause`
+ * (`llm-providers/types.ts:84-94`), and that wrapper is what actually reaches the API
+ * handler — the raw vendor error never does. A classifier that reads the status only
+ * off the top-level object therefore sees NOTHING on every real provider failure the
+ * pipeline surfaces, and defaults every one of them to `terminal`: not retried, not
+ * counted, and indistinguishable from a genuine 401.
+ */
+describe('classifyExternalFailure — status inside a wrapper cause chain', () => {
+  class WrapperError extends Error {
+    override readonly name = 'LlmProviderError';
+    constructor(message: string, override readonly cause?: unknown) {
+      super(message);
+    }
+  }
+
+  it('finds a vendor status wrapped one level down', () => {
+    expect(classifyExternalFailure(new WrapperError('openai chat failed', { status: 503 }))).toBe('retryable');
+    expect(classifyExternalFailure(new WrapperError('openai chat failed', { status: 401 }))).toBe('terminal');
+    expect(explainExternalFailure(new WrapperError('x', { status: 401 })).matched).toBe(true);
+  });
+
+  it('finds a REAL wrapped vendor error, as the pipeline actually surfaces it', () => {
+    expect(
+      classifyExternalFailure(new WrapperError('chat failed', OpenAIAPIError.generate(503, {}, 'boom', new Headers()))),
+    ).toBe('retryable');
+    expect(
+      classifyExternalFailure(new WrapperError('embed failed', new CohereError({ message: 'boom', statusCode: 503 }))),
+    ).toBe('retryable');
+    expect(
+      classifyExternalFailure(new WrapperError('chat failed', OpenAIAPIError.generate(403, {}, 'no', new Headers()))),
+    ).toBe('terminal');
+  });
+
+  it('a wrapper around an abort is still terminal', () => {
+    // Otherwise T0.2's deadline, wrapped by a provider, would be retried and counted.
+    const abort = new Error('aborted');
+    abort.name = 'AbortError';
+    expect(classifyExternalFailure(new WrapperError('chat failed', abort))).toBe('terminal');
+    expect(explainExternalFailure(new WrapperError('chat failed', abort)).matched).toBe(true);
+  });
+
+  it('a wrapper around nothing recognisable is still unmatched', () => {
+    expect(explainExternalFailure(new WrapperError('chat failed', new Error('mystery'))).matched).toBe(false);
   });
 });

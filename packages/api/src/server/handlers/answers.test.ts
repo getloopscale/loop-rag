@@ -12,10 +12,13 @@
  * `withLazyClientSignal` below.
  */
 import type { Answer } from 'looprag/contract/answer';
+import { LlmProviderError } from 'looprag/llm-providers';
+import { PipelineError } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../app.js';
+import { createExternalCallRecorder } from '../resilience/external-call-metrics.js';
 import { createInMemoryCollectionsRepository } from '../store/collections-store.js';
 
 import type { AnswersRoutesDeps } from './answers.js';
@@ -291,5 +294,149 @@ describe('POST /v1/answers — request deadline + client-disconnect cancellation
 
     expect(added.filter((t) => t === 'abort')).toHaveLength(3);
     expect(removed.filter((t) => t === 'abort')).toHaveLength(3);
+  });
+});
+
+/**
+ * v9-M3 T1.2 wiring — the recorder must actually FIRE on the real route.
+ *
+ * `cycle-implement.md`'s wiring triad and the plan's Global DoD both say the same thing:
+ * compiling and passing unit tests is NOT proof the wiring fires. These drive the real
+ * `createApp` route and assert the counter the composition root injected actually moved.
+ */
+describe('POST /v1/answers — external-call outcome recording (v9-M3 T1.2)', () => {
+  let collectionsRepo: ReturnType<typeof createInMemoryCollectionsRepository>;
+  let collectionId: string;
+
+  beforeEach(async () => {
+    collectionsRepo = createInMemoryCollectionsRepository();
+    collectionId = (await collectionsRepo.create('default', { name: 'seed', metadata: {} })).id;
+  });
+
+  it('records a success outcome for the configured provider on the happy path', async () => {
+    const recorder = createExternalCallRecorder();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: makeCapturingPipeline('resolve').pipeline,
+      externalCallRecorder: recorder,
+    });
+
+    expect((await app.request(postRequest(collectionId))).status).toBe(200);
+
+    expect(recorder.snapshot().get('openai:success')).toBe(1);
+  });
+
+  it('records deadline_exceeded — distinguishable from a provider failure', async () => {
+    const recorder = createExternalCallRecorder();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: makeCapturingPipeline('hang').pipeline,
+      answerDeadlineMs: 5,
+      externalCallRecorder: recorder,
+    });
+
+    expect((await app.request(postRequest(collectionId))).status).toBe(504);
+
+    expect(recorder.snapshot().get('openai:deadline_exceeded')).toBe(1);
+    expect(recorder.snapshot().get('openai:retryable_failure')).toBeUndefined();
+  });
+
+  function appThatFailsWith(err: unknown, recorder: ReturnType<typeof createExternalCallRecorder>) {
+    const failing = {
+      ingest: vi.fn(), query: vi.fn(),
+      answer: vi.fn(async () => { throw err; }),
+      async *answerStream() { yield { type: 'done' as const, id: 'a', trace_id: 't', created_at: '' }; },
+    } as unknown as Pipeline;
+    return createApp({
+      collectionsRepository: collectionsRepo, pipeline: failing, externalCallRecorder: recorder,
+    });
+  }
+
+  it('classifies a wrapped provider failure through the shared classifier', async () => {
+    // The metric and the (future) breaker consume the SAME classifier, so they agree by
+    // construction. Note the WRAPPER: the raw vendor error never reaches this handler —
+    // the provider wraps it in LlmProviderError with the real error on `cause`. A
+    // classifier reading only the top level would score this `terminal` and leave the
+    // breaker inert while every unit test stayed green.
+    const recorder = createExternalCallRecorder();
+    const app = appThatFailsWith(
+      new LlmProviderError('openai chat failed', Object.assign(new Error('upstream'), { status: 503 })),
+      recorder,
+    );
+
+    await Promise.resolve(app.request(postRequest(collectionId))).catch(() => undefined);
+
+    expect(recorder.snapshot().get('openai:retryable_failure')).toBe(1);
+  });
+
+  it('a steady 401 is terminal — the failure class that must NEVER open a circuit', async () => {
+    const recorder = createExternalCallRecorder();
+    const app = appThatFailsWith(
+      new LlmProviderError('openai chat failed', Object.assign(new Error('bad key'), { status: 401 })),
+      recorder,
+    );
+
+    await Promise.resolve(app.request(postRequest(collectionId))).catch(() => undefined);
+
+    expect(recorder.snapshot().get('openai:terminal_failure')).toBe(1);
+    expect(recorder.snapshot().get('openai:retryable_failure')).toBeUndefined();
+  });
+
+  it('does NOT count our own PipelineError as a provider outcome', async () => {
+    // Negative case. A PipelineError is OUR orchestration failing, not the provider.
+    // Counting it would both pollute the error rate and — because no classifier rule
+    // matches it — raise the EC-3 `unclassified` alarm for something that was never a
+    // vendor error.
+    const recorder = createExternalCallRecorder();
+    const app = appThatFailsWith(new PipelineError('answer synthesis failed'), recorder);
+
+    await Promise.resolve(app.request(postRequest(collectionId))).catch(() => undefined);
+
+    expect(recorder.snapshot().size).toBe(0);
+  });
+
+  it('an unrecognised VENDOR error shape surfaces as unclassified (EC-3)', async () => {
+    // The blind spot as a visible number: a provider error the classifier cannot read
+    // is neither retried nor counted, which is strictly worse than the pre-milestone
+    // behaviour. Non-zero here in production means a vendor shape has drifted.
+    const recorder = createExternalCallRecorder();
+    const app = appThatFailsWith(new LlmProviderError('chat failed', new Error('mystery shape')), recorder);
+
+    await Promise.resolve(app.request(postRequest(collectionId))).catch(() => undefined);
+
+    expect(recorder.snapshot().get('openai:unclassified')).toBe(1);
+  });
+
+  it('does NOT count a client disconnect as a provider outcome', async () => {
+    // Negative case, and it is load-bearing: our caller hanging up says nothing about
+    // provider health. Counting it would inflate the error rate that T2.2's threshold
+    // is derived from, moving the threshold for an unrelated reason.
+    const recorder = createExternalCallRecorder();
+    const { pipeline, answer } = makeCapturingPipeline('hang');
+    const app = createApp({
+      collectionsRepository: collectionsRepo, pipeline,
+      answerDeadlineMs: 600_000, externalCallRecorder: recorder,
+    });
+    const { req, closeClient } = withLazyClientSignal(postRequest(collectionId));
+
+    const inflight = app.request(req);
+    await vi.waitFor(() => expect(answer).toHaveBeenCalled());
+    closeClient();
+    expect((await inflight).status).toBe(408);
+
+    expect(recorder.snapshot().size).toBe(0);
+  });
+
+  it('the workspace id never becomes a counter key, even on the real route', async () => {
+    const recorder = createExternalCallRecorder();
+    const app = createApp({
+      collectionsRepository: collectionsRepo,
+      pipeline: makeCapturingPipeline('resolve').pipeline,
+      externalCallRecorder: recorder,
+    });
+
+    await app.request(postRequest(collectionId));
+
+    expect([...recorder.snapshot().keys()]).toEqual(['openai:success']);
   });
 });
