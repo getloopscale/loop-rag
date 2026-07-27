@@ -194,7 +194,7 @@ independentes da auditoria** marcaram como o de maior risco.
 
 ---
 
-## M2 — [ ] Excisão do substrato GraphRAG (quebra semver-major, com ADR que supersede a 0006)
+## M2 — [x] Excisão do substrato GraphRAG (quebra semver-major, com ADR que supersede a 0006)
 
 **Objective:** Remover ~2700 LOC de substrato GraphRAG que não executa em ambiente nenhum nem em job de CI
 algum, mais as 4 famílias de tabelas, as dependências de runtime que só ele alcança, e as duas estratégias
