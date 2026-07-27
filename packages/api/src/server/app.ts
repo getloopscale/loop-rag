@@ -490,8 +490,14 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // so healthz / openapi.json / 401 / 429 are all correlated + traced. Observe-
   // only; the tracer defaults to a no-op until an OTel SDK is registered at deploy.
   const tracer: Tracer = options.tracer ?? trace.getTracer('looprag-api');
+  // v9-M3 review F-dom-1 (BLOCKER): resolved ONCE, here, so every observe-only consumer
+  // below shares the same sink. The default used to live inline on this line only, and
+  // the external-call recorder further down took `options.logger` conditionally — so in
+  // the production boot path (`server.ts` passes no logger) the recorder's sink was
+  // `undefined` and every external-call outcome was counted in-process and then dropped.
+  const logger: Logger = options.logger ?? createJsonLogger();
   app.use('*', requestId());
-  app.use('*', observability({ logger: options.logger ?? createJsonLogger(), tracer }));
+  app.use('*', observability({ logger, tracer }));
 
   registerHealthzRoute(app);
   registerVersionRoute(app);
@@ -659,7 +665,11 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     options.externalCallRecorder ??
     createExternalCallRecorder({
       ...(options.tracer !== undefined ? { tracer: options.tracer } : {}),
-      ...(options.logger !== undefined ? { logger: options.logger } : {}),
+      // NOT `options.logger` — the resolved one. This module has no metrics backend and
+      // `snapshot()` has no non-test consumer, so this log line is the ONLY channel an
+      // operator can observe an external-call outcome on; taking it conditionally made
+      // the whole recorder a no-op wherever no logger was injected (review F-dom-1).
+      logger,
     });
   const breakerRegistry =
     options.breakerRegistry ?? createBreakerRegistry({ recorder: externalCallRecorder });
