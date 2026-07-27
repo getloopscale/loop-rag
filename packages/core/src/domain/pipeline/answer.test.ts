@@ -408,6 +408,31 @@ describe('answerImpl — workspace threading for the circuit-breaker key (v9-M3 
     expect(seen[0]?.workspaceId).toBe('ws_1');
   });
 
+  it('test_answer_pipeline_threads_workspace_id_into_grade_options', async () => {
+    // review F-wire-3: the main completion was keyed per tenant but the grader was not,
+    // so grading resolved the shared `openai:__unknown__` circuit. One noisy tenant could
+    // open it and deny grading to every other — the counter-example ADR D2 rejects.
+    const seen: (string | undefined)[] = [];
+    const grader = {
+      gradeGroundedness: (
+        _a: string,
+        _c: readonly unknown[],
+        opts?: { workspaceId?: string },
+      ): Promise<boolean> => {
+        seen.push(opts?.workspaceId);
+        return Promise.resolve(true);
+      },
+    };
+    const deps = {
+      ...makeDeps(makeRetriever([makeChunk('1', 'fact')]), makeLlm('answer')),
+      grader,
+    } as Parameters<typeof answerImpl>[0];
+
+    await answerImpl(deps, 'q', { self_check: true, workspaceId: 'ws_1' });
+
+    expect(seen).toEqual(['ws_1']);
+  });
+
   it('omits workspaceId when the caller has no tenant in scope', async () => {
     // Negative case: an UNDEFINED tenant must stay undefined rather than becoming the
     // string "undefined", which would create a real circuit under a fake key.

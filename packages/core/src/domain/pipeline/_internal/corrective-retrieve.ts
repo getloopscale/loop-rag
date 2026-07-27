@@ -40,7 +40,13 @@ export async function correctiveRetrieve(
     return chunks;
   }
 
-  const gradeOpts = opts.signal !== undefined ? { signal: opts.signal } : {};
+  // v9-M3 review F-wire-3: the tenant rides into the CRAG critique calls (relevance
+  // grade + query rewrite). Both went out untenanted, so both resolved the shared
+  // `openai:__unknown__` circuit instead of the caller's own — ADR D2's counter-example.
+  const gradeOpts = {
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+  };
   try {
     const relevant = await deps.grader.gradeRelevance(question, chunks, gradeOpts);
     if (!relevant) {
