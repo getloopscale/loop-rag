@@ -31,7 +31,7 @@
 import type { BreakerRegistry as BreakerRegistryPort, CircuitBreaker } from 'looprag/resilience';
 import { classifyExternalFailure } from 'looprag/resilience';
 
-import { createCockatielBreaker, failOpenButReport } from './cockatiel-breaker.js';
+import { createCockatielBreaker } from './cockatiel-breaker.js';
 import type { ExternalCallRecorder } from './external-call-metrics.js';
 
 /**
@@ -178,22 +178,18 @@ export function createBreakerRegistry(config: BreakerRegistryConfig = {}): Break
       }
 
       evictIfNeeded();
-      const breaker = failOpenButReport(
-        createCockatielBreaker({
-          provider,
-          threshold,
-          samplingDurationMs,
-          minimumRps,
-          halfOpenAfterMs,
-          // ADR D7 wired in one line: a terminal failure (401/403/404/422) is neither
-          // retried NOR counted. This is the corpus bug we refuse to inherit.
-          countsAsFailure: (err) => classifyExternalFailure(err) === 'retryable',
-          isEnabled,
-          ...(config.recorder !== undefined ? { recorder: config.recorder } : {}),
-        }),
+      const breaker = createCockatielBreaker({
         provider,
-        config.recorder,
-      );
+        threshold,
+        samplingDurationMs,
+        minimumRps,
+        halfOpenAfterMs,
+        // ADR D7 wired in one line: a terminal failure (401/403/404/422) is neither
+        // retried NOR counted. This is the corpus bug we refuse to inherit.
+        countsAsFailure: (err) => classifyExternalFailure(err) === 'retryable',
+        isEnabled,
+        ...(config.recorder !== undefined ? { recorder: config.recorder } : {}),
+      });
       circuits.set(key, { breaker, lastUsedAt: now() });
       return breaker;
     },
