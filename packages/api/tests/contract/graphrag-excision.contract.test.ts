@@ -944,6 +944,66 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     expect(offenders).toEqual([]);
   });
 
+  // Review round (2026-07-27), F-eval-3. Nine modules under domain/eval lost their
+  // only consumer when T1.2 deleted the `packages/core/eval/run-v8-*` runners, yet they
+  // stayed published on the `./eval` subpath — which is exactly why /code-quality D1
+  // reported zero dead code: knip treats a declared subpath as an entry point, so
+  // publication HIDES death. GLOBAL_CONFIG / GRAPH_BOUNDED_CONFIG were the sharpest
+  // instance: the barrel published the literal value the same milestone turned into a 422.
+  it('the_eval_barrel_publishes_no_removed_strategy_literal', async () => {
+    const barrel = (await import('looprag/eval')) as Record<string, unknown>;
+    for (const sym of ['GLOBAL_CONFIG', 'GRAPH_BOUNDED_CONFIG']) {
+      expect(barrel[sym], sym).toBeUndefined();
+    }
+    // Guard on the guard: a typo'd subpath would make the loop above pass vacuously.
+    expect(typeof barrel['runEvaluation']).toBe('function');
+  });
+
+  it('the_eval_barrel_publishes_no_consumerless_v8_verdict_symbol', async () => {
+    const barrel = (await import('looprag/eval')) as Record<string, unknown>;
+    for (const sym of [
+      'computeGateVerdict',
+      'computeM1Verdict',
+      'computeM5Verdict',
+      'renderM5Table',
+      'computeScaleCurve',
+      'R2_FLOOR',
+      'computePostureGate',
+      'computeNorthStarVerdict',
+      'aggregatePerStratum',
+      'classifierMetrics',
+      'communityReportHitRate',
+      'isCommunityHit',
+    ]) {
+      expect(barrel[sym], sym).toBeUndefined();
+    }
+  });
+
+  it('the_eval_modules_with_live_consumers_survive', () => {
+    // The counterweight: this is a targeted orphan sweep, not a directory deletion.
+    // Each of these is imported by a runner or an integration test that still exists.
+    const EVAL = resolve(REPO_ROOT, 'packages/core/src/domain/eval');
+    for (const f of ['metrics.ts', 'evaluator.ts', 'baseline.ts', 'curve-fit.ts', 'types.ts', 'index.ts']) {
+      expect(existsSync(resolve(EVAL, f)), f).toBe(true);
+    }
+    for (const f of ['gate-verdict.ts', 'm1-verdict.ts', 'm5-verdict.ts', 'scale-curve.ts', 'posture-gate.ts', 'northstar-verdict.ts', 'aggregate-runs.ts', 'classifier-metrics.ts', 'community-hit.ts']) {
+      expect(existsSync(resolve(EVAL, f)), f).toBe(false);
+    }
+  });
+
+  it('every_surviving_eval_barrel_export_is_reachable_from_a_real_consumer', () => {
+    // The gate knip could not provide: prove each barrel line names a module that
+    // still exists, so the subpath cannot re-accumulate orphans behind its entry-point
+    // status without this failing.
+    const EVAL = resolve(REPO_ROOT, 'packages/core/src/domain/eval');
+    const barrel = readFileSync(resolve(EVAL, 'index.ts'), 'utf8');
+    const specifiers = [...barrel.matchAll(/from '\.\/([\w-]+)\.js'/g)].map((m) => m[1]!);
+    expect(specifiers.length).toBeGreaterThan(0);
+    for (const spec of specifiers) {
+      expect(existsSync(resolve(EVAL, `${spec}.ts`)), spec).toBe(true);
+    }
+  });
+
   it('no_eval_asset_references_a_removed_strategy', () => {
     const evalDir = resolve(REPO_ROOT, 'packages/core/eval');
     const offenders: string[] = [];
