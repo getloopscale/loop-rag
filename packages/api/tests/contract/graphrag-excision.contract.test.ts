@@ -751,6 +751,33 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
     expect(src).not.toContain('GraphStore');
   });
 
+  // Review round (2026-07-27), F-fallback-4. The observer had zero producers AND zero
+  // consumers: its only two invocation sites were retriever-selection.ts:150,153, deleted
+  // in T1.1. It stayed green only because two unit tests asserted forwarding along a path
+  // nothing can reach — coverage of a dead wire reads exactly like coverage of a live one.
+  // It survives on the PUBLISHED `@usetheo/rag/retrievers` and `/pipeline` subpaths.
+  it('the_retriever_port_declares_no_fallback_observer', async () => {
+    const barrel = (await import('@usetheo/rag/retrievers')) as Record<string, unknown>;
+    expect(barrel['RetrieverFallbackObserver']).toBeUndefined();
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/retrievers/types.ts'), 'utf8');
+    expect(src).not.toContain('export type RetrieverFallbackObserver');
+    // Assert the CODE shape, not the bare substring: the removal note above the port
+    // names `onFallback` in prose, and a prose mention in a removal note is documentation,
+    // not a live parameter — the same distinction T3.1's module-rename sweep already draws.
+    expect(src).not.toMatch(/onFallback\??:/);
+    // The port is back to a single parameter.
+    expect(src).toMatch(/retrieve\(params: RetrieveParams\): Promise<ScoredChunk\[\]>;/);
+  });
+
+  it('query_options_no_longer_thread_a_fallback_observer', () => {
+    const types = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/types.ts'), 'utf8');
+    expect(types).not.toContain('onRetrieverFallback');
+    const query = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/pipeline/query.ts'), 'utf8');
+    expect(query).not.toContain('onRetrieverFallback');
+    const barrel = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/retrievers/index.ts'), 'utf8');
+    expect(barrel).not.toContain('RetrieverFallbackObserver');
+  });
+
   it('the_wiki_stage_still_declares_its_own_graph_store_dependency', () => {
     // The invariant the deleted assertion MEANT to protect: the wiki's writer is
     // untouched. It lives on WikiLinkStageDeps, not on PipelineDeps.
