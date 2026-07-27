@@ -10,7 +10,7 @@
 
 - Languages audited: typescript
 - Languages skipped: _none_
-- Total findings: 328 (0 HARD, 0 SOFT_CAP, 328 SOFT_FLOOR, 0 INFO)
+- Total findings: 331 (0 HARD, 0 SOFT_CAP, 331 SOFT_FLOOR, 0 INFO)
 
 ## Findings by detector
 
@@ -161,6 +161,8 @@ _No findings._
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/answers-web-fallback.contract.test.ts` | `import from 'looprag/contract/answer'` | SOFT_FLOOR | Could not verify npm package 'looprag/contract/answer' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/answers-web-fallback.contract.test.ts` | `import from 'looprag/contract/chunk'` | SOFT_FLOOR | Could not verify npm package 'looprag/contract/chunk' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/answers-web-fallback.contract.test.ts` | `import from 'looprag/pipeline'` | SOFT_FLOOR | Could not verify npm package 'looprag/pipeline' (ambiguous response) |
+| `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/external-call-metrics-wiring.contract.test.ts` | `import from 'looprag/contract/answer'` | SOFT_FLOOR | Could not verify npm package 'looprag/contract/answer' (ambiguous response) |
+| `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/external-call-metrics-wiring.contract.test.ts` | `import from 'looprag/pipeline'` | SOFT_FLOOR | Could not verify npm package 'looprag/pipeline' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/analytics-emit.contract.test.ts` | `import from 'looprag/embedders'` | SOFT_FLOOR | Could not verify npm package 'looprag/embedders' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/analytics-emit.contract.test.ts` | `import from 'looprag/pipeline'` | SOFT_FLOOR | Could not verify npm package 'looprag/pipeline' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/tests/contract/analytics-emit.contract.test.ts` | `import from 'looprag/contract/answer'` | SOFT_FLOOR | Could not verify npm package 'looprag/contract/answer' (ambiguous response) |
@@ -331,6 +333,7 @@ _No findings._
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/handlers/_internal/helpers.ts` | `import from 'looprag/resilience'` | SOFT_FLOOR | Could not verify npm package 'looprag/resilience' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/handlers/_internal/helpers.ts` | `import from 'looprag/retrievers'` | SOFT_FLOOR | Could not verify npm package 'looprag/retrievers' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/handlers/_internal/request-deadline.ts` | `import from 'looprag/resilience'` | SOFT_FLOOR | Could not verify npm package 'looprag/resilience' (ambiguous response) |
+| `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/handlers/_internal/helpers.test.ts` | `import from 'looprag/resilience'` | SOFT_FLOOR | Could not verify npm package 'looprag/resilience' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/store/checkpoints-store-pg.test.ts` | `import from 'looprag/vectorstore'` | SOFT_FLOOR | Could not verify npm package 'looprag/vectorstore' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/store/chunks-store-pg.ts` | `import from 'looprag/vectorstore'` | SOFT_FLOOR | Could not verify npm package 'looprag/vectorstore' (ambiguous response) |
 | `home/paulo/Projetos/getloopscale/data/looprag/packages/api/src/server/store/documents-store-pg.test.ts` | `import from 'looprag/vectorstore'` | SOFT_FLOOR | Could not verify npm package 'looprag/vectorstore' (ambiguous response) |
