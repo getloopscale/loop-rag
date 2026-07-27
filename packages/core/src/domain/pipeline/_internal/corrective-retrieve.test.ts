@@ -220,9 +220,9 @@ describe('correctiveRetrieve (M1)', () => {
     const rewriter = createStubQueryRewriter({ rewritten: 'better q' });
     await correctiveRetrieve(deps(retriever, grader, rewriter), 'q', {
       corrective: true,
-      strategy: 'graph',
+      strategy: 'hybrid',
     });
-    expect(strategies).toEqual(['graph', 'graph']); // original + re-retrieve both graph
+    expect(strategies).toEqual(['hybrid', 'hybrid']); // original + re-retrieve both hybrid
   });
 });
 

@@ -89,8 +89,8 @@ describe('answerStreamImpl (R3.3)', () => {
       },
     };
     const deps = makeDeps({ retriever, llmProvider });
-    await collectDeltas(answerStreamImpl(deps, 'q', { strategy: 'graph' }));
-    expect(capturedStrategy).toBe('graph'); // strategy threaded to the retriever
+    await collectDeltas(answerStreamImpl(deps, 'q', { strategy: 'hybrid' }));
+    expect(capturedStrategy).toBe('hybrid'); // strategy threaded to the retriever
     expect(order).toEqual(['retrieve', 'generate']); // retrieval BEFORE the first token
   });
 

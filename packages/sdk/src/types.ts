@@ -25,8 +25,8 @@ export type ListQuery = {
   readonly offset?: number;
 };
 
-/** Retrieval strategy (rc.32: vector / keyword / hybrid; M22 #99: graph). */
-export type RetrievalStrategy = 'vector' | 'keyword' | 'hybrid' | 'graph' | 'global';
+/** Retrieval strategy. v9-M2 (ADR 0009) removed 'graph' and 'global'. */
+export type RetrievalStrategy = 'vector' | 'keyword' | 'hybrid';
 
 /** `POST /v1/retrievals` request body (handler `RetrievalRequestSchema`, strict). */
 export interface RetrievalParams {
@@ -50,8 +50,7 @@ export interface AnswerParams {
   readonly question: string;
   /** Required by the API (`collection_id`, min length 1). */
   readonly collection_id: string;
-  /** M23: retriever selection on the ask path (vector/keyword/hybrid/graph).
-   * Default vector; graph fail-closes to vector server-side. */
+  /** Retriever selection on the ask path (vector/keyword/hybrid). Default vector. */
   readonly strategy?: RetrievalStrategy;
   readonly top_k?: number;
   readonly rerank?: boolean;

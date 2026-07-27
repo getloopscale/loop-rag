@@ -20,7 +20,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { answerCacheKey } from '@usetheo/rag/caches';
+import { REMOVED_STRATEGY_MESSAGE, RetrievalStrategySchema } from '@usetheo/rag/contract/retrieval';
+import type { RetrieveParams } from '@usetheo/rag/contract/retrieval';
+import { createStubEmbedder } from '@usetheo/rag/embedders';
+import type { Pipeline } from '@usetheo/rag/pipeline';
+import type { Retriever } from '@usetheo/rag/retrievers';
+import type { ScoredChunk } from '@usetheo/rag/contract/chunk';
+
+import { createApp } from '../../src/server/app.js';
+import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** <repo-root> — tests/contract -> tests -> api -> packages -> root */
@@ -114,5 +125,223 @@ describe('T0.1 — ADR 0009 supersedes ADR 0006 on carrying-cost grounds', () =>
     const section = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
     const bullets = section.split('\n').filter((l) => l.startsWith('- **'));
     expect(bullets.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T1.1 — the narrowed public contract and the typed 422 that names the removal
+// ---------------------------------------------------------------------------
+
+function makeStubRetriever(): Retriever {
+  return {
+    retrieve: vi.fn(async (params: RetrieveParams) => {
+      const results: ScoredChunk[] = Array.from({ length: params.top_k }, (_, i) => ({
+        id: `chk_${i}xxxxxxxxxxxxxxxxxxxxxxxx`,
+        text: `Chunk text ${i}`,
+        score: 0.9 - i * 0.02,
+        index: i,
+        metadata: {},
+        document_id: `doc_${i}`,
+        document_name: 'seed-doc.txt',
+        document_metadata: {},
+        links: {},
+        content_type: 'text',
+      }));
+      return results;
+    }),
+  };
+}
+
+function makeStubPipeline(): Pipeline {
+  return {
+    ingest: vi.fn(),
+    query: vi.fn(),
+    answer: vi.fn(async () => ({
+      id: 'ans_abcdefghijklmnopqrstuvwx',
+      status: 'completed' as const,
+      answer: 'stub',
+      citations: [],
+      retrieved_chunks: [],
+      trace_id: 'trc_test_trace_id',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })),
+    async *answerStream() {
+      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+    },
+  };
+}
+
+describe('T1.1 — strategy enum narrowed to three, graph/global rejected 422', () => {
+  let collectionsRepo: ReturnType<typeof createInMemoryCollectionsRepository>;
+  let seedCollectionId: string;
+
+  beforeEach(async () => {
+    collectionsRepo = createInMemoryCollectionsRepository();
+    const created = await collectionsRepo.create('default', { name: 'seed', metadata: {} });
+    seedCollectionId = created.id;
+  });
+
+  function makeApp() {
+    return createApp({
+      collectionsRepository: collectionsRepo,
+      retriever: makeStubRetriever(),
+      embedder: createStubEmbedder({ dimensions: 1536 }),
+      // /v1/answers and /v1/answers/stream are only mounted when a pipeline is wired.
+      pipeline: makeStubPipeline(),
+    });
+  }
+
+  async function post(path: string, body: unknown): Promise<Response> {
+    return makeApp().request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('strategy_schema_rejects_graph', () => {
+    const parsed = RetrievalStrategySchema.safeParse('graph');
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toBe(REMOVED_STRATEGY_MESSAGE);
+  });
+
+  it('strategy_schema_rejects_global', () => {
+    const parsed = RetrievalStrategySchema.safeParse('global');
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toBe(REMOVED_STRATEGY_MESSAGE);
+  });
+
+  it('removed_strategy_message_names_both_removals_and_the_replacement', () => {
+    // .claude/rules/testing.md § 4.1 — a negative-case test asserts the SPECIFIC
+    // message, and the message is what turns "invalid enum value" into a
+    // self-diagnosing failure for a client with 'graph' in a stored config.
+    expect(REMOVED_STRATEGY_MESSAGE).toContain('graph');
+    expect(REMOVED_STRATEGY_MESSAGE).toContain('global');
+    expect(REMOVED_STRATEGY_MESSAGE).toContain('hybrid');
+  });
+
+  it('strategy_schema_options_are_exactly_the_three_survivors', () => {
+    expect([...RetrievalStrategySchema.options].sort()).toEqual(['hybrid', 'keyword', 'vector']);
+  });
+
+  it('the_422_formatter_propagates_a_zod_issue_message', async () => {
+    // EC-3 guard. Written against an UNRELATED existing schema rule so it proves the
+    // formatter surfaces `issue.message` verbatim, independently of the enum edit.
+    // If this cannot pass, the milestone's headline behavior is unreachable and the
+    // fix belongs in the formatter, never in a per-schema workaround.
+    const res = await post('/v1/retrievals', { query: 'hi', collection_id: seedCollectionId, top_k: 9999 });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; detail?: string; path?: string };
+    expect(body.error).toBe('invalid_request');
+    expect(body.path).toBe('top_k');
+    // The schema's own message for the out-of-range bound, rendered verbatim.
+    expect(body.detail).toBeDefined();
+    expect(body.detail).not.toBe('validation failed');
+    expect(body.detail?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  it('retrievals_request_with_graph_is_rejected_422_naming_the_removal', async () => {
+    const res = await post('/v1/retrievals', { query: 'hi', collection_id: seedCollectionId, strategy: 'graph' });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; detail?: string; path?: string };
+    expect(body.error).toBe('invalid_request');
+    expect(body.path).toBe('strategy');
+    expect(body.detail).toBe(REMOVED_STRATEGY_MESSAGE);
+  });
+
+  it('answers_request_with_global_is_rejected_422_naming_the_removal', async () => {
+    const res = await post('/v1/answers', { question: 'hi', collection_id: seedCollectionId, strategy: 'global' });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; detail?: string; path?: string };
+    expect(body.error).toBe('invalid_request');
+    expect(body.path).toBe('strategy');
+    expect(body.detail).toBe(REMOVED_STRATEGY_MESSAGE);
+  });
+
+  it('answers_stream_request_with_graph_is_rejected_before_the_first_sse_token', async () => {
+    const res = await post('/v1/answers/stream', { question: 'hi', collection_id: seedCollectionId, strategy: 'graph' });
+    expect(res.status).toBe(422);
+    const text = await res.text();
+    expect(text).not.toContain('data:');
+    expect(text).toContain(REMOVED_STRATEGY_MESSAGE);
+  });
+
+  it('request_without_strategy_still_defaults_to_vector', async () => {
+    // The default path is NOT collateral damage: retrieve-params defaults to 'vector'.
+    const res = await post('/v1/retrievals', { query: 'hi', collection_id: seedCollectionId });
+    expect(res.status).toBe(200);
+  });
+
+  it('answer_cache_key_for_surviving_strategies_is_unchanged', () => {
+    // EC-10 — pinned literals captured from the pre-narrowing derivation. If the
+    // enum edit shifted the canonical form, these change and the test fails. It also
+    // proves a pre-deploy 'graph' cache entry cannot become reachable post-deploy.
+    const base = { workspaceId: 'default', collectionId: 'col_1', epoch: 1, query: 'q' } as const;
+    expect(answerCacheKey({ ...base, strategy: 'vector' }).key).toBe(
+      '0244f5ab3b68ede9ec3c76e99a260d3e5be0294143a56ae34e741023016c50f6',
+    );
+    expect(answerCacheKey({ ...base, strategy: 'keyword' }).key).toBe(
+      '9a52499f40f1a538a55306e7187b2f8d441d132ba1ac3da6a7383db8d1924c15',
+    );
+    expect(answerCacheKey({ ...base, strategy: 'hybrid' }).key).toBe(
+      'f2086a87f625f29177dac9630aaf0771c7317c556ac4adee145a15402246d60e',
+    );
+  });
+
+  it('openapi_document_advertises_exactly_three_strategies_on_all_three_routes', async () => {
+    const res = await makeApp().request('/v1/openapi.json');
+    expect(res.status).toBe(200);
+    const spec = (await res.json()) as {
+      paths: Record<string, Record<string, { requestBody?: { content: Record<string, { schema: { properties?: Record<string, { enum?: string[] }> } }> } }>>;
+    };
+    for (const path of ['/v1/retrievals', '/v1/answers', '/v1/answers/stream']) {
+      const schema = spec.paths[path]?.['post']?.requestBody?.content['application/json']?.schema;
+      const strategyEnum = schema?.properties?.['strategy']?.enum;
+      expect(strategyEnum, `${path} strategy enum`).toEqual(['vector', 'keyword', 'hybrid']);
+    }
+  });
+
+  it('sdk_strategy_union_has_no_graph_or_global', () => {
+    // The SDK union is hand-written and NOT imported from core, so nothing
+    // type-checks it against strategy.ts. That absent compile-time link is
+    // exactly why this drift site is asserted textually.
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/sdk/src/types.ts'), 'utf8');
+    expect(src).toMatch(/^export type RetrievalStrategy = 'vector' \| 'keyword' \| 'hybrid';$/m);
+  });
+
+  it('mcp_tool_schemas_declare_exactly_three_strategies', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/mcp/src/tools.ts'), 'utf8');
+    const enums = src.match(/z\.enum\(\[[^\]]*'vector'[^\]]*\]\)/g) ?? [];
+    expect(enums.length).toBe(2); // retrieve + ask
+    for (const e of enums) {
+      expect(e).not.toContain("'graph'");
+      expect(e).not.toContain("'global'");
+    }
+  });
+
+  it('dispatcher_has_no_fallback_wrapper_left', () => {
+    const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/providers/retriever-selection.ts'), 'utf8');
+    for (const symbol of ['graphWithVectorFallback', 'createGraphRetriever', 'createGlobalRetriever']) {
+      expect(src).not.toContain(symbol);
+    }
+  });
+
+  it('no_production_source_declares_graph_or_global_as_a_strategy_value', () => {
+    // Repo-wide guard: the enum lives at seven declaration sites and each can drift
+    // independently. Asserted over the *narrowed* enum literals only.
+    const files = [
+      'packages/core/src/contract/retrieval/strategy.ts',
+      'packages/api/src/server/handlers/retrievals.ts',
+      'packages/api/src/server/handlers/answers.ts',
+      'packages/api/src/server/handlers/answers-stream.ts',
+      'packages/mcp/src/tools.ts',
+      'packages/sdk/src/types.ts',
+      'packages/api/src/server/providers/retriever-selection.ts',
+    ];
+    for (const f of files) {
+      const src = readFileSync(resolve(REPO_ROOT, f), 'utf8');
+      expect(src, `${f} still declares 'graph' as a strategy`).not.toMatch(/'vector',\s*'keyword',\s*'hybrid',\s*'graph'/);
+    }
   });
 });

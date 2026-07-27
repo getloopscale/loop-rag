@@ -53,8 +53,8 @@ export interface AnswerStreamRequest {
   readonly question: string;
   readonly top_k: number;
   readonly collection_id: string;
-  /** M23: retriever selection threaded to answerStream → queryImpl (graph fail-closes
-   * to vector via the injected dispatcher, resolved before the first SSE token). */
+  /** Retriever selection threaded to answerStream → queryImpl, resolved before the
+   * first SSE token. v9-M2 (ADR 0009): 'graph' / 'global' removed. */
   readonly strategy?: RetrievalStrategy;
   /** r4-api-reranking: opt-in rerank threaded to answerStream → queryImpl. */
   readonly rerank?: boolean;
@@ -90,7 +90,7 @@ export const answersStreamRouteDefs = [
             schema: oz.object({
               question: oz.string(),
               collection_id: oz.string(),
-              strategy: oz.enum(['vector', 'keyword', 'hybrid', 'graph', 'global']).optional().openapi({ description: 'M23: retriever selection on the streamed ask path (vector/keyword/hybrid/graph/global). Default vector. graph + global fail-close to vector; the retriever (incl. fallback) is resolved before the first SSE token.' }),
+              strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection on the streamed ask path (vector/keyword/hybrid). Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 before the first SSE token." }),
               top_k: oz.number().optional(),
               rerank: oz.boolean().optional(),
               rerank_top_n: oz.number().optional(),
@@ -177,16 +177,11 @@ export async function pumpAnswerStream(
   let resultCount = 0;
   let confidence: 'high' | 'medium' | 'low' | undefined;
   let webFallbackUsed = false;
-  // ROADMAP-v7 M5 — record a graph/global→vector fallback observed inside the streamed retrieve
-  // stage. Threaded into answerStream → queryImpl → the dispatcher observer. Metered on the event
-  // at stream end (the X-Router-Trace header is already committed pre-stream, so the fallback cannot
-  // appear there — HTTP headers precede the body; the metric is the observable signal).
-  let retrieverFallback: { from: string; reason: string } | undefined;
   try {
     for await (const delta of pipeline.answerStream(req.question, {
       top_k: req.top_k,
-      // M23 — forward the selected retriever; the dispatcher resolves it (incl.
-      // graph→vector fallback) before the first token is yielded (D3).
+      // Forward the selected retriever; the dispatcher resolves it before the
+      // first token is yielded (D3).
       ...(req.strategy !== undefined ? { strategy: req.strategy } : {}),
       collection: req.collection_id,
       // issue #61 — 2nd-layer tenant isolation from the resolved Principal (via analytics ctx).
@@ -203,11 +198,6 @@ export async function pumpAnswerStream(
       self_check: req.self_check ?? false,
       corrective: req.corrective ?? false,
       corrective_web_fallback: req.corrective_web_fallback ?? false,
-      // v7 M5 — observe the streamed graph/global→vector fallback (privacy-clean).
-      onRetrieverFallback: (from, reason) => {
-        retrieverFallback = { from, reason };
-        analytics?.logger?.info({ from, reason }, 'retriever_fallback');
-      },
     })) {
       if (delta.type === 'citations') {
         resultCount = delta.retrieved_chunks.length;
@@ -247,14 +237,11 @@ export async function pumpAnswerStream(
         confidence,
         // v7 M0 — router decision parity with /v1/answers (absent when off / caller explicit).
         ...(analytics.routerClass !== undefined ? { query_router_class: analytics.routerClass } : {}),
-        // v7 M0/M5 — the fallback is VISIBLE + carries a reason (parity with /v1/answers). Priority:
-        // a RETRIEVER fallback (M5 — graph/global→vector observed in the stream) reports its reason;
-        // else the M0 classifier-error fallback reports `classifier_error`. Either fires one flag.
-        ...(retrieverFallback !== undefined
-          ? { query_router_fallback: true, query_router_fallback_reason: retrieverFallback.reason }
-          : analytics.routerFallback === true
-            ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
-            : {}),
+        // v7 M0 — the classifier-error fallback stays visible. The v7-M5 RETRIEVER
+        // fallback is gone with graph/global (v9-M2, ADR 0009): no strategy falls back.
+        ...(analytics.routerFallback === true
+          ? { query_router_fallback: true, query_router_fallback_reason: 'classifier_error' }
+          : {}),
       });
     }
   }
