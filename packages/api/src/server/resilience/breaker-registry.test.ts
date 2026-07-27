@@ -18,7 +18,6 @@ import { BreakerOpenError } from '@usetheo/rag/resilience';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBreakerRegistry } from './breaker-registry.js';
-import { BreakerInternalError, failOpenButReport } from './cockatiel-breaker.js';
 import { createExternalCallRecorder } from './external-call-metrics.js';
 
 /** A registry tuned so a handful of calls can drive it deterministically. */
@@ -228,7 +227,7 @@ describe('circuit breaker — what must NOT open it', () => {
   });
 });
 
-describe('circuit breaker — kill switch and fail-open', () => {
+describe('circuit breaker — kill switch and fail-closed', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -259,42 +258,39 @@ describe('circuit breaker — kill switch and fail-open', () => {
     expect(providerCall).toHaveBeenCalledTimes(1);
   });
 
-  it('test_breaker_reports_rather_than_swallows_its_own_internal_error', async () => {
-    // Fail-open is fine; SILENT fail-open is the anti-pattern (`error-handling.md § 5`).
-    // The blueprint records three bare `catch` blocks in one reference that degrade to
-    // fail-open with nobody learning the guard stopped guarding.
-    const recorder = createExternalCallRecorder();
-    const broken = {
-      state: 'closed' as const,
-      execute: async (): Promise<never> => {
-        throw new BreakerInternalError('policy exploded');
-      },
-    };
-    const guarded = failOpenButReport(broken, 'openai', recorder);
+  it('test_breaker_fails_CLOSED_on_a_fault_of_its_own_machinery', async () => {
+    // v9-M3 review F-arch-4 / F-wire-5. There used to be a `failOpenButReport` wrapper
+    // here that, on an error it judged to be a fault of the GUARD rather than of the
+    // guarded call, re-ran the call (fail-open) and recorded it. It was DELETED, because
+    // it had no production trigger: the only thing that ever threw the marker it looked
+    // for (`BreakerInternalError`) was a test double in this very file, and
+    // `createCockatielBreaker` — whose docstring claimed it "marks such errors when it
+    // can" — never marked anything. The branch's own docstring described behaviour the
+    // code did not have.
+    //
+    // The guard now fails CLOSED on its own bug, and that is what this pins. The error
+    // used is deliberately the exact shape the deleted branch used to intercept: if
+    // fail-open is ever re-introduced, the call would run a SECOND time and this dies.
+    const providerCall = vi.fn(() => {
+      const err = new Error('policy exploded');
+      err.name = 'BreakerInternalError';
+      return Promise.reject(err);
+    });
+    const b = registry().for('openai', 'ws_1');
 
-    const providerCall = vi.fn(async () => 'ok');
-    await expect(guarded.execute(providerCall)).resolves.toBe('ok');
+    await expect(b.execute(providerCall)).rejects.toThrow('policy exploded');
 
+    // Exactly ONE invocation — no silent retry, no fail-open second attempt.
     expect(providerCall).toHaveBeenCalledTimes(1);
-    expect(recorder.snapshot().get('openai:unclassified')).toBe(1);
   });
 
-  it('a failure of the GUARDED CALL is never mistaken for a breaker fault', async () => {
-    // Negative case for the above: fail-open must not swallow real provider failures.
-    const guarded = failOpenButReport(
-      {
-        state: 'closed' as const,
-        execute: <T>(fn: (s: AbortSignal) => Promise<T>): Promise<T> => fn(new AbortController().signal),
-      },
-      'openai',
-      createExternalCallRecorder(),
-    );
+  it('a failure of the GUARDED CALL propagates untouched', async () => {
+    // The companion property: failing closed must not mean re-typing or swallowing a
+    // real provider failure. The caller sees its own error, unchanged.
+    const b = registry().for('openai', 'ws_1');
+    const boom = Object.assign(new Error('brownout'), { status: 503 });
 
-    await expect(
-      guarded.execute(async () => {
-        throw Object.assign(new Error('brownout'), { status: 503 });
-      }),
-    ).rejects.toThrow('brownout');
+    await expect(b.execute(() => Promise.reject(boom))).rejects.toBe(boom);
   });
 });
 
