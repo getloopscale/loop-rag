@@ -57,6 +57,7 @@ import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/grac
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import type { StoreResult } from 'looprag/pipeline';
+import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
@@ -569,8 +570,6 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
  *                 prod Postgres modules are not loaded.
  */
 /* eslint-disable no-console */
-import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
-
 export interface BootWorkerDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly logFns?: {
