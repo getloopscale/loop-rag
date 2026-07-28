@@ -348,6 +348,78 @@ def check_code_quality(project_root: Path, plan_slug: str, *, skip: bool = False
     }
 
 
+def check_dogfood_run(project_root: Path, plan_slug: str, *, skip: bool = False) -> dict[str, Any]:
+    """Invoke /dogfood-run and translate its verdict into a validation check.
+
+    WARN-ONLY (dogfood-run-golden-rule.md § 4 — LOCKED). Only DOGFOOD_PASS maps to
+    PASS; EVERY other verdict maps to WARN. There is deliberately no code path from
+    a dogfood-run verdict to FAIL:
+
+      - The HARD gate is /code-quality. Two hard gates over the same slice means no
+        slice ever ships past a transient OpenAI 429 or a stopped container.
+      - Regression detection here compares LLM answers across runs; the signal is
+        valuable and not crisp enough to gate on.
+      - DOGFOOD_BLOCKED is operator-fixable infrastructure (missing API key,
+        unreachable Postgres), never a code defect.
+
+    Adding a FAIL path requires an ADR plus owner sign-off (§ 6 of the same rule).
+    """
+    if skip:
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": "--no-dogfood-run flag set",
+        }
+
+    # Sibling skill helper, resolved from THIS skill's location — never from
+    # project_root, which may have no `.claude/` at all. Same reasoning as
+    # check_code_quality above.
+    df_invoke_dir = Path(__file__).resolve().parent.parent.parent / "dogfood-run" / "scripts"
+    sys.path.insert(0, str(df_invoke_dir))
+    try:
+        import df_invoke  # type: ignore[import-not-found]
+    except ImportError:
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": "df_invoke helper not importable",
+        }
+    finally:
+        if sys.path and sys.path[0] == str(df_invoke_dir):
+            sys.path.pop(0)
+
+    try:
+        summary = df_invoke.invoke(plan_slug, project_root)
+    except Exception as exc:  # noqa: BLE001 — graceful-degrade boundary, reason is reported
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": f"/dogfood-run invocation raised: {type(exc).__name__}: {exc}",
+        }
+    if summary is None:
+        return {
+            "name": "dogfood_run",
+            "status": "SKIP",
+            "reason": "/dogfood-run runner unavailable or invocation failed",
+        }
+
+    verdict = summary.get("verdict", "UNKNOWN")
+    # THE invariant. Written as a single expression on purpose: an if/elif ladder is
+    # where a future FAIL branch gets added without anyone noticing it changed the
+    # contract. There is no branch to add here.
+    status = "PASS" if verdict == "DOGFOOD_PASS" else "WARN"
+
+    return {
+        "name": "dogfood_run",
+        "status": status,
+        "verdict": verdict,
+        "score_cap": summary.get("score_cap", 100),
+        "hard_caps_triggered": list(summary.get("hard_caps_triggered", [])),
+        "regressions": summary.get("regression_vs_last_run", {}),
+        "evidence": summary.get("evidence_path"),
+    }
+
+
 def _find_plan(project_root: Path, slug: str) -> Path | None:
     """Locate the plan file in either the plugin (.claude/) or standalone layout."""
     for base in (project_root / ".claude" / "knowledge-base" / "plans",
@@ -508,6 +580,11 @@ def main() -> int:
     parser.add_argument("--project-root", type=Path, default=None)
     parser.add_argument("--no-write-report", action="store_true", help="don't save a markdown report")
     parser.add_argument(
+        "--no-dogfood-run",
+        action="store_true",
+        help="skip the /dogfood-run gate (WARN-only sibling of code-quality; escape for pre-code / CI without a DB)",
+    )
+    parser.add_argument(
         "--no-code-quality",
         action="store_true",
         help="skip the /code-quality gate (per ADR 0002; escape hatch for pre-code phase)",
@@ -527,6 +604,7 @@ def main() -> int:
         check_acceptance_criteria_gate(project_root, args.slug),
         check_test_obligations_gate(project_root, args.slug),
         check_patterns_advisory(project_root, args.slug),
+        check_dogfood_run(project_root, args.slug, skip=args.no_dogfood_run),
         check_code_quality(project_root, args.slug, skip=args.no_code_quality),
     ]
 
