@@ -127,35 +127,39 @@ describe('vendored build-publish', () => {
     const writesToken = publishActive.some((l) =>
       l.includes('THEORAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets.THEORAG_ADMIN_BOOTSTRAP_TOKEN }}'),
     );
-    const writesFailClosed = publishActive.some((l) =>
-      /^\s*THEORAG_REQUIRE_CREDENTIAL=true\s*$/.test(l),
-    );
 
     expect(
       writesToken,
       'o job de deploy nao grava THEORAG_ADMIN_BOOTSTRAP_TOKEN no .env do host — o bootstrap fica desligado (bootstrapEnabled=false) e o primeiro admin key nunca pode ser cunhado',
     ).toBe(true);
-    expect(
-      writesFailClosed,
-      'o job de deploy grava o token de bootstrap sem THEORAG_REQUIRE_CREDENTIAL=true — cunhagem de chaves montada sobre um servico que aceita requisicao sem credencial',
-    ).toBe(true);
 
-    // O compose tem de repassar AMBAS ao servico `api` (o worker nao tem superficie HTTP).
-    for (const key of ['THEORAG_ADMIN_BOOTSTRAP_TOKEN', 'THEORAG_REQUIRE_CREDENTIAL']) {
-      expect(
-        composeActive.some((l) => l.includes(`${key}: \${${key}`)),
-        `docker-compose.deploy.yml nao repassa ${key} ao container — o .env do host so interpola, nao injeta: o deploy fica verde e a variavel nunca chega ao processo`,
-      ).toBe(true);
-    }
-
-    // Fail-closed sem default permissivo: `${VAR:-}` vazio faria parseRequireCredentialEnv
-    // devolver false e reabriria o colapso no owner default sem que nada falhasse.
+    // O token e um SEGREDO (valor por deploy) → vem do `.env` e o compose tem de repassa-lo ao
+    // servico `api` (o worker nao tem superficie HTTP).
     expect(
       composeActive.some((l) =>
-        l.includes('THEORAG_REQUIRE_CREDENTIAL: ${THEORAG_REQUIRE_CREDENTIAL:-true}'),
+        l.includes('THEORAG_ADMIN_BOOTSTRAP_TOKEN: ${THEORAG_ADMIN_BOOTSTRAP_TOKEN'),
       ),
-      'o default do compose para THEORAG_REQUIRE_CREDENTIAL nao e `true` — um .env sem a variavel volta ao modo aberto em silencio',
+      'docker-compose.deploy.yml nao repassa THEORAG_ADMIN_BOOTSTRAP_TOKEN ao container — o .env do host so interpola, nao injeta: o deploy fica verde e o token nunca chega ao processo',
     ).toBe(true);
+
+    // O fail-closed NAO e segredo, e um INVARIANTE: literal no arquivo versionado, sem manopla.
+    // Todo container que usa este override esta num host exposto — dev tratado como producao.
+    expect(
+      composeActive.some((l) => /^\s*THEORAG_REQUIRE_CREDENTIAL:\s*"true"\s*$/.test(l)),
+      'docker-compose.deploy.yml nao fixa THEORAG_REQUIRE_CREDENTIAL: "true" literal — sem ele o deploy sobe aceitando requisicao SEM credencial (colapso no Principal owner default)',
+    ).toBe(true);
+
+    // Nenhuma forma interpolada em lugar algum: `${VAR:-true}` deixaria um `.env` com `=false`
+    // reabrir a superficie sem que nada falhasse, e o `.env` e gitignored, escrito em runtime,
+    // fora de revisao. Idem gravar a variavel pelo workflow — seria uma segunda fonte de verdade.
+    expect(
+      composeActive.filter((l) => l.includes('${THEORAG_REQUIRE_CREDENTIAL')),
+      'THEORAG_REQUIRE_CREDENTIAL aparece interpolado no compose — isso e uma manopla para desligar o fail-closed via .env',
+    ).toEqual([]);
+    expect(
+      publishActive.filter((l) => l.includes('THEORAG_REQUIRE_CREDENTIAL')),
+      'o workflow grava THEORAG_REQUIRE_CREDENTIAL no .env — segunda fonte de verdade para um invariante que ja e literal no compose',
+    ).toEqual([]);
   });
 
   test('o registry aponta para o namespace de destino', () => {
