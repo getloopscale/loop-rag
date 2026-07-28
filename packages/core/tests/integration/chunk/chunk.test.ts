@@ -6,13 +6,13 @@ import { makeChunkRow, makeCollectionRow, makeDocumentRow } from '../_helpers/fa
 const setupDoc = async (): Promise<{ cid: string; did: string }> => {
   const pool = await getPool();
   const c = makeCollectionRow({ name: `chk-${Math.random().toString(36).slice(2, 8)}` });
-  await pool.query("INSERT INTO collections (id, name) VALUES ($1,$2)", [c.id, c.name]);
-  const d = makeDocumentRow(c.id as string);
+  await pool.query("INSERT INTO collections (id, name) VALUES ($1,$2)", [c['id'], c['name']]);
+  const d = makeDocumentRow(c['id'] as string);
   await pool.query(
     "INSERT INTO documents (id, collection_id, status, name, source_type) VALUES ($1,$2,'ready',$3,'raw')",
-    [d.id, d.collection_id, d.name],
+    [d['id'], d['collection_id'], d['name']],
   );
-  return { cid: c.id as string, did: d.id as string };
+  return { cid: c['id'] as string, did: d['id'] as string };
 };
 
 describeIntegration('chunk — list + get + content (T2.3)', () => {
@@ -25,7 +25,7 @@ describeIntegration('chunk — list + get + content (T2.3)', () => {
       const ch = makeChunkRow(did, cid, i, `chunk ${i}`);
       await pool.query(
         "INSERT INTO chunks (id, document_id, collection_id, index, text) VALUES ($1,$2,$3,$4,$5)",
-        [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text],
+        [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text']],
       );
     }
     const r = await pool.query("SELECT index FROM chunks WHERE document_id=$1 ORDER BY index ASC", [did]);
@@ -38,9 +38,9 @@ describeIntegration('chunk — list + get + content (T2.3)', () => {
     const ch = makeChunkRow(did, cid, 0, 'hello');
     await pool.query(
       "INSERT INTO chunks (id, document_id, collection_id, index, text) VALUES ($1,$2,$3,$4,$5)",
-      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text],
+      [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text']],
     );
-    const r = await pool.query("SELECT text FROM chunks WHERE id=$1", [ch.id]);
+    const r = await pool.query("SELECT text FROM chunks WHERE id=$1", [ch['id']]);
     expect(r.rows[0].text).toBe('hello');
   });
 
@@ -50,9 +50,9 @@ describeIntegration('chunk — list + get + content (T2.3)', () => {
     const ch = makeChunkRow(did, cid, 0, 'content payload here');
     await pool.query(
       "INSERT INTO chunks (id, document_id, collection_id, index, text) VALUES ($1,$2,$3,$4,$5)",
-      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text],
+      [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text']],
     );
-    const r = await pool.query("SELECT text FROM chunks WHERE id=$1", [ch.id]);
+    const r = await pool.query("SELECT text FROM chunks WHERE id=$1", [ch['id']]);
     expect(r.rows[0].text).toBe('content payload here');
   });
 
@@ -63,9 +63,9 @@ describeIntegration('chunk — list + get + content (T2.3)', () => {
     const ch = makeChunkRow(did, cid, 0, utf8);
     await pool.query(
       "INSERT INTO chunks (id, document_id, collection_id, index, text) VALUES ($1,$2,$3,$4,$5)",
-      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text],
+      [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text']],
     );
-    const r = await pool.query("SELECT text FROM chunks WHERE id=$1", [ch.id]);
+    const r = await pool.query("SELECT text FROM chunks WHERE id=$1", [ch['id']]);
     expect(r.rows[0].text).toBe(utf8);
   });
 });

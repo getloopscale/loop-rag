@@ -60,34 +60,34 @@ async function seedCorpus(
   const pool = await getPool();
   const col = makeCollectionRow({ name: collectionName });
   await pool.query('INSERT INTO collections (id, name) VALUES ($1, $2)', [
-    col.id,
-    col.name,
+    col['id'],
+    col['name'],
   ]);
-  const doc = makeDocumentRow(col.id as string);
+  const doc = makeDocumentRow(col['id'] as string);
   await pool.query(
     "INSERT INTO documents (id, collection_id, status, name, source_type) VALUES ($1, $2, 'ready', $3, 'raw')",
-    [doc.id, doc.collection_id, doc.name],
+    [doc['id'], doc['collection_id'], doc['name']],
   );
   const chunkIds: string[] = [];
   for (let i = 0; i < corpus.length; i++) {
     const entry = corpus[i]!;
     const ch = makeChunkRow(
-      doc.id as string,
-      col.id as string,
+      doc['id'] as string,
+      col['id'] as string,
       i,
       entry.fact,
       { metadata: entry.metadata },
     );
     await pool.query(
       'INSERT INTO chunks (id, document_id, collection_id, index, text, metadata) VALUES ($1, $2, $3, $4, $5, $6)',
-      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text, ch.metadata],
+      [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text'], ch['metadata']],
     );
-    const em = makeEmbeddingRow(ch.id as string, entry.fact);
+    const em = makeEmbeddingRow(ch['id'] as string, entry.fact);
     await pool.query(
       'INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1, $2, $3, $4, $5, $6)',
-      [em.id, em.chunk_id, em.provider, em.model, em.dimensions, em.vector],
+      [em['id'], em['chunk_id'], em['provider'], em['model'], em['dimensions'], em['vector']],
     );
-    chunkIds.push(ch.id as string);
+    chunkIds.push(ch['id'] as string);
   }
   return chunkIds;
 }
@@ -107,26 +107,26 @@ async function seedCorpusEmbedded(
 ): Promise<string[]> {
   const pool = await getPool();
   const col = makeCollectionRow({ name: collectionName });
-  await pool.query('INSERT INTO collections (id, name) VALUES ($1, $2)', [col.id, col.name]);
-  const doc = makeDocumentRow(col.id as string);
+  await pool.query('INSERT INTO collections (id, name) VALUES ($1, $2)', [col['id'], col['name']]);
+  const doc = makeDocumentRow(col['id'] as string);
   await pool.query(
     "INSERT INTO documents (id, collection_id, status, name, source_type) VALUES ($1, $2, 'ready', $3, 'raw')",
-    [doc.id, doc.collection_id, doc.name],
+    [doc['id'], doc['collection_id'], doc['name']],
   );
   const chunkIds: string[] = [];
   for (let i = 0; i < corpus.length; i++) {
     const entry = corpus[i]!;
-    const ch = makeChunkRow(doc.id as string, col.id as string, i, entry.fact, { metadata: entry.metadata });
+    const ch = makeChunkRow(doc['id'] as string, col['id'] as string, i, entry.fact, { metadata: entry.metadata });
     await pool.query(
       'INSERT INTO chunks (id, document_id, collection_id, index, text, metadata) VALUES ($1, $2, $3, $4, $5, $6)',
-      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text, ch.metadata],
+      [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text'], ch['metadata']],
     );
     const vec = await embedder.embed(entry.fact);
     await pool.query(
       'INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1, $2, $3, $4, $5, $6)',
-      [makeEmbeddingRow(ch.id as string, entry.fact)['id'], ch.id, 'openai', 'text-embedding-3-small', vec.length, `[${vec.join(',')}]`],
+      [makeEmbeddingRow(ch['id'] as string, entry.fact)['id'], ch['id'], 'openai', 'text-embedding-3-small', vec.length, `[${vec.join(',')}]`],
     );
-    chunkIds.push(ch.id as string);
+    chunkIds.push(ch['id'] as string);
   }
   return chunkIds;
 }

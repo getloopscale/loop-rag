@@ -23,22 +23,22 @@ const DIM = 1536;
 
 async function seedCollection(pool: import('pg').Pool): Promise<string> {
   const collection = makeCollectionRow();
-  const id = collection.id as string;
+  const id = collection['id'] as string;
   await pool.query(
     `INSERT INTO collections (id, name, description, is_default, context_aware, metadata_schema, pages_hosted_limit_monthly, pages_processed_limit_monthly, pages_hosted_limit_max, pages_processed_limit_max, limit_exceeded_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
-      collection.id,
-      collection.name,
-      collection.description,
-      collection.is_default,
-      collection.context_aware,
-      collection.metadata_schema,
-      collection.pages_hosted_limit_monthly,
-      collection.pages_processed_limit_monthly,
-      collection.pages_hosted_limit_max,
-      collection.pages_processed_limit_max,
-      collection.limit_exceeded_at,
+      collection['id'],
+      collection['name'],
+      collection['description'],
+      collection['is_default'],
+      collection['context_aware'],
+      collection['metadata_schema'],
+      collection['pages_hosted_limit_monthly'],
+      collection['pages_processed_limit_monthly'],
+      collection['pages_hosted_limit_max'],
+      collection['pages_processed_limit_max'],
+      collection['limit_exceeded_at'],
     ],
   );
   return id;

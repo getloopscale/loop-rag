@@ -59,13 +59,13 @@ function spyOf(client: OpenAI): ReturnType<typeof vi.fn> {
 }
 
 describe('createOpenAIEmbedder eager validation (T3.1)', () => {
-  const SAVED_KEY = process.env.OPENAI_API_KEY;
+  const SAVED_KEY = process.env['OPENAI_API_KEY'];
   beforeEach(() => {
-    delete process.env.OPENAI_API_KEY;
+    delete process.env['OPENAI_API_KEY'];
   });
   afterEach(() => {
-    if (SAVED_KEY === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = SAVED_KEY;
+    if (SAVED_KEY === undefined) delete process.env['OPENAI_API_KEY'];
+    else process.env['OPENAI_API_KEY'] = SAVED_KEY;
     vi.restoreAllMocks();
   });
 
@@ -182,13 +182,13 @@ describe('createOpenAIEmbedder eager validation (T3.1)', () => {
 describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
   // R1.4 T0.2 / R1.3 F-tests-1: snapshot env before mutation; restore in
   // afterEach to prevent file-level leakage (mirror T3.1 describe pattern).
-  const SAVED_KEY_T32 = process.env.OPENAI_API_KEY;
+  const SAVED_KEY_T32 = process.env['OPENAI_API_KEY'];
   beforeEach(() => {
-    process.env.OPENAI_API_KEY = 'sk-test-1234';
+    process.env['OPENAI_API_KEY'] = 'sk-test-1234';
   });
   afterEach(() => {
-    if (SAVED_KEY_T32 === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = SAVED_KEY_T32;
+    if (SAVED_KEY_T32 === undefined) delete process.env['OPENAI_API_KEY'];
+    else process.env['OPENAI_API_KEY'] = SAVED_KEY_T32;
     vi.restoreAllMocks();
   });
 
@@ -513,7 +513,7 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
 });
 
 describe('createOpenAIEmbedder gated live integration (T3.2)', () => {
-  it.skipIf(!process.env.OPENAI_API_KEY)(
+  it.skipIf(!process.env['OPENAI_API_KEY'])(
     'cosine_self_similarity == 1.0 against real OpenAI API',
     async () => {
       const e = createOpenAIEmbedder({ model: 'text-embedding-3-small' });
