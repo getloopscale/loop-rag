@@ -1,366 +1,269 @@
-# LoopScale CD Pipeline — Ecosystem Playbook
+# Esteira de CI/CD do looprag
 
-> Portable runbook to give any LoopScale data-plane capability the pipeline **looprag** now
-> runs. Reference implementation: `looprag @ v0.0.0-rc.86`. Every snippet below is live in
-> this repo — copy the files, then swap `looprag` → your image/container name and the
-> `LOOPRAG_*` env prefix.
+> Estado real em **2026-07-28**, verificado contra os arquivos em `.github/workflows/` e
+> contra runs de verdade — cada número aqui tem um run ou um comando por trás.
+>
+> **Este documento substitui integralmente a versão anterior**, que descrevia um deploy
+> *push* por SSH removido em CM7/F3 e ensinava a provisionar `DEV_SSH_KEY` num repositório
+> destinado a ser público. Aquele padrão não existe mais; ver § Histórico no fim.
 
-## How the pipeline behaves
+## O mapa
 
-Two triggers, two distinct outcomes. Everything else is how to wire them.
+Sete workflows ativos, um inativo. Nada aqui faz deploy — ver § Deploy.
 
-```
-develop  push  → SAST + Integration → build → GHCR :develop → deploy dev ✓ (updates the system)
-tag v*   push  → build → GHCR :X.Y.Z :latest → SBOM + cosign sign → deploy: SKIPPED
-```
-
-The dev deploy is gated three ways before it counts as success:
-
-1. **Version gate** — the running image's git-sha (OCI label) equals the deployed commit.
-2. **Liveness** — `/v1/healthz` green.
-3. **Readiness** — `/v1/healthz/ready` green (DB reachable).
-
-A `v*` tag **never** touches the dev host — the future prod host is provisioned separately.
-
-### Shared substrate (set up once for the whole org)
-
-| Piece | What it is | Owner |
+| Workflow | Dispara em | O que garante |
 |---|---|---|
-| **Build host** | A droplet running one self-hosted runner **per repo** (Docker + Compose). GitHub-hosted minutes are billing-blocked org-wide, so all CI runs here. | Org |
-| **Dev host** | A droplet running the capability's Compose stack. May share the box with the local platform — deploys must not disrupt neighbours. | Per capability |
-| **Reusable workflow** | `getloopscale/loop-runtime/.github/workflows/build-publish.yml@develop` — buildx + Trivy gate + SBOM/SLSA + keyless cosign. Each repo's `publish.yml` is a thin caller. | Org |
-| **Registry** | GHCR (`ghcr.io/getloopscale/<image>`). Pushed with the run's `GITHUB_TOKEN`; the dev host pulls the same way. | Org |
+| `ci` | PR → `develop`/`main` · push `develop` | build → **lint** → typecheck → testes, em 3 jobs |
+| `integration` job `integration` | idem | suíte de integração contra Postgres real |
+| `integration` job `integration-live` | **schedule 03:00 UTC · dispatch** | o mesmo, com provedor real |
+| `security-sast` | PR → `develop`/`main` · push `develop` | semgrep (TypeScript + OWASP Top Ten) |
+| `actionlint` | push · PR · dispatch | os próprios workflows + shellcheck dos blocos `run:` |
+| `publish` | push `develop` · tag `v*` | imagem em `ghcr.io/getloopscale/loop-rag` |
+| `publish-npm` | tag `v*` · dispatch | os 3 pacotes no npm, por OIDC |
+| `build-publish` | `workflow_call` | reusable **vendorizado** — chamado por `publish` |
+| `eval.yml.reference` | — | **inativo**, ver § Eval |
 
-Phases 1–7 are **per capability**. Phase 8 is the org-level upkeep of the shared pieces.
-
----
-
-## Phase 1 — Register a self-hosted runner for the repo
-
-Each repo gets its own repo-scoped runner named `loopscale-ci-<repo>`. GitHub only dispatches a
-repo's jobs to its own runner, so the shared `[self-hosted, linux, x64]` labels never cross
-repos.
+Frota: **`blacksmith-8vcpu-ubuntu-2404`**, label literal em todos. Verificação que vale
+(`conclusion` não prova frota):
 
 ```bash
-# On your machine — mint a short-lived registration token
-TOKEN=$(gh api --method POST repos/getloopscale/<repo>/actions/runners/registration-token --jq .token)
-
-# On the build host, as the `runner` user (must be in the `docker` group)
-ssh root@BUILD_HOST "RTOKEN='$TOKEN' bash -s" <<'EOF'
-  VER=2.335.1
-  DIR=/home/runner/actions-runner-<repo>
-  sudo -u runner mkdir -p "$DIR" && cd "$DIR"
-  sudo -u runner curl -fsSL -o r.tar.gz \
-    "https://github.com/actions/runner/releases/download/v$VER/actions-runner-linux-x64-$VER.tar.gz"
-  sudo -u runner tar xzf r.tar.gz
-  sudo -u runner ./config.sh --unattended --replace \
-    --url https://github.com/getloopscale/<repo> --token "$RTOKEN" \
-    --name loopscale-ci-<repo> --labels self-hosted
-  ./svc.sh install runner && ./svc.sh start   # systemd unit, runs as `runner`
-EOF
+gh api repos/getloopscale/loop-rag/actions/runs/<id>/jobs --jq '.jobs[].runner_name'
+# preenchido com blacksmith-* = servido; vazio por >5 min = a label não está sendo servida
 ```
 
-**Verify:** `gh api repos/getloopscale/<repo>/actions/runners --jq '.runners[].status'` → `online`.
-Copy the version + labels from an existing sibling runner so the fleet stays uniform.
+A label literal **exige** `.github/actionlint.yaml` declarando-a — sem isso o gate de
+workflows rejeita a label em **todos** os arquivos, não só no que a usa.
 
----
+## Os dois gatilhos, e por que não é redundância
 
-## Phase 2 — Move CI onto the runner (and keep the workspace clean)
+`pull_request` **e** `push` em `develop` cobrem coisas diferentes: o de PR mata o defeito
+antes de entrar no trunk; o de push pega o que só existe **depois** do merge — dois PRs
+verdes isoladamente que se quebram juntos.
 
-Point the test workflows at the self-hosted runner. Two non-obvious rules, both from the
-Gotchas below:
+`push` é `[develop]`, **não** `[develop, main]`. `main` só avança pelo merge do PR de
+release, e esse PR já disparou os gates pelo `pull_request` — repetir no push que o carrega
+é o mesmo trabalho duas vezes numa frota cobrada por minuto.
 
-- **Service ports must be ephemeral.** The runner host is shared, so a fixed `5432:5432`
-  collides with a neighbour's Postgres. Map a random host port and resolve it at runtime.
-- **Never run a job in a container.** A job-level `container:` runs *every* step — including
-  `actions/checkout` — as root, leaving root-owned files in the shared `_work` that break
-  the next job's checkout. Run the tool via `docker run` so checkout stays on the host.
+Todos os gates têm `concurrency` chaveada pela **branch**, não por `github.ref`. Um push em
+`develop` e o PR do mesmo commit carregam `github.ref` diferentes (`refs/heads/develop` vs
+`refs/pull/N/merge`), caem em grupos distintos e **ambos rodam**. `head.ref` (PR) e
+`ref_name` (push) resolvem ambos para `develop`, então o PR cancela o push.
 
-```yaml
-# .github/workflows/integration.yml — Postgres on an ephemeral port
-runs-on: [self-hosted, linux, x64]
-services:
-  postgres:
-    image: pgvector/pgvector:pg16
-    ports: [ 5432 ]            # NOT 5432:5432 — random host port
-steps:
-  - uses: actions/checkout@<sha>
-  - run: echo "PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+## `ci` — a ordem dos passos não é estética
+
+```
+Install → Build → Lint → Typecheck → Test
 ```
 
-```yaml
-# .github/workflows/security-sast.yml — semgrep via docker run, NOT container:
-runs-on: [self-hosted, linux, x64]
-steps:
-  - uses: actions/checkout@<sha>          # runs on host → runner-owned
-  - run: |
-      docker run --rm -v "$PWD:/src" semgrep/semgrep \
-        semgrep scan --config p/typescript --config p/owasp-top-ten --error /src
+**Build antes de Lint e de Typecheck.** As regras `@typescript-eslint/no-unsafe-*` são
+*type-aware*; num checkout limpo, sem `dist/`, os imports entre pacotes do workspace
+resolvem para `any` e disparam sozinhas em código intocado. O `loopmem` mediu isso (run
+30306550640: 14 erros que desaparecem ao mover o Lint para depois do Build). O mesmo vale
+para o typecheck: `looprag-mcp` consome os `.d.ts` publicados de `looprag-sdk` a
+partir de `dist/`, e sem eles o `tsc` emite 12× TS2307.
+
+Três jobs, separados de propósito:
+
+| Job | Por que é próprio |
+|---|---|
+| `packages` | build + lint + typecheck + testes de todos os pacotes |
+| `dependencies` | `test:deps` — dev-vs-prod. **Nenhum outro passo enxerga** esse defeito: todo comando acima resolve módulos pelo workspace do pnpm, onde uma devDependency sempre resolve |
+| `packaging` | `test:pack` — empacota, instala num diretório **fora** da árvore e importa. Pega o que o linter estático não pode: subárvores de `await import()` e falhas que só aparecem quando o artefato deixa o workspace |
+
+`packages/api` precisa de `NODE_OPTIONS=--max-old-space-size=4096`: o typecheck tem pico
+medido de 2,17 GB de RSS e o teto default do V8 é ~1 GB. É **mitigação, não correção** — o
+pico vem de o `tsconfig` incluir `tests/**` (494 arquivos / 61.664 linhas).
+
+## `integration` — dois jobs, dois custos
+
+O job barato roda em todo PR/push com Postgres real e **sem chave de provedor**. O caro roda
+só no noturno e sob demanda.
+
+A separação aqui **não é por custo** (diferente do `loopmem`): medido, `grep OPENAI` nos
+workflows volta vazio e todo teste que toca a chave ou a estuba, ou a anula, ou se auto-pula.
+A razão é **cobertura**: quatro arquivos têm `it.skipIf(!OPENAI_API_KEY)` e não rodavam em
+lugar nenhum — passar por *skip* é o pior verde que existe. O `integration-live` é o único
+ambiente onde eles chegam a executar, e é também o único que roda `pnpm -r test:integration`
+(o job barato cobre só `looprag-api`).
+
+**Limitação declarada:** o pacote `looprag` (core) tem 50 arquivos / 317 testes de
+integração que **não** estão no gate bloqueante. A suíte não foi verificada (uma execução
+local deu inconclusiva por credencial do experimento), e promover suíte não verificada a
+gate bloqueante fabrica um gate cronicamente vermelho — que é um gate que ninguém lê.
+
+Postgres usa **porta efêmera** (`ports: [5432]`, não `5432:5432`) e a URI é resolvida em
+runtime por `job.services.postgres.ports['5432']`.
+
+## `publish` — imagem
+
+```
+push develop → build → Trivy (CRITICAL/HIGH) → ghcr.io/getloopscale/loop-rag:develop (+ :develop-<sha>)
+tag v*       → :X.Y.Z :X.Y :latest + SBOM + SLSA + cosign keyless
 ```
 
-**Also:** SHA-pin every `uses:` (semgrep's `github-actions-mutable-action-tag` rule enforces
-it). Resolve a tag to its SHA with `gh api repos/actions/checkout/commits/v4 --jq .sha` and
-comment the version.
+`publish.yml` é um caller fino do `build-publish.yml` **vendorizado**. A cópia existe porque
+reusable privado é *same-owner-only*: o original vive em `getloopscale/loop-runtime`, e ao migrar para
+`getloopscale` a chamada morreria no **parse** (`workflow was not found`), sem criar job algum.
+`tests/integration/publish-workflow.test.ts` trava a referência; o gatilho de remoção é a
+migração do `loopscale` para `getloopscale`.
 
----
+Três inputs cujo default importa:
 
-## Phase 3 — `publish.yml`: build, push, and deploy in one workflow
+- **`platforms`** default `linux/amd64` — o setup do QEMU é **condicional** e nem roda.
+  arm64 sai por emulação, o que multiplica o tempo; quem chama decide onde vale.
+- **`attest`** separado de `sign`. Enquanto eram a mesma manopla, assinar exigia pagar SBOM +
+  provenance `mode=max`, e por isso só release era assinado — deixando **`:develop`, que é o
+  que o host de fato puxa, sem assinatura nenhuma**. A garantia existia num canal diferente
+  do que roda. Separados, dá para assinar sempre e atestar só onde a auditoria consome.
+  *(Hoje `publish.yml` passa `attest` só em tag — o comportamento anterior, preservado.)*
+- **`--certificate-identity-regexp` do cosign** aponta para **este** caminho vendorizado. A
+  identidade keyless deriva de repo + path do workflow: um regexp frouxo aceitaria assinatura
+  produzida por outro workflow, que é o ataque de *confused deputy* que o guard existe para
+  barrar.
 
-A thin caller of the org reusable for the `image` job, plus a `deploy-dev` job that only
-fires on `develop`. It is `needs: image` (not `workflow_run`) because the repo's default
-branch is `main` and `workflow_run` only fires from the default branch.
+O digest é publicado no **resumo do run** — ele já era output, mas o deploy é um
+reconciliador que puxa TAG e não lê output de workflow.
 
-```yaml
-# .github/workflows/publish.yml
-on:
-  push: { branches: [develop], tags: ["v*"] }
-  workflow_dispatch:
-permissions: { contents: read, packages: write, id-token: write }
-jobs:
-  image:
-    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@develop
-    with:
-      image: <repo>
-      dockerfile: ./packages/api/Dockerfile
-      trivy: true
-      sign:   ${{ startsWith(github.ref, 'refs/tags/v') }}   # release-only signing
-      verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      runner: '["self-hosted","linux","x64"]'
-    secrets:                                    # explicit, NOT `inherit` (semgrep rule)
-      GOMOD_TOKEN: ${{ secrets.GOMOD_TOKEN }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+## `publish-npm` — três pacotes, por OIDC
 
-  deploy-dev:
-    needs: image
-    if: ${{ github.ref == 'refs/heads/develop' }}   # a tag build skips this
-    runs-on: [self-hosted, linux, x64]
-    permissions: { contents: read, packages: read }
-    steps:
-      - name: Configure SSH deploy key
-        run: |
-          install -m700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEV_SSH_KEY }}" > ~/.ssh/k; chmod 600 ~/.ssh/k
-          ssh-keyscan -H "${{ vars.DEV_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
-      - name: Provision runtime env  # stdin, never argv → secret not in process list
-        run: |
-          SHA='${{ github.sha }}'; BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          ssh -i ~/.ssh/k root@"${{ vars.DEV_HOST }}" 'cat > DEPLOY_DIR/.env' <<EOF
-          OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
-          POSTGRES_BIND=127.0.0.1
-          POSTGRES_PORT=5433
-          LOOPRAG_GIT_SHA=${SHA}
-          LOOPRAG_VERSION=develop-${SHA:0:7}
-          LOOPRAG_BUILD_TIME=${BUILT}
-          EOF
-      - name: Sync mirror, log into GHCR, deploy
-        run: |
-          ssh -i ~/.ssh/k root@"${{ vars.DEV_HOST }}" bash -s <<'REMOTE'
-          set -euo pipefail; DIR=DEPLOY_DIR
-          git config --global --add safe.directory "$DIR"      # root over a user-owned repo
-          cd "$DIR"; git fetch -q origin develop; git reset --hard -q '${{ github.sha }}'
-          echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
-          EXPECTED_SHA='${{ github.sha }}' bash scripts/deploy-dev.sh
-          REMOTE
-      - if: always()
-        run: rm -f ~/.ssh/k
-```
-
----
-
-## Phase 4 — Deploy artifacts: the override + the gated script
-
-Two files in the repo. The override runs api/worker from the registry image (built once)
-instead of building on the box. The script pulls, restarts, and **proves the version
-updated** before returning success.
-
-```yaml
-# docker-compose.deploy.yml — run from GHCR, inject build info
-services:
-  api:
-    image: ghcr.io/getloopscale/<repo>:develop
-    pull_policy: always
-    environment:                              # surfaced by GET /v1/version
-      LOOPRAG_GIT_SHA:    ${LOOPRAG_GIT_SHA:-unknown}
-      LOOPRAG_VERSION:    ${LOOPRAG_VERSION:-dev}
-      LOOPRAG_BUILD_TIME: ${LOOPRAG_BUILD_TIME:-unknown}
-  worker:
-    image: ghcr.io/getloopscale/<repo>:develop
-    pull_policy: always
-```
-
-```bash
-# scripts/deploy-dev.sh — version gate + health gate
-set -euo pipefail
-COMPOSE=(docker compose -f docker-compose.yaml -f docker-compose.deploy.yml)
-cd "$(dirname "$0")/.."
-"${COMPOSE[@]}" pull api worker
-# --no-deps would orphan pgvector's network; bring all three up on one net.
-# POSTGRES_PORT (in .env) keeps pgvector off :5432 so it can't collide.
-"${COMPOSE[@]}" up -d pgvector api worker
-
-# VERSION GATE — the running image's OCI revision label MUST equal the deployed commit.
-# Catches a stale :develop pull or a container that never recreated.
-EXPECTED_SHA="${EXPECTED_SHA:-$(git rev-parse HEAD)}"
-RUNNING_SHA="$(docker inspect <repo>_api \
-  --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
-[ "$RUNNING_SHA" = "$EXPECTED_SHA" ] || { echo "FAIL: image $RUNNING_SHA != $EXPECTED_SHA" >&2; exit 1; }
-
-# HEALTH GATE — liveness AND readiness (DB reachable) before success.
-for _ in $(seq 1 30); do
-  curl -fsS localhost:8787/v1/healthz >/dev/null && \
-  curl -fsS localhost:8787/v1/healthz/ready >/dev/null && { echo "deploy ok"; exit 0; }
-  sleep 2
-done
-echo "FAIL: liveness/readiness not green" >&2; exit 1
-```
-
-> **Why the OCI label, not `/v1/version`:** `/v1/version` reads the deploy-time `.env`, so it
-> proves the container restarted — but a wrong *image* with a right `.env` would still pass.
-> The `org.opencontainers.image.revision` label is stamped **into the image at build** by the
-> reusable's metadata-action, so comparing it is airtight proof of *which code* is running.
-
----
-
-## Phase 5 — Observability endpoints: version + two-tier health
-
-Three tiny auth-exempt routes make the running system legible: *which commit*, *is it
-alive*, *is its DB reachable*. Add each path to the auth-exempt and rate-exempt sets,
-register it before the bearer middleware, and cover it in the OpenAPI contract test.
-
-| Route | Role | Returns |
+| Pacote | Diretório | Formato publicado |
 |---|---|---|
-| `GET /v1/version` | Build info | `{name, version, git_sha, built_at, node}` from injected env |
-| `GET /v1/healthz` | Liveness | `200 {status:'ok'}` — unconditional; the Docker `HEALTHCHECK` target. Never touches the DB. |
-| `GET /v1/healthz/ready` | Readiness | `200 ready` / `503 not_ready` — probes the DB (`SELECT 1`, 2s `Promise.race` timeout) |
+| `looprag` | `packages/core` | TypeScript de `src/` |
+| `looprag-sdk` | `packages/sdk` | `dist/` compilado |
+| `looprag-mcp` | `packages/mcp` | `dist/` compilado + binário `looprag-mcp` |
 
-```ts
-// composition root injects the probe from the pool (DIP; handler never imports `pg`):
-const dbProbe = pool ? () => pool.query('SELECT 1').then(() => undefined) : undefined;
-registerReadyzRoute(app, dbProbe);
+**Sem segredo no caminho de publicação** — trusted publishing por OIDC, registrado em
+npmjs.com por pacote, apontando para `getloopscale/loop-rag` + `.github/workflows/publish-npm.yml`.
 
-// readiness handler — the timeout wraps the probe so a hung DB can't hang the probe
-if (!dbProbe) return c.json({ status: 'ready', checks: { db: 'skipped' } }, 200);
-try {
-  await Promise.race([ dbProbe(),
-    new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 2000)) ]);
-  return c.json({ status: 'ready', checks: { db: 'ok' } }, 200);
-} catch { return c.json({ status: 'not_ready', checks: { db: 'fail' } }, 503); }
+Quatro decisões que existem por defeito medido:
+
+**1. `pnpm pack`, não `npm pack`.** `looprag-sdk` depende de `looprag` por
+`workspace:*`. Medido:
+
+```
+npm pack  → tarball com "looprag": "workspace:*"   ← ninguém instala
+pnpm pack → tarball com "looprag": "0.0.0-rc.0"    ← correto
 ```
 
-Liveness stays DB-independent on purpose — a DB blip must not restart the process. Readiness
-is what a load-balancer / k8s readinessProbe uses to stop routing.
+`workspace:` é protocolo do pnpm; o npm não resolve e o `npm install` do consumidor morre.
+O passo empacota **uma vez** e verifica **o mesmo tarball que publica**, com asserção
+explícita de que nenhum `workspace:` sobreviveu.
 
----
+**2. Pack primeiro, publica o tarball.** Os três pacotes têm `prepublishOnly` que aborta com
+*"Refusing to publish from a working tree"* (guard deliberado, `647afc9f`). Publicar um
+tarball já construído não dispara esse hook — e o guard **não** é contornado: build e quality
+gates já rodaram, que é o que ele existe para garantir. O que ele barra é o publish de laptop.
 
-## Phase 6 — Secrets & variables
+**3. `npm@^11.5.1`, não `npm@latest`.** O Node 22 embarca npm 10.x e o trusted publishing
+exige ≥ 11.5.1. Mas `latest` virou npm@12, que exige node ≥ 22.22.2, e o runner traz 22.22.0
+— o run 30380439835 falhou nos três pacotes com `EBADENGINE` antes de qualquer passo útil.
+`latest` é dependência sem versão declarada.
 
-Set once per repo. The deploy key is a dedicated ed25519 pair — public half on the dev host,
-private half as a repo secret.
+**4. `setup-node` v6.5.0.** A action escreve o `.npmrc` com `_authToken=${NODE_AUTH_TOKEN}`;
+como aqui a variável não é definida de propósito, uma versão antiga deixa a linha vazia e o
+npm tenta autenticar por token em vez de cair no OIDC. O sintoma seria 401 **com** o trusted
+publisher corretamente configurado do outro lado.
 
-```bash
-# dedicated deploy key
-ssh-keygen -t ed25519 -N "" -C "<repo>-deploy-ci" -f ./deploy_key
-ssh root@DEV_HOST "cat >> ~/.ssh/authorized_keys" < ./deploy_key.pub
+A **dist-tag é derivada da versão** (`*-*` → `next`, resto → `latest`): sem isso um
+`0.0.0-rc.0` viraria o `latest` do pacote, e a versão é imutável — corrigir depois exige
+mover a tag à mão com consumidores já tendo puxado.
 
-# repo secrets + vars (value via stdin — never on the command line)
-gh secret   set DEV_SSH_KEY    -R getloopscale/<repo> < ./deploy_key
-printf '%s' "$OPENAI_KEY" | gh secret set OPENAI_API_KEY -R getloopscale/<repo>
-gh variable set DEV_HOST -R getloopscale/<repo> --body "203.0.113.10"
-```
+`fail-fast: false` (um pacote quebrado não esconde o estado dos outros dois) e
+`cancel-in-progress: false` (cancelar pela metade deixaria um pacote publicado e dois fora).
 
-| Name | Kind | Purpose |
+## Deploy — é PULL, e não mora neste repositório
+
+**Nenhum workflow aqui faz deploy.** O `publish` publica a imagem; um reconciliador com timer
+systemd no host converge para a tag `:develop` a cada 5 min.
+
+**O contrato entre os dois lados é uma coisa só: a tag da imagem.** Nada mais.
+
+A operação vive em `loopscale-workspace/dev/looprag/` — repositório privado, fora deste. Isso é
+regra, não organização: um repositório publicável não deve conter IP, caminho, usuário,
+topologia nem chave SSH. O job `deploy-dev` que fazia SSH com `secrets.DEV_SSH_KEY` foi
+removido em CM7/F3, e `publish-workflow.test.ts` trava a remoção — ele **falha** se
+`DEV_SSH_KEY`, `ssh-keyscan` ou `deploy-dev.sh` reaparecerem no workflow.
+
+O reconciliador converge em **três eixos**, e cada um existe por um caso medido:
+
+1. **Versão** — a `org.opencontainers.image.revision` do container em execução.
+2. **Worker** — `running` **e** `RestartCount` estável numa janela. O worker não tem
+   superfície HTTP, então crash-loop é invisível ao health da API: ele reiniciou **3342
+   vezes** enquanto todo deploy reportava verde.
+3. **Health** — `/v1/healthz` (liveness) **e** `/v1/healthz/ready` (readiness).
+
+Mais a **proveniência**: `/v1/version` lê `LOOPRAG_GIT_SHA` do **ambiente**, não da imagem.
+Sem reescrever essa chave, o container roda a imagem nova reportando o commit antigo — e como
+a imagem já bate, nada dispara a correção.
+
+### Endpoints que tornam o sistema legível
+
+| Rota | Papel | Retorna |
 |---|---|---|
-| `DEV_SSH_KEY` | secret | Private deploy key — the runner SSHes to the dev host with it |
-| `DEV_HOST` | variable | Dev host IP/DNS |
-| `OPENAI_API_KEY` | secret | Runtime key the worker needs; written into the host `.env` at deploy |
-| `GITHUB_TOKEN` | auto | Ephemeral — pushes to GHCR and pulls on the host; no PAT needed |
+| `GET /v1/version` | build info | `{name, version, git_sha, built_at, node}` do ambiente |
+| `GET /v1/healthz` | liveness | `200` incondicional; alvo do `HEALTHCHECK`. **Nunca toca o banco** |
+| `GET /v1/healthz/ready` | readiness | `200 ready` / `503 not_ready` — sonda o banco (`SELECT 1`, timeout 2 s) |
 
----
+Liveness é independente do banco de propósito: uma instabilidade do Postgres não pode
+reiniciar o processo. Readiness é o que um load balancer usa para parar de rotear.
 
-## Phase 7 — Cutting a release (human-gated)
+## Eval
 
-A tag is the release. It must come from `main`, and the merge into `main` is the **only**
-human gate — never auto-merged (Unbreakable Rule 4).
+`eval.yml.reference` **não é workflow ativo**, e o sufixo é o que impede o GitHub de carregá-lo:
+um `.yml` em `.github/workflows/` é parseado mesmo todo comentado e, sem a chave `on:`, vira
+*"Invalid workflow file"* permanente na aba Actions — um erro que não é erro treina o time a
+ignorar os que são.
 
-```bash
-# 1. roll [Unreleased] → [vX.Y.Z] in CHANGELOG, commit on develop
-# 2. open the release PR — a human reviews + merges
-gh pr create --base main --head develop --title "release: vX.Y.Z" --body-file notes.md
+O harness **já existe** (`packages/core/eval/`: `run-fixtures.ts`, `run-live.ts`,
+`scale-bench.ts`, mais baselines versionadas). O que falta é o gate: `pnpm eval` sai `EXIT=0`
+mas imprime de si mesmo *"DEMONSTRATION (rigged fixtures — NOT a production quality result)…
+validates the harness + metric math, not real pipeline quality"*. Como gate de PR seria um
+check verde que **não pode ficar vermelho por regressão**. O checklist para ativar está no
+topo do próprio arquivo.
 
-# 3. AFTER merge — tag the merge commit; the tag push builds + signs the release image
-git fetch origin main --tags
-git tag -a vX.Y.Z origin/main -m "Release vX.Y.Z"   # tags a commit, does not mutate main
-git push origin vX.Y.Z
-gh release create vX.Y.Z --title vX.Y.Z --notes-file notes.md
-```
+## Riscos abertos
 
-The `v*` push runs `publish.yml` → `image` builds `:X.Y.Z` + `:latest` with SBOM + keyless
-cosign; `deploy-dev` is **skipped** (ref isn't `develop`). Verify the dev host is untouched:
-`/v1/version` still shows the previous develop sha.
+| Risco | Estado |
+|---|---|
+| **`pnpm -r test` é flaky** — mitigado no release, **não corrigido** | Três execuções na mesma árvore: falhou em `core`, depois em `api` (`cache-logger-wiring`), depois passou inteiro; o teste da segunda passa 3/3 isolado. **Hipótese** (declarada como tal): `pnpm -r` roda pacotes em paralelo e cada um sobe seu pool de workers — contenção explica falhas que mudam de lugar, estado compartilhado não explicaria (o vitest isola por arquivo e nada aqui desliga isso). O `publish-npm` passou a usar `--workspace-concurrency=1`, porque lá um flake pode publicar 2 de 3 pacotes num registry onde a versão é imutável. No `ci.yml` fica como está: ruído, não artefato público. **Causa-raiz aberta** |
+| **Caminho OIDC não exercitado** | `dry_run` pula o publish, e um run real pularia também (as versões `0.0.0-rc.0` já estão no registry). Só será provado no próximo bump |
+| **Suíte de integração do core fora do gate** | 50 arquivos / 317 testes só no noturno |
+| **`build-publish` vendorizado** | Removível quando `loopscale` migrar para `getloopscale` |
+| **Ninguém vigia o vigia** — gate escrito, **ainda inerte** | `dev-version-drift.yml` compara `/v1/version` do host com o head SHA do último `publish` verde, de hora em hora. **Não dispara ainda:** workflow com `schedule` só roda a partir da default branch (`main`), e o arquivo está só em `workspace` — achado do `/review`. Ativa na promoção. Depois disso, ainda DETECTA sem avisar: falha o run e escreve no summary |
 
----
+## Gotchas — as falhas por trás das escolhas
 
-## Phase 8 — Keep the shared substrate healthy (org-level, once)
-
-Two fixes on the shared pieces every repo depends on. Do these once; they stop the whole
-fleet's builds from breaking.
-
-### a. Make the buildx cache non-fatal
-
-The GitHub Actions cache (`type=gha`) intermittently returns `BlobNotFound` on export —
-especially large `mode=max` exports on self-hosted runners. Cache is an optimization; its
-failure must never fail a build.
-
-```yaml
-# getloopscale/loop-runtime/.github/workflows/build-publish.yml — both build steps
-cache-to: type=gha,mode=max,ignore-error=true,scope=${{ inputs.image }}
-```
-
-### b. Bound the build host's disk
-
-Fat images (native deps: sharp, onnxruntime, tesseract) plus buildkit cache fill the disk
-within a few builds; a full disk fails `Set up job` with `No space left on device`. An
-hourly prune keeps it bounded.
-
-```cron
-# /etc/cron.d/docker-prune (on the build host)
-0 * * * * root /usr/bin/docker buildx prune -f --keep-storage=8GB >/dev/null 2>&1; /usr/bin/docker image prune -af >/dev/null 2>&1
-```
-
----
-
-## Gotchas — the failures behind these choices
-
-Every non-obvious rule above traces to a real failure while building looprag's pipeline.
-
-| Symptom | Cause | Fix |
+| Sintoma | Causa | Correção |
 |---|---|---|
-| `insufficient permission … .git/objects` (checkout dies) | A `container:` job ran `checkout` as root, leaving root-owned `.git/*` in the shared `_work` | Run the tool via `docker run` (Phase 2). Emergency: `chown -R runner:runner _work` |
-| `Bind for 0.0.0.0:5432 failed: port is already allocated` | Deploy recreated a pgvector that collided with a sibling on `:5432` | Pin the capability's pgvector to `POSTGRES_PORT` in the deploy `.env`; bring `pgvector` up in the same command |
-| `getaddrinfo pgvector` (DB unresolvable) | A failed recreate detached pgvector from the compose network | Let compose own all three services together (not `--no-deps`); the named volume keeps DB data |
-| `bash: scripts/deploy-dev.sh: No such file` (exit 127) | The script lives in the repo, not on the box yet | The *workflow* `git fetch` + `reset --hard $github.sha` **before** invoking the script (Phase 3) |
-| A `develop`-only `workflow_run` deploy never fires | `workflow_run` only runs from the **default** branch (`main`) | Make deploy a `needs: image` job inside `publish.yml`, gated on the branch |
-| Trivy blocks on 20 fixable HIGHs | Almost all in `npm`'s vendored deps, which the app (pnpm) never uses | `RUN rm -rf /usr/local/lib/node_modules/npm` in the runtime stage; `apk upgrade --no-cache`; bump pnpm; one irreducible finding → documented `.trivyignore` with a review date |
-| Release build fails `BlobNotFound` / `No space left on device` | GHA cache flakiness on `mode=max` export; build host disk full | Phase 8: `ignore-error=true` on cache + hourly disk prune |
+| Lint com 14 erros `no-unsafe-*` em código intocado | Regras type-aware sem `dist/` | Build **antes** do Lint |
+| `12× TS2307` no typecheck do mcp | `.d.ts` do sdk ausente num checkout limpo | Build antes do typecheck |
+| `FATAL ERROR: Ineffective mark-compacts` / exit 134 | Typecheck de `packages/api` estoura o teto de ~1 GB do V8 | `NODE_OPTIONS=--max-old-space-size=4096` |
+| `Bind for 0.0.0.0:5432 failed` | Porta fixa colidindo com serviço vizinho | `ports: [5432]` + resolver a porta em runtime |
+| `label "blacksmith-…" is unknown` em **todos** os arquivos | Falta `.github/actionlint.yaml` | Declarar a label em `self-hosted-runner.labels` |
+| Job `queued` com `runner_name` vazio | Repo não está numa organização, ou o GitHub App não está instalado na org **dona** do repo | Verificar `owner.type` e `orgs/<org>/installations` — o Migration Wizard **não** atesta isso |
+| `npm error EBADENGINE … npm@12.0.1` | `npm@latest` exige node ≥ 22.22.2; runner tem 22.22.0 | `npm@^11.5.1` |
+| `Unsupported URL Type "workspace:"` no consumidor | `npm pack` não reescreve o protocolo do pnpm | `pnpm pack` |
+| `Refusing to publish from a working tree` | `prepublishOnly` deliberado | `pnpm pack` + `npm publish <tarball>` |
+| `BlobNotFound` no cache buildx | Flakiness do cache GHA em `mode=max` | `ignore-error=true` no `cache-to` — cache é otimização, nunca correção |
+| `403` ao empurrar imagem com CI verde | Namespace GHCR do dono antigo | Atualizar `registry:`, composes, **e** o regexp do cosign |
+
+## Histórico
+
+A versão anterior deste documento (até 2026-07-28) descrevia:
+
+- um job `deploy-dev` fazendo SSH ao host com `secrets.DEV_SSH_KEY` — **removido** em CM7/F3;
+- registro manual de runner self-hosted por repo — **substituído** pela frota Blacksmith;
+- o reusable `getloopscale/loop-runtime/.github/workflows/build-publish.yml@develop` — **vendorizado**;
+- `runs-on: [self-hosted, linux, x64]` — **substituído** pela label literal;
+- `gh variable set DEV_HOST` e provisionamento de chave de deploy — **fora de contrato** para
+  um repositório publicável.
+
+Era o último lugar do repositório que ainda ensinava o padrão *push*: o workflow já estava
+corrigido e travado por teste, e o documento continuava instruindo o contrário. Um documento
+desatualizado sobre segurança não é neutro — ele é a instrução que a próxima pessoa segue.
 
 ---
 
-## Per-capability checklist
-
-Copy this into each new repo's onboarding issue.
-
-- [ ] **Runner** — `loopscale-ci-<repo>` registered & online on the build host
-- [ ] **CI** — integration + SAST on `[self-hosted, linux, x64]`; Postgres on ephemeral port; SAST via `docker run`; every `uses:` SHA-pinned
-- [ ] **publish.yml** — thin caller + `deploy-dev` job gated `if: github.ref == 'refs/heads/develop'`
-- [ ] **Deploy files** — `docker-compose.deploy.yml` (registry image + build-info env) & `scripts/deploy-dev.sh` (version gate + health gate)
-- [ ] **Endpoints** — `/v1/version`, `/v1/healthz`, `/v1/healthz/ready` wired, auth-exempt, in the OpenAPI contract
-- [ ] **Secrets/vars** — `DEV_SSH_KEY`, `DEV_HOST`, `OPENAI_API_KEY`; deploy pubkey on the host
-- [ ] **Dev host** — Compose stack present; capability's pgvector on a non-colliding `POSTGRES_PORT`
-- [ ] **Proof** — push to develop → all green → `/v1/version` shows the pushed sha; tag → release image published, `deploy-dev` skipped, dev unchanged
-
----
-
-*Source of truth: the workflows in `.github/`, the deploy files at the repo root, and the
-endpoints in `packages/api/src/server/handlers/` — all live in this repo. The org-level
-Phase-8 fixes are already applied in `getloopscale/loop-runtime`.*
+*Fonte da verdade: os arquivos em `.github/workflows/`, os handlers em
+`packages/api/src/server/handlers/` e o reconciliador em `loopscale-workspace/dev/looprag/`.
+Este documento descreve o que eles fazem; quando divergirem, eles ganham.*
