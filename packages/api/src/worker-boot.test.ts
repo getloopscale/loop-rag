@@ -13,6 +13,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Connector, SourceContent, SourceRef } from 'looprag/connectors';
 
+import type * as BreakerRegistryModule from './server/resilience/breaker-registry.js';
+import type { ExternalCallRecorder } from './server/resilience/external-call-metrics.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
   bootWorker,
@@ -21,6 +23,31 @@ import {
   connectorsEnabled,
   type BootWorkerDeps,
 } from './worker.js';
+
+/**
+ * v9-M3 review F-wire-4 — capture what `bootWorker` hands to `createBreakerRegistry`.
+ *
+ * Commit `7e5a4a6c` fixed wiring-triad pillar (c) on the WORKER path (the registry was
+ * being built with NO recorder, so an embeddings circuit opening during ingest was
+ * completely silent) and shipped with no test. The ingest integration test injects a stub
+ * registry with no recorder and calls `buildDefaultStageExecutor` directly, bypassing
+ * `bootWorker` entirely — so the one path that was actually broken was the one left
+ * unasserted, and the identical regression would recur silently.
+ *
+ * The real factory is still used; only the arguments are observed.
+ */
+const registrySpy = vi.hoisted(() => ({ configs: [] as { recorder?: ExternalCallRecorder }[] }));
+
+vi.mock('./server/resilience/breaker-registry.js', async (importActual) => {
+  const actual = await importActual<typeof BreakerRegistryModule>();
+  return {
+    ...actual,
+    createBreakerRegistry: (config: Parameters<typeof actual.createBreakerRegistry>[0] = {}) => {
+      registrySpy.configs.push(config);
+      return actual.createBreakerRegistry(config);
+    },
+  };
+});
 
 function makeLogFns(): NonNullable<BootWorkerDeps['logFns']> {
   return {
@@ -360,6 +387,52 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // Smoke check: at least one [worker]-tagged log fired.
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/\[worker\]/),
+    );
+  }, 30_000);
+});
+
+describe('bootWorker — ingest breaker observability (review F-wire-4)', () => {
+  it('test_worker_breaker_registry_reports_through_the_worker_log_sink', async () => {
+    registrySpy.configs.length = 0;
+    const logFns = makeLogFns();
+    const pool = makeFakePool();
+    const queue = makeFakeQueue();
+    const loadModules = vi.fn(() =>
+      Promise.resolve({
+        resolveQueue: () => queue,
+        resolvePool: () => pool,
+        createPostgresDocumentsRepository: () => ({}) as never,
+        createPostgresCheckpointsRepository: () => ({}) as never,
+      }),
+    );
+
+    await bootWorker({
+      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://stub' },
+      logFns,
+      exit: makeExitSpy(),
+      loadModules,
+    });
+
+    // (a) the worker built exactly one registry, and it was given a recorder.
+    expect(registrySpy.configs).toHaveLength(1);
+    const recorder = registrySpy.configs[0]?.recorder;
+    expect(recorder).toBeDefined();
+
+    // (b) — the load-bearing half. "A recorder is present" is the presence check this
+    // review exists to reject; what matters is that it reaches the worker's OWN log sink.
+    // The worker has no metrics HTTP surface, so that line is the only channel by which
+    // an operator can answer "when did the ingest embeddings circuit open?".
+    recorder?.record({
+      provider: 'openai-embeddings',
+      outcome: 'rejected_by_breaker',
+      attempt: 0,
+      max: 1,
+      latencyMs: 0,
+    });
+
+    expect(logFns.info).toHaveBeenCalledWith(
+      expect.stringContaining('external_call'),
+      expect.objectContaining({ provider: 'openai-embeddings', outcome: 'rejected_by_breaker' }),
     );
   }, 30_000);
 });

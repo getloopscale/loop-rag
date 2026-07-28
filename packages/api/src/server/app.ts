@@ -75,6 +75,7 @@ import { selectQueryRewriter } from './providers/query-rewriter-selection.js';
 import { selectReranker } from './providers/reranker-selection.js';
 import { createDispatchingRetriever } from './providers/retriever-selection.js';
 import { selectWebSearch } from './providers/web-search-selection.js';
+import { createBreakerRegistry, type BreakerRegistry } from './resilience/breaker-registry.js';
 import {
   createExternalCallRecorder,
   type ExternalCallRecorder,
@@ -140,6 +141,13 @@ export interface CreateAppOptions {
    * production uses.
    */
   readonly externalCallRecorder?: ExternalCallRecorder;
+  /**
+   * v9-M3 T2.2 (ADR D2/D3): the circuit-breaker registry guarding metered AI-provider
+   * calls. Absent → one is built here from env-overridable defaults. Injected by tests
+   * so the circuit can be driven deterministically (a production-tuned window would need
+   * a 30-second test), and so the SAME instance the app uses is assertable.
+   */
+  readonly breakerRegistry?: BreakerRegistry;
   /** Reserved for future readiness probe (per loopmem pattern). */
   readonly readinessProbe?: () => boolean;
   /**
@@ -367,7 +375,7 @@ function resolveCredentialVault(options: CreateAppOptions): CredentialVault | un
 }
 
 /** Build embedder → retriever → pipeline chain (CC extraction from createApp). */
-function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
+function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: BreakerRegistry): {
   retriever: Retriever | undefined;
   pipeline: Pipeline | undefined;
   reranker: Reranker;
@@ -377,7 +385,10 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
   // When LOOPKNOWLEDGE_CACHE=off the cache is a no-op → every get misses → the
   // decorator is a pass-through (today's behavior preserved).
   const embedder = createCachingEmbedder(
-    selectEmbedder(options.embedder !== undefined ? { explicit: options.embedder } : {}),
+    selectEmbedder({
+      ...(options.embedder !== undefined ? { explicit: options.embedder } : {}),
+      breakers,
+    }),
     cache,
   );
   // r4-api-hybrid-retrieval: pool-derived default is the strategy-dispatching
@@ -396,9 +407,13 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache): {
   );
   // M0: hoist the LlmProvider so the answer pipeline AND the groundedness grader
   // reuse the SAME instance (zero new deps).
-  const llmProvider = selectLlmProvider(
-    options.llmProvider !== undefined ? { explicit: options.llmProvider } : {},
-  );
+  // v9-M3 T2.2 — the REGISTRY is injected, never a resolved breaker: the tenant is only
+  // knowable per call (EC-1), and a resolved breaker here would compile while silently
+  // collapsing ADR D2's per-workspace circuit into the global one D2 rejected.
+  const llmProvider = selectLlmProvider({
+    ...(options.llmProvider !== undefined ? { explicit: options.llmProvider } : {}),
+    breakers,
+  });
   const grader = selectGrader(
     options.grader !== undefined ? { explicit: options.grader } : { llmProvider },
   );
@@ -475,8 +490,14 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // so healthz / openapi.json / 401 / 429 are all correlated + traced. Observe-
   // only; the tracer defaults to a no-op until an OTel SDK is registered at deploy.
   const tracer: Tracer = options.tracer ?? trace.getTracer('looprag-api');
+  // v9-M3 review F-dom-1 (BLOCKER): resolved ONCE, here, so every observe-only consumer
+  // below shares the same sink. The default used to live inline on this line only, and
+  // the external-call recorder further down took `options.logger` conditionally — so in
+  // the production boot path (`server.ts` passes no logger) the recorder's sink was
+  // `undefined` and every external-call outcome was counted in-process and then dropped.
+  const logger: Logger = options.logger ?? createJsonLogger();
   app.use('*', requestId());
-  app.use('*', observability({ logger: options.logger ?? createJsonLogger(), tracer }));
+  app.use('*', observability({ logger, tracer }));
 
   registerHealthzRoute(app);
   registerVersionRoute(app);
@@ -632,10 +653,33 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const cache = resolveCache({
     ...(options.cache !== undefined ? { explicit: options.cache } : {}),
     ...(options.pool !== undefined ? { pool: options.pool } : {}),
-    ...(options.logger !== undefined ? { logger: options.logger } : {}),
+    // The RESOLVED logger, not `options.logger` — same fix as the external-call recorder
+    // below (review F-dom-1). `server.ts` never sets `options.logger`, so the conditional
+    // spread handed `createPostgresCache` an `undefined` sink and its three failure
+    // warnings (`cache-store-pg.ts:48,67,80`) went nowhere: a PG cache failing every
+    // operation would degrade in total silence.
+    logger,
   });
+  // v9-M3 T1.2/T2.2 — the recorder and the breaker registry are built HERE, at the
+  // composition root, and injected downward (`architecture.md § 2` anti-pattern: service
+  // locator / global singletons resolved at runtime). They must precede
+  // `buildPipelineDeps`, because that is where the guarded LLM provider is constructed.
+  // The recorder shipped first (ADR D4): D4 forbids choosing a breaker threshold before
+  // the measurement that would justify it.
+  const externalCallRecorder =
+    options.externalCallRecorder ??
+    createExternalCallRecorder({
+      ...(options.tracer !== undefined ? { tracer: options.tracer } : {}),
+      // NOT `options.logger` — the resolved one. This module has no metrics backend and
+      // `snapshot()` has no non-test consumer, so this log line is the ONLY channel an
+      // operator can observe an external-call outcome on; taking it conditionally made
+      // the whole recorder a no-op wherever no logger was injected (review F-dom-1).
+      logger,
+    });
+  const breakerRegistry =
+    options.breakerRegistry ?? createBreakerRegistry({ recorder: externalCallRecorder });
   // Pipeline deps construction extracted for CC reduction (T1.3).
-  const { retriever, pipeline, reranker, embedder } = buildPipelineDeps(options, cache);
+  const { retriever, pipeline, reranker, embedder } = buildPipelineDeps(options, cache, breakerRegistry);
   registerChunksRoutes(app, chunksRepo, documentsRepo, embedder);
   // M9 semantic cache (ADR D3) — OFF by default. When LOOPKNOWLEDGE_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
@@ -646,16 +690,6 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const ANSWER_PROMPT_VERSION = 'v1';
   const answerLlmProvider = process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai';
   const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_VERSION}`;
-  // v9-M3 T1.2 (ADR D4) — the recorder is built at the composition root and injected,
-  // never resolved ambiently inside a handler (`architecture.md § 2` anti-pattern:
-  // service locator / global singletons). It ships BEFORE any breaker threshold exists
-  // because D4 forbids choosing a threshold before the measurement that justifies it.
-  const externalCallRecorder =
-    options.externalCallRecorder ??
-    createExternalCallRecorder({
-      ...(options.tracer !== undefined ? { tracer: options.tracer } : {}),
-      ...(options.logger !== undefined ? { logger: options.logger } : {}),
-    });
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a

@@ -95,7 +95,11 @@ export function createCockatielBreaker(config: CockatielBreakerConfig): CircuitB
     }),
   });
 
-  const report = (outcome: 'rejected_by_breaker' | 'unclassified', latencyMs: number): void => {
+  // Narrowed to the ONE outcome this adapter can produce. `unclassified` used to be
+  // reachable from here through the deleted fail-open wrapper; keeping it in the union
+  // would advertise an outcome no code path can emit (`answer-outcome.ts:31` remains its
+  // real producer, on the handler path).
+  const report = (outcome: 'rejected_by_breaker', latencyMs: number): void => {
     config.recorder?.record({
       provider: config.provider,
       outcome,
@@ -126,68 +130,35 @@ export function createCockatielBreaker(config: CockatielBreakerConfig): CircuitB
           // The call was SHED — the provider was never contacted. Re-thrown as the
           // domain's typed error so no caller has to know `cockatiel` exists.
           report('rejected_by_breaker', Date.now() - startedAt);
-          throw new BreakerOpenError(config.provider, toDomainState(policy.state));
+          // review F-api-5: the cooldown the circuit was CONFIGURED with rides along, so
+          // `Retry-After` follows `LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS` instead of a constant.
+          // Rounded UP — telling a client to come back early is the failure mode that
+          // amplifies load.
+          throw new BreakerOpenError(
+            config.provider,
+            toDomainState(policy.state),
+            Math.ceil(config.halfOpenAfterMs / 1000),
+          );
         }
+        // FAIL CLOSED, deliberately (v9-M3 review F-arch-4 / F-wire-5). Anything else
+        // propagates UNTOUCHED and the guarded call is never re-run.
+        //
+        // A `failOpenButReport` wrapper used to sit above this, re-running the call when
+        // it judged the error to be a fault of the guard rather than of the guarded call.
+        // It was deleted because it had no production trigger: `cockatiel` does not tag
+        // its internal errors, the only thing that ever threw the marker it looked for
+        // was a test double, and this adapter — whose docstring claimed it "marks such
+        // errors when it can" — never marked anything. So a real machinery fault would
+        // have counted toward OPENING the circuit anyway; the guard already failed closed
+        // on its own bug while a comment said otherwise.
+        //
+        // It is not re-implementable by inference either: the only signal available is
+        // "the error escaped before `fn` ran", and cancellation (`TaskCancelledError`
+        // from a parked half-open caller) has exactly that shape. Guessing wrong there
+        // would mean calling a paid vendor API after the caller had already cancelled —
+        // strictly worse than the outage the fail-open was meant to avoid.
         throw err;
       }
     },
   };
-}
-
-/**
- * Wrap a breaker so that a fault in the BREAKER itself fails OPEN — the call proceeds —
- * but is always REPORTED.
- *
- * The blueprint records three bare `catch` blocks in one reference that degrade to
- * fail-open silently. Silent is the problem, not fail-open: `error-handling.md § 5`
- * names the swallowed error as the anti-pattern precisely because nobody learns the
- * guard has stopped guarding. A `BreakerOpenError` is NOT an internal fault and passes
- * straight through — it is the breaker working.
- */
-export function failOpenButReport(
-  breaker: CircuitBreaker,
-  provider: string,
-  recorder?: ExternalCallRecorder,
-): CircuitBreaker {
-  return {
-    get state(): BreakerState {
-      try {
-        return breaker.state;
-      } catch {
-        return 'closed';
-      }
-    },
-    async execute<T>(fn: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
-      try {
-        return await breaker.execute(fn, signal);
-      } catch (err) {
-        if (err instanceof BreakerOpenError) throw err;
-        // Distinguish "the guarded call failed" (must propagate untouched) from "the
-        // guard machinery failed". Only the latter is fail-open, and it is recorded.
-        if (isInternalBreakerFault(err)) {
-          recorder?.record({ provider, outcome: 'unclassified', attempt: 0, max: 1, latencyMs: 0 });
-          return fn(signal ?? new AbortController().signal);
-        }
-        throw err;
-      }
-    },
-  };
-}
-
-/**
- * A fault raised by the breaker machinery rather than by the guarded call.
- *
- * Honestly heuristic: `cockatiel` does not tag its internal errors, so this recognises
- * the shape it would take — an error thrown before the guarded function was ever
- * invoked. `createCockatielBreaker` marks such errors when it can; anything else
- * propagates, because guessing wrong in the other direction would swallow a real
- * provider failure.
- */
-function isInternalBreakerFault(err: unknown): boolean {
-  return err instanceof Error && err.name === 'BreakerInternalError';
-}
-
-/** Marker an adapter (or a test double) raises to declare its own machinery broke. */
-export class BreakerInternalError extends Error {
-  override readonly name = 'BreakerInternalError';
 }

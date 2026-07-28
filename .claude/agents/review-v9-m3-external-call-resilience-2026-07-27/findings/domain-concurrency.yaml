@@ -1,0 +1,502 @@
+agent: review-v9-m3-external-call-resilience-domain-concurrency
+review_target: 88a3edea~1..HEAD for plan v9-m3-external-call-resilience
+domain: concurrency
+verdict_on_parking_contract: UPHELD (empirically, against cockatiel@4.0.0 source + a live harness)
+verdict_on_detector_override: OVERRIDE WAS CORRECT — see `override_assessment`
+
+domain_specific_patterns_checked:
+  - "half-open admission control (parking vs rejection) under concurrent callers"
+  - "probe liveness — hang vs fail vs success, and the absence of a half-open deadline"
+  - "cancellation composition: caller AbortSignal vs request deadline vs park"
+  - "shared mutable state in the breaker registry (keying, eviction, LRU re-insert)"
+  - "sliding-window failure accounting (rate vs count semantics; time-based aging)"
+  - "multi-replica / in-process state divergence (ADR D6)"
+  - "job-level retry (pg-boss retryDelay/backoff) vs breaker state"
+  - "pg-boss worker batchSize interaction with shared circuits"
+  - "typed-error boundary integrity across the adapter seam (Unbreakable Rule 8)"
+
+methodology: |
+  The central claim was NOT taken on trust from the plan or the implementation summary.
+  I read `node_modules/.pnpm/cockatiel@4.0.0/node_modules/cockatiel/dist/CircuitBreakerPolicy.js`
+  and `dist/breaker/SamplingBreaker.js` line by line, then wrote a throwaway vitest harness
+  against the REAL library (and against the REAL `createBreakerRegistry`) to confirm or refute
+  each reading empirically. Probe files were deleted after the run; the working tree is clean.
+  Two of my own hypotheses were REFUTED by that harness and are recorded as such below
+  (F-conc-1 was found only because a hypothesis failed; F-conc-8 is a finding I withdrew).
+
+central_claim_assessment:
+  claim: "cockatiel PARKS excess half-open callers on `state.decision.promise` rather than
+    rejecting them; exactly ONE paid call while the verdict is pending; a failed probe sheds
+    the parked callers without a second paid call."
+  status: UPHELD
+  mechanism: |
+    `CircuitBreakerPolicy.js:193-199` — when
+    `state.successes + state.failures + state.inFlight >= halfOpenSampling.calls`
+    the caller does `await state.decision.promise` and then RE-DISPATCHES via `this.execute()`.
+    `halfOpenSampling` defaults to `{calls: 1, threshold: 0}` (`:303`), and
+    `cockatiel-breaker.ts:89-96` does not override it — so the gate is exactly one probe.
+    On probe failure `recordHalfOpenFailure` (`:256-268`) satisfies
+    `failures(1) > threshold(0)*calls(1)` and calls `open()`, which resolves the deferred
+    (`:286-288`); the woken caller re-dispatches into the `Open` branch and gets
+    `BrokenCircuitError` (`:167-169`) — no provider contact.
+  empirical_confirmation: |
+    Live harness, real cockatiel@4.0.0: circuit tripped, cooldown elapsed, one slow failing
+    probe admitted, 5 concurrent callers arrived during the probe.
+      - paid provider invocations during the pending verdict: 0 (all 5 parked)
+      - after the probe failed: still 0 additional paid calls; all 5 rejected with
+        BrokenCircuitError.
+    The implementers' own tests assert the same invariant honestly and their code comment
+    (`breaker-registry.test.ts:118-124`) explicitly records that an earlier draft asserted
+    REJECTION and was corrected against the source. That is the correct claim, correctly
+    evidenced. No inflation found.
+  the_caveat_that_matters: |
+    The claim is true for probe-FAILS and probe-SUCCEEDS. It is silent on probe-HANGS,
+    which is the case where parking converts from a virtue into an availability hazard.
+    See F-conc-2 — that is the real gap behind the headline.
+
+override_assessment: |
+  The override of the 0.116 domain score was RIGHT, and not marginally so.
+  The breaker is shared mutable state with a deliberate race (half-open), an unbounded
+  wait set, a keyed registry with eviction, and a sliding window whose semantics turn out
+  not to match its own documentation. Two HIGH findings below are pure concurrency defects
+  that no generic architecture/test/wiring reviewer would surface: both required reading
+  third-party library internals and running an adversarial harness, not reading the diff.
+  A keyword-frequency detector cannot see this because the concurrency lives in cockatiel,
+  not in the changed files.
+
+findings:
+  - id: F-conc-1
+    severity: HIGH
+    file: packages/api/src/server/resilience/breaker-registry.ts
+    line: 101
+    plan_ref: "Top Risk #1 mitigation — 'a breaker that opens too eagerly CAUSES the outage
+      it exists to prevent'; ADR D4 (thresholds are starting points)"
+    domain_anchor: "cockatiel@4.0.0 dist/breaker/SamplingBreaker.js:96-120 (window rotation)"
+    summary: >-
+      `minimumRps` is a CALL-COUNT floor, not a RATE floor, and failure state never ages out
+      by elapsed time. The milestone's headline mitigation for Top Risk #1 does not hold on a
+      low-traffic provider: 30 failures spaced an HOUR apart still open the circuit.
+    evidence: |
+      The registry documents the guard as a RATE floor:
+
+        breaker-registry.ts:101-103
+          /** Below ~1 call/s the ratio is statistically meaningless; 3 failures out of 3 is a
+           *  100% failure ratio and would otherwise open the circuit. */
+          minimumRps: 1,
+
+        breaker-registry.ts:67-69
+          "The effective floor is `samplingDurationMs * minimumRps / 1000` calls in the window."
+
+      The arithmetic (30 calls) is right. "in the window" is WRONG. `SamplingBreaker.push()`
+      rotates the window ring only when a CALL arrives:
+
+        SamplingBreaker.js:104-110
+          push(success) {
+            const now = Date.now();
+            let window = this.windows[this.currentWindow];
+            if (now - window.startedAt >= this.windowSize) { window = this.rotateWindow(now); }
+
+      With no calls there is no rotation, therefore no aging. `rotateWindow` (`:96-103`)
+      subtracts only the single slot being recycled. So `currentFailures` is "the last 30
+      calls", regardless of how much wall-clock time they span.
+
+      Empirically confirmed against the REAL `createBreakerRegistry` with worker.ts's exact
+      config (`createBreakerRegistry({recorder})` — no threshold/minimumRps override):
+
+        test 1: 30 consecutive 503s -> opened after exactly 30. (matches the documented count)
+        test 2: 30 failures with `advanceTimersByTime(3_600_000)` BETWEEN each
+                (~0.0003 rps, three orders of magnitude below the "1 rps" floor)
+                -> circuit OPENED after 30. PASSED.
+        test 3: 29 failures, then 10 minutes idle (20x the 30s sampling window), then ONE
+                more failure -> circuit OPENED. Stale failures from 10 minutes ago were
+                still counted. PASSED.
+
+      This is how I found it: I hypothesised the opposite (that a sub-floor trickle could
+      never open) and wrote a test asserting `state === 'closed'`. The test FAILED, which is
+      what exposed the real semantics.
+    impact: >-
+      The stated protection against self-inflicted outage is weaker than documented, in the
+      dangerous direction. A quiet-but-flaky provider (a low-volume tenant, an off-peak
+      window, the `openai-embeddings` circuit on a trickle-ingest deployment) accumulates
+      failures that never expire, and eventually sheds traffic on evidence gathered across
+      hours. Because the circuit is per-(provider, workspace) for chat, a low-traffic tenant
+      is precisely the one most exposed.
+    recommended_action: >-
+      Correct the two comments to say "the last N calls, with NO time-based expiry" — the
+      current text asserts a safety property the library does not provide, which is the
+      Rule 3 concern. Then decide the real policy: if time-bounded shedding is wanted, the
+      breaker needs a periodic tick (or a `ConsecutiveBreaker` with an explicit reset), since
+      `SamplingBreaker` cannot age out an idle window. Add a regression test pinning the
+      count-not-rate semantics so a cockatiel upgrade that changes it is caught.
+
+  - id: F-conc-2
+    severity: HIGH
+    file: packages/api/src/server/resilience/cockatiel-breaker.ts
+    line: 123
+    plan_ref: "T2.1/T3.1 — bounded half-open admission; T0.2 ADR D1 (absolute deadline as a
+      ceiling, because 'a deadline that only cancels cooperatively is not a ceiling')"
+    domain_anchor: "cockatiel@4.0.0 dist/CircuitBreakerPolicy.js:194 — `await state.decision.promise`"
+    summary: >-
+      A half-open probe that HANGS parks every subsequent caller indefinitely, and a parked
+      caller's own AbortSignal does NOT free it. There is no deadline on the park and no
+      deadline on half-open. The ingest worker path has no outer race to compensate, so this
+      is an unbounded stall there. No test covers a hanging probe.
+    evidence: |
+      The park is not signal-aware. `CircuitBreakerPolicy.js:193-199`:
+
+        if (state.successes + state.failures + state.inFlight >= this.halfOpenSampling.calls) {
+            await state.decision.promise;                       // <-- no Promise.race(signal)
+            if (this.state === CircuitState.Closed && signal.aborted) {
+                throw new TaskCancelledError();
+            }
+            return this.execute(fn, signal);
+        }
+
+      The signal is consulted only AFTER the deferred resolves, and only in the Closed branch.
+      The deferred is resolved exclusively by `open()` (`:286-288`) or `close()` (`:297`),
+      both of which are driven by the probe settling. A probe that never settles therefore
+      parks its followers forever and pins the circuit in HalfOpen permanently.
+
+      Empirically confirmed (real cockatiel, harness): tripped the circuit, admitted a probe
+      returning `new Promise(() => {})` (never settles), then issued a caller with its own
+      AbortController. After `ac.abort()` + 100ms the caller had NOT settled; racing it
+      against a further 150ms timeout returned `STILL_PARKED`, and `p.state` was still
+      `HalfOpen`. The caller's cancellation was fully defeated by the park.
+
+      Blast radius is ASYMMETRIC across the two guarded paths:
+
+      (a) POST /v1/answers — PROTECTED. `answers.ts:395-414` wraps the pipeline in
+          `Promise.race([pipeline.answer(...), deadline.expired])`, so the HTTP caller is
+          released at the deadline regardless of the park. Residue is a leaked suspended
+          continuation + its closure, retained until the probe settles. This is exactly the
+          "a deadline that only cancels cooperatively is not a ceiling" reasoning in
+          `request-deadline.ts:66-69` paying off — the race is load-bearing here, not
+          decorative.
+
+      (b) INGEST WORKER (T3.1) — NOT PROTECTED. Three independent bounds are all absent:
+          - no deadline race: `worker-stage-executor.ts:226` is a bare
+            `await embedStage(...)`, and `openai-embedder.ts:296` passes only
+            `callOpts?.signal` into `guarded.execute`.
+          - no job-level expiry: `INGEST_SEND_OPTIONS` is `{retryLimit: 0}` only
+            (`queue.ts:67-69`); `expireInSeconds` is deliberately unset (documented as
+            ROADMAP-v9 M6's scope at `queue.ts:122-124`) — correct as an ownership call,
+            but it means nothing reaps a wedged ingest job.
+          - no client timeout at the composition root: `grep timeout` over
+            `server/providers/*.ts` and `server/app.ts` returns nothing, so
+            `clientOptions.timeout` is never set and the only bound is the vendor default
+            `OpenAI.DEFAULT_TIMEOUT = 600000` (`openai@6.42.0 client.js:695`) — which the
+            SDK's own docs warn is itself retried: "request timeouts are retried by default,
+            so in a worst-case scenario you may wait much longer than this timeout"
+            (`client.d.ts:81-82`).
+          The per-job cancel AbortController (`worker.ts:216`, threaded at `:296`) is the
+          documented way to cancel a document mid-flight — and it is silently inert while a
+          job is parked.
+
+      Test coverage: `breaker-registry.test.ts:113` covers probe-SUCCEEDS and `:151` covers
+      probe-FAILS. Neither covers probe-HANGS. `grep -rn "hang"` across the new resilience
+      suites returns only `breaker-openai.test.ts:68`, which is about the test's own timeout.
+    impact: >-
+      At `batchSize: 1` (the default) the wedge is roughly equivalent to the pre-breaker
+      behaviour, since a hung embed call stalls a sequential worker either way. At
+      `batchSize > 1` — an opt-in throughput knob (`worker.ts:451, 488-491`) — the breaker
+      makes it strictly WORSE: without it, N concurrent jobs each run their own SDK call and
+      each times out independently; with it, one probes and N-1 park with no timer of their
+      own, converting N independent bounded failures into a shared unbounded dependency on
+      one probe. Cancellation is defeated for all of them.
+    recommended_action: >-
+      Bound the probe inside the adapter — wrap the guarded fn in the already-promoted
+      `withTimeout` (`with-timeout.ts`) at `cockatiel-breaker.ts:123` so no probe can pin
+      half-open indefinitely, which fixes every parked caller at once and needs no cockatiel
+      change. Cheapest complementary hardening: set `clientOptions.timeout` where the
+      embedder/LLM clients are constructed so the vendor default is not the only ceiling.
+      Add the missing probe-hangs test.
+
+  - id: F-conc-3
+    severity: MEDIUM
+    file: packages/api/src/server/resilience/cockatiel-breaker.ts
+    line: 125
+    plan_ref: "T2.1 — 'Re-thrown as the domain's typed error so no caller has to know
+      `cockatiel` exists' (cockatiel-breaker.ts:126-127)"
+    domain_anchor: "rules/error-handling.md § 2 — errors are explicit and typed; distinguish
+      failure classes, never mask"
+    summary: >-
+      `TaskCancelledError`, a cockatiel-internal type, escapes the adapter and is then
+      misclassified downstream as a provider outage (503), polluting the very error-rate
+      metric T1.2 exists to measure.
+    evidence: |
+      A parked caller that wakes to a CLOSED circuit with its own signal already aborted
+      throws cockatiel's `TaskCancelledError` (`CircuitBreakerPolicy.js:195-197`) — a real
+      path whenever the probe succeeds after the caller's deadline fired.
+
+      The adapter converts only broken-circuit errors:
+
+        cockatiel-breaker.ts:124-132
+          } catch (err) {
+            if (isBrokenCircuitError(err)) { ...; throw new BreakerOpenError(...); }
+            throw err;            // <-- TaskCancelledError propagates raw
+          }
+
+      This defeats the file's own stated contract at `:126-127`. Downstream,
+      `wrapLlmError` (`openai-llm-provider.ts:138-151`) matches cancellation on
+      `e.name === 'AbortError'` only. `TaskCancelledError`'s name is not `AbortError`, and it
+      is neither `LlmProviderError`, `BreakerOpenError`, nor `OptionalDependencyMissingError`
+      — so it falls through to `throw new LlmProviderError('OpenAI completion failed', ...)`
+      and surfaces as 503 `llm_unavailable`.
+
+      Note the classifier itself would get this right if it saw the raw error — but it never
+      does, because the wrap happens first. `classify-failure.ts:79-83` deliberately lists
+      abort identities as ALWAYS terminal precisely to stop cancellation from counting, and
+      its own docstring (`:76-78`) names the failure mode: "Without it a slow-but-healthy
+      provider trips its own breaker via OUR deadline: a self-inflicted outage."
+    impact: >-
+      A caller cancellation is reported to the client as a provider failure (503 instead of
+      408/504) and, via `classifyAnswerFailureOutcome`, is counted as a provider outcome. That
+      inflates the per-provider error rate that ADR D4/plan Q2 says the breaker threshold must
+      later be derived from — so a measurement artefact would shift the threshold for a reason
+      unrelated to provider health. The handler is careful to exclude client disconnects from
+      the denominator (`answers.ts:468-471`); this path silently re-admits them.
+    recommended_action: >-
+      Add `TaskCancelledError` to the adapter's catch and re-throw it as the domain's
+      cancellation shape (or add `'TaskCancelledError'` to `ABORT_ERROR_NAMES` in
+      `classify-failure.ts:79-83` AND to `wrapLlmError`'s pass-through list). Prefer the
+      adapter: it keeps the cockatiel name confined to the one file that is meant to know it.
+
+  - id: F-conc-4
+    severity: MEDIUM
+    file: packages/api/src/server/resilience/breaker-registry.ts
+    line: 158
+    plan_ref: "ADR D2/D6 — bounded per-tenant registry; 'an OPEN circuit is never evicted
+      ahead of an idle CLOSED one'"
+    domain_anchor: "middleware/rate-limit.ts:27-43 (the cited in-repo eviction precedent)"
+    summary: >-
+      Eviction protects OPEN circuits but treats a closed-but-degraded circuit as disposable,
+      silently discarding accumulated failure state. Combined with F-conc-1's count semantics,
+      a circuit one failure short of opening is evicted exactly like a pristine one.
+    evidence: |
+      breaker-registry.ts:156-162
+        for (const [key, entry] of circuits) {
+          if (dropped >= excess) break;
+          if (entry.breaker.state === 'closed') { circuits.delete(key); dropped += 1; }
+        }
+
+      The guard is binary on `state`. Per F-conc-1 a circuit needs 30 counted failures to
+      open, so a circuit holding 29 failures is indistinguishable here from one holding zero.
+      The rationale comment (`:149-151`) reasons only about OPEN circuits — "state we paid
+      failures to learn" — but a closed circuit at 29/30 is the same paid state, one call
+      from mattering.
+    impact: >-
+      Bounded and scale-dependent, which is why this is MEDIUM not HIGH: `maxCircuits`
+      defaults to 10_000 (`:105`), so it requires either genuine tenant scale or a lowered
+      `LOOPKNOWLEDGE_BREAKER_MAX_CIRCUITS`. At the cap under tenant churn the breaker can be
+      systematically prevented from ever opening for anyone — the LRU head is by definition
+      the least-recently-used, and a tenant whose provider is failing intermittently is
+      exactly a low-traffic tenant that drifts toward the head between failures.
+    recommended_action: >-
+      Either evict on "closed AND zero accumulated failures" (needs a counter the port does
+      not currently expose), or accept and DOCUMENT the trade-off in the same comment that
+      already reasons about open circuits, so the next reader knows the case was considered
+      rather than missed. Documenting is sufficient at current defaults.
+
+  - id: F-conc-5
+    severity: LOW
+    file: packages/api/src/server/resilience/cockatiel-breaker.ts
+    line: 123
+    plan_ref: "T2.1 — bounded half-open admission"
+    domain_anchor: "cockatiel@4.0.0 dist/CircuitBreakerPolicy.js:269-274 (maybeCompleteHalfOpen -> close)"
+    summary: >-
+      On a SUCCESSFUL probe every parked caller is released simultaneously into a real call.
+      The wait set is unbounded and there is no admission ramp onto the just-recovered provider.
+    evidence: |
+      `close()` (`:292-301`) resolves the deferred once; all parked callers wake in the same
+      microtask drain and each re-dispatches into the now-Closed branch, issuing its own call.
+      Empirically: 5 parked callers -> exactly 5 concurrent paid calls the instant the probe
+      resolved (harness assertion `paid === before + 5` PASSED).
+
+      Nothing bounds the parked set. Each parked caller retains a suspended frame plus its
+      closure over `fn`/`signal` for the probe's whole duration.
+    impact: >-
+      Genuinely LOW and I want to be honest about why, rather than inflate it. The wait set is
+      bounded in practice by (arrival rate x probe latency), because callers arriving while the
+      circuit is OPEN are shed immediately and never park — only callers arriving during the
+      single probe do. The herd also lands on a provider that just answered successfully. The
+      memory concern only becomes real when the probe is slow or hangs, which is F-conc-2, and
+      fixing F-conc-2 bounds this too. This is the same trade `nango` conceded "for simplicity",
+      but parking is still the better choice than its unlimited concurrent probes.
+    recommended_action: >-
+      No code change recommended. Worth one line in the plan's Drawbacks so the herd is a
+      declared property rather than a surprise; if it ever bites, a bulkhead around the
+      guarded call is the standard remedy.
+
+  - id: F-conc-6
+    severity: LOW
+    file: packages/api/src/server/resilience/breaker-registry.ts
+    line: 22
+    plan_ref: "ADR D6 — in-process registry; 'each replica forms its own opinion, and a
+      restart forgets — is recorded in the plan's Drawbacks'"
+    domain_anchor: "cockatiel@4.0.0 dist/breaker/SamplingBreaker.js:76 (per-instance floor)"
+    summary: >-
+      The declared multi-replica drawback understates the effect: the `minimumRps` floor is
+      per-replica, so the failure budget before ANY shedding begins multiplies by the replica
+      count.
+    evidence: |
+      ADR D6's recorded cost is stated qualitatively ("each replica forms its own opinion").
+      Quantitatively, per F-conc-1 each replica independently requires 30 counted failures
+      (`SamplingBreaker.js:76`, `total < this.duration * this.minimumRpms`). Across N replicas
+      behind a load balancer, roughly N x 30 failures must occur before every replica sheds,
+      and a tenant's requests are spread across replicas, so per-replica accumulation is
+      slower than the aggregate failure rate suggests. Half-open probes also multiply: N
+      replicas each admit their own probe, so the "exactly ONE paid probe" guarantee is
+      per-process, not per-deployment.
+    impact: >-
+      Slower shedding and up to N paid probes per cooldown. Not a defect — it is the accepted
+      cost of ADR D6, which chose testability with sound reasoning — but the multiplier is the
+      operationally relevant number and is not written down.
+    recommended_action: >-
+      Add the multiplier to the plan's Drawbacks entry: "with N replicas the effective
+      pre-shed failure budget is N x the configured floor, and up to N probes are admitted per
+      cooldown." Tune `LOOPKNOWLEDGE_BREAKER_MIN_RPS` per deployment accordingly.
+
+  - id: F-conc-7
+    severity: LOW
+    file: packages/api/src/server/handlers/_internal/request-deadline.ts
+    line: 85
+    plan_ref: "T0.2 ADR D1 — the merged signal 'Carries WHICH of the two causes fired, so the
+      response is specific rather than a generic failure'"
+    domain_anchor: "rules/error-handling.md § 2 — distinguish failure classes"
+    summary: >-
+      The two cancellation sources race on the discriminator. When the deadline fires first
+      but the client disconnects before the listener runs, the cause is misattributed to the
+      client and a real deadline breach is not counted.
+    evidence: |
+      request-deadline.ts:82-86
+        const onMergedAbort = (): void => {
+          fail(new RequestAbortedError(clientSignal.aborted ? 'client_disconnected' : 'deadline_exceeded'));
+        };
+
+      `clientSignal.aborted` is read when the listener RUNS, not when the merged signal fired.
+      The merged controller aborts synchronously from the timer callback (`with-timeout.ts:39`),
+      but if the client disconnects in the same tick before `onMergedAbort` executes, the read
+      returns `true` and the deadline breach is reported as a disconnect.
+
+      Consequence at `answers.ts:465-474`: `clientGone` becomes true, so the
+      `outcome = 'deadline_exceeded'` assignment is skipped and the response is a bodyless 408
+      instead of a 504.
+
+      Correctly NOT a defect in the ordinary orderings — both are covered by tests
+      (`answers.test.ts:234` client-first -> 408, `:251` deadline-first -> 504). Only the
+      same-tick overlap is exposed.
+    impact: >-
+      Narrow. A deadline breach that coincides with a disconnect vanishes from the
+      `deadline_exceeded` counter, slightly under-reporting the metric T1.2 collects for
+      threshold calibration. No correctness or availability impact — the request is aborted
+      either way.
+    recommended_action: >-
+      Latch the cause at abort time rather than at listener time: record which source fired by
+      giving the timeout its own flag (set inside the `setTimeout` callback) and read that flag
+      in `onMergedAbort`, falling back to `clientSignal.aborted`.
+
+  - id: F-conc-8
+    severity: INFO
+    file: packages/core/src/domain/embedders/openai-embedder.ts
+    line: 241
+    plan_ref: "T3.1 — 'EmbedOptions carries no tenant, so every caller shares it; that limit
+      is declared, not hidden'; ADR D2 (per-tenant keying, rejecting a global circuit)"
+    domain_anchor: "packages/core/src/domain/resilience/classify-failure.ts:185-213"
+    summary: >-
+      A finding I INVESTIGATED AND WITHDREW. The embedder's per-provider (non-tenant) keying is
+      materially LOWER risk than the ADR D2 framing implies, because the failure classes that
+      can actually open that circuit are genuinely deployment-global.
+    evidence: |
+      The keying is real: `openai-embedder.ts:241` resolves
+      `for('openai-embeddings', UNKNOWN_WORKSPACE)`, so all tenants share one circuit —
+      structurally the global breaker ADR D2 rejected for chat.
+
+      I hypothesised the escalation path "one tenant's content-filter rejections open the
+      circuit for every tenant's ingest", and traced it. It DOES NOT EXIST. The content-filter
+      guard throws `new EmbedderError(msg, null, {...})` (`:285-293`) with `cause: null` and
+      the context as a third argument, NOT as `cause`. Walking that through
+      `explainExternalFailure` (`classify-failure.ts:185-213`): no abort identity; no `status`
+      / `statusCode` / `response.status` anywhere in the (single-element) cause chain; no
+      retryable network `code`; `'EmbedderError'` is not in `RETRYABLE_ERROR_NAMES`. Result:
+      `{class: 'terminal', matched: false}`. The breaker predicate is
+      `classifyExternalFailure(err) === 'retryable'` (`breaker-registry.ts:190`), so it never
+      counts. ADR D7 holds here.
+
+      What CAN open it — 408/429/5xx and socket-level codes (`:44-58, :201`) — are conditions
+      of the shared API key and shared org quota, i.e. genuinely global. Shedding globally for
+      a global condition is the correct behaviour, not a leaked tenant blast radius.
+    impact: >-
+      None identified. Recording this explicitly so the declared gap is not later re-litigated
+      from the ADR D2 wording alone, and so the reasoning (rather than the conclusion) is
+      available if `EmbedOptions` ever gains a tenant.
+    recommended_action: >-
+      No action. Optionally amend the comment at `:238-240` to say WHY the shared circuit is
+      acceptable here (the openable failure classes are key-global), not merely that the limit
+      is declared.
+
+surfaces_checked_and_clean:
+  - surface: "T0.2 eager `c.req.raw.signal` read"
+    result: CLEAN
+    detail: >-
+      `answers.ts:199` is the first statement of the handler, before body parse. The
+      `@hono/node-server@1.19.14` lazy-controller rationale is accurate — verified
+      `dist/index.mjs:117` (`this[abortControllerKey] ||= new AbortController()`) and the
+      no-op close handler at `:591-592`. It IS test-proven, not merely asserted:
+      `answers.test.ts:107` (`test_answers_propagates_client_disconnect_to_pipeline`) uses a
+      `withLazyClientSignal` harness and asserts the pipeline's received signal observes a
+      MID-FLIGHT disconnect — a lazy read fails that test. Both cancellation orderings are
+      pinned (`:234`, `:251`), plus listener-leak (`:264`) and timer hygiene (`:140`). This is
+      the strongest-tested part of the milestone.
+  - surface: "connector_sync job retry vs breaker state (T0.1)"
+    result: CLEAN — no interaction exists
+    detail: >-
+      `CONNECTOR_SYNC_SEND_OPTIONS` (`queue.ts:132-138`) is `retryLimit: 2, retryDelay: 30,
+      retryBackoff: true` -> 30s then 60s. The breaker registry is wired only onto the LLM
+      providers (`app.ts` / T2.2) and the ingest embedder (`worker.ts` / T3.1); connector sync
+      does not route through it, so there is no job-retry-vs-open-circuit interaction to get
+      wrong. Incidentally benign even if it did: `retryDelay: 30` matches `halfOpenAfterMs`
+      default 30_000, so a first retry would tend to arrive as the probe rather than into a
+      still-open circuit. The T0.1 fix itself is sound — it replaces pg-boss's `retryDelay: 0`
+      default, which was three back-to-back provider scans with zero spacing.
+  - surface: "pg-boss worker batchSize vs shared circuit state"
+    result: CLEAN at the default, contributes to F-conc-2 above the default
+    detail: >-
+      `batchSize` defaults to 1 (`worker.ts:471`), so ingest is sequential and only one call
+      touches the shared circuit at a time — no data race on breaker state. The registry is
+      correctly built ONCE per worker process and shared across per-job stage executors
+      (`worker.ts:822-835`, `worker-stage-executor.ts:74-82`), with an accurate rationale: a
+      per-job registry would never accumulate enough failures to open. That mirrors the
+      existing shared-token-bucket discipline. The only concurrency exposure is at
+      `batchSize > 1`, folded into F-conc-2.
+  - surface: "registry `for()` identity + LRU re-insert under concurrent first use"
+    result: CLEAN
+    detail: >-
+      `breaker-registry.ts:169-199` is synchronous end-to-end with no `await` between the
+      `circuits.get` miss and the `circuits.set`, so JS run-to-completion guarantees no
+      duplicate circuit for one key — there is no torn read to exploit. Delete-then-set for
+      recency is the correct idiom for Map insertion-order LRU. `breaker-registry.test.ts:350`
+      pins the identity property.
+  - surface: "external-call metrics counters under concurrency"
+    result: CLEAN
+    detail: >-
+      `external-call-metrics.test.ts:151` asserts exact counts under N concurrent records (no
+      lost update). Sound — the counters are plain synchronous increments in a single-threaded
+      runtime; no atomicity primitive is required or claimed.
+  - surface: "unidentified single-test flake in the core integration lane (per brief)"
+    result: NOT IDENTIFIED
+    detail: >-
+      I did not reproduce or isolate it, and I did not attempt a repeated-run campaign — it
+      was outside the concurrency surfaces I could reach without an `OPENAI_API_KEY`. Reporting
+      honestly rather than guessing: I have no candidate to offer.
+
+known_not_reflagged:
+  - "flaky packages/api/tests/contract/connectors.contract.test.ts (#144)"
+  - "coverage unmeasurable (#140)"
+  - "check_wiring.py broken (#137)"
+
+summary_counts:
+  BLOCKER: 0
+  HIGH: 2
+  MEDIUM: 2
+  LOW: 3
+  INFO: 1

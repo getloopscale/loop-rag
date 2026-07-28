@@ -19,6 +19,22 @@
  * evicted ahead of an idle CLOSED one, because evicting an open circuit silently resets
  * it to closed and un-sheds a provider we had already decided to stop calling.
  *
+ * ── The window has NO time bound (v9-M3 review F-conc-5) ────────────────────────────
+ * `SamplingBreaker.push()` rotates at most ONE window per call and only when a call
+ * arrives (`cockatiel@4.0.0/dist/breaker/SamplingBreaker.js`) — there is no timer and no
+ * catch-up loop, so elapsed wall-clock time never clears the ring on its own. The
+ * threshold below is therefore accurate about the ARITHMETIC ("half the calls failed")
+ * and wrong about the TIME BOUND: on a quiet tenant the window is effectively "the last
+ * N calls, however long they took". Measured, not inferred: 30 failures spaced ONE HOUR
+ * apart open a circuit configured with a 30-second window, pinned by
+ * `breaker-registry.test.ts > test_failures_do_not_age_out_by_time_over_a_quiet_tenant`.
+ *
+ * The consequence runs the wrong way round — the eager-open protection is weakest exactly
+ * where it matters most, on the low-traffic tenants `minimumRps` exists to protect. It is
+ * NOT fixed here: a real time bound needs a background sweeper per circuit, a mechanism
+ * the library does not offer and this milestone did not scope. Leaving a comment that
+ * asserted a safety property the library does not provide was the worse option.
+ *
  * ── Why in-process (ADR D6) ──────────────────────────────────────────────────────────
  * Deterministic time and a real external state store are mutually exclusive: the
  * Redis-backed reference cannot use fake timers, because the deadline lives in Redis and
@@ -28,10 +44,10 @@
  * replica forms its own opinion, and a restart forgets — is recorded in the plan's
  * Drawbacks with the metric that would detect it.
  */
-import type { CircuitBreaker } from 'looprag/resilience';
+import type { BreakerRegistry as BreakerRegistryPort, CircuitBreaker } from 'looprag/resilience';
 import { classifyExternalFailure } from 'looprag/resilience';
 
-import { createCockatielBreaker, failOpenButReport } from './cockatiel-breaker.js';
+import { createCockatielBreaker } from './cockatiel-breaker.js';
 import type { ExternalCallRecorder } from './external-call-metrics.js';
 
 /**
@@ -39,10 +55,14 @@ import type { ExternalCallRecorder } from './external-call-metrics.js';
  *
  * ONE shared circuit, deliberately — not a per-call throwaway, which would never
  * accumulate enough failures to open and would therefore be a breaker in name only.
+ *
+ * v9-M3 T2.2: re-exported from the domain rather than re-declared. Both sides need the
+ * literal — the core provider to resolve the key, this registry to bound it — and two
+ * copies would drift into two circuits that never meet.
  */
-export const UNKNOWN_WORKSPACE = '__unknown__';
+export { UNKNOWN_WORKSPACE } from 'looprag/resilience';
 
-export interface BreakerRegistry {
+export interface BreakerRegistry extends BreakerRegistryPort {
   /** The SAME instance for the same key — state is shared, which is the whole point. */
   for(provider: string, workspaceId: string): CircuitBreaker;
   /** Live circuit count. Exposed so the eviction bound is assertable. */
@@ -61,7 +81,9 @@ export interface BreakerRegistryConfig {
    * substituted default of `5 / (threshold * 1000)` rpms, which for `threshold: 0.5`
    * over a 30s window means 30 calls must be observed before the circuit can open at
    * all. Passing 0 to "turn it off" therefore turns it UP, silently. The effective floor
-   * is `samplingDurationMs * minimumRps / 1000` calls in the window.
+   * is `samplingDurationMs * minimumRps / 1000` OBSERVED CALLS — not "calls in the last
+   * `samplingDurationMs`", which is what that arithmetic looks like it means. See the
+   * module note on the missing time bound below.
    */
   readonly minimumRps?: number;
   readonly halfOpenAfterMs?: number;
@@ -90,8 +112,10 @@ export interface BreakerRegistryConfig {
  * traffic has been observed yet.
  */
 const DEFAULTS = {
-  /** 50% of calls failing over the window. Deliberately not tight — a breaker that
-   *  opens too eagerly CAUSES the outage it exists to prevent (Top Risk #1). */
+  /** 50% of the calls IN THE SAMPLE failing. Deliberately not tight — a breaker that
+   *  opens too eagerly CAUSES the outage it exists to prevent (Top Risk #1). "In the
+   *  sample" is not "in the last 30 seconds": see the module note on the missing time
+   *  bound. */
   threshold: 0.5,
   samplingDurationMs: 30_000,
   /** Below ~1 call/s the ratio is statistically meaningless; 3 failures out of 3 is a
@@ -174,22 +198,18 @@ export function createBreakerRegistry(config: BreakerRegistryConfig = {}): Break
       }
 
       evictIfNeeded();
-      const breaker = failOpenButReport(
-        createCockatielBreaker({
-          provider,
-          threshold,
-          samplingDurationMs,
-          minimumRps,
-          halfOpenAfterMs,
-          // ADR D7 wired in one line: a terminal failure (401/403/404/422) is neither
-          // retried NOR counted. This is the corpus bug we refuse to inherit.
-          countsAsFailure: (err) => classifyExternalFailure(err) === 'retryable',
-          isEnabled,
-          ...(config.recorder !== undefined ? { recorder: config.recorder } : {}),
-        }),
+      const breaker = createCockatielBreaker({
         provider,
-        config.recorder,
-      );
+        threshold,
+        samplingDurationMs,
+        minimumRps,
+        halfOpenAfterMs,
+        // ADR D7 wired in one line: a terminal failure (401/403/404/422) is neither
+        // retried NOR counted. This is the corpus bug we refuse to inherit.
+        countsAsFailure: (err) => classifyExternalFailure(err) === 'retryable',
+        isEnabled,
+        ...(config.recorder !== undefined ? { recorder: config.recorder } : {}),
+      });
       circuits.set(key, { breaker, lastUsedAt: now() });
       return breaker;
     },

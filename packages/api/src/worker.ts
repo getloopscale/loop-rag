@@ -818,12 +818,29 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v8 M4 — ONE shared embedding-rate token bucket, built at boot and injected into every
   // per-job stage executor so the rate ceiling is shared (not multiplied per job — review CONC-M4-02).
   const sharedTokenBucket = defaultBucket(deps.env);
+  // v9-M3 T3.1 — ONE breaker registry per worker process, built here at the composition
+  // root and shared across per-job stage executors. Per-job registries would give each
+  // job its own circuit, which could never accumulate enough failures to open.
+  const { createBreakerRegistry } = await import('./server/resilience/breaker-registry.js');
+  const { createExternalCallRecorder } = await import('./server/resilience/external-call-metrics.js');
+  // Pillar (c) of the wiring triad on the WORKER path: without a recorder the ingest
+  // breaker would open silently and an operator could not answer "when did the
+  // embeddings circuit for this deployment open?" — the exact blind spot ADR D4 exists
+  // to remove, and the one the reference corpus has universally. The worker has no
+  // metrics HTTP surface, so the readable channel here is the structured log line; the
+  // in-process counters are still there for a future scrape endpoint.
+  const sharedBreakerRegistry = createBreakerRegistry({
+    recorder: createExternalCallRecorder({
+      logger: { info: logger.info, warn: logger.info, error: logger.error },
+    }),
+  });
   const buildIngestHandler = (): ((job: IngestJobPayload) => Promise<void>) => {
     const executeStage = buildDefaultStageExecutor({
       pool,
       env: deps.env,
       logger,
       tokenBucket: sharedTokenBucket,
+      breakers: sharedBreakerRegistry,
       // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY: the wiki LINK-graph feed
       // (source_type='wiki') is the only remaining writer of the graph tables on this path
       // and has no flag of its own, so a conditional here would silently disable it.
