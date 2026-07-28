@@ -103,8 +103,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     });
 
     expect(exit).toHaveBeenCalledWith(1);
+    // #134: a recusa passou a vir de `validateBootEnvironment` — o MESMO guard que o
+    // entrypoint HTTP usa desde o v9-M1 —, e por isso a prosa mudou: a mensagem
+    // compartilhada tambem explica POR QUE o servico recusa subir sem banco.
+    //
+    // A assercao passou a ser sobre o CONTRATO (saiu 1, nomeou a variavel) e nao sobre
+    // a redacao. Prende-la a prosa exata quebraria o teste a cada melhoria de mensagem.
     expect(logFns.error).toHaveBeenCalledWith(
-      expect.stringMatching(/LOOPRAG_PG_URI required/),
+      expect.stringMatching(/LOOPRAG_PG_URI/),
+      expect.objectContaining({ variable: 'LOOPRAG_PG_URI' }),
     );
   });
 
