@@ -42,7 +42,23 @@ _DEFINITION_PATTERNS = (
     r"^\s*(?:async\s+)?def\s+{sym}\b",
     r"^\s*class\s+{sym}\b",
     r"^\s*export\s+default\s+(?:function|class)?\s*{sym}\b",
+    # #137 — re-export de barrel. `export { X } from './y'` PROPAGA o simbolo, nao o
+    # exercita: `computeScaleCurve` "passou" o pilar (a) com exatamente um "chamador",
+    # que era o proprio `index.ts` do pacote. Um barrel nao e consumidor.
+    r"^\s*export\s+{{[^}}]*\b{sym}\b[^}}]*}}\s*from\b",
+    r"^\s*export\s+\*\s+from\b",
 )
+
+# #137 — linhas de COMENTARIO. O segundo "chamador" de `communityReportHitRate` era um
+# comentario de documentacao.
+#
+# Direcao do erro, escolhida de proposito: contar um comentario como chamador produz um
+# PASS falso — o gate aprova codigo morto. Ignora-lo pode, no pior caso, reprovar um
+# simbolo cujo unico uso esteja comentado, o que e alarme falso sobre codigo que de fato
+# nao roda. (Contraste deliberado com a guarda de import da #131, onde ignorar
+# comentarios ESCONDIA o defeito e a direcao segura era a oposta. A regra nao e "sempre
+# inclua comentarios" — e "erre para o lado do alarme falso, nunca o da aprovacao falsa".)
+_COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*|#)")
 
 
 def _find_project_root(start: Path) -> Path:
@@ -71,9 +87,15 @@ def _is_definition_only(path: Path, symbol: str) -> bool:
     word_re = re.compile(rf"\b{re.escape(symbol)}\b")
     def_res = [re.compile(p.format(sym=re.escape(symbol)), re.MULTILINE) for p in _DEFINITION_PATTERNS]
 
-    occurrence_lines = {i for i, line in enumerate(text.splitlines()) if word_re.search(line)}
+    linhas = text.splitlines()
+    occurrence_lines = {
+        i for i, line in enumerate(linhas)
+        if word_re.search(line) and not _COMMENT_LINE_RE.match(line)
+    }
     if not occurrence_lines:
-        return False  # not really our file
+        # Ou o simbolo nao esta aqui, ou so aparece em comentario — nos dois casos este
+        # arquivo nao e chamador. `True` o exclui da contagem (#137).
+        return True
 
     definition_lines: set[int] = set()
     for dre in def_res:
@@ -184,18 +206,28 @@ def check_pillar_b_integration_test(project_root: Path, symbol: str, deferral_pa
             }
 
     # Search tests/integration/ for symbol references
+    # #137 — descoberta por glob, nao caminho fixo na raiz. Este e um monorepo pnpm: os
+    # testes vivem em `packages/{core,api}/tests/integration/`, e a busca so na raiz
+    # reprovava o pilar (b) de TODO simbolo, com o teste existindo. `**` cobre os dois
+    # layouts (single-package e workspace) sem precisar saber qual e.
     integration_dirs = []
     for tdir in TEST_DIR_NAMES:
         for idir in INTEGRATION_DIR_NAMES:
             candidate = project_root / tdir / idir
-            if candidate.exists():
+            if candidate.is_dir():
                 integration_dirs.append(candidate)
+            for nested in project_root.glob(f"*/*/{tdir}/{idir}"):
+                if nested.is_dir() and "node_modules" not in nested.parts:
+                    integration_dirs.append(nested)
+            for nested in project_root.glob(f"*/{tdir}/{idir}"):
+                if nested.is_dir() and "node_modules" not in nested.parts:
+                    integration_dirs.append(nested)
 
     if not integration_dirs:
         return {
             "pillar": "b_integration_test",
             "status": "FAIL",
-            "reason": "No tests/integration/ directory found in project",
+            "reason": "No tests/integration/ directory found in project (searched the root and every package/workspace level)",
             "recommended_action": "Create tests/integration/ AND add a test exercising the symbol, OR add ADR-DEFER-WIRING-B marker",
         }
 
