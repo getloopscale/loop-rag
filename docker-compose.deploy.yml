@@ -13,6 +13,23 @@ services:
       LOOPKNOWLEDGE_GIT_SHA: ${LOOPKNOWLEDGE_GIT_SHA:-unknown}
       LOOPKNOWLEDGE_VERSION: ${LOOPKNOWLEDGE_VERSION:-dev}
       LOOPKNOWLEDGE_BUILD_TIME: ${LOOPKNOWLEDGE_BUILD_TIME:-unknown}
+      # M13 fail-closed — LITERAL, sem interpolação, de propósito.
+      #
+      # Este arquivo é o override de DEPLOY: todo container que o usa está num host exposto à
+      # internet, e o host de dev é tratado como produção. Não existe caso legítimo de rodar
+      # aberto aqui, então não existe manopla para desligar: `${VAR:-true}` deixaria um `.env`
+      # com `=false` reabrir o colapso no Principal owner default sem que nada falhasse — e o
+      # `.env` é gitignored, escrito em runtime pela CI, fora de qualquer revisão. O invariante
+      # de segurança mora no arquivo versionado; a exceção, se um dia existir, passa por PR.
+      #
+      # `docker-compose.yaml` (base, dev local em localhost) segue sem a variável — ali o modo
+      # aberto é o default histórico e o serviço não está exposto.
+      LOOPKNOWLEDGE_REQUIRE_CREDENTIAL: "true"
+      # M12 bootstrap admin — este SIM vem do `.env` (é um secret, valor por deploy). O `.env` do
+      # host é lido por compose apenas para INTERPOLAÇÃO: sem esta linha a variável nunca chega ao
+      # processo do container e o deploy fica verde com o bootstrap desligado. Sem default: vazio
+      # ⇒ `bootstrapEnabled=false` (fail-closed por ausência), correto quando não há secret.
+      LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN: ${LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN:-}
   worker:
     image: ghcr.io/getloopscale/loop-rag:develop
     pull_policy: always
