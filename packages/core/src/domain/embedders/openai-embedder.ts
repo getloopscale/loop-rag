@@ -9,7 +9,7 @@
  *  - ADR D1: factory function returning `Embedder` interface (no class).
  *  - ADR D3: Matryoshka discrete dimensions per `MODEL_TO_DIMENSIONS`.
  *  - ADR D4: eager validation at construct + retry-with-jitter via
- *           internal `executeWithBackoff` (no external retry lib).
+ *           the vendor SDK's own retry (ADR D5 — no in-call retry layer).
  *  - ADR D5: openai bumped to `^6.41.0`; v6 supports edge runtimes natively.
  *  - ADR D6: terminology surface — `tiktoken` is WASM (not native binding);
  *           `openai` is `^6.41.0` (not `^4.77.0`); `@xenova/transformers`
@@ -19,7 +19,7 @@
  *
  * Edge-case absorptions in this file:
  *  - EC-1: runtime model whitelist check (TS narrows compile-time only).
- *  - EC-4: AbortError short-circuit lives in `_internal/execute-with-backoff`.
+ *  - EC-4: AbortError cancellation is propagated by the vendor SDK unwrapped.
  *  - EC-5: `client.embeddings.create({input, model, dimensions})` resolves
  *         to `{ data: Array<{ embedding: number[] }> }` — same shape as 4.x.
  *  - EC-6: re-encode-safe slice with bounded shrink loop to absorb tiktoken
@@ -29,8 +29,9 @@
 import { loadOptionalModule } from '../_internal/load-optional-module.js';
 import { createTiktokenTokenizer } from '../chunkers/tiktoken-tokenizer.js';
 import type { Tokenizer } from '../chunkers/types.js';
+import { PASS_THROUGH_BREAKER, UNKNOWN_WORKSPACE } from '../resilience/index.js';
+import type { BreakerRegistry } from '../resilience/index.js';
 
-import { executeWithBackoff } from './_internal/execute-with-backoff.js';
 import {
   MODEL_TO_DIMENSIONS,
   MODEL_TO_MAX_INPUT_TOKENS,
@@ -54,12 +55,15 @@ export interface OpenAIEmbedderOptions {
    * tokenizer. This is required by the R1.5 multi-consumer pattern where
    * a single tiktoken instance is shared across N embedders. */
   tokenizer?: Tokenizer;
-  /** Maximum retry attempts for transient failures. Default 3 (per ADR D4). */
-  maxRetries?: number;
-  /** Initial backoff in ms. Default 1000. */
-  initialBackoff?: number;
-  /** Backoff cap in ms. Default 64000. */
-  maxBackoff?: number;
+  /**
+   * v9-M3 T3.1 (ADR D2/D3) — OPTIONAL circuit-breaker registry. Absent → pass-through.
+   *
+   * The three former retry-tuning options (`maxRetries`, `initialBackoff`,
+   * `maxBackoff`) were REMOVED: they configured an in-call retry layer that no longer
+   * exists (ADR D5). The vendor's own retry is what survives, and it is tunable through
+   * `clientOptions.maxRetries` / `clientOptions.timeout`, which forward to the SDK.
+   */
+  breakers?: BreakerRegistry;
   /** Pre-constructed OpenAI-compatible client — injection point for tests + custom
    * configuration. When omitted, a default client reads `OPENAI_API_KEY`
    * from the environment. Structurally typed (see `OpenAIEmbedClient`), so a real
@@ -231,11 +235,10 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
   const tokenizer =
     opts.tokenizer ?? createTiktokenTokenizer({ encoding: MODEL_TO_TOKENIZER[model] });
 
-  const retryOpts = {
-    maxRetries: opts.maxRetries ?? 3,
-    initialBackoff: opts.initialBackoff ?? 1000,
-    maxBackoff: opts.maxBackoff ?? 64000,
-  };
+  // v9-M3 T3.1 — one circuit per embeddings provider. `EmbedOptions` carries no
+  // tenant, so every caller shares it; that limit is declared, not hidden behind an
+  // option nothing populates.
+  const guarded = opts.breakers?.for('openai-embeddings', UNKNOWN_WORKSPACE) ?? PASS_THROUGH_BREAKER;
 
   return {
     // R1.5.x F-arch-1 fix (ADR D1): expose provider + model identity at
@@ -257,7 +260,14 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
         truncateToLimit(t, model, tokenizer),
       );
 
-      return executeWithBackoff(async () => {
+      // ADR D5 applied after the per-SDK audit: the in-call retry layer is gone.
+      // `openai@6.42.0` retries 2× by default, honours `retry-after` /
+      // `retry-after-ms`, filters on 408/409/429/5xx and obeys the `x-should-retry`
+      // server override (`client.js:516-536`); its uncapped `Retry-After` (`:559`) is
+      // bounded by T0.2's absolute deadline. Audited, not assumed: idempotency-key
+      // generation is gated on `idempotencyHeader && method !== 'get'` (`:607`), NOT on
+      // `maxRetries > 0` — the stripe-node hazard does not apply here.
+      return guarded.execute(async (signal) => {
         const openai = await ensureClient();
         const response = await openai.embeddings.create(
           {
@@ -265,7 +275,7 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
             input: truncated,
             dimensions,
           },
-          callOpts?.signal ? { signal: callOpts.signal } : undefined,
+          { signal },
         );
         // R1.4 T0.4 / F-dom-3: defensive guard — OpenAI may return 200 with
         // fewer (or zero) embeddings on content-filter rejection. Without this
@@ -283,7 +293,7 @@ export function createOpenAIEmbedder(opts: OpenAIEmbedderOptions = {}): Embedder
           );
         }
         return response.data.map((d) => d.embedding);
-      }, retryOpts);
+      }, callOpts?.signal);
     },
 
     dispose() {

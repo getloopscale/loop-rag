@@ -6,18 +6,19 @@
  *  - D2 (REJECT universal-proxy abstraction; native impls per provider)
  *  - D3 (Matryoshka discrete dimensions for OpenAI; defaults to largest)
  *  - D4 (eager validation at construct time; custom retry-with-jitter via
- *       `_internal/execute-with-backoff.ts`; no external retry lib)
+ *       the vendor SDK's own retry policy; no in-call retry layer, v9-M3 ADR D5)
  */
 
 /** Caller-controlled options shared by `embed` and `embedBatch`. Single
- * forward-compatible field today (`signal`) — aligns with EC-4 AbortError
- * absorption in `_internal/execute-with-backoff.ts`. R1.4 retrieval will
- * thread a request-scope `AbortSignal` through this same shape. */
+ * forward-compatible field today (`signal`). R1.4 retrieval threads a
+ * request-scope `AbortSignal` through this same shape. */
 export interface EmbedOptions {
   /** Optional cancellation signal. When the signal aborts mid-flight, the
-   * underlying client throws an error with `name === 'AbortError'` which
-   * `executeWithBackoff` propagates WITHOUT retry (EC-4 absorption). The
-   * stub embedder is synchronous and ignores the signal. */
+   * underlying vendor client throws an error with `name === 'AbortError'`,
+   * which the adapters propagate UNWRAPPED and which the shared failure
+   * classifier treats as terminal — so a cancellation is never retried and
+   * never counts toward opening a circuit (v9-M3). The stub embedder is
+   * synchronous and ignores the signal. */
   signal?: AbortSignal;
 }
 

@@ -68,7 +68,7 @@ describe('the factories are lazy — importing a barrel never requires the peer'
 
 describe('an absent peer surfaces a typed, actionable error', () => {
   it('rejects the embedder call with OptionalDependencyMissingError naming openai', async () => {
-    const embedder = createOpenAIEmbedder({ moduleImporter: absentPeerImporter(), maxRetries: 1, initialBackoff: 1, maxBackoff: 2 });
+    const embedder = createOpenAIEmbedder({ moduleImporter: absentPeerImporter() });
 
     const error = await embedder.embedBatch(['hello']).catch((e: unknown) => e);
 
@@ -146,7 +146,7 @@ describe('concurrency — the memoised ensureClient cache slot is raced by desig
   it('rejects all 20 concurrent first callers with the typed error when the peer is absent', async () => {
     // Proves a failed load is not cached as a poisoned success, and that no caller
     // escapes with a raw ERR_MODULE_NOT_FOUND.
-    const embedder = createOpenAIEmbedder({ moduleImporter: absentPeerImporter(), maxRetries: 1, initialBackoff: 1, maxBackoff: 2 });
+    const embedder = createOpenAIEmbedder({ moduleImporter: absentPeerImporter() });
 
     const outcomes = await Promise.all(
       Array.from({ length: 20 }, () => embedder.embedBatch(['x']).catch((e: unknown) => e)),

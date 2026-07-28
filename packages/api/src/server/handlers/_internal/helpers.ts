@@ -7,6 +7,7 @@ import { EmbedderError } from '@usetheo/rag/embedders';
 import { LlmProviderError } from '@usetheo/rag/llm-providers';
 import { PipelineError } from '@usetheo/rag/pipeline';
 import { RerankerError } from '@usetheo/rag/rerankers';
+import { BreakerOpenError } from '@usetheo/rag/resilience';
 import { RetrieverError } from '@usetheo/rag/retrievers';
 import type { Context } from 'hono';
 import type PgBoss from 'pg-boss';
@@ -110,6 +111,14 @@ export async function tryCancelActiveJob(
 }
 
 /**
+ * Fallback `Retry-After` for a shed call whose error carries no cooldown.
+ *
+ * Matches the shipped `THEORAG_BREAKER_HALF_OPEN_MS` default, so the fallback and the
+ * configured value agree out of the box (review F-api-5).
+ */
+const DEFAULT_SHED_RETRY_AFTER_SECONDS = 30;
+
+/**
  * Map domain errors (EmbedderError, RetrieverError, LlmProviderError, PipelineError)
  * to HTTP responses. Returns undefined if the error is not a known domain error.
  * Extracted from duplicate catch blocks in retrievals.ts + answers.ts.
@@ -118,6 +127,33 @@ export function mapDomainErrorToResponse(
   c: Context,
   err: unknown,
 ): Response | undefined {
+  // v9-M3 T2.2 — a SHED call, ordered FIRST because it is the only branch here that did
+  // not contact anything: the provider was never asked. 429 rather than 503 is
+  // deliberate and required by the plan's Acceptance Criteria (status < 500): a 5xx says
+  // "we broke", and a caller's client library will often retry it immediately, which is
+  // precisely the traffic load-shedding exists to stop. 429 + Retry-After says "back
+  // off, come back later" — the reaction the breaker actually wants
+  // (`error-handling.md § 2` — errors are explicit and typed; § 3 — fail clear).
+  if (err instanceof BreakerOpenError) {
+    return c.json(
+      {
+        error: 'provider_circuit_open',
+        detail: err.message,
+        provider: err.provider,
+        state: err.state,
+      },
+      {
+        status: 429,
+        // review F-api-5: derived from the cooldown the circuit was configured with, not
+        // a constant. `DEFAULT_SHED_RETRY_AFTER_SECONDS` covers a `BreakerOpenError`
+        // raised by something other than the cockatiel adapter (a test double, a future
+        // adapter), so the header is never absent or `undefined`.
+        headers: {
+          'Retry-After': String(err.retryAfterSeconds ?? DEFAULT_SHED_RETRY_AFTER_SECONDS),
+        },
+      },
+    );
+  }
   if (err instanceof EmbedderError) {
     return c.json(
       { error: 'embedder_unavailable', detail: (err as Error).message },
