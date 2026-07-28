@@ -32,7 +32,6 @@ import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { makeCollectionRow } from '../_helpers/factories.js';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
 import type { Pool } from 'pg';
-import type { AsyncIterableIterator } from 'node:stream';
 import type { LoadedChunk } from '../../../src/domain/loaders/types.js';
 import type { ChunkedFragment } from '../../../src/domain/chunkers/types.js';
 import type { Loader } from '../../../src/domain/loaders/types.js';
@@ -48,8 +47,8 @@ function createTestLoader(): Loader<string> {
       const parts = input.split('---').map((p) => p.trim()).filter(Boolean);
       for (let i = 0; i < parts.length; i++) {
         yield {
-          sourceUri: 'inline://test',
-          chunkIndex: i,
+            // `LoadedChunk` e { text, meta }: `sourceUri` e `chunkIndex` pertencem a
+            // `LoadedChunkMeta` e ja estao la — estavam duplicados no topo (#139).
           text: parts[i]!,
           meta: { sourceUri: 'inline://test', chunkIndex: i },
         };
@@ -105,22 +104,22 @@ describeIntegration('pipeline e2e (R1.5 T4.1)', () => {
     const pool = await getPool();
     // Seed a collection for ingest to reference (FK constraint)
     const collection = makeCollectionRow();
-    collectionId = collection.id as string;
+    collectionId = collection['id'] as string;
     await pool.query(
       `INSERT INTO collections (id, name, description, is_default, context_aware, metadata_schema, pages_hosted_limit_monthly, pages_processed_limit_monthly, pages_hosted_limit_max, pages_processed_limit_max, limit_exceeded_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
-        collection.id,
-        collection.name,
-        collection.description,
-        collection.is_default,
-        collection.context_aware,
-        collection.metadata_schema,
-        collection.pages_hosted_limit_monthly,
-        collection.pages_processed_limit_monthly,
-        collection.pages_hosted_limit_max,
-        collection.pages_processed_limit_max,
-        collection.limit_exceeded_at,
+        collection['id'],
+        collection['name'],
+        collection['description'],
+        collection['is_default'],
+        collection['context_aware'],
+        collection['metadata_schema'],
+        collection['pages_hosted_limit_monthly'],
+        collection['pages_processed_limit_monthly'],
+        collection['pages_hosted_limit_max'],
+        collection['pages_processed_limit_max'],
+        collection['limit_exceeded_at'],
       ],
     );
   });

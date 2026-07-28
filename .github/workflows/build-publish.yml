@@ -67,6 +67,11 @@ permissions:
 jobs:
   build-publish:
     runs-on: ${{ fromJSON(inputs.runner) }}
+    # Sem isto o teto e o default do GitHub: 360 min de VM 8-vCPU cobrada por minuto. Este e o
+    # job mais caro do repo (buildx + double-build do gate Trivy + multi-arch opcional); um hang
+    # aqui sem teto proprio e a exposicao mais cara que o pipeline tem. Medido: releases levam
+    # ~160 s no caminho quente e ate ~15 min a frio com QEMU. 45 e folga larga sobre o observado.
+    timeout-minutes: 45
     env:
       # `secrets` is NOT allowed in step `if:` — lift the token to a job-level env so the
       # Docker Hub guards below can use `env.*` (valid in if/with). Stays masked in logs.
@@ -201,9 +206,18 @@ jobs:
         if: ${{ inputs.sign && inputs.verify }}
         env:
           IMAGE_REF: ${{ inputs.registry }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}
+        # A REF ESTA ANCORADA no regexp abaixo, e essa e a diferenca entre um guard e a
+        # aparencia de um. A identidade keyless deriva de repo + path do workflow + REF.
+        # Sem `refs/`, o padrao casa uma assinatura produzida por este mesmo workflow
+        # rodando de QUALQUER branch ou tag — que e exatamente o confused-deputy que este
+        # passo existe para barrar. `develop` e `refs/tags/v*` sao os unicos refs de onde
+        # o publish dispara.
+        #
+        # NAO coloque comentarios DENTRO da continuacao `\` abaixo: o shell encerra o
+        # comando no comentario e as flags seguintes viram comandos (SC2215).
         run: |
           cosign verify "$IMAGE_REF" \
-            --certificate-identity-regexp '^https://github\.com/usetheoai/theo-rag/\.github/workflows/build-publish\.yml@' \
+            --certificate-identity-regexp '^https://github\.com/usetheoai/theo-rag/\.github/workflows/build-publish\.yml@refs/(heads/develop|tags/v.+)$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
       # O digest e o UNICO identificador imutavel do que foi publicado, e ele ja e exportado como

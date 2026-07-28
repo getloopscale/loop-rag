@@ -77,7 +77,72 @@ class TypescriptDetector(BaseDetector):
                     allowlist_key="typescript|.|dead_code|auditor_output_malformed_knip",
                 )
             ]
-        return self._parse_knip_json(data, repo_root)
+        findings = self._parse_knip_json(data, repo_root)
+        return findings + self._detect_orphan_public_api(repo_root, findings)
+
+    def _detect_orphan_public_api(self, repo_root: Path, ja_achados: list[Finding]) -> list[Finding]:
+        """Segunda passada de D1: simbolos vivos APENAS por estarem publicados (#138).
+
+        knip trata cada subpath declarado em `exports` do package.json como entry point,
+        entao tudo alcancavel por `@usetheo/rag/eval` fica invisivel a primeira passada.
+        Medido no v9-M2: 8 modulos, ~773 LoC, 14 simbolos exportados com ZERO consumidores,
+        e /code-quality reportou PASS_WITH_CAVEATS sem um unico achado de dead code. Quanto
+        mais publico o orfao, menos o gate o enxergava — o inverso do que a golden rule
+        § 5 promete ("No exported symbol unreachable from a caller or a test").
+
+        A correcao NAO e parar de tratar o subpath como entry point. Publicar e um sinal
+        legitimo de API publica, e um simbolo publicado sem consumidor interno pode ser
+        deliberado — uma lib existe para ser usada de fora. O que estava errado era tratar
+        a publicacao como PROVA DE USO. Entao: roda D1 de novo com `--include-entry-exports`
+        (flag de primeira classe do knip — Regra 9, nada reimplementado) e reporta a
+        DIFERENCA numa categoria propria.
+
+        SOFT_CAP, nao HARD, de proposito: "vivo apenas por estar publicado" e um sinal para
+        um humano decidir, nao um defeito provado. Marcar como HARD reprovaria toda lib
+        cujo consumidor e externo ao repositorio.
+        """
+        cmd = ["npx", "--yes", "knip", "--reporter", "json", "--include-entry-exports"]
+        try:
+            result = subprocess.run(
+                cmd, cwd=str(repo_root), capture_output=True, text=True,
+                timeout=_KNIP_TIMEOUT_SEC, check=False,
+            )
+        except (FileNotFoundError, subprocess.SubprocessError, OSError):
+            # Silencioso de proposito: a primeira passada ja reportou indisponibilidade do
+            # knip se fosse o caso. Um segundo `auditor_unavailable` seria ruido duplicado.
+            return []
+        if result.returncode > 1:
+            return []
+
+        data, parse_finding = safe_parse_json(result.stdout, "knip")
+        if parse_finding is not None or not isinstance(data, dict):
+            return []
+
+        # A diferenca e o que importa: um simbolo que a passada 1 JA acusou esta morto por
+        # motivo proprio e ja tem um finding HARD. Reporta-lo de novo seria contar a mesma
+        # morte duas vezes, em severidades diferentes.
+        ja = {f.symbol_or_line for f in ja_achados}
+        orfas: list[Finding] = []
+        for export in data.get("exports", []) or []:
+            file_path = export.get("file", "<unknown>")
+            name = export.get("name", "<unknown>")
+            rel = self._safe_relative(file_path, repo_root)
+            chave = f"{name} @ {rel}"
+            if chave in ja:
+                continue
+            orfas.append(Finding(
+                detector="d1_dead_code",
+                language="typescript",
+                severity="SOFT_CAP",
+                file_path=rel,
+                symbol_or_line=chave,
+                message=(
+                    f"orphan public API: '{name}' has no consumer inside the repository and "
+                    f"is reachable only because a package.json `exports` subpath publishes it"
+                ),
+                allowlist_key=f"typescript|{rel}|orphan_public_api|{sanitize_symbol(name)}",
+            ))
+        return orfas
 
     def _find_self_package_name(self, changed_files: list[Path]) -> str | None:
         """Walk up from any changed file to find the repo's package.json#name.

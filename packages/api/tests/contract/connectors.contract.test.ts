@@ -394,30 +394,26 @@ describe('connectors routes (M12 T4.3)', () => {
     const collectionsRepository = createInMemoryCollectionsRepository();
     const col = await collectionsRepository.create('default', { name: 'c1' });
     // NO vault key configured at all — the web route must NOT require one.
-    const savedKey = process.env['CONNECTOR_VAULT_KEY'];
-    delete process.env['CONNECTOR_VAULT_KEY'];
-    try {
-      const app = createApp({ queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
-      const res = await app.request('/v1/connectors/web/connect', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ collection_id: col.id, seed_url: 'https://example.com/docs', max_depth: 3, max_pages: 100 }),
-      });
-      expect(res.status).toBe(201);
-      const body = (await res.json()) as Record<string, unknown>;
-      expect(body['provider_id']).toBe('web');
-      expect(body['workspace_id']).toBe('default');
-      const stored = await connectionsRepository.get('default', body['id'] as string);
-      // the config is stored PLAINTEXT with empty iv/tag (no encryption, no vault)
-      expect(stored?.credentials_iv).toBe('');
-      expect(stored?.credentials_tag).toBe('');
-      const cfg = JSON.parse(stored?.encrypted_credentials ?? '{}') as Record<string, unknown>;
-      expect(cfg['seedUrl']).toBe('https://example.com/docs');
-      expect(cfg['maxDepth']).toBe(3);
-      expect(cfg['maxPages']).toBe(100);
-    } finally {
-      if (savedKey !== undefined) process.env['CONNECTOR_VAULT_KEY'] = savedKey;
-    }
+    // #144: ambiente DECLARADO (`env: {}`) em vez de MUTADO. Antes: delete + restore
+    // de `process.env` num `finally` — estado global, anti-padrao de `testing.md § 6`.
+    const app = createApp({ env: {}, queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
+    const res = await app.request('/v1/connectors/web/connect', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ collection_id: col.id, seed_url: 'https://example.com/docs', max_depth: 3, max_pages: 100 }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body['provider_id']).toBe('web');
+    expect(body['workspace_id']).toBe('default');
+    const stored = await connectionsRepository.get('default', body['id'] as string);
+    // the config is stored PLAINTEXT with empty iv/tag (no encryption, no vault)
+    expect(stored?.credentials_iv).toBe('');
+    expect(stored?.credentials_tag).toBe('');
+    const cfg = JSON.parse(stored?.encrypted_credentials ?? '{}') as Record<string, unknown>;
+    expect(cfg['seedUrl']).toBe('https://example.com/docs');
+    expect(cfg['maxDepth']).toBe(3);
+    expect(cfg['maxPages']).toBe(100);
   });
 
   it('test_web_connect_requires_rag_write', async () => {
@@ -436,7 +432,7 @@ describe('connectors routes (M12 T4.3)', () => {
 
   it('test_web_connect_rejects_foreign_collection', async () => {
     const collectionsRepository = createInMemoryCollectionsRepository();
-    const app = createApp({ queue: makeFakeQueue(), collectionsRepository });
+    const app = createApp({ env: {}, queue: makeFakeQueue(), collectionsRepository });
     const res = await app.request('/v1/connectors/web/connect', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

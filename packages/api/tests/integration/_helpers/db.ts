@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import type { PoolClient } from 'pg';
 
 import { requireDbUrl } from './env.js';
 
@@ -37,6 +38,14 @@ export async function getPool(): Promise<Pool> {
     );
     _verified = true;
   }
+    // O lock de lane e tomado AQUI, na unica porta que todo teste de integracao
+    // atravessa — e nao em `truncateAll`. Motivo medido (#105/#146): tres arquivos
+    // fazem `TRUNCATE` cru sem passar por `truncateAll`, um deles em `workspaces`,
+    // e foi exatamente ele que continuou quebrando `collections` da outra lane
+    // depois que o lock so cobria `truncateAll`. Uma guarda que depende de cada
+    // autor lembrar de chama-la nao e uma guarda — e a mesma falha de meia-guarda
+    // fechada na #131.
+    await acquireLaneLock(_pool);
   return _pool;
 }
 
@@ -49,6 +58,94 @@ export async function getPool(): Promise<Pool> {
  * is ON DELETE CASCADE) so we are safe even if a test happened to insert
  * a document referencing the collection.
  */
+/**
+ * Lock consultivo que serializa uma LANE de integração inteira contra as outras (#105,
+ * #146). `fileParallelism: false` serializa arquivos dentro de uma lane; nada serializa
+ * `core` contra `api`, que compartilham este banco. Medido em 2026-07-28, com as duas
+ * lanes forçadas simultâneas: 30 falhas em core, 21 em api, 7 delas SQLSTATE 23503 —
+ * TRUNCATE de uma lane aterrissando no meio do seed da outra.
+ *
+ * O CI passa hoje porque `pnpm -r` ordena por dependência e api depende de core. Isso é
+ * proteção ACIDENTAL: some no dia em que essa dependência mudar. A exclusão pertence ao
+ * recurso disputado — o banco — e não ao executor de testes.
+ *
+ * Forma de dois inteiros (não o bigint) porque `pg_locks` expõe `classid`/`objid`
+ * diretamente assim, e o teste de contrato precisa poder AFIRMAR que o lock existe.
+ */
+export const LANE_LOCK_CLASS = 7203;
+export const LANE_LOCK_OBJ = 1990;
+
+let _lockClient: PoolClient | undefined;
+
+/**
+ * Toma o lock uma vez por processo e o mantém até `closePool()`. Idempotente.
+ *
+ * Bloqueia enquanto a outra lane roda — é o ponto inteiro. Por isso `hookTimeout` nas
+ * configs de integração acomoda a espera: um hook que espera acesso exclusivo ao banco
+ * está trabalhando, não travado.
+ *
+ * Locks consultivos são de sessão: se este processo morrer, o servidor libera sozinho.
+ */
+async function acquireLaneLock(pool: Pool): Promise<void> {
+  if (_lockClient !== undefined) return;
+  const client = await pool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1, $2)', [LANE_LOCK_CLASS, LANE_LOCK_OBJ]);
+  } catch (err) {
+    client.release();
+    throw err;
+  }
+  _lockClient = client;
+}
+
+async function releaseLaneLock(): Promise<void> {
+  const client = _lockClient;
+  if (client === undefined) return;
+  _lockClient = undefined;
+  // A conexão volta ao pool VIVA, então a sessão sobrevive e o lock com ela — o unlock
+  // explícito é obrigatório, não zelo. `release(true)` a destruiria como rede de
+  // segurança, mas destruir conexão a cada arquivo desperdiça o pool.
+  try {
+    await client.query('SELECT pg_advisory_unlock($1, $2)', [LANE_LOCK_CLASS, LANE_LOCK_OBJ]);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Restaura as linhas que as MIGRACOES estabelecem como invariante do schema, e que
+ * `TRUNCATE` apaga junto com os dados de teste (#105/#146, segundo defeito).
+ *
+ *   0003_workspace_isolation.sql  workspaces('default')  +  collections.workspace_id
+ *                                 DEFAULT 'default' NOT NULL
+ *   0004_workspace_members.sql    users('default-owner') +  workspace_users(default,…)
+ *
+ * `members-pg.integration.test.ts` trunca `workspaces` para testar a logica de membros e
+ * re-semeia apenas as SUAS proprias workspaces. A linha 'default' ficava destruida — e
+ * como `collections.workspace_id` cai nela por DEFAULT, todo `INSERT INTO collections`
+ * sem workspace explicito passava a violar FK. Medido: rodar a lane da api ANTES da de
+ * core quebra `schema-introspection` mesmo SEM concorrencia alguma. Nao era corrida; era
+ * dano que sobrevive ao lock.
+ *
+ * Chamado de `truncateAll` em vez de consertado dentro de `members-pg` de proposito: um
+ * conserto local depende de todo autor futuro lembrar de restaurar o que truncou. Aqui a
+ * baseline volta sozinha no proximo `beforeEach`, venha o dano de onde vier.
+ *
+ * Idempotente por `ON CONFLICT DO NOTHING` — custo desprezivel, e o preco de nao depender
+ * de disciplina.
+ */
+export async function restoreMigrationBaseline(pool: Pool): Promise<void> {
+  await pool.query(
+    "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
+  );
+  await pool.query(
+    "INSERT INTO users (id, email, name) VALUES ('default-owner', 'owner@default.local', 'Default Owner') ON CONFLICT (id) DO NOTHING",
+  );
+  await pool.query(
+    "INSERT INTO workspace_users (workspace_id, user_id, role) VALUES ('default', 'default-owner', 'owner') ON CONFLICT DO NOTHING",
+  );
+}
+
 /**
  * Postgres error codes for TRANSIENT lock contention. A `TRUNCATE ... CASCADE`
  * takes an ACCESS EXCLUSIVE lock; if an in-flight insert (e.g. a not-yet-drained
@@ -65,6 +162,7 @@ export async function truncateAll(): Promise<void> {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       await pool.query('TRUNCATE TABLE collections RESTART IDENTITY CASCADE');
+      await restoreMigrationBaseline(pool);
       return;
     } catch (err) {
       const code = (err as { code?: string }).code;
@@ -78,6 +176,7 @@ export async function truncateAll(): Promise<void> {
 }
 
 export async function closePool(): Promise<void> {
+  await releaseLaneLock();
   if (_pool !== undefined) {
     await _pool.end();
     _pool = undefined;
