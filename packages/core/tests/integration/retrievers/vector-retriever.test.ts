@@ -11,6 +11,7 @@ import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 /** Stub embedder returning a vector of arbitrary dimension. */
 function makeEmbedder(dim = EMBEDDINGS_DIM): Embedder {
   return {
+    provider: 'stub', model: 'stub',
     embed(text) {
       const v = new Array<number>(dim).fill(0);
       // Make it deterministic: seed by string length so the test can assert

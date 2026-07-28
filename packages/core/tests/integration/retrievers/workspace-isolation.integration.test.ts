@@ -58,7 +58,7 @@ async function seedChunkUnderWsB(): Promise<void> {
   const emb = makeEmbeddingRow(CHUNK, TEXT);
   await pool.query(
     "INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1, $2, $3, $4, $5, $6::vector)",
-    [emb.id, emb.chunk_id, emb.provider, emb.model, emb.dimensions, emb.vector],
+    [emb['id'], emb['chunk_id'], emb['provider'], emb['model'], emb['dimensions'], emb['vector']],
   );
 }
 

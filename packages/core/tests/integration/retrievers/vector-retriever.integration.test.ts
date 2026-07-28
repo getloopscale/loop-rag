@@ -51,13 +51,13 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_top_k_ordering — top_k=3 returns 3 chunks in score order', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha bravo'),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'charlie delta'),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'echo foxtrot'),
-      makeChunkRow(doc.id as string, collection.id as string, 3, 'golf hotel'),
-      makeChunkRow(doc.id as string, collection.id as string, 4, 'india juliet'),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha bravo'),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'charlie delta'),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'echo foxtrot'),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 3, 'golf hotel'),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 4, 'india juliet'),
     ];
     await seedCorpus(pool, collection, [doc], chunks);
 
@@ -76,12 +76,12 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_eq_real_pgvector — PRE-FILTER $eq narrows results', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', {
         metadata: { kind: 'header' },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'alpha', {
         metadata: { kind: 'body' },
       }),
     ];
@@ -101,15 +101,15 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_in_real_pgvector — $in returns matching subset', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'a', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'a', {
         metadata: { tag: 'x' },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'a', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'a', {
         metadata: { tag: 'y' },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'a', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'a', {
         metadata: { tag: 'z' },
       }),
     ];
@@ -136,18 +136,18 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     // it without error.
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', {
         metadata: { score: 0.8 },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'beta', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'beta', {
         metadata: { score: 0.3 },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'gamma', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'gamma', {
         metadata: { score: 'abc' },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 3, 'delta', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 3, 'delta', {
         metadata: {},
       }),
     ];
@@ -173,15 +173,15 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_and_or_real_pgvector — nested $and/$or composes', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'a', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'a', {
         metadata: { lang: 'en', kind: 'header' },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'a', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'a', {
         metadata: { lang: 'en', kind: 'body' },
       }),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'a', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'a', {
         metadata: { lang: 'pt', kind: 'header' },
       }),
     ];
@@ -209,11 +209,11 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     const pool = await getPool();
     const collA = makeCollectionRow();
     const collB = makeCollectionRow();
-    const docA = makeDocumentRow(collA.id as string);
-    const docB = makeDocumentRow(collB.id as string);
+    const docA = makeDocumentRow(collA['id'] as string);
+    const docB = makeDocumentRow(collB['id'] as string);
     const chunks = [
-      makeChunkRow(docA.id as string, collA.id as string, 0, 'shared text'),
-      makeChunkRow(docB.id as string, collB.id as string, 0, 'shared text'),
+      makeChunkRow(docA['id'] as string, collA['id'] as string, 0, 'shared text'),
+      makeChunkRow(docB['id'] as string, collB['id'] as string, 0, 'shared text'),
     ];
     await seedCorpus(pool, [collA, collB], [docA, docB], chunks);
 
@@ -221,19 +221,19 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     const params = RetrieveParamsSchema.parse({
       query: 'shared text',
       top_k: 10,
-      collection: collA.id as string,
+      collection: collA['id'] as string,
     });
     const out = await r.retrieve(params);
     expect(out).toHaveLength(1);
-    expect(out[0]?.document_id).toBe(docA.id);
+    expect(out[0]?.document_id).toBe(docA['id']);
   });
 
   it('integration_injection_safe_filter_value_real_pgvector — quote in filter value', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', {
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', {
         metadata: { author: "O'Brien" },
       }),
     ];
@@ -316,7 +316,7 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     await ensureHnswIndex(pool);
 
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     await seedThousandChunks(pool, collection, doc);
 
     // Smoke: retrieve still works against the seeded corpus. We do this
@@ -405,11 +405,11 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_ne_absent_key_matches_real_pgvector — $ne matches rows lacking the key', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { color: 'red' } }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: { color: 'blue' } }),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'alpha', { metadata: {} }), // absent key
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', { metadata: { color: 'red' } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'alpha', { metadata: { color: 'blue' } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'alpha', { metadata: {} }), // absent key
     ];
     await seedCorpus(pool, collection, [doc], chunks);
 
@@ -425,11 +425,11 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_not_absent_key_matches_real_pgvector — $not matches rows lacking the key', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { color: 'red' } }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: { color: 'blue' } }),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'alpha', { metadata: {} }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', { metadata: { color: 'red' } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'alpha', { metadata: { color: 'blue' } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'alpha', { metadata: {} }),
     ];
     await seedCorpus(pool, collection, [doc], chunks);
 
@@ -444,11 +444,11 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_not_operator_object_absent_key_matches — $not over {$gt} matches absent-key rows', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { score: 9 } }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: { score: 1 } }),
-      makeChunkRow(doc.id as string, collection.id as string, 2, 'alpha', { metadata: {} }), // absent score
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', { metadata: { score: 9 } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'alpha', { metadata: { score: 1 } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 2, 'alpha', { metadata: {} }), // absent score
     ];
     await seedCorpus(pool, collection, [doc], chunks);
 
@@ -465,10 +465,10 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
   it('integration_filter_eq_no_regression_real_pgvector — $eq still excludes absent-key rows', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const doc = makeDocumentRow(collection.id as string);
+    const doc = makeDocumentRow(collection['id'] as string);
     const chunks = [
-      makeChunkRow(doc.id as string, collection.id as string, 0, 'alpha', { metadata: { color: 'red' } }),
-      makeChunkRow(doc.id as string, collection.id as string, 1, 'alpha', { metadata: {} }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 0, 'alpha', { metadata: { color: 'red' } }),
+      makeChunkRow(doc['id'] as string, collection['id'] as string, 1, 'alpha', { metadata: {} }),
     ];
     await seedCorpus(pool, collection, [doc], chunks);
 
@@ -496,17 +496,17 @@ async function seedCorpus(
     await pool.query(
       `INSERT INTO collections (id, name, description, is_default, context_aware, metadata_schema, pages_hosted_limit_monthly, pages_processed_limit_monthly, pages_hosted_limit_max, pages_processed_limit_max, limit_exceeded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
-        c.id,
-        c.name,
-        c.description,
-        c.is_default,
-        c.context_aware,
-        c.metadata_schema,
-        c.pages_hosted_limit_monthly,
-        c.pages_processed_limit_monthly,
-        c.pages_hosted_limit_max,
-        c.pages_processed_limit_max,
-        c.limit_exceeded_at,
+        c['id'],
+        c['name'],
+        c['description'],
+        c['is_default'],
+        c['context_aware'],
+        c['metadata_schema'],
+        c['pages_hosted_limit_monthly'],
+        c['pages_processed_limit_monthly'],
+        c['pages_hosted_limit_max'],
+        c['pages_processed_limit_max'],
+        c['limit_exceeded_at'],
       ],
     );
   }
@@ -514,19 +514,19 @@ async function seedCorpus(
     await pool.query(
       `INSERT INTO documents (id, collection_id, status, current_step, name, external_id, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
-        d.id,
-        d.collection_id,
-        d.status,
-        d.current_step,
-        d.name,
-        d.external_id,
-        d.source_type,
-        d.source_uri,
-        d.size_bytes,
-        d.page_count,
-        d.chunk_count,
-        JSON.stringify(d.metadata),
-        d.errors, // text[] — pg driver handles JS array natively
+        d['id'],
+        d['collection_id'],
+        d['status'],
+        d['current_step'],
+        d['name'],
+        d['external_id'],
+        d['source_type'],
+        d['source_uri'],
+        d['size_bytes'],
+        d['page_count'],
+        d['chunk_count'],
+        JSON.stringify(d['metadata']),
+        d['errors'], // text[] — pg driver handles JS array natively
       ],
     );
   }
@@ -534,21 +534,21 @@ async function seedCorpus(
     await pool.query(
       `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
-        chunk.id,
-        chunk.document_id,
-        chunk.collection_id,
-        chunk.index,
-        chunk.text,
-        JSON.stringify(chunk.metadata),
-        chunk.token_count,
-        chunk.page_number,
-        chunk.section_title,
+        chunk['id'],
+        chunk['document_id'],
+        chunk['collection_id'],
+        chunk['index'],
+        chunk['text'],
+        JSON.stringify(chunk['metadata']),
+        chunk['token_count'],
+        chunk['page_number'],
+        chunk['section_title'],
       ],
     );
-    const emb = makeEmbeddingRow(chunk.id as string, chunk.text as string);
+    const emb = makeEmbeddingRow(chunk['id'] as string, chunk['text'] as string);
     await pool.query(
       `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1, $2, $3, $4, $5, $6::vector)`,
-      [emb.id, emb.chunk_id, emb.provider, emb.model, emb.dimensions, emb.vector],
+      [emb['id'], emb['chunk_id'], emb['provider'], emb['model'], emb['dimensions'], emb['vector']],
     );
   }
   void STUB_DIM; // keep import live (used by makeEmbeddingRow indirectly)
@@ -588,8 +588,8 @@ async function seedThousandChunks(
 
     for (let i = batchStart; i < batchEnd; i++) {
       const chunk = makeChunkRow(
-        doc.id as string,
-        collection.id as string,
+        doc['id'] as string,
+        collection['id'] as string,
         i,
         `chunk_${i}`,
       );
@@ -598,29 +598,29 @@ async function seedThousandChunks(
         `($${cp + 1}, $${cp + 2}, $${cp + 3}, $${cp + 4}, $${cp + 5}, $${cp + 6}, $${cp + 7}, $${cp + 8}, $${cp + 9})`,
       );
       chunkParams.push(
-        chunk.id,
-        chunk.document_id,
-        chunk.collection_id,
-        chunk.index,
-        chunk.text,
-        JSON.stringify(chunk.metadata),
-        chunk.token_count,
-        chunk.page_number,
-        chunk.section_title,
+        chunk['id'],
+        chunk['document_id'],
+        chunk['collection_id'],
+        chunk['index'],
+        chunk['text'],
+        JSON.stringify(chunk['metadata']),
+        chunk['token_count'],
+        chunk['page_number'],
+        chunk['section_title'],
       );
 
-      const emb = makeEmbeddingRow(chunk.id as string, chunk.text as string);
+      const emb = makeEmbeddingRow(chunk['id'] as string, chunk['text'] as string);
       const ep = embParams.length;
       embRows.push(
         `($${ep + 1}, $${ep + 2}, $${ep + 3}, $${ep + 4}, $${ep + 5}, $${ep + 6}::vector)`,
       );
       embParams.push(
-        emb.id,
-        emb.chunk_id,
-        emb.provider,
-        emb.model,
-        emb.dimensions,
-        emb.vector,
+        emb['id'],
+        emb['chunk_id'],
+        emb['provider'],
+        emb['model'],
+        emb['dimensions'],
+        emb['vector'],
       );
     }
 
