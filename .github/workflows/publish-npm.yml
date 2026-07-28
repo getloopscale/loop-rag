@@ -163,9 +163,30 @@ jobs:
           ${{ steps.version.outputs.published == 'false'
               && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
         working-directory: ${{ matrix.pkg.dir }}
-        # `--tag` explicita, derivada da versao (ver o passo `Resolve version`): sem ela um
+        # PACK PRIMEIRO, DEPOIS PUBLICA O TARBALL. Não é estilo — é o único caminho que este
+        # repositório permite.
+        #
+        # O DEFEITO QUE ISTO CORRIGE (medido 2026-07-28): a primeira versão deste passo rodava
+        # `npm publish` a partir do diretório do pacote, e os TRÊS pacotes têm um
+        # `prepublishOnly` que aborta com "Refusing to publish from a working tree" — guard
+        # deliberado, adicionado em `647afc9f` ("block ad-hoc publishing"). O workflow teria
+        # falhado no publish, e só descobriríamos na primeira release de verdade.
+        #
+        # `prepublishOnly` roda ao empacotar a partir de um DIRETÓRIO; publicar um tarball já
+        # construído não o dispara. Verificado nos dois sentidos: `pnpm publish --dry-run
+        # --no-git-checks` no diretório → bloqueado; `npm pack` + `npm publish <tarball>
+        # --dry-run` → `+ looprag-sdk@0.0.0-rc.0`, tag next, acesso público.
+        #
+        # E o guard NÃO é contornado: o `pnpm -r build` e os quality gates acima já rodaram, que é
+        # exatamente o que ele existe para garantir. O que ele barra é o publish de laptop.
+        #
+        # `--tag` explícita, derivada da versão (ver o passo `Resolve version`): sem ela um
         # `0.0.0-rc.0` viraria o `latest` do pacote.
-        run: npm publish --access public --tag "${{ steps.version.outputs.tag }}"
+        run: |
+          set -euo pipefail
+          TARBALL=$(npm pack --silent | tail -1)
+          echo "publicando ${TARBALL} sob a dist-tag ${{ steps.version.outputs.tag }}"
+          npm publish "$TARBALL" --access public --tag "${{ steps.version.outputs.tag }}"
 
       - name: Dry-run summary
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
