@@ -61,6 +61,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
       - name: Run semgrep
         # semgrep runs in a `docker run` (NOT a job-level `container:`). A container
         # job runs EVERY step — including actions/checkout — as root, leaving
@@ -73,7 +79,10 @@ jobs:
           # gate de SAST passa a verificar coisa diferente a cada run, com o codigo-fonte montado
           # dentro do container. O actionlint deste mesmo repo ja era fixado; a disciplina nao
           # pode valer para um scanner e falhar no outro.
-          docker run --rm -v "$PWD:/src" \
+          # `:ro` — o semgrep SCANEIA, nao escreve. Montar o workspace RW da a um scanner de
+          # terceiro (fixado por digest, mas ainda assim terceiro) permissao de escrita sobre o
+          # codigo que ele esta auditando, dentro do job que tem o checkout.
+          docker run --rm -v "$PWD:/src:ro" \
             semgrep/semgrep@sha256:b68f9b68483955b85042dac7b4533757779625a02dcf91e470da4c2df1b430be \
             semgrep scan \
               --config p/typescript \
