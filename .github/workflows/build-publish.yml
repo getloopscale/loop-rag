@@ -67,6 +67,11 @@ permissions:
 jobs:
   build-publish:
     runs-on: ${{ fromJSON(inputs.runner) }}
+    # Sem isto o teto e o default do GitHub: 360 min de VM 8-vCPU cobrada por minuto. Este e o
+    # job mais caro do repo (buildx + double-build do gate Trivy + multi-arch opcional); um hang
+    # aqui sem teto proprio e a exposicao mais cara que o pipeline tem. Medido: releases levam
+    # ~160 s no caminho quente e ate ~15 min a frio com QEMU. 45 e folga larga sobre o observado.
+    timeout-minutes: 45
     env:
       # `secrets` is NOT allowed in step `if:` — lift the token to a job-level env so the
       # Docker Hub guards below can use `env.*` (valid in if/with). Stays masked in logs.
