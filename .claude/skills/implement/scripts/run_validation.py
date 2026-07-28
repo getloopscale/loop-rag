@@ -159,7 +159,12 @@ def check_coverage(project_root: Path) -> dict[str, Any]:
     if not _has_package_json(project_root):
         return {"name": "coverage", "status": "SKIP", "reason": "package.json absent — pre-code phase"}
     if not _has_npm_script(project_root, "test:coverage"):
-        return {"name": "coverage", "status": "SKIP", "reason": "no 'test:coverage' script in package.json"}
+        # SKIP VISIVEL, com o motivo no relatorio — e o texto diz que o gate esta INERTE,
+        # nao que passou. Um gate que some em silencio e indistinguivel de um que aprovou,
+        # e foi exatamente esse o defeito (#140): a regra LOCKED afirmava enforcement de
+        # cobertura enquanto nenhum workspace tinha o script para rodar.
+        return {"name": "coverage", "status": "SKIP",
+                "reason": "GATE INERTE: nao existe script 'test:coverage' — nada foi medido"}
     result = _run_command(["npm", "run", "test:coverage", "--silent"], project_root, timeout=600)
     if result.get("exit_code") == 0:
         return {
