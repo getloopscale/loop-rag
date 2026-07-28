@@ -7,17 +7,23 @@
 # lane with an unreachable DB fail loudly instead of skipping green.
 name: Integration (Postgres)
 
+# DOIS JOBS, com gatilhos diferentes de proposito (padrao theo-memory):
+#
+#   integration       — Postgres real, SEM chave de provedor. Roda em todo PR/push.
+#   integration-live  — Postgres real MAIS `OPENAI_API_KEY`. So no noturno e sob demanda.
+#
+# POR QUE A SEPARACAO AQUI e diferente da do theo-memory. La o motivo foi custo: a suite chamava a
+# OpenAI de verdade a cada push (max 28,8 min medidos). Aqui o job barato NAO gasta nada com
+# provedor — medido em 2026-07-28, `grep OPENAI` nos workflows deste repo volta VAZIO, e todo teste
+# que toca a chave ou a estuba (`sk-test-never-used`), ou a anula (`OPENAI_API_KEY: undefined`), ou
+# se auto-pula (`it.skipIf`).
+#
+# O motivo aqui e COBERTURA, nao custo: esses `it.skipIf(!OPENAI_API_KEY)` nao rodam em lugar
+# NENHUM hoje — 4 arquivos (embedders/dogfood-gate, embedders/openai-embedder,
+# retrievers/dogfood-gate) passam verdes por SKIP, que e o pior verde que existe. O job noturno
+# lhes da o unico ambiente onde chegam a executar.
 on:
   pull_request:
-    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
-    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
-    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
-    paths-ignore:
-      - '.claude/**'
-      - '**/*.md'
-      - 'docs/**'
-      - 'knowledge-base/**'
-  push:
     branches: [develop, main]
     # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
@@ -27,6 +33,22 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'knowledge-base/**'
+  push:
+    branches: [develop]
+    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
+    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
+    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
+  # Noturno 03:00 UTC — a suite com provedor real roda uma vez por dia contra develop, nao por commit.
+  schedule:
+    - cron: '0 3 * * *'
+  # Escape hatch: rodar sob demanda (antes de um release, ao investigar uma regressao) sem esperar
+  # o noturno. O theo-rag nao tinha NENHUM `workflow_dispatch` nos gates de teste.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,10 +72,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # JOB BARATO — todo PR/push. Sem chave de provedor: nada aqui gasta com OpenAI.
   integration:
     name: integration (pgvector + test:integration)
-    # Self-hosted (theo-ci-runner) — GitHub-hosted minutes are billing-blocked
-    # for the org, so ubuntu-latest jobs never dispatch (they fail in seconds).
+    # Blacksmith (ROADMAP_CICD CM3). O comentario anterior ("self-hosted theo-ci-runner —
+    # GitHub-hosted minutes are billing-blocked") descrevia a frota ANTERIOR e ficou stale na
+    # migracao de 2026-07-28.
+    if: github.event_name != 'schedule'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     # Medido: max 5,4 min (pgvector + schema + test:integration). ~4x o observado.
     timeout-minutes: 20
@@ -112,5 +137,85 @@ jobs:
         # reproduction, issue #73).
         run: pnpm --filter @usetheo/rag run db:push:ci
 
+      # ESCOPO — honestamente limitado, e a limitacao e MEDIDA, nao suposta.
+      #
+      # Este passo roda SO `@usetheo/rag-api`. O pacote `@usetheo/rag` (core) tambem declara
+      # `test:integration` e carrega 50 arquivos / 317 testes que NENHUM workflow executa — a mesma
+      # classe de defeito que o theo-memory documentou no proprio `ci.yml` ("39 files / 302 tests
+      # passed locally and were never executed by CI").
+      #
+      # POR QUE NAO E CORRIGIDO AQUI: em 2026-07-28 a suite do core foi exercitada contra um
+      # Postgres local e o resultado foi INCONCLUSIVO (20 arquivos falharam em
+      # `password authentication failed`, ou seja, credencial do experimento — nao defeito do
+      # codigo). Promover uma suite nao verificada a gate BLOQUEANTE por commit e exatamente como
+      # se fabrica um gate cronicamente vermelho, que e um gate que ninguem le.
+      #
+      # Ela entra pelo job `integration-live` abaixo, que roda no noturno: se estiver quebrada,
+      # isso aparece todo dia sem travar PR algum — e ai vira trabalho com evidencia.
       - name: Run integration suite (real Postgres)
         run: pnpm --filter @usetheo/rag-api test:integration
+
+  # JOB CARO — schedule 03:00 UTC + workflow_dispatch. NUNCA por commit.
+  #
+  # DUAS COISAS que so existem aqui:
+  #   1. `OPENAI_API_KEY` — os `it.skipIf(!OPENAI_API_KEY)` de embedders/dogfood-gate,
+  #      embedders/openai-embedder e retrievers/dogfood-gate nao rodam em NENHUM outro lugar.
+  #      Um teste que passa por SKIP e um teste que nao existe, com aparencia de que existe.
+  #   2. `pnpm -r test:integration` — inclui o pacote core (50 arquivos) que o job barato omite.
+  #
+  # NAO E BLOQUEANTE por construcao: sendo `schedule`/`dispatch`, nao entra na lista de checks de
+  # nenhum PR. Se ficar vermelho, o vermelho e informacao — e a informacao que hoje falta.
+  integration-live:
+    name: integration-live (provedor real — noturno)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # Mais folga que o job barato: soma core + api, e as chamadas de provedor tem latencia de rede.
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      REQUIRE_INTEGRATION: "true"
+      # O unico ponto do pipeline onde a chave real e injetada. Ja existe nos secrets do repo
+      # (verificado por `gh secret list -R usetheoai/theo-rag` em 2026-07-28).
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Resolve Postgres URI (dynamic host port)
+        run: echo "THEORAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply schema (pgvector extension + tables)
+        run: pnpm --filter @usetheo/rag run db:push:ci
+
+      # `-r`, nao `--filter`: e o ponto inteiro deste job — cobrir o core alem da api.
+      - name: Run every integration suite (real Postgres + real provider)
+        run: pnpm -r test:integration
