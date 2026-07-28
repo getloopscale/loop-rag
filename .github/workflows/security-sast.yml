@@ -36,7 +36,7 @@ jobs:
     name: semgrep (TypeScript / OWASP)
     # Self-hosted (theo-ci-runner) — GitHub-hosted minutes are billing-blocked
     # for the org.
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","linux","x64"]') }}
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     # Medido: max 3,1 min (semgrep em container). A folga cobre o pull da imagem num runner frio.
     timeout-minutes: 15
     steps:
