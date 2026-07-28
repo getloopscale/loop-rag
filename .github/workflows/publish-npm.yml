@@ -8,9 +8,11 @@ name: publish-npm
 # ⚠️ PRÉ-REQUISITO MANUAL, FORA DESTE REPOSITÓRIO. O publish usa **trusted publishing por OIDC**
 # (sem segredo no caminho), e isso exige registrar o trusted publisher em npmjs.com para
 # `usetheoai/theo-rag` + `.github/workflows/publish-npm.yml`, para CADA um dos três pacotes. Sem o
-# registro não existe token OIDC para trocar e o publish falha na autenticação. Existe um
-# `NPM_TOKEN` nos secrets do repo, mas usá-lo seria divergir do padrão de propósito: o theo-memory
-# deliberadamente NÃO guarda segredo no caminho de publicação.
+# registro não existe token OIDC para trocar e o publish falha na autenticação. O `NPM_TOKEN`
+# que existia nos secrets deste repo foi APAGADO em 2026-07-28, depois que os trusted
+# publishers passaram a funcionar: um token de longa duração com direito de publish é
+# exatamente o que o trusted publishing veio eliminar, e mantê-lo teria precedência sobre o
+# OIDC sem ninguém perceber.
 #
 # ATÉ O REGISTRO EXISTIR, use `workflow_dispatch` com `dry_run: true` (o default) — ele empacota e
 # valida sem publicar, que é exatamente o que se quer para provar o workflow antes de ligá-lo.
@@ -117,11 +119,33 @@ jobs:
 
       # Os mesmos gates do CI, antes de publicar. Publicar algo que não passa no próprio gate do
       # repositório é como um pacote quebrado chega ao registry com o pipeline verde.
+      # `--workspace-concurrency=1` NO TESTE, e só nele. Não é zelo — é mitigação de um flake
+      # MEDIDO, e vale dizer o que ela é e o que não é.
+      #
+      # OBSERVADO em 2026-07-28, três execuções de `pnpm -r test` na mesma árvore:
+      #   run 1 → falhou em `packages/core`
+      #   run 2 → falhou em `packages/api` (cache-logger-wiring.contract.test.ts)
+      #   run 3 → passou inteiro
+      # E o teste da run 2, isolado, passa 3/3. Falha diferente a cada vez, não reproduzível
+      # sob demanda.
+      #
+      # HIPÓTESE, declarada como hipótese: `pnpm -r` roda pacotes em paralelo e cada um sobe seu
+      # próprio pool de workers do vitest — quatro suítes disputando o mesmo runner. Contenção
+      # explica falhas que mudam de lugar; estado compartilhado não explicaria, porque o vitest
+      # isola por arquivo e nenhuma config aqui desliga isso.
+      #
+      # O QUE ISTO NÃO É: uma correção. A causa-raiz segue aberta e registrada em `docs/`. O que
+      # muda é a EXPOSIÇÃO do caminho de release: com `fail-fast: false`, um flake aqui pode
+      # publicar dois dos três pacotes e deixar o terceiro fora — estado que ninguém consegue
+      # reproduzir depois, num registry onde a versão é imutável. Serializar custa alguns minutos
+      # num job que roda por tag; o outro lado da moeda custa uma release partida ao meio.
+      #
+      # Deliberadamente NÃO aplicado no `ci.yml`: lá um flake é ruído, aqui é artefato público.
       - name: Quality gates before publishing
         run: |
           pnpm -r lint
           pnpm -r typecheck
-          pnpm -r test
+          pnpm -r --workspace-concurrency=1 test
 
       - name: Resolve version and check the registry
         id: version
