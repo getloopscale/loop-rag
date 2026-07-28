@@ -124,14 +124,19 @@ describe('vendored build-publish', () => {
     const publishActive = activeLines(publish);
     const composeActive = activeLines(compose);
 
-    const writesToken = publishActive.some((l) =>
-      l.includes('THEORAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets.THEORAG_ADMIN_BOOTSTRAP_TOKEN }}'),
-    );
-
+    // CM7/F3 — QUEM PROVISIONA O SEGREDO MUDOU. Enquanto o deploy era push, o job `deploy-dev`
+    // gravava o token no `.env` do host a partir de `secrets.THEORAG_ADMIN_BOOTSTRAP_TOKEN`. Com o
+    // deploy pull o workflow nao toca no host, entao o token e provisionado UMA VEZ no `.env` pelo
+    // operador e o reconciliador o PRESERVA (ele so reescreve as tres chaves de proveniencia, por
+    // edicao cirurgica com troca atomica — reescrever o arquivo inteiro destruiria os segredos).
+    //
+    // Por isso este teste nao afirma mais nada sobre o workflow gravar o token: afirmar isso agora
+    // seria travar um contrato que deixou de existir. O que continua valendo — e e o que quebra em
+    // silencio se alguem mexer — e o repasse pelo compose.
     expect(
-      writesToken,
-      'o job de deploy nao grava THEORAG_ADMIN_BOOTSTRAP_TOKEN no .env do host — o bootstrap fica desligado (bootstrapEnabled=false) e o primeiro admin key nunca pode ser cunhado',
-    ).toBe(true);
+      publishActive.filter((l) => l.includes('THEORAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets')),
+      'publish.yml voltou a gravar o token no host — o deploy e pull; o workflow nao deve tocar no host',
+    ).toEqual([]);
 
     // O token e um SEGREDO (valor por deploy) → vem do `.env` e o compose tem de repassa-lo ao
     // servico `api` (o worker nao tem superficie HTTP).
@@ -160,6 +165,30 @@ describe('vendored build-publish', () => {
       publishActive.filter((l) => l.includes('THEORAG_REQUIRE_CREDENTIAL')),
       'o workflow grava THEORAG_REQUIRE_CREDENTIAL no .env — segunda fonte de verdade para um invariante que ja e literal no compose',
     ).toEqual([]);
+  });
+
+  // CM7/F3 — o deploy virou PULL. O runbook (Passo 7) proibe que um repo publicavel carregue IP,
+  // caminho, usuario ou chave SSH; o contrato entre o CI e o host passa a ser UMA coisa so: a tag
+  // da imagem. Um reconciliador no host converge para ela a cada 5 min.
+  //
+  // Este teste existe porque a regressao seria SILENCIOSA nos dois sentidos: alguem re-adiciona um
+  // job de deploy (e a chave volta aos secrets sem ninguem notar), ou o `publish` para de publicar
+  // a imagem (e o host converge para sempre para a mesma tag parada, reportando verde).
+  test('o publish PUBLICA a imagem e NAO faz deploy por SSH (F3 — deploy e pull)', () => {
+    const publish = read(PUBLISH);
+    const active = publish.split('\n').filter((l) => !l.trimStart().startsWith('#'));
+
+    for (const forbidden of ['DEV_SSH_KEY', 'ssh-keyscan', 'DEV_DEPLOY_DIR', 'deploy-dev.sh']) {
+      expect(
+        active.filter((l) => l.includes(forbidden)),
+        `publish.yml ainda referencia ${forbidden} — o deploy voltou a ser push, e a chave SSH volta ao CI de um repo que sera publico`,
+      ).toEqual([]);
+    }
+
+    expect(
+      active.some((l) => l.includes('uses: ./.github/workflows/build-publish.yml')),
+      'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
+    ).toBe(true);
   });
 
   test('o registry aponta para o namespace de destino', () => {
