@@ -58,10 +58,11 @@ function makeLogFns(): NonNullable<BootWorkerDeps['logFns']> {
 }
 
 function makeExitSpy(): NonNullable<BootWorkerDeps['exit']> {
-  // Cast through `unknown` — vi.fn cannot model the `never` return type
-  // directly, but the test never asserts on the return value; we only
-  // care that exit was called with the right code.
-  return vi.fn() as unknown as NonNullable<BootWorkerDeps['exit']>;
+  // #134 tornou o retorno de `exit` `void` (era `never`, porque o worker chamava
+  // `process.exit`). O cast atraves de `unknown` existia SO para contornar o `never`:
+  // `vi.fn()` nao consegue modelar um retorno que nunca acontece. Com `void` ele
+  // satisfaz o tipo direto — e o lint passou a acusar a assercao como superflua.
+  return vi.fn();
 }
 
 function makeFakePool(): Pool {

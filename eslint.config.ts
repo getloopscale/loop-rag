@@ -47,6 +47,16 @@ export default tseslint.config(
             'parameter so the unsafe schema cannot be reached. Need a different schema? Edit the ' +
             'facade and its lint exemption deliberately; do not add a second importer.',
         }],
+        // `paths` casa o especificador EXATO. `js-yaml/dist/js-yaml.mjs` resolve para o
+        // mesmo modulo, expoe o mesmo `DEFAULT_SCHEMA`, e passava pelos DOIS mecanismos —
+        // este e o teste de contrato (#131). `patterns` fecha o subpath; o `js-yaml` solto
+        // no grupo mantem a cobertura do exato caso a lista de `paths` mude.
+        patterns: [{
+          group: ['js-yaml', 'js-yaml/*'],
+          message:
+            'Subpath de js-yaml e o mesmo modulo por outra porta — use a fachada ' +
+            'parseYamlSafely (issue #128/#131, ADR D3/D4).',
+        }],
       }],
     },
   },
