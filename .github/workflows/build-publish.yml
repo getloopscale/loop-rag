@@ -154,7 +154,15 @@ jobs:
 
       - name: Keyless sign by digest (release only)
         if: ${{ inputs.sign }}
-        run: cosign sign --yes "${{ inputs.registry }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}"
+        # A referência da imagem passa por `env:` em vez de ser interpolada direto no `run:`.
+        # Interpolação `${{ }}` é substituída no SHELL antes da execução: um valor com aspas ou
+        # `;` viraria comando. Aqui os valores vêm do nosso próprio publish.yml versionado e de
+        # um digest sha256 — mas a barreira custa quatro linhas e vale por construção, não por
+        # confiança na origem. Um input de `workflow_call` é, por definição, controlado pelo
+        # CALLER, e o conjunto de callers muda sem que este arquivo mude.
+        env:
+          IMAGE_REF: ${{ inputs.registry }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE_REF"
 
       # Confused-deputy guard (EC-2): accept ONLY signatures produced by THIS workflow
       # (path-pinned) via the GitHub OIDC issuer.
@@ -165,7 +173,9 @@ jobs:
       # produzida por outro workflow, que é exatamente o ataque que este guard existe para barrar.
       - name: Verify the signature (identity-pinned)
         if: ${{ inputs.sign && inputs.verify }}
+        env:
+          IMAGE_REF: ${{ inputs.registry }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}
         run: |
-          cosign verify "${{ inputs.registry }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}" \
+          cosign verify "$IMAGE_REF" \
             --certificate-identity-regexp '^https://github\.com/usetheoai/theo-rag/\.github/workflows/build-publish\.yml@' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
