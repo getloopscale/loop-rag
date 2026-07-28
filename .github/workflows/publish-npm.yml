@@ -1,0 +1,244 @@
+name: publish-npm
+
+# TRÊS pacotes publicáveis (`private: false`) e NENHUM caminho de release: todo workflow deste repo
+# builda, testa ou publica a IMAGEM, e nada nunca chegou ao npm. Espelha o `publish-npm.yml` do
+# theo-memory, com uma diferença estrutural — lá é um pacote, aqui são três, com formatos
+# diferentes; por isso matriz e não cópia.
+#
+# ⚠️ PRÉ-REQUISITO MANUAL, FORA DESTE REPOSITÓRIO. O publish usa **trusted publishing por OIDC**
+# (sem segredo no caminho), e isso exige registrar o trusted publisher em npmjs.com para
+# `usetheoai/theo-rag` + `.github/workflows/publish-npm.yml`, para CADA um dos três pacotes. Sem o
+# registro não existe token OIDC para trocar e o publish falha na autenticação. Existe um
+# `NPM_TOKEN` nos secrets do repo, mas usá-lo seria divergir do padrão de propósito: o theo-memory
+# deliberadamente NÃO guarda segredo no caminho de publicação.
+#
+# ATÉ O REGISTRO EXISTIR, use `workflow_dispatch` com `dry_run: true` (o default) — ele empacota e
+# valida sem publicar, que é exatamente o que se quer para provar o workflow antes de ligá-lo.
+#
+# VERSÕES E TAGS SÃO DESACOPLADAS, como no theo-memory: a tag rastreia o release do produto (a
+# imagem), enquanto cada `package.json` carrega a sua. Este workflow não deriva versão de tag —
+# publica o que o `package.json` declara e PULA quando aquela versão já está no registry.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Empacota e valida, mas NÃO publica"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  # Trusted publishing (OIDC): o npm troca este token de identidade efêmera por autorização de
+  # publish. Sem esta permissão não existe token OIDC para trocar.
+  id-token: write
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  # `false`, não `true`: cancelar um publish pela metade pode deixar um dos três pacotes no
+  # registry e os outros dois fora — estado que ninguém consegue reproduzir depois.
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ matrix.pkg.name }}
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 20
+    strategy:
+      # `fail-fast: false`: se o `core` falhar, ainda quero saber se sdk e mcp estão sãos. Com
+      # fail-fast, um defeito num pacote esconde o estado dos outros dois.
+      fail-fast: false
+      matrix:
+        pkg:
+          # `require` = caminhos que TÊM de estar no tarball. Os três formatos são diferentes e a
+          # diferença é real, não descuido: `@usetheo/rag` publica TypeScript de `src/` (seu
+          # `exports` aponta para `./src/index.ts`, e é por isso que a suíte de integração não
+          # precisa de build), enquanto sdk e mcp publicam `dist` compilado. Uma checagem genérica
+          # por `dist/` reprovaria o core por estar certo.
+          - { name: '@usetheo/rag',     dir: packages/core, require: 'src/index.ts' }
+          - { name: '@usetheo/rag-sdk', dir: packages/sdk,  require: 'dist/index.js,dist/index.d.ts' }
+          - { name: '@usetheo/rag-mcp', dir: packages/mcp,  require: 'dist/index.js,dist/index.d.ts' }
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        # v6.5.0, o MESMO pin do theo-memory — e a versão importa aqui, não é zelo. O
+        # `theo-memory` fixou exatamente esta SHA no commit que introduziu o OIDC (`cef32ee1`,
+        # "prepara publish no npm por OIDC, eliminando o token de longa duracao"), e o motivo é o
+        # `.npmrc` que esta action escreve: `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`.
+        # Sem a variável definida — que é o caso aqui, de propósito, porque não guardamos token —
+        # uma versão antiga deixa a linha de auth vazia e o npm tenta autenticar por token em vez
+        # de cair no trusted publishing. O sintoma seria um 401 no publish com o OIDC
+        # corretamente configurado do outro lado, que é dos erros mais caros de diagnosticar.
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          # `22`, e NÃO o `22.14` do theo-memory. Copiar aquele pin quebraria este repo: o
+          # `package.json` declara `engines.node >= 22.19.0` e o `.npmrc` tem `engine-strict=true`,
+          # então 22.14 falharia no próprio install. Alinhar o padrão é alinhar a ACTION (que é o
+          # que decide o caminho de auth), não o runtime que cada produto exige.
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # O Node 22 embarca npm 10.x, e trusted publishing exige >= 11.5.1. Sem este passo o publish
+      # por OIDC simplesmente não é tentado — cai no caminho de token e falha por falta dele.
+      - name: Garantir npm com suporte a trusted publishing
+        run: npm install -g npm@latest && npm --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # O artefato publicado é construído do fonte; um `dist/` velho publicaria código que não
+      # corresponde ao commit da tag.
+      - name: Build
+        run: pnpm -r build
+
+      # Os mesmos gates do CI, antes de publicar. Publicar algo que não passa no próprio gate do
+      # repositório é como um pacote quebrado chega ao registry com o pipeline verde.
+      - name: Quality gates before publishing
+        run: |
+          pnpm -r lint
+          pnpm -r typecheck
+          pnpm -r test
+
+      - name: Resolve version and check the registry
+        id: version
+        working-directory: ${{ matrix.pkg.dir }}
+        run: |
+          set -euo pipefail
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          echo "name=$NAME"       >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          # DIST-TAG DERIVADA DA VERSAO — nao deixada no default.
+          #
+          # O DEFEITO QUE ISTO PREVINE: `npm publish` sem `--tag` atribui `latest` mesmo quando a
+          # versao e prerelease. Os tres pacotes deste repo estao hoje em `0.0.0-rc.0`, entao o
+          # default publicaria um release-candidate como `latest` de um pacote INEDITO — todo
+          # `npm install @usetheo/rag` traria um rc, e desfazer isso depois exige mover a dist-tag
+          # a mao (a versao em si e imutavel; o npm nao permite republicar).
+          #
+          # Regra: qualquer versao com hifen e prerelease por semver (`0.0.0-rc.0`, `1.2.0-beta.1`)
+          # e vai para `next`; o resto vai para `latest`.
+          case "$VERSION" in
+            *-*) TAG=next ;;
+            *)   TAG=latest ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "::notice::$NAME@$VERSION sera publicado sob a dist-tag '$TAG'."
+          # `npm view <pkg>@<version> version` sai não-zero quando a versão não existe, que é
+          # exatamente o sinal que se quer — não um erro.
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION já está no npm — nada a publicar."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION ainda não está no npm."
+          fi
+
+      # EMPACOTA UMA VEZ, COM `pnpm`, E VERIFICA O ARTEFATO QUE SERÁ PUBLICADO.
+      #
+      # `pnpm pack`, NÃO `npm pack` — e esta é a diferença que decide se o pacote é instalável.
+      # `@usetheo/rag-sdk` depende de `@usetheo/rag` por `workspace:*`, e `@usetheo/rag-mcp` de
+      # `@usetheo/rag-sdk` pelo mesmo protocolo. Medido em 2026-07-28:
+      #
+      #   npm pack  → tarball com  "@usetheo/rag": "workspace:*"   ❌ ninguém consegue instalar
+      #   pnpm pack → tarball com  "@usetheo/rag": "0.0.0-rc.0"    ✅
+      #
+      # `workspace:` é protocolo do pnpm; o npm não o resolve e o `npm install` do consumidor
+      # morre com `Unsupported URL Type "workspace:"`. É por isso que a mensagem do guard
+      # `prepublishOnly` diz **pnpm** pack — não era detalhe de estilo.
+      #
+      # Verificar o MESMO tarball que se publica (em vez de um `--dry-run` separado) fecha a
+      # janela em que os dois divergem — que foi exatamente o defeito acima.
+      - name: Pack (pnpm) + verify the artifact
+        id: pack
+        working-directory: ${{ matrix.pkg.dir }}
+        env:
+          REQUIRE: ${{ matrix.pkg.require }}
+        run: |
+          set -euo pipefail
+          rm -f ./*.tgz
+          # `--pack-destination .` + `find`: o nome do tarball é derivado de nome+versão do
+          # pacote, então um único `.tgz` existe aqui após o `rm` acima. `find` em vez de `ls`
+          # para não depender do parsing de nomes (SC2012).
+          pnpm pack --pack-destination . >/dev/null
+          TARBALL=$(find . -maxdepth 1 -name '*.tgz' -print -quit)
+          test -n "$TARBALL" || { echo "::error::pnpm pack não produziu tarball"; exit 1; }
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
+          echo "tarball: $TARBALL"
+
+          # (a) o protocolo workspace NÃO pode sobreviver ao empacotamento.
+          tar -xzOf "$TARBALL" package/package.json > /tmp/packed.json
+          node -e "
+            const d = JSON.parse(require('fs').readFileSync('/tmp/packed.json','utf8'));
+            const deps = { ...d.dependencies, ...d.peerDependencies };
+            const bad = Object.entries(deps).filter(([, v]) => String(v).startsWith('workspace:'));
+            if (bad.length) {
+              console.error('workspace: protocol vazou para o tarball — ' +
+                bad.map(([k, v]) => k + '@' + v).join(', '));
+              process.exit(1);
+            }
+            console.log('deps resolvidas: ' + (Object.keys(deps).length ? JSON.stringify(deps) : '(nenhuma)'));
+          "
+
+          # (b) o modo de falha clássico de `files[]`: allow-list que omite algo necessário em
+          # runtime. O tarball fica verde e o `npm install` do consumidor quebra.
+          tar -tzf "$TARBALL" | sed 's|^package/||' > /tmp/paths.txt
+          MISSING=0
+          for n in $(echo "$REQUIRE" | tr ',' ' '); do
+            grep -qxF "$n" /tmp/paths.txt || { echo "::error::faltando no tarball: $n"; MISSING=1; }
+          done
+          test "$MISSING" -eq 0
+          echo "arquivos no tarball: $(wc -l < /tmp/paths.txt)"
+
+      - name: Publish
+        # Três condições, todas necessárias: não é dry-run, a versão ainda não está no registry, e
+        # o gatilho foi uma tag (ou um dispatch explícito). Publicar é irreversível — o npm não
+        # permite republicar a mesma versão depois de despublicada.
+        if: >-
+          ${{ steps.version.outputs.published == 'false'
+              && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        working-directory: ${{ matrix.pkg.dir }}
+        # PACK PRIMEIRO, DEPOIS PUBLICA O TARBALL. Não é estilo — é o único caminho que este
+        # repositório permite.
+        #
+        # O DEFEITO QUE ISTO CORRIGE (medido 2026-07-28): a primeira versão deste passo rodava
+        # `npm publish` a partir do diretório do pacote, e os TRÊS pacotes têm um
+        # `prepublishOnly` que aborta com "Refusing to publish from a working tree" — guard
+        # deliberado, adicionado em `647afc9f` ("block ad-hoc publishing"). O workflow teria
+        # falhado no publish, e só descobriríamos na primeira release de verdade.
+        #
+        # `prepublishOnly` roda ao empacotar a partir de um DIRETÓRIO; publicar um tarball já
+        # construído não o dispara. Verificado nos dois sentidos: `pnpm publish --dry-run
+        # --no-git-checks` no diretório → bloqueado; `npm pack` + `npm publish <tarball>
+        # --dry-run` → `+ @usetheo/rag-sdk@0.0.0-rc.0`, tag next, acesso público.
+        #
+        # E o guard NÃO é contornado: o `pnpm -r build` e os quality gates acima já rodaram, que é
+        # exatamente o que ele existe para garantir. O que ele barra é o publish de laptop.
+        #
+        # `--tag` explícita, derivada da versão (ver o passo `Resolve version`): sem ela um
+        # `0.0.0-rc.0` viraria o `latest` do pacote.
+        run: |
+          set -euo pipefail
+          echo "publicando ${{ steps.pack.outputs.tarball }} sob a dist-tag ${{ steps.version.outputs.tag }}"
+          npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag "${{ steps.version.outputs.tag }}"
+
+      - name: Dry-run summary
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          {
+            printf '## %s — dry run\n\n' "${{ steps.version.outputs.name }}"
+            printf 'versao declarada: %s\n\n' "${{ steps.version.outputs.version }}"
+            printf 'ja no registry: %s\n\n' "${{ steps.version.outputs.published }}"
+            printf 'dist-tag que seria usada: %s\n\n' "${{ steps.version.outputs.tag }}"
+            printf 'Nada foi publicado. Para publicar de verdade, rode com dry_run false\n'
+            printf '(exige o trusted publisher registrado no npmjs.com — ver o topo do arquivo).\n'
+          } >> "$GITHUB_STEP_SUMMARY"

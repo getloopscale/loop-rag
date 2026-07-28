@@ -19,8 +19,21 @@
 # concurrency (one executor for 5 repos), NOT CPU.
 name: CI
 
+# GATILHOS: PR para `develop` ou `main`, mais push em `develop`.
+#
+# O PRINCIPIO: todo commit que entra no trunk e verificado — e a definicao de CI. Aqui o trunk e
+# `develop`, entao e ELE que precisa de gate; gate so em `main` protegeria apenas o instante do
+# release, quando o estrago ja esta feito e diluido num diff grande impossivel de bissectar.
+#
+# POR QUE OS DOIS GATILHOS, e nao um: o gate de PR mata o defeito antes de entrar no trunk; o de
+# push (pos-merge) pega o que so existe DEPOIS do merge — dois PRs verdes isoladamente que se
+# quebram juntos (conflito semantico). Sao escopos diferentes, nao redundancia.
+#
+# `pull_request` SEM `branches:` disparava em PR para qualquer branch; `push: [develop, main]`
+# repetia em `main` um gate que o PR de release ja havia rodado. Ambos alinhados ao theo-memory.
 on:
   pull_request:
+    branches: [develop, main]
     # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
@@ -30,7 +43,7 @@ on:
       - 'docs/**'
       - 'knowledge-base/**'
   push:
-    branches: [develop, main]
+    branches: [develop]
     # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
@@ -94,6 +107,23 @@ jobs:
       # Reproduced locally by removing `packages/sdk/dist` (12 TS2307, exact match).
       - name: Build (every package that ships a build — includes the MCP binary)
         run: pnpm -r build
+
+      # O DEFEITO QUE ISTO FECHA: o script `lint` existia em `package.json` e nos QUATRO pacotes,
+      # e NENHUM workflow o invocava. Nao era esquecimento benigno — ao ser exercitado pela
+      # primeira vez (2026-07-28) ele nem sequer executava: `Cannot find module 'typescript-eslint'`.
+      # A raiz e dona de `eslint.config.ts`, o jiti resolve os imports A PARTIR do arquivo de
+      # config (ou seja, da raiz), e a raiz declarava `devDependencies: {}`. So os pacotes
+      # declaravam. Um gate que nunca rodou nao "estava passando" — estava ausente.
+      #
+      # ORDEM: DEPOIS do Build, e isso e a parte que custa caro descobrir. As regras
+      # `@typescript-eslint/no-unsafe-*` sao TYPE-AWARE; num checkout limpo, sem `dist/`, os
+      # imports entre pacotes do workspace resolvem para `any` e as disparam sozinhas em codigo
+      # intocado. O theo-memory mediu exatamente isso (run 30306550640: 14 erros que sumiram ao
+      # mover o Lint para depois do Build). Nao reordene sem reproduzir o experimento dos dois lados.
+      #
+      # Medido em 2026-07-28, verde nos quatro pacotes: sdk 28s, mcp 21s, core 13s, api 29s.
+      - name: Lint (every package)
+        run: pnpm -r lint
 
       - name: Typecheck (every package)
         # `packages/api` genuinely needs > 2 GB to typecheck (measured locally:
