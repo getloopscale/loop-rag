@@ -68,8 +68,20 @@ jobs:
           version: 10.34.4
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        # v6.5.0, o MESMO pin do theo-memory — e a versão importa aqui, não é zelo. O
+        # `theo-memory` fixou exatamente esta SHA no commit que introduziu o OIDC (`cef32ee1`,
+        # "prepara publish no npm por OIDC, eliminando o token de longa duracao"), e o motivo é o
+        # `.npmrc` que esta action escreve: `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`.
+        # Sem a variável definida — que é o caso aqui, de propósito, porque não guardamos token —
+        # uma versão antiga deixa a linha de auth vazia e o npm tenta autenticar por token em vez
+        # de cair no trusted publishing. O sintoma seria um 401 no publish com o OIDC
+        # corretamente configurado do outro lado, que é dos erros mais caros de diagnosticar.
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
+          # `22`, e NÃO o `22.14` do theo-memory. Copiar aquele pin quebraria este repo: o
+          # `package.json` declara `engines.node >= 22.19.0` e o `.npmrc` tem `engine-strict=true`,
+          # então 22.14 falharia no próprio install. Alinhar o padrão é alinhar a ACTION (que é o
+          # que decide o caminho de auth), não o runtime que cada produto exige.
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
