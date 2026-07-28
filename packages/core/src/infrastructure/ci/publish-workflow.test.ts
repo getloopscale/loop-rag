@@ -105,6 +105,59 @@ describe('vendored build-publish', () => {
     ).toBe(true);
   });
 
+  // M12/M13 — o token de bootstrap e o fail-closed atravessam TRES arquivos que nada relaciona:
+  // o workflow escreve o `.env` no host, o compose repassa a env para o container, e so entao o
+  // codigo (`api-key-pg-verifier.ts` / `middleware/auth.ts`) a le. Escrever no `.env` sem repassar
+  // no compose e inerte: `docker compose` usa o `.env` para INTERPOLACAO, nao para injetar a
+  // variavel no processo do container. O deploy fica verde e o bootstrap segue desligado.
+  //
+  // O PAREAMENTO E O PONTO (precedente loopmem `7fb1aa5e`): montar a superficie de cunhagem
+  // de chaves num servico que aceita requisicao SEM credencial e um buraco pior que o corrigido.
+  // Por isso o token so pode existir acompanhado do fail-closed — os dois, ou nenhum.
+  test('o bootstrap admin chega ao container acompanhado do fail-closed', () => {
+    const publish = read(PUBLISH);
+    const compose = read(DEPLOY_COMPOSE);
+
+    const activeLines = (src: string): string[] =>
+      src.split('\n').filter((l) => !l.trimStart().startsWith('#'));
+
+    const publishActive = activeLines(publish);
+    const composeActive = activeLines(compose);
+
+    const writesToken = publishActive.some((l) =>
+      l.includes('LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN=${{ secrets.LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN }}'),
+    );
+    const writesFailClosed = publishActive.some((l) =>
+      /^\s*LOOPKNOWLEDGE_REQUIRE_CREDENTIAL=true\s*$/.test(l),
+    );
+
+    expect(
+      writesToken,
+      'o job de deploy nao grava LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN no .env do host — o bootstrap fica desligado (bootstrapEnabled=false) e o primeiro admin key nunca pode ser cunhado',
+    ).toBe(true);
+    expect(
+      writesFailClosed,
+      'o job de deploy grava o token de bootstrap sem LOOPKNOWLEDGE_REQUIRE_CREDENTIAL=true — cunhagem de chaves montada sobre um servico que aceita requisicao sem credencial',
+    ).toBe(true);
+
+    // O compose tem de repassar AMBAS ao servico `api` (o worker nao tem superficie HTTP).
+    for (const key of ['LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN', 'LOOPKNOWLEDGE_REQUIRE_CREDENTIAL']) {
+      expect(
+        composeActive.some((l) => l.includes(`${key}: \${${key}`)),
+        `docker-compose.deploy.yml nao repassa ${key} ao container — o .env do host so interpola, nao injeta: o deploy fica verde e a variavel nunca chega ao processo`,
+      ).toBe(true);
+    }
+
+    // Fail-closed sem default permissivo: `${VAR:-}` vazio faria parseRequireCredentialEnv
+    // devolver false e reabriria o colapso no owner default sem que nada falhasse.
+    expect(
+      composeActive.some((l) =>
+        l.includes('LOOPKNOWLEDGE_REQUIRE_CREDENTIAL: ${LOOPKNOWLEDGE_REQUIRE_CREDENTIAL:-true}'),
+      ),
+      'o default do compose para LOOPKNOWLEDGE_REQUIRE_CREDENTIAL nao e `true` — um .env sem a variavel volta ao modo aberto em silencio',
+    ).toBe(true);
+  });
+
   test('o registry aponta para o namespace de destino', () => {
     if (!existsSync(VENDORED)) return;
 
