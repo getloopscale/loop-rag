@@ -27,6 +27,12 @@ import {
 } from '../../../eval/run-live.js';
 
 const stubEmbedder = {
+  // `provider` e `model` sao membros READONLY da interface `Embedder` e mapeiam 1-para-1
+  // as colunas `embeddings.provider` / `embeddings.model`. Este duble os omitia — drift
+  // real entre teste e contrato, invisivel porque `tests/**` estava fora do typecheck
+  // (#139). `'stub'` e o valor que o proprio embedder de stub de producao declara.
+  provider: 'stub' as const,
+  model: 'stub',
   embed: (text: string): Promise<number[]> => Promise.resolve(stubEmbed(text)),
   embedBatch: (texts: string[]): Promise<number[][]> => Promise.resolve(texts.map((t) => stubEmbed(t))),
 };

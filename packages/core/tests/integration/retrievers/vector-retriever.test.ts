@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Pool, QueryResult } from 'pg';
+import type { Pool, QueryResult, QueryResultRow } from 'pg';
 
 import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/domain/retrievers/vector-retriever.js';
 import { RetrieverError } from '../../../src/domain/retrievers/types.js';
@@ -30,8 +30,10 @@ type FakePoolHandler = (sql: string, params: unknown[]) => unknown[];
 
 function fakePool(handler: FakePoolHandler): Pool {
   const query = vi.fn(async (sql: string, params: unknown[]) => {
-    const rows = handler(sql, params);
-    return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] } satisfies QueryResult<unknown>;
+      // `satisfies QueryResult<QueryResultRow>` exige linhas tipadas; o handler do fake
+      // devolve `unknown[]`. O cast e do DUBLE de teste, nao da producao (#139).
+      const rows = handler(sql, params) as QueryResultRow[];
+    return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] } satisfies QueryResult<QueryResultRow>;
   });
   return { query } as unknown as Pool;
 }

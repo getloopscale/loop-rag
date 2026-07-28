@@ -168,7 +168,7 @@ describeIntegration('audio transcription e2e (ROADMAP-v2 M1 T3.1)', () => {
     const pipeline = await pipelineWith(textLoader() as unknown as Loader<unknown>);
     const result = await pipeline.answer('Poseidon division revenue', { collection: collectionId });
     expect(result.status).toBe('completed');
-    expect(result.retrieved_chunks.length).toBeGreaterThan(0);
-    expect(result.retrieved_chunks[0]?.content_type).toBe('audio');
+    expect((result.retrieved_chunks ?? []).length).toBeGreaterThan(0);
+    expect((result.retrieved_chunks ?? [])[0]?.content_type).toBe('audio');
   });
 });

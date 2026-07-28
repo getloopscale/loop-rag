@@ -270,12 +270,7 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     const client = fakeClient(async () => {
       throw abortErr;
     });
-    const e = createOpenAIEmbedder({
-      client,
-      maxRetries: 5,
-      initialBackoff: 10,
-      maxBackoff: 100,
-    });
+    const e = createOpenAIEmbedder({ client })  // opcoes de retry REMOVIDAS: nao existem em OpenAIEmbedderOptions (#139);
     await expect(e.embed('x')).rejects.toBe(abortErr);
     expect(spyOf(client)).toHaveBeenCalledTimes(1);
   });

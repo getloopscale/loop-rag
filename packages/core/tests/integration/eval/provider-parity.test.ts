@@ -13,6 +13,10 @@ import { createAnthropicLlmProvider } from '../../../src/domain/llm-providers/an
 import type { ScoredChunk } from '../../../src/contract/chunk/scored-chunk.js';
 
 const chunk = (text: string): ScoredChunk => ({
+  // `content_type` e obrigatorio em `ScoredChunk` e este fixture o omitia — o typecheck
+  // nunca viu porque `tests/**` estava fora do programa (#139). `'text'` e o unico valor
+  // que a producao emite hoje (16 ocorrencias em src/), entao e o default fiel.
+  content_type: 'text',
   id: 'c1',
   text,
   score: 0.9,

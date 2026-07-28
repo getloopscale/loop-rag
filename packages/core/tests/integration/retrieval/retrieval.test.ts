@@ -25,14 +25,14 @@ const setupCorpus = async (
     [d['id'], d['collection_id'], d['name']],
   );
   for (let i = 0; i < items.length; i++) {
-    const ch = makeChunkRow(d['id'] as string, c['id'] as string, i, items[i].text, {
-      metadata: items[i].metadata ?? {},
+    const ch = makeChunkRow(d['id'] as string, c['id'] as string, i, items[i]!.text, {
+      metadata: items[i]!.metadata ?? {},
     });
     await pool.query(
       "INSERT INTO chunks (id, document_id, collection_id, index, text, metadata) VALUES ($1,$2,$3,$4,$5,$6)",
       [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text'], ch['metadata']],
     );
-    const em = makeEmbeddingRow(ch['id'] as string, items[i].text);
+    const em = makeEmbeddingRow(ch['id'] as string, items[i]!.text);
     await pool.query(
       "INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1,$2,$3,$4,$5,$6)",
       [em['id'], em['chunk_id'], em['provider'], em['model'], em['dimensions'], em['vector']],
