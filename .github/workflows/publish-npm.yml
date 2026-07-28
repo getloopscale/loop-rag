@@ -88,8 +88,24 @@ jobs:
 
       # O Node 22 embarca npm 10.x, e trusted publishing exige >= 11.5.1. Sem este passo o publish
       # por OIDC simplesmente não é tentado — cai no caminho de token e falha por falta dele.
+      #
+      # `^11.5.1`, NÃO `latest` — o mesmo constraint do loopmem, e a diferença é medida.
+      # A primeira versão deste passo usava `npm@latest` e o run 30380439835 falhou nos três
+      # pacotes ANTES de qualquer passo útil:
+      #
+      #   npm error code EBADENGINE
+      #   npm error Not compatible with your version of node/npm: npm@12.0.1
+      #   npm error notsup Required: {"node":"^22.22.2 || ^24.15.0 || >=26.0.0"}
+      #   npm error notsup Actual:   {"npm":"10.9.4","node":"v22.22.0"}
+      #
+      # `npm@latest` virou npm@12, que exige node >= 22.22.2; o runner traz 22.22.0 — dois patches
+      # a menos. O constraint `^11.5.1` expressa a coisa certa: o MÍNIMO que o trusted publishing
+      # exige, sem flutuar para um major cujo requisito de runtime muda sob os pés. `latest` é uma
+      # dependência sem versão declarada, e este passo é onde isso custa uma release inteira.
       - name: Garantir npm com suporte a trusted publishing
-        run: npm install -g npm@latest && npm --version
+        run: |
+          npm install -g npm@^11.5.1
+          echo "npm $(npm --version)"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
