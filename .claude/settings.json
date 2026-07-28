@@ -74,9 +74,7 @@
       "Read(**/*.pem)",
       "Read(**/*.key)",
       "Edit(.claude/knowledge-base/references/**)",
-      "Write(.claude/knowledge-base/references/**)",
-      "Edit(.claude/knowledge-base/tools/**)",
-      "Write(.claude/knowledge-base/tools/**)"
+      "Edit(.claude/knowledge-base/tools/**)"
     ]
   },
   "hooks": {
