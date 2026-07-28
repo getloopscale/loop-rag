@@ -188,6 +188,31 @@ def _loc_before(repo_root: Path, rel: str, first_sha: str) -> int | None:
 #: Anything in backticks that looks like a filename scopes the budget to that file.
 _SCOPED_FILE_RE = re.compile(r"`([\w./-]+\.\w+)`")
 
+# Preposicao que marca o token seguinte como CITACAO da fonte da regra, nao como alvo
+# do orcamento (#135). Sem isto, "every changed file <= 300 lines, per
+# `.claude/rules/architecture.md`" registrava um orcamento contra um documento markdown
+# — e, pior, DESVIAVA para o ramo por-arquivo, perdendo o teto global de 300 e deixando
+# o default de 500 valer. Um plano que APERTA o limite acabava afrouxando-o so por citar
+# de onde ele veio.
+#
+# O criterio nao pode ser a extensao: um plano pode legitimamente limitar um `.md`. E a
+# posicao — nome solto e alvo, nome depois de "per"/"in"/"under" e referencia.
+_CITATION_PREFIX_RE = re.compile(
+    r"(?:per|in|from|see|under|cf\.|conforme|segundo|documented in|defined in)\s+$",
+    re.IGNORECASE,
+)
+
+
+def _scoped_files(text: str) -> list[str]:
+    """Nomes de arquivo que o criterio de fato ESCOPA, descartando regras citadas."""
+    alvos: list[str] = []
+    for m in _SCOPED_FILE_RE.finditer(text):
+        antes = text[: m.start()]
+        if _CITATION_PREFIX_RE.search(antes):
+            continue
+        alvos.append(m.group(1))
+    return alvos
+
 
 def _file_size_budgets(criteria: list[Criterion]) -> tuple[int, dict[str, int]]:
     """Return (global limit, {filename: limit}) from the file_size criteria.
@@ -207,7 +232,7 @@ def _file_size_budgets(criteria: list[Criterion]) -> tuple[int, dict[str, int]]:
         if not m:
             continue
         limit = int(m.group(1))
-        named = _SCOPED_FILE_RE.findall(c.text)
+        named = _scoped_files(c.text)
         if named:
             for n in named:
                 per_file[Path(n).name] = limit
