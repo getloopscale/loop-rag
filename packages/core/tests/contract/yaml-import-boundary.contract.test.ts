@@ -30,16 +30,33 @@ const PACKAGES = join(REPO_ROOT, 'packages');
 const FACADE = 'packages/core/src/domain/yaml/safe-yaml.ts';
 
 /**
- * Built from a constant so this file's own source cannot satisfy the pattern.
+ * Montado a partir de uma constante para que o proprio fonte deste arquivo nao satisfaca o
+ * padrao — inclusive nos COMENTARIOS. Escrever o especificador literal em qualquer lugar
+ * deste arquivo faz a guarda acusar a si mesma, e foi o que aconteceu duas vezes ao
+ * endurece-la (#131): uma nos fixtures, outra num docblock que dava exemplo de import.
  *
- * All four import shapes are covered. The bare side-effect form (`import 'js-yaml';`) is
- * listed explicitly because omitting it was a real hole: the first run of the step-3
- * mutation added exactly that form to a production handler and this test passed anyway.
- * A guard that only catches the import styles you happened to think of is not a boundary.
+ * O QUE A GUARDA COBRE — declarado honestamente. A versao anterior dizia "all four import
+ * shapes are covered" e a decisao D3 do plano da #128 dizia "unreachable by construction". Nao
+ * valia: `createRequire` com binding renomeado, `import` colado na aspa e subpath passavam
+ * pelos DOIS mecanismos, e o primeiro era EXPLORAVEL — reabria DEFAULT_SCHEMA, o vetor do
+ * GHSA-52cp-r559-cp3m.
+ *
+ * Hoje a guarda cobre: `from`, side-effect, dinamico, `require(` incluindo bindings
+ * renomeados, com ou sem espaco, com ou sem subpath. O que ela NAO cobre, e nao pode:
+ * carregamento por string montada em runtime (`require(['js','yaml'].join('-'))`) ou por
+ * variavel. Isso exigiria analise de fluxo, nao correspondencia de padrao. A guarda barra
+ * as formas ESCREVIVEIS por quem nao esta tentando burlar — e uma regressao acidental e o
+ * risco que ela existe para cobrir.
  */
 const MODULE = 'js-yaml';
 const IMPORT_RE = new RegExp(
-  String.raw`(?:from\s+|require\(\s*|import\(\s*|import\s+)['"]${MODULE}['"]`,
+  // `require\w*\(` e nao `require\(`: um binding renomeado (`require_`, `require2`) via
+  //   `createRequire` escapava do literal — a evasao EXPLORAVEL do #131, que reabria
+  //   DEFAULT_SCHEMA sem falhar lint, teste, typecheck nem runtime.
+  // `\s*` e nao `\s+`: `import` colado na aspa e JS valido e passava por um caractere.
+  // subpath opcional: hoje barrado pelo `exports` map de um pacote de TERCEIRO — a
+  //   guarda nao pode depender disso.
+  String.raw`(?:from\s*|require\w*\(\s*|import\(\s*|import\s*)['"]${MODULE}(?:/[^'"]*)?['"]`,
   'u',
 );
 
@@ -48,39 +65,64 @@ const IMPORT_RE = new RegExp(
  * by every package's lint script, so omitting it would leave the one uncovered directory
  * that this whole slice exists to make impossible.
  */
-const SCANNED_DIRS = ['src', 'tests', 'scripts', 'eval', 'dogfood'] as const;
+const DENIED = new Set([
+  'node_modules',
+  'dist',
+  '.git',
+  'coverage',
+  '.pnpm-store',
+  'references', // .claude/knowledge-base/references — codigo de estudo de terceiros
+]);
+
+/** `.ts` sozinho deixava de fora `.mts`, `.cts`, `.js`, `.mjs` e `.tsx`. */
+const MODULE_FILE = /\.(?:m|c)?[jt]sx?$/u;
 
 function tsFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (entry === 'node_modules' || entry === 'dist') continue;
+    if (DENIED.has(entry) || entry.startsWith('.pnpm')) continue;
     const abs = join(dir, entry);
-    if (statSync(abs).isDirectory()) out.push(...tsFiles(abs));
-    else if (abs.endsWith('.ts')) out.push(abs);
-  }
-  return out;
-}
-
-function scannedFiles(): string[] {
-  const out: string[] = [];
-  for (const pkg of readdirSync(PACKAGES)) {
-    for (const sub of SCANNED_DIRS) {
-      const dir = join(PACKAGES, pkg, sub);
-      let isDir = false;
-      try {
-        isDir = statSync(dir).isDirectory();
-      } catch {
-        continue; // the package simply has no such directory
-      }
-      if (isDir) out.push(...tsFiles(dir));
+    let st;
+    try {
+      st = statSync(abs);
+    } catch {
+      continue; // symlink quebrado nao derruba a guarda
     }
+    if (st.isDirectory()) out.push(...tsFiles(abs));
+    else if (MODULE_FILE.test(abs)) out.push(abs);
   }
   return out;
 }
 
-/** Drops `//` and block comments so a commented-out import can never trip the guard. */
+/**
+ * DENYLIST a partir da RAIZ, nao allowlist de subdiretorios (#131, evasao D).
+ *
+ * O allowlist `['src','tests','scripts','eval','dogfood']` com raiz em `packages/` falhava
+ * ABERTO: ficavam de fora os `vitest.*.config.ts` e `eslint.config.ts` de cada pacote,
+ * os configs da raiz do repo e QUALQUER diretorio novo. Um allowlist protege o que alguem
+ * lembrou de listar; uma denylist protege tudo menos o que se decidiu excluir — e so a
+ * segunda postura e fail-closed, que e a do resto deste slice.
+ */
+function scannedFiles(): string[] {
+  return tsFiles(REPO_ROOT);
+}
+
+/**
+ * NAO remove mais comentarios — e a remocao era o buraco (#131, evasao B).
+ *
+ * `stripComments` era regex, nao lexer: um `//` DENTRO de uma string (`'https://x'`)
+ * truncava o resto da linha e o import sumia. Simetricamente, um `/*` dentro de string
+ * engolia ate o proximo fechamento. Medido na issue: um `import()` real na mesma linha de
+ * uma URL passava pela guarda inteira.
+ *
+ * A troca e deliberada e assimetrica: o custo de um falso POSITIVO e um import comentado
+ * que reprova o teste — e um import comentado do modulo merece reprovar de qualquer forma,
+ * porque e um convite para alguem descomentar. O custo de um falso NEGATIVO e o parse
+ * inseguro em producao. Escrever um lexer de JS aqui seria reimplementar o parser (Regra 9)
+ * para comprar o lado errado dessa troca.
+ */
 function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/\/\/[^\n]*/gu, '');
+  return source;
 }
 
 describe('yaml import boundary', () => {
@@ -100,5 +142,52 @@ describe('yaml import boundary', () => {
 
     // An exact set, never a count threshold: `toBeLessThan(2)` would pass on zero.
     expect(importers).toEqual([FACADE]);
+  });
+});
+
+/**
+ * #131 — MATRIZ DE EVASAO. Cada linha e uma forma de import que passava pelos DOIS
+ * mecanismos (lint + esta guarda) e foi reproduzida com output real na issue.
+ *
+ * O docblock anterior afirmava que "all four import shapes are covered" e o ADR D3 dizia
+ * que a propriedade valia "BY CONSTRUCTION". Nao valia: `createRequire` com binding
+ * renomeado reabre `DEFAULT_SCHEMA` — o vetor do GHSA-52cp-r559-cp3m (splice de merge key)
+ * e coercao de data — sem falhar lint, teste, typecheck nem runtime.
+ *
+ * Estes casos exercitam a LOGICA da guarda, nao o repo: exercita-la pelo repo exigiria
+ * COMMITAR a evasao, que e o oposto do que a guarda existe para impedir.
+ *
+ * OS FIXTURES SAO MONTADOS A PARTIR DE `MODULE`, nunca escritos literalmente — a primeira
+ * versao deste bloco usava o literal e fez ESTE arquivo ser detectado como importador,
+ * quebrando o teste vizinho. E a mesma disciplina que o cabecalho do arquivo ja exigia.
+ */
+describe('yaml import boundary — matriz de evasao (#131)', () => {
+  const detect = (src: string): boolean => IMPORT_RE.test(stripComments(src));
+  const M = MODULE;
+
+  const MUST_CATCH: readonly (readonly [string, string])[] = [
+    ['createRequire com alias', `const y = require_('${M}');`],
+    ['createRequire com alias (aspas duplas)', `const y = require2("${M}");`],
+    ['import sem espaco (side-effect)', `import"${M}";`],
+    ['import sem espaco (default)', `import x from"${M}";`],
+    ['subpath', `import { load } from '${M}/dist/js-yaml.mjs';`],
+    ['from-import', `import { load } from '${M}';`],
+    ['side-effect', `import '${M}';`],
+    ['dynamic', `const y = await import('${M}');`],
+    ['require literal', `const y = require('${M}');`],
+  ];
+
+  for (const [name, src] of MUST_CATCH) {
+    it(`test_guarda_pega: ${name}`, () => {
+      expect(detect(src)).toBe(true);
+    });
+  }
+
+  it('test_barra_dupla_dentro_de_string_nao_esconde_o_import', () => {
+    expect(detect(`const u = 'https://x'; const y = await import('${M}');`)).toBe(true);
+  });
+
+  it('test_bloco_de_comentario_dentro_de_string_nao_esconde_o_import', () => {
+    expect(detect(`const u = '/*'; import { load } from '${M}';`)).toBe(true);
   });
 });

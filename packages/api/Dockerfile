@@ -7,7 +7,13 @@
 # M18: this image is what the hermetic edge e2e builds (loop-console tests/e2e) — the
 # container the ForwardAuth isolation proof runs against.
 
-FROM node:22-alpine AS builder
+# Base fixada por DIGEST, nao por tag. `node:22-alpine` e mutavel: o mesmo Dockerfile produz
+# imagens diferentes em dias diferentes, e o build deixa de ser reproduzivel — o unico furo de
+# uma cadeia que de resto e assinada (cosign) e atestada (SBOM+SLSA). Resolvido de
+# `node:22-alpine` em 2026-07-28. O Dependabot (.github/dependabot.yml) mantem o digest vivo:
+# pin sem atualizador troca um modo de falha (imagem que muda sob os pes) por outro (base
+# congelada acumulando CVE).
+FROM node@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS builder
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
@@ -19,7 +25,7 @@ RUN pnpm install --frozen-lockfile
 COPY packages/core ./packages/core
 COPY packages/api ./packages/api
 
-FROM node:22-alpine AS runtime
+FROM node@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # Node 22: `undici@8` (the SSRF-pinned Agent in connectors/web-page-fetcher) declares

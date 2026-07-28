@@ -279,6 +279,18 @@ export interface CreateAppOptions {
   readonly connectionsRepository?: ConnectionsRepository;
   /** M12: 32-byte AES key (hex/base64) for the credential vault; falls back to env `CONNECTOR_VAULT_KEY`. */
   readonly connectorVaultKey?: string;
+  /**
+   * Fonte do ambiente. Default `process.env`; injetavel para que um chamador possa
+   * declarar "sem chave de vault" passando `{}` em vez de MUTAR uma global.
+   *
+   * Por que existe (#144): `connectorVaultKey ?? process.env[...]` torna "explicitamente
+   * nenhuma" indistinguivel de "nao informada", entao a unica forma de exercitar o
+   * caminho fail-closed era `delete process.env['CONNECTOR_VAULT_KEY']` — estado global
+   * do processo, que `testing.md § 6` nomeia como anti-padrao e que era a unica fonte
+   * plausivel de nao-determinismo num arquivo cujos testes usam pool falso. `worker.ts`
+   * ja recebia `deps.env` por este mesmo motivo; o servidor ficou para tras.
+   */
+  readonly env?: NodeJS.ProcessEnv;
   /** R4.1.7 T2.2 test seam — override chunks repository. */
   readonly chunksRepository?: ChunksRepository;
   /** r4-api-elements: override the ElementsRepository (tests / custom wiring). */
@@ -367,7 +379,7 @@ function resolveConnectionsRepository(options: CreateAppOptions): ConnectionsRep
  * real credentials are at stake.
  */
 function resolveCredentialVault(options: CreateAppOptions): CredentialVault | undefined {
-  const key = options.connectorVaultKey ?? process.env['CONNECTOR_VAULT_KEY'];
+  const key = options.connectorVaultKey ?? (options.env ?? process.env)['CONNECTOR_VAULT_KEY'];
   if (key !== undefined && key !== '') return createCredentialVault(key);
   if (options.pool !== undefined) return undefined; // fail-closed: no real key in prod
   // Dev/test only (in-memory): a fixed 32-byte key so createApp works without env wiring.

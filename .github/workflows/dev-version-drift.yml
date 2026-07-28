@@ -62,6 +62,7 @@ jobs:
 
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
+          persist-credentials: false
           # `develop` porque o default branch é `main` e a tag `:develop` acompanha `develop`.
           # Num gatilho `schedule` o checkout viria de `main`, e comparar o host contra `main`
           # reportaria drift permanente e falso.

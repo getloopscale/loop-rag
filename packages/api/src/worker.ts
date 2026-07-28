@@ -569,6 +569,8 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
  *                 prod Postgres modules are not loaded.
  */
 /* eslint-disable no-console */
+import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
+
 export interface BootWorkerDeps {
   readonly env: NodeJS.ProcessEnv;
   readonly logFns?: {
@@ -576,7 +578,9 @@ export interface BootWorkerDeps {
     warn: (msg: string) => void;
     error: (msg: string, ...args: unknown[]) => void;
   };
-  readonly exit?: (code: number) => never;
+  /** ADR 0008 D3: NAO termina o processo. O default seta `process.exitCode`; o Node sai
+   * sozinho quando o event loop esvazia, e a saida bufferizada num pipe sobrevive. */
+  readonly exit?: (code: number) => void;
   readonly loadModules?: () => Promise<{
     resolveQueue: (deps: {
       env: NodeJS.ProcessEnv;
@@ -752,7 +756,33 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     warn: (msg) => console.warn(msg),
     error: (msg, ...args) => console.error(msg, ...args),
   };
-  const exit = deps.exit ?? ((code: number) => process.exit(code));
+  // ADR 0008 D3, pelo nome: "`process.exitCode` e nunca `process.exit(1)`: quando stdout e
+  // um pipe — Docker, Kubernetes, CI — as escritas do Node sao assincronas e
+  // `process.exit()` descarta a saida bufferizada". O server ja fora corrigido; o worker
+  // ficou para tras e sua mensagem de recusa era descartada exatamente onde mais importa.
+  const exit = deps.exit ?? ((code: number): void => {
+    process.exitCode = code;
+  });
+
+  // GATE DE FORMA (#134, ADR 0008 D2) — ANTES de carregar modulo algum.
+  //
+  // O gate que existia abaixo (`pool === undefined || queue === undefined`) cobre APENAS o
+  // caso ausente: `resolvePool`/`resolveQueue` devolvem `undefined` so quando a variavel esta
+  // vazia, e nenhum dos dois valida o prefixo. Um valor malformado (`mysql://x`) passava, e o
+  // `pg` caia nos defaults de libpq — conectando limpo a um banco FANTASMA em localhost.
+  //
+  // A validacao existe desde o v9-M1 e foi aplicada so ao entrypoint HTTP. Este e o segundo
+  // processo de vida longa, e ele nao a chamava.
+  try {
+    validateBootEnvironment(deps.env);
+  } catch (err) {
+    if (err instanceof BootConfigError) {
+      log.error(`[worker] ${err.message}`, { variable: err.variable });
+      exit(1);
+      return;
+    }
+    throw err;
+  }
 
   const loadModules =
     deps.loadModules ??
@@ -1085,7 +1115,9 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   void bootWorker({ env: process.env }).catch((err) => {
     console.error('[worker] fatal boot error:', err);
-    process.exit(1);
+      // ADR 0008 D3: exitCode, nao exit(). Este e o caminho de erro FATAL — justamente
+      // onde a mensagem acima e mais valiosa e onde exit() a descartaria num pipe.
+      process.exitCode = 1;
   });
 }
 /* eslint-enable no-console */

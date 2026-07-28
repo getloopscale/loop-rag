@@ -7,6 +7,10 @@ import type { ScoredChunk } from '../../../src/contract/chunk/scored-chunk.js';
 function chunk(id: string, documentId: string, score: number): ScoredChunk {
   return {
     id,
+    // `content_type` e obrigatorio em `ScoredChunk` e este fixture o omitia — o typecheck
+    // nunca viu porque `tests/**` estava fora do programa (#139). `'text'` e o unico valor
+    // que a producao emite hoje (16 ocorrencias em src/), entao e o default fiel.
+    content_type: 'text',
     text: `text-${id}`,
     score,
     index: 0,
