@@ -1,0 +1,160 @@
+name: publish-npm
+
+# TRÊS pacotes publicáveis (`private: false`) e NENHUM caminho de release: todo workflow deste repo
+# builda, testa ou publica a IMAGEM, e nada nunca chegou ao npm. Espelha o `publish-npm.yml` do
+# loopmem, com uma diferença estrutural — lá é um pacote, aqui são três, com formatos
+# diferentes; por isso matriz e não cópia.
+#
+# ⚠️ PRÉ-REQUISITO MANUAL, FORA DESTE REPOSITÓRIO. O publish usa **trusted publishing por OIDC**
+# (sem segredo no caminho), e isso exige registrar o trusted publisher em npmjs.com para
+# `getloopscale/loop-rag` + `.github/workflows/publish-npm.yml`, para CADA um dos três pacotes. Sem o
+# registro não existe token OIDC para trocar e o publish falha na autenticação. Existe um
+# `NPM_TOKEN` nos secrets do repo, mas usá-lo seria divergir do padrão de propósito: o loopmem
+# deliberadamente NÃO guarda segredo no caminho de publicação.
+#
+# ATÉ O REGISTRO EXISTIR, use `workflow_dispatch` com `dry_run: true` (o default) — ele empacota e
+# valida sem publicar, que é exatamente o que se quer para provar o workflow antes de ligá-lo.
+#
+# VERSÕES E TAGS SÃO DESACOPLADAS, como no loopmem: a tag rastreia o release do produto (a
+# imagem), enquanto cada `package.json` carrega a sua. Este workflow não deriva versão de tag —
+# publica o que o `package.json` declara e PULA quando aquela versão já está no registry.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Empacota e valida, mas NÃO publica"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  # Trusted publishing (OIDC): o npm troca este token de identidade efêmera por autorização de
+  # publish. Sem esta permissão não existe token OIDC para trocar.
+  id-token: write
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  # `false`, não `true`: cancelar um publish pela metade pode deixar um dos três pacotes no
+  # registry e os outros dois fora — estado que ninguém consegue reproduzir depois.
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish ${{ matrix.pkg.name }}
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 20
+    strategy:
+      # `fail-fast: false`: se o `core` falhar, ainda quero saber se sdk e mcp estão sãos. Com
+      # fail-fast, um defeito num pacote esconde o estado dos outros dois.
+      fail-fast: false
+      matrix:
+        pkg:
+          # `require` = caminhos que TÊM de estar no tarball. Os três formatos são diferentes e a
+          # diferença é real, não descuido: `looprag` publica TypeScript de `src/` (seu
+          # `exports` aponta para `./src/index.ts`, e é por isso que a suíte de integração não
+          # precisa de build), enquanto sdk e mcp publicam `dist` compilado. Uma checagem genérica
+          # por `dist/` reprovaria o core por estar certo.
+          - { name: 'looprag',     dir: packages/core, require: 'src/index.ts' }
+          - { name: 'looprag-sdk', dir: packages/sdk,  require: 'dist/index.js,dist/index.d.ts' }
+          - { name: 'looprag-mcp', dir: packages/mcp,  require: 'dist/index.js,dist/index.d.ts' }
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # O Node 22 embarca npm 10.x, e trusted publishing exige >= 11.5.1. Sem este passo o publish
+      # por OIDC simplesmente não é tentado — cai no caminho de token e falha por falta dele.
+      - name: Garantir npm com suporte a trusted publishing
+        run: npm install -g npm@latest && npm --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # O artefato publicado é construído do fonte; um `dist/` velho publicaria código que não
+      # corresponde ao commit da tag.
+      - name: Build
+        run: pnpm -r build
+
+      # Os mesmos gates do CI, antes de publicar. Publicar algo que não passa no próprio gate do
+      # repositório é como um pacote quebrado chega ao registry com o pipeline verde.
+      - name: Quality gates before publishing
+        run: |
+          pnpm -r lint
+          pnpm -r typecheck
+          pnpm -r test
+
+      - name: Resolve version and check the registry
+        id: version
+        working-directory: ${{ matrix.pkg.dir }}
+        run: |
+          set -euo pipefail
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          echo "name=$NAME"       >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # `npm view <pkg>@<version> version` sai não-zero quando a versão não existe, que é
+          # exatamente o sinal que se quer — não um erro.
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION já está no npm — nada a publicar."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$NAME@$VERSION ainda não está no npm."
+          fi
+
+      # Pega o modo de falha clássico de `files[]`: uma allow-list que omite algo de que o pacote
+      # precisa em runtime. O tarball fica verde, o `npm install` do consumidor quebra.
+      - name: Verify pack manifest
+        working-directory: ${{ matrix.pkg.dir }}
+        env:
+          REQUIRE: ${{ matrix.pkg.require }}
+        run: |
+          set -euo pipefail
+          npm pack --dry-run --json > /tmp/pack.json
+          COUNT=$(node -p "JSON.parse(require('fs').readFileSync('/tmp/pack.json','utf8'))[0].files.length")
+          echo "files in tarball: $COUNT"
+          test "$COUNT" -gt 0 || { echo "::error::empty tarball"; exit 1; }
+          node -e "
+            const p = JSON.parse(require('fs').readFileSync('/tmp/pack.json','utf8'))[0];
+            const paths = new Set(p.files.map(f => f.path));
+            const need = process.env.REQUIRE.split(',');
+            const missing = need.filter(n => !paths.has(n));
+            if (missing.length) {
+              console.error('missing from tarball: ' + missing.join(', '));
+              process.exit(1);
+            }
+            console.log('pack manifest OK');
+          "
+
+      - name: Publish
+        # Três condições, todas necessárias: não é dry-run, a versão ainda não está no registry, e
+        # o gatilho foi uma tag (ou um dispatch explícito). Publicar é irreversível — o npm não
+        # permite republicar a mesma versão depois de despublicada.
+        if: >-
+          ${{ steps.version.outputs.published == 'false'
+              && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        working-directory: ${{ matrix.pkg.dir }}
+        run: npm publish --access public
+
+      - name: Dry-run summary
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          {
+            printf '## %s — dry run\n\n' "${{ steps.version.outputs.name }}"
+            printf 'versao declarada: %s\n\n' "${{ steps.version.outputs.version }}"
+            printf 'ja no registry: %s\n\n' "${{ steps.version.outputs.published }}"
+            printf 'Nada foi publicado. Para publicar de verdade, rode com dry_run false\n'
+            printf '(exige o trusted publisher registrado no npmjs.com — ver o topo do arquivo).\n'
+          } >> "$GITHUB_STEP_SUMMARY"
