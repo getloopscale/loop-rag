@@ -1,3 +1,9 @@
+// `tests/**` INCLUIDO em 2026-07-28 (#139). Antes, 56 arquivos de teste sob `tests/` nunca
+// entravam no programa de typecheck — o `include` cobria so `src/**`, `scripts/**` e
+// `eval/**`. Ao inclui-los apareceram 531 erros em 24 arquivos, e os 31 nao-mecanicos eram
+// DRIFT real entre dubles de teste e o contrato de producao (dubles de `Embedder` sem
+// `provider`/`model`, fixtures de chunk sem `content_type`, opcoes de retry que a fabrica
+// nunca aceitou). Teste que nao e typechecked mente sem que ninguem veja.
 {
   "compilerOptions": {
     "target": "es2022",
@@ -32,7 +38,8 @@
   "include": [
     "src/**/*.ts",
     "scripts/**/*.ts",
-    "eval/**/*.ts"
+    "eval/**/*.ts",
+    "tests/**/*.ts"
   ],
   "exclude": [
     "node_modules",
