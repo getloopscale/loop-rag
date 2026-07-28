@@ -225,7 +225,7 @@ topo do próprio arquivo.
 
 | Risco | Estado |
 |---|---|
-| **`pnpm -r test` é flaky** | Falhou em `core` numa execução e em `api` na seguinte; o teste isolado passa 3/3. Dependência de ordem ou estado compartilhado. É o gate do `publish-npm` — com `fail-fast: false`, pode publicar dois dos três pacotes e deixar o terceiro fora |
+| **`pnpm -r test` é flaky** — mitigado no release, **não corrigido** | Três execuções na mesma árvore: falhou em `core`, depois em `api` (`cache-logger-wiring`), depois passou inteiro; o teste da segunda passa 3/3 isolado. **Hipótese** (declarada como tal): `pnpm -r` roda pacotes em paralelo e cada um sobe seu pool de workers — contenção explica falhas que mudam de lugar, estado compartilhado não explicaria (o vitest isola por arquivo e nada aqui desliga isso). O `publish-npm` passou a usar `--workspace-concurrency=1`, porque lá um flake pode publicar 2 de 3 pacotes num registry onde a versão é imutável. No `ci.yml` fica como está: ruído, não artefato público. **Causa-raiz aberta** |
 | **Caminho OIDC não exercitado** | `dry_run` pula o publish, e um run real pularia também (as versões `0.0.0-rc.0` já estão no registry). Só será provado no próximo bump |
 | **Suíte de integração do core fora do gate** | 50 arquivos / 317 testes só no noturno |
 | **`build-publish` vendorizado** | Removível quando `loopscale` migrar para `getloopscale` |
