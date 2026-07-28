@@ -335,3 +335,50 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
     expect(got.name).toBeNull();
   });
 });
+
+/**
+ * REGRESSÃO 2026-07-28 — paginação instável quando `created_at` empata.
+ *
+ * `collections-store-pg.ts` ordenava por `desc(created_at)` SEM desempate. Duas linhas com
+ * o mesmo instante não têm ordem definida no Postgres: o plano pode devolvê-las em qualquer
+ * sequência, e a sequência pode MUDAR entre duas queries idênticas. Com LIMIT/OFFSET isso
+ * deixa de ser cosmético — o mesmo item pode aparecer na página 1 e na 2, e outro pode não
+ * aparecer em nenhuma. O cliente pagina uma lista e perde registros, sem erro algum.
+ *
+ * Ficou latente porque em um runner lento cada INSERT caía num milissegundo diferente. A
+ * troca de frota (Blacksmith, ~4x mais rápida) passou a criar as linhas no MESMO tick e o
+ * `collections.contract.test.ts` começou a falhar de forma intermitente — sintoma, não causa.
+ *
+ * Este teste força o empate explicitamente, então não depende da velocidade da máquina.
+ */
+describeIntegration('paginação é estável com created_at idêntico', () => {
+  setupCleanDb({ beforeEach, afterAll });
+
+  it('não duplica nem perde item entre páginas quando created_at empata', async () => {
+    const pool = await getPool();
+    const app = createApp({ pool });
+    const ids: string[] = [];
+    for (const name of ['alpha', 'beta', 'gamma']) {
+      const res = await app.request('/v1/collections', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      ids.push(((await res.json()) as CollectionBody).id);
+    }
+
+    // O empate é imposto no banco — não se torce para o relógio colidir sozinho.
+    await pool.query(`UPDATE collections SET created_at = '2026-07-28T00:00:00Z'`);
+
+    const page = async (offset: number): Promise<string[]> => {
+      const res = await app.request(`/v1/collections?limit=2&offset=${offset}`);
+      return ((await res.json()) as { items: CollectionBody[] }).items.map((i) => i.id);
+    };
+
+    const seen = [...(await page(0)), ...(await page(2))];
+    expect(new Set(seen).size, 'um id apareceu em duas páginas — paginação instável').toBe(
+      seen.length,
+    );
+    expect([...seen].sort(), 'algum id sumiu entre as páginas').toEqual([...ids].sort());
+  });
+});
