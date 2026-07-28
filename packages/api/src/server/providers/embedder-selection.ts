@@ -32,12 +32,20 @@ import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
  */
 import { createCohereEmbedder, createOpenAIEmbedder, createStubEmbedder } from 'looprag/embedders';
 import type { Embedder } from 'looprag/embedders';
+import type { BreakerRegistry } from 'looprag/resilience';
 
 export interface SelectEmbedderOptions {
   /** Explicit embedder injection (test seam). Wins over env-based pick. */
   readonly explicit?: Embedder;
   /** Env source. Defaults to `process.env` when omitted. */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * v9-M3 T3.1 — circuit-breaker registry for the selected embedder. Absent → the
+   * embedder is unguarded, which is what keeps this helper usable from tests and from
+   * any caller that has no composition root to hand one down. The stub embedder makes
+   * no external call and is never guarded.
+   */
+  readonly breakers?: BreakerRegistry;
 }
 
 export function selectEmbedder(opts: SelectEmbedderOptions = {}): Embedder {
@@ -47,10 +55,13 @@ export function selectEmbedder(opts: SelectEmbedderOptions = {}): Embedder {
   // M7: explicit Cohere selection (env-keyed) before the OpenAI default.
   const provider = (env['LOOPRAG_EMBEDDER_PROVIDER'] ?? '').toLowerCase();
   const cohereKey = env['COHERE_API_KEY'] ?? '';
+  const breakers = opts.breakers !== undefined ? { breakers: opts.breakers } : {};
   if (provider === 'cohere' && cohereKey.length > 0) {
-    return createCohereEmbedder({ apiKey: cohereKey });
+    return createCohereEmbedder({ apiKey: cohereKey, ...breakers });
   }
 
   const hasOpenAI = (env['OPENAI_API_KEY'] ?? '').length > 0;
-  return hasOpenAI ? createOpenAIEmbedder({}) : createStubEmbedder({ dimensions: DEFAULT_EMBEDDING_DIM });
+  return hasOpenAI
+    ? createOpenAIEmbedder({ ...breakers })
+    : createStubEmbedder({ dimensions: DEFAULT_EMBEDDING_DIM });
 }

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { BreakerOpenError } from '../resilience/index.js';
+
 import { answerImpl } from './answer.js';
 import { PipelineError } from './types.js';
 import { LlmProviderError } from '../llm-providers/types.js';
-import type { LlmProvider, LlmResponse, Message } from '../llm-providers/types.js';
+import type { GenerateOptions, LlmProvider, LlmResponse, Message } from '../llm-providers/types.js';
 import type { Retriever } from '../retrievers/types.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import type { Chunker } from '../chunkers/types.js';
@@ -383,5 +385,79 @@ describe('answerImpl M5 — token usage ledger', () => {
     const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), makeLlm('answer'));
     const answer = await answerImpl(deps, 'q');
     expect(answer.usage).toBeUndefined();
+  });
+});
+
+/**
+ * v9-M3 T2.2 (EC-1) — the tenant must reach the provider, or the per-workspace circuit
+ * is unreachable and ADR D2 silently degrades to the global breaker it rejected.
+ */
+describe('answerImpl — workspace threading for the circuit-breaker key (v9-M3 T2.2)', () => {
+  it('test_answer_pipeline_threads_workspace_id_into_generate_options', async () => {
+    const seen: (GenerateOptions | undefined)[] = [];
+    const llm: LlmProvider = {
+      generate: (_m: Message[], opts?: GenerateOptions): Promise<LlmResponse> => {
+        seen.push(opts);
+        return Promise.resolve({ text: 'answer', finishReason: 'stop' as const });
+      },
+    };
+    const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), llm);
+
+    await answerImpl(deps, 'q', { workspaceId: 'ws_1' });
+
+    expect(seen[0]?.workspaceId).toBe('ws_1');
+  });
+
+  it('test_answer_pipeline_threads_workspace_id_into_grade_options', async () => {
+    // review F-wire-3: the main completion was keyed per tenant but the grader was not,
+    // so grading resolved the shared `openai:__unknown__` circuit. One noisy tenant could
+    // open it and deny grading to every other — the counter-example ADR D2 rejects.
+    const seen: (string | undefined)[] = [];
+    const grader = {
+      gradeGroundedness: (
+        _a: string,
+        _c: readonly unknown[],
+        opts?: { workspaceId?: string },
+      ): Promise<boolean> => {
+        seen.push(opts?.workspaceId);
+        return Promise.resolve(true);
+      },
+    };
+    const deps = {
+      ...makeDeps(makeRetriever([makeChunk('1', 'fact')]), makeLlm('answer')),
+      grader,
+    } as Parameters<typeof answerImpl>[0];
+
+    await answerImpl(deps, 'q', { self_check: true, workspaceId: 'ws_1' });
+
+    expect(seen).toEqual(['ws_1']);
+  });
+
+  it('omits workspaceId when the caller has no tenant in scope', async () => {
+    // Negative case: an UNDEFINED tenant must stay undefined rather than becoming the
+    // string "undefined", which would create a real circuit under a fake key.
+    const seen: (GenerateOptions | undefined)[] = [];
+    const llm: LlmProvider = {
+      generate: (_m: Message[], opts?: GenerateOptions): Promise<LlmResponse> => {
+        seen.push(opts);
+        return Promise.resolve({ text: 'answer', finishReason: 'stop' as const });
+      },
+    };
+    const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), llm);
+
+    await answerImpl(deps, 'q');
+
+    expect(seen[0]).not.toHaveProperty('workspaceId');
+  });
+
+  it('a BreakerOpenError propagates UNWRAPPED so the boundary can type it', async () => {
+    // Without this the pipeline wraps it in `PipelineError`, the API maps that to a 422
+    // `answer_failed`, and "we shed your call, back off" becomes "your request was
+    // invalid" — a lie the caller cannot act on (`error-handling.md § 2`).
+    const shed = new BreakerOpenError('openai', 'open');
+    const llm: LlmProvider = { generate: (): Promise<LlmResponse> => Promise.reject(shed) };
+    const deps = makeDeps(makeRetriever([makeChunk('1', 'fact')]), llm);
+
+    await expect(answerImpl(deps, 'q')).rejects.toBe(shed);
   });
 });

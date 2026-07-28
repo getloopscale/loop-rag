@@ -1,0 +1,99 @@
+/**
+ * Contrato da cópia VENDORIZADA do `build-publish` (ROADMAP_CICD CM1).
+ *
+ * Este teste não exercita produto — ele guarda um acoplamento entre dois arquivos de CI que
+ * nenhum compilador relaciona, e cujos modos de falha são silenciosos e caros:
+ *
+ *  - a cópia sumir com a referência ainda apontando para ela → o workflow morre no PARSE
+ *    ("workflow was not found"), sem criar job algum e sem erro visível na aba Actions;
+ *  - a referência voltar ao upstream com a cópia esquecida no repo → ela diverge do original
+ *    para sempre, e nada mais avisa;
+ *  - o `--certificate-identity-regexp` do cosign apontar para outro repositório → a verificação
+ *    não falha, ela ACEITA assinatura produzida pelo workflow daquele repo. É o guard de
+ *    confused-deputy, e a cópia veio justamente de outro repo.
+ *
+ * Quando `getloopscale/loop-runtime` migrar para `getloopscale`: apague `.github/workflows/build-publish.yml`,
+ * devolva o `uses:` ao reusable e atualize este teste NO MESMO COMMIT. Se um andar sem o outro,
+ * isto fica vermelho — que é o ponto.
+ */
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../..');
+const PUBLISH = resolve(REPO_ROOT, '.github/workflows/publish.yml');
+const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
+
+const LOCAL_REF = 'uses: ./.github/workflows/build-publish.yml';
+const UPSTREAM_REF = 'uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml';
+const EXPECTED_IDENTITY =
+  String.raw`^https://github\.com/getloopscale/loop-rag/\.github/workflows/build-publish\.yml@`;
+
+const read = (p: string): string => readFileSync(p, 'utf8');
+
+describe('vendored build-publish', () => {
+  test('a cópia e a referência que aponta para ela andam juntas', () => {
+    const publish = read(PUBLISH);
+    const vendoredExists = existsSync(VENDORED);
+    const usesLocal = publish.includes(LOCAL_REF);
+    const usesUpstream = publish.includes(UPSTREAM_REF);
+
+    expect(
+      usesLocal || usesUpstream,
+      'publish.yml não delega a build-publish algum — a chamada foi perdida',
+    ).toBe(true);
+    expect(
+      usesLocal && usesUpstream,
+      'publish.yml referencia a cópia E o upstream; exatamente uma deve estar ativa',
+    ).toBe(false);
+
+    if (usesLocal) {
+      expect(
+        vendoredExists,
+        'publish.yml chama a cópia vendorizada, mas o arquivo não existe: o workflow morre no PARSE',
+      ).toBe(true);
+    }
+    if (usesUpstream) {
+      expect(
+        vendoredExists,
+        'publish.yml voltou ao reusable upstream, mas a cópia ficou no repo — apague-a, ela diverge em silêncio',
+      ).toBe(false);
+    }
+  });
+
+  test('o cosign identity aponta para ESTE repositório', () => {
+    if (!existsSync(VENDORED)) return; // sem cópia, o upstream é dono da própria identidade
+
+    const vendored = read(VENDORED);
+    expect(
+      vendored.includes(EXPECTED_IDENTITY),
+      `a cópia não fixa a identidade cosign em getloopscale/loop-rag`,
+    ).toBe(true);
+
+    for (const foreign of ['getloopscale/loop-mem', 'getloopscale/loop-mcp']) {
+      expect(
+        vendored.includes(`${foreign}/.github/workflows/build-publish`),
+        `identidade cosign ainda aponta para ${foreign} — assinatura daquele repo seria ACEITA aqui`,
+      ).toBe(false);
+    }
+  });
+
+  test('o registry aponta para o namespace de destino', () => {
+    if (!existsSync(VENDORED)) return;
+
+    const vendored = read(VENDORED);
+    expect(vendored).toContain('default: "ghcr.io/getloopscale"');
+
+    // Comentários são ignorados de propósito: o cabeçalho EXPLICA por que o namespace antigo
+    // não serve, e casar o arquivo inteiro sinalizaria a própria explicação como o defeito.
+    const offending = vendored
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('#') && l.includes('ghcr.io/getloopscale'));
+    expect(
+      offending,
+      'linha ativa ainda aponta para ghcr.io/getloopscale — um run de getloopscale não tem push lá (403)',
+    ).toEqual([]);
+  });
+});

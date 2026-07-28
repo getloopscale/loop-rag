@@ -18,7 +18,6 @@ import { BreakerOpenError } from 'looprag/resilience';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBreakerRegistry } from './breaker-registry.js';
-import { BreakerInternalError, failOpenButReport } from './cockatiel-breaker.js';
 import { createExternalCallRecorder } from './external-call-metrics.js';
 
 /** A registry tuned so a handful of calls can drive it deterministically. */
@@ -228,7 +227,7 @@ describe('circuit breaker — what must NOT open it', () => {
   });
 });
 
-describe('circuit breaker — kill switch and fail-open', () => {
+describe('circuit breaker — kill switch and fail-closed', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
@@ -259,42 +258,105 @@ describe('circuit breaker — kill switch and fail-open', () => {
     expect(providerCall).toHaveBeenCalledTimes(1);
   });
 
-  it('test_breaker_reports_rather_than_swallows_its_own_internal_error', async () => {
-    // Fail-open is fine; SILENT fail-open is the anti-pattern (`error-handling.md § 5`).
-    // The blueprint records three bare `catch` blocks in one reference that degrade to
-    // fail-open with nobody learning the guard stopped guarding.
-    const recorder = createExternalCallRecorder();
-    const broken = {
-      state: 'closed' as const,
-      execute: async (): Promise<never> => {
-        throw new BreakerInternalError('policy exploded');
-      },
-    };
-    const guarded = failOpenButReport(broken, 'openai', recorder);
+  it('test_breaker_fails_CLOSED_on_a_fault_of_its_own_machinery', async () => {
+    // v9-M3 review F-arch-4 / F-wire-5. There used to be a `failOpenButReport` wrapper
+    // here that, on an error it judged to be a fault of the GUARD rather than of the
+    // guarded call, re-ran the call (fail-open) and recorded it. It was DELETED, because
+    // it had no production trigger: the only thing that ever threw the marker it looked
+    // for (`BreakerInternalError`) was a test double in this very file, and
+    // `createCockatielBreaker` — whose docstring claimed it "marks such errors when it
+    // can" — never marked anything. The branch's own docstring described behaviour the
+    // code did not have.
+    //
+    // The guard now fails CLOSED on its own bug, and that is what this pins. The error
+    // used is deliberately the exact shape the deleted branch used to intercept: if
+    // fail-open is ever re-introduced, the call would run a SECOND time and this dies.
+    const providerCall = vi.fn(() => {
+      const err = new Error('policy exploded');
+      err.name = 'BreakerInternalError';
+      return Promise.reject(err);
+    });
+    const b = registry().for('openai', 'ws_1');
 
-    const providerCall = vi.fn(async () => 'ok');
-    await expect(guarded.execute(providerCall)).resolves.toBe('ok');
+    await expect(b.execute(providerCall)).rejects.toThrow('policy exploded');
 
+    // Exactly ONE invocation — no silent retry, no fail-open second attempt.
     expect(providerCall).toHaveBeenCalledTimes(1);
-    expect(recorder.snapshot().get('openai:unclassified')).toBe(1);
   });
 
-  it('a failure of the GUARDED CALL is never mistaken for a breaker fault', async () => {
-    // Negative case for the above: fail-open must not swallow real provider failures.
-    const guarded = failOpenButReport(
-      {
-        state: 'closed' as const,
-        execute: <T>(fn: (s: AbortSignal) => Promise<T>): Promise<T> => fn(new AbortController().signal),
-      },
-      'openai',
-      createExternalCallRecorder(),
-    );
+  it('a shed call carries the configured cooldown so the boundary can emit Retry-After', async () => {
+    // review F-api-5: the header used to be the literal `30` while the cooldown is
+    // env-overridable, so the API could instruct clients to retry into a still-open
+    // circuit. The value is an UPPER bound on the remaining wait (cockatiel exposes no
+    // remaining-time accessor), which is the safe direction: never too early.
+    const b = registry({ halfOpenAfterMs: 45_000 }).for('openai', 'ws_1');
+    await fail(b, 10);
+    expect(b.state).toBe('open');
 
-    await expect(
-      guarded.execute(async () => {
-        throw Object.assign(new Error('brownout'), { status: 503 });
-      }),
-    ).rejects.toThrow('brownout');
+    const shed = await b.execute(() => Promise.resolve('never')).catch((e: unknown) => e);
+
+    expect(shed).toBeInstanceOf(BreakerOpenError);
+    expect((shed as BreakerOpenError).retryAfterSeconds).toBe(45);
+  });
+
+  it('a failure of the GUARDED CALL propagates untouched', async () => {
+    // The companion property: failing closed must not mean re-typing or swallowing a
+    // real provider failure. The caller sees its own error, unchanged.
+    const b = registry().for('openai', 'ws_1');
+    const boom = Object.assign(new Error('brownout'), { status: 503 });
+
+    await expect(b.execute(() => Promise.reject(boom))).rejects.toBe(boom);
+  });
+});
+
+/**
+ * v9-M3 review F-conc-5 — the sliding window does NOT age failures out by time.
+ *
+ * This is a PROPERTY OF THE LIBRARY, pinned here so it is a documented decision instead
+ * of a surprise during an incident. `SamplingBreaker.push()`
+ * (`cockatiel@4.0.0/dist/breaker/SamplingBreaker.js`) rotates AT MOST ONE window per
+ * call, and only when a call arrives:
+ *
+ *     const now = Date.now();
+ *     let window = this.windows[this.currentWindow];
+ *     if (now - window.startedAt >= this.windowSize) { window = this.rotateWindow(now); }
+ *
+ * There is no timer and no catch-up loop, so elapsed wall-clock time never clears the
+ * ring on its own. "50% of calls over a 30s window" is therefore accurate about the
+ * ARITHMETIC and wrong about the TIME BOUND: on a quiet tenant the window is effectively
+ * "the last N calls, however long they took".
+ *
+ * Consequence, and it is the wrong way round: the eager-open protection (`minimumRps`)
+ * is weakest exactly where it matters most. A low-traffic tenant accumulates failures
+ * indefinitely until it crosses the volume floor, then opens on a "failure rate" computed
+ * over calls that span hours.
+ *
+ * NOT FIXED HERE, deliberately. A real time bound needs a background sweeper per circuit
+ * — a mechanism `cockatiel` does not offer and this milestone did not scope — and the
+ * honest interim is a comment that matches the code plus this test, which fails loudly if
+ * an upgrade ever changes the behaviour.
+ */
+describe('sampling window — no time bound (review F-conc-5)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('test_failures_do_not_age_out_by_time_over_a_quiet_tenant', async () => {
+    // The registry's own defaults: 30s window, minimumRps 1 → a floor of 30 calls.
+    const b = registry({
+      threshold: 0.5,
+      samplingDurationMs: 30_000,
+      minimumRps: 1,
+      halfOpenAfterMs: 30_000,
+    }).for('openai', 'ws_quiet');
+
+    // Thirty failures, ONE HOUR APART. Under a genuine 30-second window not one of them
+    // would still be in scope when the next arrives, and the circuit could never open.
+    for (let i = 0; i < 30; i += 1) {
+      await fail(b, 1);
+      if (i < 29) await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    }
+
+    expect(b.state).toBe('open');
   });
 });
 

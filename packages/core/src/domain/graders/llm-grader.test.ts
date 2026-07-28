@@ -88,6 +88,27 @@ describe('createLlmGrader (M0, ADR D1)', () => {
     expect(last().messages[0]?.content).toBe(GROUNDEDNESS_SYSTEM_PROMPT);
     expect(last().signal).toBe(ac.signal);
   });
+
+  it('threads the tenant on BOTH grader calls (review F-wire-3)', async () => {
+    // The grader shares the LLM provider with the main completion, but resolved the
+    // circuit key WITHOUT a tenant — so grading ran on the shared `openai:__unknown__`
+    // circuit that any single noisy tenant can open, denying grading to everyone. Both
+    // entry points are asserted: `gradeGroundedness` and `gradeRelevance` are separate
+    // call sites and one was fixed independently of the other.
+    const seen: (string | undefined)[] = [];
+    const provider: LlmProvider = {
+      generate: (_m, opts): Promise<LlmResponse> => {
+        seen.push(opts?.workspaceId);
+        return Promise.resolve({ text: 'yes', finishReason: 'stop' });
+      },
+    };
+    const g = createLlmGrader(provider);
+
+    await g.gradeGroundedness('a', [chunk('b')], { workspaceId: 'ws_tenant_a' });
+    await g.gradeRelevance('q', [chunk('b')], { workspaceId: 'ws_tenant_a' });
+
+    expect(seen).toEqual(['ws_tenant_a', 'ws_tenant_a']);
+  });
 });
 
 describe('createStubGrader (M0)', () => {
