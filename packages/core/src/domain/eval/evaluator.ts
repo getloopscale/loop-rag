@@ -102,6 +102,11 @@ async function scoreConfig(
 
       if (config.answer && deps.grader) {
         const { answer, chunks } = await config.answer(evalCase.question);
+        // v9-M3 review F-wire-3: DELIBERATELY untenanted. This is the offline eval
+        // harness — it runs from a script against a fixture set, with no Principal and
+        // therefore no workspace in scope. It resolves the shared `openai:__unknown__`
+        // circuit, which is the honest key for traffic that belongs to no tenant. Stated
+        // here rather than left silent, so the omission is a decision and not an oversight.
         const grounded = await deps.grader.gradeGroundedness(answer, chunks);
         flat.faithfulnesses.push(grounded);
         bucket.faithfulnesses.push(grounded);

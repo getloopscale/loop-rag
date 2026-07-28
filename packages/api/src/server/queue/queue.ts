@@ -100,6 +100,44 @@ export const WEBHOOK_DELIVERY_SEND_OPTIONS: Readonly<
 });
 
 /**
+ * v9-M3 T0.1 — send-options for `connector_sync` jobs.
+ *
+ * BEFORE this constant, `connectors.ts` enqueued CONNECTOR_SYNC with NO third
+ * argument — the only enqueue site in the repo to do so — and therefore inherited
+ * pg-boss's own defaults: `retryLimit: 2`, `retryDelay: 0`, `retryBackoff: false`.
+ * That is three executions of a long, network-bound provider scan back-to-back
+ * with ZERO spacing, which multiplies every upstream call by three at exactly the
+ * moment the provider is least able to serve them.
+ *
+ * What changes and what does NOT:
+ *  - `retryLimit: 2` is pg-boss's own default, restated EXPLICITLY. A job-level
+ *    retry is the layer that survives a worker restart mid-scan, so unlike
+ *    `INGEST_SEND_OPTIONS` (retryLimit: 0, because ingest owns its idempotency)
+ *    it is deliberately kept. Declaring it is the point: the attempt budget
+ *    (v9-M3 T3.2) is `job retries x in-call retries x vendor SDK attempts`, and
+ *    an emergent job factor makes the declared total a fiction.
+ *  - `retryDelay: 30` + `retryBackoff: true` is the actual behavioural fix:
+ *    pg-boss's `retryDelay * 2^N` yields 30s then 60s instead of 0s then 0s.
+ *
+ * `expireInSeconds` is deliberately NOT set here — job-duration coherence is
+ * ROADMAP-v9 M6's declared bullet, and setting it here would duplicate an
+ * ownership boundary (plan ADR D8).
+ *
+ * F-pipe-1 typecheck-guard pattern (mirror of the two constants above): the
+ * `Pick` narrows against `PgBoss.SendOptions`, so a pg-boss rename of any key
+ * surfaces as a TS error here rather than being silently accepted.
+ *
+ * @see .claude/knowledge-base/plans/v9-m3-external-call-resilience-plan.md T0.1
+ */
+export const CONNECTOR_SYNC_SEND_OPTIONS: Readonly<
+  Pick<PgBoss.SendOptions, 'retryLimit' | 'retryDelay' | 'retryBackoff'>
+> = Object.freeze({
+  retryLimit: 2,
+  retryDelay: 30,
+  retryBackoff: true,
+});
+
+/**
  * r6-api-webhook-outbox (ADR D2): pg-boss v10 deduplicates same-`singletonKey`
  * sends ONLY within a `singletonSeconds` throttle window — a plain singletonKey
  * does NOT dedup sequential sends (verified against pg-boss@10.4.2). The

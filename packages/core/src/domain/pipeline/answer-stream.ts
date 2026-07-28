@@ -56,7 +56,14 @@ export async function* answerStreamImpl(
   // delivered — ADR D2). Fail-soft (ADR D3): a grader error omits confidence.
   let confidence: Confidence | undefined;
   if (opts.self_check === true && deps.grader !== undefined && chunks.length > 0) {
-    const gradeOpts = opts.signal !== undefined ? { signal: opts.signal } : {};
+    // v9-M3 review F-wire-3: the tenant rides into the critique call too. Without it the
+    // grader resolved the shared `openai:__unknown__` circuit while the completion above
+    // resolved a per-workspace one, so one noisy tenant could open the shared circuit and
+    // deny grading to every other — ADR D2's counter-example.
+    const gradeOpts = {
+      ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+      ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+    };
     try {
       confidence = (await deps.grader.gradeGroundedness(fullText, chunks, gradeOpts))
         ? 'high'

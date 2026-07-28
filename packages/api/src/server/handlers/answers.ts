@@ -42,13 +42,24 @@ import type { Pipeline } from 'looprag/pipeline';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import { classifyAnswerFailureOutcome } from '../resilience/answer-outcome.js';
+import {
+  NOOP_RECORDER,
+  type ExternalCallOutcome,
+  type ExternalCallRecorder,
+} from '../resilience/external-call-metrics.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { Logger } from '../shared/logger.js';
 import { type AnalyticsSink, recordAnalyticsSafe } from '../store/analytics-sink.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 
 import { mapDomainErrorToResponse } from './_internal/helpers.js';
-
+import {
+  DEFAULT_ANSWER_DEADLINE_MS,
+  RequestAbortedError,
+  isAbortError,
+  withRequestDeadline,
+} from './_internal/request-deadline.js';
 
 /** M3 crag-web-fallback runtime metric: true when the answer was grounded on
  * web-sourced chunks (the corpus-miss branch fired AND the web helped). Derived
@@ -115,6 +126,18 @@ export interface AnswersRoutesDeps {
    * log line (shared with the streaming sibling). Absent → the fallback is metered on the
    * analytics event only (no log). */
   readonly logger?: Logger;
+  /** v9-M3 T0.2 (ADR D1): absolute request deadline, in ms, for the whole logical
+   * `/v1/answers` call. OPTIONAL and defaulted on purpose — the SSE sibling imports
+   * this very type (`answers-stream.ts:239`), so a required field would force it to
+   * change for a feature it does not use (EC-8). Absent → `DEFAULT_ANSWER_DEADLINE_MS`. */
+  readonly answerDeadlineMs?: number;
+  /** v9-M3 T1.2 (ADR D4): per-provider outcome recorder. Absent → `NOOP_RECORDER`, so
+   * every existing test and the SSE sibling need no telemetry stub. */
+  readonly externalCalls?: ExternalCallRecorder;
+  /** v9-M3 T1.2: the metered LLM provider this deployment answers with, resolved at the
+   * composition root. It is the label the outcome is counted under — the handler must
+   * not guess it, and `app.ts` already derives the same value for `answerModelTag`. */
+  readonly answerProvider?: string;
 }
 
 /** Answer-cache TTL (ms). Answers are invalidated structurally by the
@@ -145,8 +168,11 @@ export const answersRouteDefs = [
       200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPRAG_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPRAG_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
+      408: { description: 'The client disconnected before the answer was ready (v9-M3 T0.2). Upstream provider work is cancelled; the body is empty because there is no longer a caller to read it.' },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
+      429: { description: 'The circuit breaker for the answering LLM provider is OPEN, so the call was SHED — the provider was never contacted (v9-M3 T2.2, ADR D2/D3). Scoped to `(provider, workspace)`, so another tenant is unaffected. A 4xx rather than a 5xx on purpose: nothing broke here, and a client library retrying a 5xx immediately would resend exactly the traffic being shed. Back off and retry after `Retry-After` seconds. Body carries `provider` and `state`.', content: { 'application/json': { schema: oaErr } } },
       503: { description: 'LLM / embedder / retrieval infra unavailable', content: { 'application/json': { schema: oaErr } } },
+      504: { description: 'The absolute request deadline elapsed before the answer completed (v9-M3 T0.2, ADR D1). Distinct from 503: the provider did not fail, it did not finish in time. Upstream work is cancelled. The ceiling is `LOOPRAG_ANSWER_DEADLINE_MS` (default 300000 ms); the response echoes it as `deadline_ms`.', content: { 'application/json': { schema: oaErr } } },
     },
   }),
 ];
@@ -161,6 +187,22 @@ export function registerAnswersRoutes(
   // export) — here we only mount the live handler.
   app.post('/v1/answers', requireScopeOnPrincipal('rag:read'), async (c) => {
     const startedAt = Date.now(); // M5: in-handler latency
+
+    // v9-M3 T0.2 (ADR D1) — read the client signal EAGERLY, before anything else.
+    // `@hono/node-server@1.19.14` creates the request AbortController LAZILY
+    // (`dist/index.mjs:117`: `this[abortControllerKey] ||= new AbortController()`)
+    // and its client-close handler is a no-op guarded by `if (abortController)`
+    // (`:591-592`). Reading `.signal` late — or only inside the catch — means the
+    // controller never exists when the client goes away, so the disconnect aborts
+    // NOTHING and the upstream LLM call keeps burning tokens for a caller that left.
+    // This read is what arms the whole mechanism; it is not stylistic.
+    const clientSignal = c.req.raw.signal;
+
+    // Negative case: a caller that is already gone must not reach ANY provider —
+    // the same guard `tavily-web-search.ts:101` applies before its own call.
+    // 408 (not a 200-shaped body) because there is nobody left to read a payload.
+    if (clientSignal.aborted) return c.body(null, 408);
+
     let body: unknown;
     try {
       body = await c.req.json();
@@ -198,6 +240,21 @@ export function registerAnswersRoutes(
         id: req.collection_id,
       });
     }
+
+    // v9-M3 T0.2 — arm the deadline once the request is known to be servable. It
+    // covers every external call the handler can make from here (the semantic-cache
+    // embed and the pipeline); the two reads above it are local (validation + a
+    // repository lookup), so the ceiling still bounds all metered work.
+    const deadline = withRequestDeadline(clientSignal, deps.answerDeadlineMs ?? DEFAULT_ANSWER_DEADLINE_MS);
+
+    // v9-M3 T1.2 (ADR D4) — one outcome per logical call, so the per-provider ERROR
+    // RATE that T2.2's breaker threshold must be derived from is a measurement rather
+    // than a guess. Recording only failures would give a count, not a rate, so the
+    // success path records too. `recorded` guards the finally: a client that vanished
+    // is not a provider outcome and must not pollute the denominator.
+    const recorder = deps.externalCalls ?? NOOP_RECORDER;
+    const provider = deps.answerProvider ?? 'unknown';
+    let outcome: ExternalCallOutcome | undefined;
 
     try {
       // M9 exact answer cache: key includes the collection epoch, so a corpus
@@ -331,7 +388,12 @@ export function registerAnswersRoutes(
         }
       }
 
-      const answer = await pipeline.answer(req.question, {
+      // v9-M3 T0.2 — race the pipeline against the deadline. `signal` is threaded
+      // into `pipeline.answer` (already forwarded to the LLM at
+      // `pipeline/answer.ts:53`) so a cooperative provider stops immediately; the
+      // race is what bounds a provider that ignores its signal.
+      const answer = await Promise.race([pipeline.answer(req.question, {
+        signal: deadline.signal,
         top_k: req.top_k,
         // Honor the selected retriever; the pipeline's dispatcher routes it.
         // Default 'vector' via the schema.
@@ -349,7 +411,8 @@ export function registerAnswersRoutes(
         self_check: req.self_check,
         corrective: req.corrective,
         corrective_web_fallback: req.corrective_web_fallback,
-      });
+      }), deadline.expired]);
+      outcome = 'success';
       const liveLatency = Date.now() - startedAt;
       // Store on miss (fail-open). Persist the baseline latency for EC-4.
       if (deps.cache !== undefined && ck !== undefined) {
@@ -390,9 +453,49 @@ export function registerAnswersRoutes(
         ...answer,
       });
     } catch (err) {
+      // v9-M3 T0.2 — an abort is NOT an unexpected failure, so it must never reach
+      // the generic re-throw and surface as a 500 (`error-handling.md § 2`: errors are
+      // explicit and typed). The two causes get distinguishable outcomes:
+      //   - client disconnected → nobody is left to read a body; answer bodyless.
+      //   - deadline exceeded   → a typed 504 the caller can back off on, and which
+      //     is distinguishable from a provider failure (503) in the logs and, from
+      //     T1.2 onward, in the metrics.
+      // A bare AbortError is handled too: once the merged signal fires, a cooperative
+      // provider may reject before the race's own branch is scheduled.
+      if (err instanceof RequestAbortedError || isAbortError(err)) {
+        const clientGone =
+          err instanceof RequestAbortedError ? err.reason === 'client_disconnected' : clientSignal.aborted;
+        // A client that hung up is OUR caller leaving, not the provider misbehaving —
+        // counting it would inflate the error rate the breaker threshold is derived
+        // from, and shift the threshold for a reason unrelated to provider health.
+        if (!clientGone) outcome = 'deadline_exceeded';
+        return clientGone
+          ? c.body(null, 408)
+          : jsonErr(c, 504, { error: 'deadline_exceeded', deadline_ms: deps.answerDeadlineMs ?? DEFAULT_ANSWER_DEADLINE_MS });
+      }
+      // Only failures that are genuinely EXTERNAL-PROVIDER failures are counted. A
+      // `PipelineError` (our own orchestration) or a `RetrieverError` (Postgres) says
+      // nothing about provider health; counting either would pollute the error rate
+      // T2.2's breaker threshold is derived from. `undefined` means "not a provider
+      // failure" — see `classifyAnswerFailureOutcome`.
+      outcome = classifyAnswerFailureOutcome(err);
       const mapped = mapDomainErrorToResponse(c, err);
       if (mapped !== undefined) return mapped;
       throw err;
+    } finally {
+      // Timer hygiene: without this a pending timer per in-flight request keeps the
+      // event loop alive and retains the closure until it fires.
+      deadline.clear();
+      if (outcome !== undefined) {
+        recorder.record({
+          provider,
+          outcome,
+          attempt: 0,
+          max: 1,
+          latencyMs: Date.now() - startedAt,
+          workspaceId: getPrincipal(c).workspaceId,
+        });
+      }
     }
   });
 }

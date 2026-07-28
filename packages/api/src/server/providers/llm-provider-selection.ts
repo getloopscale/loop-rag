@@ -22,12 +22,23 @@ import {
   createStubLlmProvider,
 } from 'looprag/llm-providers';
 import type { LlmProvider } from 'looprag/llm-providers';
+import type { BreakerRegistry } from 'looprag/resilience';
 
 export interface SelectLlmProviderOptions {
   /** Explicit LlmProvider injection (test seam). Wins over env-based pick. */
   readonly explicit?: LlmProvider;
   /** Env source. Defaults to `process.env` when omitted. */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * v9-M3 T2.2 — the circuit-breaker registry the selected provider guards its calls
+   * with. A REGISTRY, never a resolved breaker: the provider is built once here, but the
+   * `(provider, workspaceId)` key is only knowable per call (EC-1). Absent → unguarded,
+   * so every existing caller of this helper is unchanged.
+   *
+   * This parameter is wiring-triad pillar (a) for the whole M3 breaker substrate: with
+   * it unthreaded, `cockatiel` is installed, tested and completely inert.
+   */
+  readonly breakers?: BreakerRegistry;
 }
 
 export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvider {
@@ -38,11 +49,19 @@ export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvi
   const provider = (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase();
   const anthropicKey = env['ANTHROPIC_API_KEY'] ?? '';
   if (provider === 'anthropic' && anthropicKey.length > 0) {
-    return createAnthropicLlmProvider({ apiKey: anthropicKey });
+    return createAnthropicLlmProvider({
+      apiKey: anthropicKey,
+      ...(opts.breakers !== undefined ? { breakers: opts.breakers } : {}),
+    });
   }
 
   const apiKey = env['OPENAI_API_KEY'] ?? '';
   return apiKey.length > 0
-    ? createOpenAILlmProvider({ apiKey })
+    ? createOpenAILlmProvider({
+        apiKey,
+        // v9-M3 T3.1: both real branches are guarded. The stub gets no breaker — it
+        // makes no external call, and guarding it would be resilience theatre.
+        ...(opts.breakers !== undefined ? { breakers: opts.breakers } : {}),
+      })
     : createStubLlmProvider();
 }

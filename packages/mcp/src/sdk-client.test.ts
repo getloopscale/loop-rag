@@ -1,4 +1,4 @@
-import { RagClient } from 'looprag-sdk';
+import { DEFAULT_TIMEOUT_MS, RagClient } from 'looprag-sdk';
 import { describe, expect, it } from 'vitest';
 
 import { buildSdkClient, MissingConfigError } from './sdk-client.js';
@@ -39,5 +39,18 @@ describe('buildSdkClient', () => {
 
     // Assert: a client is still built (default base URL applied by the SDK)
     expect(client).toBeInstanceOf(RagClient);
+  });
+
+  it('test_mcp_tool_calls_inherit_the_sdk_default_request_timeout', () => {
+    // v9-M3 T0.3 (Coverage Matrix row 7). Every MCP tool call is delegated to this
+    // one `RagClient`, and the MCP layer supplies neither a signal nor a timeout of
+    // its own — so the SDK default is what stops an MCP tool from hanging forever.
+    // That inheritance is a CONSEQUENCE of construction, not a declared behaviour,
+    // so it is asserted rather than assumed: adding a `timeoutMs: null` escape here
+    // would silently reopen the gap with every SDK test still green.
+    const client = buildSdkClient({ LOOPRAG_API_KEY: 'sk-test' });
+
+    expect(client.timeoutMs).toBe(DEFAULT_TIMEOUT_MS);
+    expect(client.buildRequest('GET', '/v1/collections').init.signal).toBeDefined();
   });
 });

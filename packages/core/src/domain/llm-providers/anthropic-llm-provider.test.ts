@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import {
+  BreakerOpenError,
+  UNKNOWN_WORKSPACE,
+  type BreakerRegistry,
+  type CircuitBreaker,
+} from '../resilience/index.js';
+
 import { createAnthropicLlmProvider, type AnthropicMessagesClient } from './anthropic-llm-provider.js';
 import { LlmProviderError } from './types.js';
 import type { Message } from './types.js';
@@ -194,5 +201,136 @@ describe('createAnthropicLlmProvider.generateStream', () => {
     await expect(async () => {
       for await (const _ of provider.generateStream!([{ role: 'user', content: 'q' }])) void _;
     }).rejects.toBeInstanceOf(LlmProviderError);
+  });
+});
+
+/**
+ * v9-M3 T3.1 — the Anthropic Messages provider routed through the breaker.
+ *
+ * Plan: `.claude/knowledge-base/plans/v9-m3-external-call-resilience-plan.md` § T3.1
+ *
+ * Same shape as the OpenAI chat provider (T2.2), because the per-SDK audit found the
+ * two SDKs behave identically on every axis that mattered — see the audit table in the
+ * commit message. Uniformity here is a MEASURED outcome, not an assumption.
+ */
+describe('createAnthropicLlmProvider — circuit breaker wiring (v9-M3 T3.1)', () => {
+  function spyRegistry(breaker: CircuitBreaker): { registry: BreakerRegistry; keys: [string, string][] } {
+    const keys: [string, string][] = [];
+    return {
+      keys,
+      registry: {
+        for(provider: string, workspaceId: string): CircuitBreaker {
+          keys.push([provider, workspaceId]);
+          return breaker;
+        },
+      },
+    };
+  }
+
+  /** A breaker that guards nothing but counts how often it was asked to. */
+  function countingBreaker(): { breaker: CircuitBreaker; calls: number } {
+    const state = {
+      calls: 0,
+      breaker: {
+        state: 'closed' as const,
+        execute<T>(fn: (s: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+          state.calls += 1;
+          return fn(signal ?? new AbortController().signal);
+        },
+      },
+    };
+    return state;
+  }
+
+  it('test_anthropic_provider_routes_through_the_injected_wrapper', async () => {
+    const guard = countingBreaker();
+    const { registry, keys } = spyRegistry(guard.breaker);
+    const { client } = fakeClient(anthropicMessage());
+    const p = createAnthropicLlmProvider({ apiKey: 'sk-test', client, breakers: registry });
+
+    await p.generate([{ role: 'user', content: 'x' }], { workspaceId: 'ws_1' });
+
+    expect(guard.calls).toBe(1);
+    expect(keys).toEqual([['anthropic', 'ws_1']]);
+  });
+
+  it('resolves the shared circuit when the call carries no tenant', async () => {
+    const guard = countingBreaker();
+    const { registry, keys } = spyRegistry(guard.breaker);
+    const { client } = fakeClient(anthropicMessage());
+    const p = createAnthropicLlmProvider({ apiKey: 'sk-test', client, breakers: registry });
+
+    await p.generate([{ role: 'user', content: 'x' }]);
+
+    expect(keys).toEqual([['anthropic', UNKNOWN_WORKSPACE]]);
+  });
+
+  it('defaults to pass-through when no registry is injected', async () => {
+    const { client } = fakeClient(anthropicMessage());
+    const p = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+
+    const r = await p.generate([{ role: 'user', content: 'x' }]);
+
+    expect(r.text).toBe('Paris.');
+  });
+
+  it('test_anthropic_provider_makes_at_most_its_declared_upstream_attempts', async () => {
+    // ADR D5. Before this task the call was wrapped in `executeWithBackoff` (3
+    // attempts) on top of the SDK's own 3 = nine. The layer this file owns is now
+    // exactly ONE; the vendor's 3 is the only remaining multiplier.
+    let calls = 0;
+    const client: AnthropicMessagesClient = {
+      messages: {
+        create: () => {
+          calls += 1;
+          return Promise.reject(Object.assign(new Error('brownout'), { status: 503 }));
+        },
+      },
+    };
+    const p = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+
+    await expect(p.generate([{ role: 'user', content: 'x' }])).rejects.toBeInstanceOf(LlmProviderError);
+
+    expect(calls).toBe(1);
+  });
+
+  it('still forwards the caller signal to the vendor — the deadline seam must survive', async () => {
+    // Regression pin. Losing this would silently break T0.2's request deadline for
+    // Anthropic only, and no test of the deadline itself would notice.
+    const seen: (AbortSignal | undefined)[] = [];
+    const client: AnthropicMessagesClient = {
+      messages: {
+        create: (_p: Record<string, unknown>, o?: { signal?: AbortSignal }) => {
+          seen.push(o?.signal);
+          return Promise.resolve(anthropicMessage());
+        },
+      },
+    };
+    const p = createAnthropicLlmProvider({ apiKey: 'sk-test', client });
+    const ac = new AbortController();
+
+    await p.generate([{ role: 'user', content: 'x' }], { signal: ac.signal });
+
+    expect(seen[0]).toBe(ac.signal);
+  });
+
+  it('a shed call surfaces the TYPED breaker error and never contacts the vendor', async () => {
+    let calls = 0;
+    const client: AnthropicMessagesClient = {
+      messages: {
+        create: () => {
+          calls += 1;
+          return Promise.resolve(anthropicMessage());
+        },
+      },
+    };
+    const { registry } = spyRegistry({
+      state: 'open',
+      execute: <T>(): Promise<T> => Promise.reject(new BreakerOpenError('anthropic', 'open')),
+    });
+    const p = createAnthropicLlmProvider({ apiKey: 'sk-test', client, breakers: registry });
+
+    await expect(p.generate([{ role: 'user', content: 'x' }])).rejects.toBeInstanceOf(BreakerOpenError);
+    expect(calls).toBe(0);
   });
 });

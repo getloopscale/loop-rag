@@ -1,0 +1,390 @@
+agent: review-v9-m3-external-call-resilience-wiring
+review_target: 88a3edea~1..HEAD for plan v9-m3-external-call-resilience
+plan: .claude/knowledge-base/plans/v9-m3-external-call-resilience-plan.md
+date: 2026-07-27
+
+method:
+  note: |
+    `.progress-v9-m3-external-call-resilience.json` does NOT exist and
+    `run_validation.py` SKIPped `wiring_triad`, so NO gate re-verified wiring on this
+    milestone. Every claim below was re-traced from source and re-executed by this
+    reviewer. Nothing was accepted from the implementation summary.
+  commands_run:
+    - "pnpm -r typecheck                                   → exit 0 (4/4 projects)"
+    - "pnpm -r build                                       → exit 0"
+    - "packages/api  vitest run --config vitest.contract.config.ts     → 1582 passed | 3 todo (1585), 147 files"
+    - "packages/core vitest run --config vitest.contract.config.ts     → 978 passed, 127 files"
+    - "packages/sdk  vitest run                                        → 83 passed"
+    - "packages/mcp  vitest run                                        → 81 passed"
+    - "packages/api  vitest run --config vitest.integration.config.ts tests/integration/resilience/ → 11 passed (1 of 4 runs); 8-10 passed on the other 3 (see F-wire-6)"
+    - "packages/core vitest run --config vitest.integration.config.ts tests/integration/embedders/openai-embedder.test.ts → 26 passed | 1 skipped"
+  environment: "Postgres looprag_pgvector @ localhost:5433; no OPENAI_API_KEY (as declared)"
+
+triad_revalidation:
+  total_new_exported_value_symbols: 19
+  pillar_a_honest_pass: 18 / 19        # BreakerInternalError has zero production construction sites (F-wire-3)
+  pillar_b_honest_pass: 19 / 19        # every new export is exercised in an Act phase, not merely imported
+  pillar_c_observed: 2 / 3             # API path asserted non-zero by test; worker path traced but asserted by NO test (F-wire-2); SDK N/A by design
+  dead_exports: 1                      # BreakerInternalError
+  dangling_imports_after_executeWithBackoff_deletion: 0
+
+per_provider_verdict:
+  - provider: openai-chat
+    pillar_a_caller: PROVEN
+    a_evidence: "app.ts:665 createBreakerRegistry → :681 buildPipelineDeps(options, cache, breakerRegistry) → :413 selectLlmProvider({breakers}) → llm-provider-selection.ts:60-65 createOpenAILlmProvider({breakers}) → openai-llm-provider.ts:185-187 opts.breakers?.for('openai', callOpts?.workspaceId ?? UNKNOWN_WORKSPACE) resolved PER CALL; tenant arrives answers.ts:403 → pipeline/types.ts:107 → answer.ts:58 → generate()."
+    pillar_b_test: PROVEN
+    b_evidence: "tests/integration/resilience/breaker-openai.test.ts — 4 tests, real HTTP → real handler → real pipeline → real createOpenAILlmProvider → real cockatiel → real Postgres; only the vendor HTTP client is a double. :197 asserts vendor.calls() UNCHANGED after the shed (load shedding, not just rejection); :255-302 asserts the app wires ITS OWN registry (keys === [['openai','default']])."
+    pillar_c_metric: PROVEN
+    c_evidence: "breaker-openai.test.ts:210 asserts recorder.snapshot().get('openai:rejected_by_breaker') > 0 — observed, not asserted-by-compilation. Boundary maps BreakerOpenError → 429 + Retry-After at _internal/helpers.ts:122-138."
+    caveat: "Streaming path deliberately unguarded (openai-llm-provider.ts:228-236) — declared in code, commit and CHANGELOG. Grader/rewriter sub-calls on this same provider are UNTENANTED — see F-wire-1."
+
+  - provider: anthropic-chat
+    pillar_a_caller: PROVEN
+    a_evidence: "llm-provider-selection.ts:51-55 createAnthropicLlmProvider({breakers}) on the env-gated production branch (LOOPRAG_LLM_PROVIDER=anthropic + ANTHROPIC_API_KEY); anthropic-llm-provider.ts:165-167 resolves .for('anthropic', workspaceId ?? UNKNOWN_WORKSPACE) per call."
+    pillar_b_test: PARTIAL
+    b_evidence: "Unit + seam only: anthropic-llm-provider.test.ts:216-333 (3 breaker tests incl. BreakerOpenError propagation) + llm-provider-selection.test.ts:62-96. NO end-to-end integration test exercises the Anthropic branch through a real handler."
+    pillar_c_metric: PROVEN_BY_TRACE
+    c_evidence: "Same registry instance and recorder as openai-chat (app.ts:673-678); the recorder is attached at the registry, not per provider, so any anthropic shed reports through cockatiel-breaker.ts:98-110/128. No test observes an 'anthropic:rejected_by_breaker' counter."
+
+  - provider: cohere-embeddings
+    pillar_a_caller: PROVEN
+    a_evidence: "embedder-selection.ts:59-61 createCohereEmbedder({apiKey, breakers}) on the env-gated production branch; cohere-embedder.ts:99 resolves .for('cohere', UNKNOWN_WORKSPACE) per call. Reached from BOTH composition roots: app.ts:388 (query path) and worker-stage-executor.ts:136-141 (ingest path)."
+    pillar_b_test: PARTIAL
+    b_evidence: "Unit + seam only: cohere-embedder.test.ts:125-221 + embedder-selection.test.ts:61-72. No integration test drives the Cohere branch."
+    pillar_c_metric: PROVEN_BY_TRACE
+    c_evidence: "As above — recorder is registry-level. Not observed by any test."
+    caveat: "Per-provider, NOT per-workspace (EmbedOptions carries no tenant). Declared honestly in code (cohere-embedder.ts:95-98) and in CHANGELOG."
+
+  - provider: openai-embeddings
+    pillar_a_caller: PROVEN
+    a_evidence: "embedder-selection.ts:64-65 createOpenAIEmbedder({breakers}); openai-embedder.ts:238 resolves .for('openai-embeddings', UNKNOWN_WORKSPACE). Worker root: worker.ts:832-836 builds ONE registry → :843 breakers: sharedBreakerRegistry → worker-stage-executor.ts:136-141 → selectEmbedder."
+    pillar_b_test: PROVEN
+    b_evidence: "tests/integration/resilience/embedder-breaker-ingest.test.ts:101 asserts the 'openai-embeddings' circuit WAS consulted from the real ingest path (buildDefaultStageExecutor → createIngestJobHandler → real Postgres), and :133 that the typed BreakerOpenError reaches the job runner unwrapped, with documents.status='failed' and a live out-edge (EC-6)."
+    pillar_c_metric: UNPROVEN
+    c_evidence: "worker.ts:832-836 attaches a recorder — traced by code reading only. The ingest integration test injects a hand-built stub registry with NO recorder, so nothing asserts the worker's registry is observable. See F-wire-2."
+    caveat: "Circuit resolved at CONSTRUCTION (openai-embedder.ts:238), not per call — benign today because the key is a constant, but it means the registry's LRU recency is never refreshed for this entry."
+
+  - provider: openai-transcription
+    pillar_a_caller: N/A_DECLARED
+    a_evidence: "openai-transcription-provider.ts:7-10 declares it is NOT guarded: v9-M3 scoped itself to the four executeWithBackoff call sites, and this one already carries an explicit per-attempt timeout. Verified: no breakers option exists on this factory."
+    pillar_b_test: N/A
+    pillar_c_metric: N/A
+    caveat: "Judgment: acceptable and honestly declared, but the CHANGELOG's 'as quatro chamadas a provider de IA medido do produto ficam atrás de um circuito' is imprecise — transcription is a fifth metered AI call and is NOT behind a circuit. Recorded as F-wire-7 (LOW)."
+
+  - provider: sdk-timeout (T0.3)
+    pillar_a_caller: PROVEN
+    a_evidence: "client.ts:210-214 applies the budget inside buildRequest (so every retry attempt gets a fresh clock); index.ts:43 exports DEFAULT_TIMEOUT_MS; resources/answers.ts:25-29 opts OUT for SSE with timeoutMs: null."
+    pillar_b_test: PROVEN
+    b_evidence: "packages/sdk/src/client-timeout.test.ts (202 lines) — sdk lane 83/83 green, +11 vs the declared 72 baseline."
+    pillar_c_metric: N/A_BY_DESIGN
+    c_evidence: "A zero-dependency published client library has no logger, tracer or recorder surface; adding one would be a new dependency for a guardrail the consumer already observes. The distinction survives: a timeout aborts with a DOMException named 'TimeoutError', which client.ts:106-111 isAbortError does NOT match, so it becomes RagConnectionError with the TimeoutError preserved in `cause` (client.ts:229). Judged ACCEPTABLE."
+
+findings:
+  - id: F-wire-1
+    severity: HIGH
+    file: packages/core/src/domain/graders/llm-grader.ts
+    line: 65
+    also:
+      - packages/core/src/domain/graders/llm-grader.ts:91
+      - packages/core/src/domain/query-rewriter/llm-query-rewriter.ts:27
+    plan_ref: "T2.2 EC-1 / ADR D2 — per-(provider, workspaceId) circuit"
+    summary: >-
+      Three production LLM call sites on the SAME guarded provider omit `workspaceId`, so
+      they resolve the shared `openai:__unknown__` circuit while the main completion in the
+      same request resolves `openai:<tenant>`. ADR D2's per-tenant isolation does not hold
+      for self_check / corrective / query-rewrite traffic.
+    evidence: |
+      Tenanted (correct):
+        packages/core/src/domain/pipeline/answer.ts:58  — `if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;`
+        packages/core/src/domain/pipeline/answer.ts:60  — main completion, uses generateOpts
+        packages/core/src/domain/pipeline/answer.ts:83  — regen, uses generateOpts
+
+      UNtenanted (defect) — all three pass a bare `{ signal }`:
+        packages/core/src/domain/graders/llm-grader.ts:63-66
+            await llmProvider.generate(messages, opts.signal !== undefined ? { signal: opts.signal } : {})
+        packages/core/src/domain/graders/llm-grader.ts:89-92   (same shape)
+        packages/core/src/domain/query-rewriter/llm-query-rewriter.ts:25-28 (same shape)
+
+      All three share the instance built at packages/api/src/server/app.ts:413 and handed to
+      selectGrader (app.ts:417) and selectQueryRewriter (app.ts:420), so they hit the same
+      registry with a different key. Reachable in production from POST /v1/answers via
+      `self_check` / `corrective` (packages/api/src/server/handlers/answers.ts:411-412 →
+      packages/core/src/domain/pipeline/answer.ts:71).
+
+      Consequences:
+        1. Cross-tenant contamination — every tenant's grader/rewriter failures accumulate in
+           ONE circuit. A single noisy tenant opens `openai:__unknown__` and denies grading and
+           query-rewriting to EVERY tenant. That is verbatim the counter-example the registry
+           docstring rejects (breaker-registry.ts:6-11: "A global circuit would let one noisy
+           tenant deny service to every other").
+        2. Split-brain shedding — a tenant whose own circuit is open still burns paid grader
+           calls on the shared circuit, and vice versa.
+        3. It contradicts an explicit claim. The implementation summary's declared gap #3 says
+           "Embedder circuits are per-provider, not per-workspace... Chat *does* key per tenant."
+           Chat keys per tenant only for the main completion. CHANGELOG likewise asserts
+           "Cada workspace tem seu próprio circuito".
+      This is an UNDECLARED gap, not one of the seven the summary carried into review.
+    recommended_action: >-
+      Thread the tenant into both sub-paths: add `workspaceId?: string` to `GradeOptions` and
+      `RewriteOptions`, populate `gradeOpts` at answer.ts:72 from `opts.workspaceId` (the value
+      is already in scope there), and forward it in llm-grader.ts:65/91 and
+      llm-query-rewriter.ts:27. Add a regression test asserting that one `/v1/answers` request
+      with `self_check: true` produces exactly ONE registry key, `['openai', <tenant>]` — the
+      spy-registry pattern already at breaker-openai.test.ts:271-296 makes this cheap. If the
+      shared bucket is instead intended for these calls, say so in an ADR and correct the
+      "chat does key per tenant" claim in the summary and CHANGELOG.
+
+  - id: F-wire-2
+    severity: HIGH
+    file: packages/api/src/worker.ts
+    line: 832
+    plan_ref: "Global DoD — Runtime-metric proof (per-dependency metric); cycle-implement.md § Wiring triad pillar (c)"
+    summary: >-
+      Commit 7e5a4a6c fixed pillar (c) on the worker path (registry built with NO recorder →
+      ingest circuit opening silently) but shipped NO test. `git show --stat 7e5a4a6c` = 1 file
+      changed, worker.ts only. Nothing in the suite would notice the same regression again.
+    evidence: |
+      The fix, unprotected:
+        packages/api/src/worker.ts:832-836
+            const sharedBreakerRegistry = createBreakerRegistry({
+              recorder: createExternalCallRecorder({ logger: {...} }),
+            });
+        git show --stat 7e5a4a6c → "packages/api/src/worker.ts | 13 ++++++++++++-  1 file changed"
+
+      Why no existing test covers it:
+        - packages/api/tests/integration/resilience/embedder-breaker-ingest.test.ts:38-53 injects
+          `alwaysOpenRegistry()`, a hand-built stub with NO recorder, and calls
+          `buildDefaultStageExecutor` directly (:74) — bypassing bootWorker entirely. It proves
+          the executor→embedder link, never the bootWorker→executor link.
+        - packages/api/src/worker-boot.test.ts mocks `loadModules` (:60, :107, :149, :323) and
+          makes no assertion about the registry or the recorder. The registry is built behind a
+          dynamic `await import('./server/resilience/breaker-registry.js')` (worker.ts:825) that
+          is NOT injectable through `loadModules`, so it cannot be observed by these tests.
+
+      By contrast the API path IS observed: breaker-openai.test.ts:210 asserts the counter moved.
+      The asymmetry is the finding — the path that was actually broken is the one left unasserted.
+
+      I verified the wiring by trace and it is CORRECT today: registry → createCockatielBreaker
+      (breaker-registry.ts:181-196, recorder forwarded twice) → shed report at
+      cockatiel-breaker.ts:128 → external-call-metrics.ts:129-140 structured `external_call` log.
+      The bare method references `{ info: logger.info, ... }` are safe: worker.ts:782-785 builds
+      the logger from arrow closures, no `this` binding.
+    recommended_action: >-
+      Add one test that boots the worker (or extracts the registry construction into an
+      injectable seam) and asserts the registry passed to `buildDefaultStageExecutor` carries a
+      recorder whose `snapshot()` moves on a shed. The cheapest shape: make the
+      `createBreakerRegistry` / `createExternalCallRecorder` pair reachable through
+      `BootWorkerDeps.loadModules` like the other modules already are, then spy on it.
+
+  - id: F-wire-3
+    severity: MEDIUM
+    file: packages/api/src/server/resilience/cockatiel-breaker.ts
+    line: 191
+    plan_ref: "T2.1 — fail-open-but-report; error-handling.md § 5"
+    summary: >-
+      `failOpenButReport`'s fail-open branch is UNREACHABLE in production. Its trigger,
+      `BreakerInternalError`, is constructed only by a test, so `isInternalBreakerFault` can
+      never return true at runtime — and the docstring's claim that the adapter marks such
+      errors is not backed by code.
+    evidence: |
+      Only construction site in the repo (grep `new BreakerInternalError`):
+        packages/api/src/server/resilience/breaker-registry.test.ts:270 — `throw new BreakerInternalError('policy exploded')`
+      Production references are confined to the defining file itself:
+        cockatiel-breaker.ts:187 — `err.name === 'BreakerInternalError'`
+        cockatiel-breaker.ts:191-193 — the class declaration
+      Inaccurate claim at cockatiel-breaker.ts:182-183:
+        "`createCockatielBreaker` marks such errors when it can" — it never does; there is no
+        throw site anywhere in `createCockatielBreaker`.
+      Net effect: a genuine `cockatiel` machinery fault propagates as an ordinary rejection into
+      `countsAsFailure` (breaker-registry.ts:190) and can therefore COUNT toward opening the
+      circuit. The guard fails CLOSED on its own bug — sheds traffic — which inverts the stated
+      fail-open intent. The boot-time threshold validation (breaker-registry.ts:141-146) removes
+      the one fault mode that was concretely identified, but not the general case.
+    recommended_action: >-
+      Either (a) throw `BreakerInternalError` from `createCockatielBreaker`'s catch for the
+      error shapes it can actually recognise, so the branch has a production trigger; or
+      (b) delete `failOpenButReport`'s fail-open branch and `BreakerInternalError` and record in
+      an ADR that breaker faults propagate, since the boot-time validation covers the known one.
+      Do not leave a resilience guarantee whose only trigger is a test. Correct the docstring
+      either way.
+
+  - id: F-wire-4
+    severity: MEDIUM
+    file: packages/core/tests/integration/embedders/openai-embedder.test.ts
+    line: 274
+    plan_ref: "T3.1 — BREAKING removal of maxRetries / initialBackoff / maxBackoff"
+    summary: >-
+      The BREAKING removal left a caller still passing all three removed options. It compiles
+      only because `packages/core/tests/**` is outside the typecheck project, so the blast-radius
+      sweep for the BREAKING change was not actually complete.
+    evidence: |
+      packages/core/tests/integration/embedders/openai-embedder.test.ts:270-277
+          const e = createOpenAIEmbedder({
+            client,
+            maxRetries: 5,
+            initialBackoff: 10,
+            maxBackoff: 100,
+          });
+      `OpenAIEmbedderOptions` no longer declares any of the three (openai-embedder.ts:58-66 —
+      they were replaced by `breakers`). TypeScript excess-property checking would reject this
+      object literal, but packages/core/tsconfig.contract.json `include` is
+      ["src/**/*.ts","scripts/**/*.ts","eval/**/*.ts"] — tests are excluded, so
+      `pnpm -r typecheck` (exit 0, re-run by me) cannot see it. ESLint on tests uses
+      ../../eslint.tests.config.ts, which is not type-aware for this.
+      The test still passes (26 passed | 1 skipped, re-run) — but it passes because there is no
+      retry layer at all now, not because `maxRetries: 5` was honoured. A reader takes the
+      options as meaningful; they configure nothing. This is precisely the defect the CHANGELOG
+      says the removal existed to prevent: "manter seria oferecer um botão que não liga em nada".
+    recommended_action: >-
+      Delete the three dead options from that call site and re-read the test's intent (it asserts
+      AbortError propagates with exactly 1 call — still true, but now for a different reason;
+      the comment should say so). Separately, consider adding tests to a typecheck project so the
+      next BREAKING removal cannot hide there.
+
+  - id: F-wire-5
+    severity: MEDIUM
+    file: packages/core/src/domain/pipeline/answer.ts
+    line: 95
+    plan_ref: "T2.2 — BreakerOpenError must stay distinguishable (error-handling.md § 2)"
+    summary: >-
+      The milestone threaded `BreakerOpenError` through every re-throw guard it touched EXCEPT
+      the grader's inner fail-soft catch, so a shed grader call is silently swallowed — the one
+      place the new error class was not propagated.
+    evidence: |
+      Threaded correctly:
+        openai-llm-provider.ts:141-145      wrapLlmError re-throws BreakerOpenError
+        anthropic-llm-provider.ts:135-137   same
+        cohere-embedder.ts:133-136          same
+        pipeline/answer.ts:135-142          OUTER catch adds 'BreakerOpenError' to the re-throw list
+      NOT threaded:
+        pipeline/answer.ts:91-97
+            } catch (graderErr) {
+              if (graderErr instanceof Error && graderErr.name === 'AbortError') throw graderErr;
+              // fail-soft: keep the first answer, leave confidence unset.
+            }
+      So when the grader's circuit is open (which, per F-wire-1, is the SHARED circuit), the
+      request returns 200 with no `confidence` field — indistinguishable at the HTTP boundary from
+      "the grader had nothing to say". self_check silently degrades for every tenant at once.
+      The registry-level counter still moves, so the event is not invisible; but the boundary
+      signal the rest of the milestone was careful to preserve is lost here.
+    recommended_action: >-
+      Decide explicitly and record it: either add `|| graderErr.name === 'BreakerOpenError'` to
+      the re-throw at answer.ts:95 (consistent with the outer catch and with every provider
+      wrapper), or keep fail-soft and state in an ADR that a shed grader degrades silently by
+      design — with the response carrying a marker so a caller can tell the two apart.
+
+  - id: F-wire-6
+    severity: LOW
+    file: packages/api/tests/integration/resilience/attempt-budget.test.ts
+    line: 75
+    plan_ref: "testing.md § 3 — tests MUST be deterministic; § 6 — no shared mutable state"
+    summary: >-
+      The integration tests that constitute the wiring proof are non-deterministic in the lane
+      they live in. NOT attributable to this milestone — the identical failure signature
+      reproduces in files it never touched — but it means "11 tests pass" is a
+      run-in-isolation result, not a repeatable lane result.
+    evidence: |
+      With the CORRECT config (`--config vitest.integration.config.ts`, which sets
+      fileParallelism: false), 4 consecutive runs of tests/integration/resilience/:
+        run 1 → 10 passed | 1 failed
+        run 2 →  8 passed | 3 failed
+        run 3 →  8 passed | 3 failed
+        run 4 → 11 passed | 0 failed
+      attempt-budget.test.ts ALONE, 3 runs: 6 passed, 6 passed, 3 passed | 3 failed.
+
+      Failure signature (always the same):
+        Error: seed-corpus partial failure at index 0/4 ...
+        insert or update on table "documents" violates foreign key constraint
+        "documents_collection_id_collections_id_fk"
+        detail: 'Key (collection_id)=(col_...) is not present in table "collections".'
+      i.e. a TRUNCATE lands between seed-corpus's collections INSERT
+      (tests/integration/_helpers/seed-corpus.ts:52) and its documents INSERT (:86).
+
+      NOT introduced by M3 — the same signature reproduces in pre-existing files untouched by
+      this diff:
+        tests/integration/reranking.integration.test.ts        → 2 of 3 runs failed, same FK error
+        tests/integration/retrievals-strategies.integration.test.ts → 3 of 3 runs failed
+      Full-lane runs: run 1 = 8 failed / 171; run 2 = 16 failed / 164 (note the collected count
+      also differs between runs). Root cause is upstream of this milestone: fire-and-forget work
+      on the answers path (`void deps.cache.set` answers.ts:419, `void recordAnalyticsSafe`
+      answers.ts:432) plus the Promise.race at answers.ts:395 leave pg work in flight past test
+      end; `pg_stat_activity` after a run still showed an active `TRUNCATE TABLE collections`
+      and an idle `insert into "query_events"`. `truncateAll` already carries a retry for this
+      class (tests/integration/_helpers/db.ts, issue #105) — it is not sufficient.
+    recommended_action: >-
+      Do NOT charge this to M3. Filed separately as a repo-level issue (dedup-checked: no
+      existing match for "flaky integration" / "seed truncate"). For this review: treat the
+      resilience integration results as valid-in-isolation, and note that the wiring proof for
+      openai-chat and openai-embeddings currently cannot be re-run reliably as part of the lane.
+
+  - id: F-wire-7
+    severity: LOW
+    file: CHANGELOG.md
+    line: 0
+    plan_ref: "T3.1 CHANGELOG entry; public-copy.md § 3 (honesty)"
+    summary: >-
+      Two small accuracy drifts in prose that a reader would take as fact.
+    evidence: |
+      (a) CHANGELOG T3.1 entry: "as quatro chamadas a provider de IA medido do produto ficam
+          atrás de um circuito". There is a FIFTH metered AI call —
+          packages/core/src/domain/transcription/openai-transcription-provider.ts — which is
+          explicitly NOT guarded (declared at :7-10 of that file). "The four former
+          executeWithBackoff call sites" would be accurate; "every metered AI call" is not.
+      (b) packages/core/src/domain/web-search/tavily-web-search.ts:16 says withTimeout was
+          promoted because "three call sites need it". There are exactly TWO production call
+          sites: tavily-web-search.ts:88 and
+          packages/api/src/server/handlers/_internal/request-deadline.ts:72. The promotion is
+          still sound (it was a move, not a copy), but the Rule-of-3 justification as written
+          does not hold.
+    recommended_action: "Correct both sentences. No code change."
+
+verified_clean:
+  - check: "executeWithBackoff deletion left no dangling import or broken barrel"
+    result: PASS
+    evidence: >-
+      `pnpm -r typecheck` exit 0 and `pnpm -r build` exit 0, both re-run by me. Grep across
+      packages/*/src finds zero imports; the only surviving hits are (i) explanatory comments,
+      (ii) the guard test packages/core/src/domain/resilience/one-retry-layer.test.ts which
+      walks src/ and asserts both "no file imports it" and "the module itself is gone", and
+      (iii) stale packages/core/dist/**.d.ts artifacts, which are gitignored
+      (`git check-ignore` → .gitignore:6 `dist/`), i.e. build output, not source.
+  - check: "no surviving symbol whose only caller was the deleted retry layer"
+    result: PASS
+    evidence: "The helper's only export was executeWithBackoff itself; its test file was deleted with it (packages/core/tests/integration/embedders/_internal/execute-with-backoff.test.ts, -136 lines in the diff)."
+  - check: "BREAKING option removal is in the CHANGELOG"
+    result: PASS
+    evidence: "CHANGELOG.md § Removed carries an explicit '**BREAKING: as opções de retry maxRetries / initialBackoff / maxBackoff saíram...**' entry naming both factories, the migration path (clientOptions.maxRetries / timeout), and the guard test. The SDK timeout is separately flagged BREAKING under § Changed."
+  - check: "nothing still PASSES the removed options in production code"
+    result: PASS
+    evidence: "Grep for initialBackoff/maxBackoff across packages/*/src returns only doc comments. One TEST caller survives — F-wire-4."
+  - check: "DIP / boundary — packages/core gains no dependency on the adapter"
+    result: PASS
+    evidence: >-
+      packages/core/src/domain/resilience/*.ts has ZERO imports outside its own directory
+      (verified by grep). cockatiel is imported in exactly one file repo-wide,
+      packages/api/src/server/resilience/cockatiel-breaker.ts:31-37, and packages/api is private.
+      The published looprag manifest gains no runtime dependency; ./resilience is a declared
+      export subpath in packages/core/package.json.
+  - check: "composition root discipline — no service locator / global singleton"
+    result: PASS
+    evidence: >-
+      Registry and recorder are constructed at app.ts:673-678 and worker.ts:832-836 and injected
+      downward. Both roots build ONE registry per process (worker.ts:822-824 comment explains why
+      per-job would never open). The REGISTRY, not a resolved breaker, is threaded — so the
+      per-call tenant key survives (app.ts:409-411).
+  - check: "no new export is dead"
+    result: PASS_WITH_ONE_EXCEPTION
+    evidence: >-
+      18 of 19 new exported value symbols have a real production caller (traced individually).
+      The exception is BreakerInternalError — F-wire-3. NOOP_RECORDER, which looked like a
+      test-only default, has a production caller at answers.ts:255.
+  - check: "declared baselines reproduce"
+    result: PASS
+    evidence: "api 1585 (1582 + 3 todo, 147 files); core 978 (127 files); sdk 83; mcp 81; typecheck exit 0 x4; build exit 0. All matched exactly. No connectors.contract flake (#144) observed in my runs."
+
+summary_counts:
+  BLOCKER: 0
+  HIGH: 2
+  MEDIUM: 3
+  LOW: 2
+  INFO: 0
