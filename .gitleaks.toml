@@ -1,0 +1,63 @@
+# Secret-scan config. Modelado no `.gitleaks.toml` do theo-memory, cuja motivação foi um
+# incidente real (#126 — duas chaves `theo_live_` verdadeiras chegaram ao histórico).
+#
+# DUAS DECISÕES QUE PARECEM FROUXAS E NÃO SÃO:
+#
+# 1. ESCANEIA A ÁRVORE, NÃO O HISTÓRICO. Reescrever histórico é proibido (Regra 4), então
+#    flagrar um segredo que já está em commits antigos produz um alarme que NINGUÉM pode
+#    resolver — ele tocaria a cada run, para sempre, até virar ruído ignorado. A mitigação
+#    correta para um segredo exposto é ROTAÇÃO, que neutraliza a chave sem tocar no histórico.
+#    O gate previne RECORRÊNCIA: uma chave nova hardcoded na árvore reprova o CI.
+#
+# 2. RULESET ALVO, NÃO O GENÉRICO. Rodando o ruleset padrão neste repo em 2026-07-28: 13
+#    achados, TODOS em fixtures de teste, `PRD.md`, blueprints e logs de agente — zero em
+#    código de produção. Exemplos: `sk_test_abcdef0123456789` (sequência óbvia num teste de
+#    verificador de chave) e cabeçalhos `curl -H "Authorization: ..."` em documentação.
+#    Um gate que grita 13 vezes sobre nada treina o time a ignorá-lo; o próximo achado real
+#    passa junto com os falsos. Precisão importa mais que abrangência num gate de bloqueio.
+title = "theo-rag secret scan"
+
+[[rules]]
+id = "theo-live-api-key"
+description = "Chave theo_live_ hardcoded (a real é hex longo; fixture usa template literal)"
+# Uma chave real é `theo_live_` + segredo hex longo. Fixtures constroem chaves por template
+# (`theo_live_${randomUUID()}`), então o caractere após o prefixo é `$` — este regex nunca
+# casa com elas; só um segredo genuinamente hardcoded o dispara.
+regex = '''theo_live_[a-f0-9]{20,}'''
+keywords = ["theo_live_"]
+
+[rules.allowlist]
+description = "Fixtures geram chaves SINTÉTICAS por template — não são segredos hardcoded."
+paths = [
+  '''.*\.(test|spec)\.ts$''',
+  '''.*/__tests__/.*''',
+  '''.*/tests/.*''',
+]
+
+[[rules]]
+id = "rag-live-api-key"
+description = "Chave rag_live_ hardcoded — o formato de credencial deste produto"
+regex = '''rag_live_[a-f0-9]{20,}'''
+keywords = ["rag_live_"]
+
+[rules.allowlist]
+description = "Fixtures geram chaves SINTÉTICAS por template."
+paths = [
+  '''.*\.(test|spec)\.ts$''',
+  '''.*/__tests__/.*''',
+  '''.*/tests/.*''',
+]
+
+# Zona de estudo de terceiros e artefatos de agente: código que não é nosso e logs que não
+# entram em imagem alguma. Escaneá-los afoga o sinal real (medido: 6 dos 13 achados vinham daí).
+[allowlist]
+description = "Fora do escopo do gate"
+paths = [
+  '''knowledge-base/.*''',
+  '''\.claude/agents/.*''',
+  # Dependências de terceiros. Sem esta exclusão o scan varre 584 MB (medido) em vez da
+  # nossa árvore — lento e cheio de achados que não podemos corrigir nem versionamos.
+  '''node_modules/.*''',
+  '''.*/node_modules/.*''',
+  '''(^|/)dist/.*''',
+]
