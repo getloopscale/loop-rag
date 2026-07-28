@@ -72,7 +72,7 @@ jobs:
           # passaria a mentir sobre o commit implantado, com a CI verde. Aqui a sugestão do linter
           # é o bug, não a correção.
           ssh -i ~/.ssh/theo_rag_deploy root@"${{ vars.DEV_HOST }}" \
-            'cat > /home/paulo/theo-data-plane/theo-rag/.env' <<EOF
+            "cat > ${{ vars.DEV_DEPLOY_DIR }}/.env" <<EOF
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           POSTGRES_BIND=127.0.0.1
           POSTGRES_PORT=5433
@@ -88,7 +88,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/theo_rag_deploy root@"${{ vars.DEV_HOST }}" bash -s <<'REMOTE'
           set -euo pipefail
-          DIR=/home/paulo/theo-data-plane/theo-rag
+          DIR='${{ vars.DEV_DEPLOY_DIR }}'
           git config --global --add safe.directory "$DIR"
           cd "$DIR"
           # Sync to the EXACT commit being deployed (not the branch tip) so the checkout,
