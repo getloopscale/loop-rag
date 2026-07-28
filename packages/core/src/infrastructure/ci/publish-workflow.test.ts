@@ -105,6 +105,92 @@ describe('vendored build-publish', () => {
     ).toBe(true);
   });
 
+  // M12/M13 — o token de bootstrap e o fail-closed atravessam TRES arquivos que nada relaciona:
+  // o workflow escreve o `.env` no host, o compose repassa a env para o container, e so entao o
+  // codigo (`api-key-pg-verifier.ts` / `middleware/auth.ts`) a le. Escrever no `.env` sem repassar
+  // no compose e inerte: `docker compose` usa o `.env` para INTERPOLACAO, nao para injetar a
+  // variavel no processo do container. O deploy fica verde e o bootstrap segue desligado.
+  //
+  // O PAREAMENTO E O PONTO (precedente loopmem `7fb1aa5e`): montar a superficie de cunhagem
+  // de chaves num servico que aceita requisicao SEM credencial e um buraco pior que o corrigido.
+  // Por isso o token so pode existir acompanhado do fail-closed — os dois, ou nenhum.
+  test('o bootstrap admin chega ao container acompanhado do fail-closed', () => {
+    const publish = read(PUBLISH);
+    const compose = read(DEPLOY_COMPOSE);
+
+    const activeLines = (src: string): string[] =>
+      src.split('\n').filter((l) => !l.trimStart().startsWith('#'));
+
+    const publishActive = activeLines(publish);
+    const composeActive = activeLines(compose);
+
+    // CM7/F3 — QUEM PROVISIONA O SEGREDO MUDOU. Enquanto o deploy era push, o job `deploy-dev`
+    // gravava o token no `.env` do host a partir de `secrets.LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`. Com o
+    // deploy pull o workflow nao toca no host, entao o token e provisionado UMA VEZ no `.env` pelo
+    // operador e o reconciliador o PRESERVA (ele so reescreve as tres chaves de proveniencia, por
+    // edicao cirurgica com troca atomica — reescrever o arquivo inteiro destruiria os segredos).
+    //
+    // Por isso este teste nao afirma mais nada sobre o workflow gravar o token: afirmar isso agora
+    // seria travar um contrato que deixou de existir. O que continua valendo — e e o que quebra em
+    // silencio se alguem mexer — e o repasse pelo compose.
+    expect(
+      publishActive.filter((l) => l.includes('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets')),
+      'publish.yml voltou a gravar o token no host — o deploy e pull; o workflow nao deve tocar no host',
+    ).toEqual([]);
+
+    // O token e um SEGREDO (valor por deploy) → vem do `.env` e o compose tem de repassa-lo ao
+    // servico `api` (o worker nao tem superficie HTTP).
+    expect(
+      composeActive.some((l) =>
+        l.includes('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: ${LOOPRAG_ADMIN_BOOTSTRAP_TOKEN'),
+      ),
+      'docker-compose.deploy.yml nao repassa LOOPRAG_ADMIN_BOOTSTRAP_TOKEN ao container — o .env do host so interpola, nao injeta: o deploy fica verde e o token nunca chega ao processo',
+    ).toBe(true);
+
+    // O fail-closed NAO e segredo, e um INVARIANTE: literal no arquivo versionado, sem manopla.
+    // Todo container que usa este override esta num host exposto — dev tratado como producao.
+    expect(
+      composeActive.some((l) => /^\s*LOOPRAG_REQUIRE_CREDENTIAL:\s*"true"\s*$/.test(l)),
+      'docker-compose.deploy.yml nao fixa LOOPRAG_REQUIRE_CREDENTIAL: "true" literal — sem ele o deploy sobe aceitando requisicao SEM credencial (colapso no Principal owner default)',
+    ).toBe(true);
+
+    // Nenhuma forma interpolada em lugar algum: `${VAR:-true}` deixaria um `.env` com `=false`
+    // reabrir a superficie sem que nada falhasse, e o `.env` e gitignored, escrito em runtime,
+    // fora de revisao. Idem gravar a variavel pelo workflow — seria uma segunda fonte de verdade.
+    expect(
+      composeActive.filter((l) => l.includes('${LOOPRAG_REQUIRE_CREDENTIAL')),
+      'LOOPRAG_REQUIRE_CREDENTIAL aparece interpolado no compose — isso e uma manopla para desligar o fail-closed via .env',
+    ).toEqual([]);
+    expect(
+      publishActive.filter((l) => l.includes('LOOPRAG_REQUIRE_CREDENTIAL')),
+      'o workflow grava LOOPRAG_REQUIRE_CREDENTIAL no .env — segunda fonte de verdade para um invariante que ja e literal no compose',
+    ).toEqual([]);
+  });
+
+  // CM7/F3 — o deploy virou PULL. O runbook (Passo 7) proibe que um repo publicavel carregue IP,
+  // caminho, usuario ou chave SSH; o contrato entre o CI e o host passa a ser UMA coisa so: a tag
+  // da imagem. Um reconciliador no host converge para ela a cada 5 min.
+  //
+  // Este teste existe porque a regressao seria SILENCIOSA nos dois sentidos: alguem re-adiciona um
+  // job de deploy (e a chave volta aos secrets sem ninguem notar), ou o `publish` para de publicar
+  // a imagem (e o host converge para sempre para a mesma tag parada, reportando verde).
+  test('o publish PUBLICA a imagem e NAO faz deploy por SSH (F3 — deploy e pull)', () => {
+    const publish = read(PUBLISH);
+    const active = publish.split('\n').filter((l) => !l.trimStart().startsWith('#'));
+
+    for (const forbidden of ['DEV_SSH_KEY', 'ssh-keyscan', 'DEV_DEPLOY_DIR', 'deploy-dev.sh']) {
+      expect(
+        active.filter((l) => l.includes(forbidden)),
+        `publish.yml ainda referencia ${forbidden} — o deploy voltou a ser push, e a chave SSH volta ao CI de um repo que sera publico`,
+      ).toEqual([]);
+    }
+
+    expect(
+      active.some((l) => l.includes('uses: ./.github/workflows/build-publish.yml')),
+      'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
+    ).toBe(true);
+  });
+
   test('o registry aponta para o namespace de destino', () => {
     if (!existsSync(VENDORED)) return;
 
