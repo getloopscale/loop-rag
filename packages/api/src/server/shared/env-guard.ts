@@ -98,7 +98,65 @@ function refusalMessage(raw: string | undefined): string {
  * @param env the environment to read (injected — never read globally).
  * @throws BootConfigError when persistence is required but not configured.
  */
-export function validateBootEnvironment(env: NodeJS.ProcessEnv): BootEnvironment {
+/**
+ * Piso de versão do Node, espelhando `engines.node` de `package.json` (#120).
+ *
+ * POR QUE UM GUARD, E NÃO UM PIN. O worker do droplet crashava com
+ * `TypeError: webidl.util.markAsUncloneable is not a function` vindo de dentro do
+ * `undici@8.7`, que constrói o `CacheStorage` global no import e chama uma API interna
+ * do webidl existente só a partir do Node 22.18. Oito crashes fatais — e um boot
+ * posterior funcionando, o que fazia o defeito parecer aleatório. Não era: a máquina
+ * tinha três Node instalados via nvm e cada boot pegava um.
+ *
+ * `engines.node` já declarava `>=22.19.0`. Nada verificava. Um piso declarado e não
+ * verificado é uma promessa, não uma garantia — e a forma como ele falhava era a pior
+ * possível: um TypeError dentro de uma dependência, sem uma palavra sobre versão de
+ * runtime, num processo que às vezes subia.
+ *
+ * Isto não conserta o undici. Converte um crash misterioso e intermitente numa recusa
+ * que NOMEIA a causa, no mesmo espírito da ADR 0008 (o boot recusa sem Postgres em vez
+ * de conectar num banco fantasma).
+ *
+ * Sem dependência de semver: comparar três inteiros é uma linha, e a escada de
+ * parcimônia manda parar no degrau que resolve.
+ */
+export const NODE_VERSION_FLOOR = '22.19.0';
+
+function parseVersion(v: string): [number, number, number] {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
+  if (m === null) return [0, 0, 0];
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function belowFloor(atual: string): boolean {
+  const [aMaj, aMin, aPat] = parseVersion(atual);
+  const [fMaj, fMin, fPat] = parseVersion(NODE_VERSION_FLOOR);
+  if (aMaj !== fMaj) return aMaj < fMaj;
+  if (aMin !== fMin) return aMin < fMin;
+  return aPat < fPat;
+}
+
+/** Opções de boot injetáveis — a versão do runtime é injetável para poder ser testada. */
+export interface BootRuntime {
+  readonly nodeVersion?: string;
+}
+
+export function validateBootEnvironment(
+  env: NodeJS.ProcessEnv,
+  runtime: BootRuntime = {},
+): BootEnvironment {
+  // ANTES de qualquer outra coisa, inclusive do desvio efêmero: o opt-in efêmero dispensa
+  // Postgres, não o runtime. O undici quebra igual nos dois modos.
+  const nodeVersion = runtime.nodeVersion ?? process.version;
+  if (belowFloor(nodeVersion)) {
+    throw new BootConfigError(
+      `unsupported Node runtime: found ${nodeVersion}, this service requires >=${NODE_VERSION_FLOOR} ` +
+        `(package.json engines.node). undici constructs the global CacheStorage at import time and ` +
+        `calls webidl.util.markAsUncloneable, which does not exist below Node 22.18 — the failure ` +
+        `surfaces as an opaque TypeError inside undici, not as a version error. Refusing to boot.`,
+      'process.version',
+    );
+  }
   if (isEphemeralOptIn(env[EPHEMERAL_FLAG])) {
     return { mode: 'ephemeral' };
   }
