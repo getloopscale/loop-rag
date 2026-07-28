@@ -229,7 +229,7 @@ topo do próprio arquivo.
 | **Caminho OIDC não exercitado** | `dry_run` pula o publish, e um run real pularia também (as versões `0.0.0-rc.0` já estão no registry). Só será provado no próximo bump |
 | **Suíte de integração do core fora do gate** | 50 arquivos / 317 testes só no noturno |
 | **`build-publish` vendorizado** | Removível quando `loopscale` migrar para `getloopscale` |
-| **Ninguém vigia o vigia** — parcialmente coberto | Desde 2026-07-28 existe um gate horário **no repo de operação** (`loopscale-workspace/.github/workflows/dev-version-drift.yml`) que compara o `/v1/version` do host com o head SHA do último `publish` verde daqui. Ele vive lá, e não aqui, porque precisa de `vars.DEV_HOST` — topologia, proibida num repo publicável. Aguarda dois pré-requisitos daquele lado (`vars.DEV_HOST` e um PAT de leitura sobre este repo) e, mesmo ativo, **detecta sem avisar**: falha o run e escreve no summary |
+| **Ninguém vigia o vigia** — coberto, com ressalva | `dev-version-drift.yml` roda de hora em hora e compara `/v1/version` do host com o head SHA do último `publish` verde. Vive **neste** repo: ele lê `vars.DEV_HOST`, e uma *variable* não é conteúdo do repositório — não entra no git nem é publicada quando o repo abrir; o primeiro passo faz `::add-mask::` porque os logs de Actions, sim, ficam públicos. **Ressalva:** DETECTA sem avisar — falha o run e escreve no summary |
 
 ## Gotchas — as falhas por trás das escolhas
 
