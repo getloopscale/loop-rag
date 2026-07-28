@@ -112,9 +112,11 @@ jobs:
       # dependência sem versão declarada, e este passo é onde isso custa uma release inteira.
       - name: Garantir npm com suporte a trusted publishing
         run: |
-          npm install -g npm@^11.5.1
+          # Versao EXATA, nao faixa. `^11.5.1` ainda flutua dentro do major 11 — no job que tem
+          # `id-token: write` e publica pacote publico, a dependencia de build nao deve mudar
+          # entre dois runs do mesmo commit. Mantido pelo Dependabot.
+          npm install -g npm@11.18.0
           echo "npm $(npm --version)"
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
