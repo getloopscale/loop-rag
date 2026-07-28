@@ -37,6 +37,12 @@ import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 /** Embed wrapper that uses the deterministic stub used by the rest of the
  * integration suite. Matches STUB_DIM (1536) so the schema accepts the row. */
 const stubEmbedder = {
+  // `provider` e `model` sao membros READONLY da interface `Embedder` e mapeiam 1-para-1
+  // as colunas `embeddings.provider` / `embeddings.model`. Este duble os omitia — drift
+  // real entre teste e contrato, invisivel porque `tests/**` estava fora do typecheck
+  // (#139). `'stub'` e o valor que o proprio embedder de stub de producao declara.
+  provider: 'stub' as const,
+  model: 'stub',
   async embed(text: string): Promise<number[]> {
     return stubEmbed(text);
   },

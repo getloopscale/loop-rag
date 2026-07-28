@@ -32,7 +32,6 @@ import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { makeCollectionRow } from '../_helpers/factories.js';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
 import type { Pool } from 'pg';
-import type { AsyncIterableIterator } from 'node:stream';
 import type { LoadedChunk } from '../../../src/domain/loaders/types.js';
 import type { ChunkedFragment } from '../../../src/domain/chunkers/types.js';
 import type { Loader } from '../../../src/domain/loaders/types.js';
@@ -48,8 +47,8 @@ function createTestLoader(): Loader<string> {
       const parts = input.split('---').map((p) => p.trim()).filter(Boolean);
       for (let i = 0; i < parts.length; i++) {
         yield {
-          sourceUri: 'inline://test',
-          chunkIndex: i,
+            // `LoadedChunk` e { text, meta }: `sourceUri` e `chunkIndex` pertencem a
+            // `LoadedChunkMeta` e ja estao la — estavam duplicados no topo (#139).
           text: parts[i]!,
           meta: { sourceUri: 'inline://test', chunkIndex: i },
         };
