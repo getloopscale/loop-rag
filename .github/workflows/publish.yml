@@ -41,6 +41,14 @@ jobs:
       trivy: true
       sign: ${{ startsWith(github.ref, 'refs/tags/v') }}
       verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # `attest` foi separado de `sign` no reusable. Este valor PRESERVA o comportamento atual
+      # (SBOM + provenance so em tag de release) — a mudanca e de capacidade, nao de efeito.
+      #
+      # O que a separacao habilita, e que fica registrado como decisao pendente: assinar tambem o
+      # `:develop`, que e o artefato que o reconciliador do host realmente puxa. Hoje ele roda sem
+      # assinatura alguma, e a garantia existe so no canal que ninguem implanta. Ligar `sign` em
+      # develop agora seria mudanca de comportamento fora do escopo deste passe.
+      attest: ${{ startsWith(github.ref, 'refs/tags/v') }}
     # Explicit (not `secrets: inherit`) — all optional/empty here; theo-rag uses neither a
     # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
     secrets:

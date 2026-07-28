@@ -38,8 +38,23 @@ on:
       registry:        { required: false, type: string,  default: "ghcr.io/usetheoai" }
       sign:            { required: false, type: boolean, default: false }   # SBOM+provenance(mode=max)+cosign — release only
       verify:          { required: false, type: boolean, default: false }   # identity-pinned cosign verify (needs sign=true)
+      # SEPARADO DE `sign` (paridade com o theo-memory). Enquanto os dois eram a mesma manopla, a
+      # unica forma de assinar era ligar tambem SBOM + provenance mode=max — caro — e por isso a
+      # assinatura so acontecia em tag de release. Consequencia: o artefato REALMENTE IMPLANTADO
+      # (`:develop`, que o reconciliador do host puxa a cada 5 min) ficava SEM assinatura nenhuma.
+      # A garantia existia num canal diferente do que roda. Separados, da para assinar sempre e
+      # atestar so onde a auditoria consome.
+      attest:          { required: false, type: boolean, default: false }
       trivy:           { required: false, type: boolean, default: false }   # CRITICAL/HIGH Trivy gate before push (uses .trivyignore if present)
       dockerhub_image: { required: false, type: string,  default: "" }      # e.g. "usetheo/theo-rag" — also push to Docker Hub when DOCKERHUB_TOKEN is set
+      # Arquiteturas do manifesto publicado. Default `linux/amd64` — o mesmo comportamento de
+      # antes, custo zero.
+      #
+      # POR QUE E INPUT E NAO CONSTANTE: arm64 aqui e construido por EMULACAO (QEMU), o que
+      # multiplica o tempo de build. Liga-lo em todo push de develop cobraria esse preco em cada
+      # iteracao. Quem chama decide onde a portabilidade vale o tempo — tipicamente uma tag de
+      # release, nao o loop de desenvolvimento.
+      platforms:       { required: false, type: string,  default: "linux/amd64" }
       runner:          { required: false, type: string,  default: '["blacksmith-8vcpu-ubuntu-2404"]' }   # JSON array
     secrets:
       GOMOD_TOKEN:        { required: false }   # cross-repo read for the pinned private theo-contracts module
@@ -60,6 +75,13 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
+
+      # CONDICIONAL, nao incondicional: QEMU so e necessario para construir uma arquitetura
+      # diferente da do runner. Com o default `linux/amd64` o build e nativo — pagar pelo setup
+      # em todo push seria taxa sem contrapartida.
+      - name: Set up QEMU (emulacao cross-arch)
+        if: ${{ inputs.platforms != 'linux/amd64' }}
+        uses: docker/setup-qemu-action@06116385d9baf250c9f4dcb4858b16962ea869c3 # v4.1.0
 
       - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
 
@@ -128,17 +150,21 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # --- Build + push (cache-identical to the scanned image when trivy=true) ---
-      - name: Build + push (SBOM + SLSA mode=max on release)
+      - name: Build + push (SBOM + SLSA mode=max quando attest=true)
         id: build
         uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.dockerfile }}
           push: true
+          # O Trivy escaneia a arch nativa do runner: e o que da para fazer sem um segundo job por
+          # arquitetura, e as CVEs de sistema operacional vem da mesma base image, nao variam por
+          # arch na pratica.
+          platforms: ${{ inputs.platforms }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          sbom: ${{ inputs.sign }}
-          provenance: ${{ inputs.sign && 'mode=max' || 'false' }}
+          sbom: ${{ inputs.attest }}
+          provenance: ${{ inputs.attest && 'mode=max' || 'false' }}
           cache-from: type=gha,scope=${{ inputs.image }}
           # ignore-error: the GitHub Actions cache service (type=gha) intermittently 500s /
           # returns BlobNotFound on export (esp. large mode=max exports on self-hosted
@@ -179,3 +205,20 @@ jobs:
           cosign verify "$IMAGE_REF" \
             --certificate-identity-regexp '^https://github\.com/usetheoai/theo-rag/\.github/workflows/build-publish\.yml@' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      # O digest e o UNICO identificador imutavel do que foi publicado, e ele ja e exportado como
+      # output — mas o deploy do theo-rag e um reconciliador systemd que puxa TAG e nao le output
+      # de workflow. Sem isto o digest continua invisivel para quem opera. Publicar no resumo do
+      # run e o caminho mais barato de tornar a referencia imutavel utilizavel HOJE, sem inventar
+      # um canal novo.
+      - name: Publicar a referencia imutavel no resumo do run
+        env:
+          IMAGE_REF: ${{ inputs.registry }}/${{ inputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          {
+            printf '## Imagem publicada\n\n'
+            printf 'Referencia fixada por digest — use ESTA no deploy, nao a tag:\n\n'
+            printf '    %s\n\n' "$IMAGE_REF"
+            printf 'Tag e mutavel: develop de hoje nao e develop de amanha.\n'
+            printf 'Fixar o digest e o que torna o deploy idempotente.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
