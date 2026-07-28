@@ -1,0 +1,135 @@
+# eval — gate de regressão de qualidade do RAG. **AINDA NÃO ATIVO.**
+#
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+# POR QUE `.reference` E NÃO `eval.yml` COMENTADO
+#
+# Um `.yml` dentro de `.github/workflows/` é parseado pelo GitHub mesmo que esteja inteiramente
+# comentado: sem a chave `on:` o arquivo vira **"Invalid workflow file"** e fica marcado como erro
+# permanente na aba Actions. Um erro que não é erro treina o time a ignorar erros que são.
+#
+# O sufixo `.reference` é a convenção que este workspace já usa para exatamente isto (ver
+# `loopscale-workspace/dev/looprag/dev-version-drift.yml.reference`). Para ativar: renomeie para
+# `eval.yml` — **depois** de resolver o § "O que falta" abaixo.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+#
+# O QUE JÁ EXISTE (medido em 2026-07-28, não suposto)
+#
+# O harness de eval NÃO precisa ser criado — ele já está em `packages/core/eval/`:
+#
+#   pnpm --filter looprag eval          → eval/run-fixtures.ts   (sem LLM)
+#   pnpm --filter looprag eval:live     → eval/run-live.ts       (com LLM)
+#   pnpm --filter looprag scale-bench   → eval/scale-bench.ts
+#
+# e há baselines versionadas em `eval/baselines/` (`graphrag-stage1-baseline.json`,
+# `scale-curve.json`, `pdf-ceiling-probe.json`), lidas por `scale-bench.ts`,
+# `pdf-ceiling-probe.ts`, `run-live.ts` e `tests/stage1-evidence.test.ts`.
+#
+# O `OPENAI_API_KEY` já existe nos secrets do repo, então o tier medido é viável hoje.
+#
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+# O QUE FALTA — e por que ativar agora seria pior que não ativar
+#
+# `pnpm --filter looprag eval` roda e sai **EXIT=0** hoje. Mas ele próprio imprime:
+#
+#     === eval-harness DEMONSTRATION (rigged fixtures — NOT a production quality result) ===
+#     Note: corrective/self_check beat baseline BY CONSTRUCTION (rigged retrieve).
+#     This validates the harness + metric math, not real pipeline quality.
+#
+# Ou seja: o tier livre valida a MATEMÁTICA das métricas com fixtures montadas para passar, não a
+# qualidade do pipeline. Ligá-lo como gate de PR produziria um check verde que não pode ficar
+# vermelho por regressão de qualidade — a definição de gate decorativo, e o defeito exato que este
+# repositório já pagou caro (o `lint` que existia e nunca rodava; os `it.skipIf` que passavam por
+# skip). Um gate que não pode falhar é pior que a ausência dele, porque a ausência é honesta.
+#
+# A peça que falta é a que o `loopmem` tem e aqui está dispersa: no `loopmem`, o
+# `run.test.ts` do pacote de eval **compara o resultado com a baseline commitada e falha na
+# regressão**. Aqui as baselines existem e são lidas, mas por outros pontos de entrada
+# (`scale-bench`, `pdf-ceiling-probe`, `stage1-evidence.test.ts`) — nenhum deles pendurado no
+# comando `eval`.
+#
+# CHECKLIST PARA ATIVAR (nesta ordem):
+#   1. Um runner de eval sobre corpus REAL (não fixtures montadas) com resultado determinístico.
+#   2. Baseline commitada desse runner + comparação que sai NÃO-ZERO quando a métrica regride
+#      além de uma tolerância declarada.
+#   3. Medir o tempo dos dois tiers e ajustar `timeout-minutes` sobre o observado — não estimar.
+#   4. Renomear este arquivo para `eval.yml`.
+#
+# Enquanto (1) e (2) não existirem, este arquivo fica aqui e o CI não mente sobre qualidade.
+# ─────────────────────────────────────────────────────────────────────────────────────────────
+name: eval
+
+# GATILHOS: PR para `develop` ou `main` + push em `develop`. Mesmo racional de `ci.yml`.
+on:
+  pull_request:
+    branches: [develop, main]
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
+  push:
+    branches: [develop]
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    name: eval (tier livre sempre, tier medido gateado por chave)
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # PROVISÓRIO — não medido. Item 3 do checklist acima: ajustar sobre o observado antes de ativar.
+    timeout-minutes: 20
+
+    # A chave TEM de ser elevada a `env` de job, NÃO lida como `secrets.*` no `if:` do step. O
+    # contexto `secrets` não existe em expressões `if:` (só em `env:`, `with:` e no bloco
+    # `secrets:` de um reusable), e o GitHub rejeita o arquivo no PARSE:
+    # "Unrecognized named-value: 'secrets'". Isso aparece como startup_failure — run criado, zero
+    # jobs, 0s — e não como erro de step. No loopmem esse defeito manteve o gate MORTO por
+    # 30 runs seguidos parecendo apenas "vermelho".
+    #
+    # Secret ausente rende string vazia, então `env.OPENAI_API_KEY != ''` preserva a intenção: o
+    # tier medido PULA honestamente em vez de fabricar um score.
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `looprag` exporta TypeScript de `src/`, mas o harness importa o pacote pelos aliases
+      # do workspace; buildar mantém o gate independente da saúde do build dos irmãos.
+      - name: Build
+        run: pnpm -r build
+
+      # TIER LIVRE — sempre roda. HOJE isto é a demonstração com fixtures montadas (ver o § acima);
+      # só vira gate de verdade depois dos itens 1 e 2 do checklist.
+      - name: eval — tier sem LLM (fixtures + regressão contra baseline)
+        run: pnpm --filter looprag eval
+
+      # TIER MEDIDO — só com a chave configurada. `env`, ao contrário de `secrets`, É contexto
+      # válido num `if:` de step.
+      - name: eval — tier medido (LLM real)
+        if: ${{ env.OPENAI_API_KEY != '' }}
+        run: pnpm --filter looprag eval:live
