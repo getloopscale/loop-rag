@@ -108,6 +108,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port — shared self-hosted host)
         run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
@@ -195,6 +201,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port)
         run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"

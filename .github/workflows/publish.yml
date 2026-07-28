@@ -23,12 +23,19 @@ on:
     branches: [develop]
     tags: ["v*"]
   workflow_dispatch:
+# Least privilege no NIVEL DO WORKFLOW. `packages: write` e `id-token: write` sao concedidos
+# pelo `jobs.image.permissions` abaixo, ao unico job que os usa. Declarados aqui em cima, todo
+# job futuro deste arquivo os herdaria sem precisar — e um job que so le nao deve poder empurrar
+# imagem nem cunhar token OIDC.
 permissions:
   contents: read
-  packages: write
-  id-token: write   # keyless cosign via GitHub OIDC (release only)
 jobs:
   image:
+    # As permissoes elevadas vivem AQUI, no unico job que as consome.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless cosign via GitHub OIDC (release only)
     # VENDORIZADO (ROADMAP_CICD CM1): reusable privado e' same-owner-only; ao migrar
     # para getloopscale esta chamada morreria no PARSE (workflow was not found), sem criar
     # job algum. Ver o cabecalho de build-publish.yml para a condicao de remocao.
