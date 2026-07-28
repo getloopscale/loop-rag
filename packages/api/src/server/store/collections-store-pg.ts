@@ -122,11 +122,17 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       // Issue #110: newest-first + LIMIT/OFFSET pushed into SQL so a large workspace
       // does not load every collection into memory on each list, and a freshly-created
       // collection is always on page 1.
+      //
+      // O desempate por `id` NAO e cosmetico. Duas linhas com o mesmo `created_at` nao tem
+      // ordem definida no Postgres, e a ordem pode MUDAR entre duas queries identicas. Com
+      // LIMIT/OFFSET isso faz o mesmo item aparecer em duas paginas enquanto outro nao
+      // aparece em nenhuma — o cliente pagina a lista e perde registros, sem erro algum.
+      // `id` e unico, entao a ordem total passa a ser deterministica.
       const base = db
         .select()
         .from(collections)
         .where(eq(collections.workspace_id, workspaceId))
-        .orderBy(desc(collections.created_at));
+        .orderBy(desc(collections.created_at), desc(collections.id));
       const offset = opts?.offset ?? 0;
       const rows =
         opts?.limit === undefined

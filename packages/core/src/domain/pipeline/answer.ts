@@ -51,6 +51,11 @@ export async function answerImpl(
     if (opts.temperature !== undefined) generateOpts.temperature = opts.temperature;
     if (opts.maxTokens !== undefined) generateOpts.maxTokens = opts.maxTokens;
     if (opts.signal !== undefined) generateOpts.signal = opts.signal;
+    // v9-M3 T2.2 (EC-1): the tenant is what makes the per-workspace circuit reachable.
+    // Without this copy the provider always resolves the shared UNKNOWN_WORKSPACE key,
+    // and ADR D2's per-tenant breaker degrades — silently, and while still compiling —
+    // into the global breaker D2 explicitly rejected.
+    if (opts.workspaceId !== undefined) generateOpts.workspaceId = opts.workspaceId;
 
     const llmResult = await deps.llmProvider.generate(messages, generateOpts);
     // EC-4 absorbed: when LLM emits no markers, citations is []; no throw.
@@ -64,7 +69,14 @@ export async function answerImpl(
     // a grader/regen failure leaves confidence unset and never fails the answer.
     let confidence: Confidence | undefined;
     if (opts.self_check === true && deps.grader !== undefined && chunks.length > 0) {
-      const gradeOpts = opts.signal !== undefined ? { signal: opts.signal } : {};
+      // v9-M3 review F-wire-3: the tenant rides into the critique calls too. Without it
+      // the grader/rewriter resolved the shared `openai:__unknown__` circuit while the
+      // completion above resolved a per-workspace one, so one noisy tenant could open the
+      // shared circuit and deny grading to every other — ADR D2's counter-example.
+      const gradeOpts = {
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+      };
       try {
         if (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts)) {
           confidence = 'high';
@@ -130,7 +142,11 @@ export async function answerImpl(
       (e.name === 'PipelineError' ||
         e.name === 'LlmProviderError' ||
         e.name === 'EmbedderError' ||
-        e.name === 'RetrieverError')
+        e.name === 'RetrieverError' ||
+        // v9-M3 T2.2: a SHED call is not a pipeline failure. Wrapped in PipelineError it
+        // becomes a 422 `answer_failed` at the boundary — telling the caller its request
+        // was invalid when the truth is "we declined to ask the provider; back off".
+        e.name === 'BreakerOpenError')
     ) {
       throw e;
     }

@@ -1,5 +1,5 @@
 # Image publish + dev deploy.
-#   develop push → build packages/api/Dockerfile → ghcr.io/usetheodev/theo-rag:develop
+#   develop push → build packages/api/Dockerfile → ghcr.io/usetheoai/theo-rag:develop
 #                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate → deploy to the
 #                  dev host (deploy-dev job, develop-only).
 #   v* tag       → :X.Y.Z + :X.Y + :latest, SBOM + SLSA + keyless cosign — NOT deployed
@@ -19,7 +19,11 @@ permissions:
   id-token: write   # keyless cosign via GitHub OIDC (release only)
 jobs:
   image:
-    uses: usetheodev/theo/.github/workflows/build-publish.yml@develop
+    # VENDORIZADO (ROADMAP_CICD CM1): reusable privado e' same-owner-only; ao migrar
+    # para usetheoai esta chamada morreria no PARSE (workflow was not found), sem criar
+    # job algum. Ver o cabecalho de build-publish.yml para a condicao de remocao.
+    # tests/integration/publish-workflow.test.ts trava esta referencia.
+    uses: ./.github/workflows/build-publish.yml
     with:
       image: theo-rag
       dockerfile: ./packages/api/Dockerfile
@@ -27,7 +31,6 @@ jobs:
       trivy: true
       sign: ${{ startsWith(github.ref, 'refs/tags/v') }}
       verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      runner: '["self-hosted","linux","x64"]'   # GitHub-hosted minutes are billing-blocked
     # Explicit (not `secrets: inherit`) — all optional/empty here; theo-rag uses neither a
     # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
     secrets:
@@ -40,7 +43,9 @@ jobs:
   deploy-dev:
     needs: image
     if: ${{ github.ref == 'refs/heads/develop' }}
-    runs-on: [self-hosted, linux, x64]
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # Medido: max 0,9 min. So SSH + docker pull remoto; um ssh pendurado sem timeout seguraria o runner serial por 6h.
+    timeout-minutes: 10
     permissions:
       contents: read
       packages: read
@@ -60,8 +65,14 @@ jobs:
         run: |
           SHA='${{ github.sha }}'
           BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # shellcheck disable=SC2087
+          # O heredoc é NÃO-citado de propósito: `${SHA}` e `${BUILT}` têm de expandir aqui, no
+          # runner. Citar `'EOF'` — que é o que o SC2087 sugere — enviaria `${SHA}` literal para o
+          # host, onde a variável não existe: o `.env` sairia sem versão e o `GET /v1/version`
+          # passaria a mentir sobre o commit implantado, com a CI verde. Aqui a sugestão do linter
+          # é o bug, não a correção.
           ssh -i ~/.ssh/theo_rag_deploy root@"${{ vars.DEV_HOST }}" \
-            'cat > /home/paulo/theo-data-plane/theo-rag/.env' <<EOF
+            "cat > ${{ vars.DEV_DEPLOY_DIR }}/.env" <<EOF
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           POSTGRES_BIND=127.0.0.1
           POSTGRES_PORT=5433
@@ -77,7 +88,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/theo_rag_deploy root@"${{ vars.DEV_HOST }}" bash -s <<'REMOTE'
           set -euo pipefail
-          DIR=/home/paulo/theo-data-plane/theo-rag
+          DIR='${{ vars.DEV_DEPLOY_DIR }}'
           git config --global --add safe.directory "$DIR"
           cd "$DIR"
           # Sync to the EXACT commit being deployed (not the branch tip) so the checkout,

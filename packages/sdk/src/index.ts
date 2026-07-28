@@ -40,7 +40,7 @@ export const CONNECTOR_PROVIDERS = [
   'jira',
 ] as const satisfies readonly ConnectorProvider[];
 
-export { RagClient, DEFAULT_BASE_URL } from './client.js';
+export { RagClient, DEFAULT_BASE_URL, DEFAULT_TIMEOUT_MS } from './client.js';
 export type { FetchLike, RagClientOptions, RequestOptions, QueryParams, QueryValue } from './client.js';
 
 export { CursorPage } from './pagination.js';

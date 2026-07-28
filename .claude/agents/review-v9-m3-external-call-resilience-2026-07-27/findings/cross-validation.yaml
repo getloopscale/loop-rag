@@ -1,0 +1,477 @@
+agent: review-v9-m3-external-call-resilience-cross-validation
+review_target: 88a3edea~1..HEAD for plan v9-m3-external-call-resilience
+plan: .claude/knowledge-base/plans/v9-m3-external-call-resilience-plan.md
+roadmap: ROADMAP-v9.md (M3, as amended by BOTH 2026-07-27 amendment blocks)
+verdict_input: READY_TO_MERGE (no BLOCKER; 1 HIGH, pre-existing root cause, not M3-caused)
+
+plan_tasks_summary:
+  total_tasks: 9
+  fully_implemented: 7
+  partial: 2
+  missing: 0
+  diverged: 0
+
+acceptance_criteria_summary:
+  total_task_level: 63
+  satisfied: 61
+  unsatisfied_but_declared: 2
+  false_claims: 0
+
+adr_compliance:
+  total_adrs: 8
+  respected: 8
+  diverged_without_new_adr: 0
+  notes: >-
+    D1 (deadline), D2 (composite key + per-call resolution), D3 (cockatiel in api only —
+    verified absent from packages/core/package.json, test:deps exit 0), D4 (metrics in T1.2
+    before threshold in T2.2; every threshold env-overridable), D5 (delete a layer, not
+    maxRetries:0 — executeWithBackoff deleted after per-SDK audit), D6 (in-process registry),
+    D7 (one classifier feeds retry + handleWhen), D8 (scope to metered AI path — ratified by
+    the roadmap owner in the second amendment block). All eight honoured.
+
+plan_drift:
+  plan_edited_after_implement: false
+  details: >-
+    `git log --follow` on the plan file returns exactly ONE commit, 3330f0f7 (2026-07-27
+    09:30:10 -0300), which predates the first implementation commit 88a3edea. The plan was
+    frozen for the whole implementation. This review is reliable.
+
+frontmatter_check:
+  milestone_id: "M3 — present (plan line 3, implementation summary line 3)"
+  roadmap: "ROADMAP-v9.md — present (plan line 4, implementation summary line 4)"
+  result: PASS — /release will perform the checkbox flip.
+
+hard_gates:
+  branch: "develop — PASS (main untouched)"
+  co_authorship_trailer: "PASS — 16/16 commits authored by paulohenriquevn; zero Co-Authored-By / 'Generated with' trailers in the span"
+  secrets: "PASS — no .env / credential / *.pem / *.key path in the span diff"
+  changelog_rule_6: "PASS — every task commit T0.1..T3.2 touches CHANGELOG.md (see F-xval-6 for 3 non-task commits)"
+  failing_tests_on_branch: "See F-xval-2 — unit/contract lanes all green; integration lane flaky from a PRE-EXISTING harness defect (issue #105, reopened by this review)"
+
+claims_confronted:
+  suite_counts:
+    claim: "api 1585 (1582+3 todo)/147 files; core 978/127; sdk 83; mcp 81; typecheck exit 0 x4"
+    measured: "api 1582 passed | 3 todo (1585), 147 files; core 978, 127 files; sdk 83; mcp 81; typecheck exit 0 for rag, rag-api, rag-sdk, rag-mcp"
+    result: CONFIRMED — every figure reproduced exactly.
+  execute_with_backoff_deleted:
+    claim: "file gone, zero callers; sole surviving mention is a comment at anthropic-llm-provider.ts:169"
+    measured: >-
+      packages/core/src/domain/embedders/_internal/ no longer exists; zero `from '...execute-with-backoff'`
+      imports in any src/ or tests/ tree; a repo-walking guard test
+      (packages/core/src/domain/resilience/one-retry-layer.test.ts) asserts BOTH no importer and no
+      surviving module. Only stale build output under packages/core/dist/ still contains it, and dist is
+      NOT git-tracked (git ls-files count 0), so nothing ships.
+    result: CONFIRMED on substance — see F-xval-4 for the understated mention count.
+  per_sdk_audit_table:
+    claim: "openai/anthropic/cohere all default to 3 attempts; ONLY cohere caps Retry-After (60s); the stripe idempotency hazard does NOT apply because openai client.js:607 and anthropic client.js:806 gate on `idempotencyHeader && method !== 'get'`, not on maxRetries > 0"
+    measured: >-
+      Read from installed node_modules, not from the plan's references.
+      openai@6.42.0 client.js:607 — `if (this.idempotencyHeader && method !== 'get')` — EXACT match.
+      @anthropic-ai/sdk@0.105.0 client.js:806 — identical predicate — EXACT match.
+      Default attempts: openai client.js:159 `maxRetries ?? 2` = 3 attempts; anthropic client.js:110
+      `maxRetries ?? 2` = 3; cohere-ai@8.0.0 core/fetcher/requestWithRetries.js:15 DEFAULT_MAX_RETRIES = 2
+      with `let response = await requestFn(); for (i=0; i<maxRetries; ++i)` = 1 initial + 2 retries = 3.
+      Retry-After cap: openai retryRequest (client.js:538-566) and anthropic (client.js:724-752) sleep the
+      parsed header value verbatim, with a fallback to exponential backoff ONLY when the header is absent
+      (`if (timeoutMillis === undefined)`) — there is NO upper bound, so UNCAPPED is correct. cohere
+      requestWithRetries.js:30 `Math.min(retryAfterSeconds * 1000, MAX_RETRY_DELAY)` with MAX_RETRY_DELAY =
+      60000 (line 14) — CAPPED at 60s, and it is the only one.
+    result: >-
+      FULLY CONFIRMED, all four axes. The orchestrator's stripe-derived warning was a hypothesis and the
+      implementer correctly refuted it against the installed source. This is a model correction, not a
+      rationalisation.
+  t3_2_green_on_first_run:
+    claim: "no RED manufactured; mutation-tested instead (in-call layer 1->2, 2 of 6 fail)"
+    measured: >-
+      Commit 93059c23's message discloses this in full and unprompted, and states the plan PREDICTED green
+      ("GREEN: No production change expected — these assert the state T0.1 + T2.2 + T3.1 produced"), which
+      the plan does say verbatim at line 2001. Mutation reproduced: setting
+      answers_request_in_call_layer 1 -> 2 turns `the total budget is the in-call layer times the vendor
+      SDK default` (pure arithmetic, no DB, no async — cannot be hit by the harness flake) and
+      `test_answers_request_makes_at_most_the_declared_upstream_attempts` red; neither appears in any
+      unmutated baseline failure list. That is exactly the claimed "2 of 6".
+    result: >-
+      ADEQUATE. This does NOT paper over a task that never had a failing state: the in-call factor itself
+      was RED-proven at T2.2 time (the same counter read 3 before the layer was removed), and T3.2 is by
+      construction a regression guard over state produced by earlier tasks. Manufacturing a RED by
+      reverting production code would have been theatre. Honesty here is Rule 3 compliance, not a gap.
+      See F-xval-5 for the one real limitation of the budget proof.
+  c284dc3b_mutation:
+    claim: "un-pins a version literal; mutation-tested — deleting seedrandom turns it red"
+    measured: >-
+      Independently mutated CHANGELOG.md (seedrandom -> SEEDRANDOMMUTATED) and re-ran
+      packages/api/tests/contract/graphrag-excision.contract.test.ts: baseline 93/93 passed; mutant
+      1 failed | 92 passed, failing exactly
+      `changelog_removed_section_names_the_two_strategies_in_whatever_version_carries_them`.
+      CHANGELOG.md restored via `git restore` — working tree clean.
+    result: CONFIRMED — the assertion is load-bearing, not tautological.
+
+declared_gaps_audit:
+  - id: 1
+    gap: "threshold NOT calibrated (Q2 open by ADR D4 design)"
+    correctly_labelled: true
+    verification: >-
+      BOTH conditions demanded by the review brief hold. (a) ADR D4 genuinely forbids calibrating before
+      measurement — plan lines 341-343 ("Phase 1 ships per-provider outcome metrics BEFORE Phase 2 ships a
+      breaker threshold") and Q2 lines 509-512 ("By construction (D4) this plan cannot answer it").
+      (b) The code makes NO claim of measurement: breaker-registry.ts:89-94 states the values are
+      "STARTING POINTS" and explicitly "A number presented here as 'measured' would be a Rule 3 violation
+      — no production traffic has been observed yet." Defaults are threshold 0.5, samplingDurationMs
+      30000, minimumRps 1, halfOpenAfterMs 30000, every one env-overridable (lines 128-133) with
+      fail-at-boot validation naming the variable (lines 141-143).
+      On the roadmap's Top Risk #1 (breaker opens under normal load): mitigated by the minimumRps volume
+      floor, a deliberately loose 0.5 ratio, env-overridability, and the per-call kill switch — not by
+      having found the right number, which the summary states plainly.
+    severity_judgement: >-
+      The ROADMAP DoD bullet asks for thresholds "declarados" (DECLARED), not "calibrados" — and they are
+      declared. The DoD bullet is MET. What is unmet is the PLAN's own stricter T2.2 AC. See F-xval-3.
+  - id: 2
+    gap: "streaming unguarded on both chat providers"
+    correctly_labelled: true
+    verification: >-
+      Confirmed and declared IN CODE with sound reasoning at openai-llm-provider.ts:228-233: "the STREAMING
+      path is deliberately NOT guarded by the breaker. `execute` bounds one promise; a stream's failures
+      arrive across an async iteration whose success is only knowable at the end". The SSE path retains its
+      existing AbortController cancellation. Half-guarding would report a verdict the breaker cannot know.
+  - id: 3
+    gap: "embedder circuits per-provider not per-workspace"
+    correctly_labelled: true
+    verification: >-
+      Confirmed at openai-embedder.ts:241 — `opts.breakers?.for('openai-embeddings', UNKNOWN_WORKSPACE)`.
+      EmbedOptions carries no tenant, so a per-workspace key would be per-tenant in name only. Chat DOES
+      key per tenant (proven by the breaker-openai per-tenant test). Honest asymmetry, correctly declared.
+  - id: 4
+    gap: "wiring_triad never ran"
+    correctly_labelled: true
+    verification: >-
+      Accurate, and the gate is independently broken on this repo (#137, on the do-not-reflag list). The
+      summary itself instructs the reviewer to treat wiring as "claimed, then spot-checked". Spot-check
+      performed: breaker-openai.test.ts contains a dedicated pillar-(a) test asserting app.ts wires ITS
+      OWN registry (not an injected one), and 7e5a4a6c adds pillar (c) worker observation. Pillar (b) is
+      the integration suite itself.
+  - id: 5
+    gap: "coverage unmeasurable (#140)"
+    correctly_labelled: true
+    verification: "Confirmed — no test:coverage script exists in any package. On the do-not-reflag list."
+  - id: 6
+    gap: "one unidentified single-test flake in core integration"
+    correctly_labelled: partially
+    verification: >-
+      The gap as written scopes the flake to the CORE integration lane. The materially larger flake is in
+      the API integration lane and lands on the milestone's own Goal-metric file — see F-xval-2. Not a
+      false claim, but an under-scoped one.
+  - id: 7
+    gap: "BREAKING removal of maxRetries/initialBackoff/maxBackoff from embedder factories"
+    correctly_labelled: true
+    verification: >-
+      Confirmed removed from both factories and documented in-code (openai-embedder.ts:61-64,
+      cohere-embedder.ts:46-47) and in CHANGELOG.md:33 with the migration path (clientOptions.maxRetries /
+      clientOptions.timeout for OpenAI; cohere-ai defaults for Cohere). Correctly flagged BREAKING on the
+      published @usetheo/rag package.
+  - id: 8
+    gap: "app.ts 732->751, worker.ts 1074->1091"
+    correctly_labelled: false
+    verification: "worker.ts figure is correct; app.ts figure is wrong. See F-xval-1."
+
+global_dod_gates_measured:
+  pnpm_r_test: "PASS — api 1585, core 978, sdk 83, mcp 81, all green"
+  typecheck: "PASS — exit 0 for all four packages"
+  lint: "PASS — exit 0 for all four packages"
+  test_deps: "PASS — exit 0; cockatiel in packages/api/package.json only, absent from packages/core/package.json"
+  integration: "FLAKY — see F-xval-2 (pre-existing harness defect #105, reopened)"
+  changelog_unreleased: "PASS"
+
+findings:
+  - id: F-xval-1
+    severity: MEDIUM
+    file: .claude/knowledge-base/implementations/v9-m3-external-call-resilience-implementation.md:158
+    plan_ref: "Global DoD — 'File-size budget respected; worker.ts and connectors.ts — already over budget before this plan — are not materially grown'; plan Baseline Context line 98 records app.ts at 688 LoC"
+    summary: >-
+      Declared gap (8) understates app.ts growth by ~3x. The summary reports "app.ts 732->751 (+19, ~14
+      comments)". The pre-milestone baseline is 688, not 732.
+    evidence: |
+      git show 88a3edea~1:packages/api/src/server/app.ts | wc -l  -> 688
+      wc -l packages/api/src/server/app.ts                        -> 751
+      git diff --numstat 88a3edea~1..HEAD -- .../app.ts           -> 71 added, 8 removed  (net +63)
+      Per-commit trace: 88a3edea~1=688, 1458a5b7=732, 8fa02af4=748, d4ef7874=751.
+      "732" is the state AFTER T1.2 (1458a5b7), i.e. a mid-milestone snapshot, so the +19 figure omits
+      the 44 lines T0.2 and T1.2 already added.
+      The plan's own Baseline Context (line 98) independently records app.ts at 688 LoC.
+      worker.ts is correct: 1074 -> 1091 (+17) matches exactly.
+    recommended_action: >-
+      Correct gap (8) to "app.ts 688->751 (+63)". No code change required — app.ts was already over the
+      500-line budget before this milestone and the plan explicitly logs that overage as pre-existing and
+      non-blocking. The issue is the accuracy of the declared-gap record that /review and /release cite,
+      not the growth itself.
+
+  - id: F-xval-2
+    severity: HIGH
+    file: packages/api/tests/integration/resilience/breaker-openai.test.ts
+    plan_ref: "Goal metric + Global DoD 'Runtime-metric proof'; Coverage Matrix rows 2 and 9; testing.md §3 (a flaky test is a bug)"
+    summary: >-
+      The milestone's central proof obligation is carried by a non-deterministic test. In ISOLATION, on the
+      official config, breaker-openai.test.ts failed 5 of 14 runs (~36%). Root cause is a PRE-EXISTING
+      shared-harness race, NOT introduced by M3 — but it is undeclared, and the summary presents the Goal
+      metric as "re-run by the orchestrator: 4 passed" without noting it is intermittent.
+    evidence: |
+      Isolated runs, `--config vitest.integration.config.ts` (fileParallelism: false):
+        breaker-openai.test.ts        14 runs -> 5 failed (4 passed / 3 failed+1 passed / 4 failed mix)
+        answers-pg.integration.test.ts 6 runs -> 2 failed   (PRE-M3 file, added 2026-06-07)
+      Full official lane `pnpm --filter @usetheo/rag-api test:integration`:
+        12 files failed | 23 tests failed of 161, plus "Worker exited unexpectedly".
+        Pre-M3 files fall too: documents-pg, elements-ingest, worker-pipeline.
+        documents-pg passes 11/11 ALONE -> contention signature, not a logic defect.
+      Failure signature (SQLSTATE 23503), identical to the previously-filed issue #105:
+        insert or update on "documents" violates FK "documents_collection_id_collections_id_fk"
+        Key (collection_id)=(col_...) is not present in table "collections".
+        at seedRetrievalCorpus tests/integration/_helpers/seed-corpus.ts:101
+      One variant surfaces as `AssertionError: expected 404 to be 200` (same cause — seeded collection
+      wiped, route 404s).
+      ATTRIBUTION (checked, not assumed): seed-corpus.ts is pre-existing and was NOT touched in the span
+      (`git diff --name-only 88a3edea~1..HEAD -- packages/api/tests/integration/_helpers/` is empty), and
+      a pre-M3 consumer of the same harness flakes at the same ~33% rate. M3 reused the established
+      pattern; it did not introduce the race.
+      Why the existing hardening misses it: packages/api/tests/integration/_helpers/db.ts:62-78 retries
+      the TRUNCATE on transient lock codes, which protects TRUNCATE from FAILING — it does not stop a
+      TRUNCATE from SUCCEEDING and wiping a collection a seed is mid-way through using.
+      WHEN IT PASSES, THE ASSERTIONS ARE SUBSTANTIVE AND DO PASS: 9 of 14 isolated runs were 4/4 green,
+      including `expect(vendor.calls())` unchanged while open, exactly-one half-open probe, per-tenant
+      isolation, and the recorder showing openai:rejected_by_breaker.
+    recommended_action: >-
+      Do NOT block M3 on this — the root cause is pre-existing infrastructure and the plan's own "If
+      Validation Fails" section says pre-existing issues are logged, not blocking. Two actions: (1) add
+      the api-lane flake to the summary's declared gap (6), which currently scopes it to the core lane
+      only; (2) fix the harness via issue #105 — ALREADY REOPENED BY THIS REVIEW with full repro and
+      evidence (usetheodev/theo-rag#105, comment 5097204515). The closing comment on #105 explicitly
+      invited reopening "com evidência de flake se algum resíduo aparecer" and asserted both "individually
+      all pass" and "official lane green repeatedly"; this evidence contradicts both, in packages/api.
+
+  - id: F-xval-3
+    severity: MEDIUM
+    file: packages/api/src/server/resilience/breaker-registry.ts:96-106
+    plan_ref: "T2.2 Acceptance Criteria (plan line 1731) and Global DoD (plan line 2084) — 'the shipped threshold cites the error rate observed via T1.2 ... the value carries a comment naming the measured per-provider rate (Q2 answered with data, not a guess)'"
+    summary: >-
+      This Acceptance Criterion is NOT satisfied, and cannot be: no per-provider error rate is cited beside
+      the shipped threshold because no production traffic has been observed. The implementation resolved
+      the contradiction honestly rather than fabricating a number.
+    evidence: |
+      breaker-registry.ts:89-94 — "So these are STARTING POINTS ... T1.2's recorder is already measuring
+      the real per-provider error rate that T2.2 must cite when it ships the value it actually runs with
+      (plan Q2). A number presented here as 'measured' would be a Rule 3 violation — no production traffic
+      has been observed yet."
+      The plan created a contradiction it could not resolve: D4/Q2 require measurement BEFORE calibration,
+      but the only source of that measurement is production traffic, which exists only AFTER merge. So the
+      AC is unsatisfiable pre-merge by construction.
+      Distinction that matters for the verdict: the ROADMAP M3 DoD bullet b1 requires thresholds
+      "declarados" (DECLARED) — env-overridable, documented, validated at boot — which IS satisfied. It
+      does not require them calibrated. The unmet criterion is the plan's own stricter one.
+    recommended_action: >-
+      Accept as declared (summary gap 1 states it accurately). Fabricating a rate to tick the AC would be
+      the Rule 3 violation the code names. Recommend a follow-up task in the next milestone to revisit
+      THEORAG_BREAKER_THRESHOLD against T1.2's recorder output after the first production window, and to
+      fix the plan template so an AC that requires post-merge data is not written as a pre-merge gate.
+
+  - id: F-xval-4
+    severity: LOW
+    file: .claude/knowledge-base/implementations/v9-m3-external-call-resilience-implementation.md:112-113
+    plan_ref: "T3.1 Acceptance Criteria — 'executeWithBackoff is either deleted with its test, or retained with a written reason'"
+    summary: >-
+      The summary says "the sole remaining mention (anthropic-llm-provider.ts:169) is a comment". There are
+      four comment mentions in production files, not one. The substantive claim (zero callers) is correct.
+    evidence: |
+      Comment-only mentions in production source:
+        packages/core/src/domain/llm-providers/openai-llm-provider.ts:7
+        packages/core/src/domain/llm-providers/openai-llm-provider.ts:190
+        packages/core/src/domain/llm-providers/anthropic-llm-provider.ts:169
+        packages/core/src/domain/transcription/openai-transcription-provider.ts:9
+      All four are prose recording the removal; zero are imports. The AC is satisfied — the deletion is
+      real and guarded by one-retry-layer.test.ts. Only the summary's count is wrong.
+    recommended_action: "Reword to 'the surviving mentions are comments recording the removal'. No code change."
+
+  - id: F-xval-5
+    severity: LOW
+    file: packages/api/tests/integration/resilience/attempt-budget.test.ts:103-126
+    plan_ref: "T3.2 Acceptance Criteria (plan line 2020) — 'the test asserts ordinals equals [0,1,2], not just ordinals.length'; ROADMAP DoD b2 — 'O número máximo de tentativas upstream por chamada lógica é declarado e provado por teste'"
+    summary: >-
+      The declared budget of 3 upstream attempts is proven COMPOSITIONALLY, not end-to-end. Only the
+      in-call factor (1) is measured; the x3 vendor factor is CITED. The test asserts ordinals [0], not
+      the [0,1,2] the plan's AC literally specifies.
+    evidence: |
+      attempt-budget.test.ts:114 asserts `expect(ordinals).toEqual([0])` and
+      :115 `toHaveLength(BUDGET.answers_request_in_call_layer)` (= 1).
+      :117-126 ties the arithmetic: `answers_request_in_call_layer * VENDOR_SDK_ATTEMPTS === answers_request`
+      with `const VENDOR_SDK_ATTEMPTS = 3; // openai@6.42.0 client.js:159 — maxRetries ?? 2`.
+      Commit 93059c23 discloses this explicitly and gives the reason: measuring the vendor factor requires
+      stubbing fetch INSIDE openai-node, which tests their code, not ours.
+      The plan's own [0,1,2] example assumed the budget of 3 would be observable at our counter; after D5
+      removed our retry layer, 2 of the 3 attempts happen inside the vendor client, so [0] is the correct
+      observation and the plan's literal AC text became stale.
+      I independently confirmed the arithmetic assertion is load-bearing: mutating
+      answers_request_in_call_layer 1 -> 2 turns it red.
+    recommended_action: >-
+      Accept. The divergence is disclosed, the reasoning matches testing.md §4 ("don't test third-party
+      libraries"), and the guard is real. Worth one line in the summary noting that the declared 3 is
+      1 measured x 3 cited, so a future reader does not over-read "provado por teste".
+
+  - id: F-xval-6
+    severity: LOW
+    file: "commits 7e5a4a6c, c286a79e, c284dc3b"
+    plan_ref: "Unbreakable Rule 6 / cycle-review.md hard gate — CHANGELOG.md not updated despite production source changes"
+    summary: >-
+      Three of the fourteen span commits carry no CHANGELOG entry. All three are defensible; recorded for
+      completeness because Rule 6 is per-change, not per-batch.
+    evidence: |
+      7e5a4a6c  fix(worker): T3.1 wiring-triad pillar (c) — touches production worker code, but it
+                completes T3.1 whose CHANGELOG entry landed in d4ef7874 (same task, same logical change).
+      c286a79e  style(answers): whitespace only, to meet the 500-line budget — no consumer-visible change.
+      c284dc3b  fix(test): test-only fix for #145 — no production source changed (stat: 1 file, the
+                contract test). Arguably warranted a `### Fixed` line since it closes a tracked issue.
+      All other 11 task commits touch CHANGELOG.md.
+    recommended_action: "No action required. Optionally add a `### Fixed` line for #145."
+
+ci_commits_check:
+  commits: ["60782630", "7b35fe87"]
+  authored_outside_milestone: true
+  evidence: >-
+    60782630 "ci: actionlint como gate e timeouts em todo job" is motivated by usetheodev/theo-db#211 and
+    touches .github/ workflows; 7b35fe87 "ci: runner de todo job sai de vars.CI_RUNNER" is the Blacksmith
+    #143 follow-up proven in theo-db run 30300163857. Neither implements any M3 plan task, neither touches
+    packages/, and both are correctly excluded from the task table in the implementation summary.
+  changelog_line_lost: false
+  evidence_changelog: >-
+    Both CHANGELOG diffs are pure additions into the existing `### Added` block (`+` lines only, zero `-`
+    lines). The M3 entries present before each commit (T1.2's answers-outcome entry under 60782630, T2.1's
+    circuit-breaker entry under 7b35fe87) survive verbatim immediately below the inserted CI lines. No M3
+    line was clobbered, reordered, or lost.
+
+plan_task_table:
+  - task: T0.1
+    commit: 88a3edea
+    status: FULL
+    note: >-
+      CONNECTOR_SYNC_SEND_OPTIONS at queue.ts:132-138 — Object.freeze'd,
+      Readonly<Pick<PgBoss.SendOptions,'retryLimit'|'retryDelay'|'retryBackoff'>>, retryLimit 2,
+      retryDelay 30 (>0), retryBackoff true. Matches every AC including the typecheck-guard idiom.
+  - task: T0.2
+    commit: 54a3d5d7
+    status: FULL
+    note: >-
+      Eager c.req.raw.signal read + deadline merge + typed 504 deadline_exceeded. Undeclared new file
+      handlers/_internal/request-deadline.ts — a reasonable extraction the plan permitted ("inline the
+      two-line merge and let T1.1 replace it"), and T1.1 did absorb it (5fddc2b8 touches the same file).
+  - task: T0.3
+    commit: f7ef3004
+    status: FULL
+    note: >-
+      Default per-attempt timeout in buildRequest. Touched three files beyond the declared list
+      (sdk/src/index.ts, sdk/src/resources/answers.ts, mcp/src/sdk-client.test.ts) — all required by the
+      task's own ACs (streaming exclusion; MCP inheritance). Not scope creep.
+  - task: T1.1
+    commit: 5fddc2b8
+    status: FULL
+    note: >-
+      classify-failure.ts + promoted with-timeout.ts, zero third-party imports; tavily private copy
+      deleted; exactly one withTimeout survives. Absorbed T0.2's inline merge as the plan required.
+  - task: T1.2
+    commit: 1458a5b7
+    status: FULL
+    note: >-
+      external-call-metrics.ts recorder with bounded label set (workspaceId on span/log only, never a
+      counter key) + unclassified outcome per EC-3. Wired at app.ts.
+  - task: T2.1
+    commit: 44c20861
+    status: FULL
+    note: >-
+      Port in core (zero third-party imports), cockatiel adapter + bounded registry in api only.
+      cockatiel absent from packages/core/package.json; test:deps exit 0. Kill switch read per call.
+  - task: T2.2
+    commit: 8fa02af4
+    status: PARTIAL
+    note: >-
+      All wiring, per-call key resolution (EC-1), workspaceId threading through answer.ts, and the Goal
+      integration test landed. PARTIAL only because the AC "the shipped threshold cites the error rate
+      observed via T1.2" is unmet — see F-xval-3 (unsatisfiable pre-merge; honestly declared).
+  - task: T3.1
+    commits: ["d4ef7874", "7e5a4a6c"]
+    status: FULL
+    note: >-
+      Per-SDK audit recorded as a filled table in the implementation summary (independently verified
+      against installed sources — all four axes correct); breaker on the remaining three providers;
+      executeWithBackoff and its test deleted in the same commit; embedders/types.ts doc comment corrected;
+      EC-6 ingest-recoverability test added. 7e5a4a6c adds the worker pillar-(c) observation.
+  - task: T3.2
+    commit: 93059c23
+    status: PARTIAL
+    note: >-
+      Budget declared and guarded; breaker-rejection-makes-zero and deadline-prefix asserted. PARTIAL
+      because the vendor factor is cited rather than measured and ordinals are [0] not [0,1,2] — see
+      F-xval-5. Disclosed in the commit message; judged acceptable.
+
+dod_bullet_table:
+  - bullet: "b1 [EST-6] Circuit breaker em TODA chamada a provider externo, com estados e limiares declarados; teste de integração prova que abre e meio-abre"
+    status: MET (as amended)
+    evidence: >-
+      The second roadmap amendment (scope, "decisão do dono do repo") narrows this to the metered AI path
+      and routes the 14 connector families to M4/M8, explicitly leaving EST-6 "parcialmente aberto" for
+      them. Against the amended scope: all four metered AI call sites are guarded (openai-llm,
+      anthropic-llm, cohere-embedder, openai-embedder); states are closed/open/half-open on a typed port;
+      thresholds are declared, env-overridable and boot-validated. Open + half-open + close + reopen are
+      asserted at the adapter level and end-to-end in breaker-openai.test.ts, including
+      expect(vendor.calls()) unchanged while open. CAVEAT: the end-to-end proof is flaky (F-xval-2), and
+      the thresholds are declared but not calibrated (F-xval-3).
+  - bullet: "b2 [EST-8] Exatamente UMA camada de retry por chamada lógica; máximo de tentativas upstream declarado e provado por teste"
+    status: MET (as amended)
+    evidence: >-
+      The first amendment replaced the literal "maxRetries:0" recipe with "uma camada efetiva por chamada
+      lógica, com o mecanismo escolhido por chamada e o que se perde declarado por escrito". Delivered:
+      per-SDK audit performed against installed sources and recorded as a table; executeWithBackoff
+      removed from all four sites and deleted, guarded by a repo-walking test; vendor retry retained with
+      the losses (uncapped Retry-After on openai/anthropic) declared and bounded by D1's deadline. Budget
+      declared (3 for /v1/answers, 3 executions for connector_sync) with an executable arithmetic guard.
+      CAVEAT: proven compositionally — 1 measured x 3 cited (F-xval-5).
+  - bullet: "b3 [EST-7] POST /v1/answers tem deadline e propaga c.req.raw.signal até o LLM; teste prova que desconexão cancela upstream"
+    status: MET
+    evidence: >-
+      T0.2 (54a3d5d7). The eager-read trap the plan identified is honoured; typed 504 deadline_exceeded is
+      distinguishable from a client-gone path and from a 500; timer cleared in finally. The roadmap's own
+      amendment 4 conceded its original wording was wrong about c.req.raw.signal, and the plan corrected it
+      with verified @hono/node-server internals. Tests cover disconnect propagation, deadline abort, timer
+      cleanup, pre-aborted short-circuit, and the EC-5 malformed-body regression.
+  - bullet: "b4 [EST-12] SDK tem timeout default explícito e o MCP passa signal"
+    status: MET
+    evidence: >-
+      T0.3 (f7ef3004) applies the default merged signal in buildRequest, caller signal still wins,
+      non-positive timeout rejected at construction with a typed error, streaming path excluded, fresh
+      signal per retry attempt. MCP inherits via RagClient — Coverage Matrix row 7 and the plan record that
+      no MCP change is needed for the timeout half; mcp suite green at 81 tests.
+  - bullet: "b5 Métrica de runtime por dependência externa: estado do breaker, contagem de tentativas, latência"
+    status: MET
+    evidence: >-
+      T1.2 (1458a5b7) recorder with (provider, outcome, attempt, max, latencyMs), bounded label set, the
+      unclassified alarm outcome, span attributes and the structured retry:{attempt,max,waited} field.
+      Breaker transitions report through the SAME recorder, so there is one observability path. The
+      integration test asserts openai:rejected_by_breaker non-zero — the Global DoD's runtime-metric proof.
+  - bullet: "b6 Wiring triad: caller em produção por dependência; teste de integração com provider falho injetado; métricas observadas"
+    status: MET (gate never ran — hand-verified + spot-checked)
+    evidence: >-
+      Pillar (a): composition-root wiring in app.ts and worker.ts, plus a dedicated test asserting app.ts
+      wires ITS OWN registry rather than an injected one (closing the gap the Goal test alone leaves).
+      Pillar (b): breaker-openai.test.ts and embedder-breaker-ingest.test.ts with injected failing
+      providers. Pillar (c): recorder snapshot asserted non-zero; 7e5a4a6c adds worker-side observation.
+      HONEST CAVEAT: the automated wiring_triad gate never ran (declared gap 4) and is broken repo-wide
+      (#137). Treated as claimed-then-spot-checked, per the summary's own instruction.
+  - bullet: "Connector families (14) — EST-6 remainder"
+    status: NOT IN SCOPE (explicitly deferred, not omitted)
+    evidence: >-
+      Deferred by the roadmap owner's own scope amendment on measured grounds (15 independent doFetch
+      bindings, no shared chokepoint, googleapis/AWS SDK own their transport), routed to M4/M8, and
+      recorded in the plan as ADR D8 + Coverage Matrix row 14 + Unresolved Question Q1. Plan Q1 required a
+      human answer before /implement; the roadmap amendment IS that answer, recorded in the roadmap rather
+      than in the plan.
+  - bullet: "Q6 — @hono/node-server MODERATE advisory"
+    status: MET (resolved as allowlist, not bump)
+    evidence: >-
+      The roadmap's scope amendment resolves it explicitly: allowlist with sunset rather than a major bump,
+      because the advisory is Windows serve-static path traversal (this deployment is Linux and does not
+      serve static through that adapter) and bumping would erase T0.2's verified evidence base read from
+      1.19.14 internals. hono itself was bumped to 4.12.32 within the existing ^4.12.25 range.

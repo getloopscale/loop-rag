@@ -1,0 +1,397 @@
+agent: review-v9-m3-external-call-resilience-domain-api-design
+review_target: 88a3edea~1..HEAD for plan v9-m3-external-call-resilience
+domain: api-design
+domain_specific_patterns_checked:
+  - "status-code correctness for new failure modes (504 deadline, 429 shed, 408 client-gone)"
+  - "error-response envelope consistency ({error, detail, ...}) across every emitting site"
+  - "OpenAPI discoverability of every reachable response (register-only spec, ADR 0004)"
+  - "BREAKING-change declaration in CHANGELOG (Unbreakable Rule 6) + real migration path"
+  - "Retry-After honesty vs the breaker's configured cooldown"
+  - "cross-surface parity HTTP vs SDK vs MCP (EC-11 regression class)"
+  - "SDK default-timeout behaviour change: documented, overridable, exported, fail-fast"
+  - "SDK retry policy vs server load-shedding (does the client fight the breaker?)"
+
+note_on_working_tree: |
+  While reviewing, `packages/core/src/domain/llm-providers/openai-llm-provider.ts:186`
+  transiently contained `const guarded = PASS_THROUGH_BREAKER; // MUTANT M1: breaker
+  wiring disabled` — a live mutation-testing mutant from a concurrent agent, NOT
+  committed. Verified against HEAD (`git show HEAD:...` shows the correct
+  `opts.breakers?.for('openai', callOpts?.workspaceId ?? UNKNOWN_WORKSPACE) ??
+  PASS_THROUGH_BREAKER`) and `git grep -n MUTANT HEAD -- packages` is empty. NOT a
+  finding. All code citations below were re-read from HEAD.
+
+findings:
+  - id: F-dom-1
+    severity: HIGH
+    file: packages/api/src/server/handlers/retrievals.ts
+    line: 130
+    plan_ref: T3.1 — breaker on the remaining three providers (embeddings included)
+    domain_anchor: >-
+      cycle-review.md § Purpose (a response a client can receive but cannot discover in
+      the spec); ADR 0004 openapi-public register-only — the route defs ARE the spec.
+    summary: >-
+      POST /v1/retrievals can now return 429 `provider_circuit_open`, but its OpenAPI
+      response map declares only 400/404/422/503. The new shed response is
+      undiscoverable on this route — the same defect class M2 spent a milestone removing,
+      reintroduced on the sibling endpoint.
+    evidence: |
+      The reachability chain is unambiguous:
+        app.ts:388-391      selectEmbedder({ ..., breakers })   ← embedder is guarded
+        embedder-selection.ts:60-68                              → createOpenAIEmbedder({breakers})
+        openai-embedder.ts:241                                   → guarded = breakers.for('openai-embeddings', UNKNOWN_WORKSPACE)
+        openai-embedder.ts:270                                   → guarded.execute(...)  throws BreakerOpenError
+        (no wrapping catch in embedBatch — BreakerOpenError propagates raw)
+        vector-retriever.ts:116  const vec = await embedder.embed(params.query);  ← unwrapped
+        retrievals.ts:294        const mapped = mapDomainErrorToResponse(c, err);
+        helpers.ts:129-139       BreakerOpenError → 429 provider_circuit_open + Retry-After: 30
+
+      But the declared contract stops at 503:
+      ```ts
+      // retrievals.ts:125-131
+      responses: {
+        200: {...}, 400: {...}, 404: {...}, 422: {...},
+        503: { description: 'Embedder / retrieval infra unavailable', ... },
+      },
+      ```
+      Contrast `/v1/answers`, which DID get the new codes documented (answers.ts:171-175).
+      The plan never mentions the HTTP surface for `/v1/retrievals` (grep for
+      'OpenAPI'/'/v1/retrievals' in the plan returns nothing) — this is a plan gap that
+      propagated, not only an implementation slip.
+    recommended_action: >-
+      Add `429` to `retrievalsRouteDefs` responses with the same description shape used at
+      answers.ts:173, adjusted to name the EMBEDDINGS circuit. Preferably extract the
+      shared 429 response object so the two routes cannot drift.
+
+  - id: F-dom-2
+    severity: HIGH
+    file: packages/core/src/domain/retrievers/hybrid-retriever.ts
+    line: 46
+    plan_ref: T3.1 — embeddings behind a circuit; T2.2 ADR D3 — a shed is 4xx-with-backoff, not a failure
+    domain_anchor: >-
+      rules/error-handling.md § 2 (errors are explicit and typed; distinguish failure
+      classes, never mask) + § 5 anti-pattern "treating every error the same".
+    summary: >-
+      The SAME failure — the embeddings circuit is open — produces a DIFFERENT status
+      depending on the caller's `strategy`. `vector` yields 429 `provider_circuit_open`
+      (retry later); `hybrid` yields 422 `retrieval_failed`, which tells the client its
+      request was invalid. A well-behaved client will never retry a 422, so a transient
+      server-side shed is reported as a permanent client error.
+    evidence: |
+      ```ts
+      // hybrid-retriever.ts:41-50 — blanket wrap of ANY error from the vector leg
+      try {
+        [vectorResults, keywordResults] = await Promise.all([
+          vectorRetriever.retrieve(vectorParams),
+          keywordRetriever.retrieve(keywordParams).catch(() => []),
+        ]);
+      } catch (err) {
+        throw new RetrieverError('hybrid retrieval failed', err, { query: params.query });
+      }
+      ```
+      `BreakerOpenError` is swallowed into `RetrieverError('hybrid retrieval failed')`.
+      Then:
+      ```ts
+      // handler-errors.ts:42-48
+      export function isInfraRetrieverError(err: RetrieverError): boolean {
+        const m = err.message;
+        return m.includes('dimensions do not match') || m.includes('ScoredChunkSchema validation');
+      }
+      ```
+      'hybrid retrieval failed' matches neither → helpers.ts:153
+      `return c.json({ error: 'retrieval_failed', ... }, 422);`
+
+      Affects BOTH `POST /v1/retrievals` (retrievals.ts:294) and `POST /v1/answers`
+      (answers.ts:482) whenever `strategy: 'hybrid'`. Note the wrap also downgrades a
+      genuine Postgres/infra failure on the hybrid path to 422 — pre-existing, but the
+      breaker makes it newly load-bearing.
+    recommended_action: >-
+      Re-throw `BreakerOpenError` unwrapped from hybrid-retriever.ts:46 — exactly the
+      discipline already applied at cohere-embedder.ts:135 and
+      openai-llm-provider.ts:145 (`if (e instanceof BreakerOpenError) throw e;`). One
+      line, and it makes the status strategy-independent.
+
+  - id: F-dom-3
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/_internal/helpers.ts
+    line: 137
+    plan_ref: T2.1 ADR D4 — every breaker threshold is env-overridable, not a redeploy
+    domain_anchor: >-
+      rules/error-handling.md § 2 (fail clear — the message must be true);
+      Unbreakable Rule 3 (honestidade extrema).
+    summary: >-
+      `Retry-After: 30` is a hardcoded literal while the cooldown it is supposed to
+      describe (`halfOpenAfterMs`) is env-overridable. A deployment that sets
+      `THEORAG_BREAKER_HALF_OPEN_MS=300000` still tells every shed client to come back in
+      30s — and each of those obedient retries is shed again for another 4.5 minutes.
+      The header then amplifies exactly the load the breaker exists to shed.
+    evidence: |
+      ```ts
+      // helpers.ts:129-139
+      if (err instanceof BreakerOpenError) {
+        return c.json({ error: 'provider_circuit_open', detail: err.message,
+                        provider: err.provider, state: err.state },
+                      { status: 429, headers: { 'Retry-After': '30' } });   // ← literal
+      }
+      ```
+      vs the configurable cooldown:
+      ```ts
+      // breaker-registry.ts:132-133
+      const halfOpenAfterMs =
+        config.halfOpenAfterMs ?? envInt('THEORAG_BREAKER_HALF_OPEN_MS', DEFAULTS.halfOpenAfterMs);
+      ```
+      The literal happens to equal today's default (`DEFAULTS.halfOpenAfterMs = 30_000`,
+      breaker-registry.ts:104) — so the header is true only for an untuned deployment.
+      `BreakerOpenError` (core/src/domain/resilience/circuit-breaker.ts) carries `provider`
+      and `state` but NO timing field, so the boundary has nothing to derive the header
+      from even if it wanted to.
+    recommended_action: >-
+      Add a `retryAfterMs` (or `openUntil`) readonly field to `BreakerOpenError`, populated
+      by the cockatiel adapter from the same `halfOpenAfterMs` the registry was configured
+      with, and render the header as `String(Math.ceil(err.retryAfterMs / 1000))`. Until
+      then, at minimum document in the answers.ts:173 OpenAPI description that the value is
+      the default cooldown and is not tracked when `THEORAG_BREAKER_HALF_OPEN_MS` is tuned.
+
+  - id: F-dom-4
+    severity: MEDIUM
+    file: packages/mcp/src/tools.ts
+    line: 75
+    plan_ref: T2.2 — the shed response names provider + state so the caller can act
+    domain_anchor: >-
+      Prior review finding EC-11 (MCP client got a generic error while HTTP got a good
+      one); rules/error-handling.md § 2 (distinguish failure classes at every surface).
+    summary: >-
+      The EC-11 asymmetry reappears in a milder form for `provider_circuit_open`. HTTP
+      callers get `{error, detail, provider, state}` + `Retry-After`; an MCP agent gets
+      the string "ask failed: API returned HTTP 429." — no error code, no provider, no
+      state, no backoff hint. An MCP agent cannot distinguish "the LLM circuit is open,
+      back off 30s" from an edge/gateway rate limit, and will typically retry immediately.
+    evidence: |
+      ```ts
+      // tools.ts:70-82 — safeMessage
+      if (err instanceof RagAPIError) {
+        return `${toolName} failed: API returned HTTP ${err.status}.`;
+      }
+      ```
+      The SDK does carry the payload — `errorFromResponse` maps 429 → `RateLimitError`
+      with `body` and `headers` retained (sdk/src/errors.ts:129-130, and the class doc at
+      :34 notes "Response headers (carries `Retry-After` on 429/503)"). MCP discards it.
+
+      Honest framing: this is NOT the EC-11 bug verbatim. The status number IS forwarded
+      (EC-11 forwarded nothing useful), and the redaction is a deliberate secret-safety
+      rule documented at tools.ts:64-69 ("NEVER echo the raw error message"). The gap is
+      narrower than EC-11 and the fix is correspondingly narrow.
+    recommended_action: >-
+      The `error` field is a SERVER-AUTHORED enum (`provider_circuit_open`,
+      `llm_unavailable`, `deadline_exceeded`, …), not user-controlled data — allowlist it
+      alongside the status, e.g. `API returned HTTP 429 (provider_circuit_open); retry
+      after ${retryAfter}s`. Keep `detail` redacted (it embeds `err.message`). Add an MCP
+      test pinning the shed path, mirroring the HTTP assertion at
+      breaker-openai.test.ts:203.
+
+  - id: F-dom-5
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/answers.ts
+    line: 173
+    plan_ref: T2.2 (LLM breaker) then T3.1 (embeddings breaker) — same milestone
+    domain_anchor: >-
+      ADR 0004 openapi-public — the registered description IS the published contract.
+    summary: >-
+      The `/v1/answers` 429 description was written for T2.2 and says "The circuit breaker
+      for the answering LLM provider is OPEN". After T3.1 the identical 429 also fires for
+      the EMBEDDINGS circuit — from the semantic-cache embed and from the retrieval embed.
+      The published description is narrower than the implemented behaviour, so a consumer
+      reading the spec will mis-attribute the outage.
+    evidence: |
+      Description (answers.ts:173): "The circuit breaker for the answering LLM provider is
+      OPEN … Scoped to `(provider, workspace)`, so another tenant is unaffected."
+
+      Two claims that no longer hold universally for this status:
+      1. Provider scope — the embeddings circuit is keyed `('openai-embeddings',
+         UNKNOWN_WORKSPACE)` (openai-embedder.ts:241) / `('cohere', UNKNOWN_WORKSPACE)`
+         (cohere-embedder.ts:99). The embeddings circuits are per-PROVIDER, NOT
+         per-workspace — so "another tenant is unaffected" is false for that variant.
+         The CHANGELOG states this limit correctly ("As embeddings compartilham um
+         circuito por provider (não por workspace…)"); the OpenAPI does not.
+      2. Reachable paths on this route: answers.ts:358 (semantic-cache embed) and the
+         pipeline retrieve leg, in addition to the LLM generate call.
+    recommended_action: >-
+      Broaden the description to "the circuit breaker for one of the AI providers this
+      request needs (chat OR embeddings)", state that the `provider` body field identifies
+      which, and move the per-workspace scoping claim to be provider-conditional — matching
+      the honesty already present in the CHANGELOG entry.
+
+  - id: F-dom-6
+    severity: MEDIUM
+    file: packages/api/src/server/handlers/chunks.ts
+    line: 147
+    plan_ref: T3.1 — embeddings behind a circuit
+    domain_anchor: rules/error-handling.md § 5 ("catch (e) {} — swallowed; nobody learns what happened")
+    summary: >-
+      The chunk re-embed path swallows every error with a bare `catch {}` and returns a
+      generic 502 `reembed_failed`. Now that the embedder is breaker-guarded, an open
+      circuit on this route is reported as an untyped 502 with the cause discarded — the
+      one route where the new typed failure mode is completely invisible.
+    evidence: |
+      ```ts
+      // chunks.ts:145-149
+      try {
+        embedding = await embedder.embed(body.text);
+      } catch {                                    // ← error discarded entirely
+        return c.json({ error: 'reembed_failed', message: 'could not regenerate the embedding' }, 502);
+      }
+      ```
+      Mitigating context (stated honestly): this route has no `createRoute` definition —
+      only list (chunks.ts:37) and get (chunks.ts:62) are registered — so it was already
+      undocumented, and the blanket catch predates M3. This is a newly-relevant masking,
+      not a new discoverability regression.
+    recommended_action: >-
+      Catch to a bound variable and delegate to `mapDomainErrorToResponse(c, err)` first,
+      falling back to the 502 only when it returns `undefined`. That gives this route the
+      same 429/503 vocabulary as its siblings for zero new concepts.
+
+  - id: F-dom-7
+    severity: LOW
+    file: packages/api/src/server/handlers/answers.ts
+    line: 173
+    plan_ref: T2.2 — shed response carries Retry-After
+    domain_anchor: ADR 0004 openapi-public register-only
+    summary: >-
+      The `Retry-After` response header is emitted on 429 and on every 503 but is not
+      declared in any route's OpenAPI `headers` block, so generated clients will not model
+      it. Pre-existing pattern (all 503s already do this); the new 429 continues it rather
+      than fixing it. Advisory.
+    evidence: >-
+      helpers.ts:137 / :143 / :150 / :158 / :169 all set `Retry-After`; no `headers:` key
+      appears in `answersRouteDefs` (answers.ts:167-176) or `retrievalsRouteDefs`
+      (retrievals.ts:125-131).
+    recommended_action: >-
+      Add `headers: { 'Retry-After': { schema: oz.string(), description: '...' } }` to the
+      429/503 entries. Low value on its own; worth folding into the F-dom-1 edit.
+
+  - id: F-dom-8
+    severity: LOW
+    file: packages/core/src/domain/embedders/cohere-embedder.ts
+    line: 32
+    plan_ref: T3.1 ADR D5 — remove the in-call retry layer; vendor SDK retry survives
+    domain_anchor: Unbreakable Rule 6 — a BREAKING entry says what the consumer must DO
+    summary: >-
+      The BREAKING removal offers a real migration path only for OpenAI. A Cohere consumer
+      who tuned `maxRetries` has no replacement knob: `CohereEmbedderOptions` exposes only
+      `apiKey` and a whole-`client` injection seam — there is no `clientOptions` passthrough
+      equivalent to OpenAI's.
+    evidence: |
+      OpenAI has the escape hatch the CHANGELOG names, and it is real (I verified it):
+        openai-embedder.ts:74   clientOptions?: OpenAIClientOptions;
+        openai-embedder.ts:231  client = new mod.default(opts.clientOptions);
+      Cohere does not:
+        cohere-embedder.ts:32   apiKey?: string;
+        cohere-embedder.ts:42   client?: CohereEmbedClient;
+        cohere-embedder.ts:77   client = new mod.CohereClientV2({ token: opts.apiKey! })
+      The CHANGELOG is honest about the consequence ("na Cohere valem os defaults do
+      próprio cohere-ai (2 retries, Retry-After respeitado e limitado a 60s)") — so this is
+      a declared capability loss, not a hidden one. Flagged for completeness, not deceit.
+    recommended_action: >-
+      Either add a `clientOptions` passthrough to `createCohereEmbedder` for parity, or add
+      one clause to the CHANGELOG entry stating explicitly that Cohere retry tuning now
+      requires injecting a pre-configured `client`.
+
+confirmed_correct:
+  - item: "504 for the server-side deadline"
+    verdict: CORRECT
+    evidence: >-
+      answers.ts:474 returns 504 `deadline_exceeded` and echoes `deadline_ms`. 504 is the
+      right code: the request did not fail, an upstream did not answer in time, and it must
+      be distinguishable from the 503 the same handler emits when a provider actually
+      broke (helpers.ts:155-160). 503 would have conflated the two and 408 would have
+      blamed the client. request-deadline.ts:33 makes the two abort causes a typed
+      discriminated reason rather than a guess, and answers.ts:465-474 routes them apart.
+  - item: "408 bodyless for a client that already disconnected"
+    verdict: CORRECT
+    evidence: >-
+      answers.ts:204 (pre-flight) and :473 (in-catch) return `c.body(null, 408)`. Declaring
+      the 408 with NO `content` block (answers.ts:171) is the right OpenAPI shape for a
+      deliberately bodyless response — most implementations get this wrong by declaring a
+      schema nobody will read.
+  - item: "429 for the shed, and the error envelope"
+    verdict: CORRECT — NOT a bespoke shape
+    evidence: >-
+      helpers.ts:129-139 emits `{error, detail, provider, state}` via the same `c.json`
+      the neighbouring 503/422 branches use, and `error` + `detail` is exactly the envelope
+      of every other site (`jsonErr` at handler-errors.ts:19-30, and answers.ts:220-224).
+      The extra `provider`/`state` fields follow the established additive convention
+      (`{error:'collection_not_found', id}` at answers.ts:238). The 4xx choice is argued in
+      code (helpers.ts:122-128) and the argument is sound: a 5xx invites a client library
+      to retry immediately, resending exactly the traffic being shed.
+  - item: "OpenAPI on /v1/answers covers all three new statuses"
+    verdict: CORRECT
+    evidence: >-
+      answers.ts:171 (408), :173 (429), :175 (504) — each with a description that explains
+      WHY the code was chosen and what the client should do, not just a label. This is the
+      M2 lesson applied. The gap is only that the sibling route (F-dom-1) did not get the
+      same treatment.
+  - item: "BREAKING removal of maxRetries/initialBackoff/maxBackoff is a compile error, not silently ignored"
+    verdict: CORRECT — the better failure mode
+    evidence: >-
+      The options were deleted from the `OpenAIEmbedderOptions` interface (diff at
+      openai-embedder.ts:55-66); the interface has no index signature, so TypeScript's
+      excess-property check rejects `createOpenAIEmbedder({ maxRetries: 5 })` at compile
+      time. A consumer gets a loud type error, not a dead knob. The CHANGELOG declares it
+      under `### Removed` with a `BREAKING:` prefix AND states the action to take
+      ("Quem precisa ajustar retry na OpenAI usa `clientOptions.maxRetries` /
+      `clientOptions.timeout`") — a path I verified exists (openai-embedder.ts:74, :231).
+      It also explains why leaving the options in place would have been worse ("oferecer um
+      botão que não liga em nada"). This is the standard the other entries should meet.
+  - item: "SDK default timeout: documented, overridable, exported, fail-fast"
+    verdict: CORRECT; default value defensible
+    evidence: >-
+      `DEFAULT_TIMEOUT_MS = 300_000` (client.ts:66) is PER-ATTEMPT and deliberately equals
+      the server's own `/v1/answers` ceiling (`DEFAULT_ANSWER_DEADLINE_MS`,
+      request-deadline.ts:26) — so the SDK never abandons a request the API is still
+      legitimately serving, which is the correct alignment for an LLM call that can take
+      minutes. Overridable per-client (`RagClientOptions.timeoutMs`, client.ts:103) and
+      per-request (`RequestOptions.timeoutMs`, client.ts:49), with `null` disabling it.
+      Exported from the package surface (index.ts:43 adds `DEFAULT_TIMEOUT_MS`). Invalid
+      values fail fast with a typed `TypeError` naming the option (client.ts:165-170)
+      instead of coercing 0 into "abort immediately". SSE opts out explicitly
+      (resources/answers.ts:25-30) — correct, since a healthy long stream must not be
+      truncated. The caller's `signal` is MERGED, not replaced (client.ts:214), so no
+      existing explicit cancellation changes behaviour. CHANGELOG declares it under
+      `### Changed` as "BREAKING (comportamento)" and states the required action
+      ("Quem hoje depende de espera ilimitada precisa passar um `timeoutMs` maior"),
+      including the total-wall-time formula.
+  - item: "The SDK does not fight the server's load shedding"
+    verdict: CORRECT
+    evidence: >-
+      `shouldRetry` does retry 429 (retry.ts:33), which would have amplified the shed — but
+      `client.ts:235` sets `maxRetries = idempotent ? this.maxRetries : 0` and `idempotent`
+      defaults to `method === 'GET'` (client.ts:221). `/v1/answers` and `/v1/retrievals`
+      are POST and explicitly non-idempotent (resources/answers.ts:9,
+      resources/retrievals.ts:7) → zero retries on a shed. And where retry does apply,
+      `computeDelay` honours `Retry-After` ahead of its own backoff (retry.ts:66-68). The
+      client and the breaker agree.
+
+summary_counts:
+  BLOCKER: 0
+  HIGH: 2
+  MEDIUM: 4
+  LOW: 2
+  INFO: 0
+
+verdict:
+  discoverable: PARTIAL
+  declared: YES
+  detail: >-
+    DISCOVERABILITY — PARTIAL. `/v1/answers` documents all three new statuses (408/429/504)
+    with genuinely useful descriptions. But `/v1/retrievals` can now return 429
+    `provider_circuit_open` and declares only 400/404/422/503 (F-dom-1), and the
+    `/v1/answers` 429 description attributes the shed exclusively to the LLM circuit when
+    the embeddings circuit reaches the same code with different (per-provider, not
+    per-workspace) scoping (F-dom-5). On the `hybrid` strategy the shed is not merely
+    undocumented but mis-stated as a 422 client error (F-dom-2). SDK types are complete and
+    exported; the MCP surface flattens the new typed failure to a bare status (F-dom-4).
+    DECLARATION — YES. Both BREAKING changes are in the CHANGELOG in the right sections
+    (`### Removed` for the embedder retry options, `### Changed` for the SDK timeout), both
+    carry an explicit `BREAKING` marker, both say what the consumer must DO rather than only
+    what was deleted, and the OpenAI migration path was verified to exist in code. The
+    removed options produce a compile error, not a silently-ignored knob — the better of the
+    two failure modes.

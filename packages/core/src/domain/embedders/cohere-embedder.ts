@@ -2,7 +2,7 @@
  * Cohere Embedder — embeddings via `cohere-ai` v8 `CohereClientV2`.
  *
  * Mirrors `openai-embedder.ts` (factory + injected-client test seam +
- * EmbedderError wrapping + executeWithBackoff reuse + provider/model identity).
+ * EmbedderError wrapping + circuit-breaker routing + provider/model identity).
  *
  * EC-4 (M7 blueprint) — Cohere embeddings are ASYMMETRIC: a query is embedded
  * with `inputType: 'search_query'` and documents with `inputType:
@@ -12,7 +12,9 @@
  * to `embedBatch` (which would use the document type for a query).
  */
 
-import { executeWithBackoff } from './_internal/execute-with-backoff.js';
+import { BreakerOpenError, PASS_THROUGH_BREAKER, UNKNOWN_WORKSPACE } from '../resilience/index.js';
+import type { BreakerRegistry } from '../resilience/index.js';
+
 import { EmbedderError } from './types.js';
 import type { Embedder, EmbedOptions } from './types.js';
 
@@ -38,10 +40,17 @@ export interface CohereEmbedderOptions {
   dimensions?: number;
   /** Pre-constructed Cohere v2 client — DI for tests / custom config. */
   client?: CohereEmbedClient;
-  /** Retry tuning (mirrors the OpenAI embedder). */
-  maxRetries?: number;
-  initialBackoff?: number;
-  maxBackoff?: number;
+  /**
+   * v9-M3 T3.1 (ADR D2/D3) — OPTIONAL circuit-breaker registry. Absent → pass-through.
+   *
+   * The three former retry-tuning options (`maxRetries`, `initialBackoff`,
+   * `maxBackoff`) were REMOVED here: they configured an in-call retry layer that no
+   * longer exists (ADR D5). `cohere-ai@8.0.0` retries on its own — 2 retries by
+   * default, `Retry-After` honoured and CAPPED at 60 s, filtered to 408/429/5xx
+   * (`core/fetcher/requestWithRetries.js`). Keeping options that silently configure
+   * nothing is worse than removing them.
+   */
+  breakers?: BreakerRegistry;
 }
 
 const MODEL_DEFAULT = 'embed-v4.0';
@@ -59,11 +68,6 @@ export function createCohereEmbedder(opts: CohereEmbedderOptions = {}): Embedder
 
   const model = opts.model ?? MODEL_DEFAULT;
   const dimensions = opts.dimensions ?? DIM_DEFAULT;
-  const retryOpts = {
-    maxRetries: opts.maxRetries ?? 3,
-    initialBackoff: opts.initialBackoff ?? 1000,
-    maxBackoff: opts.maxBackoff ?? 64000,
-  };
 
   let client = opts.client;
   const ensureClient = async (): Promise<CohereEmbedClient> => {
@@ -88,9 +92,14 @@ export function createCohereEmbedder(opts: CohereEmbedderOptions = {}): Embedder
         model,
       });
     }
-    const c = await ensureClient();
+    // v9-M3 T3.1 — resolve the circuit BEFORE the client is constructed, so a shed
+    // call does not even load the optional `cohere-ai` peer. No tenant reaches this
+    // adapter today (`EmbedOptions` carries none), so all callers share ONE circuit per
+    // provider; that is stated rather than papered over with a field nothing populates.
+    const guarded = opts.breakers?.for('cohere', UNKNOWN_WORKSPACE) ?? PASS_THROUGH_BREAKER;
     try {
-      return await executeWithBackoff(async () => {
+      return await guarded.execute(async (signal) => {
+        const c = await ensureClient();
         const params: Record<string, unknown> = {
           texts,
           model,
@@ -98,10 +107,7 @@ export function createCohereEmbedder(opts: CohereEmbedderOptions = {}): Embedder
           embeddingTypes: ['float'],
           outputDimension: dimensions,
         };
-        const response = await c.embed(
-          params,
-          callOpts?.signal ? { abortSignal: callOpts.signal } : undefined,
-        );
+        const response = await c.embed(params, { abortSignal: signal });
         const float = response.embeddings?.float;
         if (float === undefined) {
           throw new EmbedderError('Cohere returned no float embeddings', null, {
@@ -117,12 +123,16 @@ export function createCohereEmbedder(opts: CohereEmbedderOptions = {}): Embedder
           );
         }
         return float;
-      }, retryOpts);
+      }, callOpts?.signal);
     } catch (e) {
       // Preserve AbortError (cancellation) + already-typed EmbedderError; wrap
       // any other client failure for fail-loud, typed domain errors (Rule 8).
       if (e instanceof Error && e.name === 'AbortError') throw e;
       if (e instanceof EmbedderError) throw e;
+      // v9-M3 T3.1: a SHED batch must surface as the typed breaker error, never as
+      // "Cohere embed failed" — and never as a silently short array, which would
+      // persist fewer vectors than chunks with nothing announcing it.
+      if (e instanceof BreakerOpenError) throw e;
       throw new EmbedderError('Cohere embed failed', e, { model, inputType });
     }
   }

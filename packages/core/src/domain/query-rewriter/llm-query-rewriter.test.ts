@@ -33,6 +33,22 @@ describe('createLlmQueryRewriter (M1)', () => {
     await createLlmQueryRewriter(llm).rewrite('q', { signal: ac.signal });
     expect(seen).toBe(ac.signal);
   });
+
+  it('threads the tenant to generate so the circuit is keyed per workspace (review F-wire-3)', async () => {
+    // Without this, the rewrite call resolved the shared `openai:__unknown__` circuit
+    // while the main completion resolved a per-tenant one — so one noisy tenant could
+    // open the shared circuit and deny rewrites to EVERY tenant. That is verbatim the
+    // counter-example ADR D2 rejects.
+    let seen: string | undefined;
+    const llm: LlmProvider = {
+      generate: (_m, opts): Promise<LlmResponse> => {
+        seen = opts?.workspaceId;
+        return Promise.resolve({ text: 'q2', finishReason: 'stop' });
+      },
+    };
+    await createLlmQueryRewriter(llm).rewrite('q', { workspaceId: 'ws_tenant_a' });
+    expect(seen).toBe('ws_tenant_a');
+  });
 });
 
 describe('createStubQueryRewriter (M1)', () => {
