@@ -62,6 +62,24 @@ jobs:
         # list; GitHub masks it in logs. Compose reads this .env. LOOPRAG_GIT_SHA/VERSION/
         # BUILD_TIME feed GET /v1/version so ops can confirm the deployed commit.
         # .env is gitignored, so the git sync below never clobbers it.
+        #
+        # As duas variáveis de auth abaixo andam JUNTAS, nesta ordem, por um motivo
+        # (precedente loopmem `7fb1aa5e`, que fechou o issue #101 daquele repo):
+        #
+        #   LOOPRAG_REQUIRE_CREDENTIAL=true
+        #     `parseRequireCredentialEnv` (middleware/auth.ts) só aceita o literal "true"/"1";
+        #     ausente ⇒ false ⇒ requisição SEM credencial colapsa no Principal owner default,
+        #     que contraria o invariante 5 de loopscale-data/CLAUDE.md.
+        #
+        #   LOOPRAG_ADMIN_BOOTSTRAP_TOKEN (secret do repo)
+        #     Habilita o bridge de bootstrap single-use (api-key-pg-verifier.ts): vazio ou
+        #     ausente ⇒ `bootstrapEnabled=false` ⇒ o primeiro admin key nunca é cunhado e o
+        #     ForwardAuth Model-B do loop-console fica sem `RAG_PLATFORM_ADMIN_KEY` de onde partir.
+        #
+        # A ORDEM É O PONTO: montar a cunhagem de chaves sobre um serviço que aceita requisição
+        # sem credencial seria um buraco pior que o corrigido. Nunca adicione o token sozinho.
+        # `packages/core/src/infrastructure/ci/publish-workflow.test.ts` trava esse pareamento
+        # e o repasse no compose (o .env do host só interpola, não injeta no container).
         run: |
           SHA='${{ github.sha }}'
           BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -76,6 +94,8 @@ jobs:
           OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
           POSTGRES_BIND=127.0.0.1
           POSTGRES_PORT=5433
+          LOOPRAG_REQUIRE_CREDENTIAL=true
+          LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets.LOOPRAG_ADMIN_BOOTSTRAP_TOKEN }}
           LOOPRAG_GIT_SHA=${SHA}
           LOOPRAG_VERSION=develop-${SHA:0:7}
           LOOPRAG_BUILD_TIME=${BUILT}
