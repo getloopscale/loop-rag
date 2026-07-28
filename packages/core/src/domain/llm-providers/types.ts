@@ -27,6 +27,12 @@ export interface GenerateOptions {
    * signal aborts mid-flight, the underlying client throws AbortError which
    * the provider re-throws UNWRAPPED (no LlmProviderError wrapping). */
   signal?: AbortSignal;
+  /** v9-M3 T2.2 (EC-1): the tenant this logical call belongs to. Used ONLY to
+   * resolve the `(provider, workspaceId)` circuit-breaker key per call — never
+   * sent upstream. OPTIONAL by design, so every existing caller keeps compiling;
+   * when absent the provider falls back to one shared `UNKNOWN_WORKSPACE`
+   * circuit rather than a per-call throwaway that could never open. */
+  workspaceId?: string;
 }
 
 /** Chat message — narrowed for R1.5 to 3 role variants. R1.5.x will add

@@ -125,6 +125,12 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
     list(workspaceId) {
       const items = [...store.values()]
         .filter((c) => c.workspace_id === workspaceId)
+        // `.reverse()` ANTES do sort resolve o empate a favor do mais recente. O Map preserva a
+        // ordem de insercao e `Array.sort` e estavel (ES2019+), entao itens com o mesmo
+        // `created_at` mantem a ordem em que chegaram aqui — invertida, ou seja, newest-first.
+        // Sem isso, tres POSTs dentro do mesmo milissegundo (a precisao de `new Date()`) saem
+        // na ordem de criacao, quebrando o contrato #110 justamente quando a maquina e rapida.
+        .reverse()
         .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
       return Promise.resolve(items);
     },

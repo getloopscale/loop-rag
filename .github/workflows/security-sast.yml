@@ -9,8 +9,24 @@ name: Security SAST
 
 on:
   pull_request:
+    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
+    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
+    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
   push:
     branches: [develop, main]
+    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
+    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
+    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
+      - 'knowledge-base/**'
 
 permissions:
   contents: read
@@ -20,7 +36,9 @@ jobs:
     name: semgrep (TypeScript / OWASP)
     # Self-hosted (loopscale-ci-runner) — GitHub-hosted minutes are billing-blocked
     # for the org.
-    runs-on: [self-hosted, linux, x64]
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # Medido: max 3,1 min (semgrep em container). A folga cobre o pull da imagem num runner frio.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: Run semgrep
@@ -31,7 +49,12 @@ jobs:
         # the checkout runs on the host (runner-owned) and only the scan runs in the
         # container, mounting the workspace so no root-owned files are left behind.
         run: |
-          docker run --rm -v "$PWD:/src" semgrep/semgrep \
+          # Imagem fixada por DIGEST. Sem tag nem digest, resolve para `:latest` — mutavel — e o
+          # gate de SAST passa a verificar coisa diferente a cada run, com o codigo-fonte montado
+          # dentro do container. O actionlint deste mesmo repo ja era fixado; a disciplina nao
+          # pode valer para um scanner e falhar no outro.
+          docker run --rm -v "$PWD:/src" \
+            semgrep/semgrep@sha256:b68f9b68483955b85042dac7b4533757779625a02dcf91e470da4c2df1b430be \
             semgrep scan \
               --config p/typescript \
               --config p/javascript \
@@ -42,3 +65,19 @@ jobs:
               --exclude dist \
               --exclude '**/*.test.ts' \
               /src
+
+      - name: gitleaks (segredos na árvore)
+        # BINÁRIO, não a action: `gitleaks/gitleaks-action` cobra licença para repositórios de
+        # ORGANIZAÇÃO — medido no loopmcp run 30331027030 logo após a transferência
+        # ("[getloopscale] is an organization. License key is required."). O scanner é MIT; a
+        # restrição é do invólucro. Versão pinada para que uma release não quebre o gate.
+        #
+        # `--no-git` varre a ÁRVORE, não o histórico. Deliberado: reescrever histórico é
+        # proibido (Regra 4), então flagrar um segredo já commitado produz um alarme que
+        # ninguém pode resolver — ele tocaria a cada run até virar ruído ignorado. A mitigação
+        # de um segredo exposto é ROTAÇÃO. Este gate previne RECORRÊNCIA.
+        run: |
+          VERSION=8.24.3
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --no-git --config .gitleaks.toml --no-banner --redact --exit-code 1

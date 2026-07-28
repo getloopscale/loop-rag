@@ -2,7 +2,7 @@
  * Production Anthropic LlmProvider — Messages API via `@anthropic-ai/sdk` v0.105.0.
  *
  * Mirrors `openai-llm-provider.ts` (factory + injected-client test seam +
- * domain-error wrapping + executeWithBackoff reuse). The Anthropic Messages
+ * domain-error wrapping + circuit-breaker routing). The Anthropic Messages
  * API diverges structurally from OpenAI chat completions (M7 blueprint Q1):
  *  - `system` is a TOP-LEVEL param, not a message role → extracted here.
  *  - `max_tokens` is REQUIRED → defaulted to 4096 when the caller omits it.
@@ -16,7 +16,8 @@
  * (stop_reason + output_tokens) events.
  */
 
-import { executeWithBackoff } from '../embedders/_internal/execute-with-backoff.js';
+import { BreakerOpenError, PASS_THROUGH_BREAKER, UNKNOWN_WORKSPACE } from '../resilience/index.js';
+import type { BreakerRegistry } from '../resilience/index.js';
 
 import { LlmProviderError } from './types.js';
 import type { GenerateOptions, LlmDelta, LlmProvider, LlmResponse, Message } from './types.js';
@@ -40,6 +41,13 @@ export interface AnthropicLlmProviderOptions {
   baseURL?: string;
   /** Dependency-injection for testing — bypasses default client construction. */
   client?: AnthropicMessagesClient;
+  /**
+   * v9-M3 T3.1 (ADR D2/D3) — OPTIONAL circuit-breaker registry, identical in shape to
+   * the OpenAI chat provider's. A REGISTRY, not a resolved breaker: the tenant is only
+   * knowable per call. Absent → pass-through, so `packages/core` stays free of any
+   * breaker implementation and every existing test runs with no resilience stub.
+   */
+  breakers?: BreakerRegistry;
 }
 
 const MODEL_DEFAULT = 'claude-3-5-haiku-latest';
@@ -115,14 +123,18 @@ function buildParams(
   return params;
 }
 
-function buildRequestOptions(callOpts?: GenerateOptions): { signal?: AbortSignal } | undefined {
-  if (callOpts?.signal === undefined) return undefined;
-  return { signal: callOpts.signal };
+/** v9-M3 T3.1: the signal comes from the breaker, which composes the caller's
+ * cancellation with its own. With no breaker injected it IS the caller's signal. */
+function buildRequestOptions(signal: AbortSignal): { signal: AbortSignal } {
+  return { signal };
 }
 
 function wrapLlmError(e: unknown, context: string, model: string): never {
   if (e instanceof Error && e.name === 'AbortError') throw e;
   if (e instanceof LlmProviderError) throw e;
+  // v9-M3 T3.1: a SHED call was never sent. Wrapping it as "Anthropic completion
+  // failed" would blame a provider we deliberately did not contact.
+  if (e instanceof BreakerOpenError) throw e;
   throw new LlmProviderError(context, e, { model });
 }
 
@@ -149,11 +161,25 @@ export function createAnthropicLlmProvider(opts: AnthropicLlmProviderOptions): L
   return {
     async generate(messages: Message[], callOpts?: GenerateOptions): Promise<LlmResponse> {
       const model = callOpts?.model ?? defaultModel;
+      // v9-M3 T3.1 (EC-1) — resolve the circuit PER CALL from the tenant.
+      const guarded =
+        opts.breakers?.for('anthropic', callOpts?.workspaceId ?? UNKNOWN_WORKSPACE) ??
+        PASS_THROUGH_BREAKER;
       try {
-        const c = await ensureClient();
-        const result = (await executeWithBackoff(async () =>
-          c.messages.create(buildParams(model, messages, callOpts, false), buildRequestOptions(callOpts)),
-        )) as AnthropicMessage;
+        // ADR D5 applied after the per-SDK audit: `executeWithBackoff` is GONE from
+        // this call site. `@anthropic-ai/sdk@0.105.0` retries 2× by default and its
+        // policy is strictly broader than the 72-LoC helper's — it honours
+        // `retry-after` and `retry-after-ms`, filters on 408/409/429/5xx, and obeys the
+        // `x-should-retry` server override (`client.js:688-722`). Its one weakness,
+        // an UNCAPPED `Retry-After` (`:735-741`, "just do what it says"), is bounded by
+        // T0.2's absolute request deadline. Audited and NOT assumed: idempotency-key
+        // generation here is gated on `idempotencyHeader && method !== 'get'`
+        // (`client.js:806`), NOT on `maxRetries > 0` — the stripe-node hazard the plan
+        // warned about does not apply to this SDK.
+        const result = (await guarded.execute(async (signal) => {
+          const c = await ensureClient();
+          return c.messages.create(buildParams(model, messages, callOpts, false), buildRequestOptions(signal));
+        }, callOpts?.signal)) as AnthropicMessage;
 
         const text = result.content
           .filter((b) => b.type === 'text' && typeof b.text === 'string')
@@ -175,9 +201,12 @@ export function createAnthropicLlmProvider(opts: AnthropicLlmProviderOptions): L
       const model = callOpts?.model ?? defaultModel;
       try {
         const c = await ensureClient();
+        // v9-M3 T3.1 — the STREAMING path is deliberately NOT guarded, for the same
+        // reason as the OpenAI chat provider: a stream's success is only knowable at
+        // the end, so `execute` cannot render a verdict it does not have.
         const stream = (await c.messages.create(
           buildParams(model, messages, callOpts, true),
-          buildRequestOptions(callOpts),
+          buildRequestOptions(callOpts?.signal ?? new AbortController().signal),
         )) as AsyncIterable<{
           type: string;
           delta?: { type?: string; text?: string; stop_reason?: string | null };

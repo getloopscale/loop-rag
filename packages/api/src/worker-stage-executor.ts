@@ -33,8 +33,10 @@ import {
   type EmbeddedDoc,
   type ParsedDoc,
 } from 'looprag/pipeline';
+import { withTimeout, type BreakerRegistry } from 'looprag/resilience';
 import type { Pool } from 'pg';
 
+import type { IngestStage } from './server/ingest/ingest-state-machine.js';
 import { selectEmbedder } from './server/providers/embedder-selection.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';
 import { createTokenBucket, type TokenBucket } from './server/shared/token-bucket.js';
@@ -65,6 +67,20 @@ export interface BuildDefaultStageExecutorDeps {
    * ungated — so this dep must stay optional-but-supplied, never flag-conditional.
    */
   readonly graphStore?: WikiLinkStageDeps['graphStore'];
+  /**
+   * v9-M3 T3.1 (ADR D2/D3) — circuit-breaker registry for the ingest embedder.
+   *
+   * Injected from the worker's composition root (`worker.ts`), never resolved here:
+   * `architecture.md § 2` names the service-locator/global-singleton pattern as the
+   * anti-pattern this avoids. Absent → the embedder is unguarded, which keeps the
+   * dogfood runner and every existing test working with no breaker at all.
+   *
+   * The registry is deliberately BUILT ONCE per worker process and shared across
+   * per-job stage executors, for the same reason the token bucket above is: a
+   * per-job registry would give each job its own circuit, so no circuit would ever
+   * accumulate enough failures to open — a breaker in name only.
+   */
+  readonly breakers?: BreakerRegistry;
 }
 
 // Token-bucket singleton — shared across all jobs for the worker
@@ -93,6 +109,67 @@ function parsePositiveEnv(
   return parsed;
 }
 
+/**
+ * Absolute ceiling for ONE ingest embedding stage (v9-M3 review F-conc-3).
+ *
+ * Before this the ingest path had no bound at all on a caller parked behind a hung
+ * probe. `cockatiel` parks every caller beyond the single half-open probe on
+ * `state.decision.promise` (`dist/CircuitBreakerPolicy.js:194`) and that await is NOT
+ * signal-aware — the abort is re-checked only AFTER the decision resolves. So handing
+ * the stage an `AbortSignal` is not a ceiling; only abandoning the await is. `/v1/answers`
+ * has had that race since T0.2; the worker had nothing, and its effective bound was the
+ * OpenAI SDK's own 600 s default multiplied by that SDK's retries.
+ *
+ * DELIBERATELY GENEROUS, for the same reason T0.2's answer deadline is (plan Q4): a
+ * ceiling that bites normal traffic causes the outage it exists to prevent. A real
+ * embeddings batch settles in seconds; five minutes is a strict improvement over "none"
+ * without pretending to be a calibrated number — no ingest latency distribution has been
+ * measured yet, and claiming otherwise would be a Rule 3 violation. Override with
+ * `LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS` so a wrong value is a config change, not a redeploy.
+ */
+const DEFAULT_INGEST_EMBED_DEADLINE_MS = 300_000; // 5 min
+
+/**
+ * The ingest embedding stage hit its ceiling, or the job was cancelled while it ran.
+ *
+ * Carries WHICH cause fired so the log line is specific rather than generic
+ * (`error-handling.md § 2-3`), mirroring `RequestAbortedError` on the HTTP path.
+ */
+export class IngestStageDeadlineError extends Error {
+  override readonly name = 'IngestStageDeadlineError';
+
+  constructor(
+    readonly stage: IngestStage,
+    readonly reason: 'deadline_exceeded' | 'job_cancelled',
+    readonly deadlineMs: number,
+  ) {
+    super(
+      `[worker] ${stage} stage ended by ${reason} after a ${deadlineMs}ms deadline; the ` +
+        'upstream call was abandoned. Tune with LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS.',
+    );
+  }
+}
+
+/**
+ * A promise that REJECTS as soon as `signal` aborts and otherwise never settles.
+ *
+ * Raced against the stage — not merely passed to it — because a deadline that only
+ * cancels cooperatively is not a ceiling when the callee cannot observe the signal.
+ */
+function rejectOnAbort(signal: AbortSignal, makeError: () => Error): { expired: Promise<never>; clear: () => void } {
+  let fail!: (err: unknown) => void;
+  const expired = new Promise<never>((_resolve, reject) => {
+    fail = reject;
+  });
+  // The losing branch of the race is never awaited; without this a completed stage
+  // surfaces an unhandled rejection.
+  expired.catch(() => undefined);
+  const onAbort = (): void => fail(makeError());
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+  return { expired, clear: (): void => signal.removeEventListener('abort', onAbort) };
+}
+
 // ROADMAP-v8 M4 — exported so the worker can build ONE shared bucket at boot and inject it into
 // every per-job stage executor (keeping the embedding-rate ceiling shared, not multiplied per job).
 export function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
@@ -107,6 +184,13 @@ export function buildDefaultStageExecutor(
   // ROADMAP-v8 M4 — reuse the injected SHARED bucket when the worker passes one (so per-job
   // executors share one embedding-rate ceiling); otherwise build the default (dogfood/tests).
   const tokenBucket = deps.tokenBucket ?? defaultBucket(deps.env);
+  // Validated at BUILD time, not per job: a typo in the env var must stop the worker at
+  // boot with a message naming the variable, never mid-ingest (`parsePositiveEnv`).
+  const embedDeadlineMs = parsePositiveEnv(
+    deps.env,
+    'LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS',
+    DEFAULT_INGEST_EMBED_DEADLINE_MS,
+  );
   const loader = createTxtLoader();
   // ROADMAP-v2 M3 — replays structured chunks persisted at upload for hi-res
   // (office/pdf) docs, preserving per-chunk content_type (table/image).
@@ -118,7 +202,12 @@ export function buildDefaultStageExecutor(
   // absorption — selectEmbedder honors the same `OPENAI_API_KEY`-based rule
   // used by `createApp`, guaranteeing ingest + query use the SAME embedder
   // so schema R0.2 unique idx `(chunk_id, provider, model)` semantics hold.
-  const embedder = deps.embedder ?? selectEmbedder({ env: deps.env });
+  const embedder =
+    deps.embedder ??
+    selectEmbedder({
+      env: deps.env,
+      ...(deps.breakers !== undefined ? { breakers: deps.breakers } : {}),
+    });
   const embedKey = `${embedder.provider}:${embedder.model}`;
   deps.logger.info(
     { provider: embedder.provider, model: embedder.model, embedKey },
@@ -203,11 +292,48 @@ export function buildDefaultStageExecutor(
             `[worker] embedding stage requires ctx.chunked (run parsing first)`,
           );
         }
-        const embedded: EmbeddedDoc = await embedStage(
-          { embedder, tokenBucket, embedKey },
-          ctx.chunked as ChunkedDoc,
-          opts,
+        // v9-M3 review F-conc-3 — the ONE stage that makes a metered external call is
+        // the ONE stage that can park behind a half-open probe, so it is the one that
+        // gets the ceiling. The merged signal goes DOWN (so a cooperative callee, e.g.
+        // the OpenAI SDK, actually cancels its HTTP request rather than being abandoned
+        // while still running) and the deadline is ALSO raced, because a callee stuck
+        // inside `cockatiel`'s parked await never reads the signal at all.
+        const { signal, clear: clearMerged } = withTimeout(opts?.signal, embedDeadlineMs);
+        const callerSignal = opts?.signal;
+        const deadline = rejectOnAbort(
+          signal,
+          () =>
+            new IngestStageDeadlineError(
+              'embedding',
+              callerSignal?.aborted === true ? 'job_cancelled' : 'deadline_exceeded',
+              embedDeadlineMs,
+            ),
         );
+        let embedded: EmbeddedDoc;
+        try {
+          embedded = await Promise.race([
+            embedStage({ embedder, tokenBucket, embedKey }, ctx.chunked as ChunkedDoc, { signal }),
+            deadline.expired,
+          ]);
+        } catch (err) {
+          // Wiring-triad pillar (c) for the ceiling. NOT the duplicate-log anti-pattern
+          // (`error-handling.md § 5`): the worker's own catch logs only a FAILED-TRANSITION
+          // error and then re-throws the stage error to pg-boss, so nothing else in the
+          // process ever names WHY the stage ended. Without this line an operator sees a
+          // document in `failed` and no way to tell a hung provider from a bad payload.
+          if (err instanceof IngestStageDeadlineError) {
+            deps.logger.error(
+              { doc_id: doc.id, stage: 'embedding', reason: err.reason, deadline_ms: err.deadlineMs },
+              'ingest_stage_deadline',
+            );
+          }
+          throw err;
+        } finally {
+          // Timer + listener hygiene on EVERY path: a pending timer per in-flight job
+          // keeps the event loop alive and retains the closure until it fires.
+          clearMerged();
+          deadline.clear();
+        }
         // F-dom-pipe-NEW-2 absorbed (re-review MEDIUM): EMBEDDINGS_DIM
         // parity guard. Mirrors ingest.ts orchestrator behavior. If a
         // future embedder swap produces wrong-dim vectors, fail fast

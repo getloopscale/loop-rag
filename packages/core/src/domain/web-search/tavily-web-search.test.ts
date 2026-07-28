@@ -144,3 +144,47 @@ describe('createTavilyWebSearch', () => {
     await expect(p).resolves.toEqual([]);
   });
 });
+
+/**
+ * EC-7 (v9-M3 T1.1) — the never-throws contract survives the `withTimeout` promotion.
+ *
+ * `search` NEVER throws: every failure path resolves to `[]` (ADR D4). That contract is
+ * load-bearing — the corrective-web-fallback caller relies on it to keep the corpus
+ * result on ANY web failure — and it is exactly the kind of invariant a "pure move" can
+ * break silently, because the pre-aborted case short-circuits BEFORE `withTimeout` is
+ * ever reached (`tavily-web-search.ts:101`). Four paths, asserted together.
+ */
+describe('createTavilyWebSearch — never throws, across every failure path (EC-7)', () => {
+  it('resolves to [] on a pre-aborted caller signal, a timeout, a non-2xx, and malformed JSON', async () => {
+    const ac = new AbortController();
+    ac.abort();
+
+    // 1. pre-aborted caller signal (short-circuits ahead of withTimeout)
+    await expect(
+      createTavilyWebSearch({ apiKey: 'x', fetchImpl: fakeFetch({ results: [] }) }).search('q', { signal: ac.signal }),
+    ).resolves.toEqual([]);
+
+    // 2. the timeout fires: a transport that only settles when its signal aborts
+    const hanging: typeof fetch = vi.fn((_u: unknown, init?: { signal?: AbortSignal }) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      }),
+    ) as unknown as typeof fetch;
+    await expect(
+      createTavilyWebSearch({ apiKey: 'x', fetchImpl: hanging, timeoutMs: 5 }).search('q'),
+    ).resolves.toEqual([]);
+
+    // 3. non-2xx response
+    await expect(
+      createTavilyWebSearch({ apiKey: 'x', fetchImpl: fakeFetch({}, { ok: false, status: 503 }) }).search('q'),
+    ).resolves.toEqual([]);
+
+    // 4. malformed JSON body
+    const badJson: typeof fetch = vi.fn(() =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new Error('bad json')) } as unknown as Response),
+    );
+    await expect(
+      createTavilyWebSearch({ apiKey: 'x', fetchImpl: badJson }).search('q'),
+    ).resolves.toEqual([]);
+  });
+});

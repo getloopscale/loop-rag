@@ -224,40 +224,43 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     expect(spyOf(client)).not.toHaveBeenCalled();
   });
 
-  it('retries on transient failure then succeeds (EC-4 absent path)', async () => {
-    stubSyncTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0);
+  // v9-M3 T3.1 (ADR D5) — the two tests that used to live here asserted THIS adapter's
+  // own retry loop ("retries on transient failure then succeeds", "throws after
+  // maxRetries"). That loop is gone on purpose: stacked on the vendor SDK's own 3
+  // attempts it produced up to nine upstream calls per logical call, and the vendor's
+  // policy is strictly broader than ours was (it honours `Retry-After`, filters on
+  // status, and obeys the `x-should-retry` server override). Deleting them outright
+  // would have removed the guard entirely, so they are REPLACED by the inverse
+  // assertion — the one that fails if anybody re-adds a layer here.
+  it('makes exactly ONE upstream attempt of its own — no in-call retry layer', async () => {
     let calls = 0;
     const client = fakeClient(async () => {
       calls++;
-      if (calls < 3) throw new Error('transient 500');
-      return { data: [{ embedding: [9] }] };
-    });
-    const e = createOpenAIEmbedder({
-      client,
-      maxRetries: 5,
-      initialBackoff: 10,
-      maxBackoff: 100,
-    });
-    const v = await e.embed('x');
-    expect(v).toEqual([9]);
-    expect(calls).toBe(3);
-  });
-
-  it('throws after maxRetries when client always fails', async () => {
-    stubSyncTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(0);
-    const client = fakeClient(async () => {
       throw new Error('upstream down');
     });
-    const e = createOpenAIEmbedder({
-      client,
-      maxRetries: 2,
-      initialBackoff: 10,
-      maxBackoff: 100,
-    });
+    const e = createOpenAIEmbedder({ client });
+
     await expect(e.embed('x')).rejects.toThrow('upstream down');
-    expect(spyOf(client)).toHaveBeenCalledTimes(2);
+
+    expect(calls).toBe(1);
+  });
+
+  it('a transient failure is NOT absorbed here — it surfaces for the vendor layer to own', async () => {
+    // The complement: with the in-call loop gone, a first-attempt failure propagates
+    // instead of being silently retried. In production the vendor SDK is the layer that
+    // retries; with an injected client there is no vendor layer, and that is exactly
+    // what makes the absence observable.
+    let calls = 0;
+    const client = fakeClient(async () => {
+      calls++;
+      if (calls < 2) throw new Error('transient 500');
+      return { data: [{ embedding: [9] }] };
+    });
+    const e = createOpenAIEmbedder({ client });
+
+    await expect(e.embed('x')).rejects.toThrow('transient 500');
+
+    expect(calls).toBe(1);
   });
 
   it('EC-4: propagates AbortError without retry', async () => {

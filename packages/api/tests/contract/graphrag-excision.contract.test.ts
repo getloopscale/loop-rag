@@ -1163,14 +1163,37 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('changelog_unreleased_removed_section_names_the_two_strategies', () => {
+  it('changelog_removed_section_names_the_two_strategies_in_whatever_version_carries_them', () => {
+    // WAS version-pinned, and that was the bug: the slice ran from `## [Unreleased]`
+    // to the literal `## [0.0.0-rc.88]`, so it asserted the v9-M2 entries were sitting
+    // in `[Unreleased]`. `[Unreleased]` is emptied by EVERY release cut by design
+    // (cycle-release § changelog-rewrite promotes its body under the new version), so
+    // the test went red the moment v9-M2 actually shipped as rc.89 — punishing the
+    // release it was written to protect, and it would have re-broken at every release
+    // after that. Issue #145.
+    //
+    // The durable claim is not WHERE the entries live but THAT they exist: the
+    // CHANGELOG must carry a `### Removed` section naming this removal, in whichever
+    // version ends up carrying it. Scanning every `### Removed` block also keeps the
+    // test honest if a future edit splits the entries across versions.
     const body = readFileSync(resolve(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
-    const unreleased = body.slice(body.indexOf('## [Unreleased]'), body.indexOf('## [0.0.0-rc.88]'));
-    const removed = unreleased.slice(unreleased.indexOf('### Removed'), unreleased.indexOf('### Fixed'));
-    expect(removed.length).toBeGreaterThan(200);
-    for (const token of ['graph', 'global', '0009', 'graphology', 'seedrandom', 'LOOPKNOWLEDGE_GRAPH']) {
-      expect(removed, `§ Removed must name ${token}`).toContain(token);
+    const TOKENS = ['graph', 'global', '0009', 'graphology', 'seedrandom', 'LOOPKNOWLEDGE_GRAPH'];
+
+    const blocks: string[] = [];
+    for (let i = body.indexOf('### Removed'); i !== -1; i = body.indexOf('### Removed', i + 1)) {
+      // A section ends at the next heading of any level, whichever comes first.
+      const next = body.slice(i + 1).search(/\n#{2,3} /);
+      blocks.push(next === -1 ? body.slice(i) : body.slice(i, i + 1 + next));
     }
+    expect(blocks.length, 'CHANGELOG has no ### Removed section at all').toBeGreaterThan(0);
+
+    const carrier = blocks.find((b) => TOKENS.every((t) => b.includes(t)));
+    expect(
+      carrier,
+      `no single ### Removed block names all of: ${TOKENS.join(', ')} — the v9-M2 ` +
+        `removal must stay documented somewhere in the CHANGELOG`,
+    ).toBeDefined();
+    expect(carrier!.length).toBeGreaterThan(200);
   });
 
   it('row_count_baseline_file_exists_and_names_all_six_tables', () => {

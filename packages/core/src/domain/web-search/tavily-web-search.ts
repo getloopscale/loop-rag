@@ -12,6 +12,13 @@ import { z } from 'zod';
 
 import { makeId } from '../../contract/_shared/id.js';
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+// v9-M3 T1.1: the merge-signal-with-deadline helper this file used to own privately now
+// lives in the shared resilience module — it was MOVED there, not copied
+// (`parsimony-ladder.md` rung 4). Behaviour is unchanged; this file's never-throws
+// contract is re-asserted across all four failure paths by EC-7. (Review F-wire-7: the
+// original wording said "three call sites need it" when there were two; see the
+// corrected note on `with-timeout.ts` itself.)
+import { withTimeout } from '../resilience/with-timeout.js';
 
 import type { WebSearch, WebSearchOptions } from './types.js';
 
@@ -64,25 +71,6 @@ function toScoredChunk(result: { content: string; url: string }, rank: number): 
     links: {},
     content_type: 'text',
   };
-}
-
-/** Merge a caller AbortSignal with a timeout signal (whichever fires first). */
-function withTimeout(
-  signal: AbortSignal | undefined,
-  timeoutMs: number,
-): { signal: AbortSignal; clear: () => void } {
-  const controller = new AbortController();
-  const onAbort = (): void => controller.abort();
-  if (signal !== undefined) {
-    if (signal.aborted) controller.abort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-  }
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const clear = (): void => {
-    clearTimeout(timer);
-    if (signal !== undefined) signal.removeEventListener('abort', onAbort);
-  };
-  return { signal: controller.signal, clear };
 }
 
 /**

@@ -10,7 +10,7 @@
  * (.claude/knowledge-base/references/langgraph/examples/rag/langgraph_self_rag.ipynb).
  */
 import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
-import type { LlmProvider, Message } from '../llm-providers/types.js';
+import type { GenerateOptions, LlmProvider, Message } from '../llm-providers/types.js';
 
 import { GraderError, type GradeOptions, type Grader } from './types.js';
 
@@ -42,6 +42,21 @@ function parseBinary(text: string): boolean | null {
   return m[1]!.toLowerCase() === 'yes';
 }
 
+/**
+ * Per-call options forwarded to the LLM (v9-M3 review F-wire-3).
+ *
+ * `workspaceId` is what makes the grader resolve the SAME per-`(provider, workspace)`
+ * circuit as the completion it grades. Omitted keys stay OMITTED rather than becoming
+ * `undefined`: a literal `workspaceId: undefined` would be a real circuit under a fake
+ * key once `exactOptionalPropertyTypes` stops guarding the call site.
+ */
+function generateOptsFrom(opts: GradeOptions): GenerateOptions {
+  return {
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
+  };
+}
+
 /** Build a groundedness grader backed by an `LlmProvider`. */
 export function createLlmGrader(llmProvider: LlmProvider): Grader {
   return {
@@ -60,10 +75,7 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
           content: `Set of facts:\n\n${facts(chunks)}\n\nLLM generation: ${answer}`,
         },
       ];
-      const result = await llmProvider.generate(
-        messages,
-        opts.signal !== undefined ? { signal: opts.signal } : {},
-      );
+      const result = await llmProvider.generate(messages, generateOptsFrom(opts));
       const verdict = parseBinary(result.text);
       if (verdict === null) {
         throw new GraderError(`ungradeable grader reply: ${result.text.slice(0, 80)}`);
@@ -86,10 +98,7 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
           content: `Question: ${question}\n\nRetrieved documents:\n\n${facts(chunks)}`,
         },
       ];
-      const result = await llmProvider.generate(
-        messages,
-        opts.signal !== undefined ? { signal: opts.signal } : {},
-      );
+      const result = await llmProvider.generate(messages, generateOptsFrom(opts));
       const verdict = parseBinary(result.text);
       if (verdict === null) {
         throw new GraderError(`ungradeable relevance reply: ${result.text.slice(0, 80)}`);

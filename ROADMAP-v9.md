@@ -194,7 +194,7 @@ independentes da auditoria** marcaram como o de maior risco.
 
 ---
 
-## M2 — [ ] Excisão do substrato GraphRAG (quebra semver-major, com ADR que supersede a 0006)
+## M2 — [x] Excisão do substrato GraphRAG (quebra semver-major, com ADR que supersede a 0006)
 
 **Objective:** Remover ~2700 LOC de substrato GraphRAG que não executa em ambiente nenhum nem em job de CI
 algum, mais as 4 famílias de tabelas, as dependências de runtime que só ele alcança, e as duas estratégias
@@ -260,6 +260,28 @@ undici, 300s).
 - [ ] O SDK tem timeout default explícito (`packages/sdk/src/client.ts:143`) e o MCP passa signal nas chamadas. [EST-12]
 - [ ] Métrica de runtime por dependência externa: estado do breaker, contagem de tentativas, latência. Sem observabilidade, a resiliência é invisível quando quebra.
 - [ ] Wiring triad: caller em produção por dependência; teste de integração com provider falho injetado; métricas observadas.
+
+> **Emenda ao DoD — 2026-07-27, pós-discover** (`.claude/knowledge-base/discoveries/blueprints/v9-m3-external-call-resilience-blueprint.md`, SHIPPABLE_WITH_CAVEATS 89 · 45/45 citações verificadas). Cinco medições mudam o DoD como escrito. Cada uma foi conferida no código antes de emendar.
+>
+> 1. **`maxRetries: 0` NÃO é um toggle puro — o bullet EST-8 é inseguro como escrito.** Em `stripe-node/src/RequestSender.ts:361`, a geração da idempotency key é condicionada a `maxRetries > 0`: zerar desliga a chave em silêncio, e uma camada de retry externa passa a repetir POSTs de forma **não-idempotente** — pior que o aninhamento que o bullet quer corrigir. E `openai-node/src/client.ts:1029` honra `Retry-After` **sem teto** ("just do what it says"), enquanto o stripe e o SDK do próprio looprag capam em 60s. Centralizar hoje no `executeWithBackoff` **perderia capacidade**: ele não tem `Retry-After`, nem filtro de status, nem deadline total. O DoD passa a exigir **uma camada efetiva por chamada lógica**, com o mecanismo escolhido por chamada e o que se perde declarado por escrito — não `maxRetries:0` como receita.
+> 2. **São quatro camadas no `connector_sync`, não três — e o ingest está protegido.** `INGEST_SEND_OPTIONS` (`queue/queue.ts:67`) fixa `retryLimit: 0`. Mas `connectors.ts:612` enfileira `CONNECTOR_SYNC` **sem `SendOptions`**, herdando os defaults do pg-boss (`retryLimit: 2`, `retryDelay: 0`) — três execuções coladas, sem espaçamento. Com um vendor client padrão isso dá **9 chamadas upstream por job lógico** antes de escrevermos qualquer retry.
+> 3. **O defeito dos conectores é ASSIMETRIA, não aninhamento uniforme.** Só **4 de 14** têm retry próprio (Confluence, Jira, M365, Slack, `maxRetries ?? 4`). Os outros **10** não têm nenhum — Box, Dropbox, GitHub, Gmail, Drive, Notion, S3, Salesforce, web-crawler, Zendesk: um 429 falha o sync na hora. O milestone precisa **uniformizar**, não só desaninhar.
+> 4. **A redação do EST-7 está errada sobre as DUAS rotas.** `c.req.raw.signal` não aparece em lugar nenhum do repo (0 ocorrências). O `answers-stream.ts` usa `stream.onAbort` → `AbortController` → signal para `answerStream`. A assimetria é real (o `answers.ts` não tem nada de abort), mas quem implementar paridade seguindo a frase do roadmap vai procurar uma API que o código não usa.
+> 5. **Limiares: não há prior art com justificativa — e essa é a descoberta.** Nenhum limiar do corpus inteiro traz rationale escrito; o do `superglue` é literal hardcoded **duplicado na string de log** (mudar um faz o outro mentir). O que é transferível é a *forma*, não o número: o `nango` deixa os sete valores sobrescrevíveis por env, então um chute errado vira mudança de config. O Top Risk #1 se defende tornando o número **barato de mudar e barulhento quando errado**, não caçando o número certo.
+>
+> **ADR aberta que o corpus não resolve:** todo breaker encontrado protege chamada barata e repetível (webhook, log shipping, Slack). Nenhum trata **como sondar em half-open quando a sonda custa dinheiro e não é idempotente** — que é exatamente o caso do looprag. O `nango` admite sondas concorrentes ilimitadas "for simplicity" (`circuitBreaker.ts:123`); aceitável para webhook, inaceitável para completion de LLM.
+>
+> **Contradição no prior art que NÃO devemos copiar:** todo breaker do corpus conta falha não-retentável para abrir o circuito — o `nango` declara 3xx/4xx permanentemente não-retentáveis (`utils.ts:381-383`) e mesmo assim as conta (`utils.ts:302`). Um cliente devolvendo 401 estável abre um circuito que o próprio código já decidiu ser inútil retentar. Isso viola `error-handling.md § 2` (distinguir recuperável de irrecuperável), então seguir o prior art aqui quebraria regra do projeto.
+
+> **Emenda de escopo — 2026-07-27, pós-plan (decisão do dono do repo).** O DoD diz "circuit breaker em **toda** chamada a provider externo". O M3 entrega o **caminho de IA metrificado** (OpenAI, Anthropic, Cohere, transcrição); as 14 famílias de conector vão para follow-up (M4/M8).
+>
+> **A razão é medida, não preferência.** Um breaker precisa de um ponto de estrangulamento. No caminho de IA ele **existe** (`executeWithBackoff`, 4 importadores). Nos conectores **não**: 15 arquivos definem cada um o seu próprio `doFetch` (28 ocorrências, zero helper compartilhado), e Gmail/Drive (`googleapis`) e S3 (AWS SDK) sequer fazem `fetch` — o SDK é dono do transporte. Cobrir "tudo" seria, em ordem: construir um seam HTTP entre 15 arquivos, embrulhar ou trocar 3 SDKs, e **só então** o breaker — um refactor da camada de conectores com o breaker no fim, onde ele acabaria sendo a parte menos testada do milestone. É o oposto do que o M3 existe para fazer.
+>
+> **Proporcionalidade do dano:** brownout da OpenAI degrada **toda** resposta do produto e queima dinheiro por token retentado; um 429 do Zendesk atrasa **um** sync de **um** tenant. O DoD tratava as duas como o mesmo tamanho de dor.
+>
+> **O que fica aberto e onde:** EST-6 permanece parcialmente aberto para as 14 famílias de conector. A assimetria medida (só 4 de 14 com retry — e S3 com `maxAttempts: 5` via AWS SDK, o maior do repo) é trabalho de M4/M8, não deste milestone.
+>
+> **Advisory `@hono/node-server@1.19.14` (bloqueava T0.2):** allowlist com sunset, não bump. O advisory é path traversal em `serve-static` no **Windows**; o looprag não serve estático por esse adapter e roda em container **Linux** — exposição plausivelmente nula. O fix está só num **major**, e a base de evidência do T0.2 foi lida dos internals de 1.19.14 (`AbortController` criado preguiçosamente em `:117`; handler de close no-op sem ele em `:591-592` — por isso a leitura de `c.req.raw.signal` precisa ser ansiosa). Subir o major fecharia um advisory que não nos atinge e **apagaria evidência verificada**. O bump vira item próprio, com re-verificação dos internals — que o major exige de qualquer forma. O achado do `hono@4.12.32` é separado e barato (satisfaz o range `^4.12.25` já declarado): aplicado direto.
 
 **Dependencies:** M2 (menos call sites externos depois da excisão — o extrator LLM sai junto).
 **milestone_id:** `M3`
