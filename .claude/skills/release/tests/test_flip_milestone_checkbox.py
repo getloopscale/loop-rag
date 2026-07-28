@@ -105,3 +105,69 @@ def test_cli_returncode_2_on_invalid_milestone_id(roadmap_pre_flip: Path) -> Non
     )
     assert result.returncode == 2
     assert "invalid milestone_id" in result.stderr
+
+
+# ── #142 ────────────────────────────────────────────────────────────────────────────
+# O flip acontecia e a auditoria ia para um caminho que ninguem le, quebrando o hard gate
+# `cycle-roadmap § No silent flip`. Dois defeitos distintos, um teste cada.
+
+
+def test_run_file_default_dir_is_under_dot_claude() -> None:
+    """DEFEITO 1: o default gravava na RAIZ do repo, criando um diretorio orfao.
+
+    Medido no pos-merge do v9-M2: o script imprimiu sucesso apontando para
+    `knowledge-base/roadmap-runs/M2-2026-07-27.md` enquanto o run-file real seguia em
+    `.claude/knowledge-base/roadmap-runs/` com `checkbox_flipped_at: null`. O gate passou
+    despercebido porque a saida dizia OK.
+    """
+    import flip_milestone_checkbox as mod
+
+    parser = mod.build_parser() if hasattr(mod, "build_parser") else None
+    if parser is not None:
+        default = parser.get_default("roadmap_runs_dir")
+    else:  # o parser vive dentro de main(); le o default pelo argparse reconstruido
+        import argparse
+        import inspect
+
+        src = inspect.getsource(mod)
+        assert "roadmap-runs-dir" in src
+        default = None
+        for line in src.split("\n"):
+            if 'default=Path("' in line and "roadmap-runs" in line:
+                default = line.split('default=Path("')[1].split('"')[0]
+        assert default is not None, "default do --roadmap-runs-dir nao encontrado"
+        del argparse
+    assert str(default).startswith(".claude/"), (
+        f"o run-file iria para {default!r}, fora da knowledge-base real"
+    )
+
+
+def test_completes_the_existing_run_file_instead_of_creating_a_second(tmp_path: Path) -> None:
+    """DEFEITO 2: o nome divergia da convencao, criando um SEGUNDO arquivo.
+
+    Os run-files reais deste projeto sao `{roadmap}-{milestone}-{data-do-run}.md` (ex.:
+    `v9-M2-2026-07-26.md`), criados no inicio do milestone com `status: in_progress`. O
+    script gravava `{milestone}-{hoje}.md` — nome diferente —, entao mesmo com o caminho
+    certo ele criaria um arquivo NOVO e deixaria o verdadeiro com `checkbox_flipped_at:
+    null`. Dois run-files para o mesmo milestone e pior que nenhum: um deles mente por
+    omissao, e quem auditar vai achar o errado primeiro.
+    """
+    from flip_milestone_checkbox import write_run_file
+
+    runs = tmp_path / "roadmap-runs"
+    runs.mkdir()
+    existing = runs / "v9-M2-2026-07-26.md"
+    existing.write_text(
+        "---\nmilestone_id: M2\nstatus: in_progress\ncheckbox_flipped_at: null\n"
+        "flip_commit_sha: null\n---\n\n# Milestone M2\n",
+        encoding="utf-8",
+    )
+
+    target = write_run_file(runs, "M2", None, None, "abc1234")
+
+    assert target == existing, f"criou {target.name} em vez de completar {existing.name}"
+    body = existing.read_text(encoding="utf-8")
+    assert "status: completed" in body
+    assert "abc1234" in body
+    assert "checkbox_flipped_at: null" not in body
+    assert len(list(runs.glob("*.md"))) == 1, "criou um segundo run-file para o mesmo milestone"
