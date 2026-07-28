@@ -14,6 +14,7 @@ import {
 } from '../../../src/domain/retrievers/index.js';
 import { ParamBuilder } from '../../../src/domain/retrievers/_internal/param-builder.js';
 import { RetrieverError } from '../../../src/domain/retrievers/types.js';
+import type { MetadataFilter } from '../../../src/contract/retrieval/metadata-filter.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 
@@ -258,7 +259,7 @@ describe('composeFilter (R1.4.x.1 T2.1 — ParamBuilder API)', () => {
       deep = { $and: [deep] };
     }
     try {
-      composeFilter(deep, freshBuilder());
+      composeFilter(deep as MetadataFilter, freshBuilder());
       throw new Error('expected throw');
     } catch (err) {
       expect(err).toBeInstanceOf(RetrieverError);

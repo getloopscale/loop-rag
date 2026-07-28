@@ -19,6 +19,7 @@
     "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
     "eval:v8-m4-cost": "node --env-file=../../.env --import tsx ./eval/ingest-cost-envelope.ts",
     "test": "vitest run --config vitest.contract.config.ts",
+    "test:coverage": "vitest run --config vitest.contract.config.ts --coverage",
     "test:dogfood": "vitest run --config vitest.dogfood.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/server.ts",

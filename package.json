@@ -19,6 +19,7 @@
     }
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^4.1.10",
     "eslint": "^9.0.0",
     "eslint-plugin-import": "^2.30.0",
     "typescript": "^5.4.0",
@@ -27,6 +28,7 @@
   "scripts": {
     "postinstall": "git config core.hooksPath .githooks || true",
     "test": "pnpm -r test",
+    "test:coverage": "pnpm -r --workspace-concurrency=1 test:coverage",
     "test:deps": "pnpm --filter looprag run test:deps",
     "test:pack": "pnpm --filter looprag run test:pack",
     "test:integration": "pnpm -r test:integration",

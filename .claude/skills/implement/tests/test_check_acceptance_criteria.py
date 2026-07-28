@@ -225,3 +225,44 @@ def test_file_scoped_size_criterion_still_flags_its_own_target(tmp_path: Path) -
 
     offenders = [f for f in report.findings if f.code == "file_size_exceeded"]
     assert len(offenders) == 1, f"the named target must still be bound: {offenders}"
+
+
+# ── #135 — citacao de regra confundida com nome de arquivo de escopo ─────────────────
+#
+# `_SCOPED_FILE_RE` casava QUALQUER token pontilhado entre crases. Um criterio que cita
+# a regra de onde o limite veio — "per `.claude/rules/architecture.md`" — registrava um
+# orcamento contra um documento markdown que nunca sera um arquivo alterado, E, pior,
+# perdia o limite GLOBAL: o `if named:` desviava para o ramo por-arquivo e `global_limit`
+# ficava no default de 500. Um plano que APERTA o teto para 300 acabava afrouxando-o
+# para 500 so por citar a fonte.
+#
+# O sinal que distingue alvo de citacao nao e a extensao — um plano pode legitimamente
+# limitar um `.md`. E a PREPOSICAO que precede: "per X" / "in X" / "under X" citam;
+# um nome solto e alvo.
+def test_regra_citada_nao_vira_escopo_e_nao_perde_o_teto_global() -> None:
+    from check_acceptance_criteria import Criterion, _file_size_budgets
+
+    c = Criterion(
+        text="size — every changed file <= 300 lines, per `.claude/rules/architecture.md`",
+        category="file_size",
+    )
+
+    global_limit, per_file = _file_size_budgets([c])
+
+    assert global_limit == 300, f"o teto global foi perdido: {global_limit}"
+    assert per_file == {}, f"a regra citada virou escopo: {per_file}"
+
+
+def test_alvo_real_convive_com_regra_citada_na_mesma_linha() -> None:
+    # A forma que ja esta viva no plano do v9-M1: um alvo real E uma citacao, juntos.
+    from check_acceptance_criteria import Criterion, _file_size_budgets
+
+    c = Criterion(
+        text="size — `env-guard.ts` <= 120 lines (well under the 500-line budget in `.claude/rules/architecture.md`)",
+        category="file_size",
+    )
+
+    global_limit, per_file = _file_size_budgets([c])
+
+    assert per_file == {"env-guard.ts": 120}, per_file
+    assert "architecture.md" not in per_file
