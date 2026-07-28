@@ -131,29 +131,61 @@ jobs:
             echo "::notice::$NAME@$VERSION ainda não está no npm."
           fi
 
-      # Pega o modo de falha clássico de `files[]`: uma allow-list que omite algo de que o pacote
-      # precisa em runtime. O tarball fica verde, o `npm install` do consumidor quebra.
-      - name: Verify pack manifest
+      # EMPACOTA UMA VEZ, COM `pnpm`, E VERIFICA O ARTEFATO QUE SERÁ PUBLICADO.
+      #
+      # `pnpm pack`, NÃO `npm pack` — e esta é a diferença que decide se o pacote é instalável.
+      # `looprag-sdk` depende de `looprag` por `workspace:*`, e `looprag-mcp` de
+      # `looprag-sdk` pelo mesmo protocolo. Medido em 2026-07-28:
+      #
+      #   npm pack  → tarball com  "looprag": "workspace:*"   ❌ ninguém consegue instalar
+      #   pnpm pack → tarball com  "looprag": "0.0.0-rc.0"    ✅
+      #
+      # `workspace:` é protocolo do pnpm; o npm não o resolve e o `npm install` do consumidor
+      # morre com `Unsupported URL Type "workspace:"`. É por isso que a mensagem do guard
+      # `prepublishOnly` diz **pnpm** pack — não era detalhe de estilo.
+      #
+      # Verificar o MESMO tarball que se publica (em vez de um `--dry-run` separado) fecha a
+      # janela em que os dois divergem — que foi exatamente o defeito acima.
+      - name: Pack (pnpm) + verify the artifact
+        id: pack
         working-directory: ${{ matrix.pkg.dir }}
         env:
           REQUIRE: ${{ matrix.pkg.require }}
         run: |
           set -euo pipefail
-          npm pack --dry-run --json > /tmp/pack.json
-          COUNT=$(node -p "JSON.parse(require('fs').readFileSync('/tmp/pack.json','utf8'))[0].files.length")
-          echo "files in tarball: $COUNT"
-          test "$COUNT" -gt 0 || { echo "::error::empty tarball"; exit 1; }
+          rm -f ./*.tgz
+          # `--pack-destination .` + `find`: o nome do tarball é derivado de nome+versão do
+          # pacote, então um único `.tgz` existe aqui após o `rm` acima. `find` em vez de `ls`
+          # para não depender do parsing de nomes (SC2012).
+          pnpm pack --pack-destination . >/dev/null
+          TARBALL=$(find . -maxdepth 1 -name '*.tgz' -print -quit)
+          test -n "$TARBALL" || { echo "::error::pnpm pack não produziu tarball"; exit 1; }
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
+          echo "tarball: $TARBALL"
+
+          # (a) o protocolo workspace NÃO pode sobreviver ao empacotamento.
+          tar -xzOf "$TARBALL" package/package.json > /tmp/packed.json
           node -e "
-            const p = JSON.parse(require('fs').readFileSync('/tmp/pack.json','utf8'))[0];
-            const paths = new Set(p.files.map(f => f.path));
-            const need = process.env.REQUIRE.split(',');
-            const missing = need.filter(n => !paths.has(n));
-            if (missing.length) {
-              console.error('missing from tarball: ' + missing.join(', '));
+            const d = JSON.parse(require('fs').readFileSync('/tmp/packed.json','utf8'));
+            const deps = { ...d.dependencies, ...d.peerDependencies };
+            const bad = Object.entries(deps).filter(([, v]) => String(v).startsWith('workspace:'));
+            if (bad.length) {
+              console.error('workspace: protocol vazou para o tarball — ' +
+                bad.map(([k, v]) => k + '@' + v).join(', '));
               process.exit(1);
             }
-            console.log('pack manifest OK');
+            console.log('deps resolvidas: ' + (Object.keys(deps).length ? JSON.stringify(deps) : '(nenhuma)'));
           "
+
+          # (b) o modo de falha clássico de `files[]`: allow-list que omite algo necessário em
+          # runtime. O tarball fica verde e o `npm install` do consumidor quebra.
+          tar -tzf "$TARBALL" | sed 's|^package/||' > /tmp/paths.txt
+          MISSING=0
+          for n in $(echo "$REQUIRE" | tr ',' ' '); do
+            grep -qxF "$n" /tmp/paths.txt || { echo "::error::faltando no tarball: $n"; MISSING=1; }
+          done
+          test "$MISSING" -eq 0
+          echo "arquivos no tarball: $(wc -l < /tmp/paths.txt)"
 
       - name: Publish
         # Três condições, todas necessárias: não é dry-run, a versão ainda não está no registry, e
@@ -184,9 +216,8 @@ jobs:
         # `0.0.0-rc.0` viraria o `latest` do pacote.
         run: |
           set -euo pipefail
-          TARBALL=$(npm pack --silent | tail -1)
-          echo "publicando ${TARBALL} sob a dist-tag ${{ steps.version.outputs.tag }}"
-          npm publish "$TARBALL" --access public --tag "${{ steps.version.outputs.tag }}"
+          echo "publicando ${{ steps.pack.outputs.tarball }} sob a dist-tag ${{ steps.version.outputs.tag }}"
+          npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag "${{ steps.version.outputs.tag }}"
 
       - name: Dry-run summary
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
