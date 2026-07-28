@@ -19,6 +19,15 @@ on:
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
     paths-ignore:
+      # `.github/**` incluido em 2026-07-28 (#165). Medido no loopmem: 1.178
+      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
+      # definicao de workflow e markdown.
+      #
+      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
+      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
+      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
+      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
+      - '.github/**'
       - '.claude/**'
       - '**/*.md'
       - 'docs/**'
@@ -29,6 +38,15 @@ on:
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
     paths-ignore:
+      # `.github/**` incluido em 2026-07-28 (#165). Medido no loopmem: 1.178
+      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
+      # definicao de workflow e markdown.
+      #
+      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
+      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
+      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
+      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
+      - '.github/**'
       - '.claude/**'
       - '**/*.md'
       - 'docs/**'
@@ -61,6 +79,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
       - name: Run semgrep
         # semgrep runs in a `docker run` (NOT a job-level `container:`). A container
         # job runs EVERY step — including actions/checkout — as root, leaving
@@ -73,7 +97,10 @@ jobs:
           # gate de SAST passa a verificar coisa diferente a cada run, com o codigo-fonte montado
           # dentro do container. O actionlint deste mesmo repo ja era fixado; a disciplina nao
           # pode valer para um scanner e falhar no outro.
-          docker run --rm -v "$PWD:/src" \
+          # `:ro` — o semgrep SCANEIA, nao escreve. Montar o workspace RW da a um scanner de
+          # terceiro (fixado por digest, mas ainda assim terceiro) permissao de escrita sobre o
+          # codigo que ele esta auditando, dentro do job que tem o checkout.
+          docker run --rm -v "$PWD:/src:ro" \
             semgrep/semgrep@sha256:b68f9b68483955b85042dac7b4533757779625a02dcf91e470da4c2df1b430be \
             semgrep scan \
               --config p/typescript \

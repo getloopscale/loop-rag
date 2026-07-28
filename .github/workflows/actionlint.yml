@@ -46,6 +46,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
 
       - name: actionlint (workflows + shellcheck dos blocos run:)
         # Imagem fixada por digest — o repo já pina actions por SHA; um `:latest` num gate de

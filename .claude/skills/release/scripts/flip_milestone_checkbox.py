@@ -91,6 +91,36 @@ def _git_commit(roadmap_path: Path, milestone_id: str, version: str) -> str | No
         return None
 
 
+def _complete_run_file(
+    target: Path,
+    flip_sha: str | None,
+    release_log: Path | None,
+) -> Path:
+    """Completa o run-file EXISTENTE: vira `status`, carimba o flip, preserva o resto.
+
+    Edicao cirurgica por chave de frontmatter — reescrever o arquivo inteiro destruiria o
+    objetivo, o DoD e o registro de plano/implementacao/review que o run-file carrega.
+    """
+    iso_ts = datetime.now(timezone.utc).isoformat()
+    body = target.read_text(encoding="utf-8")
+    updates = {
+        "status": "completed",
+        "checkbox_flipped_at": iso_ts,
+        "flip_commit_sha": flip_sha or "",
+    }
+    if release_log is not None:
+        updates["release"] = str(release_log)
+    for key, value in updates.items():
+        pattern = re.compile(rf"^{key}:.*$", re.MULTILINE)
+        if pattern.search(body):
+            body = pattern.sub(f"{key}: {value}", body, count=1)
+        else:
+            # Chave ausente: insere logo apos a abertura do frontmatter.
+            body = body.replace("---\n", f"---\n{key}: {value}\n", 1)
+    target.write_text(body, encoding="utf-8")
+    return target
+
+
 def _append_roadmap_run(
     roadmap_runs_dir: Path,
     milestone_id: str,
@@ -101,6 +131,26 @@ def _append_roadmap_run(
     """Create or append to the roadmap-runs file for this milestone."""
     roadmap_runs_dir.mkdir(parents=True, exist_ok=True)
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    # PROCURA O RUN-FILE EXISTENTE ANTES DE CRIAR UM.
+    #
+    # Os run-files deste projeto sao `{roadmap}-{milestone}-{data-do-run}.md` (ex.:
+    # `v9-M2-2026-07-26.md`) e sao criados no INICIO do milestone com `status: in_progress`.
+    # Gravar `{milestone}-{hoje}.md` produzia um arquivo NOVO e deixava o verdadeiro com
+    # `checkbox_flipped_at: null` — dois run-files para o mesmo milestone, um deles mentindo
+    # por omissao. Quem auditasse acharia o errado primeiro (#142).
+    #
+    # O glob ancora o milestone entre hifens (`*-M2-*`) e tambem aceita o prefixo puro
+    # (`M2-*`), para nao depender de haver um prefixo de roadmap.
+    existing = sorted(
+        set(roadmap_runs_dir.glob(f"*-{milestone_id}-*.md"))
+        | set(roadmap_runs_dir.glob(f"{milestone_id}-*.md"))
+    )
+    if existing:
+        # Mais de um so acontece se a convencao ja tiver sido violada antes; completar o mais
+        # recente e o comportamento menos surpreendente, e a duplicata fica visivel no diff.
+        return _complete_run_file(existing[-1], flip_sha, release_log)
+
     target = roadmap_runs_dir / f"{milestone_id}-{date_str}.md"
 
     iso_ts = datetime.now(timezone.utc).isoformat()
@@ -131,6 +181,10 @@ def _append_roadmap_run(
     return target
 
 
+#: Nome publico estavel do ponto de entrada da auditoria — o teste de #142 depende dele.
+write_run_file = _append_roadmap_run
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--roadmap", type=Path, default=Path("ROADMAP.md"))
@@ -141,7 +195,11 @@ def main() -> int:
     parser.add_argument(
         "--roadmap-runs-dir",
         type=Path,
-        default=Path("knowledge-base/roadmap-runs"),
+        # `.claude/` NAO e detalhe: sem ele o run-file ia para a RAIZ do repositorio,
+        # criando um diretorio orfao que ninguem le, enquanto o run-file verdadeiro seguia
+        # com `checkbox_flipped_at: null`. O hard gate `cycle-roadmap § No silent flip`
+        # passava despercebido porque o script imprimia sucesso (#142).
+        default=Path(".claude/knowledge-base/roadmap-runs"),
         help="Directory for the roadmap-runs audit file.",
     )
     parser.add_argument("--commit", action="store_true", help="Stage & commit ROADMAP.md on the current branch.")
