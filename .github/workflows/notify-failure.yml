@@ -1,0 +1,85 @@
+# Notificacao de falha — o gate que faltava, e o mais barato dos que faltavam.
+#
+# O DEFEITO QUE ISTO FECHA (#165, achado H12 da auditoria DevOps do theo-memory): `grep -clE
+# 'slack|discord|pagerduty|issues: write|github-script'` nos 8 workflows deste repo devolvia
+# ZERO. Nenhum workflow tinha sequer `issues: write`, entao nem abrir issue automatica era
+# possivel. No theo-memory isso conviveu com 390 runs falhos na janela e taxa de re-run de
+# 0,77% — qualquer acknowledgement dependeu de um humano escolher olhar.
+#
+# O caso concreto e recente aqui: o `dev-version-drift.yml` DETECTA drift do dev host e nao
+# avisa ninguem — falha o run e escreve no summary. Sem este workflow, o sinal nao existe.
+#
+# POR QUE ISSUE E NAO WEBHOOK: issue nao exige integracao externa, nao guarda segredo, e deixa
+# rastro no proprio repositorio — que e onde a correcao vai acontecer. Slack/PagerDuty sao
+# melhores para plantao; nao e o caso de um data-plane em dev.
+# ⚠️ ESTE WORKFLOW SO DISPARA A PARTIR DA DEFAULT BRANCH (`main`).
+#
+# `workflow_run`, assim como `schedule`, e avaliado apenas na definicao que existe na default
+# branch — enquanto este arquivo estiver so em `workspace`/`develop`, ele NAO roda e nao avisa
+# nada. Nao e teoria: foi exatamente o defeito que o `/review` deste ciclo encontrou no
+# `dev-version-drift.yml`, classificado como HIGH, porque dois documentos ja afirmavam que
+# aquele gate estava cobrindo algo enquanto ele estava inerte.
+#
+# Ate a promocao chegar em `main`, considere esta cobertura INEXISTENTE.
+name: notify-failure
+
+on:
+  workflow_run:
+    # Os workflows cuja falha alguem precisa VER. `actionlint` fica de fora de proposito: ele
+    # falha no PR, onde ja e visivel, e nao roda desacompanhado.
+    workflows: ["CI", "Integration (Postgres)", "Security SAST", "publish", "publish-npm", "dev version drift"]
+    types: [completed]
+
+permissions:
+  contents: read
+  # A permissao que o repo inteiro nao tinha. Sem ela, nem abrir issue e possivel.
+  issues: write
+
+# Uma issue por workflow por vez. Sem isto, uma rajada de falhas abre uma issue por run.
+concurrency:
+  group: notify-failure-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    # `workflow_run` dispara em TODA conclusao, inclusive sucesso e cancelamento. Cancelamento e
+    # comportamento normal do `concurrency` (o PR cancela o push do mesmo commit) — abrir issue
+    # nisso seria fabricar ruido.
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - name: Abrir ou atualizar a issue de falha
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const title = `ci: ${run.name} falhou em ${run.head_branch}`;
+
+            // DEDUP por titulo. Uma falha recorrente deve virar UM fio com N comentarios, nao N
+            // issues — issue duplicada e como um alarme vira ruido que se aprende a ignorar.
+            const { data: found } = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}"`,
+            });
+
+            const body = [
+              `**Workflow:** ${run.name}`,
+              `**Branch:** \`${run.head_branch}\``,
+              `**Commit:** ${run.head_sha}`,
+              `**Run:** ${run.html_url}`,
+              `**Quando:** ${run.updated_at}`,
+              '',
+              'Aberta automaticamente por `notify-failure.yml`. Feche quando a causa estiver',
+              'corrigida — uma nova falha do mesmo workflow reabre o fio com um comentario.',
+            ].join('\n');
+
+            if (found.total_count > 0) {
+              const n = found.items[0].number;
+              await github.rest.issues.createComment({ ...context.repo, issue_number: n, body });
+              core.notice(`Falha registrada em #${n}`);
+            } else {
+              const { data: issue } = await github.rest.issues.create({
+                ...context.repo, title, body, labels: ['ci-failure'],
+              });
+              core.notice(`Issue #${issue.number} aberta`);
+            }

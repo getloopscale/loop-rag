@@ -42,6 +42,16 @@ export default tseslint.config(
             'Only that facade may import js-yaml (issue #128, ADR D3/D4). Tests are NOT exempt: ' +
             'a test-directory carve-out is precisely how this class of guardrail fails.',
         }],
+        // `paths` casa o especificador EXATO. `js-yaml/dist/js-yaml.mjs` resolve para o
+        // mesmo modulo, expoe o mesmo `DEFAULT_SCHEMA`, e passava pelos DOIS mecanismos —
+        // este e o teste de contrato (#131). `patterns` fecha o subpath; o `js-yaml` solto
+        // no grupo mantem a cobertura do exato caso a lista de `paths` mude.
+        patterns: [{
+          group: ['js-yaml', 'js-yaml/*'],
+          message:
+            'Subpath de js-yaml e o mesmo modulo por outra porta — use a fachada ' +
+            'parseYamlSafely (issue #128/#131, ADR D3/D4).',
+        }],
       }],
       // Test ergonomics — mirror the co-located unit-test relaxations.
       '@typescript-eslint/no-unused-vars': 'off',

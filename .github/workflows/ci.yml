@@ -8,15 +8,15 @@
 # Needs no services: these are unit/contract suites, typecheck and build only. The
 # Postgres-backed integration suite stays in integration.yml.
 #
-# RUNNER — Blacksmith pilot ATTEMPTED and REVERTED 2026-07-27 (see #143). The label
-# `blacksmith-2vcpu-ubuntu-2404` was applied correctly but NO runner ever picked the jobs up:
-# 40+ min queued, `runner_name` empty on all three. Reverted to keep CI functional. Re-applying
-# is one line once Blacksmith actually serves the label for this repo.
+# RUNNER — Blacksmith, migracao CONCLUIDA em 2026-07-28 (#143 fechada). A tentativa anterior de
+# 2026-07-27 falhou por uma pre-condicao que nao era do workflow: a Blacksmith so serve
+# repositorios de ORGANIZACAO, e o repo ainda estava em conta pessoal. Depois da transferencia
+# para `usetheoai` a label passou a ser servida — verificado por `runner_name=blacksmith-*`
+# preenchido, que e a checagem que vale (`conclusion` sozinho nao prova frota).
 #
-# The measurement that motivated the pilot still stands: on the shared droplet, jobs here waited a
-# MEDIAN of 19.1 min (p90 72.0 min, max 94.2 min) to execute for 1.8 min — a 10:1
-# wait-to-work ratio, 33.8 h of pure queue across 40 sampled runs. The bottleneck is
-# concurrency (one executor for 5 repos), NOT CPU.
+# A medicao que motivou a migracao: no droplet compartilhado os jobs esperavam MEDIANA de
+# 19,1 min (p90 72 min) para executar por 1,8 min. Na Blacksmith a espera media medida e de
+# 12,3 s, maxima 20 s — duas ordens de grandeza.
 name: CI
 
 # GATILHOS: PR para `develop` ou `main`, mais push em `develop`.
@@ -38,6 +38,15 @@ on:
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
     paths-ignore:
+      # `.github/**` incluido em 2026-07-28 (#165). Medido no theo-memory: 1.178
+      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
+      # definicao de workflow e markdown.
+      #
+      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
+      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
+      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
+      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
+      - '.github/**'
       - '.claude/**'
       - '**/*.md'
       - 'docs/**'
@@ -48,6 +57,15 @@ on:
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
     paths-ignore:
+      # `.github/**` incluido em 2026-07-28 (#165). Medido no theo-memory: 1.178
+      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
+      # definicao de workflow e markdown.
+      #
+      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
+      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
+      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
+      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
+      - '.github/**'
       - '.claude/**'
       - '**/*.md'
       - 'docs/**'
@@ -81,6 +99,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
@@ -159,6 +183,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
@@ -193,6 +223,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # `persist-credentials: false` — o default do checkout grava o token no
+          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
+          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
+          # credencial persistida e superficie sem contrapartida.
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0

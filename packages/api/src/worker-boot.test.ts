@@ -58,10 +58,11 @@ function makeLogFns(): NonNullable<BootWorkerDeps['logFns']> {
 }
 
 function makeExitSpy(): NonNullable<BootWorkerDeps['exit']> {
-  // Cast through `unknown` — vi.fn cannot model the `never` return type
-  // directly, but the test never asserts on the return value; we only
-  // care that exit was called with the right code.
-  return vi.fn() as unknown as NonNullable<BootWorkerDeps['exit']>;
+  // #134 tornou o retorno de `exit` `void` (era `never`, porque o worker chamava
+  // `process.exit`). O cast atraves de `unknown` existia SO para contornar o `never`:
+  // `vi.fn()` nao consegue modelar um retorno que nunca acontece. Com `void` ele
+  // satisfaz o tipo direto — e o lint passou a acusar a assercao como superflua.
+  return vi.fn();
 }
 
 function makeFakePool(): Pool {
@@ -103,8 +104,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     });
 
     expect(exit).toHaveBeenCalledWith(1);
+    // #134: a recusa passou a vir de `validateBootEnvironment` — o MESMO guard que o
+    // entrypoint HTTP usa desde o v9-M1 —, e por isso a prosa mudou: a mensagem
+    // compartilhada tambem explica POR QUE o servico recusa subir sem banco.
+    //
+    // A assercao passou a ser sobre o CONTRATO (saiu 1, nomeou a variavel) e nao sobre
+    // a redacao. Prende-la a prosa exata quebraria o teste a cada melhoria de mensagem.
     expect(logFns.error).toHaveBeenCalledWith(
-      expect.stringMatching(/THEORAG_PG_URI required/),
+      expect.stringMatching(/THEORAG_PG_URI/),
+      expect.objectContaining({ variable: 'THEORAG_PG_URI' }),
     );
   });
 

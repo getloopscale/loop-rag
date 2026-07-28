@@ -1,0 +1,26 @@
+# Sem isto, o pinning por digest/versao-exata troca um modo de falha por outro: a base para de
+# mudar sob os pes (bom) e passa a congelar acumulando CVE (ruim). O pin so e defensavel com um
+# atualizador que o mantenha vivo — e essa era a metade que faltava (M3 da auditoria DevOps).
+version: 2
+updates:
+  # As actions ja estao 100% fixadas por SHA; sem atualizador isso e convencao que envelhece.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    commit-message: { prefix: "chore(ci)" }
+
+  # Bases do runtime. Fixadas por digest desde 2026-07-28.
+  - package-ecosystem: docker
+    directory: /packages/api
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    commit-message: { prefix: "chore(docker)" }
+
+  # Dependencias do workspace. `versioning-strategy: increase` para que o lockfile acompanhe.
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
+    commit-message: { prefix: "chore(deps)" }

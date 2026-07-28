@@ -12,9 +12,9 @@ describeIntegration('webhook endpoints — CRUD + payload (T2.5)', () => {
     const w = makeWebhookEndpointRow({ name: 'create-test' });
     await pool.query(
       "INSERT INTO webhook_endpoints (id, name, url, secret) VALUES ($1,$2,$3,$4)",
-      [w.id, w.name, w.url, w.secret],
+      [w['id'], w['name'], w['url'], w['secret']],
     );
-    const r = await pool.query("SELECT name FROM webhook_endpoints WHERE id=$1", [w.id]);
+    const r = await pool.query("SELECT name FROM webhook_endpoints WHERE id=$1", [w['id']]);
     expect(r.rows[0].name).toBe('create-test');
   });
 
@@ -24,7 +24,7 @@ describeIntegration('webhook endpoints — CRUD + payload (T2.5)', () => {
       const w = makeWebhookEndpointRow({ name: `list-${i}` });
       await pool.query(
         "INSERT INTO webhook_endpoints (id, name, url, secret) VALUES ($1,$2,$3,$4)",
-        [w.id, w.name, w.url, w.secret],
+        [w['id'], w['name'], w['url'], w['secret']],
       );
     }
     const r = await pool.query("SELECT count(*)::int AS n FROM webhook_endpoints");
@@ -36,10 +36,10 @@ describeIntegration('webhook endpoints — CRUD + payload (T2.5)', () => {
     const w = makeWebhookEndpointRow({ name: 'one' });
     await pool.query(
       "INSERT INTO webhook_endpoints (id, name, url, secret) VALUES ($1,$2,$3,$4)",
-      [w.id, w.name, w.url, w.secret],
+      [w['id'], w['name'], w['url'], w['secret']],
     );
-    const r = await pool.query("SELECT id FROM webhook_endpoints WHERE id=$1", [w.id]);
-    expect(r.rows[0].id).toBe(w.id);
+    const r = await pool.query("SELECT id FROM webhook_endpoints WHERE id=$1", [w['id']]);
+    expect(r.rows[0].id).toBe(w['id']);
   });
 
   it('PATCH /webhook_endpoints/{id} — toggle active', async () => {
@@ -47,10 +47,10 @@ describeIntegration('webhook endpoints — CRUD + payload (T2.5)', () => {
     const w = makeWebhookEndpointRow({ name: 'patch' });
     await pool.query(
       "INSERT INTO webhook_endpoints (id, name, url, secret, active) VALUES ($1,$2,$3,$4,true)",
-      [w.id, w.name, w.url, w.secret],
+      [w['id'], w['name'], w['url'], w['secret']],
     );
-    await pool.query("UPDATE webhook_endpoints SET active=false WHERE id=$1", [w.id]);
-    const r = await pool.query("SELECT active FROM webhook_endpoints WHERE id=$1", [w.id]);
+    await pool.query("UPDATE webhook_endpoints SET active=false WHERE id=$1", [w['id']]);
+    const r = await pool.query("SELECT active FROM webhook_endpoints WHERE id=$1", [w['id']]);
     expect(r.rows[0].active).toBe(false);
   });
 
@@ -59,13 +59,13 @@ describeIntegration('webhook endpoints — CRUD + payload (T2.5)', () => {
     const w = makeWebhookEndpointRow({ name: 'del' });
     await pool.query(
       "INSERT INTO webhook_endpoints (id, name, url, secret) VALUES ($1,$2,$3,$4)",
-      [w.id, w.name, w.url, w.secret],
+      [w['id'], w['name'], w['url'], w['secret']],
     );
     await pool.query(
       "INSERT INTO webhook_deliveries (id, endpoint_id, event_type, payload) VALUES ('whd_x', $1, 'document.created', '{}'::jsonb)",
-      [w.id],
+      [w['id']],
     );
-    await pool.query("DELETE FROM webhook_endpoints WHERE id=$1", [w.id]);
+    await pool.query("DELETE FROM webhook_endpoints WHERE id=$1", [w['id']]);
     const r = await pool.query("SELECT id FROM webhook_deliveries WHERE id='whd_x'");
     expect(r.rows.length).toBe(0);
   });

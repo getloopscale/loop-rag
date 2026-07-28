@@ -133,3 +133,60 @@ def test_cross_workspace_import_is_not_fabrication(tmp_path: Path) -> None:
     assert fabricated == [], (
         f"a sibling workspace package must not be reported as fabricated: {fabricated}"
     )
+
+
+# ── #138 — subpath publicado tratado como prova de uso ───────────────────────────────
+#
+# `code-quality-golden-rule.md § 5` define D1 como "No exported symbol unreachable from
+# a caller or a test". knip trata cada subpath declarado em `exports` do package.json
+# como ENTRY POINT, entao tudo alcancavel por `@usetheo/rag/eval` fica invisivel ao
+# detector. Medido no v9-M2: 8 modulos / ~773 LoC / 14 simbolos exportados com ZERO
+# consumidores, e `/code-quality` reportou PASS_WITH_CAVEATS sem um unico achado.
+#
+# Quanto mais publico o orfao, menos o gate o enxerga — exatamente ao contrario do que
+# a regra promete.
+#
+# A correcao NAO e deixar de tratar o subpath como entry point: publicar e um sinal
+# legitimo de API publica, e um simbolo publicado sem consumidor interno pode ser
+# deliberado. E rodar D1 uma SEGUNDA vez com `--include-entry-exports` (flag de primeira
+# classe do knip) e reportar a DIFERENCA como categoria propria, soft-cap: "isto esta
+# vivo apenas por estar publicado".
+_KNIP_ENTRY_EXPORTS_JSON = json.dumps(
+    {
+        "files": [],
+        "exports": [
+            {"file": "packages/core/src/domain/eval/northstar-verdict.ts", "name": "computeNorthStarVerdict"},
+        ],
+        "dependencies": [],
+        "devDependencies": [],
+    }
+)
+
+_KNIP_EMPTY_JSON = json.dumps({"files": [], "exports": [], "dependencies": [], "devDependencies": []})
+
+
+def test_orfao_atras_de_subpath_publicado_e_reportado(tmp_path: Path) -> None:
+    """Passada 1 limpa + passada 2 acusando => finding de API publica orfa."""
+    detector = TypescriptDetector()
+
+    saidas = [_mock_run(_KNIP_EMPTY_JSON, 0), _mock_run(_KNIP_ENTRY_EXPORTS_JSON, 1)]
+    with patch("subprocess.run", side_effect=saidas):
+        findings = detector.detect_dead_code(tmp_path)
+
+    orfas = [f for f in findings if "orphan_public_api" in f.allowlist_key]
+    assert len(orfas) == 1, [f.allowlist_key for f in findings]
+    assert orfas[0].severity == "SOFT_CAP", orfas[0].severity
+    assert "computeNorthStarVerdict" in orfas[0].symbol_or_line
+
+
+def test_nao_duplica_o_que_a_primeira_passada_ja_acusou(tmp_path: Path) -> None:
+    """Um simbolo morto que a passada 1 ja pegou nao pode reaparecer como orfa publica —
+    seria a MESMA morte contada duas vezes, uma como HARD e outra como SOFT_CAP."""
+    detector = TypescriptDetector()
+
+    saidas = [_mock_run(_KNIP_ENTRY_EXPORTS_JSON, 1), _mock_run(_KNIP_ENTRY_EXPORTS_JSON, 1)]
+    with patch("subprocess.run", side_effect=saidas):
+        findings = detector.detect_dead_code(tmp_path)
+
+    orfas = [f for f in findings if "orphan_public_api" in f.allowlist_key]
+    assert orfas == [], [f.allowlist_key for f in orfas]

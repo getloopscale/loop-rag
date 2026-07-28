@@ -23,12 +23,89 @@ on:
     branches: [develop]
     tags: ["v*"]
   workflow_dispatch:
+# Least privilege no NIVEL DO WORKFLOW. `packages: write` e `id-token: write` sao concedidos
+# pelo `jobs.image.permissions` abaixo, ao unico job que os usa. Declarados aqui em cima, todo
+# job futuro deste arquivo os herdaria sem precisar — e um job que so le nao deve poder empurrar
+# imagem nem cunhar token OIDC.
 permissions:
   contents: read
-  packages: write
-  id-token: write   # keyless cosign via GitHub OIDC (release only)
 jobs:
+  # GATE DE VERIFICACAO — o job que faltava, e o defeito mais grave que este arquivo tinha.
+  #
+  # ANTES: `publish.yml` nao declarava `needs:` nem `workflow_run`. `ci`, `integration` e
+  # `security-sast` rodavam EM PARALELO com o build — nao antes dele. A reprovacao de um gate nao
+  # impedia o push da imagem, e a tag `:develop` (que o reconciliador do host puxa a cada 5 min)
+  # podia passar a apontar para artefato de commit reprovado.
+  #
+  # No theo-memory a auditoria DevOps mediu a consequencia: 11 de 134 pushes (8,2%) publicaram
+  # imagem com a suite Postgres VERMELHA no mesmo commit, e em todos os 12 casos inspecionados o
+  # gate terminou ANTES do publish (delta de -483 s a -5.122 s) — a reprovacao ja era conhecida no
+  # instante do push da imagem.
+  #
+  # POR QUE UM JOB AQUI, E NAO `workflow_run` sobre o `ci.yml`:
+  # `workflow_run` so e avaliado na definicao que existe na DEFAULT branch, e roda no contexto
+  # dela. Isso ja mordeu duas vezes neste repo hoje (dev-version-drift, notify-failure). Um
+  # `needs:` dentro do proprio workflow nao tem essa armadilha: e explicito, e verificavel lendo
+  # um arquivo so, e falha de forma obvia.
+  #
+  # CUSTO DECLARADO: duplica o trabalho que o `ci.yml` ja faz no mesmo commit e alonga o caminho
+  # critico de ~117 s para ~117 s + a duracao deste job. E o preco de correcao, nao de zelo — a
+  # alternativa e continuar publicando sem verificar.
+  #
+  # ESCOPO: build + typecheck + testes unitarios/contrato. A suite de INTEGRACAO (Postgres) fica
+  # de fora de proposito: ela precisa de servico, e o que se quer aqui e o gate decisivo mais
+  # rapido possivel. Um defeito que so a integracao pega ainda escapa — dito explicitamente para
+  # nao virar promessa que o gate nao cumpre.
+  gate:
+    name: verificacao antes de publicar
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Build ANTES de lint/typecheck — mesma razao do ci.yml: as regras type-aware resolvem
+      # imports do workspace para `any` sem `dist/`, e o mcp consome os `.d.ts` do sdk.
+      - name: Build
+        run: pnpm -r build
+
+      - name: Lint + typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          pnpm -r lint
+          pnpm -r typecheck
+
+      # `--workspace-concurrency=1`: mesma mitigacao do publish-npm. O flake medido (falha que
+      # muda de pacote entre execucoes) transformaria este gate em ruido, e um gate ruidoso e
+      # desligado pela primeira pessoa que se irritar.
+      - name: Testes
+        run: pnpm -r --workspace-concurrency=1 test
+
   image:
+    # Sem `needs:`, o gate acima rodaria em paralelo e a imagem sairia de qualquer forma — que e
+    # exatamente o defeito que esta issue corrige.
+    needs: gate
+    # As permissoes elevadas vivem AQUI, no unico job que as consome.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless cosign via GitHub OIDC (release only)
     # VENDORIZADO (ROADMAP_CICD CM1): reusable privado e' same-owner-only; ao migrar
     # para usetheoai esta chamada morreria no PARSE (workflow was not found), sem criar
     # job algum. Ver o cabecalho de build-publish.yml para a condicao de remocao.
@@ -39,16 +116,24 @@ jobs:
       dockerfile: ./packages/api/Dockerfile
       context: .
       trivy: true
-      sign: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      # `attest` foi separado de `sign` no reusable. Este valor PRESERVA o comportamento atual
-      # (SBOM + provenance so em tag de release) — a mudanca e de capacidade, nao de efeito.
+      # ASSINA E ATESTA TAMBEM O `:develop` (#162, achados H5/M12).
       #
-      # O que a separacao habilita, e que fica registrado como decisao pendente: assinar tambem o
-      # `:develop`, que e o artefato que o reconciliador do host realmente puxa. Hoje ele roda sem
-      # assinatura alguma, e a garantia existe so no canal que ninguem implanta. Ligar `sign` em
-      # develop agora seria mudanca de comportamento fora do escopo deste passe.
-      attest: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # Antes, `sign` e `attest` so eram ligados em tag de release — e o artefato REALMENTE
+      # implantado e o `:develop`, que o reconciliador do host puxa a cada 5 min. A garantia
+      # existia num canal diferente do que roda: a release era assinada, e o que estava em
+      # producao de dev nao.
+      #
+      # `sign` sempre. Assinar e barato (cosign keyless, sem chave armazenada) e e o que permite
+      # ao consumidor provar a origem do que puxou.
+      sign: true
+      # `verify` sempre, pelo mesmo motivo: uma assinatura que nunca e verificada e cerimonia.
+      # O regexp de identidade ancora a ref (develop OU tags/v*), entao os dois caminhos passam.
+      verify: true
+      # `attest` tambem sempre. Ele custa mais (SBOM + provenance mode=max), e essa era a razao
+      # de estar so no release quando as duas manoplas eram uma so. Separadas, o custo e
+      # justificavel: o canal continuamente implantado e justamente o que a auditoria precisa
+      # conseguir inspecionar.
+      attest: true
     # Explicit (not `secrets: inherit`) — all optional/empty here; theo-rag uses neither a
     # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
     secrets:

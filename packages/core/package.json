@@ -137,6 +137,7 @@
     "test:type": "tsc --noEmit -p tsconfig.contract.json --strict",
     "lint": "eslint 'src/**/*.ts' 'eval/**/*.ts' 'scripts/**/*.ts' --no-error-on-unmatched-pattern && eslint -c ../../eslint.tests.config.ts 'tests/**/*.ts' --no-error-on-unmatched-pattern",
     "test": "vitest run --config vitest.contract.config.ts",
+    "test:coverage": "vitest run --config vitest.contract.config.ts --coverage",
     "test:deps": "tsx scripts/check-dependencies.ts",
     "test:pack": "tsx scripts/pack-smoke.ts",
     "eval": "node --import tsx eval/run-fixtures.ts",
