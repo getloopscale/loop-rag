@@ -7,8 +7,14 @@
 # excluded (it is other projects' code, not ours).
 name: Security SAST
 
+# GATILHOS: PR para `develop` ou `main` + push em `develop`. Ver o racional completo em `ci.yml`.
+#
+# `push: [develop]` e NAO `[develop, main]`: `main` so avanca pelo merge do PR de release, e esse
+# PR ja disparou este gate pelo `pull_request`. Rodar de novo no push que o carrega e o mesmo
+# trabalho duas vezes sobre o mesmo conteudo.
 on:
   pull_request:
+    branches: [develop, main]
     # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
@@ -18,7 +24,7 @@ on:
       - 'docs/**'
       - 'knowledge-base/**'
   push:
-    branches: [develop, main]
+    branches: [develop]
     # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
     # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
     # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
@@ -31,11 +37,25 @@ on:
 permissions:
   contents: read
 
+# O DEFEITO QUE ISTO CORRIGE: este era o unico workflow do repo SEM `concurrency`. Os irmaos
+# (`ci.yml`, `integration.yml`) ja tinham a correcao do #129 do loopmem; o SAST ficou de fora.
+# Um push em `develop` e o PR do MESMO commit carregam `github.ref` diferentes
+# (`refs/heads/develop` vs `refs/pull/N/merge`), caem em grupos distintos e AMBOS rodam — semgrep
+# em container, ~3 min, duas vezes por commit, numa frota cobrada por minuto.
+#
+# Chaveado pela BRANCH: `head.ref` (PR) e `ref_name` (push) resolvem ambos para `develop`, entao o
+# PR cancela o push e sobra um run por commit — o do PR, que testa o merge commit.
+concurrency:
+  group: sast-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   semgrep:
     name: semgrep (TypeScript / OWASP)
-    # Self-hosted (loopscale-ci-runner) — GitHub-hosted minutes are billing-blocked
-    # for the org.
+    # Blacksmith (ROADMAP_CICD CM3). O comentario anterior dizia "self-hosted (loopscale-ci-runner) —
+    # GitHub-hosted minutes are billing-blocked": era verdade ate 2026-07-28 e deixou de ser na
+    # migracao. Um comentario stale sobre QUAL frota serve o job e pior que nenhum — foi o que fez
+    # a label ser diagnosticada tres vezes antes de alguem olhar `runner_name`.
     runs-on: blacksmith-8vcpu-ubuntu-2404
     # Medido: max 3,1 min (semgrep em container). A folga cobre o pull da imagem num runner frio.
     timeout-minutes: 15
