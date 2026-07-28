@@ -43,7 +43,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # GUARD DE PROMOCAO — o job que faltava, e a razao dele nao e cerimonia.
+  #
+  # `publish-npm` dispara em `push: tags: ["v*"]`. Sem este gate, uma tag `v*` criada em QUALQUER
+  # commit — inclusive num que nunca passou por `develop` nem por `main` — publica pacote PUBLICO
+  # e IMUTAVEL no npm. Publicar e irreversivel: o npm nao permite republicar uma versao.
+  #
+  # E nada do lado do servidor impede a tag: `GET /branches/main/protection` responde
+  # HTTP 403 "Upgrade to GitHub Pro or make this repository public" — em repo privado neste plano
+  # o recurso NAO EXISTE (ver #166). Enquanto for assim, este job E o controle.
+  #
+  # O que ele verifica: que o commit da tag esta CONTIDO em `main`. `git merge-base --is-ancestor`
+  # responde exatamente isso — nao e heuristica de nome de branch.
+  guard-release-on-main:
+    name: a tag esta contida em main?
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          # OBRIGATORIO: `merge-base` precisa do grafo e o clone shallow padrao traz so o tip.
+          # Sem isto o guard falharia SEMPRE — modo de falha seguro, mas inutil.
+          fetch-depth: 0
+
+      - name: Verificar promocao
+        env:
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "push" ]; then
+            echo "::notice::gatilho $EVENT — guard de tag nao se aplica."
+            exit 0
+          fi
+          git fetch --quiet origin main
+          if git merge-base --is-ancestor "$SHA" origin/main; then
+            echo "OK — $SHA esta contido em main."
+          else
+            echo "::error::A tag aponta para um commit que NAO esta em main. Publicacao no npm e irreversivel; promova por main antes de taggear."
+            exit 1
+          fi
+
   publish:
+    # Sem `needs:`, o guard rodaria em paralelo e o publish sairia de qualquer forma.
+    needs: guard-release-on-main
     name: publish ${{ matrix.pkg.name }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 20

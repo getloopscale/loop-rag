@@ -1,0 +1,42 @@
+# CODEOWNERS — mitigação PARCIAL e declarada da ausência de branch protection.
+#
+# O QUE ISTO É. Uma expectativa de revisão, registrada e versionada. O GitHub passa a sugerir os
+# donos como revisores num PR que toca estes caminhos.
+#
+# O QUE ISTO NÃO É, e a distinção não pode ser perdida: **não é enforcement**. Sem branch
+# protection, "Require review from Code Owners" não existe — o PR pode ser mergeado sem nenhuma
+# aprovação, e nada do lado do servidor impede um push direto em `main`.
+#
+# Medido em 2026-07-28:
+#     GET /repos/usetheoai/theo-rag/branches/main/protection
+#     → HTTP 403 "Upgrade to GitHub Pro or make this repository public to enable this feature"
+#
+# Em repositório privado neste plano o recurso NÃO EXISTE. O desbloqueio natural é a abertura do
+# repositório, que já é objetivo declarado — tornar público habilita branch protection sem custo.
+# Ver #166 para o risco aceito e datado.
+#
+# Por que ainda assim vale: a auditoria DevOps do `theo-memory` mediu a consequência da ausência
+# total — 128 de 128 PRs em `main` autoradas E mergeadas pela mesma identidade, com ZERO reviews
+# aprovadoras. CODEOWNERS não impede isso, mas torna a expectativa explícita e revisável, em vez
+# de tácita.
+
+# Default — tudo que não casar abaixo.
+*                               @usetheodev
+
+# Superfície de entrega. Uma mudança aqui altera o que é construído, assinado e publicado.
+/.github/workflows/             @usetheodev
+/.github/dependabot.yml         @usetheodev
+/packages/api/Dockerfile        @usetheodev
+/docker-compose.deploy.yml      @usetheodev
+
+# Contrato de configuração e postura de segurança.
+/.env.example                   @usetheodev
+/.gitleaks.toml                 @usetheodev
+/.trivyignore                   @usetheodev
+/.gitsafety.yml                 @usetheodev
+/.githooks/                     @usetheodev
+
+# Superfície pública dos pacotes publicados no npm.
+/packages/core/package.json     @usetheodev
+/packages/sdk/package.json      @usetheodev
+/packages/mcp/package.json      @usetheodev
