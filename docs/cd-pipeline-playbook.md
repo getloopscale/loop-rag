@@ -229,7 +229,7 @@ topo do próprio arquivo.
 | **Caminho OIDC não exercitado** | `dry_run` pula o publish, e um run real pularia também (as versões `0.0.0-rc.0` já estão no registry). Só será provado no próximo bump |
 | **Suíte de integração do core fora do gate** | 50 arquivos / 317 testes só no noturno |
 | **`build-publish` vendorizado** | Removível quando `theo` migrar para `usetheoai` |
-| **Ninguém vigia o vigia** | Nada detecta se o reconciliador parar. O gate está pronto em `theo-workspace/dev/theo-rag/dev-version-drift.yml.reference`, mas precisa de `vars.DEV_HOST` — topologia, que não pode viver aqui |
+| **Ninguém vigia o vigia** — parcialmente coberto | Desde 2026-07-28 existe um gate horário **no repo de operação** (`theo-workspace/.github/workflows/dev-version-drift.yml`) que compara o `/v1/version` do host com o head SHA do último `publish` verde daqui. Ele vive lá, e não aqui, porque precisa de `vars.DEV_HOST` — topologia, proibida num repo publicável. Aguarda dois pré-requisitos daquele lado (`vars.DEV_HOST` e um PAT de leitura sobre este repo) e, mesmo ativo, **detecta sem avisar**: falha o run e escreve no summary |
 
 ## Gotchas — as falhas por trás das escolhas
 
