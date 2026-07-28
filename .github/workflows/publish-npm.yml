@@ -104,6 +104,23 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           echo "name=$NAME"       >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          # DIST-TAG DERIVADA DA VERSAO — nao deixada no default.
+          #
+          # O DEFEITO QUE ISTO PREVINE: `npm publish` sem `--tag` atribui `latest` mesmo quando a
+          # versao e prerelease. Os tres pacotes deste repo estao hoje em `0.0.0-rc.0`, entao o
+          # default publicaria um release-candidate como `latest` de um pacote INEDITO — todo
+          # `npm install @usetheo/rag` traria um rc, e desfazer isso depois exige mover a dist-tag
+          # a mao (a versao em si e imutavel; o npm nao permite republicar).
+          #
+          # Regra: qualquer versao com hifen e prerelease por semver (`0.0.0-rc.0`, `1.2.0-beta.1`)
+          # e vai para `next`; o resto vai para `latest`.
+          case "$VERSION" in
+            *-*) TAG=next ;;
+            *)   TAG=latest ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "::notice::$NAME@$VERSION sera publicado sob a dist-tag '$TAG'."
           # `npm view <pkg>@<version> version` sai não-zero quando a versão não existe, que é
           # exatamente o sinal que se quer — não um erro.
           if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
@@ -146,7 +163,9 @@ jobs:
           ${{ steps.version.outputs.published == 'false'
               && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
         working-directory: ${{ matrix.pkg.dir }}
-        run: npm publish --access public
+        # `--tag` explicita, derivada da versao (ver o passo `Resolve version`): sem ela um
+        # `0.0.0-rc.0` viraria o `latest` do pacote.
+        run: npm publish --access public --tag "${{ steps.version.outputs.tag }}"
 
       - name: Dry-run summary
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
@@ -155,6 +174,7 @@ jobs:
             printf '## %s — dry run\n\n' "${{ steps.version.outputs.name }}"
             printf 'versao declarada: %s\n\n' "${{ steps.version.outputs.version }}"
             printf 'ja no registry: %s\n\n' "${{ steps.version.outputs.published }}"
+            printf 'dist-tag que seria usada: %s\n\n' "${{ steps.version.outputs.tag }}"
             printf 'Nada foi publicado. Para publicar de verdade, rode com dry_run false\n'
             printf '(exige o trusted publisher registrado no npmjs.com — ver o topo do arquivo).\n'
           } >> "$GITHUB_STEP_SUMMARY"
