@@ -13,6 +13,18 @@ services:
       THEORAG_GIT_SHA: ${THEORAG_GIT_SHA:-unknown}
       THEORAG_VERSION: ${THEORAG_VERSION:-dev}
       THEORAG_BUILD_TIME: ${THEORAG_BUILD_TIME:-unknown}
+      # M13 fail-closed + M12 bootstrap admin. O `.env` do host (escrito pelo job de deploy) é
+      # lido por compose apenas para INTERPOLAÇÃO — sem estas duas linhas a variável nunca chega
+      # ao processo do container, e o deploy fica verde com o bootstrap desligado.
+      #
+      # O default de REQUIRE_CREDENTIAL é `true`, NÃO vazio: `${VAR:-}` faria
+      # parseRequireCredentialEnv devolver false e reabriria, em silêncio, o colapso no Principal
+      # owner default para requisição sem credencial. O default seguro é o modo fechado.
+      #
+      # O token NÃO tem default: vazio ⇒ `bootstrapEnabled=false` (fail-closed por ausência), que
+      # é o comportamento correto quando o operador não provisionou o secret.
+      THEORAG_REQUIRE_CREDENTIAL: ${THEORAG_REQUIRE_CREDENTIAL:-true}
+      THEORAG_ADMIN_BOOTSTRAP_TOKEN: ${THEORAG_ADMIN_BOOTSTRAP_TOKEN:-}
   worker:
     image: ghcr.io/usetheoai/theo-rag:develop
     pull_policy: always
