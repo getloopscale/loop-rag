@@ -1,12 +1,22 @@
-# Image publish + dev deploy.
+# Image publish (o deploy e PULL — ver o bloco abaixo).
 #   develop push → build packages/api/Dockerfile → ghcr.io/getloopscale/loop-rag:develop
-#                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate → deploy to the
-#                  dev host (deploy-dev job, develop-only).
+#                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate.
 #   v* tag       → :X.Y.Z + :X.Y + :latest, SBOM + SLSA + keyless cosign — NOT deployed
 #                  (the future prod host is provisioned separately).
 #
-# The deploy is a `needs: image` job (NOT a workflow_run trigger) because the repo's
-# default branch is `main` and workflow_run only fires from the default branch.
+# ESTE WORKFLOW NAO FAZ DEPLOY (CM7/F3). Ele publica a imagem; um reconciliador no dev host
+# converge para a tag `:develop` a cada 5 min (systemd timer). O contrato entre os dois lados
+# e UMA coisa so: a tag da imagem.
+#
+# POR QUE: o runbook (Passo 7) proibe que um repo publicavel carregue IP, caminho, usuario ou
+# chave SSH. O antigo job `deploy-dev` fazia SSH com `secrets.DEV_SSH_KEY` — a chave vivia nos
+# secrets do CI e a topologia do host aparecia no YAML. A operacao mudou para
+# `loopscale-workspace/dev/looprag/` (privado), fora deste repo.
+#
+# ARMADILHA HERDADA DO loopmem: ao remover o push, a provenienca no `.env` do host congela
+# (era o job de deploy quem a escrevia) e `/v1/version` passa a MENTIR. O reconciliador escreve
+# LOOPRAG_GIT_SHA/VERSION/BUILD_TIME a partir do label OCI da imagem puxada — sem isso o
+# endpoint reportaria o commit antigo para sempre, com a CI verde.
 name: publish
 on:
   push:
@@ -37,84 +47,3 @@ jobs:
       GOMOD_TOKEN: ${{ secrets.GOMOD_TOKEN }}
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-
-  # Deploy the freshly-published :develop image to the dev host. develop-only: a v* tag
-  # publishes the release image but never deploys.
-  deploy-dev:
-    needs: image
-    if: ${{ github.ref == 'refs/heads/develop' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    # Medido: max 0,9 min. So SSH + docker pull remoto; um ssh pendurado sem timeout seguraria o runner serial por 6h.
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Configure SSH deploy key
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEV_SSH_KEY }}" > ~/.ssh/looprag_deploy
-          chmod 600 ~/.ssh/looprag_deploy
-          ssh-keyscan -H "${{ vars.DEV_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
-
-      - name: Provision runtime env on the dev host
-        # Written over stdin (never argv) so the secret is not exposed in the process
-        # list; GitHub masks it in logs. Compose reads this .env. LOOPRAG_GIT_SHA/VERSION/
-        # BUILD_TIME feed GET /v1/version so ops can confirm the deployed commit.
-        # .env is gitignored, so the git sync below never clobbers it.
-        #
-        # LOOPRAG_ADMIN_BOOTSTRAP_TOKEN (secret do repo) habilita o bridge de bootstrap
-        # single-use (api-key-pg-verifier.ts): vazio ou ausente ⇒ `bootstrapEnabled=false` ⇒ o
-        # primeiro admin key nunca é cunhado e o ForwardAuth Model-B do loop-console fica sem
-        # `RAG_PLATFORM_ADMIN_KEY` de onde partir. É a única das duas variáveis de auth que vem
-        # daqui, porque é a única que é um SEGREDO (valor por deploy).
-        #
-        # O fail-closed que a acompanha (`LOOPRAG_REQUIRE_CREDENTIAL: "true"`) é LITERAL em
-        # `docker-compose.deploy.yml`, NÃO passa por este `.env`: é um invariante de segurança e
-        # tem de morar num arquivo versionado e revisado, não num `.env` gitignored escrito em
-        # runtime. Precedente loopmem `7fb1aa5e` (issue #101 daquele repo) — montar cunhagem
-        # de chaves sobre um serviço que aceita requisição sem credencial é um buraco pior que o
-        # corrigido, então o token nunca vai sozinho.
-        # `packages/core/src/infrastructure/ci/publish-workflow.test.ts` trava o pareamento e o
-        # repasse no compose (o .env do host só interpola, não injeta no container).
-        run: |
-          SHA='${{ github.sha }}'
-          BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          # shellcheck disable=SC2087
-          # O heredoc é NÃO-citado de propósito: `${SHA}` e `${BUILT}` têm de expandir aqui, no
-          # runner. Citar `'EOF'` — que é o que o SC2087 sugere — enviaria `${SHA}` literal para o
-          # host, onde a variável não existe: o `.env` sairia sem versão e o `GET /v1/version`
-          # passaria a mentir sobre o commit implantado, com a CI verde. Aqui a sugestão do linter
-          # é o bug, não a correção.
-          ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" \
-            "cat > ${{ vars.DEV_DEPLOY_DIR }}/.env" <<EOF
-          OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
-          POSTGRES_BIND=127.0.0.1
-          POSTGRES_PORT=5433
-          LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets.LOOPRAG_ADMIN_BOOTSTRAP_TOKEN }}
-          LOOPRAG_GIT_SHA=${SHA}
-          LOOPRAG_VERSION=develop-${SHA:0:7}
-          LOOPRAG_BUILD_TIME=${BUILT}
-          EOF
-
-      - name: Sync the deploy mirror, log into GHCR, and deploy
-        # Sync the box checkout to the published commit FIRST (it carries the deploy script
-        # + compose override), then pull the image and restart api+worker. safe.directory
-        # lets root operate the paulo-owned mirror without a dubious-ownership refusal.
-        run: |
-          ssh -i ~/.ssh/looprag_deploy root@"${{ vars.DEV_HOST }}" bash -s <<'REMOTE'
-          set -euo pipefail
-          DIR='${{ vars.DEV_DEPLOY_DIR }}'
-          git config --global --add safe.directory "$DIR"
-          cd "$DIR"
-          # Sync to the EXACT commit being deployed (not the branch tip) so the checkout,
-          # the compose files, and the version gate all agree even if develop advanced.
-          git fetch --quiet origin develop
-          git reset --hard --quiet '${{ github.sha }}'
-          echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
-          EXPECTED_SHA='${{ github.sha }}' bash scripts/deploy-dev.sh
-          REMOTE
-
-      - name: Remove the deploy key from the runner
-        if: always()
-        run: rm -f ~/.ssh/looprag_deploy
