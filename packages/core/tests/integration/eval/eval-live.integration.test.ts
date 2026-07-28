@@ -27,6 +27,12 @@ import {
 } from '../../../eval/run-live.js';
 
 const stubEmbedder = {
+  // `provider` e `model` sao membros READONLY da interface `Embedder` e mapeiam 1-para-1
+  // as colunas `embeddings.provider` / `embeddings.model`. Este duble os omitia — drift
+  // real entre teste e contrato, invisivel porque `tests/**` estava fora do typecheck
+  // (#139). `'stub'` e o valor que o proprio embedder de stub de producao declara.
+  provider: 'stub' as const,
+  model: 'stub',
   embed: (text: string): Promise<number[]> => Promise.resolve(stubEmbed(text)),
   embedBatch: (texts: string[]): Promise<number[][]> => Promise.resolve(texts.map((t) => stubEmbed(t))),
 };
@@ -40,21 +46,21 @@ async function seedDoc(
 ): Promise<void> {
   await pool.query(
     `INSERT INTO collections (id, name, description, is_default, context_aware, metadata_schema, pages_hosted_limit_monthly, pages_processed_limit_monthly, pages_hosted_limit_max, pages_processed_limit_max, limit_exceeded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO NOTHING`,
-    [collection.id, collection.name, collection.description, collection.is_default, collection.context_aware, collection.metadata_schema, collection.pages_hosted_limit_monthly, collection.pages_processed_limit_monthly, collection.pages_hosted_limit_max, collection.pages_processed_limit_max, collection.limit_exceeded_at],
+    [collection['id'], collection['name'], collection['description'], collection['is_default'], collection['context_aware'], collection['metadata_schema'], collection['pages_hosted_limit_monthly'], collection['pages_processed_limit_monthly'], collection['pages_hosted_limit_max'], collection['pages_processed_limit_max'], collection['limit_exceeded_at']],
   );
   await pool.query(
     `INSERT INTO documents (id, collection_id, status, current_step, name, external_id, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-    [doc.id, doc.collection_id, doc.status, doc.current_step, doc.name, doc.external_id, doc.source_type, doc.source_uri, doc.size_bytes, doc.page_count, doc.chunk_count, JSON.stringify(doc.metadata), doc.errors],
+    [doc['id'], doc['collection_id'], doc['status'], doc['current_step'], doc['name'], doc['external_id'], doc['source_type'], doc['source_uri'], doc['size_bytes'], doc['page_count'], doc['chunk_count'], JSON.stringify(doc['metadata']), doc['errors']],
   );
-  const chunk = makeChunkRow(doc.id as string, collection.id as string, 0, chunkText);
+  const chunk = makeChunkRow(doc['id'] as string, collection['id'] as string, 0, chunkText);
   await pool.query(
     `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [chunk.id, chunk.document_id, chunk.collection_id, chunk.index, chunk.text, JSON.stringify(chunk.metadata), chunk.token_count, chunk.page_number, chunk.section_title],
+    [chunk['id'], chunk['document_id'], chunk['collection_id'], chunk['index'], chunk['text'], JSON.stringify(chunk['metadata']), chunk['token_count'], chunk['page_number'], chunk['section_title']],
   );
-  const emb = makeEmbeddingRow(chunk.id as string, chunk.text as string);
+  const emb = makeEmbeddingRow(chunk['id'] as string, chunk['text'] as string);
   await pool.query(
     `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1,$2,$3,$4,$5,$6::vector)`,
-    [emb.id, emb.chunk_id, emb.provider, emb.model, emb.dimensions, emb.vector],
+    [emb['id'], emb['chunk_id'], emb['provider'], emb['model'], emb['dimensions'], emb['vector']],
   );
 }
 
@@ -64,15 +70,15 @@ describeIntegration('eval-harness live wiring (T3.1 real pgvector)', () => {
   it('test_live_config_wiring_produces_wellformed_report', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const goldDoc = makeDocumentRow(collection.id as string);
-    const otherDoc = makeDocumentRow(collection.id as string);
+    const goldDoc = makeDocumentRow(collection['id'] as string);
+    const otherDoc = makeDocumentRow(collection['id'] as string);
     await seedDoc(pool, collection, goldDoc, 'the capital of france is paris');
     await seedDoc(pool, collection, otherDoc, 'photosynthesis converts light into chemical energy');
 
     const retriever = createVectorRetriever({ pool, embedder: stubEmbedder });
     const dataset: EvalDataset = {
       k: 3,
-      cases: [{ id: 'c1', question: 'the capital of france is paris', gold_chunk_ids: [goldDoc.id as string] }],
+      cases: [{ id: 'c1', question: 'the capital of france is paris', gold_chunk_ids: [goldDoc['id'] as string] }],
     };
 
     const report = await runLiveEvaluation(retriever, dataset);
@@ -92,12 +98,12 @@ describeIntegration('eval-harness live wiring (T3.1 real pgvector)', () => {
   it('test_baseline_roundtrip_and_no_selfregression', async () => {
     const pool = await getPool();
     const collection = makeCollectionRow();
-    const goldDoc = makeDocumentRow(collection.id as string);
+    const goldDoc = makeDocumentRow(collection['id'] as string);
     await seedDoc(pool, collection, goldDoc, 'the mitochondria is the powerhouse of the cell');
     const retriever = createVectorRetriever({ pool, embedder: stubEmbedder });
     const dataset: EvalDataset = {
       k: 3,
-      cases: [{ id: 'c1', question: 'the mitochondria is the powerhouse of the cell', gold_chunk_ids: [goldDoc.id as string] }],
+      cases: [{ id: 'c1', question: 'the mitochondria is the powerhouse of the cell', gold_chunk_ids: [goldDoc['id'] as string] }],
     };
     const report = await runLiveEvaluation(retriever, dataset);
 

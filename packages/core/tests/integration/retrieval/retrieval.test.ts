@@ -18,27 +18,27 @@ const setupCorpus = async (
 ): Promise<{ cid: string; did: string }> => {
   const pool = await getPool();
   const c = makeCollectionRow({ name: collectionName });
-  await pool.query("INSERT INTO collections (id, name) VALUES ($1,$2)", [c.id, c.name]);
-  const d = makeDocumentRow(c.id as string);
+  await pool.query("INSERT INTO collections (id, name) VALUES ($1,$2)", [c['id'], c['name']]);
+  const d = makeDocumentRow(c['id'] as string);
   await pool.query(
     "INSERT INTO documents (id, collection_id, status, name, source_type) VALUES ($1,$2,'ready',$3,'raw')",
-    [d.id, d.collection_id, d.name],
+    [d['id'], d['collection_id'], d['name']],
   );
   for (let i = 0; i < items.length; i++) {
-    const ch = makeChunkRow(d.id as string, c.id as string, i, items[i].text, {
-      metadata: items[i].metadata ?? {},
+    const ch = makeChunkRow(d['id'] as string, c['id'] as string, i, items[i]!.text, {
+      metadata: items[i]!.metadata ?? {},
     });
     await pool.query(
       "INSERT INTO chunks (id, document_id, collection_id, index, text, metadata) VALUES ($1,$2,$3,$4,$5,$6)",
-      [ch.id, ch.document_id, ch.collection_id, ch.index, ch.text, ch.metadata],
+      [ch['id'], ch['document_id'], ch['collection_id'], ch['index'], ch['text'], ch['metadata']],
     );
-    const em = makeEmbeddingRow(ch.id as string, items[i].text);
+    const em = makeEmbeddingRow(ch['id'] as string, items[i]!.text);
     await pool.query(
       "INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector) VALUES ($1,$2,$3,$4,$5,$6)",
-      [em.id, em.chunk_id, em.provider, em.model, em.dimensions, em.vector],
+      [em['id'], em['chunk_id'], em['provider'], em['model'], em['dimensions'], em['vector']],
     );
   }
-  return { cid: c.id as string, did: d.id as string };
+  return { cid: c['id'] as string, did: d['id'] as string };
 };
 
 // R1.4 T0.6: thin alias kept for callsite readability; delegates to
