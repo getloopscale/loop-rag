@@ -106,7 +106,7 @@ export function createPostgresConnectionsRepository(pool: Pool): ConnectionsRepo
         .select()
         .from(connections)
         .where(eq(connections.workspace_id, workspaceId))
-        .orderBy(desc(connections.created_at));
+        .orderBy(desc(connections.created_at), desc(connections.id));
       return rows.map(_mapRow);
     },
 
