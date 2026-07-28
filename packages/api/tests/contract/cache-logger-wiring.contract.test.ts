@@ -28,6 +28,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createApp } from '../../src/server/app.js';
+
 const resolveCacheSpy = vi.fn();
 
 vi.mock('../../src/server/providers/cache-selection.js', async (importOriginal) => {
@@ -48,9 +50,19 @@ describe('cache logger wiring on the API path (review follow-up to F-dom-1)', ()
     vi.restoreAllMocks();
   });
 
-  it('test_resolve_cache_receives_a_logger_when_the_caller_supplies_none', async () => {
-    const { createApp } = await import('../../src/server/app.js');
-
+  // `createApp` é importado ESTATICAMENTE no topo, não por `await import()` aqui dentro.
+  //
+  // O import dinâmico custava ~3 s (transform do grafo de `app.ts`) DENTRO do relógio de 5 s
+  // do `testTimeout`, então o teste falhava por tempo — não por asserção — sempre que a
+  // máquina estava carregada. Medido: 2 falhas em 3 execuções isoladas, e falha na lane
+  // cheia. Um teste que expira ora sim ora não é indistinguível de um defeito real, e o
+  // custo disso é o time aprender a re-rodar até passar.
+  //
+  // Estático é seguro aqui porque o Vitest içа as chamadas `vi.mock` para acima de todos os
+  // imports do arquivo: o spy de `cache-selection` continua valendo. E não há
+  // `vi.resetModules()` nem segundo caso que precise de um grafo novo — a razão usual para
+  // importar dentro do teste não se aplica.
+  it('test_resolve_cache_receives_a_logger_when_the_caller_supplies_none', () => {
     // No `logger` key — exactly the shape `server.ts:172` passes in production.
     createApp({ ephemeral: true });
 
