@@ -6,7 +6,7 @@
 # pgvector is inherited unchanged from the base file (left running, not rebuilt).
 services:
   api:
-    image: ghcr.io/usetheodev/theo-rag:develop
+    image: ghcr.io/usetheoai/theo-rag:develop
     pull_policy: always
     # Build metadata surfaced by GET /v1/version — written into .env by the deploy job.
     environment:
@@ -14,5 +14,5 @@ services:
       THEORAG_VERSION: ${THEORAG_VERSION:-dev}
       THEORAG_BUILD_TIME: ${THEORAG_BUILD_TIME:-unknown}
   worker:
-    image: ghcr.io/usetheodev/theo-rag:develop
+    image: ghcr.io/usetheoai/theo-rag:develop
     pull_policy: always

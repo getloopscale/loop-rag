@@ -1,5 +1,5 @@
 # Image publish + dev deploy.
-#   develop push → build packages/api/Dockerfile → ghcr.io/usetheodev/theo-rag:develop
+#   develop push → build packages/api/Dockerfile → ghcr.io/usetheoai/theo-rag:develop
 #                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate → deploy to the
 #                  dev host (deploy-dev job, develop-only).
 #   v* tag       → :X.Y.Z + :X.Y + :latest, SBOM + SLSA + keyless cosign — NOT deployed

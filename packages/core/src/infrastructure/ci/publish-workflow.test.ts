@@ -25,6 +25,7 @@ import { describe, expect, test } from 'vitest';
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../..');
 const PUBLISH = resolve(REPO_ROOT, '.github/workflows/publish.yml');
 const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
+const DEPLOY_COMPOSE = resolve(REPO_ROOT, 'docker-compose.deploy.yml');
 
 const LOCAL_REF = 'uses: ./.github/workflows/build-publish.yml';
 const UPSTREAM_REF = 'uses: usetheodev/theo/.github/workflows/build-publish.yml';
@@ -78,6 +79,30 @@ describe('vendored build-publish', () => {
         `identidade cosign ainda aponta para ${foreign} — assinatura daquele repo seria ACEITA aqui`,
       ).toBe(false);
     }
+  });
+
+  // REGRESSAO 2026-07-28: o teste acima cobria o lado que EMPURRA a imagem (o reusable), e o
+  // deploy quebrou no lado que a PUXA. `docker-compose.deploy.yml` seguia em ghcr.io/usetheodev
+  // e o job morreu com `403 Forbidden` — depois de o build ter passado e publicado normalmente.
+  //
+  // Os dois lados precisam concordar e nada no repo os relacionava: o compose e o workflow sao
+  // arquivos distintos, sem compilador nem tipo em comum. Um pull do namespace errado nao e um
+  // erro de build; e um deploy que falha DEPOIS de a CI ficar verde.
+  test('o compose de deploy puxa do MESMO namespace que o build publica', () => {
+    const compose = read(DEPLOY_COMPOSE);
+
+    const stale = compose
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('#') && l.includes('ghcr.io/usetheodev'));
+    expect(
+      stale,
+      'o compose de deploy puxa de ghcr.io/usetheodev — o host recebe 403 e o deploy falha com a CI verde',
+    ).toEqual([]);
+
+    expect(
+      compose.includes('ghcr.io/usetheoai/theo-rag'),
+      'o compose de deploy nao referencia a imagem publicada em ghcr.io/usetheoai',
+    ).toBe(true);
   });
 
   test('o registry aponta para o namespace de destino', () => {

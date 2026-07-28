@@ -29,7 +29,7 @@ A `v*` tag **never** touches the dev host — the future prod host is provisione
 | **Build host** | A droplet running one self-hosted runner **per repo** (Docker + Compose). GitHub-hosted minutes are billing-blocked org-wide, so all CI runs here. | Org |
 | **Dev host** | A droplet running the capability's Compose stack. May share the box with the local platform — deploys must not disrupt neighbours. | Per capability |
 | **Reusable workflow** | `usetheodev/theo/.github/workflows/build-publish.yml@develop` — buildx + Trivy gate + SBOM/SLSA + keyless cosign. Each repo's `publish.yml` is a thin caller. | Org |
-| **Registry** | GHCR (`ghcr.io/usetheodev/<image>`). Pushed with the run's `GITHUB_TOKEN`; the dev host pulls the same way. | Org |
+| **Registry** | GHCR (`ghcr.io/usetheoai/<image>`). Pushed with the run's `GITHUB_TOKEN`; the dev host pulls the same way. | Org |
 
 Phases 1–7 are **per capability**. Phase 8 is the org-level upkeep of the shared pieces.
 
@@ -178,14 +178,14 @@ updated** before returning success.
 # docker-compose.deploy.yml — run from GHCR, inject build info
 services:
   api:
-    image: ghcr.io/usetheodev/<repo>:develop
+    image: ghcr.io/usetheoai/<repo>:develop
     pull_policy: always
     environment:                              # surfaced by GET /v1/version
       THEORAG_GIT_SHA:    ${THEORAG_GIT_SHA:-unknown}
       THEORAG_VERSION:    ${THEORAG_VERSION:-dev}
       THEORAG_BUILD_TIME: ${THEORAG_BUILD_TIME:-unknown}
   worker:
-    image: ghcr.io/usetheodev/<repo>:develop
+    image: ghcr.io/usetheoai/<repo>:develop
     pull_policy: always
 ```
 
