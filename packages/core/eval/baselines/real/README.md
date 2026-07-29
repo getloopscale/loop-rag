@@ -18,14 +18,26 @@ julgamentos gold para 323 consultas — cerca de 38 documentos relevantes por pe
 Recuperar 5 nunca poderia cobrir mais que ~13% deles. Nesse benchmark, `nDCG` e `MRR` são as
 métricas informativas; `recall@5` não é.
 
-**Comparação com a literatura exige cuidado com o `k`.** Os números publicados de BEIR para
-nfcorpus são tipicamente **nDCG@10** (BM25 ≈ 0,325; recuperadores densos entre 0,19 e 0,38).
-O nosso é **@5**, e cortar em 5 favorece o nDCG quando os acertos estão no topo. Afirmar
-superioridade a partir desta tabela seria comparação injusta a nosso favor — para isso é
-preciso rodar com `k=10`.
+> ## ⚠️ ESTES NÚMEROS NÃO SÃO COMPARÁVEIS COM A LITERATURA (#195)
+>
+> **Nosso `nDCG` é BINÁRIO; o nfcorpus é GRADUADO.** O dataset tem 11.758 julgamentos de grau 1
+> e 576 de grau 2, e o nosso `ndcgAtK` (`metrics.ts:59`) usa ganho **sempre 1**, ignorando o
+> grau. O nDCG oficial do BEIR usa ganho graduado (`2^rel − 1`) com IDCG ordenado por grau.
+>
+> Não é diferença de calibração — são **definições diferentes**. O `nDCG@5 = 0,4143` mede uma
+> coisa; os números publicados medem outra.
+>
+> Há ainda uma segunda diferença, menor: os publicados são **@10**, o nosso é **@5**.
+>
+> **Uma versão anterior deste arquivo afirmava que o resultado estava "na mesma ordem de
+> grandeza dos sistemas publicados". A afirmação não se sustenta e foi retirada.**
+>
+> Até a #195 fechar, **nenhum número de nDCG deste repositório deve ser citado em comparação
+> externa**.
 
-O que a tabela sustenta: o resultado está **na mesma ordem de grandeza** dos sistemas
-publicados, e não é ruído.
+**Para que estes números SERVEM:** detectar regressão nossa. São determinísticos, consistentes
+entre execuções, e reagem a mudança real de qualidade — o contraste stub → real (0,0126 →
+0,4143 no nfcorpus) é a prova. Se o recuperador piorar, o harness acusa.
 
 ## O contraste que valida o harness
 
