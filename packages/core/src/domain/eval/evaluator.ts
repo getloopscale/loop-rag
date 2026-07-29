@@ -91,7 +91,9 @@ async function scoreConfig(
       const m = mrr(ids, evalCase.gold_chunk_ids);
       const p = precisionAtK(ids, evalCase.gold_chunk_ids, k);
       const h = hitRateAtK(ids, evalCase.gold_chunk_ids, k);
-      const n = ndcgAtK(ids, evalCase.gold_chunk_ids, k);
+      // #195 — com dataset graduado, o grau entra no ganho do nDCG. Sem `gold_grades` o
+      // array cai no caminho binário, que e o comportamento anterior.
+      const n = ndcgAtK(ids, evalCase.gold_grades ?? evalCase.gold_chunk_ids, k);
       for (const acc of [flat, bucket]) {
         acc.recalls.push(r);
         acc.mrrs.push(m);

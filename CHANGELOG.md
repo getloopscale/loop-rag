@@ -9,6 +9,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 
+- **O nDCG passou a ser graduado, e o número virou comparável com a literatura (#195).** Era binário — ganho sempre 1 — enquanto o nfcorpus tem 11.758 julgamentos de grau 1 e 576 de grau 2; o nDCG oficial usa `2^rel − 1` com IDCG ordenado por grau. Não era calibração: eram definições diferentes, e o `run-live` ainda descartava os graus ao montar os casos. Com as duas correções (ganho graduado + `k=10`, que é o corte dos números publicados), **nDCG@10 = 0,3740** — contra ≈ 0,325 do BM25 e a faixa 0,19–0,38 dos recuperadores densos. **O número caiu ao ficar honesto**, de 0,4143 (@5, binário): cada correção removeu uma inflação diferente. A assinatura aceita união (`string[]` ou `Map<id, grau>`) em vez de uma segunda função, porque com grau 1 o ganho `2^1 − 1` degenera **exatamente** no binário — uma implementação serve aos dois usos, e o chamador de produção existente não muda de comportamento. Seis asserções cruzam a fórmula contra a definição oficial com aritmética escrita à mão, para a verdade-base não sair da nossa própria implementação.
+
+### Fixed
+
 - **Retirada a afirmação de que o nosso `nDCG` seria comparável com a literatura (#195).** Medido: o nfcorpus é **graduado** (11.758 julgamentos de grau 1, 576 de grau 2) e o nosso `ndcgAtK` é **binário** — ganho sempre 1, ignorando o grau, enquanto o nDCG oficial do BEIR usa `2^rel − 1` com IDCG ordenado por grau. Não é diferença de calibração: são definições diferentes, e o `run-live` ainda descarta os graus ao montar os casos. O README dos baselines reais dizia que o resultado estava "na mesma ordem de grandeza dos sistemas publicados" — a afirmação não se sustentava e foi substituída por um aviso explícito. O que continua válido: as **quatro** métricas cruzadas contra o llama-index (0 divergências) e o uso do harness para **detectar regressão nossa**, que é o principal. O nDCG ficou fora da cross-validação justamente porque a tabela da referência usa outro shape, e isso já estava declarado — o que faltava era ligar essa lacuna à conclusão que dela dependia.
 
 ### Added
