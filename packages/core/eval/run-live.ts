@@ -78,15 +78,47 @@ async function main(): Promise<void> {
   // Deferred here to keep the module import side-effect-free (unit/integration import the core only).
   const { Pool } = await import('pg');
   const { createVectorRetriever } = await import('../src/domain/retrievers/index.js');
-  const { createOpenAIEmbedder } = await import('../src/domain/embedders/index.js');
+  
+  // M10 T3.1 — o golden set AUTO-CONTIDO substitui o corpus antigo, cujos gold IDs eram
+  // todos template `<...>` e por isso nao mediam nada (#183).
+  const { loadGoldenSet } = await import('./dataset-loader.js');
+  const { ingestCorpus } = await import('./ingest-corpus.js');
+  const { stubEmbed, createStubEmbedder } = await import('../src/domain/embedders/index.js');
 
-  const corpusPath = fileURLToPath(new URL('./fixtures/labeled-corpus.json', import.meta.url));
+  const goldenDir = fileURLToPath(new URL('./fixtures/v1', import.meta.url));
   const baselinePath = fileURLToPath(new URL('./baselines/eval-baseline.json', import.meta.url));
+  const DATASET_ID = 'v1';
 
   const pool = new Pool({ connectionString: pgUri });
   try {
-    const retriever = createVectorRetriever({ pool, embedder: createOpenAIEmbedder() });
-    const dataset = loadDataset(corpusPath);
+    const golden = loadGoldenSet(goldenDir);
+
+    // O harness ingere o PROPRIO corpus antes de medir. E isto que torna o resultado
+    // reproduzivel numa maquina limpa — e e a diferenca entre este runner e o anterior,
+    // que exigia um banco previamente populado por alguem.
+    //
+    // `stubEmbed` e nao o embedder da OpenAI: o corpus precisa ser indexado com a MESMA
+    // funcao que a consulta usa, e usar a real aqui gastaria uma chamada por documento
+    // para medir recuperacao — que e geometria de vetores, nao qualidade de modelo.
+    const ingested = await ingestCorpus(pool, golden.corpus, {
+      datasetId: DATASET_ID,
+      embed: stubEmbed,
+    });
+    process.stderr.write(
+      `corpus: ${ingested.documents} ingeridos, ${ingested.skipped} ja existentes\n`,
+    );
+
+    const retriever = createVectorRetriever({ pool, embedder: createStubEmbedder() });
+    const dataset = {
+      k: 5,
+      cases: golden.queries.map((q) => ({
+        id: q.id,
+        question: q.question,
+        gold_chunk_ids: Object.keys(golden.qrels[q.id] ?? {}).map(
+          (corpusId) => `eval:${DATASET_ID}:${corpusId}`,
+        ),
+      })),
+    };
     const report = await runLiveEvaluation(retriever, dataset);
 
     const prior = readBaseline(baselinePath);
