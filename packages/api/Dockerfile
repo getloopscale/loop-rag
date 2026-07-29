@@ -13,7 +13,7 @@
 # `node:22-alpine` em 2026-07-28. O Dependabot (.github/dependabot.yml) mantem o digest vivo:
 # pin sem atualizador troca um modo de falha (imagem que muda sob os pes) por outro (base
 # congelada acumulando CVE).
-FROM node@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS builder
+FROM node@sha256:0473e7dc433a1310f436edee02aa79737ec78a4b345433ab0963d4a256f9ad85 AS builder
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); @usetheo/rag = packages/core, consumed by the api.
@@ -25,7 +25,7 @@ RUN pnpm install --frozen-lockfile
 COPY packages/core ./packages/core
 COPY packages/api ./packages/api
 
-FROM node@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS runtime
+FROM node@sha256:0473e7dc433a1310f436edee02aa79737ec78a4b345433ab0963d4a256f9ad85 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # Node 22: `undici@8` (the SSRF-pinned Agent in connectors/web-page-fetcher) declares
