@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- **As nossas métricas de eval foram validadas contra a implementação de referência — 18 asserções, 0 divergências (M11).** O M10 fez o harness medir; este responde a única coisa que ele não respondeu: **os nossos números estão certos?** Um harness pode medir de forma consistente e consistentemente errada, e nenhum teste interno pegaria, porque todos comparam a nossa implementação com a nossa expectativa. A comparação é **função a função sobre entradas idênticas**, contra os valores esperados literais que o `test_metrics.py` do llama-index usa para validar as métricas dele — a verdade-base é externa, então uma divergência seria inequivocamente nossa. Não exige rodar Python: um sidecar traria variância de ambiente e de pipeline para dentro de uma comparação que precisa ser determinística. As convenções ficaram declaradas **antes** de comparar (corte `k` e modo granular), para que o teste avaliasse a implementação e não a interpretação. Relatório reprodutível em `docs/benchmarks/eval-metrics-cross-validation.md`, com as duas lacunas ditas em vez de omitidas: `nDCG` não foi cruzado (a tabela da referência usa outro shape) e a execução ponta a ponta em nfcorpus não foi feita.
+
 ### Fixed
 
 - **Código morto no harness de eval, pego pelo lint do CI.** Dois restos da religação do runner: um `cause` capturado e não usado no carregador, e a função `loadDataset` que ficou órfã quando o `run-live` passou a usar `loadGoldenSet`. Removidos em vez de silenciados — código morto é exatamente o que o detector D1 do `/code-quality` existe para pegar, e suprimi-lo com `eslint-disable` seria trocar o defeito por uma mentira. Corrigido junto o docblock do entrypoint, que ainda declarava exigir *"a target corpus already ingested"*: era precisamente essa pré-condição não-registrada que tornava a prova do M0 irreproduzível (#183), e mantê-la escrita depois de o harness passar a ingerir o próprio corpus seria a mesma afirmação falsa, invertida.
