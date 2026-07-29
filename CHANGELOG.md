@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Código morto no harness de eval, pego pelo lint do CI.** Dois restos da religação do runner: um `cause` capturado e não usado no carregador, e a função `loadDataset` que ficou órfã quando o `run-live` passou a usar `loadGoldenSet`. Removidos em vez de silenciados — código morto é exatamente o que o detector D1 do `/code-quality` existe para pegar, e suprimi-lo com `eslint-disable` seria trocar o defeito por uma mentira. Corrigido junto o docblock do entrypoint, que ainda declarava exigir *"a target corpus already ingested"*: era precisamente essa pré-condição não-registrada que tornava a prova do M0 irreproduzível (#183), e mantê-la escrita depois de o harness passar a ingerir o próprio corpus seria a mesma afirmação falsa, invertida.
+
 ## [0.0.0-rc.90] - 2026-07-29
 
 ### Added
