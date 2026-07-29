@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- **Roadmap emendado: M10 (harness de eval que mede) e M11 (cross-validation vs BEIR + llama-index) em `ROADMAP-v9.md`** (`/roadmap-feature eval-sota-cross-validation`). M10 fecha a lacuna medida na #183 — corpus auto-contido no padrão `(corpus, queries, qrels)` com o harness ingerindo o próprio corpus, nível de juiz LLM sobre o provider seam existente, baseline commitado e `eval.yml` como gate. M11 valida a **medição**, não o recuperador: mesmas entradas, duas implementações, os mesmos números. Nenhum milestone anterior foi tocado, renumerado ou reordenado.
+
 ### Fixed
 
 - **O Dependabot propunha versões no mesmo dia em que eram publicadas.** Sem `cooldown`, o atualizador abre PR para uma versão recém-lançada imediatamente — e essa é a janela exata de um ataque de supply-chain: quem compromete a conta de um mantenedor publica, e o bot traz a versão antes de qualquer pessoa ter olhado. Os três ecossistemas (github-actions, docker, npm) passaram a declarar `cooldown: { default-days: 7 }`, o default recomendado pelo GitHub. Não elimina o risco; troca "primeiro a receber" por "depois da comunidade ter tido tempo de reagir". Avisos de segurança do Dependabot ignoram a quarentena, então um CVE conhecido continua chegando na hora — sem essa distinção a medida atrasaria justamente as correções que mais importam. Apontado pelo semgrep (`dependabot-missing-cooldown`), que reprovava o PR.
