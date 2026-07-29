@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.91] - 2026-07-29
+
 ### Fixed
 
 - **Dois defeitos de isolamento do eval, ambos expostos pela execução em nfcorpus (M11).** (1) O baseline era **único para todos os datasets**: a primeira execução no benchmark público sobrescreveu o do golden set `v1` e reportou 3 "regressões" que eram apenas datasets diferentes comparados entre si. (2) Os datasets **se contaminavam no mesmo índice** — as 24 perguntas do `v1` passaram a competir contra os 3.633 documentos do nfcorpus e o `recall@k` caiu de **0,146 para 0**. O plano do M10 isolou o eval das outras *lanes* de integração, mas não previu contaminação **entre** datasets: um defeito que só podia aparecer quando um segundo dataset existisse. Corrigidos com baseline e coleção por dataset, mais filtro de metadata no escopo da recuperação — a prova é o `v1` ter voltado a **0,1458**. Os dois são do pior tipo, porque produzem números **plausíveis**: um `recall@k` de 0 parece "recuperador ruim", não "índice poluído", e ninguém investiga um número que faz sentido.
