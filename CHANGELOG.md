@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- **O eval passou a rodar com embedder real, e agora há um número comparável com a literatura.** `THEORAG_EVAL_EMBEDDER=openai` mede com `text-embedding-3-small`; o default segue `stub`, que é determinístico e gratuito e por isso continua sendo o gate de PR. Medido no nfcorpus (BEIR, 3.633 documentos, 323 consultas): **nDCG@5 = 0,4143**, MRR 0,5668, hit@5 0,6997 — contra 0,0126 do stub. No nosso golden set: **nDCG@5 = 0,9013** contra 0,0866. O contraste é a evidência mais forte de que o harness mede o que diz medir: o stub pontua como ruído nos dois, e o embedder real sobe **menos** no benchmark difícil que no corpus fácil, que é exatamente o esperado. A ingestão passou a ser **em lote** — com 3.633 documentos, uma chamada por documento seriam 3.633 round-trips, com o custo dominado por overhead de requisição em vez de token — e só embeda o que é novo, para que a idempotência valha também para a fatura. O namespace da coleção e o arquivo de baseline passaram a incluir o embedder: sem isso, medir o mesmo golden set com stub e com real exigiria duplicar o diretório de fixtures, e duplicar dado para variar configuração é como um corpus vira duas verdades que divergem em silêncio.
+
 ### Fixed
 
 - **Teste de integração da ingestão alinhado à coleção por dataset.** Ficara apontando para o id fixo `EVAL_COLLECTION_ID`, removido quando a coleção passou a ser derivada do dataset para impedir contaminação de índice. Sem este alinhamento o teste compilaria contra um símbolo inexistente — a mesma classe que o detector D2 do `/code-quality` chama de fabricação de símbolo, só que introduzida por refactor incompleto em vez de invenção.
