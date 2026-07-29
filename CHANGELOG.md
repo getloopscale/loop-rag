@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Teste de integração da ingestão alinhado à coleção por dataset.** Ficara apontando para o id fixo `EVAL_COLLECTION_ID`, removido quando a coleção passou a ser derivada do dataset para impedir contaminação de índice. Sem este alinhamento o teste compilaria contra um símbolo inexistente — a mesma classe que o detector D2 do `/code-quality` chama de fabricação de símbolo, só que introduzida por refactor incompleto em vez de invenção.
+
 ## [0.0.0-rc.91] - 2026-07-29
 
 ### Fixed
