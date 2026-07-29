@@ -47,8 +47,15 @@ export function evalCollectionId(datasetId: string): string {
 export interface IngestCorpusOptions {
   /** Identifica o golden set; entra no id do documento. */
   readonly datasetId: string;
-  /** Produz o vetor de um texto. Injetado — o domínio não escolhe embedder (DIP). */
-  readonly embed: (text: string) => readonly number[];
+  /**
+   * Produz os vetores de N textos. Injetado — o domínio não escolhe embedder (DIP).
+   *
+   * **Em lote, não um a um.** Com 3.633 documentos do nfcorpus, uma chamada por documento
+   * seriam 3.633 round-trips contra o provider: minutos de latência de rede e um custo
+   * dominado por overhead de requisição, não por token. A API de embeddings existe em
+   * versão batch justamente por isso.
+   */
+  readonly embedBatch: (texts: readonly string[]) => Promise<readonly (readonly number[])[]>;
   readonly provider?: string;
   readonly model?: string;
 }
@@ -80,50 +87,58 @@ export async function ingestCorpus(
   let chunks = 0;
   let skipped = 0;
 
-  for (const doc of Object.values(corpus)) {
-    const docId = evalDocumentId(opts.datasetId, doc.id);
-    // O id do chunk precisa casar `chk_[a-z0-9]{24}` (`IdSchema('chk')`) — o retriever valida
-    // a linha contra `ScoredChunkSchema` e descarta o que não casa. Descoberto pela primeira
-    // execução real do eval, que errou as 24 consultas com `row failed ScoredChunkSchema
-    // validation`: o harness pegou um defeito da própria ingestão, que é o que ele existe
-    // para fazer.
-    //
-    // Hash em vez de contador: mantém o id derivado do corpus, logo determinístico, logo
-    // idempotente — a propriedade que o EC-3 exigiu não pode ser sacrificada pelo formato.
-    const chunkId = `chk_${createHash('sha256').update(docId).digest('hex').slice(0, 24)}`;
+  // Tamanho do lote. 96 é conservador o bastante para caber no limite de payload de
+  // qualquer provider e grande o bastante para o overhead de requisição sumir.
+  const BATCH = 96;
+  const docs = Object.values(corpus);
 
-    const inserted = await pool.query(
-      `INSERT INTO documents
-         (id, collection_id, status, current_step, name, source_type, chunk_count, metadata)
-       VALUES ($1, $2, 'ready', 'done', $3, 'text', 1, $4)
-       ON CONFLICT (id) DO NOTHING
-       RETURNING id`,
-      [docId, collectionId, doc.title, JSON.stringify({ eval_corpus_id: doc.id })],
-    );
-    if (inserted.rowCount === 0) {
-      // Já existia — é o caminho da segunda execução, e ele é esperado, não erro.
-      skipped += 1;
-      continue;
+  for (let i = 0; i < docs.length; i += BATCH) {
+    const lote = docs.slice(i, i + BATCH);
+
+    // Descobre PRIMEIRO quais deste lote são novos, para não gastar embedding com
+    // documento que já está no banco — a idempotência tem de valer para o custo também,
+    // não só para a contagem de linhas.
+    const novos: { doc: (typeof docs)[number]; docId: string; chunkId: string }[] = [];
+    for (const doc of lote) {
+      const docId = evalDocumentId(opts.datasetId, doc.id);
+      const chunkId = `chk_${createHash('sha256').update(docId).digest('hex').slice(0, 24)}`;
+      const inserted = await pool.query(
+        `INSERT INTO documents
+           (id, collection_id, status, current_step, name, source_type, chunk_count, metadata)
+         VALUES ($1, $2, 'ready', 'done', $3, 'text', 1, $4)
+         ON CONFLICT (id) DO NOTHING
+         RETURNING id`,
+        [docId, collectionId, doc.title, JSON.stringify({ eval_corpus_id: doc.id })],
+      );
+      if (inserted.rowCount === 0) {
+        skipped += 1;
+        continue;
+      }
+      documents += 1;
+      novos.push({ doc, docId, chunkId });
     }
-    documents += 1;
+    if (novos.length === 0) continue;
 
-    await pool.query(
-      `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata)
-       VALUES ($1, $2, $3, 0, $4, $5) ON CONFLICT (id) DO NOTHING`,
-      // `dataset` no metadata do chunk e o que permite escopar a recuperacao a UM golden
-      // set. Sem ele, as 24 perguntas do `v1` competem contra os 3633 documentos do
-      // nfcorpus e o recall@k cai a 0 -- medido, nao hipotetico. O `RetrieveParams` nao
-      // tem campo de colecao, mas tem filtro de metadata: degrau 4 da parcimonia.
-      [chunkId, docId, collectionId, doc.text, JSON.stringify({ title: doc.title, dataset: opts.datasetId })],
-    );
+    const vetores = await opts.embedBatch(novos.map((n) => n.doc.text));
 
-    const vector = opts.embed(doc.text);
-    await pool.query(
-      `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
-       VALUES ($1, $2, $3, $4, $5, $6::vector) ON CONFLICT (id) DO NOTHING`,
-      [`emb_${createHash('sha256').update(chunkId).digest('hex').slice(0, 24)}`, chunkId, provider, model, vector.length, `[${vector.join(',')}]`],
-    );
-    chunks += 1;
+    for (let j = 0; j < novos.length; j++) {
+      const { doc, docId, chunkId } = novos[j]!;
+      const vector = vetores[j]!;
+      await pool.query(
+        `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata)
+         VALUES ($1, $2, $3, 0, $4, $5) ON CONFLICT (id) DO NOTHING`,
+        [chunkId, docId, collectionId, doc.text, JSON.stringify({ title: doc.title, dataset: opts.datasetId })],
+      );
+      await pool.query(
+        `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
+         VALUES ($1, $2, $3, $4, $5, $6::vector) ON CONFLICT (id) DO NOTHING`,
+        [
+          `emb_${createHash('sha256').update(chunkId).digest('hex').slice(0, 24)}`,
+          chunkId, provider, model, vector.length, `[${vector.join(',')}]`,
+        ],
+      );
+      chunks += 1;
+    }
   }
 
   return { documents, chunks, skipped };
