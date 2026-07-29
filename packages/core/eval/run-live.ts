@@ -33,10 +33,21 @@ export const DEFAULT_THRESHOLDS: MetricThresholds = {
 };
 
 /** Adapt a real `Retriever` to an `EvalConfig` — the (question) => ScoredChunk[] the evaluator needs. */
-export function createLiveConfig(retriever: RetrieveFn, k: number, name = 'vector_live'): EvalConfig {
+export function createLiveConfig(
+  retriever: RetrieveFn,
+  k: number,
+  name = 'vector_live',
+  /**
+   * Escopa a recuperação a um subconjunto do índice. Existe porque datasets no mesmo banco
+   * se contaminam: sem escopo, as 24 perguntas do `v1` competem contra os 3633 documentos
+   * do nfcorpus e o `recall@k` cai a 0 — medido, não hipotético. E o número resultante
+   * parece "recuperador ruim", não "índice poluído", que é o pior tipo de erro.
+   */
+  filter?: Readonly<Record<string, unknown>>,
+): EvalConfig {
   return {
     name,
-    retrieve: (question) => retriever.retrieve(RetrieveParamsSchema.parse({ query: question, top_k: k })),
+    retrieve: (question) => retriever.retrieve(RetrieveParamsSchema.parse({ query: question, top_k: k, ...(filter ? { filter } : {}) })),
   };
 }
 
@@ -45,9 +56,13 @@ export function createLiveConfig(retriever: RetrieveFn, k: number, name = 'vecto
  * `document_id`s (EC-1 — chunk ids are generated at ingest, unknowable in a
  * committed corpus), so the evaluator matches on `document_id`.
  */
-export function runLiveEvaluation(retriever: RetrieveFn, dataset: EvalDataset): Promise<EvalReport> {
+export function runLiveEvaluation(
+  retriever: RetrieveFn,
+  dataset: EvalDataset,
+  filter?: Readonly<Record<string, unknown>>,
+): Promise<EvalReport> {
   const k = dataset.k ?? 5;
-  return runEvaluation(dataset, [createLiveConfig(retriever, k)], { matchOn: 'document_id' });
+  return runEvaluation(dataset, [createLiveConfig(retriever, k, 'vector_live', filter)], { matchOn: 'document_id' });
 }
 
 /**
@@ -87,9 +102,20 @@ async function main(): Promise<void> {
   const { ingestCorpus } = await import('./ingest-corpus.js');
   const { stubEmbed, createStubEmbedder } = await import('../src/domain/embedders/index.js');
 
-  const goldenDir = fileURLToPath(new URL('./fixtures/v1', import.meta.url));
-  const baselinePath = fileURLToPath(new URL('./baselines/eval-baseline.json', import.meta.url));
-  const DATASET_ID = 'v1';
+  // `THEORAG_EVAL_DATASET` escolhe o golden set. Default `v1` (o par pequeno versionado);
+  // `nfcorpus` e o benchmark publico, buscado sob demanda (ADR D2 do blueprint: mesmo
+  // formato, mesmo carregador, duas escalas — um so caminho de codigo, entao o smoke
+  // exercita o que a execucao real exercita).
+  const datasetName = process.env['THEORAG_EVAL_DATASET'] ?? 'v1';
+  const goldenDir = fileURLToPath(new URL(`./fixtures/${datasetName}`, import.meta.url));
+  // Um baseline POR DATASET. A primeira execucao em nfcorpus sobrescreveu o baseline do
+  // golden set `v1` e reportou 3 'regressoes' que eram apenas datasets diferentes sendo
+  // comparados entre si — comparar macas com laranjas e pior que nao comparar, porque
+  // produz um alarme com cara de sinal.
+  const baselinePath = fileURLToPath(
+    new URL(`./baselines/eval-baseline-${datasetName}.json`, import.meta.url),
+  );
+  const DATASET_ID = datasetName;
 
   const pool = new Pool({ connectionString: pgUri });
   try {
@@ -121,7 +147,7 @@ async function main(): Promise<void> {
         ),
       })),
     };
-    const report = await runLiveEvaluation(retriever, dataset);
+    const report = await runLiveEvaluation(retriever, dataset, { dataset: DATASET_ID });
 
     const prior = readBaseline(baselinePath);
     const regressions = prior ? compareToBaseline(report, prior, DEFAULT_THRESHOLDS) : [];
