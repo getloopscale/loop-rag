@@ -12,7 +12,7 @@
       "evaluated": 24,
       "errored": 0,
       "error_samples": [],
-      "latency_ms": 105,
+      "latency_ms": 209,
       "by_stratum": {
         "all": {
           "recall_at_k": 0.14583333333333334,
@@ -26,6 +26,5 @@
         }
       }
     }
-  },
-  "_note": "Baseline gerado por execucao REAL de `pnpm --filter looprag eval:live` em 2026-07-29, com o corpus zerado antes (maquina limpa). NAO editar a mao: o valor deste arquivo esta em ele vir de uma execucao, e um numero digitado aqui reintroduziria exatamente o defeito da #183. Os valores sao BAIXOS por desenho: o embedder e `stubEmbed`, deterministico e sem semantica. O M10 entrega o MECANISMO de medicao, nao a qualidade do recuperador -- medir qualidade real exige embedder real, e isso e o tier de juiz (agendado) ou o M11."
+  }
 }

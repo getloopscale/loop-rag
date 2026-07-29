@@ -27,8 +27,22 @@ import type { EvalCorpus } from '../src/domain/eval/dataset.js';
 
 import { evalDocumentId } from './dataset-loader.js';
 
-/** A coleção onde todo corpus de eval é ingerido. Id fixo — é o namespace. */
-export const EVAL_COLLECTION_ID = 'col_eval_golden_set';
+/**
+ * A coleção de um golden set. **Uma por dataset** — não uma para todos.
+ *
+ * ── Por que por dataset (defeito MEDIDO, não previsto) ──────────────────────────────
+ * A primeira versão usava um id fixo para todo eval. Ao rodar o nfcorpus (3633 documentos)
+ * depois do golden set `v1` (45), as 24 perguntas do `v1` passaram a competir contra 3633
+ * documentos irrelevantes, e o `recall@k` caiu de **0,146 para 0**.
+ *
+ * O EC-3 do plano isolou o eval das outras LANES de integração; não previu que os datasets
+ * se contaminassem entre si. O defeito só podia aparecer quando um segundo dataset
+ * existisse — e é do pior tipo, porque produz um número plausível: `0` parece "recuperador
+ * ruim", não "índice poluído".
+ */
+export function evalCollectionId(datasetId: string): string {
+  return `col_eval_${datasetId}`;
+}
 
 export interface IngestCorpusOptions {
   /** Identifica o golden set; entra no id do documento. */
@@ -54,11 +68,12 @@ export async function ingestCorpus(
 ): Promise<IngestCorpusResult> {
   const provider = opts.provider ?? 'stub';
   const model = opts.model ?? 'stub';
+  const collectionId = evalCollectionId(opts.datasetId);
 
   await pool.query(
     `INSERT INTO collections (id, name, description, is_default)
      VALUES ($1, $2, $3, false) ON CONFLICT (id) DO NOTHING`,
-    [EVAL_COLLECTION_ID, 'eval-golden-set', 'Corpus do golden set de eval (M10)'],
+    [collectionId, `eval-${opts.datasetId}`, `Corpus do golden set '${opts.datasetId}'`],
   );
 
   let documents = 0;
@@ -83,7 +98,7 @@ export async function ingestCorpus(
        VALUES ($1, $2, 'ready', 'done', $3, 'text', 1, $4)
        ON CONFLICT (id) DO NOTHING
        RETURNING id`,
-      [docId, EVAL_COLLECTION_ID, doc.title, JSON.stringify({ eval_corpus_id: doc.id })],
+      [docId, collectionId, doc.title, JSON.stringify({ eval_corpus_id: doc.id })],
     );
     if (inserted.rowCount === 0) {
       // Já existia — é o caminho da segunda execução, e ele é esperado, não erro.
@@ -95,7 +110,11 @@ export async function ingestCorpus(
     await pool.query(
       `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata)
        VALUES ($1, $2, $3, 0, $4, $5) ON CONFLICT (id) DO NOTHING`,
-      [chunkId, docId, EVAL_COLLECTION_ID, doc.text, JSON.stringify({ title: doc.title })],
+      // `dataset` no metadata do chunk e o que permite escopar a recuperacao a UM golden
+      // set. Sem ele, as 24 perguntas do `v1` competem contra os 3633 documentos do
+      // nfcorpus e o recall@k cai a 0 -- medido, nao hipotetico. O `RetrieveParams` nao
+      // tem campo de colecao, mas tem filtro de metadata: degrau 4 da parcimonia.
+      [chunkId, docId, collectionId, doc.text, JSON.stringify({ title: doc.title, dataset: opts.datasetId })],
     );
 
     const vector = opts.embed(doc.text);
