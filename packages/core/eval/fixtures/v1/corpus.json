@@ -1,0 +1,227 @@
+{
+  "readme-00": {
+    "id": "readme-00",
+    "title": "README — intro",
+    "text": "<div align=\"center\"> <img src=\"https://usetheo.dev/logo.png\" alt=\"Theo RAG\" width=\"128\" height=\"128\" /> # Theo RAG **Drop documents in. Get cited answers out.** The open-source RAG engine for TypeScript — ingest, retrieve, and answer with citations over a clean REST API. Self-hosted on **your** Postgres, **your** LLM key. No proprietary vector database. No vendor lock-in. Apache-2.0. [![License](https://img.shields.io/badge/license-Apache--2.0-7C3AED?style=flat-square)](./LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![Tests](https://img.shields.io/badge/tests-1080%2B%20passing-brightgreen?style=flat-square)](#testing) [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org) [![Postgres](https://img.shields.io/badge/Postgres-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector) [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api) [![Status](https://img.shields.io/badg"
+  },
+  "readme-01": {
+    "id": "readme-01",
+    "title": "Why Theo RAG?",
+    "text": "## Why Theo RAG? Building retrieval-augmented generation in-house means stitching together a loader, a chunker, an embedder, a vector store, a retriever, a reranker, an LLM client, an async ingest queue, idempotency, webhooks, and citation tracking — and then keeping all of it correct. Managed RAG APIs solve that, but they take your data, lock you to their stack, and bill per call. **Theo RAG gives you the whole pipeline as code you own.** Point it at a Postgres database, give it an OpenAI key, and you have a production-shaped RAG service — the same one you'd pay a SaaS for — running on your own infrastructure. ```bash # Ingest a document curl -X POST http://localhost:8787/v1/documents/raw \\ -H \"Content-Type: application/json\" \\ -d '{\"collection_id\":\"col_abc\",\"name\":\"refunds.md\",\"content\":\"Refunds are issued within 14 days...\"}' # Ask a question — get an answer with citations back to the source chunks curl -X POST http://localhost:8787/v1/answers \\ -H \"Content-Type: application/json\" \\ -d '{\"collection_id\":\"col_abc\",\"question\":\"How long do refunds take?\"}' ``` ```json { \"answer\": \"Refunds are issued within 14 days of the request.\", \"citations\": [{ \"document_id\": \"doc_xyz\", \"chunk_i"
+  },
+  "readme-02": {
+    "id": "readme-02",
+    "title": "Features",
+    "text": "## Features - **End-to-end pipeline** — `ingest → parse → chunk → embed → store → retrieve → answer`, every stage swappable. - **Three retrieval strategies** — dense **vector** (pgvector HNSW cosine), lexical **keyword** (Postgres full-text search), and **hybrid** (Reciprocal Rank Fusion). - **Citations by default** — every answer maps back to the exact chunks it used. No black-box generation. - **Streaming answers** — token-by-token via Server-Sent Events for responsive UIs. - **Self-reflective answers (Self-RAG)** — opt-in `self_check` grades each answer's groundedness against its sources, populates `confidence` (`high`/`medium`/`low`), and regenerates once when ungrounded. Zero new dependencies. - **Corrective retrieval (CRAG)** — opt-in `corrective` gates retrieved-chunk relevance and, when it's too thin, rewrites the query and re-retrieves once before generating. Bounded, fail-soft, no external search. - **Evaluation harness** — `recall@k` / `MRR` / `faithfulness` over a gold-labeled set, comparing baseline vs `self_check` vs `corrective` so quality features earn their cost with numbers, not vibes. - **Reranking** — pluggable cross-encoder interface (local Hugging Face transfo"
+  },
+  "readme-03": {
+    "id": "readme-03",
+    "title": "Quickstart",
+    "text": "## Quickstart Theo RAG runs on Node ≥ 20 and any Postgres with `pgvector`. It is **pre-release and not yet on npm** — run it from source. ```bash # 1. Clone git clone https://github.com/usetheodev/theo-rag.git cd theo-rag pnpm install # 2. Start Postgres + pgvector pnpm compose:up # docker compose up -d pgvector (ankane/pgvector:v0.5.1) # 3. Apply the schema (creates the vector extension + tables) export THEORAG_PG_URI=postgresql://therag:therag@localhost:5432/therag pnpm --filter @usetheo/rag run db:push # 4. Start the API and the ingest worker (two terminals) export OPENAI_API_KEY=sk-... # used for embeddings + answers # (optional) export THEORAG_API_KEY=sk-... to require Bearer auth. With no key # set, the server boots in single-\"default\"-workspace dev mode — no cross-tenant # surface exists, so there is nothing to fail-closed against. pnpm --filter @usetheo/rag-api start # → http://localhost:8787 pnpm --filter @usetheo/rag-api worker # async document ingest ``` Now drive it end to end: ```bash # Create a collection curl -X POST http://localhost:8787/v1/collections \\ -H \"Content-Type: application/json\" \\ -d '{\"name\":\"handbook\"}' # → { \"id\": \"col_abc...\", \"name\": \"handbook\", ... "
+  },
+  "readme-04": {
+    "id": "readme-04",
+    "title": "Behind the Theo platform edge (Level-2 Model B)",
+    "text": "## Behind the Theo platform edge (Level-2 Model B) Theo RAG runs standalone (above) **and** as a graduated **Level-2 (Model B)** capability behind the unified Theo edge, reachable at **`/v1/rag/*`** with per-tenant isolation: the edge's ForwardAuth broker mints a per-request per-tenant key, so the customer key never reaches this service. Per-verb scopes — `rag:read` / `rag:write` / `rag:delete` (+ `rag:admin` for key lifecycle) — are enforced on every route. The end-to-end integration story (M10–M20) is in [`ROADMAP-edge-integration.md`](./ROADMAP-edge-integration.md); the Model-B decision + the 6-invariant closure is [ADR 0005](.claude/knowledge-base/adrs/0005-model-b-level-2-graduation.md)."
+  },
+  "readme-05": {
+    "id": "readme-05",
+    "title": "REST API",
+    "text": "## REST API Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/) spec at `GET /v1/openapi.json`. **39 endpoints** across collections, documents, chunks, elements, retrieval, answers, webhooks, API keys, members, and analytics — plus health and spec. <details open> <summary><b>Collections</b> — isolated document namespaces</summary> | Method | Endpoint | Description | |---|---|---| | `POST` | `/v1/collections` | Create a collection | | `GET` | `/v1/collections` | List collections (offset pagination) | | `GET` | `/v1/collections/:id` | Get one | | `PATCH` | `/v1/collections/:id` | Update | | `DELETE` | `/v1/collections/:id` | Delete (cascades to documents, chunks, embeddings) | </details> <details> <summary><b>Documents</b> — ingest, manage, and re-process sources</summary> | Method | Endpoint | Description | |---|---|---| | `POST` | `/v1/documents/raw` | Ingest raw text / Markdown / HTML | | `POST` | `/v1/documents/url` | Ingest from a URL (SSRF-guarded, DNS-pinned) | | `POST` | `/v1/documents` | Upload a file (multipart) | | `GET` | `/v1/documents` | List (`?collection_id=` filter, pagination) | | `GET` | `/v1/documents/:id` | Get one | "
+  },
+  "readme-06": {
+    "id": "readme-06",
+    "title": "TypeScript SDK",
+    "text": "## TypeScript SDK `@usetheo/rag-sdk` is a hand-written, **zero-runtime-dependency** client for the `/v1` API. Resource namespaces mirror the REST surface, errors map to a typed hierarchy, list endpoints auto-paginate, and `answers.stream()` is an `AsyncIterable` you can `for await` over. ```ts import { RagClient } from '@usetheo/rag-sdk'; const theo = new RagClient({ apiKey: process.env.THEORAG_API_KEY, baseURL: 'http://localhost:8787' }); // Cited answer — opt into the quality flags as needed. const answer = await theo.answers.create({ collection_id: 'col_abc', question: 'How long do refunds take?', self_check: true, // populate `confidence` corrective: true, // relevance-gate + query-rewrite }); console.log(answer.answer, answer.confidence, answer.citations); // Stream tokens as they arrive. for await (const delta of theo.answers.stream({ collection_id: 'col_abc', question: 'Refund window?' })) { if (delta.type === 'delta') process.stdout.write(delta.text); } // Auto-paginate — the cursor is handled for you. for await (const doc of await theo.documents.list({ collection_id: 'col_abc' })) { console.log(doc.id, doc.name); } ``` Typed errors let you branch on failure precisely — `Au"
+  },
+  "readme-07": {
+    "id": "readme-07",
+    "title": "Use it as a library",
+    "text": "## Use it as a library Prefer to embed RAG primitives directly in your app instead of running a server? `@usetheo/rag` ships every stage as a composable factory behind a Dependency-Inversion interface — swap any piece (loader, chunker, embedder, retriever, reranker, LLM) without touching the rest. ```ts import { Pool } from 'pg'; import { createUnpdfLoader } from '@usetheo/rag/loaders'; import { createTiktokenTokenizer, createRecursiveCharacterChunker } from '@usetheo/rag/chunkers'; import { createOpenAIEmbedder } from '@usetheo/rag/embedders'; import { createVectorRetriever } from '@usetheo/rag/retrievers'; import { createOpenAILlmProvider } from '@usetheo/rag/llm-providers'; import { createAnswerPipeline } from '@usetheo/rag/pipeline'; const pool = new Pool({ connectionString: process.env.THEORAG_PG_URI }); const tokenizer = createTiktokenTokenizer(); // The OpenAI embedder reads OPENAI_API_KEY from the environment. const embedder = createOpenAIEmbedder({ model: 'text-embedding-3-small' }); const pipeline = createAnswerPipeline({ pool, loader: createUnpdfLoader(), chunker: createRecursiveCharacterChunker({ tokenizer, chunkSize: 512, chunkOverlap: 64 }), embedder, retriever: creat"
+  },
+  "readme-08": {
+    "id": "readme-08",
+    "title": "The RAG pipeline",
+    "text": "## The RAG pipeline Every stage has multiple implementations and a stub for fast, deterministic tests. | Stage | Implementations | |---|---| | **Loaders** | Plain text · Markdown (`remark`) · HTML (`rehype`) · PDF (`unpdf`) | | **Chunkers** | Recursive-character · Heading-aware · tiktoken token counting | | **Embedders** | OpenAI (`text-embedding-3-small` / `-large`) · deterministic stub | | **Retrievers** | Vector (pgvector HNSW) · Keyword (Postgres FTS) · Hybrid (RRF) + Mongo-style metadata filters (`$eq $gt $gte $lt $lte $in $and`) | | **Rerankers** | Local cross-encoder (Hugging Face transformers, opt-in) · passthrough stub | | **Graders** | LLM groundedness + relevance grader (Self-RAG / CRAG) · deterministic stub | | **Query rewriters** | LLM query transform for corrective re-retrieval · deterministic stub | | **LLM providers** | OpenAI chat (streaming + non-streaming) · deterministic stub | The stub providers mean you can run the **entire pipeline with zero external calls** in unit tests — real OpenAI and real pgvector are reserved for integration tests."
+  },
+  "readme-09": {
+    "id": "readme-09",
+    "title": "Scanned / image-only PDFs (`ocr_gap`)",
+    "text": "### Scanned / image-only PDFs (`ocr_gap`) The default PDF loader (`unpdf`) reads the **text layer**. An **image-only / scanned PDF** has no text layer, so it would otherwise ingest as a near-empty document (just the title). Instead of that silent false success, ingest flags such a document with `metadata.ocr_gap = true` (a server-authoritative signal) and emits a structured `[ingest] ocr_gap detected …` log. Detection is a chars-per-page heuristic — conservative by default, tunable with `THEORAG_OCR_GAP_CHARS_PER_PAGE`. **Remediation — the docling-OCR opt-in:** to actually extract a scanned PDF's body, run an external [`docling-serve`](https://github.com/docling-project/docling-serve) (OCR-capable), point the API at it with `THEORAG_DOCLING_URL`, and re-ingest the document with `ingest_mode=hi_res`. The PDF then routes to docling (which OCRs image-only pages); a docling failure degrades fail-soft to the default path — a document is never lost."
+  },
+  "readme-10": {
+    "id": "readme-10",
+    "title": "Architecture",
+    "text": "## Architecture A pnpm monorepo with a clean dependency direction: the API depends on the library; the library depends on nothing outward-facing; the SDK is a standalone client that talks to the API only over HTTP (zero runtime dependencies). ``` packages/ ├── core/ @usetheo/rag — the engine (library) │ └── src/ │ ├── contract/ Zod schemas + interfaces (the shared contract) │ ├── domain/ │ │ ├── loaders/ txt · markdown · html · pdf │ │ ├── chunkers/ recursive · heading-aware · tokenizer │ │ ├── embedders/ openai · stub │ │ ├── retrievers/ vector · keyword · hybrid · filter-composer │ │ ├── rerankers/ local cross-encoder · stub │ │ ├── graders/ groundedness + relevance grader (Self-RAG/CRAG) · stub │ │ ├── query-rewriter/ corrective query transform · stub │ │ ├── llm-providers/ openai · stub │ │ ├── pipeline/ ingest · query · answer · answerStream (+ self_check/corrective) │ │ └── eval/ recall@k · MRR · faithfulness Evaluator │ └── infrastructure/ │ └── db/ Drizzle schema + migrations (pgvector) │ ├── api/ @usetheo/rag-api — the REST server │ └── src/ │ ├── server/ Hono app · handlers · auth · rate-limit · stores │ ├── server.ts HTTP entrypoint (port 8787) │ └── worker.ts async inge"
+  },
+  "readme-11": {
+    "id": "readme-11",
+    "title": "Comparison",
+    "text": "## Comparison How Theo RAG positions against direct alternatives in the RAG-engine space: | | **Theo RAG** | Ragie | R2R | Morphik | LlamaCloud | |---|---|---|---|---|---| | Open source | ✅ Apache-2.0 | ❌ | ✅ | ✅ | ❌ | | Self-hosted | ✅ | ❌ (managed) | ✅ | ✅ | ❌ (managed) | | Primary language | **TypeScript** | — (closed API) | Python | Python | Python / TS SDK | | Default vector store | Postgres + pgvector | proprietary | Postgres + pgvector | Postgres | LlamaCloud | | REST API | ✅ | ✅ | ✅ | ✅ | ✅ | | Cited answers | ✅ | ✅ | ✅ | ✅ | ✅ | | Hybrid retrieval | ✅ vector + keyword + RRF | ✅ | ✅ | ✅ | ✅ | | Streaming (SSE) | ✅ | ✅ | partial | — | ✅ | | Webhooks + DLQ | ✅ HMAC | ✅ | — | — | callbacks | | Multi-tenant isolation | ✅ workspace · 404 cross-tenant | ✅ partitions | ✅ collections | ✅ per-app DB | ✅ org / project | | Role-based access control | ✅ owner / admin / member | ❌ | ✅ owner / member ¹ | partial ² | partial · admin / viewer | | API-key auth (hashed at rest) | ✅ SHA-256 | ✅ · n/d ³ | ✅ bcrypt | ✅ JWT-URI | ✅ · n/d ³ | | No proprietary infra | ✅ any Postgres | ❌ | ✅ | ✅ | ❌ | <sub>Best-effort comparison from public documentation as of June 2026. Theo RAG is the TypeScript-"
+  },
+  "readme-12": {
+    "id": "readme-12",
+    "title": "Testing",
+    "text": "## Testing ```bash pnpm test # contract + unit tests (no external services) pnpm test:integration # against a real ankane/pgvector:v0.5.1 container pnpm typecheck # strict TypeScript, zero errors pnpm lint # ESLint, zero warnings ``` | Metric | Value | |---|---| | Tests | **1080+** across 180+ test files (core 433 · api 598 · sdk 52) | | Integration | run against **real pgvector** (not mocked) | | Test layers | contract (Zod) · unit · integration · dogfood (real HTTP scenarios) | | Type safety | TypeScript `strict`, end-to-end | Integration tests exercise the engine against a real Postgres + pgvector container, and dogfood scenarios drive the live HTTP server — because passing unit tests prove logic, not a working system."
+  },
+  "readme-13": {
+    "id": "readme-13",
+    "title": "Answer quality",
+    "text": "## Answer quality The biggest failure mode of production RAG is a confident answer built on thin or irrelevant retrievals. Theo RAG ships two opt-in defenses as injectable pipeline stages (no graph framework, **zero new runtime dependencies**) that compose on both `/v1/answers` and `/v1/answers/stream`: - **`self_check` (Self-RAG)** — after generation, an LLM grader judges whether the answer is *grounded* in the retrieved chunks. The verdict populates `Answer.confidence` (`high` grounded · `medium` after one regeneration · `low` still ungrounded), and an ungrounded answer is regenerated **once** before being flagged. You get a trust signal you can act on, not a silent hallucination. - **`corrective` (CRAG)** — *before* generation, a relevance gate judges whether the retrieved chunks actually answer the question. If they don't, an LLM rewrites the query and the pipeline re-retrieves **once**, then generates from the improved set. Bounded (one rewrite), fail-soft (a grader/rewriter error keeps the original chunks — corrective never fails the answer), and entirely in-corpus (the web-search fallback is a deliberately deferred next step). ```bash curl -X POST http://localhost:8787/v1/an"
+  },
+  "readme-14": {
+    "id": "readme-14",
+    "title": "Evaluation harness",
+    "text": "## Evaluation harness Answer-quality features (`self_check`, `corrective`) earn their latency/cost only if they measurably raise grounded-answer rate. The eval harness turns \"feels better\" into numbers: ```bash pnpm --filter @usetheo/rag eval # scores baseline vs self_check vs corrective ``` It scores any set of pipeline configs over a gold-labeled question set, reporting: | Metric | What it measures | Deterministic | |---|---|---| | **recall@k** | fraction of gold chunks retrieved in the top-k | yes | | **MRR** | reciprocal rank of the first gold chunk | yes | | **faithfulness** | grounded-answer rate via the `Grader` port (M0) | no (LLM-graded) | The `runEvaluation(dataset, configs, deps)` API (`@usetheo/rag/eval`) injects each config's `retrieve` (and optional `answer`) fn — so the same harness runs deterministic stubs in CI and live retrieve/answer fns against a real corpus. The bundled `pnpm eval` run uses **rigged demonstration fixtures** that prove the harness detects + reports a recall difference and the metric math is correct — it is **not** a production quality measurement (that needs the live mode against a labeled corpus)."
+  },
+  "readme-15": {
+    "id": "readme-15",
+    "title": "Roadmap",
+    "text": "## Roadmap Theo RAG is built milestone-by-milestone toward feature parity with managed RAG APIs. | Area | Status | |---|---| | Collections + Postgres persistence | **Shipped** | | Documents + async ingest worker | **Shipped** | | Vector retrieval (pgvector HNSW) | **Shipped** | | Keyword + hybrid retrieval (RRF) | **Shipped** | | Reranking interface | **Shipped** | | Full RAG answers + citations | **Shipped** | | Streaming answers (SSE) | **Shipped** | | Self-RAG groundedness self-check (`self_check` → confidence) | **Shipped** | | CRAG corrective retrieval (relevance-gate + query-rewrite) | **Shipped** | | Evaluation harness (recall@k · MRR · faithfulness) | **Shipped** | | Metadata-filter parity (`$ne`/`$nin`/`$or`/`$not`, NULL-safe) | **Shipped** | | Privacy-first query analytics (`GET /v1/analytics`) | **Shipped** | | Webhooks (HMAC + retries + DLQ) | **Shipped** | | Document content + summary endpoints | **Shipped** | | API-key auth (SHA-256 hashed) + key management endpoints | **Shipped** | | Multi-tenant workspace isolation (IDOR-closed, OWASP A01) | **Shipped** | | Members + roles (RBAC: owner / admin / member) | **Shipped** | | Typed TypeScript SDK (`@usetheo/rag-sdk`) | *"
+  },
+  "readme-16": {
+    "id": "readme-16",
+    "title": "Status",
+    "text": "## Status > **Pre-release** (`v0.0.0-rc.38`). The engine is feature-complete for the core > ingest → retrieve → answer flow — with multi-tenant workspaces, members, and > role-based access control, a self-reflective + corrective answer-quality layer > (`self_check` / `corrective`), a built-in evaluation harness, and a typed > zero-dependency SDK — and validated against real Postgres + OpenAI. It is > **not yet published to npm** — run from source or Docker. We don't claim it ready for > production yet: that bar stays unchecked until backed by sustained real-world usage evidence."
+  },
+  "readme-17": {
+    "id": "readme-17",
+    "title": "Contributing",
+    "text": "## Contributing ```bash git clone https://github.com/usetheodev/theo-rag.git cd theo-rag pnpm install pnpm compose:up # start pgvector pnpm test ``` Issues, PRs, and feedback are all welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the development workflow and the note on pgvector index DDL."
+  },
+  "readme-18": {
+    "id": "readme-18",
+    "title": "License",
+    "text": "## License [Apache-2.0](./LICENSE) — Copyright 2026 [usetheo.dev](https://usetheo.dev). See [NOTICE](./NOTICE) for third-party attributions. <div align=\"center\"> **If Theo RAG is useful to you, [give it a ⭐](https://github.com/usetheodev/theo-rag) — it's the signal that keeps the project moving.** [![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.usetheo.dev/) [![X](https://img.shields.io/badge/X-@usetheodev-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/usetheodev) [![LinkedIn](https://img.shields.io/badge/LinkedIn-usetheodev-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://linkedin.com/company/usetheodev) **Part of [Theo](https://usetheo.dev) — the open platform for AI agents.** </div>"
+  },
+  "contributing-00": {
+    "id": "contributing-00",
+    "title": "CONTRIBUTING — intro",
+    "text": "# Contributing to TheoRag (`@usetheo/rag`) Notes for human contributors and downstream maintainers. The full cycle-based engineering contract lives in [`CLAUDE.md`](./CLAUDE.md) and the rules under [`.claude/rules/`](./.claude/rules/). This file documents only what a contributor needs to know hands-on."
+  },
+  "contributing-01": {
+    "id": "contributing-01",
+    "title": "pgvector index DDL — drizzle-kit limitation",
+    "text": "## pgvector index DDL — drizzle-kit limitation `drizzle-kit push` does NOT natively emit pgvector index DDL (HNSW, IVFFlat). The HNSW index `embeddings_vector_hnsw` is declared as a manual `CREATE INDEX IF NOT EXISTS` appended to the migration SQL at [`src/vectorstore/migrations/0000_striped_bloodstorm.sql`](./src/vectorstore/migrations/0000_striped_bloodstorm.sql) (lines 92-93). A fresh test environment that applies the schema via `npm run db:push` ends up WITHOUT the HNSW index because drizzle-kit's diff engine cannot read or emit `USING hnsw (vector vector_cosine_ops)`. Tests that depend on planner HNSW selection (notably the `integration_uses_hnsw_index_under_seqscan_off` scenario in `tests/integration/retrievers/vector-retriever.integration.test.ts`) MUST call the helper `ensureHnswIndex(pool)` from [`tests/integration/_helpers/db.ts`](./tests/integration/_helpers/db.ts) before seeding: ```ts import { ensureHnswIndex } from '../_helpers/db.js'; // In your integration test before the corpus is seeded: await ensureHnswIndex(pool); ``` The helper executes `CREATE INDEX IF NOT EXISTS embeddings_vector_hnsw ON embeddings USING hnsw (vector vector_cosine_ops)`. Idempotent, cheap, an"
+  },
+  "security-01": {
+    "id": "security-01",
+    "title": "Supported versions",
+    "text": "## Supported versions Theo Rag is **pre-release**. Security fixes land on the latest published version only; there are no maintained backport branches yet. That will change when the project cuts `v1.0.0`."
+  },
+  "security-02": {
+    "id": "security-02",
+    "title": "Reporting a vulnerability",
+    "text": "## Reporting a vulnerability **Please do not open a public issue for a security problem.** Report it through GitHub's private vulnerability reporting on this repository (**Security → Report a vulnerability**), which opens a channel visible only to the maintainers. Include, as far as you can determine them: - what the issue is and which component it affects (core, REST API, worker, MCP server, SDK, Docker image); - a reproduction — the smallest sequence of calls or configuration that triggers it; - the impact you believe it has (data exposure across which boundary, privilege gained, and by whom); - the version, commit, or image digest you tested. `GET /v1/version` reports the deployed commit. We will acknowledge the report and tell you whether we can reproduce it. If we can, we will agree a disclosure timeline with you before publishing. If we cannot, we will say so and explain what we tried rather than letting the report go quiet."
+  },
+  "security-03": {
+    "id": "security-03",
+    "title": "What is in scope",
+    "text": "## What is in scope The boundaries this project is responsible for enforcing: - **Workspace isolation** — a credential bound to one workspace reading or writing another's collections, documents, chunks, or elements. Cross-workspace access is expected to return 404, not 403: the existence of another tenant's object is itself information. - **Per-verb scope enforcement** — `rag:read` / `rag:write` / `rag:delete` on data routes and `rag:admin` on the key lifecycle. A key holding one verb must not reach another. - **Anti-escalation on minting** — `rag:platform-admin` implies `rag:admin` and never a data scope. A plain admin key must not be able to mint `rag:platform-admin`, nor mint for a workspace it does not own. A minted data key is pinned to role `member` and must never reach the workspace-management surfaces (`/v1/api_keys`, `/v1/members`). - **The single-use admin bootstrap** — `THEORAG_ADMIN_BOOTSTRAP_TOKEN` authenticates as a synthetic platform-admin **only** while `admin_bootstrap.consumed = false`. The consume-first flip is a compare-and-set; two concurrent bootstrap mints must yield exactly one success. - **Fail-closed credential resolution** — with `THEORAG_REQUIRE_CREDENTI"
+  },
+  "security-04": {
+    "id": "security-04",
+    "title": "What is out of scope",
+    "text": "## What is out of scope - The security of *your* Postgres deployment, network, or reverse proxy. - Denial of service through resource exhaustion on a self-hosted instance you control. - Anything requiring an already-compromised host or database superuser. - The `THEORAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true` mode. It is named that way on purpose: it runs without persistence and, without a credential configured, resolves a default owner principal. It is a local-development affordance and is not a supported deployment posture. - Findings from an automated scanner with no demonstrated exploit path — we will read them, but a report without a reproduction is triaged as a bug, not a vulnerability."
+  },
+  "security-05": {
+    "id": "security-05",
+    "title": "A note on ingested content",
+    "text": "## A note on ingested content Theo Rag indexes what you send it and answers from what it indexed. It does not classify document contents for sensitivity, and retrieval does not re-check the trustworthiness of a chunk before it reaches the model. Treat an index as being as sensitive — and as trusted — as the most sensitive and least trustworthy document written into it."
+  },
+  "code_of_conduct-01": {
+    "id": "code_of_conduct-01",
+    "title": "Our pledge",
+    "text": "## Our pledge We as members, contributors, and maintainers pledge to make participation in this project a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, religion, or sexual identity and orientation. We pledge to act in ways that contribute to an open, welcoming, diverse, inclusive, and healthy community."
+  },
+  "code_of_conduct-02": {
+    "id": "code_of_conduct-02",
+    "title": "Our standards",
+    "text": "## Our standards Behavior that builds this community: - Being kind and empathetic toward other people. - Respecting differing opinions, viewpoints, and experiences. - Giving and accepting constructive feedback gracefully. - Owning mistakes, apologizing to those affected, and learning from them. - Optimizing for what is best for the community, not just for ourselves. Behavior that is not acceptable: - Sexualized language or imagery, and sexual attention or advances of any kind. - Trolling, insulting or derogatory comments, and personal or political attacks. - Public or private harassment. - Publishing others' private information — a physical or email address, for instance — without their explicit permission. - Other conduct that could reasonably be considered inappropriate in a professional setting."
+  },
+  "code_of_conduct-03": {
+    "id": "code_of_conduct-03",
+    "title": "Enforcement responsibilities",
+    "text": "## Enforcement responsibilities Maintainers are responsible for clarifying and enforcing these standards, and will take fair corrective action in response to behavior they deem inappropriate, threatening, offensive, or harmful. Maintainers have the right to remove, edit, or reject comments, commits, code, issues, and other contributions that are not aligned with this Code of Conduct, and will communicate the reasons when doing so."
+  },
+  "code_of_conduct-04": {
+    "id": "code_of_conduct-04",
+    "title": "Scope",
+    "text": "## Scope This Code of Conduct applies in all project spaces, and also when an individual is officially representing the project in public spaces."
+  },
+  "code_of_conduct-05": {
+    "id": "code_of_conduct-05",
+    "title": "Enforcement",
+    "text": "## Enforcement Report abusive, harassing, or otherwise unacceptable behavior to the maintainers through GitHub's private reporting on this repository. All complaints will be reviewed and investigated promptly and fairly. Maintainers must respect the privacy and security of the reporter."
+  },
+  "code_of_conduct-06": {
+    "id": "code_of_conduct-06",
+    "title": "Attribution",
+    "text": "## Attribution Adapted from the [Contributor Covenant](https://www.contributor-covenant.org/), version 2.1, available at https://www.contributor-covenant.org/version/2/1/code_of_conduct.html."
+  },
+  "cd-pipeline-playbook-00": {
+    "id": "cd-pipeline-playbook-00",
+    "title": "cd-pipeline-playbook — intro",
+    "text": "# Esteira de CI/CD do theo-rag > Estado real em **2026-07-28**, verificado contra os arquivos em `.github/workflows/` e > contra runs de verdade — cada número aqui tem um run ou um comando por trás. > > **Este documento substitui integralmente a versão anterior**, que descrevia um deploy > *push* por SSH removido em CM7/F3 e ensinava a provisionar `DEV_SSH_KEY` num repositório > destinado a ser público. Aquele padrão não existe mais; ver § Histórico no fim."
+  },
+  "cd-pipeline-playbook-01": {
+    "id": "cd-pipeline-playbook-01",
+    "title": "O mapa",
+    "text": "## O mapa Sete workflows ativos, um inativo. Nada aqui faz deploy — ver § Deploy. | Workflow | Dispara em | O que garante | |---|---|---| | `ci` | PR → `develop`/`main` · push `develop` | build → **lint** → typecheck → testes, em 3 jobs | | `integration` job `integration` | idem | suíte de integração contra Postgres real | | `integration` job `integration-live` | **schedule 03:00 UTC · dispatch** | o mesmo, com provedor real | | `security-sast` | PR → `develop`/`main` · push `develop` | semgrep (TypeScript + OWASP Top Ten) | | `actionlint` | push · PR · dispatch | os próprios workflows + shellcheck dos blocos `run:` | | `publish` | push `develop` · tag `v*` | imagem em `ghcr.io/usetheoai/theo-rag` | | `publish-npm` | tag `v*` · dispatch | os 3 pacotes no npm, por OIDC | | `build-publish` | `workflow_call` | reusable **vendorizado** — chamado por `publish` | | `eval.yml.reference` | — | **inativo**, ver § Eval | Frota: **`blacksmith-8vcpu-ubuntu-2404`**, label literal em todos. Verificação que vale (`conclusion` não prova frota): ```bash gh api repos/usetheoai/theo-rag/actions/runs/<id>/jobs --jq '.jobs[].runner_name' # preenchido com blacksmith-* = servido; vazio por >5 min = a lab"
+  },
+  "cd-pipeline-playbook-02": {
+    "id": "cd-pipeline-playbook-02",
+    "title": "Os dois gatilhos, e por que não é redundância",
+    "text": "## Os dois gatilhos, e por que não é redundância `pull_request` **e** `push` em `develop` cobrem coisas diferentes: o de PR mata o defeito antes de entrar no trunk; o de push pega o que só existe **depois** do merge — dois PRs verdes isoladamente que se quebram juntos. `push` é `[develop]`, **não** `[develop, main]`. `main` só avança pelo merge do PR de release, e esse PR já disparou os gates pelo `pull_request` — repetir no push que o carrega é o mesmo trabalho duas vezes numa frota cobrada por minuto. Todos os gates têm `concurrency` chaveada pela **branch**, não por `github.ref`. Um push em `develop` e o PR do mesmo commit carregam `github.ref` diferentes (`refs/heads/develop` vs `refs/pull/N/merge`), caem em grupos distintos e **ambos rodam**. `head.ref` (PR) e `ref_name` (push) resolvem ambos para `develop`, então o PR cancela o push."
+  },
+  "cd-pipeline-playbook-03": {
+    "id": "cd-pipeline-playbook-03",
+    "title": "`ci` — a ordem dos passos não é estética",
+    "text": "## `ci` — a ordem dos passos não é estética ``` Install → Build → Lint → Typecheck → Test ``` **Build antes de Lint e de Typecheck.** As regras `@typescript-eslint/no-unsafe-*` são *type-aware*; num checkout limpo, sem `dist/`, os imports entre pacotes do workspace resolvem para `any` e disparam sozinhas em código intocado. O `theo-memory` mediu isso (run 30306550640: 14 erros que desaparecem ao mover o Lint para depois do Build). O mesmo vale para o typecheck: `@usetheo/rag-mcp` consome os `.d.ts` publicados de `@usetheo/rag-sdk` a partir de `dist/`, e sem eles o `tsc` emite 12× TS2307. Três jobs, separados de propósito: | Job | Por que é próprio | |---|---| | `packages` | build + lint + typecheck + testes de todos os pacotes | | `dependencies` | `test:deps` — dev-vs-prod. **Nenhum outro passo enxerga** esse defeito: todo comando acima resolve módulos pelo workspace do pnpm, onde uma devDependency sempre resolve | | `packaging` | `test:pack` — empacota, instala num diretório **fora** da árvore e importa. Pega o que o linter estático não pode: subárvores de `await import()` e falhas que só aparecem quando o artefato deixa o workspace | `packages/api` precisa de `NODE_OPTIONS=--max-"
+  },
+  "cd-pipeline-playbook-04": {
+    "id": "cd-pipeline-playbook-04",
+    "title": "`integration` — dois jobs, dois custos",
+    "text": "## `integration` — dois jobs, dois custos O job barato roda em todo PR/push com Postgres real e **sem chave de provedor**. O caro roda só no noturno e sob demanda. A separação aqui **não é por custo** (diferente do `theo-memory`): medido, `grep OPENAI` nos workflows volta vazio e todo teste que toca a chave ou a estuba, ou a anula, ou se auto-pula. A razão é **cobertura**: quatro arquivos têm `it.skipIf(!OPENAI_API_KEY)` e não rodavam em lugar nenhum — passar por *skip* é o pior verde que existe. O `integration-live` é o único ambiente onde eles chegam a executar, e é também o único que roda `pnpm -r test:integration` (o job barato cobre só `@usetheo/rag-api`). **Limitação declarada:** o pacote `@usetheo/rag` (core) tem 50 arquivos / 317 testes de integração que **não** estão no gate bloqueante. A suíte não foi verificada (uma execução local deu inconclusiva por credencial do experimento), e promover suíte não verificada a gate bloqueante fabrica um gate cronicamente vermelho — que é um gate que ninguém lê. Postgres usa **porta efêmera** (`ports: [5432]`, não `5432:5432`) e a URI é resolvida em runtime por `job.services.postgres.ports['5432']`."
+  },
+  "cd-pipeline-playbook-05": {
+    "id": "cd-pipeline-playbook-05",
+    "title": "`publish` — imagem",
+    "text": "## `publish` — imagem ``` push develop → build → Trivy (CRITICAL/HIGH) → ghcr.io/usetheoai/theo-rag:develop (+ :develop-<sha>) tag v* → :X.Y.Z :X.Y :latest + SBOM + SLSA + cosign keyless ``` `publish.yml` é um caller fino do `build-publish.yml` **vendorizado**. A cópia existe porque reusable privado é *same-owner-only*: o original vive em `usetheodev/theo`, e ao migrar para `usetheoai` a chamada morreria no **parse** (`workflow was not found`), sem criar job algum. `tests/integration/publish-workflow.test.ts` trava a referência; o gatilho de remoção é a migração do `theo` para `usetheoai`. Três inputs cujo default importa: - **`platforms`** default `linux/amd64` — o setup do QEMU é **condicional** e nem roda. arm64 sai por emulação, o que multiplica o tempo; quem chama decide onde vale. - **`attest`** separado de `sign`. Enquanto eram a mesma manopla, assinar exigia pagar SBOM + provenance `mode=max`, e por isso só release era assinado — deixando **`:develop`, que é o que o host de fato puxa, sem assinatura nenhuma**. A garantia existia num canal diferente do que roda. Separados, dá para assinar sempre e atestar só onde a auditoria consome. *(Hoje `publish.yml` passa `attest` só em"
+  },
+  "cd-pipeline-playbook-06": {
+    "id": "cd-pipeline-playbook-06",
+    "title": "`publish-npm` — três pacotes, por OIDC",
+    "text": "## `publish-npm` — três pacotes, por OIDC | Pacote | Diretório | Formato publicado | |---|---|---| | `@usetheo/rag` | `packages/core` | TypeScript de `src/` | | `@usetheo/rag-sdk` | `packages/sdk` | `dist/` compilado | | `@usetheo/rag-mcp` | `packages/mcp` | `dist/` compilado + binário `theo-rag-mcp` | **Sem segredo no caminho de publicação** — trusted publishing por OIDC, registrado em npmjs.com por pacote, apontando para `usetheoai/theo-rag` + `.github/workflows/publish-npm.yml`. Quatro decisões que existem por defeito medido: **1. `pnpm pack`, não `npm pack`.** `@usetheo/rag-sdk` depende de `@usetheo/rag` por `workspace:*`. Medido: ``` npm pack → tarball com \"@usetheo/rag\": \"workspace:*\" ← ninguém instala pnpm pack → tarball com \"@usetheo/rag\": \"0.0.0-rc.0\" ← correto ``` `workspace:` é protocolo do pnpm; o npm não resolve e o `npm install` do consumidor morre. O passo empacota **uma vez** e verifica **o mesmo tarball que publica**, com asserção explícita de que nenhum `workspace:` sobreviveu. **2. Pack primeiro, publica o tarball.** Os três pacotes têm `prepublishOnly` que aborta com *\"Refusing to publish from a working tree\"* (guard deliberado, `647afc9f`). Publicar um tarball "
+  },
+  "cd-pipeline-playbook-07": {
+    "id": "cd-pipeline-playbook-07",
+    "title": "Deploy — é PULL, e não mora neste repositório",
+    "text": "## Deploy — é PULL, e não mora neste repositório **Nenhum workflow aqui faz deploy.** O `publish` publica a imagem; um reconciliador com timer systemd no host converge para a tag `:develop` a cada 5 min. **O contrato entre os dois lados é uma coisa só: a tag da imagem.** Nada mais. A operação vive em `theo-workspace/dev/theo-rag/` — repositório privado, fora deste. Isso é regra, não organização: um repositório publicável não deve conter IP, caminho, usuário, topologia nem chave SSH. O job `deploy-dev` que fazia SSH com `secrets.DEV_SSH_KEY` foi removido em CM7/F3, e `publish-workflow.test.ts` trava a remoção — ele **falha** se `DEV_SSH_KEY`, `ssh-keyscan` ou `deploy-dev.sh` reaparecerem no workflow. O reconciliador converge em **três eixos**, e cada um existe por um caso medido: 1. **Versão** — a `org.opencontainers.image.revision` do container em execução. 2. **Worker** — `running` **e** `RestartCount` estável numa janela. O worker não tem superfície HTTP, então crash-loop é invisível ao health da API: ele reiniciou **3342 vezes** enquanto todo deploy reportava verde. 3. **Health** — `/v1/healthz` (liveness) **e** `/v1/healthz/ready` (readiness). Mais a **proveniência**: `/v1/vers"
+  },
+  "cd-pipeline-playbook-08": {
+    "id": "cd-pipeline-playbook-08",
+    "title": "Endpoints que tornam o sistema legível",
+    "text": "### Endpoints que tornam o sistema legível | Rota | Papel | Retorna | |---|---|---| | `GET /v1/version` | build info | `{name, version, git_sha, built_at, node}` do ambiente | | `GET /v1/healthz` | liveness | `200` incondicional; alvo do `HEALTHCHECK`. **Nunca toca o banco** | | `GET /v1/healthz/ready` | readiness | `200 ready` / `503 not_ready` — sonda o banco (`SELECT 1`, timeout 2 s) | Liveness é independente do banco de propósito: uma instabilidade do Postgres não pode reiniciar o processo. Readiness é o que um load balancer usa para parar de rotear."
+  },
+  "cd-pipeline-playbook-09": {
+    "id": "cd-pipeline-playbook-09",
+    "title": "Eval",
+    "text": "## Eval `eval.yml.reference` **não é workflow ativo**, e o sufixo é o que impede o GitHub de carregá-lo: um `.yml` em `.github/workflows/` é parseado mesmo todo comentado e, sem a chave `on:`, vira *\"Invalid workflow file\"* permanente na aba Actions — um erro que não é erro treina o time a ignorar os que são. O harness **já existe** (`packages/core/eval/`: `run-fixtures.ts`, `run-live.ts`, `scale-bench.ts`, mais baselines versionadas). O que falta é o gate: `pnpm eval` sai `EXIT=0` mas imprime de si mesmo *\"DEMONSTRATION (rigged fixtures — NOT a production quality result)… validates the harness + metric math, not real pipeline quality\"*. Como gate de PR seria um check verde que **não pode ficar vermelho por regressão**. O checklist para ativar está no topo do próprio arquivo."
+  },
+  "cd-pipeline-playbook-10": {
+    "id": "cd-pipeline-playbook-10",
+    "title": "Riscos abertos",
+    "text": "## Riscos abertos | Risco | Estado | |---|---| | **`pnpm -r test` é flaky** — mitigado no release, **não corrigido** | Três execuções na mesma árvore: falhou em `core`, depois em `api` (`cache-logger-wiring`), depois passou inteiro; o teste da segunda passa 3/3 isolado. **Hipótese** (declarada como tal): `pnpm -r` roda pacotes em paralelo e cada um sobe seu pool de workers — contenção explica falhas que mudam de lugar, estado compartilhado não explicaria (o vitest isola por arquivo e nada aqui desliga isso). O `publish-npm` passou a usar `--workspace-concurrency=1`, porque lá um flake pode publicar 2 de 3 pacotes num registry onde a versão é imutável. No `ci.yml` fica como está: ruído, não artefato público. **Causa-raiz aberta** | | **Caminho OIDC não exercitado** | `dry_run` pula o publish, e um run real pularia também (as versões `0.0.0-rc.0` já estão no registry). Só será provado no próximo bump | | **Suíte de integração do core fora do gate** | 50 arquivos / 317 testes só no noturno | | **`build-publish` vendorizado** | Removível quando `theo` migrar para `usetheoai` | | **Ninguém vigia o vigia** — gate escrito, **ainda inerte** | `dev-version-drift.yml` compara `/v1/version` d"
+  },
+  "cd-pipeline-playbook-11": {
+    "id": "cd-pipeline-playbook-11",
+    "title": "Gotchas — as falhas por trás das escolhas",
+    "text": "## Gotchas — as falhas por trás das escolhas | Sintoma | Causa | Correção | |---|---|---| | Lint com 14 erros `no-unsafe-*` em código intocado | Regras type-aware sem `dist/` | Build **antes** do Lint | | `12× TS2307` no typecheck do mcp | `.d.ts` do sdk ausente num checkout limpo | Build antes do typecheck | | `FATAL ERROR: Ineffective mark-compacts` / exit 134 | Typecheck de `packages/api` estoura o teto de ~1 GB do V8 | `NODE_OPTIONS=--max-old-space-size=4096` | | `Bind for 0.0.0.0:5432 failed` | Porta fixa colidindo com serviço vizinho | `ports: [5432]` + resolver a porta em runtime | | `label \"blacksmith-…\" is unknown` em **todos** os arquivos | Falta `.github/actionlint.yaml` | Declarar a label em `self-hosted-runner.labels` | | Job `queued` com `runner_name` vazio | Repo não está numa organização, ou o GitHub App não está instalado na org **dona** do repo | Verificar `owner.type` e `orgs/<org>/installations` — o Migration Wizard **não** atesta isso | | `npm error EBADENGINE … npm@12.0.1` | `npm@latest` exige node ≥ 22.22.2; runner tem 22.22.0 | `npm@^11.5.1` | | `Unsupported URL Type \"workspace:\"` no consumidor | `npm pack` não reescreve o protocolo do pnpm | `pnpm pack` | |"
+  },
+  "cd-pipeline-playbook-12": {
+    "id": "cd-pipeline-playbook-12",
+    "title": "Histórico",
+    "text": "## Histórico A versão anterior deste documento (até 2026-07-28) descrevia: - um job `deploy-dev` fazendo SSH ao host com `secrets.DEV_SSH_KEY` — **removido** em CM7/F3; - registro manual de runner self-hosted por repo — **substituído** pela frota Blacksmith; - o reusable `usetheodev/theo/.github/workflows/build-publish.yml@develop` — **vendorizado**; - `runs-on: [self-hosted, linux, x64]` — **substituído** pela label literal; - `gh variable set DEV_HOST` e provisionamento de chave de deploy — **fora de contrato** para um repositório publicável. Era o último lugar do repositório que ainda ensinava o padrão *push*: o workflow já estava corrigido e travado por teste, e o documento continuava instruindo o contrário. Um documento desatualizado sobre segurança não é neutro — ele é a instrução que a próxima pessoa segue. --- *Fonte da verdade: os arquivos em `.github/workflows/`, os handlers em `packages/api/src/server/handlers/` e o reconciliador em `theo-workspace/dev/theo-rag/`. Este documento descreve o que eles fazem; quando divergirem, eles ganham.*"
+  }
+}
