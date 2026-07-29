@@ -38,7 +38,7 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
     const pool = await getPool();
     const set = loadGoldenSet(GOLDEN_DIR);
 
-    const r = await ingestCorpus(pool, set.corpus, { datasetId: DATASET, embed: stubEmbed });
+    const r = await ingestCorpus(pool, set.corpus, { datasetId: DATASET, embedBatch: (t) => Promise.resolve(t.map(stubEmbed)) });
 
     expect(r.documents).toBe(Object.keys(set.corpus).length);
     expect(r.chunks).toBe(r.documents);
@@ -64,7 +64,7 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
     ]);
 
     // Segunda execução sobre o mesmo corpus.
-    const r = await ingestCorpus(pool, set.corpus, { datasetId: DATASET, embed: stubEmbed });
+    const r = await ingestCorpus(pool, set.corpus, { datasetId: DATASET, embedBatch: (t) => Promise.resolve(t.map(stubEmbed)) });
 
     const depois = await pool.query(`SELECT count(*)::int AS n FROM documents WHERE id LIKE $1`, [
       `eval:${DATASET}:%`,

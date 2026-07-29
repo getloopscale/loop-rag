@@ -100,7 +100,16 @@ async function main(): Promise<void> {
   // todos template `<...>` e por isso nao mediam nada (#183).
   const { loadGoldenSet } = await import('./dataset-loader.js');
   const { ingestCorpus } = await import('./ingest-corpus.js');
-  const { stubEmbed, createStubEmbedder } = await import('../src/domain/embedders/index.js');
+  const { createStubEmbedder, createOpenAIEmbedder } = await import(
+    '../src/domain/embedders/index.js'
+  );
+
+  // `THEORAG_EVAL_EMBEDDER=openai` mede com o embedder REAL. O default segue `stub`:
+  // deterministico, gratuito e suficiente para provar que o mecanismo mede. Com o real,
+  // o numero passa a ser comparavel com a literatura — e passa a custar dinheiro por
+  // execucao, o que e exatamente por que ele nao e o default nem entra no gate de PR.
+  const useReal = process.env['THEORAG_EVAL_EMBEDDER'] === 'openai';
+  const embedder = useReal ? createOpenAIEmbedder() : createStubEmbedder();
 
   // `THEORAG_EVAL_DATASET` escolhe o golden set. Default `v1` (o par pequeno versionado);
   // `nfcorpus` e o benchmark publico, buscado sob demanda (ADR D2 do blueprint: mesmo
@@ -112,10 +121,14 @@ async function main(): Promise<void> {
   // golden set `v1` e reportou 3 'regressoes' que eram apenas datasets diferentes sendo
   // comparados entre si — comparar macas com laranjas e pior que nao comparar, porque
   // produz um alarme com cara de sinal.
+  // O NAMESPACE inclui o embedder; o diretorio do dataset nao. Sem isso, medir o mesmo
+  // golden set com stub e com embedder real exigiria DUPLICAR o diretorio de fixtures — que
+  // foi o contorno da primeira versao, e duplicar dado para variar configuracao e como um
+  // corpus vira duas verdades que divergem em silencio.
+  const DATASET_ID = useReal ? `${datasetName}-openai` : datasetName;
   const baselinePath = fileURLToPath(
-    new URL(`./baselines/eval-baseline-${datasetName}.json`, import.meta.url),
+    new URL(`./baselines/eval-baseline-${DATASET_ID}.json`, import.meta.url),
   );
-  const DATASET_ID = datasetName;
 
   const pool = new Pool({ connectionString: pgUri });
   try {
@@ -125,25 +138,39 @@ async function main(): Promise<void> {
     // reproduzivel numa maquina limpa — e e a diferenca entre este runner e o anterior,
     // que exigia um banco previamente populado por alguem.
     //
-    // `stubEmbed` e nao o embedder da OpenAI: o corpus precisa ser indexado com a MESMA
-    // funcao que a consulta usa, e usar a real aqui gastaria uma chamada por documento
-    // para medir recuperacao — que e geometria de vetores, nao qualidade de modelo.
-    const ingested = await ingestCorpus(pool, golden.corpus, {
-      datasetId: DATASET_ID,
-      embed: stubEmbed,
-    });
+      // O embedder e o MESMO na ingestao e na consulta — por construcao, `embedder` e
+      // usado nos dois. Indexar com uma funcao e consultar com outra produziria ruido
+      // que pareceria qualidade ruim de recuperacao.
+      const ingested = await ingestCorpus(pool, golden.corpus, {
+        datasetId: DATASET_ID,
+        embedBatch: (texts) => embedder.embedBatch([...texts]),
+        provider: useReal ? 'openai' : 'stub',
+        model: useReal ? 'text-embedding-3-small' : 'stub',
+      });
     process.stderr.write(
       `corpus: ${ingested.documents} ingeridos, ${ingested.skipped} ja existentes\n`,
     );
 
-    const retriever = createVectorRetriever({ pool, embedder: createStubEmbedder() });
+    const retriever = createVectorRetriever({ pool, embedder });
+    // #195 — `k` configuravel, default 10. Os numeros publicados de BEIR sao @10; medir
+    // @5 e compara-los com a literatura seria comparacao injusta a nosso favor, porque
+    // cortar mais cedo favorece o nDCG quando os acertos estao no topo.
+    const K = Number(process.env['THEORAG_EVAL_K'] ?? '10');
     const dataset = {
-      k: 5,
+      k: K,
       cases: golden.queries.map((q) => ({
         id: q.id,
         question: q.question,
         gold_chunk_ids: Object.keys(golden.qrels[q.id] ?? {}).map(
           (corpusId) => `eval:${DATASET_ID}:${corpusId}`,
+        ),
+        // #195 — os graus vinham do arquivo e eram DESCARTADOS aqui. Num dataset graduado
+        // como o nfcorpus (graus 1 e 2), descarta-los faz o nDCG medir uma definicao
+        // diferente da oficial, e o numero deixa de ser comparavel com a literatura.
+        gold_grades: new Map(
+          Object.entries(golden.qrels[q.id] ?? {}).map(
+            ([corpusId, grau]) => [`eval:${DATASET_ID}:${corpusId}`, grau] as const,
+          ),
         ),
       })),
     };
