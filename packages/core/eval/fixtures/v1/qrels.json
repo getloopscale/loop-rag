@@ -1,0 +1,71 @@
+{
+  "q-01": {
+    "security-02": 1
+  },
+  "q-02": {
+    "security-01": 1
+  },
+  "q-03": {
+    "security-04": 1
+  },
+  "q-04": {
+    "security-05": 1
+  },
+  "q-05": {
+    "readme-03": 1
+  },
+  "q-06": {
+    "readme-08": 1
+  },
+  "q-07": {
+    "readme-09": 1
+  },
+  "q-08": {
+    "readme-14": 1,
+    "cd-pipeline-playbook-09": 1
+  },
+  "q-09": {
+    "readme-07": 1
+  },
+  "q-10": {
+    "readme-06": 1
+  },
+  "q-11": {
+    "readme-04": 1
+  },
+  "q-12": {
+    "readme-13": 1
+  },
+  "q-13": {
+    "readme-10": 1
+  },
+  "q-14": {
+    "readme-18": 1
+  },
+  "q-15": {
+    "contributing-01": 1
+  },
+  "q-16": {
+    "cd-pipeline-playbook-03": 1
+  },
+  "q-17": {
+    "cd-pipeline-playbook-02": 1
+  },
+  "q-18": {
+    "cd-pipeline-playbook-07": 1
+  },
+  "q-19": {
+    "cd-pipeline-playbook-06": 1
+  },
+  "q-20": {
+    "cd-pipeline-playbook-08": 1
+  },
+  "q-21": {
+    "cd-pipeline-playbook-10": 1
+  },
+  "q-22": {
+    "code_of_conduct-02": 1
+  },
+  "q-23": {},
+  "q-24": {}
+}

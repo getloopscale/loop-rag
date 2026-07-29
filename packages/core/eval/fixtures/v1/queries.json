@@ -1,0 +1,98 @@
+[
+  {
+    "id": "q-01",
+    "question": "How do I report a security vulnerability?"
+  },
+  {
+    "id": "q-02",
+    "question": "Which versions of looprag receive security fixes?"
+  },
+  {
+    "id": "q-03",
+    "question": "What is explicitly out of scope for the security policy?"
+  },
+  {
+    "id": "q-04",
+    "question": "Is ingested document content treated as trusted?"
+  },
+  {
+    "id": "q-05",
+    "question": "How do I get started quickly?"
+  },
+  {
+    "id": "q-06",
+    "question": "What does the RAG pipeline do, stage by stage?"
+  },
+  {
+    "id": "q-07",
+    "question": "How are scanned or image-only PDFs handled?"
+  },
+  {
+    "id": "q-08",
+    "question": "What is the evaluation harness?"
+  },
+  {
+    "id": "q-09",
+    "question": "How do I use looprag as a library instead of a server?"
+  },
+  {
+    "id": "q-10",
+    "question": "What does the TypeScript SDK offer?"
+  },
+  {
+    "id": "q-11",
+    "question": "How does looprag sit behind the LoopScale platform edge?"
+  },
+  {
+    "id": "q-12",
+    "question": "How is answer quality measured?"
+  },
+  {
+    "id": "q-13",
+    "question": "What is the architecture of the project?"
+  },
+  {
+    "id": "q-14",
+    "question": "Which license does the project use?"
+  },
+  {
+    "id": "q-15",
+    "question": "Why is the pgvector index DDL written by hand?"
+  },
+  {
+    "id": "q-16",
+    "question": "Why does the order of CI steps matter?"
+  },
+  {
+    "id": "q-17",
+    "question": "Why are there two triggers instead of one?"
+  },
+  {
+    "id": "q-18",
+    "question": "How does deployment reach the dev host?"
+  },
+  {
+    "id": "q-19",
+    "question": "How are the npm packages published?"
+  },
+  {
+    "id": "q-20",
+    "question": "Which endpoints make the system legible in production?"
+  },
+  {
+    "id": "q-21",
+    "question": "What are the open risks in the delivery pipeline?"
+  },
+  {
+    "id": "q-22",
+    "question": "What behaviour is expected from community members?"
+  },
+  {
+    "id": "q-23",
+    "question": "What is the average latency of the Kubernetes autoscaler in this project?"
+  },
+  {
+    "id": "q-24",
+    "question": "How do I configure the billing rate limit per tenant?"
+  }
+]
