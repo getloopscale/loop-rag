@@ -456,6 +456,65 @@ shipou e a migração nunca aconteceu.
 
 ---
 
+## M10 — [ ] Harness de eval que realmente mede: corpus auto-contido, juiz LLM, baseline em CI
+
+**Objective:** Fechar a distância entre o harness que temos e a medição que o v9 exige. As métricas
+determinísticas estão prontas e em paridade com SOTA (`recall@k`, `precision@k`, `MRR`, `nDCG@k`,
+`hitRate@k`, 22 testes sem mock), mas **não há o que medir**: os três corpora de eval-live têm 2 casos
+cada e **todos os gold IDs são template `<...>`**, o baseline nunca foi commitado e o `eval.yml` está
+inativo. Consequência medida (#183): o M0 do `ROADMAP-v3.md` está `[x]` afirmando "proven against real
+pgvector", e essa prova não é reprodutível, não está registrada e não roda em CI — e o M1 daquele
+roadmap declara herdar dela. Um harness sem dado produz confiança falsa, que é pior que nenhuma. Isto
+é também pré-condição da restrição "otimização sem medida prévia" deste roadmap: sem baseline, M4–M7
+não têm como fechar seus DoDs.
+
+**Definition of Done:**
+- [ ] Golden set **auto-contido** no padrão `(corpus, queries, qrels)` — o harness **ingere o próprio corpus** antes de medir, como faz o `BeirEvaluator` (`knowledge-base/references/llama-index/llama-index-core/llama_index/core/evaluation/benchmarks/beir.py:66-71`). Nenhum gold ID em template; nenhuma dependência de banco pré-populado por um operador.
+- [ ] Nível de juiz LLM sobre o **provider seam que já existe**: faithfulness (binário), answer-relevancy (binário), correctness (1–5, corte ≥ 4). Sem adotar RAGAS/DeepEval como dependência de runtime — a ADR D2 de `.claude/knowledge-base/discoveries/blueprints/eval-harness-blueprint.md` documenta a razão, e o `r2r`, que usa RAGAS, o mantém cookbook-only.
+- [ ] `baselines/eval-baseline.json` **commitado** a partir de uma execução real. Sem ele, `compareToBaseline` é código sem consumidor.
+- [ ] `eval.yml` sai de `.reference` e vira gate: nível determinístico em todo PR (sem chave, sem LLM); nível de juiz agendado, com chave, fora do caminho crítico.
+- [ ] Texto do M0 e do M1 de `ROADMAP-v3.md` corrigido para descrever o que existe (fecha #183).
+- [ ] Wiring triad: runner chamado pelo CI; teste de integração do harness contra pgvector real; métrica de runtime do próprio eval (duração e custo em tokens do nível de juiz).
+
+**Dependencies:** M2 (a excisão do GraphRAG removeu o substrato que os três datasets `graphrag-*` de `eval/datasets/` descrevem — refazer o corpus depende dela ter acontecido, e aconteceu).
+
+**milestone_id:** `M10`
+
+**Top risks:** (1) o nível de juiz consome tokens em CI — mitigado mantendo-o fora do gate de PR e medindo custo por execução dentro do próprio DoD; (2) um golden set curado por quem escreve o código herda o viés de quem o escreve — mitigado usando um corpus público (nfcorpus) como espinha, em vez de perguntas inventadas sobre a nossa própria documentação.
+
+---
+
+## M11 — [ ] Cross-validation: nosso eval contra benchmark publicado e contra implementação SOTA
+
+**Objective:** Responder à única pergunta que o M10 não responde: **os nossos números estão certos?**
+Um harness pode medir de forma consistente e consistentemente errada. A validação aqui é da
+**medição**, não do recuperador: mesmas entradas, duas implementações, os mesmos números — ou uma
+divergência que aponta o defeito. Escolhemos BEIR/nfcorpus (dataset default do próprio
+`BeirEvaluator`, ~3,6k docs, cabe em CI, e já no formato `corpus+queries+qrels` que o M10 adota, então
+os dois milestones compartilham um caminho de dado em vez de dois) e o evaluator do `llama-index` como
+referência — que já está clonado na zona de estudo, sem superfície nova de licença.
+
+**Definition of Done:**
+- [ ] Comparação **função a função** sobre entradas idênticas (mesmos `retrieved_ids`, mesmos qrels): nossas `recallAtK`/`precisionAtK`/`mrr`/`ndcgAtK`/`hitRateAtK` contra as da referência. Divergência acima da tolerância de ponto flutuante declarada é **defeito nosso** e reprova o milestone.
+- [ ] Execução ponta a ponta em nfcorpus com o nosso recuperador, produzindo por consulta os mesmos scores que a referência produz sobre o mesmo conjunto recuperado.
+- [ ] Relatório em `docs/benchmarks/` com números, metodologia e **comando de reprodução** — sem o artefato a comparação não é verificável por terceiros, e `.claude/rules/public-copy.md § 4` o exige para qualquer afirmação comparativa.
+- [ ] Divergências viram issue ou correção antes de o milestone fechar; "os números diferem e não sabemos por quê" **não** fecha.
+- [ ] Wiring triad: o cross-check roda em CI (é determinístico e sem chave); teste que trava a tolerância declarada; a duração entra na métrica do eval.
+
+**Dependencies:** M10 (sem corpus auto-contido e sem baseline não há o que cruzar — mediríamos um harness sem dado contra um com dado, e o resultado não significaria nada).
+
+**milestone_id:** `M11`
+
+**Top risks:** (1) rodar a referência exige Python ao lado do nosso TS — mitigado restringindo a comparação às funções de métrica sobre JSON fixo, que não precisa do pipeline deles de pé; (2) divergência pode vir de convenção e não de defeito (empate de rank, corte de k, tratamento de qrel com grau > 1) — mitigado declarando as convenções ANTES de rodar, para que a comparação teste a implementação e não a interpretação.
+
+> **Adiado deliberadamente — RAGAS como segunda referência.** RAGAS só se distingue no nível de juiz, e
+> validar um juiz antes de ele existir e ter rodado é especulação (escada de parcimônia, degrau 1).
+> Registrado como candidato de follow-up, **não** agendado como milestone. Nota: usar RAGAS como
+> baseline de comparação offline não conflita com a ADR D2 de `eval-harness-blueprint.md`, que rejeitou
+> RAGAS como **dependência de runtime** — são decisões diferentes.
+
+---
+
 ## Referências state-of-the-art
 
 Já clonadas em `.claude/knowledge-base/references/` (de v5-v8); v9 as reusa e **não** faz passe SOTA novo —
@@ -483,6 +542,8 @@ M0 (pacote publicado + optional deps)          M1 (fail-fast sem PG + readiness 
       ├─> M5 (índices)                          └─> M6 (outbox, lease, config de fila)
       ├─> M8 (deleção de superfícies mortas)          └─> M7 (trabalho fora do request path)
       └─> M9 (fronteiras, DIP, contratos)  <──────────────────┘  (M9 também depende de M3 e M7)
+      └─> M10 (harness de eval que mede)
+           └─> M11 (cross-validation vs BEIR + llama-index)
 ```
 
 Dois pontos de entrada independentes (**M0** e **M1**), ambos de esforço baixo e blast radius alto — são
