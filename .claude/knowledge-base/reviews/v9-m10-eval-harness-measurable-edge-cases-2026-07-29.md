@@ -1,115 +1,142 @@
-# Discover Edge Case Review — v9-m10-eval-harness-measurable
+# Edge Case Review — v9-m10-eval-harness-measurable
 
 Date: 2026-07-29
-Discovery plan analyzed: `.claude/knowledge-base/discoveries/plans/v9-m10-eval-harness-measurable-plan.md`
-Research questions analyzed: 8
-Edge cases found: 6 (MUST FIX: 3, SHOULD TEST: 2, DOCUMENT: 1)
+Plan analyzed: `.claude/knowledge-base/plans/v9-m10-eval-harness-measurable-plan.md`
+Tasks analyzed: 8 (T1.1, T1.2, T1.3, T2.1, T3.1, T3.2, T4.1, T4.2)
+Cases found: 9 (EDGE: 4, NEGATIVE: 5 | MUST FIX: 4, SHOULD TEST: 4, DOCUMENT: 1)
 
-Todo achado abaixo foi **medido** contra os clones que existem hoje na zona, não inferido do
-texto do plano.
+Todo achado abaixo foi **medido** no código, não inferido do texto do plano.
 
 ## MUST FIX
 
-### EC-1: Q4 pressupõe que existe um workflow de eval — e não existe em nenhuma das duas referências
+### EC-1: Estender a interface `Grader` quebra ~12 arquivos, não só o `stub-grader`
 
-- **Affected question:** Q4
-- **Family:** Method / Interpretation
-- **Scenario:** o método é `Grep -l "eval"` nos workflows de `llama-index` e `lightrag`. Medido
-  hoje: **0 workflows em cada um** mencionam `eval`. O halt-loop vai encontrar conjunto vazio e
-  a "forma esperada da resposta" declarada no plano — *"Tabela workflow → gatilho → gated? →
-  bloqueia PR?"* — não tem linhas para preencher.
-- **Impact:** a pergunta ou é marcada `blocked` por engano (quando na verdade **foi**
-  respondida, com um negativo), ou o executor inventa uma tabela. As duas saídas são ruins: a
-  primeira desperdiça um achado forte, a segunda é fabricação.
-- **Suggested fix:** reescrever a forma esperada de Q4 para admitir o negativo —
-  *"tabela preenchida OU a constatação explícita de que nenhuma referência roda eval em CI,
-  com a contagem que a sustenta"* — e acrescentar ao método um segundo passo:
-  `Grep -rl "pytest\|test" nos workflows`, para distinguir "não roda eval" de "não roda teste
-  nenhum". O negativo é o achado mais importante de Q4: se nenhuma referência gateia PR em
-  eval, a nossa decisão de fazê-lo é **nossa**, e precisa de justificativa própria em vez de
-  aparecer como prática emprestada.
+- **Affected task:** T2.1
+- **Kind:** NEGATIVE (falha de compilação)
+- **Family:** Integration / Contract
+- **Scenario:** o plano acrescenta `gradeAnswerRelevance` e `gradeCorrectness` ao `interface
+  Grader`. Em TypeScript, **acrescentar método obrigatório a uma interface é breaking change para
+  todo implementador**. Medido: 12 arquivos referenciam `gradeGroundedness`, e pelo menos três
+  definem implementações **inline** — `answer.test.ts` tem 16 ocorrências, com objetos literais
+  como `grader: { gradeGroundedness: (...a: never[]) => Promise<boolean> }`
+  (`packages/core/src/domain/pipeline/answer.test.ts`).
+- **Impact:** o `typecheck` quebra em cascata em ~7 arquivos de teste que não têm nada a ver com o
+  M10. O risco R3 do plano previu o problema mas prescreveu a mitigação errada: atualizar
+  `stub-grader.ts` não salva os literais inline.
+- **Suggested fix:** declarar os dois métodos novos como **opcionais** no contrato
+  (`gradeAnswerRelevance?: ...`) e o evaluator tratar ausência como "métrica não medida"
+  (`null`) — o mesmo caminho que ele já usa para `faithfulness` quando não há Grader
+  (`evaluator.ts:57`). Zero implementador existente quebra.
 
-### EC-2: Q7 nomeia `answer_relevancy.py`, mas existem TRÊS arquivos de relevância
+### EC-2: O teste offline de T1.3 não tem retriever — todos os que existem falam SQL
 
-- **Affected question:** Q7
-- **Family:** Reference path
-- **Scenario:** medido: coexistem `relevancy.py`, `answer_relevancy.py` e
-  `context_relevancy.py`. O `eval-harness-blueprint.md` anterior citou
-  `relevancy.py (RelevancyEvaluator:42)` — arquivo **diferente** do que Q7 aponta.
-- **Impact:** o blueprint novo descreveria um avaliador e o antigo outro, ambos chamados
-  "relevancy", sem ninguém notar. Pior que uma citação errada: duas citações certas sobre
-  coisas diferentes, que se contradizem em silêncio.
-- **Suggested fix:** Q7 passa a ler os **três** e a declarar explicitamente qual mede o quê
-  (resposta-vs-pergunta, contexto-vs-pergunta, resposta-vs-contexto), nomeando qual deles
-  corresponde ao `answer relevancy` do DoD do M10. São 3 arquivos pequenos; o custo é marginal
-  e elimina a ambiguidade na origem.
+- **Affected task:** T1.3
+- **Kind:** NEGATIVE (a task não é executável como escrita)
+- **Family:** Integration
+- **Scenario:** T1.3 promete rodar "sem `THEORAG_PG_URI` e sem chave", mas os três retrievers do
+  repositório (`vector-retriever.ts`, `keyword-retriever.ts`, `hybrid-retriever.ts`) constroem SQL
+  e exigem um pool. Não existe retriever em memória.
+- **Impact:** a task é impossível como escrita, e a descoberta só apareceria no meio do
+  `/implement` — exatamente o retrabalho que o milestone quer evitar.
+- **Suggested fix:** o teste define um fake local — o port é de **uma linha**
+  (`retrieve(params): Promise<ScoredChunk[]>`, `packages/core/src/domain/retrievers/types.ts:31`),
+  então um fake que ordena por substring resolve. Declarar isso em "Files to edit" da T1.3.
 
-### EC-3: Q5 lê um `README.md` que está VAZIO (0 linhas)
+### EC-3: `ingestCorpus` idempotente é afirmado sem mecanismo — e o banco é compartilhado entre lanes
 
-- **Affected question:** Q5
-- **Family:** Reference path / Method
-- **Scenario:** `hipporag/reproduce/README.md` tem **0 linhas**. O método declarado
-  (`Read` do README) devolve nada, e a pergunta — *"o que o `reproduce/` embala?"* — fica sem
-  fonte.
-- **Impact:** Q5 seria marcada `blocked` quando a evidência **existe**: `reproduce/dataset/`
-  tem 8 arquivos e **42 MB**, incluindo `hotpotqa_corpus.json` e
-  `2wikimultihopqa_corpus.json` — ou seja, o corpus versionado junto do código, que é
-  exatamente o mecanismo que a pergunta quer entender.
-- **Suggested fix:** trocar o método de Q5 para inspecionar `reproduce/dataset/` diretamente
-  (`ls -la` + `head` do JSON para o shape + `du -sh` para o custo) e usar o README apenas se
-  tiver conteúdo. Acrescentar ao resultado esperado o **custo em disco**, porque 42 MB
-  versionados é precisamente o trade-off que o M10 vai ter de decidir.
+- **Affected task:** T1.2
+- **Kind:** EDGE (rodar duas vezes) + NEGATIVE (colisão entre lanes)
+- **Family:** State
+- **Scenario:** o AC diz "idempotente (rodar duas vezes não duplica)", mas o plano não diz **por
+  quê**. Se o `docId` for gerado na ingestão, a segunda execução duplica. Pior: o commit
+  `db4adcd3` desta mesma semana corrigiu lanes de integração que se destruíam por compartilhar o
+  mesmo Postgres — o eval passa a ser um terceiro escritor nas mesmas tabelas.
+- **Impact:** baseline calculado sobre corpus duplicado dá `recall@k` inflado — um número errado
+  que **parece** certo, o pior modo de falha para um harness. E pode reintroduzir a interferência
+  entre lanes que já custou uma correção.
+- **Suggested fix:** o `document_id` ingerido é **derivado deterministicamente do id do corpus**
+  (ex.: `eval:{datasetId}:{corpusId}`), com `ON CONFLICT DO NOTHING`; e a ingestão acontece numa
+  `collection` própria com id fixo, isolando o eval das outras lanes.
+
+### EC-4: `gradeCorrectness` — o plano não diz se devolve número ou booleano
+
+- **Affected task:** T2.1
+- **Kind:** NEGATIVE (contrato ambíguo)
+- **Family:** Format
+- **Scenario:** o DoD fala em "correctness 1–5, corte ≥ 4". O contrato pode devolver o inteiro (e
+  quem chama aplica o corte) ou já o booleano. Os dois métodos existentes devolvem `boolean`.
+- **Impact:** decidido no meio do `/implement`, e mudar depois quebra o formato do baseline —
+  retrabalho garantido em T3.2.
+- **Suggested fix:** devolver **o número** (`Promise<number>`) e deixar o corte no evaluator. A
+  métrica agregada precisa da média das notas, não da fração de aprovados; com booleano essa
+  informação se perde na origem e não volta.
 
 ## SHOULD TEST
 
-### EC-4: Q6 e Q8 podem convergir para a mesma resposta e o executor não notar
+### EC-5: Baseline compara casos que já não existem no dataset
 
-- **Affected question:** Q6, Q8
-- **Suggested halt-loop checkpoint:** antes de marcar Q8 `done`, verificar que a resposta dela
-  cita pelo menos um `file:line` de `hipporag/` — não apenas de `beir.py`. As duas perguntas
-  tratam de separação de tiers e é fácil responder Q8 repetindo Q6; o checkpoint força que a
-  segunda referência realmente contribua.
+- **Affected task:** T3.2
+- **Kind:** EDGE
+- **Suggested test:** `test_compare_ignora_caso_ausente_no_dataset_atual` — dado um baseline com
+  `caseId` que sumiu, a comparação reporta o caso como *removido* e **não** o conta como
+  regressão. Sem isso, remover uma pergunta ruim do golden set aparece como queda de qualidade.
 
-### EC-5: `test_metrics.py` tem 247 linhas e Q1 pode virar transcrição
+### EC-6: Query cujo qrel está vazio precisa contar como acerto de "no-hit", não como erro
 
-- **Affected question:** Q1
-- **Suggested halt-loop checkpoint:** Q1 só é `done` quando a resposta couber em ≤ 15 linhas e
-  responder três coisas: (a) há mock? (b) qual a forma da asserção? (c) o que é fixture e o que
-  é esperado. Sem esse teto, o risco não é ficar sem resposta — é o blueprint virar cópia
-  parafraseada de 247 linhas de teste alheio, o que além de inútil roça a fronteira de
-  provenance (`reference-provenance.md § 3`: ler e escrever a nossa versão, não transcrever).
+- **Affected task:** T1.1, T3.1
+- **Kind:** EDGE
+- **Suggested test:** `test_query_sem_gold_conta_em_no_hit_e_nao_em_errored` — o caso negativo
+  (D5 do blueprint) é um resultado **esperado**, não uma falha; misturá-lo com `errored` corrompe
+  as duas contagens.
+
+### EC-7: Dataset com zero queries
+
+- **Affected task:** T3.1
+- **Kind:** EDGE
+- **Suggested test:** `test_runner_com_dataset_vazio_falha_claro` — asserta erro tipado, não um
+  relatório com `recall@k = 0` que passaria por "medição ruim" em vez de "não mediu nada". É a
+  mesma classe de defeito da #183: silêncio indistinguível de sucesso.
+
+### EC-8: Corpus com documento de texto vazio
+
+- **Affected task:** T1.2
+- **Kind:** EDGE
+- **Suggested test:** `test_ingest_rejeita_doc_com_texto_vazio` — o embedder produz vetor
+  degenerado para string vazia, e o documento passa a "casar" com tudo, envenenando o `recall@k`.
 
 ## DOCUMENT
 
-### EC-6: Risco aceito — nenhuma referência é TypeScript
+### EC-9: O gate de PR do T4.1 pode precisar de pgvector — e isso não é "sem custo"
 
-- **Accepted risk:** `llama-index`, `hipporag` e `lightrag` são todos Python. Todo mecanismo
-  observado precisará ser traduzido para TS + pgvector, e a tradução pode não ser fiel — por
-  exemplo, `GenericDataLoader` do BEIR não tem equivalente e teremos de escrever o carregador.
-  Aceito conscientemente porque a pergunta em aberto é de **desenho** (o que embalar, como
-  separar tiers, onde nasce o gold ID), e desenho atravessa linguagem. O plano já mitiga
-  parcialmente ao exigir, nos halt-loop checkpoints, que cada resposta declare se é aplicável
-  ao nosso stack — este ADR apenas nomeia que a tradução é trabalho do `/to-plan`, não do
-  blueprint, e que estimá-la mal é o risco residual.
+- **Kind:** EDGE
+- **Accepted risk:** o plano chama o tier de PR de "determinístico, sem chave", o que é verdade
+  quanto a LLM. Mas se o comando do PR exercitar recuperação real, ele precisa de um service
+  container de Postgres — não é gratuito nem instantâneo. Aceito conscientemente **desde que** o
+  job de PR rode apenas o tier que não toca banco (métricas puras + teste offline da T1.3, que
+  após o EC-2 usa fake). O tier que precisa de pgvector fica junto do de juiz, no schedule. Isto
+  precisa ficar **explícito** no T4.1, senão alguém liga o `eval:live` no PR e descobre o custo
+  em produção.
 
 ## Summary
 
-| Question | Edges found | MUST FIX | SHOULD TEST | DOCUMENT |
-|----------|-------------|----------|-------------|----------|
-| Q1 | 1 | 0 | 1 | 0 |
-| Q2 | 0 | 0 | 0 | 0 |
-| Q3 | 0 | 0 | 0 | 0 |
-| Q4 | 1 | 1 | 0 | 0 |
-| Q5 | 1 | 1 | 0 | 0 |
-| Q6 | 1 | 0 | 1 | 0 |
-| Q7 | 1 | 1 | 0 | 0 |
-| Q8 | 1 | 0 | 1 | 0 |
-| (transversal) | 1 | 0 | 0 | 1 |
+| Task | EDGE | NEGATIVE | MUST FIX | SHOULD TEST | DOCUMENT |
+|------|------|----------|----------|-------------|----------|
+| T1.1 | 1 | 0 | 0 | 1 | 0 |
+| T1.2 | 2 | 1 | 1 | 1 | 0 |
+| T1.3 | 0 | 1 | 1 | 0 | 0 |
+| T2.1 | 0 | 2 | 2 | 0 | 0 |
+| T3.1 | 2 | 0 | 0 | 2 | 0 |
+| T3.2 | 1 | 0 | 0 | 1 | 0 |
+| T4.1 | 1 | 0 | 0 | 0 | 1 |
+| T4.2 | 0 | 0 | 0 | 0 | 0 |
 
-**Verdict:** DISCOVERY PLAN NEEDS ADJUSTMENT
+**Coverage check:** toda task com fronteira de entrada recebeu ao menos uma lente EDGE e uma
+NEGATIVE. T4.2 é edição de texto de roadmap — nenhuma das duas lentes se aplica, e isso está
+declarado em vez de omitido.
 
-Os três MUST FIX são todos da mesma família — **o plano assumiu conteúdo sem verificar
-conteúdo**, tendo verificado apenas existência de caminho. Os caminhos existem; dois deles não
-contêm o que a pergunta pressupõe (README vazio, zero workflows de eval) e um é ambíguo entre
-três arquivos homônimos. Nenhum exige mudar o escopo: as três correções cabem em uma linha de
-método cada.
+**Verdict:** PLAN NEEDS ADJUSTMENT
+
+Os quatro MUST FIX têm a mesma origem: **o plano descreveu a intenção e não o contrato**. EC-1 e
+EC-4 são ambiguidades de assinatura que só apareceriam ao compilar; EC-2 é uma task não-executável
+como escrita; EC-3 afirma uma propriedade (idempotência) sem o mecanismo que a produz. Nenhum dos
+quatro exige mudar o escopo — todos cabem em uma linha de contrato ou uma linha de "Files to edit".
