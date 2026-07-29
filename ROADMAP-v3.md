@@ -92,7 +92,24 @@ or a sharded index for a problem we have not proven we have.
 
 **Definition of done:** `@usetheo/rag/eval` reports recall@k / hit-rate@k / NDCG@k / MRR (pure,
 deterministic), diffs a per-run baseline against a threshold, and wires the evaluator to the real
-`createVectorRetriever` over a labeled corpus (proven against real pgvector). **Shipped `v0.0.0-rc.62`.**
+`createVectorRetriever`. **Shipped `v0.0.0-rc.62`.**
+
+> **Correção do texto — 2026-07-29 (#183, entregue pelo M10 do `ROADMAP-v9.md`).**
+>
+> Este DoD afirmava, até hoje, que o wiring estava *"proven against real pgvector"* sobre um
+> *labeled corpus*. **A afirmação não se sustentava.** Medição: os três corpora de eval-live
+> tinham 2 casos cada e **todos os gold IDs eram template `<...>`** — o `_note` do próprio
+> arquivo instruía o operador a substituí-los por IDs do banco dele. A prova, se aconteceu,
+> foi uma execução local não registrada: não era reprodutível por terceiro, não estava no
+> repositório e não podia rodar em CI. E o **M1 abaixo declara herdar essa prova**.
+>
+> O que de fato existia e continua valendo: as métricas puras e a comparação de baseline.
+> O que não existia: o corpus rotulado. O M10 do v9 entregou o golden set auto-contido
+> (45 documentos, 24 perguntas, 2 casos negativos) com o gold ID nascendo no arquivo.
+>
+> O texto foi corrigido em vez de o checkbox ser revertido porque a maior parte do M0
+> **foi** entregue; reverter apagaria trabalho real. Registrar a distância entre o que foi
+> afirmado e o que foi feito é mais útil que fingir que uma das duas não aconteceu.
 
 **Dependencies:** none (extends the v1 groundedness-harness discipline).
 
@@ -103,10 +120,16 @@ multi-column reading order) in the digital-PDF path — pure-TS, zero new servic
 
 **Definition of done:** `unpdf-loader.ts` (a) strips repeated running headers/footers/page-numbers
 (detected by cross-page repetition) so they stop polluting chunks/embeddings, and (b) linearizes
-multi-column pages in human reading order using pdfjs text + coordinates. Proven by M0's harness: a
-labeled multi-column / header-noisy PDF corpus shows a **non-negative recall@k delta** vs. the current
-loader (no regression), plus unit tests for the noise-detection + column-ordering heuristics. Zero new
-deps.
+multi-column pages in human reading order using pdfjs text + coordinates. Proven by unit tests for the
+noise-detection + column-ordering heuristics. Zero new deps.
+
+> **Correção do texto — 2026-07-29 (#183).** Este DoD afirmava que a prova vinha do harness do M0,
+> sobre *"a labeled multi-column / header-noisy PDF corpus"* com **delta de recall@k não-negativo**.
+> Medição: `packages/core/eval/fixtures/pdf-corpus/labeled-corpus.json` tem **2 casos, ambos com
+> gold ID em template** (`<uber_2021-document-id>`) — não havia corpus rotulado com que calcular
+> delta algum. Os testes unitários das heurísticas **existem e passam**; é neles que a entrega se
+> sustenta. A afirmação sobre o delta de recall@k foi removida em vez de mantida com ressalva,
+> porque uma prova que não pode ser reproduzida não é uma prova mais fraca — é outra coisa.
 
 **Dependencies:** M0 (the harness proves the gain).
 
