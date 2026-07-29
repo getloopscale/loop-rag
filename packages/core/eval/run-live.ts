@@ -152,13 +152,25 @@ async function main(): Promise<void> {
     );
 
     const retriever = createVectorRetriever({ pool, embedder });
+    // #195 — `k` configuravel, default 10. Os numeros publicados de BEIR sao @10; medir
+    // @5 e compara-los com a literatura seria comparacao injusta a nosso favor, porque
+    // cortar mais cedo favorece o nDCG quando os acertos estao no topo.
+    const K = Number(process.env['LOOPRAG_EVAL_K'] ?? '10');
     const dataset = {
-      k: 5,
+      k: K,
       cases: golden.queries.map((q) => ({
         id: q.id,
         question: q.question,
         gold_chunk_ids: Object.keys(golden.qrels[q.id] ?? {}).map(
           (corpusId) => `eval:${DATASET_ID}:${corpusId}`,
+        ),
+        // #195 — os graus vinham do arquivo e eram DESCARTADOS aqui. Num dataset graduado
+        // como o nfcorpus (graus 1 e 2), descarta-los faz o nDCG medir uma definicao
+        // diferente da oficial, e o numero deixa de ser comparavel com a literatura.
+        gold_grades: new Map(
+          Object.entries(golden.qrels[q.id] ?? {}).map(
+            ([corpusId, grau]) => [`eval:${DATASET_ID}:${corpusId}`, grau] as const,
+          ),
         ),
       })),
     };
