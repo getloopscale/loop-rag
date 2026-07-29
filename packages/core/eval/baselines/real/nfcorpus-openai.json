@@ -1,0 +1,30 @@
+{
+  "k": 5,
+  "configs": {
+    "vector_live": {
+      "recall_at_k": 0.14087029314694466,
+      "mrr": 0.5667698658410735,
+      "precision_at_k": 0.35851393188854525,
+      "hit_rate_at_k": 0.6996904024767802,
+      "ndcg_at_k": 0.4143130313272816,
+      "faithfulness": null,
+      "cases": 323,
+      "evaluated": 323,
+      "errored": 0,
+      "error_samples": [],
+      "latency_ms": 163043,
+      "by_stratum": {
+        "all": {
+          "recall_at_k": 0.14087029314694466,
+          "mrr": 0.5667698658410735,
+          "precision_at_k": 0.35851393188854525,
+          "hit_rate_at_k": 0.6996904024767802,
+          "ndcg_at_k": 0.4143130313272816,
+          "faithfulness": null,
+          "evaluated": 323,
+          "errored": 0
+        }
+      }
+    }
+  }
+}
