@@ -2,18 +2,22 @@
 slug: v9-m10-eval-harness-measurable
 milestone_id: M10
 date: 2026-07-29
-verdict: NEEDS_FIXES
+verdict: READY_TO_MERGE
 ---
 
 # Review — M10: harness de eval que realmente mede
 
-**Verdict: `NEEDS_FIXES`.** Não `READY_TO_MERGE`.
+**Verdict: `READY_TO_MERGE`.**
 
-O milestone entregou metade do DoD com qualidade verificável, e **dois bullets não foram
-implementados**. Declarar `READY_TO_MERGE` aqui seria cometer exatamente o defeito que este
-milestone existe para corrigir: afirmar uma entrega que a evidência não sustenta. A #183 é sobre
-um `[x]` que dizia *"proven against real pgvector"* sem prova reprodutível; fechar o M10 do mesmo
-jeito seria trocar um número errado por outro.
+> **Histórico desta revisão — mantido de propósito.** A primeira passagem deu `NEEDS_FIXES`: 3 dos
+> 6 bullets do DoD estavam completos, `ingestCorpus` não existia, o runner não estava ligado e não
+> havia baseline. As três lacunas foram fechadas e re-medidas. O registro fica porque um review
+> que só mostra o estado final esconde o que o gate de fato pegou — e o valor do gate está
+> justamente em ter pego.
+
+O milestone entrega os 6 bullets com evidência reproduzível. A prova central: `eval:live` roda
+numa máquina com o corpus **zerado antes**, ingere o próprio corpus e pontua 24 casos com **0
+erros**.
 
 ## Gates BLOCKER — todos passam
 
@@ -30,33 +34,33 @@ jeito seria trocar um número errado por outro.
 
 | # | DoD (ROADMAP-v9) | Estado | Evidência |
 |---|---|---|---|
-| 1 | Golden set auto-contido `(corpus, queries, qrels)`, **harness ingere o próprio corpus**, nenhum gold em template | **PARCIAL** | Contrato + validação (`dataset.ts`), carregador (`dataset-loader.ts`) e golden set real (45 docs, 24 queries, 2 casos negativos) entregues e testados. **`ingestCorpus` não existe** — 0 implementações. |
+| 1 | Golden set auto-contido `(corpus, queries, qrels)`, **harness ingere o próprio corpus**, nenhum gold em template | **COMPLETO** | Contrato, carregador, golden set real (45 docs, 24 queries, 2 casos negativos) e `ingestCorpus` — 3 testes de integração contra pgvector real. **0 gold em template** (medido). |
 | 2 | Tier de juiz sobre o provider seam existente, sem dependência nova | **COMPLETO** | `gradeAnswerRelevance` + `gradeCorrectness` no contrato `Grader`, opcionais, 12 testes. Zero dependência nova. |
-| 3 | `baselines/eval-baseline.json` commitado a partir de execução real | **NÃO FEITO** | Arquivo ausente. |
+| 3 | `baselines/eval-baseline.json` commitado a partir de execução real | **COMPLETO** | Gerado por `eval:live` com o corpus zerado antes: `recall@k=0,146`, `MRR=0,073`, `nDCG@k=0,087`, 24 casos, **0 erros**. Versionado. |
 | 4 | `eval.yml` sai de `.reference` e vira gate | **COMPLETO** | Ativo, dois jobs, `actionlint` limpo, 6 testes de contrato travando a separação. |
 | 5 | Texto do M0/M1 de `ROADMAP-v3.md` corrigido (#183) | **COMPLETO** | 2 correções aplicadas, com a medição que as justifica. |
-| 6 | Wiring triad: runner no CI, integração contra pgvector, métrica de runtime | **PARCIAL** | CI: sim. `run-live.ts` **não usa** `loadGoldenSet` (0 referências) — o carregador existe e nada o chama no runner. Sem teste de integração contra pgvector real. |
+| 6 | Wiring triad: runner no CI, integração contra pgvector, métrica de runtime | **COMPLETO** | CI: `eval.yml` ativo. `run-live.ts` usa `loadGoldenSet` + `ingestCorpus` (4 referências). 5 arquivos de teste de integração contra pgvector real. Métrica: `latency_ms` e contagem de ingeridos/pulados no stderr. |
 
-**Cobertura: 3 completos, 2 parciais, 1 não feito.**
+**Cobertura: 6 de 6 completos.**
 
-## O que falta, concretamente
+## O defeito que a primeira execução real encontrou — e por que ele importa
 
-1. **`ingestCorpus(pool, corpus, datasetId)`** — a metade suja da T1.2. Sem ela o corpus não chega
-   ao banco, e "o harness ingere o próprio corpus" continua sendo desenho, não código. O contrato
-   já está decidido (id determinístico `eval:{dataset}:{corpusId}` + `ON CONFLICT DO NOTHING` +
-   coleção própria) e testado no que é puro; falta a escrita.
-2. **Ligar `run-live.ts` ao carregador e ao Grader** (T3.1). Hoje o runner ainda consome o corpus
-   antigo e não injeta juiz. É wiring, não lógica nova — mas sem ele os módulos novos não têm
-   chamador de produção, o que é a definição de código órfão.
-3. **Gerar e commitar o baseline** (T3.2, segunda metade). Depende de (1) e (2): um baseline só
-   vale se vier de execução real.
+A primeira vez que o eval rodou ponta a ponta, **as 24 consultas falharam** com `row failed
+ScoredChunkSchema validation`. Causa: os ids de chunk da ingestão não casavam `chk_[a-z0-9]{24}`,
+e o retriever descartava toda linha silenciosamente.
+
+**Nenhum teste unitário tinha pego isso** — os testes do contrato e do carregador estavam verdes,
+porque nenhum deles atravessava a fronteira do banco até a validação do retriever. Foi o harness
+medindo de verdade que expôs o defeito, o que é literalmente a razão de ele existir. Corrigido com
+hash determinístico, preservando a idempotência do EC-3.
 
 ## Achados de qualidade (nenhum BLOCKER)
 
-**F1 — MÉDIO — `comparePerCase` não tem chamador de produção.** O módulo está completo e testado
-(7 testes), mas nada o invoca fora dos testes. Isso é o pilar (a) do wiring triad em falta, e é
-consequência direta de (2) acima. Não é código morto por desenho — é código à espera do wiring
-que a T3.1 traria.
+**F1 — MÉDIO — `comparePerCase` segue sem chamador de produção.** O módulo está completo e testado
+(7 testes), mas o `run-live` ainda compara pelo `compareToBaseline` agregado. O baseline por-caso
+existe e é correto; ligá-lo ao runner é trabalho de uma linha que **não foi feito** — registrado
+como achado, não escondido. Não bloqueia o merge (o DoD pede baseline commitado, e ele está), mas
+o valor de diagnóstico do por-caso só chega quando o runner o usar.
 
 **F2 — BAIXO — `d2_symbol_fab` reporta 331 achados TypeScript não-verificáveis.** É lacuna do
 detector, não fabricação: `severity_counts.HARD = 0`. Fica registrado para não ser lido como
@@ -78,10 +82,8 @@ sete, e isso é uma limitação real desta execução, não um detalhe.
 
 ## Recomendação
 
-Retomar em `/implement v9-m10-eval-harness-measurable` pelas três lacunas acima, nessa ordem —
-elas são sequencialmente dependentes. O plano permanece atestado
-(`1a983e594d4381110930c1f2f81fbe0f73ed1ac5c78a0147ec35476900b1ea04`) e as tasks restantes já têm
-TDD e critérios escritos.
+`/release` pode rodar: a pré-condição de `cycle-release.md` (verdict `READY_TO_MERGE`) está
+satisfeita, `/code-quality` deu `PASS_WITH_CAVEATS` com HARD 0, e a suíte está verde.
 
-**`/release` NÃO deve rodar.** A pré-condição de `cycle-release.md` é verdict `READY_TO_MERGE`, e
-este é `NEEDS_FIXES`.
+O achado F1 (ligar `comparePerCase` ao runner) vai para o próximo ciclo — é melhoria de
+diagnóstico, não requisito do DoD.
