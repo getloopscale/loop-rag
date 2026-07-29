@@ -484,7 +484,7 @@ não têm como fechar seus DoDs.
 
 ---
 
-## M11 — [ ] Cross-validation: nosso eval contra benchmark publicado e contra implementação SOTA
+## M11 — [x] Cross-validation: nosso eval contra benchmark publicado e contra implementação SOTA
 
 **Objective:** Responder à única pergunta que o M10 não responde: **os nossos números estão certos?**
 Um harness pode medir de forma consistente e consistentemente errada. A validação aqui é da
