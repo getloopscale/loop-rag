@@ -92,3 +92,6 @@ architect-output/
 # Tesseract language data — downloaded at runtime by tesseract.js (ocr-loader.ts).
 # 5.2 MB regenerable cache; swept into a commit once by a broad `git add`.
 *.traineddata
+
+# M11 — nfcorpus e buscado sob demanda (5,3 MB); ver eval/fetch-nfcorpus.sh
+packages/core/eval/fixtures/nfcorpus/

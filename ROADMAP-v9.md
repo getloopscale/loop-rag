@@ -456,7 +456,7 @@ shipou e a migração nunca aconteceu.
 
 ---
 
-## M10 — [ ] Harness de eval que realmente mede: corpus auto-contido, juiz LLM, baseline em CI
+## M10 — [x] Harness de eval que realmente mede: corpus auto-contido, juiz LLM, baseline em CI
 
 **Objective:** Fechar a distância entre o harness que temos e a medição que o v9 exige. As métricas
 determinísticas estão prontas e em paridade com SOTA (`recall@k`, `precision@k`, `MRR`, `nDCG@k`,
@@ -484,7 +484,7 @@ não têm como fechar seus DoDs.
 
 ---
 
-## M11 — [ ] Cross-validation: nosso eval contra benchmark publicado e contra implementação SOTA
+## M11 — [x] Cross-validation: nosso eval contra benchmark publicado e contra implementação SOTA
 
 **Objective:** Responder à única pergunta que o M10 não responde: **os nossos números estão certos?**
 Um harness pode medir de forma consistente e consistentemente errada. A validação aqui é da
