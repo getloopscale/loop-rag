@@ -1,0 +1,31 @@
+{
+  "k": 5,
+  "configs": {
+    "vector_live": {
+      "recall_at_k": 0.14583333333333334,
+      "mrr": 0.07291666666666667,
+      "precision_at_k": 0.03333333333333333,
+      "hit_rate_at_k": 0.16666666666666666,
+      "ndcg_at_k": 0.08664120301878542,
+      "faithfulness": null,
+      "cases": 24,
+      "evaluated": 24,
+      "errored": 0,
+      "error_samples": [],
+      "latency_ms": 105,
+      "by_stratum": {
+        "all": {
+          "recall_at_k": 0.14583333333333334,
+          "mrr": 0.07291666666666667,
+          "precision_at_k": 0.03333333333333333,
+          "hit_rate_at_k": 0.16666666666666666,
+          "ndcg_at_k": 0.08664120301878542,
+          "faithfulness": null,
+          "evaluated": 24,
+          "errored": 0
+        }
+      }
+    }
+  },
+  "_note": "Baseline gerado por execucao REAL de `pnpm --filter @usetheo/rag eval:live` em 2026-07-29, com o corpus zerado antes (maquina limpa). NAO editar a mao: o valor deste arquivo esta em ele vir de uma execucao, e um numero digitado aqui reintroduziria exatamente o defeito da #183. Os valores sao BAIXOS por desenho: o embedder e `stubEmbed`, deterministico e sem semantica. O M10 entrega o MECANISMO de medicao, nao a qualidade do recuperador -- medir qualidade real exige embedder real, e isso e o tier de juiz (agendado) ou o M11."
+}

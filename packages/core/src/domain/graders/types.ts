@@ -42,6 +42,41 @@ export interface Grader {
     chunks: readonly ScoredChunk[],
     opts?: GradeOptions,
   ): Promise<boolean>;
+
+  /**
+   * M10 T2.1 — *answer relevancy*: a RESPOSTA é relevante para a PERGUNTA?
+   *
+   * Distinta de `gradeRelevance`, que compara CONTEXTO-vs-pergunta. Não são a mesma
+   * medida, e confundi-las faz o relatório dizer "answer relevancy" enquanto mede outra
+   * coisa — o modo de falha mais caro de um harness, porque o número parece certo. O
+   * `llama-index` mantém as duas separadas pelo mesmo motivo (`answer_relevancy.py` vs
+   * `context_relevancy.py`).
+   *
+   * OPCIONAL por necessidade, não por conveniência: acrescentar método obrigatório a esta
+   * interface é breaking change para todo implementador, e 12 arquivos deste repositório a
+   * implementam — sete deles com objetos literais inline em teste. Quem não implementa,
+   * simplesmente não mede esta métrica (o evaluator reporta `null`).
+   */
+  gradeAnswerRelevance?(
+    question: string,
+    answer: string,
+    opts?: GradeOptions,
+  ): Promise<boolean>;
+
+  /**
+   * M10 T2.1 — *correctness* numa escala de 1 a 5 contra uma resposta de referência.
+   *
+   * Devolve o NÚMERO, não um booleano, e o corte fica em quem chama. A métrica agregada
+   * precisa da média das notas; com booleano essa informação se perde na origem e não
+   * volta. A escala e as âncoras seguem `correctness.py:29-41` do llama-index, onde 1 é
+   * "não é relevante", 2-3 "relevante mas contém erro" e 4-5 "relevante e correta".
+   */
+  gradeCorrectness?(
+    question: string,
+    answer: string,
+    reference: string,
+    opts?: GradeOptions,
+  ): Promise<number>;
 }
 
 /** Raised when the grader cannot produce a verdict (e.g. ungradeable LLM reply).
