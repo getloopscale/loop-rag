@@ -19,6 +19,8 @@
  * terceiro escritor nas mesmas tabelas, e sem namespace próprio ou ele atropela as lanes,
  * ou elas atropelam o baseline.
  */
+import { createHash } from 'node:crypto';
+
 import type { Pool } from 'pg';
 
 import type { EvalCorpus } from '../src/domain/eval/dataset.js';
@@ -65,7 +67,15 @@ export async function ingestCorpus(
 
   for (const doc of Object.values(corpus)) {
     const docId = evalDocumentId(opts.datasetId, doc.id);
-    const chunkId = `${docId}:0`;
+    // O id do chunk precisa casar `chk_[a-z0-9]{24}` (`IdSchema('chk')`) — o retriever valida
+    // a linha contra `ScoredChunkSchema` e descarta o que não casa. Descoberto pela primeira
+    // execução real do eval, que errou as 24 consultas com `row failed ScoredChunkSchema
+    // validation`: o harness pegou um defeito da própria ingestão, que é o que ele existe
+    // para fazer.
+    //
+    // Hash em vez de contador: mantém o id derivado do corpus, logo determinístico, logo
+    // idempotente — a propriedade que o EC-3 exigiu não pode ser sacrificada pelo formato.
+    const chunkId = `chk_${createHash('sha256').update(docId).digest('hex').slice(0, 24)}`;
 
     const inserted = await pool.query(
       `INSERT INTO documents
@@ -92,7 +102,7 @@ export async function ingestCorpus(
     await pool.query(
       `INSERT INTO embeddings (id, chunk_id, provider, model, dimensions, vector)
        VALUES ($1, $2, $3, $4, $5, $6::vector) ON CONFLICT (id) DO NOTHING`,
-      [`${chunkId}:emb`, chunkId, provider, model, vector.length, `[${vector.join(',')}]`],
+      [`emb_${createHash('sha256').update(chunkId).digest('hex').slice(0, 24)}`, chunkId, provider, model, vector.length, `[${vector.join(',')}]`],
     );
     chunks += 1;
   }
