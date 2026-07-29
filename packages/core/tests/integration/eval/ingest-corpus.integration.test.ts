@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { stubEmbed } from '../../../src/domain/embedders/index.js';
 import { loadGoldenSet } from '../../../eval/dataset-loader.js';
 import {
-  EVAL_COLLECTION_ID,
+  evalCollectionId,
   ingestCorpus,
   purgeEvalCorpus,
 } from '../../../eval/ingest-corpus.js';
@@ -49,7 +49,7 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
     for (const goldId of goldIds) {
       const { rowCount } = await pool.query(
         `SELECT 1 FROM documents WHERE id = $1 AND collection_id = $2`,
-        [`eval:${DATASET}:${goldId}`, EVAL_COLLECTION_ID],
+        [`eval:${DATASET}:${goldId}`, evalCollectionId(DATASET)],
       );
       expect(rowCount, `gold '${goldId}' não resolveu no banco`).toBe(1);
     }
@@ -86,6 +86,6 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
 
     // Sem namespace próprio, ou o eval atropela as outras lanes ou elas atropelam o baseline.
     expect(rows).toHaveLength(1);
-    expect(rows[0].collection_id).toBe(EVAL_COLLECTION_ID);
+    expect(rows[0].collection_id).toBe(evalCollectionId(DATASET));
   });
 });
