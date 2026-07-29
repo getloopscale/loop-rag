@@ -64,11 +64,13 @@ export function writeBaseline(path: string, report: EvalReport): void {
   writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 }
 
-function loadDataset(path: string): EvalDataset {
-  return JSON.parse(readFileSync(path, 'utf8')) as EvalDataset;
-}
-
-/** Operator entrypoint. Requires a live pgvector (THEORAG_PG_URI) + a target corpus already ingested. */
+/**
+ * Operator entrypoint. Exige pgvector vivo (`THEORAG_PG_URI`) — e **nada mais**.
+ *
+ * A frase que estava aqui até o M10 dizia "+ a target corpus already ingested", e era
+ * justamente essa pré-condição não-registrada que tornava a prova do M0 irreproduzível
+ * (#183). O harness agora ingere o próprio corpus.
+ */
 async function main(): Promise<void> {
   const pgUri = process.env['THEORAG_PG_URI'];
   if (!pgUri) {

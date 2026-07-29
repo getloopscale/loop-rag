@@ -34,7 +34,7 @@ function readJson(dir: string, file: string): unknown {
   let raw: string;
   try {
     raw = readFileSync(full, 'utf8');
-  } catch (cause) {
+  } catch {
     // Erro tipado NOMEANDO o arquivo esperado. Um `ENOENT` cru obriga quem o recebe a
     // adivinhar qual dos três faltou (`rules/error-handling.md § 2`).
     throw new EvalDatasetError(
