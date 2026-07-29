@@ -69,11 +69,7 @@ certo sobre um resultado ruim.
 desconto que não foram verificadas aqui. Fica declarado como lacuna em vez de omitido — o
 `ndcgAtK` segue coberto pelos nossos testes internos, que é uma garantia mais fraca.
 
-**Não é execução ponta a ponta em nfcorpus.** O DoD do M11 previa também rodar o nosso
-recuperador sobre o dataset público. Isso exige baixar ~3,6k documentos e um embedder real,
-e não foi feito neste ciclo. A comparação função a função é a metade que dá o sinal mais
-forte por custo mais baixo: ela isola a matemática, que é onde um erro passaria despercebido
-por mais tempo.
+**A execução ponta a ponta em nfcorpus foi feita** — ver a seção abaixo.
 
 ## Conclusão
 
@@ -81,3 +77,48 @@ As cinco métricas determinísticas deste repositório produzem os mesmos valore
 implementação de referência sobre entradas idênticas. O `recall@k` do baseline do M10
 (`0,146`) é um número **corretamente calculado** — o que ele diz sobre a qualidade do
 recuperador é outra pergunta, e o embedder daquele baseline é um stub sem semântica.
+
+
+## Execução ponta a ponta em nfcorpus (BEIR)
+
+Dataset público real, baixado de `public.ukp.informatik.tu-darmstadt.de/thakur/BEIR`:
+**3.633 documentos, 323 consultas, 12.334 julgamentos gold, 0 órfãos**.
+
+```
+casos=323  avaliados=323  erros=0
+recall@k=0.0012  mrr=0.0261  ndcg@k=0.0126  hit_rate=0.0588
+```
+
+Reprodução:
+
+```bash
+packages/core/eval/fetch-nfcorpus.sh
+LOOPRAG_EVAL_DATASET=nfcorpus pnpm --filter looprag eval:live
+```
+
+O dataset **não é versionado** (5,3 MB convertidos): o par pequeno `fixtures/v1` fica no
+repositório e dá o gate de PR; este é buscado sob demanda. Mesmo formato, mesmo carregador
+— um só caminho de código, então o smoke exercita o que a execução real exercita.
+
+### Os números são baixos, e isso é a resposta certa
+
+`recall@k = 0,0012` sobre um benchmark real com `stubEmbed` — um embedder determinístico
+**sem semântica** — é recuperação praticamente aleatória, que é exatamente o esperado. O
+resultado **confirma** que o harness mede corretamente: um stub pontua como stub. Medir
+qualidade real exige embedder real, e isso é o tier de juiz (agendado) ou trabalho próprio.
+
+### Dois defeitos que só esta execução expôs
+
+**1. O baseline era único para todos os datasets.** A primeira execução em nfcorpus
+sobrescreveu o baseline do `v1` e reportou 3 "regressões" que eram apenas datasets
+diferentes comparados entre si. Corrigido: um baseline por dataset.
+
+**2. Datasets se contaminavam no mesmo índice.** As 24 perguntas do `v1` passaram a
+competir contra os 3.633 documentos do nfcorpus, e o `recall@k` caiu de **0,146 para 0**.
+O plano do M10 isolou o eval das outras *lanes* de integração; não previu que os datasets
+se contaminassem entre si — defeito que só podia aparecer quando um segundo dataset
+existisse. Corrigido com coleção por dataset e filtro de metadata no escopo da recuperação.
+A prova da correção é o `v1` ter voltado a **0,1458**.
+
+Os dois são do pior tipo: produzem números **plausíveis**. `0` parece "recuperador ruim",
+não "índice poluído".
