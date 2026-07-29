@@ -17,6 +17,10 @@ export interface StubGraderOptions {
   readonly relevant?: boolean;
   /** M1: per-call sequence for `gradeRelevance`. */
   readonly relevanceSequence?: readonly boolean[];
+  /** M10 T2.1: verdict returned by `gradeAnswerRelevance` (when answer non-empty). Default true. */
+  readonly answerRelevant?: boolean;
+  /** M10 T2.1: score returned by `gradeCorrectness` (1–5). Default 5. */
+  readonly correctness?: number;
 }
 
 /** Build a deterministic stub grader. */
@@ -25,6 +29,8 @@ export function createStubGrader(opts: StubGraderOptions = {}): Grader {
   const sequence = opts.sequence;
   const relevant = opts.relevant ?? true;
   const relevanceSequence = opts.relevanceSequence;
+  const answerRelevant = opts.answerRelevant ?? true;
+  const correctness = opts.correctness ?? 5;
   let groundCall = 0;
   let relCall = 0;
   return {
@@ -45,6 +51,15 @@ export function createStubGrader(opts: StubGraderOptions = {}): Grader {
         return Promise.resolve(relevanceSequence[idx]!);
       }
       return Promise.resolve(relevant);
+    },
+    gradeAnswerRelevance(_question: string, answer: string): Promise<boolean> {
+      // Espelha a economia do grader real: resposta vazia não é relevante, sem consultar
+      // o valor configurado. Um stub que divergisse aqui esconderia o comportamento real.
+      if (answer.trim() === '') return Promise.resolve(false);
+      return Promise.resolve(answerRelevant);
+    },
+    gradeCorrectness(): Promise<number> {
+      return Promise.resolve(correctness);
     },
   };
 }

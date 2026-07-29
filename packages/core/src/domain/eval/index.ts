@@ -29,3 +29,24 @@ export type {
   EvalDeps,
   EvalReport,
 } from './types.js';
+
+// M10 — contrato do golden set auto-contido e comparação por-caso.
+export {
+  EvalDatasetError,
+  countNoHitQueries,
+  validateGoldenSet,
+  type EvalCorpus,
+  type EvalCorpusDoc,
+  type EvalGoldenSet,
+  type EvalQrels,
+  type EvalQueries,
+  type EvalQuery,
+} from './dataset.js';
+export {
+  comparePerCase,
+  formatRegressions,
+  type CaseDelta,
+  type CaseMetrics,
+  type PerCaseComparison,
+  type PerCaseReport,
+} from './per-case-baseline.js';
