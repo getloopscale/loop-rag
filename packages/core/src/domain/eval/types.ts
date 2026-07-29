@@ -23,6 +23,14 @@ export interface EvalCase {
   readonly gold_chunk_ids: readonly string[];
   /** M19: optional query-class label. Absent → the case buckets under `all` in by_stratum. */
   readonly stratum?: EvalStratum;
+  /**
+   * #195 — graus de relevância por id, quando o dataset é graduado (BEIR usa 1 e 2).
+   *
+   * OPCIONAL por necessidade: campo obrigatório quebraria todo `EvalCase` já escrito, e há
+   * muitos. Ausente ⇒ o nDCG usa `gold_chunk_ids` com grau 1, que é o comportamento
+   * anterior — as demais métricas nunca usaram grau e seguem indiferentes.
+   */
+  readonly gold_grades?: ReadonlyMap<string, number>;
 }
 
 /** Per-stratum metric block (M19). Same retrieval metrics as ConfigReport, over one stratum. */
