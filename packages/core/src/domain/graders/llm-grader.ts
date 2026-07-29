@@ -57,6 +57,46 @@ function generateOptsFrom(opts: GradeOptions): GenerateOptions {
   };
 }
 
+
+/**
+ * M10 T2.1 — prompt de *answer relevancy* (resposta-vs-pergunta).
+ *
+ * Segue a forma dos prompts que já existem aqui: instrução + diretiva de saída de uma
+ * palavra. O `llama-index` usa um formato `[RESULT] <int>` neste avaliador; adotamos o
+ * binário porque é o que o `parseBinary` deste arquivo já sabe ler — trazer um segundo
+ * formato de saída significaria um segundo parser, e dois parsers divergem.
+ */
+const ANSWER_RELEVANCE_PROMPT =
+  "You are grading whether a RESPONSE is relevant to the QUESTION that was asked. " +
+  "Ignore whether the response is factually correct or well supported — judge ONLY " +
+  "whether it addresses what was asked. " +
+  "Give a binary score 'yes' or 'no'. " +
+  "Respond with only the single word 'yes' or 'no'.";
+
+/**
+ * M10 T2.1 — prompt de *correctness*, escala 1–5 com âncoras.
+ *
+ * As âncoras são o que torna a escala reproduzível entre execuções: sem elas, "3" quer
+ * dizer coisas diferentes a cada chamada. Copiadas em espírito de `correctness.py:35-41`
+ * do llama-index, reescritas aqui.
+ */
+const CORRECTNESS_PROMPT =
+  "You are grading a RESPONSE against a REFERENCE answer for the given QUESTION. " +
+  "Score from 1 to 5, where: 1 means the response is not relevant to the question; " +
+  "2 or 3 means it is relevant but contains a mistake; " +
+  "4 or 5 means it is relevant and correct. " +
+  "Respond with only the single digit.";
+
+/**
+ * Extrai a nota 1–5. Devolve `null` quando não há dígito na faixa — e `null` vira
+ * `GraderError` no chamador, nunca `0` ou `NaN`: uma nota inventada é pior que uma falha,
+ * porque entra silenciosamente na média (`rules/error-handling.md § 2`).
+ */
+function parseScore1to5(text: string): number | null {
+  const m = /\b([1-5])\b/.exec(text);
+  return m === null ? null : Number(m[1]);
+}
+
 /** Build a groundedness grader backed by an `LlmProvider`. */
 export function createLlmGrader(llmProvider: LlmProvider): Grader {
   return {
@@ -104,6 +144,54 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
         throw new GraderError(`ungradeable relevance reply: ${result.text.slice(0, 80)}`);
       }
       return verdict;
+    },
+
+    async gradeAnswerRelevance(
+      question: string,
+      answer: string,
+      opts: GradeOptions = {},
+    ): Promise<boolean> {
+      // Resposta vazia não pode ser relevante — e não vale uma chamada de LLM.
+      // Mesma economia que `gradeRelevance` faz para recuperação vazia.
+      if (answer.trim() === '') return false;
+
+      const messages: Message[] = [
+        { role: 'system', content: ANSWER_RELEVANCE_PROMPT },
+        { role: 'user', content: `Question: ${question}\n\nResponse: ${answer}` },
+      ];
+      const result = await llmProvider.generate(messages, generateOptsFrom(opts));
+      const verdict = parseBinary(result.text);
+      if (verdict === null) {
+        throw new GraderError(
+          `ungradeable answer-relevance reply: ${result.text.slice(0, 80)}`,
+        );
+      }
+      return verdict;
+    },
+
+    async gradeCorrectness(
+      question: string,
+      answer: string,
+      reference: string,
+      opts: GradeOptions = {},
+    ): Promise<number> {
+      const messages: Message[] = [
+        { role: 'system', content: CORRECTNESS_PROMPT },
+        {
+          role: 'user',
+          content: `Question: ${question}\n\nReference answer: ${reference}\n\nResponse: ${answer}`,
+        },
+      ];
+      const result = await llmProvider.generate(messages, generateOptsFrom(opts));
+      const score = parseScore1to5(result.text);
+      if (score === null) {
+        // Nunca devolver 0 nem NaN: uma nota inventada entra silenciosamente na média e
+        // corrompe o agregado sem deixar rastro. Falhar alto é o contrato (Regra 8).
+        throw new GraderError(
+          `ungradeable correctness reply: ${result.text.slice(0, 80)}`,
+        );
+      }
+      return score;
     },
   };
 }
