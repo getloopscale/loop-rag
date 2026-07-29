@@ -456,7 +456,7 @@ shipou e a migração nunca aconteceu.
 
 ---
 
-## M10 — [ ] Harness de eval que realmente mede: corpus auto-contido, juiz LLM, baseline em CI
+## M10 — [x] Harness de eval que realmente mede: corpus auto-contido, juiz LLM, baseline em CI
 
 **Objective:** Fechar a distância entre o harness que temos e a medição que o v9 exige. As métricas
 determinísticas estão prontas e em paridade com SOTA (`recall@k`, `precision@k`, `MRR`, `nDCG@k`,
