@@ -95,3 +95,8 @@ architect-output/
 
 # M11 — nfcorpus e buscado sob demanda (5,3 MB); ver eval/fetch-nfcorpus.sh
 packages/core/eval/fixtures/nfcorpus/
+
+# looprag#182 — relatorios de cobertura NAO sao fonte: sao saida de execucao, e cada `<file path=...>`
+# do clover.xml carrega o caminho absoluto da maquina que os gerou. Num repo a caminho da publicacao
+# isso e vazamento de workstation por artefato descartavel.
+packages/*/coverage/
