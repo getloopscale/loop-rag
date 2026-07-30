@@ -8,3 +8,20 @@ packages:
 minimumReleaseAge: 10080
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
+
+# DUAS CVEs HIGH ficam ABERTAS de propósito, cada uma barrada por um controle ACIMA (#184).
+# Registrado aqui, e não no `overrides`, porque a razão é a política — não a dependência.
+#
+#   brace-expansion  >=5.0.7 e >=5.0.8   bloqueado por `minimumReleaseAge`
+#     5.0.8 saiu 6 dias antes desta medição, e a quarentena é de 7. Ela existe justamente contra
+#     um publish comprometido; furá-la por `minimumReleaseAgeExclude` para adiantar UM dia trocaria
+#     um risco medido (a CVE, sem exploração conhecida no nosso caminho) por um risco não medido.
+#     O override entra sozinho quando a versão amadurecer — não é preciso lembrar.
+#
+#   sharp            >=0.35.0            bloqueado por `trustPolicy: no-downgrade`
+#     `ERR_PNPM_TRUST_DOWNGRADE  High-risk trust downgrade for "semver@6.3.1" (possible package
+#     takeover)`. Subir o sharp arrasta um `semver` que o pnpm classifica como risco de takeover.
+#     Aqui o remédio é pior que a doença, e forçar exigiria desligar a política para todo mundo.
+#
+# `pnpm audit` deve reportar exatamente estas: 4 HIGH (duas advisories do brace-expansion 5.x + duas
+# do sharp), 0 MODERATE, 0 CRITICAL. Qualquer coisa além disso é regressão, não herança.

@@ -19,8 +19,20 @@ const BEARER_RE = /^bearer\s+(.+)$/i;
 /** Context-variable key under which the resolved Principal is stored. */
 const PRINCIPAL_KEY = 'principal';
 
-/** Paths under /v1/* that are auth-exempt (healthz, version, openapi spec). */
-const AUTH_EXEMPT_PATHS = new Set([
+/**
+ * Paths under /v1/* that are auth-exempt (healthz, version, openapi spec).
+ *
+ * EXPORTADA de proposito (#187 follow-up). O teste de completude de scope-guard
+ * (`tests/contract/router-scope-completeness.test.ts`) mantinha a PROPRIA copia desta lista, e as duas
+ * divergiram: `/v1/healthz/ready` e `/v1/version` entraram aqui e nao la, deixando aquele teste
+ * VERMELHO na arvore — acusando de "ungated" duas rotas cuja isencao e deliberada e esta declarada
+ * neste arquivo e em `rate-limit.ts`.
+ *
+ * Duas fontes de verdade para "quais rotas sao publicas" e uma delas mentindo e pior que nenhuma
+ * verificacao: o vermelho constante ensina o time a ignorar o gate que protege contra CWE-441.
+ * Consumir esta constante faz a rota nova ser coberta pelos dois lados por construcao.
+ */
+export const AUTH_EXEMPT_PATHS = new Set([
   '/v1/healthz',
   '/v1/healthz/ready',
   '/v1/version',
