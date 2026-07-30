@@ -95,3 +95,23 @@ architect-output/
 
 # M11 — nfcorpus e buscado sob demanda (5,3 MB); ver eval/fetch-nfcorpus.sh
 packages/core/eval/fixtures/nfcorpus/
+
+# theo-rag#182 — o que NAO entra na arvore de um repo a caminho da publicacao.
+#
+# Medido antes: 45 arquivos versionados carregavam o IP do dev host ou o caminho de uma workstation,
+# e 33 relatorios de cobertura idem. Depois: 0.
+#
+# `reviews/`, `skills/`, `agents/`, `hooks/` sao FERRAMENTA e SAIDA de ciclo — nada no produto os le
+# (verificado por grep nos testes). Ja `knowledge-base/{adrs,plans,audits,implementations,releases}`
+# FICA: os testes de contrato leem esses documentos (`graphrag-excision.contract.test.ts` afirma que
+# a ADR 0009 supersede a 0006, e `v8-m3-verdict-adr` le a 0006). Destrastrea-los quebra o CI — medido:
+# o job `typecheck + unit + build` reprovou exatamente por isso quando removi `.claude/` inteiro.
+#
+# LIMITE HONESTO: isto para o vazamento DAQUI PARA FRENTE. O historico ja gravado nao muda, e
+# reescreve-lo e proibido (Regra 4). A decisao entre "aceitar e endurecer" e "publicar por espelho com
+# historico limpo" continua sendo humana, e segue registrada no #182.
+.claude/knowledge-base/reviews/
+.claude/skills/
+.claude/agents/
+.claude/hooks/
+packages/*/coverage/

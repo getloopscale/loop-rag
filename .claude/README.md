@@ -278,7 +278,7 @@ The pipeline is most effective when the **right cycle is invoked for the right s
 
 ## Unbreakable principles
 
-From `/home/paulo/.claude/CLAUDE.md`. These apply in every cycle and are enforced by hooks where automatable:
+From `~/.claude/CLAUDE.md`. These apply in every cycle and are enforced by hooks where automatable:
 
 1. **95% confidence rule** — never proceed without 95%+ certainty. Ask when unsure. `/grill-me` operationalizes this for vague plans.
 2. **Task completion gate** — finish the current task before starting a new one.

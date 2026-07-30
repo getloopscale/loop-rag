@@ -1,6 +1,6 @@
 # Auditoria de System Design — theo-rag
 
-**Alvo:** `/home/paulo/Projetos/usetheo/theo-data/theo-rag/packages`
+**Alvo:** `<workspace>/theo-rag/packages`
 **Data:** 2026-07-25 · **Fases executadas:** 1 a 6 · **Quality gates:** 4/4 `passed` (keep)
 **Nota ponderada:** **3,15 / 5** (média simples 3,10 — a ponderação não carrega a conclusão)
 

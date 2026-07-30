@@ -146,6 +146,13 @@ jobs:
       # mover o Lint para depois do Build). Nao reordene sem reproduzir o experimento dos dois lados.
       #
       # Medido em 2026-07-28, verde nos quatro pacotes: sdk 28s, mcp 21s, core 13s, api 29s.
+      # theo-rag#182 — gate de PUBLICACAO, nao de estilo. Este repo tem LICENSE/NOTICE/SECURITY.md e
+      # esta a caminho de ser publicado; historico publicado e publico RETROATIVAMENTE, entao um IP de
+      # host ou caminho de workstation que entre na arvore nao se desfaz depois. Roda cedo e e barato
+      # (grep sobre `git ls-files`).
+      - name: Higiene de publicacao (sem IP de host nem caminho de workstation)
+        run: bash scripts/check-publish-hygiene.sh
+
       - name: Lint (every package)
         run: pnpm -r lint
 
