@@ -209,7 +209,7 @@ Each cycle rule has: Purpose, Trigger conditions, Chain (unbreakable), Phase con
 
 ## Unbreakable principles (apply everywhere)
 
-From `/home/paulo/.claude/CLAUDE.md`. Apply in every cycle:
+From `~/.claude/CLAUDE.md`. Apply in every cycle:
 
 1. **95% confidence rule** — never proceed without 95%+ certainty; ask when unsure.
 2. **Task completion gate** — finish the current task before starting a new one.
@@ -305,6 +305,6 @@ The defaults in `rules/` are stack- and domain-agnostic. To specialize:
 
 ## Where to ask for help
 
-- Global Claude Code conventions: `/home/paulo/.claude/CLAUDE.md`
+- Global Claude Code conventions: `~/.claude/CLAUDE.md`
 - Specific cycle: `rules/cycle-{name}.md`
 - Specific skill: `skills/{name}/SKILL.md`

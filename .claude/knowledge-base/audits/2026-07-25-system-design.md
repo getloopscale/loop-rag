@@ -1,6 +1,6 @@
 # Auditoria de System Design — looprag
 
-**Alvo:** `/home/paulo/Projetos/getloopscale/data/looprag/packages`
+**Alvo:** `<workspace>/looprag/packages`
 **Data:** 2026-07-25 · **Fases executadas:** 1 a 6 · **Quality gates:** 4/4 `passed` (keep)
 **Nota ponderada:** **3,15 / 5** (média simples 3,10 — a ponderação não carrega a conclusão)
 

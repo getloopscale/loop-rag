@@ -119,5 +119,5 @@ Specifically:
 - Producer/consumer with judge: `.claude/skills/dogfood/SKILL.md` reads the evidence files this golden rule locks the format of
 - Sibling golden rule (judge side): `.claude/rules/dogfood-golden-rule.md` (the § 5 source for required frontmatter fields)
 - Sibling golden rule (HARD-gate sibling): `.claude/rules/code-quality-golden-rule.md` (contrast: that one DOES map findings to FAIL)
-- Unbreakable Rule 3 (Honestidade Extrema): `/home/paulo/.claude/CLAUDE.md § 3` — drives the never-fabricate-evidence stance
-- Unbreakable Rule 4: `/home/paulo/.claude/CLAUDE.md § 4` — drives the locked-only-via-PR-review change protocol
+- Unbreakable Rule 3 (Honestidade Extrema): `~/.claude/CLAUDE.md § 3` — drives the never-fabricate-evidence stance
+- Unbreakable Rule 4: `~/.claude/CLAUDE.md § 4` — drives the locked-only-via-PR-review change protocol
