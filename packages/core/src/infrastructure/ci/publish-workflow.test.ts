@@ -28,7 +28,7 @@ const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
 const DEPLOY_COMPOSE = resolve(REPO_ROOT, 'docker-compose.deploy.yml');
 
 const LOCAL_REF = 'uses: ./.github/workflows/build-publish.yml';
-const UPSTREAM_REF = 'uses: usetheodev/theo/.github/workflows/build-publish.yml';
+const UPSTREAM_REF = 'uses: usetheoai/theo/.github/workflows/build-publish.yml';
 const EXPECTED_IDENTITY =
   String.raw`^https://github\.com/usetheoai/theo-rag/\.github/workflows/build-publish\.yml@`;
 
@@ -185,8 +185,11 @@ describe('vendored build-publish', () => {
       ).toEqual([]);
     }
 
+    // Aceita as DUAS formas de chamar o reusable — a cópia local e a upstream
+    // (`usetheoai/theo/...@ref`). Casar só a local faria este guard ficar cego
+    // exatamente no commit que migra a referência, que é quando ele mais importa.
     expect(
-      active.some((l) => l.includes('uses: ./.github/workflows/build-publish.yml')),
+      active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/theo\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
       'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
     ).toBe(true);
   });
