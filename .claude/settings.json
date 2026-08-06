@@ -1,6 +1,5 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "_comment_": "Template for PLUGIN INSTALL layout (consumer project's .claude/ contains the plan ecosystem). Used by scripts/install.sh. For standalone use (the plan repo itself), see settings.json.",
   "env": {
     "CLAUDE_DEBUG_HOOKS": "0"
   },
@@ -40,19 +39,16 @@
       "Bash(git show *)",
       "Bash(git remote -v)",
       "Bash(git ls-files *)",
-      "Bash(git switch *)",
-      "Bash(npm *)",
-      "Bash(npm:*)",
-      "Bash(npx *)",
-      "Bash(npx:*)",
-      "Bash(pnpm *)",
-      "Bash(pnpm:*)",
-      "Bash(node *)",
-      "Bash(node:*)",
-      "Bash(curl *)",
-      "Bash(wget *)"
+      "Bash(git switch *)"
     ],
-    "ask": [],
+    "ask": [
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(pnpm *)",
+      "Bash(node *)"
+    ],
     "deny": [
       "Bash(rm -rf /)",
       "Bash(rm -rf ~)",
@@ -73,8 +69,10 @@
       "Read(**/*secret*)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
-      "Edit(.claude/knowledge-base/references/**)",
-      "Edit(.claude/knowledge-base/tools/**)"
+      "Edit(knowledge-base/references/**)",
+      "Write(knowledge-base/references/**)",
+      "Edit(knowledge-base/tools/**)",
+      "Write(knowledge-base/tools/**)"
     ]
   },
   "hooks": {
@@ -162,5 +160,6 @@
         ]
       }
     ]
-  }
+  },
+  "_comment_": "Template for PLUGIN INSTALL layout (consumer project's .claude/ contains the Cycle ecosystem). Used by scripts/install.sh. For standalone use (the Cycle repo itself), see settings.json."
 }
