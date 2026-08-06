@@ -45,10 +45,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/usetheodev/theo-rag-engine.git"
+    "url": "https://github.com/usetheoai/theo-rag.git"
   },
   "bugs": {
-    "url": "https://github.com/usetheodev/theo-rag-engine/issues"
+    "url": "https://github.com/usetheoai/theo-rag/issues"
   },
   "homepage": "https://usetheo.dev"
 }
