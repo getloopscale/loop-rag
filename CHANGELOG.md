@@ -7,6 +7,16 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Changed
+- **dev:** o serviço de banco do `docker-compose.yaml` passou de `ankane/pgvector:v0.5.1` para
+  **`ghcr.io/getloopscale/db:0.139.0`** — o banco do próprio ecossistema, que já traz o tipo `vector`, os
+  operadores e o índice HNSW como código próprio. Nada fora do bloco do serviço muda: o nome (`pgvector`), as
+  variáveis e as portas ficam iguais, e o rollback é reverter duas linhas. Compatibilidade verificada
+  executando contra a imagem, na ordem que este repositório usa — `CREATE EXTENSION vector` (o shim reporta
+  `vector 0.6.0`, mais novo que o v0.5.1 anterior), `vector(1536)`, INSERT de 500 vetores,
+  `CREATE INDEX USING hnsw (v vector_cosine_ops)` e `ORDER BY v <=> $1 LIMIT 10`. **Não verificado:** uso do
+  índice pelo planner em escala real e a suíte de testes deste repositório
+
 ## [0.0.0-rc.92] - 2026-07-29
 
 ### Added
