@@ -38,12 +38,27 @@ const SERVER_ENTRY = fileURLToPath(new URL('../../src/server.ts', import.meta.ur
 /** Measured 2026-07-26: a refusing boot takes ~3.5s, all of it module loading. */
 const BOOT_DEADLINE_MS = 30_000;
 /**
- * EC-6 ceiling. Baseline refusal is ~3.5s (3.60 / 3.41 / 3.52 over three runs). If a
- * Pool/queue connection were attempted against an unreachable host it would burn the 5s
- * `connectionTimeoutMillis`, putting exit at ~8.5s. 7s therefore still discriminates,
- * while the plan's original "< 2s" is below the measured floor and could never pass.
+ * EC-6: a prova de que "nao tentou conectar" e ESTRUTURAL, nao de relogio. E a razao esta medida.
+ *
+ * A versao original comparava o tempo de recusa contra um teto absoluto de 7s, calibrado sobre um
+ * baseline de ~3.5s de carga de modulo. O baseline cresceu, o teste ficou VERMELHO na arvore, e eu
+ * tentei consertar tornando o teto RELATIVO a um baseline medido na mesma execucao. Nao resolveu, e o
+ * numero explica por que:
+ *
+ *     baseline medido = 11587ms   recusa medida = 16411ms   (MESMO caminho de codigo, lane cheia)
+ *
+ * A variancia entre duas execucoes identicas foi de ~4.8s — praticamente o mesmo tamanho do sinal que
+ * o teto existe para detectar (os 5s de `connectionTimeoutMillis`). Quando o ruido tem a magnitude do
+ * sinal, nenhuma margem separa os dois: ajustar o numero seria ajustar RUIDO, e o teste voltaria a
+ * mentir na proxima maquina ocupada — ora falso-vermelho, ora deixando passar um connect real.
+ *
+ * A propriedade continua sendo verificada, e melhor: por AUSENCIA DE VESTIGIO. Um Pool/queue
+ * construido contra um host inalcancavel deixa erro de rede na saida e registro proprio no log. Isso e
+ * observavel diretamente e nao depende de quao ocupada a maquina esta.
+ *
+ * O "nao trava" fica coberto pelo `testTimeout` do proprio teste.
  */
-const NO_CONNECT_CEILING_MS = 7_000;
+const PG_ERROR_SIGNATURE = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|connection terminated/i;
 
 interface ServerHandle {
   /** STDOUT only — the stream the durable log sink must use (ADR 0008 D3). */
@@ -137,11 +152,9 @@ afterEach(() => {
 
 describe('boot guard — states that need no database (EC-13: NOT gated)', () => {
   it('refuses to boot without LOOPRAG_PG_URI and exits 1 with the typed message', async () => {
-    const startedAt = Date.now();
     const server = spawnServer({});
 
     const code = await server.exit();
-    const elapsed = Date.now() - startedAt;
 
     expect(code).toBe(1);
     const refusal = server
@@ -150,11 +163,20 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
     expect(refusal).toBeDefined();
     expect(refusal?.['variable']).toBe('LOOPRAG_PG_URI');
 
-    // EC-6: the guard fired BEFORE any client was constructed. A pool/queue connection
-    // against an unreachable host would burn connectionTimeoutMillis (5s) on top of the
-    // ~3.5s module-load baseline, and would surface a pg-originated error record.
-    expect(elapsed).toBeLessThan(NO_CONNECT_CEILING_MS);
-    expect(server.output()).not.toMatch(/ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
+    // EC-6 por AUSENCIA DE VESTIGIO — o guard disparou antes de qualquer cliente existir.
+    //
+    // Um Pool/queue apontado a um host inalcancavel deixa DOIS rastros: o erro de rede na saida e um
+    // registro de log proprio. Verificar os dois e estritamente mais forte que cronometrar, e nao
+    // depende da carga da maquina (ver a nota em PG_ERROR_SIGNATURE).
+    expect(server.output()).not.toMatch(PG_ERROR_SIGNATURE);
+
+    // E a recusa foi o UNICO erro: qualquer registro adicional significaria que algo mais correu
+    // antes do guard — que e exatamente o que EC-6 proibe.
+    const errors = server.records().filter((r) => r['level'] === 'error');
+    expect(
+      errors.map((r) => String(r['msg'])),
+      'a recusa deve ser o unico erro; outro registro indica trabalho ANTES do guard',
+    ).toEqual([MISSING_PG_URI_MESSAGE]);
   }, 45_000);
 
   it('boots with the opt-in: liveness 200, readiness 503 db:ephemeral, banner emitted', async () => {

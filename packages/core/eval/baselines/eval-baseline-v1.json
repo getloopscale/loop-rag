@@ -12,7 +12,7 @@
       "evaluated": 24,
       "errored": 0,
       "error_samples": [],
-      "latency_ms": 209,
+      "latency_ms": 147,
       "by_stratum": {
         "all": {
           "recall_at_k": 0.14583333333333334,

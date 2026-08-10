@@ -1,28 +1,26 @@
-# Discover-Plan Score Thresholds
+# Discover-Plan Score Thresholds — per-project tuning.
 #
-# Per-project Source of Truth for /discover-plan-confidence verdict bands.
-# Authoritative golden rule: discover-plan-golden-rule.md
+# Authoritative source: rules/discover-plan-golden-rule.md
 #
 # Format: <band-name>|<min-score>|<sunset-date>|<adr-ref>
 #
-# Aligned with the parser in skills/discover-plan-confidence/scripts/
-# run_discover_plan_score.py:_parse_thresholds (split on '|') and with the
-# sibling files discover-blueprint-thresholds.txt and plan-confidence-
-# thresholds.txt for ecosystem consistency.
+# Comparison is >= (inclusive). Score == 70 -> SHIPPABLE_WITH_CAVEATS.
+# Lines starting with `#` and blank lines are skipped.
 #
 # Bands (descending):
-#   90+   -> SHIPPABLE              (plan structurally sound; proceed to /discover-execute)
-#   70-89 -> SHIPPABLE_WITH_CAVEATS (passes hard caps; soft caps flagged)
-#   50-69 -> NON_SHIPPABLE          (soft caps fire; structurally OK but needs revision)
-#   0-49  -> INVALID                (hard cap fired OR very low score)
+#   90+   -> SHIPPABLE              (measurement plan ready to execute)
+#   70-89 -> SHIPPABLE_WITH_CAVEATS (explicit caveats)
+#   50-69 -> NON_SHIPPABLE          (rewrite the plan)
+#   0-49  -> INVALID                (hard cap fired, or a very low score)
 #
-# Comparison is >= (inclusive). Score == 70 -> SHIPPABLE_WITH_CAVEATS.
-#
-# Hard caps (empty corner, fabricated citation, question budget violated,
-# mandatory section missing, ADR count < 2, methodless question) are
-# enforced directly in run_discover_plan_score.py (lines 156-195) and
-# are NOT configurable here — these bands only classify the composite
-# score after caps apply.
+# HISTORY — 2026-08-05. This file previously used a `key = value` shape carrying
+# `soft_cap.*` / `hard_cap.*` / `band.*` entries. Nothing parsed it: the scorer's
+# `_parse_thresholds` splits on `|`, found no bands, and every score fell through to
+# INVALID. The defect was invisible because a second one hid it — the resolver looked
+# only under `.claude/rules/`, so in this repo's standalone layout the file was never
+# read at all. The cap keys are gone rather than reformatted: the caps live in the
+# orchestrator, and a config file that configures nothing is worse than no file, because
+# editing it feels like changing behaviour.
 #
 # Sunset = quarterly review. Update sunset + ADR ref when you recalibrate.
 #
