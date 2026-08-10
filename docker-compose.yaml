@@ -37,7 +37,7 @@ services:
     #
     # NÃO VERIFICADO, e declarado: uso do índice pelo planner em escala real (a 500 linhas ele escolhe
     # Seq Scan, que é a decisão correta nesse tamanho); e a suíte de testes deste repositório.
-    image: ghcr.io/getloopscale/db:0.139.0
+    image: ghcr.io/getloopscale/db:0.140.0
     container_name: therag_pgvector
     restart: unless-stopped
     # SECURITY (audit #9, CWE-1188): the defaults below are for LOCAL DEV ONLY.
