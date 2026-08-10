@@ -83,7 +83,7 @@ git clone https://github.com/usetheoai/theo-rag.git
 cd theo-rag
 pnpm install
 
-# 2. Start Postgres + pgvector (ghcr.io/usetheodev/theo-db)
+# 2. Start Postgres + pgvector (ghcr.io/usetheoai/theo-db)
 pnpm compose:up
 
 # 3. Apply the schema (creates the vector extension + tables)
