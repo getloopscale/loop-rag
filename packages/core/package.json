@@ -193,11 +193,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/getloopscale/rag-engine.git",
+    "url": "https://github.com/getloopscale/loop-rag.git",
     "directory": "packages/rag"
   },
   "bugs": {
-    "url": "https://github.com/getloopscale/rag-engine/issues"
+    "url": "https://github.com/getloopscale/loop-rag/issues"
   },
   "homepage": "https://getloopscale.com",
   "peerDependencies": {

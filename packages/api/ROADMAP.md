@@ -1,6 +1,6 @@
 # `looprag-api` — Roadmap
 
-> REST API server para `looprag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro em [`../../CLAUDE.md`](../../CLAUDE.md).
+> REST API server para `looprag`. Hono + `@hono/zod-openapi`. Em construção como parte da Fase 4 (R4.1) do roadmap macro do repo (o `CLAUDE.md` da raiz foi retirado do versionamento).
 
 **Status (2026-06-20, `v0.0.0-rc.28`):** Núcleo RAG completo + cross-cutting de auth/tenancy + hardening da auditoria de arquitetura, shippado em `main`. Estado consolidado (rc onde cada um cortou):
 - **R4.1.1** Collections in-memory baseline **DONE** (rc.9);
@@ -32,7 +32,7 @@ Versão `looprag-api` (`packages/api/package.json`): `0.0.0-rc.0` (não versiona
 
 ## Mapa Domínio → Endpoints → Schemas → Tables
 
-Cada linha corresponde a um diretório de contract Zod em [`packages/rag/src/core/`](../rag/src/core/) e ao integration test correspondente em [`packages/rag/tests/integration/`](../rag/tests/integration/).
+Cada linha corresponde a um diretório de contract Zod em [`packages/core/src/contract/`](../core/src/contract/) e ao integration test correspondente em [`packages/core/tests/integration/`](../core/tests/integration/).
 
 | Domínio (lib) | Endpoints REST planejados | DB tables | Pipeline consumed | Contract schemas reused |
 |---|---|---|---|---|
@@ -229,16 +229,16 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 
 ## Cross-references
 
-- Lib roadmap macro: [`../../CLAUDE.md`](../../CLAUDE.md) § Roadmap → Fase 4.
-- Lib pipeline orchestrator: [`looprag/pipeline`](../rag/src/pipeline/) (R1.5 Done).
-- Schemas Zod (source of truth dos endpoints): [`looprag/contract/*`](../rag/src/core/).
-- DB schema: [`packages/rag/src/vectorstore/schema.ts`](../rag/src/vectorstore/schema.ts) (R0.2).
-- Integration tests da lib (espelham os domínios desta API): [`packages/rag/tests/integration/`](../rag/tests/integration/).
-- Stack de referência: [`loopmem/src/server/app.ts`](../../loopmem/src/server/app.ts) (espelha createApp + DIP).
+- Lib roadmap macro: `CLAUDE.md` § Roadmap → Fase 4 (retirado do versionamento).
+- Lib pipeline orchestrator: [`looprag/pipeline`](../core/src/domain/pipeline/) (R1.5 Done).
+- Schemas Zod (source of truth dos endpoints): [`looprag/contract/*`](../core/src/contract/).
+- DB schema: [`packages/core/src/infrastructure/db/schema.ts`](../core/src/infrastructure/db/schema.ts) (R0.2).
+- Integration tests da lib (espelham os domínios desta API): [`packages/core/tests/integration/`](../core/tests/integration/).
+- Stack de referência: [`loopmem` `packages/api/src/server/app.ts`](../../../loopmem/packages/api/src/server/app.ts) (espelha createApp + DIP).
 - `/dogfood-run` skill (executor de cenários REST E2E reais): [`.claude/skills/dogfood-run/SKILL.md`](../../.claude/skills/dogfood-run/SKILL.md).
 - `cycle-dogfood-run` cycle SoT: [`.claude/rules/cycle-dogfood-run.md`](../../.claude/rules/cycle-dogfood-run.md).
 - `dogfood-run-golden-rule` (WARN-only invariant LOCKED): [`.claude/rules/dogfood-run-golden-rule.md`](../../.claude/rules/dogfood-run-golden-rule.md).
 - Dogfood manifest (anchor `rag-api-rest-e2e`, status `planned`): [`.claude/knowledge-base/dogfood/manifest.md`](../../.claude/knowledge-base/dogfood/manifest.md).
-- ADR 0002 — gate de `/code-quality` dentro de `run_validation.py`: [`.claude/knowledge-base/adrs/0002-cq-gate-in-validate.md`](../../.claude/knowledge-base/adrs/0002-cq-gate-in-validate.md).
+- ADR 0002 — gate de `/code-quality` dentro de `run_validation.py`: ``.claude/knowledge-base/adrs/0002-cq-gate-in-validate.md`` *(removido do versionamento)*.
 - Release record v0.0.0-rc.9 (cortou após ship do cycle-dogfood-run): [`.claude/knowledge-base/releases/v0.0.0-rc.9-release.md`](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md).
-- Plano formal mais recente: [`dogfood-run-plan.md`](../../.claude/knowledge-base/plans/dogfood-run-plan.md). R4.1.1 baseline (POST `/v1/collections`) shipped sem `/auto-plan` formal — registrado nos commits `8fcb0c5..f784ee8` (T1.1, T1.2, T2.1, T3.x).
+- Plano formal mais recente: ``dogfood-run-plan.md`` *(removido do versionamento)*. R4.1.1 baseline (POST `/v1/collections`) shipped sem `/auto-plan` formal — registrado nos commits `8fcb0c5..f784ee8` (T1.1, T1.2, T2.1, T3.x).
