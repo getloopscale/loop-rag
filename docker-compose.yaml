@@ -20,7 +20,24 @@
 
 services:
   pgvector:
-    image: ankane/pgvector:v0.5.1
+    # LoopDB no lugar do ankane/pgvector (2026-08-09). O nome do serviço e as variáveis ficam como
+    # estavam de propósito: nada fora deste bloco muda, e o rollback é reverter estas duas linhas.
+    #
+    # POR QUE: o LoopDB é o banco deste ecossistema, e os produtos de IA do time usavam a extensão de
+    # um terceiro. Enquanto isso valesse, "production-ready" era uma alegação que os próprios autores
+    # não sustentavam com o próprio uso — é o cenário-âncora de dogfood do loopdb (`looprag-sobre-loopdb`).
+    #
+    # COMPATIBILIDADE VERIFICADA em 2026-08-09, executando contra a imagem, na ordem em que este repo usa:
+    #   CREATE EXTENSION IF NOT EXISTS vector          -> OK (shim de compat, reporta `vector 0.6.0`,
+    #                                                        mais novo que o v0.5.1 que estava aqui)
+    #   CREATE TABLE ... vector(1536)                  -> OK (o tipo que packages/core/.../schema.ts declara)
+    #   INSERT de 500 vetores de 1536 dims             -> OK
+    #   CREATE INDEX ... USING hnsw (v vector_cosine_ops) -> OK
+    #   SELECT ... ORDER BY v <=> $1 LIMIT 10          -> OK
+    #
+    # NÃO VERIFICADO, e declarado: uso do índice pelo planner em escala real (a 500 linhas ele escolhe
+    # Seq Scan, que é a decisão correta nesse tamanho); e a suíte de testes deste repositório.
+    image: ghcr.io/getloopscale/db:0.140.0
     container_name: therag_pgvector
     restart: unless-stopped
     # SECURITY (audit #9, CWE-1188): the defaults below are for LOCAL DEV ONLY.
@@ -36,7 +53,11 @@ services:
       # Override POSTGRES_BIND=0.0.0.0 only with strong creds + a firewall.
       - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 mudou a convenção: os dados vão para subdiretórios por versão sob
+      # /var/lib/postgresql, e a imagem RECUSA INICIAR se encontrar um mount em .../data — o caminho que
+      # esta linha usava, correto para PG ≤ 17. Medido em 2026-08-10: com o mount antigo o contêiner entra
+      # em loop de reinício, com volume novo OU existente. Ver docker-library/postgres#1259.
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-therag} -d ${POSTGRES_DB:-therag}"]
       interval: 5s
