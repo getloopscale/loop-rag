@@ -16,10 +16,21 @@ import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
-import { requireRole, requireScopeOnPrincipal, ROLE_GUARD_MARKER, SCOPE_GUARD_MARKER } from '../../src/server/middleware/auth.js';
+import { AUTH_EXEMPT_PATHS, requireRole, requireScopeOnPrincipal, ROLE_GUARD_MARKER, SCOPE_GUARD_MARKER } from '../../src/server/middleware/auth.js';
 
 const DATA_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-const EXEMPT = new Set(['/v1/healthz', '/v1/openapi.json']);
+// FONTE UNICA: a lista de isencao de PRODUCAO (`auth.ts`), nao uma copia.
+//
+// Este teste mantinha o proprio Set, e as duas divergiram: `/v1/healthz/ready` e `/v1/version` foram
+// isentadas em `auth.ts` e em `rate-limit.ts` e nao aqui, entao o teste passou a acusa-las de
+// "ungated" — VERMELHO permanente na arvore sobre duas rotas cuja isencao e deliberada. Um gate que
+// grita sem motivo e desligado, e este protege contra CWE-441.
+//
+// Consumindo a constante, uma rota isentada em producao fica coberta pelos dois lados por construcao;
+// e uma rota isentada por ENGANO em producao aparece aqui como isencao — visivel na revisao, em vez de
+// silenciosa. E o mesmo movimento de `sw-bff-paths.ts` (theo-cloud#203), onde a duplicacao entre duas
+// listas era a causa da recorrencia.
+const EXEMPT = AUTH_EXEMPT_PATHS;
 // M17: /v1/analytics moved from role-gated to scope-gated (rag:read) — aligned with
 // theo-memory's memory:read-gated metrics. It is now checked as a normal data route.
 const ROLE_GATED_PREFIXES = ['/v1/members', '/v1/api_keys'];

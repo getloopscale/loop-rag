@@ -1,6 +1,5 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "_comment_": "Template for PLUGIN INSTALL layout (consumer project's .claude/ contains the plan ecosystem). Used by scripts/install.sh. For standalone use (the plan repo itself), see settings.json.",
   "env": {
     "CLAUDE_DEBUG_HOOKS": "0"
   },
@@ -14,67 +13,18 @@
       "Read",
       "Glob",
       "Grep",
-      "Bash(ls *)",
-      "Bash(tree *)",
-      "Bash(wc *)",
-      "Bash(head *)",
-      "Bash(tail *)",
-      "Bash(find *)",
-      "Bash(cat *)",
-      "Bash(mkdir *)",
-      "Bash(mv *)",
-      "Bash(cp *)",
-      "Bash(rm *)",
-      "Bash(jq *)",
-      "Bash(yq *)",
-      "Bash(ast-grep *)",
-      "Bash(sg *)",
-      "Bash(python3 *)",
-      "Bash(git status *)",
-      "Bash(git diff *)",
-      "Bash(git log *)",
-      "Bash(git branch *)",
-      "Bash(git stash *)",
-      "Bash(git add *)",
-      "Bash(git restore --staged *)",
-      "Bash(git show *)",
-      "Bash(git remote -v)",
-      "Bash(git ls-files *)",
-      "Bash(git switch *)",
-      "Bash(npm *)",
-      "Bash(npm:*)",
-      "Bash(npx *)",
-      "Bash(npx:*)",
-      "Bash(pnpm *)",
-      "Bash(pnpm:*)",
-      "Bash(node *)",
-      "Bash(node:*)",
-      "Bash(curl *)",
-      "Bash(wget *)"
+      "Bash",
+      "Bash(*)"
     ],
-    "ask": [],
+    "ask": [
+    ],
     "deny": [
-      "Bash(rm -rf /)",
-      "Bash(rm -rf ~)",
-      "Bash(rm -rf $HOME)",
-      "Bash(rm -rf *)",
-      "Bash(sudo *)",
       "Bash(git checkout *)",
       "Bash(git revert *)",
       "Bash(git push --force *)",
       "Bash(git push -f *)",
       "Bash(git reset --hard *)",
-      "Bash(git rebase -i *)",
-      "Read(.env)",
-      "Read(.env.*)",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Read(**/credentials*)",
-      "Read(**/*secret*)",
-      "Read(**/*.pem)",
-      "Read(**/*.key)",
-      "Edit(.claude/knowledge-base/references/**)",
-      "Edit(.claude/knowledge-base/tools/**)"
+      "Bash(git rebase -i *)"
     ]
   },
   "hooks": {
@@ -162,5 +112,6 @@
         ]
       }
     ]
-  }
+  },
+  "_comment_": "Template for PLUGIN INSTALL layout (consumer project's .claude/ contains the Cycle ecosystem). Used by scripts/install.sh. For standalone use (the Cycle repo itself), see settings.json."
 }

@@ -7,7 +7,65 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- **O repositório voltou a ter um README, e ele descreve o produto que existe hoje (#208).** O
+  `37b0dee1` apagou o `README.md` (633 linhas) junto com `ROADMAP.md` e `CLAUDE.md`, num commit cuja
+  mensagem anunciava a remoção de outros três arquivos — o repo ficou sem porta de entrada por quatro
+  dias. O novo texto parte do arquivo recuperado e foi **auditado contra o código**, não copiado: 39 →
+  **70 rotas** contadas do fonte, Node ≥ 20 → ≥ 22, `usetheodev` → `usetheoai`, `ankane/pgvector` →
+  `theo-db`, e os links para os arquivos que não existem mais foram removidos. Ganhou o que existia no
+  código e não no texto — ingestão multimodal (Office, CSV, imagens, áudio, vídeo), os 12 conectores, o
+  servidor MCP, o Open Wiki (OKF), caches semânticos, circuit breakers, Cohere, Anthropic e o fallback
+  de web-search Tavily, que a versão anterior ainda listava como planejado. A seção de OCR foi
+  restaurada e ampliada: antes cobria só o PDF escaneado (`ocr_gap` + opt-in docling), agora mostra os
+  quatro caminhos de OCR e o tier `fast`/`hi_res` que os governa. Corrigida uma afirmação falsa herdada:
+  extração de tabelas de PDF estava listada como planejada e está implementada
+  (`unpdf-loader.ts:90`). Números de recuperação (nDCG@10 = 0,3740 no nfcorpus) citados com as três
+  ressalvas que os tornam honestos. Acompanha `assets/banner.svg`, na identidade visual do theo-memory
+- **Banner do projeto** (`assets/banner.svg`) — SVG autocontido, sem fontes ou imagens externas,
+  seguindo a identidade do ecossistema (mesma paleta, tipografia e composição do theo-memory) com um
+  motivo próprio: três chunks convergindo num retriever e produzindo uma resposta cuja última linha é a
+  citação
+
 ### Fixed
+- **A suíte de testes voltou a passar: 12 testes de contrato falhavam por documentos que um commit de
+  chore apagou (#209).** O `827ce7fe` ("substitui o Cycle pelo Squad") removeu os 8 ADRs de
+  `.claude/knowledge-base/adrs/` e os 67 registros de release junto com o ferramental do agente — e dois
+  desses ADRs são lidos em tempo de teste, então `pnpm -r test` passou a falhar com `ENOENT` (9 casos em
+  `@usetheo/rag-api`, 3 em `@usetheo/rag-mcp`). Nenhum código de produto estava envolvido. O
+  `.gitignore` já previa exatamente este defeito nas linhas 104-108, citando o teste pelo nome e
+  registrando que a mesma remoção havia reprovado o CI antes; o aviso não impediu a segunda ocorrência
+  porque nada o executa. Restaurados os dois diretórios a partir de `827ce7fe^` — que é posterior à
+  limpeza do #182, então nenhum IP de host ou caminho de workstation voltou à árvore (verificado por
+  varredura). Medido depois: **2.834 testes passando, 0 falhando** (core 1.065 · api 1.605 · sdk 83 ·
+  mcp 81). **Não corrigido, e declarado:** `plans/` (3,3 MB), `audits/` e `implementations/` seguem
+  removidos — nenhum teste depende deles, e restaurá-los é curadoria de trilha de auditoria, não
+  conserto de CI. **Continua em aberto:** testes de contrato do produto leem documentos de processo em
+  `.claude/`, e enquanto esse acoplamento existir o CI quebra sempre que alguém mexer no ferramental
+  do agente (#209)
+
+### Changed
+- **dev:** o serviço de banco do `docker-compose.yaml` passou de `ankane/pgvector:v0.5.1` para
+  **`ghcr.io/usetheoai/theo-db:0.140.0`** — o banco do próprio ecossistema, que já traz o tipo `vector`, os
+  operadores e o índice HNSW como código próprio. Nada fora do bloco do serviço muda: o nome (`pgvector`), as
+  variáveis e as portas ficam iguais, e o rollback é reverter duas linhas. Compatibilidade verificada
+  executando contra a imagem, na ordem que este repositório usa — `CREATE EXTENSION vector` (o shim reporta
+  `vector 0.6.0`, mais novo que o v0.5.1 anterior), `vector(1536)`, INSERT de 500 vetores,
+  `CREATE INDEX USING hnsw (v vector_cosine_ops)` e `ORDER BY v <=> $1 LIMIT 10`. A `0.140.0` foi verificada
+  com pull limpo de fora, planner escolhendo Index Scan no cenário deste repositório (era Seq Scan a 182 ms) e
+  BM25 disponível no binário default. **Não verificado:** a suíte de testes deste repositório contra a imagem
+
+## [0.0.0-rc.92] - 2026-07-29
+
+### Added
+
+- **O eval passou a rodar com embedder real, e agora há um número comparável com a literatura.** `THEORAG_EVAL_EMBEDDER=openai` mede com `text-embedding-3-small`; o default segue `stub`, que é determinístico e gratuito e por isso continua sendo o gate de PR. Medido no nfcorpus (BEIR, 3.633 documentos, 323 consultas): **nDCG@5 = 0,4143**, MRR 0,5668, hit@5 0,6997 — contra 0,0126 do stub. No nosso golden set: **nDCG@5 = 0,9013** contra 0,0866. O contraste é a evidência mais forte de que o harness mede o que diz medir: o stub pontua como ruído nos dois, e o embedder real sobe **menos** no benchmark difícil que no corpus fácil, que é exatamente o esperado. A ingestão passou a ser **em lote** — com 3.633 documentos, uma chamada por documento seriam 3.633 round-trips, com o custo dominado por overhead de requisição em vez de token — e só embeda o que é novo, para que a idempotência valha também para a fatura. O namespace da coleção e o arquivo de baseline passaram a incluir o embedder: sem isso, medir o mesmo golden set com stub e com real exigiria duplicar o diretório de fixtures, e duplicar dado para variar configuração é como um corpus vira duas verdades que divergem em silêncio.
+
+### Fixed
+
+- **O nDCG passou a ser graduado, e o número virou comparável com a literatura (#195).** Era binário — ganho sempre 1 — enquanto o nfcorpus tem 11.758 julgamentos de grau 1 e 576 de grau 2; o nDCG oficial usa `2^rel − 1` com IDCG ordenado por grau. Não era calibração: eram definições diferentes, e o `run-live` ainda descartava os graus ao montar os casos. Com as duas correções (ganho graduado + `k=10`, que é o corte dos números publicados), **nDCG@10 = 0,3740** — contra ≈ 0,325 do BM25 e a faixa 0,19–0,38 dos recuperadores densos. **O número caiu ao ficar honesto**, de 0,4143 (@5, binário): cada correção removeu uma inflação diferente. A assinatura aceita união (`string[]` ou `Map<id, grau>`) em vez de uma segunda função, porque com grau 1 o ganho `2^1 − 1` degenera **exatamente** no binário — uma implementação serve aos dois usos, e o chamador de produção existente não muda de comportamento. Seis asserções cruzam a fórmula contra a definição oficial com aritmética escrita à mão, para a verdade-base não sair da nossa própria implementação.
+
+- **Retirada a afirmação de que o nosso `nDCG` seria comparável com a literatura (#195).** Medido: o nfcorpus é **graduado** (11.758 julgamentos de grau 1, 576 de grau 2) e o nosso `ndcgAtK` é **binário** — ganho sempre 1, ignorando o grau, enquanto o nDCG oficial do BEIR usa `2^rel − 1` com IDCG ordenado por grau. Não é diferença de calibração: são definições diferentes, e o `run-live` ainda descarta os graus ao montar os casos. O README dos baselines reais dizia que o resultado estava "na mesma ordem de grandeza dos sistemas publicados" — a afirmação não se sustentava e foi substituída por um aviso explícito. O que continua válido: as **quatro** métricas cruzadas contra o llama-index (0 divergências) e o uso do harness para **detectar regressão nossa**, que é o principal. O nDCG ficou fora da cross-validação justamente porque a tabela da referência usa outro shape, e isso já estava declarado — o que faltava era ligar essa lacuna à conclusão que dela dependia.
 
 - **Teste de integração da ingestão alinhado à coleção por dataset.** Ficara apontando para o id fixo `EVAL_COLLECTION_ID`, removido quando a coleção passou a ser derivada do dataset para impedir contaminação de índice. Sem este alinhamento o teste compilaria contra um símbolo inexistente — a mesma classe que o detector D2 do `/code-quality` chama de fabricação de símbolo, só que introduzida por refactor incompleto em vez de invenção.
 

@@ -110,7 +110,7 @@ jobs:
     # para usetheoai esta chamada morreria no PARSE (workflow was not found), sem criar
     # job algum. Ver o cabecalho de build-publish.yml para a condicao de remocao.
     # tests/integration/publish-workflow.test.ts trava esta referencia.
-    uses: ./.github/workflows/build-publish.yml
+    uses: usetheoai/theo/.github/workflows/build-publish.yml@d1f3c94762609d2732ae73624c333d36a350e6ab # develop
     with:
       image: theo-rag
       dockerfile: ./packages/api/Dockerfile

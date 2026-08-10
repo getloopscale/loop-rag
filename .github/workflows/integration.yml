@@ -155,11 +155,17 @@ jobs:
       # tests never load `dist/`. Building here would only couple this gate to
       # core's build health (a wrong-reason red). Review CI-F1.
 
-      - name: Apply schema (pgvector extension + tables)
-        # db:push:ci = db:push + `--force` (non-interactive; plain `db:push`
-        # prompts for a TTY that CI does not have — caught by the from-scratch
-        # reproduction, issue #73).
-        run: pnpm --filter @usetheo/rag run db:push:ci
+      # MIGRATIONS, nao `drizzle-kit push` — issue #181. `push` deriva do schema TypeScript;
+      # producao e o e2e do theo-cloud aplicam os 27 SQLs de `src/infrastructure/db/migrations/`.
+      # Duas fontes de schema para o mesmo banco, e a divergencia era invisivel ate uma query:
+      # `0002_add_text_search.sql` cria uma coluna GERADA (`text_search tsvector GENERATED ALWAYS
+      # AS ...`) que o schema Drizzle nao modela, entao `push` nao a criava e o keyword-retriever
+      # morria com `column c.text_search does not exist` (42703).
+      #
+      # Medido nos dois sentidos: com as migrations a coluna existe e os 10 testes passam; com
+      # `push` num banco limpo, `information_schema` devolve 0 para ela.
+      - name: Apply schema (migrations — o MESMO que producao aplica)
+        run: pnpm --filter @usetheo/rag run db:migrate:ci
 
       # ESCOPO — honestamente limitado, e a limitacao e MEDIDA, nao suposta.
       #
@@ -243,8 +249,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Apply schema (pgvector extension + tables)
-        run: pnpm --filter @usetheo/rag run db:push:ci
+      # Idem ao job acima (#181): as migrations, nao `push`. Aqui a divergencia MORDIA, porque este
+      # job roda `-r` e alcanca os testes do `core`, onde vive o keyword-retriever.
+      - name: Apply schema (migrations — o MESMO que producao aplica)
+        run: pnpm --filter @usetheo/rag run db:migrate:ci
 
       # `-r`, nao `--filter`: e o ponto inteiro deste job — cobrir o core alem da api.
       - name: Run every integration suite (real Postgres + real provider)

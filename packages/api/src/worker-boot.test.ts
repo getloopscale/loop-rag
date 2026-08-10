@@ -9,7 +9,7 @@
  */
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Connector, SourceContent, SourceRef } from '@usetheo/rag/connectors';
 
@@ -82,6 +82,33 @@ function makeFakeQueue(): PgBoss {
 }
 
 describe('bootWorker (F-arch-12 extracted boot block)', () => {
+  /**
+   * AQUECE O CACHE DE MODULOS uma vez, antes dos testes (#187).
+   *
+   * `bootWorker` faz OITO `await import(...)` de modulos REAIS que `loadModules` nao injeta. O custo
+   * e de RESOLUCAO (transpile + carga da arvore de dependencias), pago na primeira vez e amortizado
+   * depois pelo cache ESM — mas na primeira vez, numa lane cheia, ele MEDIDO estourou o `testTimeout`
+   * de 30 s: a execucao que falhou levou 34,3 s. Verde isolada, vermelha sob carga, ~1 em 2 lanes.
+   *
+   * Pagar esse custo aqui, num hook sem orcamento de teste, REMOVE a variancia em vez de tolera-la.
+   * Elevar o `testTimeout` seria a alternativa obvia e a errada: esconderia a causa e deixaria cada
+   * teste do arquivo carregando um risco que so aparece quando a maquina esta ocupada.
+   *
+   * `void` nos resultados de proposito: nao queremos os modulos, queremos o cache quente.
+   */
+  beforeAll(async () => {
+    await Promise.all([
+      import('./server.js'),
+      import('./server/queue/queue.js'),
+      import('./server/resilience/breaker-registry.js'),
+      import('./server/resilience/external-call-metrics.js'),
+      import('./server/store/checkpoints-store-pg.js'),
+      import('./server/store/collections-store-pg.js'),
+      import('./server/store/documents-store-pg.js'),
+      import('./worker-stage-executor.js'),
+    ]);
+  }, 180_000);
+
   it('exits 1 when THEORAG_PG_URI is unset (pool/queue undefined)', async () => {
     const logFns = makeLogFns();
     const exit = makeExitSpy();
@@ -155,7 +182,15 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     // T4.1 — env gate gone; boot must succeed.
     expect(exit).not.toHaveBeenCalled();
-    expect(queue.start).toHaveBeenCalledOnce();
+    // ESPERA PELO EVENTO, nao pelo relogio (#187). `await bootWorker(...)` nao garante que todo
+    // efeito colateral ja aconteceu: o boot faz OITO `await import(...)` de modulos REAIS que
+    // `loadModules` nao injeta (`worker-stage-executor`, `breaker-registry`, ...). Numa lane cheia
+    // essas resolucoes atrasam, e a assercao imediata amostra um instante em que `start` ainda nao
+    // correu — verde isolada, vermelha sob carga, ~1 em 2 lanes. Mesmo remedio dos tres precedentes
+    // (`cache-logger-wiring`, `hnsw-index`, `frame-sampling`): quantificar sobre a CONDICAO.
+    //
+    // Isto nao mascara defeito: um `start` que nunca corra ainda reprova, ao fim do orcamento.
+    await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce());
   }, 30_000);
 
   it('boots the worker happy path (pre + post T4.1: pool + queue resolve)', async () => {
@@ -202,7 +237,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // queue.start once; queue.work TWICE — the ingest consumer + (M16) the
     // connector-sync consumer, which now ALWAYS wires (the `web` provider needs
     // neither a vault nor OAuth env).
-    expect(queue.start).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce()); // idem #187
     expect(queue.work).toHaveBeenCalledTimes(2);
     expect(createDocsRepo).toHaveBeenCalledWith(pool);
     expect(createCheckpointsRepo).toHaveBeenCalledWith(pool);

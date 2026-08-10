@@ -150,7 +150,8 @@
     "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts",
-    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
+    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1",
+    "db:migrate:ci": "node scripts/apply-migrations.mjs"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",
@@ -192,11 +193,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/usetheodev/theo-rag-engine.git",
+    "url": "https://github.com/usetheoai/theo-rag.git",
     "directory": "packages/rag"
   },
   "bugs": {
-    "url": "https://github.com/usetheodev/theo-rag-engine/issues"
+    "url": "https://github.com/usetheoai/theo-rag/issues"
   },
   "homepage": "https://usetheo.dev",
   "peerDependencies": {

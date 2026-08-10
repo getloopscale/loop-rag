@@ -32,6 +32,3 @@
 
 # Example (commented):
 # npm | lodash | ">=4.0.0,<4.17.21" | GHSA-35jh-r3h4-6jhm | 2026-09-01 | Indirect via test-only dep; not in production bundle. Track upstream fix in github.com/foo/bar#42.
-
-# v9-M3 (2026-07-27) — see ROADMAP-v9.md § M3 scope/advisory amendment.
-npm | @hono/node-server | <2.0.5 | GHSA-frvp-7c67-39w9 | 2026-10-25 | Path traversal in `serve-static` on Windows via encoded backslash. Neither condition holds here: this adapter serves no static files, and the deployment target is Linux containers — exposure plausibly nil. The fix ships only in a MAJOR (2.0.5+), and task T0.2's evidence base was read from 1.19.14's internals: the lazily-created AbortController (dist/index.mjs:117) and the close handler that is a no-op without it (:591-592), which is WHY c.req.raw.signal must be read eagerly. Bumping now would close an advisory that does not reach us while erasing verified evidence. The major bump is tracked as its own item, with re-verification of those internals — which the major requires regardless.
