@@ -53,7 +53,11 @@ services:
       # Override POSTGRES_BIND=0.0.0.0 only with strong creds + a firewall.
       - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 mudou a convenção: os dados vão para subdiretórios por versão sob
+      # /var/lib/postgresql, e a imagem RECUSA INICIAR se encontrar um mount em .../data — o caminho que
+      # esta linha usava, correto para PG ≤ 17. Medido em 2026-08-10: com o mount antigo o contêiner entra
+      # em loop de reinício, com volume novo OU existente. Ver docker-library/postgres#1259.
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-therag} -d ${POSTGRES_DB:-therag}"]
       interval: 5s
