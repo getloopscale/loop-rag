@@ -7,6 +7,23 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+- **A suíte de testes voltou a passar: 12 testes de contrato falhavam por documentos que um commit de
+  chore apagou (#209).** O `827ce7fe` ("substitui o Cycle pelo Squad") removeu os 8 ADRs de
+  `.claude/knowledge-base/adrs/` e os 67 registros de release junto com o ferramental do agente — e dois
+  desses ADRs são lidos em tempo de teste, então `pnpm -r test` passou a falhar com `ENOENT` (9 casos em
+  `@usetheo/rag-api`, 3 em `@usetheo/rag-mcp`). Nenhum código de produto estava envolvido. O
+  `.gitignore` já previa exatamente este defeito nas linhas 104-108, citando o teste pelo nome e
+  registrando que a mesma remoção havia reprovado o CI antes; o aviso não impediu a segunda ocorrência
+  porque nada o executa. Restaurados os dois diretórios a partir de `827ce7fe^` — que é posterior à
+  limpeza do #182, então nenhum IP de host ou caminho de workstation voltou à árvore (verificado por
+  varredura). Medido depois: **2.834 testes passando, 0 falhando** (core 1.065 · api 1.605 · sdk 83 ·
+  mcp 81). **Não corrigido, e declarado:** `plans/` (3,3 MB), `audits/` e `implementations/` seguem
+  removidos — nenhum teste depende deles, e restaurá-los é curadoria de trilha de auditoria, não
+  conserto de CI. **Continua em aberto:** testes de contrato do produto leem documentos de processo em
+  `.claude/`, e enquanto esse acoplamento existir o CI quebra sempre que alguém mexer no ferramental
+  do agente (#209)
+
 ### Changed
 - **dev:** o serviço de banco do `docker-compose.yaml` passou de `ankane/pgvector:v0.5.1` para
   **`ghcr.io/usetheodev/theo-db:0.139.0`** — o banco do próprio ecossistema, que já traz o tipo `vector`, os
