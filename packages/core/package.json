@@ -193,11 +193,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/usetheodev/theo-rag-engine.git",
+    "url": "https://github.com/usetheoai/theo-rag.git",
     "directory": "packages/rag"
   },
   "bugs": {
-    "url": "https://github.com/usetheodev/theo-rag-engine/issues"
+    "url": "https://github.com/usetheoai/theo-rag/issues"
   },
   "homepage": "https://usetheo.dev",
   "peerDependencies": {
