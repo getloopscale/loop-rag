@@ -7,6 +7,26 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- **O repositório voltou a ter um README, e ele descreve o produto que existe hoje (#208).** O
+  `37b0dee1` apagou o `README.md` (633 linhas) junto com `ROADMAP.md` e `CLAUDE.md`, num commit cuja
+  mensagem anunciava a remoção de outros três arquivos — o repo ficou sem porta de entrada por quatro
+  dias. O novo texto parte do arquivo recuperado e foi **auditado contra o código**, não copiado: 39 →
+  **70 rotas** contadas do fonte, Node ≥ 20 → ≥ 22, `usetheodev` → `usetheoai`, `ankane/pgvector` →
+  `theo-db`, e os links para os arquivos que não existem mais foram removidos. Ganhou o que existia no
+  código e não no texto — ingestão multimodal (Office, CSV, imagens, áudio, vídeo), os 12 conectores, o
+  servidor MCP, o Open Wiki (OKF), caches semânticos, circuit breakers, Cohere, Anthropic e o fallback
+  de web-search Tavily, que a versão anterior ainda listava como planejado. A seção de OCR foi
+  restaurada e ampliada: antes cobria só o PDF escaneado (`ocr_gap` + opt-in docling), agora mostra os
+  quatro caminhos de OCR e o tier `fast`/`hi_res` que os governa. Corrigida uma afirmação falsa herdada:
+  extração de tabelas de PDF estava listada como planejada e está implementada
+  (`unpdf-loader.ts:90`). Números de recuperação (nDCG@10 = 0,3740 no nfcorpus) citados com as três
+  ressalvas que os tornam honestos. Acompanha `assets/banner.svg`, na identidade visual do theo-memory
+- **Banner do projeto** (`assets/banner.svg`) — SVG autocontido, sem fontes ou imagens externas,
+  seguindo a identidade do ecossistema (mesma paleta, tipografia e composição do theo-memory) com um
+  motivo próprio: três chunks convergindo num retriever e produzindo uma resposta cuja última linha é a
+  citação
+
 ### Fixed
 - **A suíte de testes voltou a passar: 12 testes de contrato falhavam por documentos que um commit de
   chore apagou (#209).** O `827ce7fe` ("substitui o Cycle pelo Squad") removeu os 8 ADRs de
