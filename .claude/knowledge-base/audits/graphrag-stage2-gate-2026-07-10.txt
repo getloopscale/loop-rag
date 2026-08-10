@@ -1,7 +1,0 @@
-# GraphRAG Stage 2 gate — 2026-07-10
-
-local_fact: recall 1.00 -> 0.50  |  mrr 0.75 -> 0.50
-global_sensemaking: recall 0.00 -> 0.00  |  mrr 0.00 -> 0.00
-multi_hop: recall 0.50 -> 1.00  |  mrr 0.25 -> 1.00
-
-VERDICT: GO

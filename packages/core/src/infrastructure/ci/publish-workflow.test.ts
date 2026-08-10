@@ -185,8 +185,11 @@ describe('vendored build-publish', () => {
       ).toEqual([]);
     }
 
+    // Aceita as DUAS formas de chamar o reusable — a cópia local e a upstream
+    // (`getloopscale/loop-runtime/...@ref`). Casar só a local faria este guard ficar cego
+    // exatamente no commit que migra a referência, que é quando ele mais importa.
     expect(
-      active.some((l) => l.includes('uses: ./.github/workflows/build-publish.yml')),
+      active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/loopscale\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
       'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
     ).toBe(true);
   });
