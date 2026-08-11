@@ -98,7 +98,7 @@ jobs:
     # Medido: execucao mediana de 1,8 min (amostra de 40 runs, issue #143). O teto e' alto porque o typecheck de packages/api tem pico medido de 2,17 GB RSS e roda com --max-old-space-size=4096; 25 min e' folga sobre o observado, nao estimativa do trabalho.
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `persist-credentials: false` — o default do checkout grava o token no
           # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
@@ -189,7 +189,7 @@ jobs:
     # O mais barato dos tres: install + o linter dev-vs-prod.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `persist-credentials: false` — o default do checkout grava o token no
           # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
@@ -229,7 +229,7 @@ jobs:
     # pnpm pack de cada pacote publicavel + install limpo num diretorio fora da arvore + import. Depende de rede, dai a folga.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `persist-credentials: false` — o default do checkout grava o token no
           # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
