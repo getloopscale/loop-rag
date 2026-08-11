@@ -128,7 +128,7 @@ jobs:
         # uma versão antiga deixa a linha de auth vazia e o npm tenta autenticar por token em vez
         # de cair no trusted publishing. O sintoma seria um 401 no publish com o OIDC
         # corretamente configurado do outro lado, que é dos erros mais caros de diagnosticar.
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # `22`, e NÃO o `22.14` do theo-memory. Copiar aquele pin quebraria este repo: o
           # `package.json` declara `engines.node >= 22.19.0` e o `.npmrc` tem `engine-strict=true`,
