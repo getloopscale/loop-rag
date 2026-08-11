@@ -33,8 +33,26 @@ const healthzRoute = createRoute({
   tags: ['health'],
 });
 
+/**
+ * B-116 — `/v1/health` is the ECOSYSTEM's name for this answer (contracts/httpsurface, D5).
+ * Measured across nine services: four spelled it `healthz`, three `health`, and the contract chose
+ * `health` because the `z` suffix is a Kubernetes-era convention that means nothing to someone
+ * calling a `/v1` API — it stays valid outside the versioned prefix, where cluster probes point.
+ *
+ * The `healthz` route is NOT replaced. The Docker HEALTHCHECK points at it (see this file's
+ * header), and renaming would make the container report unhealthy the moment this deploys. The
+ * contract's migration is additive: both answer, and removal is its own item after a deadline.
+ */
+const healthRoute = createRoute({
+  ...healthzRoute,
+  path: '/v1/health',
+});
+
 export function registerHealthzRoute(app: OpenAPIHono): void {
-  app.openapi(healthzRoute, (c) => c.json({ status: 'ok' as const }, 200));
+  const liveness = (c: Parameters<Parameters<typeof app.openapi>[1]>[0]) =>
+    c.json({ status: 'ok' as const }, 200);
+  app.openapi(healthzRoute, liveness);
+  app.openapi(healthRoute, liveness);
 }
 
 /** Readiness probe wraps the DB check in this timeout so a hung DB can't hang the probe. */
@@ -73,12 +91,18 @@ const readyzRoute = createRoute({
  * with error messages". It is checked FIRST, so ephemeral mode never pays the probe
  * timeout and never depends on whether a pool happened to be injected.
  */
+/** B-116 — the canonical spelling of the same readiness answer. See `healthRoute` above. */
+const healthReadyRoute = createRoute({
+  ...readyzRoute,
+  path: '/v1/health/ready',
+});
+
 export function registerReadyzRoute(
   app: OpenAPIHono,
   dbProbe?: () => Promise<void>,
   ephemeral?: boolean,
 ): void {
-  app.openapi(readyzRoute, async (c) => {
+  const readiness = async (c: Parameters<Parameters<typeof app.openapi>[1]>[0]) => {
     if (ephemeral === true) {
       return c.json({ status: 'not_ready' as const, checks: { db: 'ephemeral' as const } }, 503);
     }
@@ -96,5 +120,8 @@ export function registerReadyzRoute(
     } catch {
       return c.json({ status: 'not_ready' as const, checks: { db: 'fail' as const } }, 503);
     }
-  });
+  };
+
+  app.openapi(readyzRoute, readiness);
+  app.openapi(healthReadyRoute, readiness);
 }
