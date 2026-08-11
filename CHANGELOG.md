@@ -8,6 +8,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+
+- **`GET /v1/health` and `GET /v1/health/ready`** — the ecosystem-canonical spelling of the two probes already served as `/v1/healthz` and `/v1/healthz/ready`. Same handlers, so liveness stays database-independent and readiness keeps all three answers, including the `ephemeral` one that reports permanent incapacity when the process booted without persistence. The `healthz` pair is unchanged: the Docker HEALTHCHECK points at it, and removal is a separate item. Both spellings are documented and both are auth-exempt, added to the single `AUTH_EXEMPT_PATHS` set that the auth gate and the rate limiter both read. (B-116)
 - **O repositório voltou a ter um README, e ele descreve o produto que existe hoje (#208).** O
   `37b0dee1` apagou o `README.md` (633 linhas) junto com `ROADMAP.md` e `CLAUDE.md`, num commit cuja
   mensagem anunciava a remoção de outros três arquivos — o repo ficou sem porta de entrada por quatro
