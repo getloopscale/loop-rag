@@ -47,6 +47,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
   do agente (#209)
 
 ### Changed
+
+- Abrir um PR não dispara mais esteira: o gatilho `pull_request` foi removido dos 5 workflows que o declaravam (`actionlint.yml`, `ci.yml`, `eval.yml`, `integration.yml`, `security-sast.yml`). CI passa a rodar **somente no merge** — push em `develop`/`main` — por decisão do dono (2026-08-12). A cobertura no merge não se perde: os mesmos workflows já disparavam em `push`, que foi mantido intacto. Se este repositório tiver *required status checks* configurados no GitHub para PRs, eles precisam ser removidos lá, senão o PR fica travado esperando um check que nunca reporta.
 - **dev:** o serviço de banco do `docker-compose.yaml` passou de `ankane/pgvector:v0.5.1` para
   **`ghcr.io/usetheoai/theo-db:0.140.0`** — o banco do próprio ecossistema, que já traz o tipo `vector`, os
   operadores e o índice HNSW como código próprio. Nada fora do bloco do serviço muda: o nome (`pgvector`), as
