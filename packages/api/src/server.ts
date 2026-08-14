@@ -25,6 +25,7 @@
  * Drain ORDER on shutdown: server.close → queue.stop → pool.end (HTTP
  * acceptors first, queue producers second, pool resources last).
  */
+import { tenantScopedPool } from '@usetheo/rag/tenant-isolation';
 import { serve } from '@hono/node-server';
 import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
@@ -159,20 +160,30 @@ async function bootServer(): Promise<void> {
   // `pgUri` lives only on the persistent branch of the discriminated union, so narrow
   // rather than reach: in ephemeral mode there is no validated URI to pass and
   // resolvePool correctly falls through to its no-pool path.
-  const pool = resolvePool({
+  // The request path gets the workspace-scoped view of the pool: every
+  // connection it hands out carries `app.workspace_id` from the request scope,
+  // which is what the fail-closed policies of migration 0027 read. Data-access
+  // code is unchanged — it still just receives "a Pool".
+  //
+  // Handing the raw pool to a store here would silently disable tenant
+  // isolation for that store alone, which is the failure this exists to remove.
+  const rawPool = resolvePool({
     env: process.env,
     ...(bootEnv.mode === 'persistent' ? { uri: bootEnv.pgUri } : {}),
     warn,
   });
+  const pool = rawPool === undefined ? undefined : tenantScopedPool(rawPool);
   const queue = resolveQueue({ env: process.env, warn });
 
   // v9-M1: the readiness verdict follows the BOOT DECISION, not pool presence — an
   // operator who sets both the URI and the opt-in gets a real Pool AND a 503, and that
   // precedence is deliberate (ADR 0008 D5).
-  const opts: { pool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
+  const opts: { pool?: Pool; rawPool?: Pool; queue?: PgBoss; ephemeral: boolean } = {
     ephemeral: bootEnv.mode === 'ephemeral',
   };
   if (pool !== undefined) opts.pool = pool;
+  // Credential resolution needs the unscoped handle — see CreateServerOptions.rawPool.
+  if (rawPool !== undefined) opts.rawPool = rawPool;
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
 

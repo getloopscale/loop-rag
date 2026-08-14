@@ -115,3 +115,6 @@ packages/core/eval/fixtures/nfcorpus/
 .claude/agents/
 .claude/hooks/
 packages/*/coverage/
+
+# Backups gerados por ferramenta de patch — nunca versionados
+.claude/.patch-backups/

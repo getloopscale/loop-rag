@@ -7,6 +7,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Security
+- **O isolamento entre workspaces passou a ser aplicado pelo banco de dados.** Um cliente não consegue mais ler nem escrever documentos, trechos ou embeddings de outro, mesmo que uma consulta esqueça o filtro. Antes não havia barreira alguma no banco. Agora são 22 tabelas com política restritiva; a ausência de contexto devolve nada em vez de tudo. Três tabelas sem coluna própria de workspace (embeddings, cotas de coleção, entregas de webhook) são protegidas através do registro a que pertencem, herdando o filtro do pai em vez de redefini-lo. (migration 0027)
+- **O contexto do workspace passou a viajar junto com a requisição**, vindo da credencial autenticada e nunca de algo que o cliente envia. É aplicado a cada conexão entregue aos repositórios, que não mudaram. Uma operação sem contexto **falha alto** em vez de devolver lista vazia.
+- **O processador de ingestão continua atravessando todos os workspaces** — é o trabalho dele — e agora precisa de um papel declarado para isso. Sem ele, a ingestão para de persistir silenciosamente: é o primeiro item a verificar se a ingestão ficar muda.
+
 ### Added
 
 - **`GET /v1/health` and `GET /v1/health/ready`** — the ecosystem-canonical spelling of the two probes already served as `/v1/healthz` and `/v1/healthz/ready`. Same handlers, so liveness stays database-independent and readiness keeps all three answers, including the `ephemeral` one that reports permanent incapacity when the process booted without persistence. The `healthz` pair is unchanged: the Docker HEALTHCHECK points at it, and removal is a separate item. Both spellings are documented and both are auth-exempt, added to the single `AUTH_EXEMPT_PATHS` set that the auth gate and the rate limiter both read. (B-116)
