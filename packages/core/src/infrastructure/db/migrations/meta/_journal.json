@@ -190,6 +190,13 @@
       "when": 1784209204051,
       "tag": "0026_add_community_report_sha",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1784209204052,
+      "tag": "0027_rls_fail_closed",
+      "breakpoints": true
     }
   ]
 }
