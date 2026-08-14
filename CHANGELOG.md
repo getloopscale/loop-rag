@@ -35,6 +35,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
   citação
 
 ### Fixed
+- **`withCrossWorkspaceScope` passou a recusar em vez de conceder uma travessia que nunca existiu.** O nome anunciava um escape hatch para trabalho que atravessa workspaces; a implementação punha o contexto em string vazia, e a política compara a coluna contra exatamente esse valor — a "travessia" não casava com linha nenhuma. Quem chamasse recebia lista vazia e nenhum erro: o mesmo silêncio que toda esta linha de trabalho existe para eliminar, agora vestindo o nome da saída de emergência. Passa a lançar, com a mensagem dizendo por quê e apontando o caminho que funciona (`withWorkspaceScope`, workspace a workspace). Sob RLS fail-closed não existe travessia real em processo: ela exigiria uma policy nomeando um papel, que é decisão tomada em outro lugar, de propósito.
 - **A suíte de testes voltou a passar: 12 testes de contrato falhavam por documentos que um commit de
   chore apagou (#209).** O `827ce7fe` ("substitui o Cycle pelo Squad") removeu os 8 ADRs de
   `.claude/knowledge-base/adrs/` e os 67 registros de release junto com o ferramental do agente — e dois
@@ -53,6 +54,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
+- **A idade máxima de uma conexão passou a ser declarada, e o teto do pool também.** O pool do servidor declarava tempo de conexão e tempo ocioso, mas não `max` nem tempo de vida: uma conexão em uso constante nunca era reciclada. Depois de uma troca de servidor do banco — ou de um proxy reciclando conexões por baixo — o pool seguia entregando clientes apontando para um servidor que já não existia, e o sintoma era um gotejar de erros em vez de uma falha que alguém percebesse.
 - Abrir um PR não dispara mais esteira: o gatilho `pull_request` foi removido dos 5 workflows que o declaravam (`actionlint.yml`, `ci.yml`, `eval.yml`, `integration.yml`, `security-sast.yml`). CI passa a rodar **somente no merge** — push em `develop`/`main` — por decisão do dono (2026-08-12). A cobertura no merge não se perde: os mesmos workflows já disparavam em `push`, que foi mantido intacto. Se este repositório tiver *required status checks* configurados no GitHub para PRs, eles precisam ser removidos lá, senão o PR fica travado esperando um check que nunca reporta.
 - **dev:** o serviço de banco do `docker-compose.yaml` passou de `ankane/pgvector:v0.5.1` para
   **`ghcr.io/getloopscale/db:0.140.0`** — o banco do próprio ecossistema, que já traz o tipo `vector`, os

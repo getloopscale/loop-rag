@@ -127,6 +127,16 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
     // for ~120s of OS TCP retry).
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
+    // Teto de conexões DECLARADO, nunca herdado: sem `max` o node-postgres usa o
+    // default da biblioteca, que muda com a versão sem aparecer em nenhum diff.
+    max: 10,
+    // Aposenta cada conexão por TEMPO. Sem isto o node-postgres mantém um cliente
+    // vivo indefinidamente: depois de um failover do Postgres gerenciado — ou de um
+    // proxy reciclando conexões por baixo — o pool segue entregando clientes que
+    // apontam para um servidor que já não existe, e o sintoma é um gotejar de queries
+    // com erro, não uma queda que alguém perceba. `idleTimeoutMillis` fecha só a
+    // metade ociosa; uma conexão em uso constante nunca era reciclada.
+    maxLifetimeSeconds: 3_600,
     application_name: 'looprag-api',
   });
 }
