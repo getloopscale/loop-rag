@@ -35,6 +35,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
   citação
 
 ### Fixed
+- **Só existia UMA coleção padrão em toda a plataforma.** O índice único parcial de `is_default` não incluía o workspace, então o primeiro cliente que marcasse uma coleção como padrão trancava todos os outros para fora da mesma capacidade — medido: `Key (is_default)=(t) already exists`. Não era vazamento (ninguém via o dado do outro), era acoplamento: o segundo em diante perdia uma capacidade por causa do primeiro. A intenção sempre foi por inquilino; o índice irmão, declarado duas linhas abaixo no mesmo arquivo, já trazia a coluna e o comentário explicando por quê — a passagem de isolamento consertou o índice de nome e passou ao lado deste. (migration 0028)
+
 - **`withCrossWorkspaceScope` passou a recusar em vez de conceder uma travessia que nunca existiu.** O nome anunciava um escape hatch para trabalho que atravessa workspaces; a implementação punha o contexto em string vazia, e a política compara a coluna contra exatamente esse valor — a "travessia" não casava com linha nenhuma. Quem chamasse recebia lista vazia e nenhum erro: o mesmo silêncio que toda esta linha de trabalho existe para eliminar, agora vestindo o nome da saída de emergência. Passa a lançar, com a mensagem dizendo por quê e apontando o caminho que funciona (`withWorkspaceScope`, workspace a workspace). Sob RLS fail-closed não existe travessia real em processo: ela exigiria uma policy nomeando um papel, que é decisão tomada em outro lugar, de propósito.
 - **A suíte de testes voltou a passar: 12 testes de contrato falhavam por documentos que um commit de
   chore apagou (#209).** O `827ce7fe` ("substitui o Cycle pelo Squad") removeu os 8 ADRs de
