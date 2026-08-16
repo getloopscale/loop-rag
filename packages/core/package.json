@@ -120,6 +120,10 @@
     "./vectorstore": {
       "types": "./src/infrastructure/db/index.ts",
       "default": "./src/infrastructure/db/index.ts"
+    },
+    "./tenant-isolation": {
+      "types": "./src/infrastructure/db/tenant-isolation.ts",
+      "default": "./src/infrastructure/db/tenant-isolation.ts"
     }
   },
   "engines": {

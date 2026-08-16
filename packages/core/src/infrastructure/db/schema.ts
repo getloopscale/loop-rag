@@ -147,9 +147,18 @@ export const collections = pgTable(
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
-    /** EC-8: at most one default collection. Partial unique index. */
+    /**
+     * EC-8: at most one default collection PER WORKSPACE. Partial unique index.
+     *
+     * The workspace column is load-bearing and was missing until migration 0028.
+     * Without it the predicate admits a single row in the whole table, so the
+     * first tenant to mark a default collection locked every other tenant out of
+     * having one — measured, `Key (is_default)=(t) already exists`. The sibling
+     * index below already carried the column, with the comment explaining why;
+     * the workspace-isolation pass fixed the NAME index and walked past this one.
+     */
     oneDefault: uniqueIndex('collections_one_default')
-      .on(table.is_default)
+      .on(table.workspace_id, table.is_default)
       .where(sql`is_default = true`),
     /**
      * r4-api-workspace-isolation — name is unique PER WORKSPACE, not globally,
