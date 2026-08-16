@@ -7,7 +7,14 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Security
+- **O isolamento entre workspaces passou a ser aplicado pelo banco de dados.** Um cliente não consegue mais ler nem escrever documentos, trechos ou embeddings de outro, mesmo que uma consulta esqueça o filtro. Antes não havia barreira alguma no banco. Agora são 22 tabelas com política restritiva; a ausência de contexto devolve nada em vez de tudo. Três tabelas sem coluna própria de workspace (embeddings, cotas de coleção, entregas de webhook) são protegidas através do registro a que pertencem, herdando o filtro do pai em vez de redefini-lo. (migration 0027)
+- **O contexto do workspace passou a viajar junto com a requisição**, vindo da credencial autenticada e nunca de algo que o cliente envia. É aplicado a cada conexão entregue aos repositórios, que não mudaram. Uma operação sem contexto **falha alto** em vez de devolver lista vazia.
+- **O processador de ingestão continua atravessando todos os workspaces** — é o trabalho dele — e agora precisa de um papel declarado para isso. Sem ele, a ingestão para de persistir silenciosamente: é o primeiro item a verificar se a ingestão ficar muda.
+
 ### Added
+
+- **`GET /v1/health` and `GET /v1/health/ready`** — the ecosystem-canonical spelling of the two probes already served as `/v1/healthz` and `/v1/healthz/ready`. Same handlers, so liveness stays database-independent and readiness keeps all three answers, including the `ephemeral` one that reports permanent incapacity when the process booted without persistence. The `healthz` pair is unchanged: the Docker HEALTHCHECK points at it, and removal is a separate item. Both spellings are documented and both are auth-exempt, added to the single `AUTH_EXEMPT_PATHS` set that the auth gate and the rate limiter both read. (B-116)
 - **O repositório voltou a ter um README, e ele descreve o produto que existe hoje (#208).** O
   `37b0dee1` apagou o `README.md` (633 linhas) junto com `ROADMAP.md` e `CLAUDE.md`, num commit cuja
   mensagem anunciava a remoção de outros três arquivos — o repo ficou sem porta de entrada por quatro
@@ -28,6 +35,11 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
   citação
 
 ### Fixed
+- **O harness de eval gravava no balde compartilhado.** Seis `INSERT` em tabelas escopadas não escreviam `workspace_id`, então o corpus do eval caía em `default` — misturado com o que mais estivesse lá. Sob uma conexão sujeita à política, a escrita seria recusada e o harness simplesmente não rodaria. Agora ele tem workspace próprio derivado do dataset (mesma disciplina do id fixo da coleção, e pelo mesmo motivo: duas lanes não podem se atropelar), aplica o contexto na conexão — o que faz as **leituras** enxergarem o que ele acabou de gravar quando a conexão deixar de ser superusuário — e a limpeza passou a remover também a coleção, porque deixá-la para trás fazia o `ON CONFLICT DO NOTHING` preservar a linha antiga e um teste passar sobre estado de execução anterior. (#219)
+
+- **Só existia UMA coleção padrão em toda a plataforma.** O índice único parcial de `is_default` não incluía o workspace, então o primeiro cliente que marcasse uma coleção como padrão trancava todos os outros para fora da mesma capacidade — medido: `Key (is_default)=(t) already exists`. Não era vazamento (ninguém via o dado do outro), era acoplamento: o segundo em diante perdia uma capacidade por causa do primeiro. A intenção sempre foi por inquilino; o índice irmão, declarado duas linhas abaixo no mesmo arquivo, já trazia a coluna e o comentário explicando por quê — a passagem de isolamento consertou o índice de nome e passou ao lado deste. (migration 0028)
+
+- **`withCrossWorkspaceScope` passou a recusar em vez de conceder uma travessia que nunca existiu.** O nome anunciava um escape hatch para trabalho que atravessa workspaces; a implementação punha o contexto em string vazia, e a política compara a coluna contra exatamente esse valor — a "travessia" não casava com linha nenhuma. Quem chamasse recebia lista vazia e nenhum erro: o mesmo silêncio que toda esta linha de trabalho existe para eliminar, agora vestindo o nome da saída de emergência. Passa a lançar, com a mensagem dizendo por quê e apontando o caminho que funciona (`withWorkspaceScope`, workspace a workspace). Sob RLS fail-closed não existe travessia real em processo: ela exigiria uma policy nomeando um papel, que é decisão tomada em outro lugar, de propósito.
 - **A suíte de testes voltou a passar: 12 testes de contrato falhavam por documentos que um commit de
   chore apagou (#209).** O `827ce7fe` ("substitui o Cycle pelo Squad") removeu os 8 ADRs de
   `.claude/knowledge-base/adrs/` e os 67 registros de release junto com o ferramental do agente — e dois
@@ -45,6 +57,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
   do agente (#209)
 
 ### Changed
+
+- **A idade máxima de uma conexão passou a ser declarada, e o teto do pool também.** O pool do servidor declarava tempo de conexão e tempo ocioso, mas não `max` nem tempo de vida: uma conexão em uso constante nunca era reciclada. Depois de uma troca de servidor do banco — ou de um proxy reciclando conexões por baixo — o pool seguia entregando clientes apontando para um servidor que já não existia, e o sintoma era um gotejar de erros em vez de uma falha que alguém percebesse.
+- Abrir um PR não dispara mais esteira: o gatilho `pull_request` foi removido dos 5 workflows que o declaravam (`actionlint.yml`, `ci.yml`, `eval.yml`, `integration.yml`, `security-sast.yml`). CI passa a rodar **somente no merge** — push em `develop`/`main` — por decisão do dono (2026-08-12). A cobertura no merge não se perde: os mesmos workflows já disparavam em `push`, que foi mantido intacto. Se este repositório tiver *required status checks* configurados no GitHub para PRs, eles precisam ser removidos lá, senão o PR fica travado esperando um check que nunca reporta.
 - **dev:** o serviço de banco do `docker-compose.yaml` passou de `ankane/pgvector:v0.5.1` para
   **`ghcr.io/usetheoai/theo-db:0.140.0`** — o banco do próprio ecossistema, que já traz o tipo `vector`, os
   operadores e o índice HNSW como código próprio. Nada fora do bloco do serviço muda: o nome (`pgvector`), as
