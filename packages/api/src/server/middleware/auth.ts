@@ -33,6 +33,12 @@ const PRINCIPAL_KEY = 'principal';
  * Consumir esta constante faz a rota nova ser coberta pelos dois lados por construcao.
  */
 export const AUTH_EXEMPT_PATHS = new Set([
+  // B-116 — the ecosystem-canonical spellings, alongside the `healthz` pair they mirror. Adding
+  // them HERE rather than at each consumer is what the comment above argues for: this set is the
+  // single source both the auth gate and the rate limiter read, so a new probe is covered on both
+  // sides by construction instead of by remembering.
+  '/v1/health',
+  '/v1/health/ready',
   '/v1/healthz',
   '/v1/healthz/ready',
   '/v1/version',

@@ -121,6 +121,21 @@ services:
     # `worker` resolves to exactly `tsx src/worker.ts`.
     working_dir: /app/packages/api
     command: ["node_modules/.bin/tsx", "src/worker.ts"]
+    # A imagem é UMA e os papéis são DOIS. O `HEALTHCHECK` dela
+    # (`packages/api/Dockerfile:66`) sonda `http://127.0.0.1:8787/v1/healthz` —
+    # certo para a API, impossível para o worker, que é consumidor de fila e não
+    # abre porta nenhuma. Herdado, ele falha SEMPRE: medido em 2026-08-16 com o
+    # worker rodando normalmente (`worker started; awaiting ingest_document jobs`,
+    # embedder ligado) enquanto `docker ps` reportava `unhealthy` e todo probe
+    # devolvia `ECONNREFUSED`.
+    #
+    # Desligado em vez de substituído por um probe inventado: um sinal FALSO é pior
+    # que sinal nenhum — treina quem lê `docker ps` a ignorar a coluna, e qualquer
+    # `depends_on: condition: service_healthy` apontando para o worker travaria para
+    # sempre. Um healthcheck de verdade para este papel (um batimento gravado pelo
+    # consumidor, por exemplo) é desenho próprio, não uma linha aqui.
+    healthcheck:
+      disable: true
     deploy:
       replicas: 1
       # EC-4 + ADR D5 — see comment block above. Operator MUST NOT scale.
