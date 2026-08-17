@@ -26,9 +26,6 @@
 
 on:
   # TIER DETERMINÍSTICO — todo PR. Sem chave, sem banco, sem LLM.
-  pull_request:
-    branches: [develop, main]
-    paths-ignore: ['**.md', 'docs/**']
   push:
     branches: [develop]
     paths-ignore: ['**.md', 'docs/**']

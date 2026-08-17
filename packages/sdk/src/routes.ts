@@ -77,6 +77,11 @@ export const ROUTES: readonly RouteEntry[] = [
 export const EXEMPT_PATHS: ReadonlySet<string> = new Set([
   '/v1/healthz',
   '/v1/healthz/ready',
+  // The ecosystem-canonical aliases added in c30c9362, sharing the SAME handlers
+  // as the two above. They were added to the server and not here, which left this
+  // contract red on `workspace`: a probe is not an SDK call whatever it is named.
+  '/v1/health',
+  '/v1/health/ready',
   '/v1/version',
   '/v1/openapi.json',
 ]);

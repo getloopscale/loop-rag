@@ -814,6 +814,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   };
   const warn = (msg: string): void => log.warn(msg);
 
+  // The worker deliberately uses the RAW pool: it drains jobs belonging to many
+  // workspaces, so there is no single workspace to scope it to.
+  //
+  // Since migration 0027 that means it MUST connect as the `rag_worker` role —
+  // the one the *_worker_cross_workspace policies grant — or every query it runs
+  // will match zero rows. That failure is quiet by nature: the worker keeps
+  // draining jobs and reports success while persisting nothing, so this is the
+  // deployment detail to verify first if ingestion goes silent.
   const pool = modules.resolvePool({ env: deps.env, warn });
   const queue = modules.resolveQueue({ env: deps.env, warn });
 

@@ -76,7 +76,16 @@ jobs:
       - name: Compara o SHA do dev host com a última imagem publicada
         env:
           DEV_HOST: ${{ vars.DEV_HOST }}
-          LOOPRAG_PORT: '8787'
+          # A porta do HOST, não a do contêiner. `docker-compose.yaml` publica
+          # `18082->8787`: 8787 é onde o processo escuta DENTRO do contêiner, e
+          # 18082 é onde o dev host a expõe — parte da faixa 1808x padronizada
+          # para os produtos do plano de dados.
+          #
+          # Ficou 8787 depois da migração de porta, e o gate passou a sondar um
+          # lugar onde nunca houve nada. Medido em 2026-08-16: da internet, 8787
+          # devolve ConnectionRefused e 18082 devolve o JSON de versão. A confusão
+          # é fácil justamente porque as duas existem e só uma é alcançável daqui.
+          LOOPRAG_PORT: '18082'
           # O token do próprio repositório basta: o `publish` que consultamos é DESTE repo. Foi a
           # simplificação que trouxe este workflow para cá — na versão que vivia no repo de
           # operação, `gh run list` e o checkout precisavam de um PAT cross-repo.
