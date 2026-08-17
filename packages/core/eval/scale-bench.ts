@@ -56,13 +56,29 @@ function std(xs: readonly number[]): number {
 async function seedScale(client: PoolClient, n: number): Promise<{ collectionId: string; sampleVectors: string[] }> {
   const collectionId = `sb_col_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   const docId = `sb_doc_${collectionId}`;
+
+  // O bench roda numa conexão só, então o contexto de workspace é aplicado UMA
+  // vez, aqui, e vale para todas as statements seguintes dela — inclusive as
+  // consultas ANN/exatas que medem o recall. Sem isto, as escritas caem no
+  // `DEFAULT 'default'` (o balde compartilhado) e, sob uma conexão sujeita à
+  // policy da 0027, são recusadas pelo `WITH CHECK`.
+  //
+  // Workspace próprio pelo mesmo motivo que a coleção tem id próprio: o bench
+  // não pode dividir espaço com as lanes de integração nem com dado real.
+  const workspaceId = `ws_scale_bench_${collectionId}`;
   await client.query(
-    `INSERT INTO collections (id, name, description, is_default, context_aware, metadata_schema, pages_hosted_limit_monthly, pages_processed_limit_monthly, pages_hosted_limit_max, pages_processed_limit_max, limit_exceeded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [collectionId, collectionId, null, false, false, null, null, null, null, null, null],
+    `INSERT INTO workspaces (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`,
+    [workspaceId],
+  );
+  await client.query(`SELECT set_config('app.workspace_id', $1, false)`, [workspaceId]);
+
+  await client.query(
+    `INSERT INTO collections (id, workspace_id, name, description, is_default, context_aware, metadata_schema, pages_hosted_limit_monthly, pages_processed_limit_monthly, pages_hosted_limit_max, pages_processed_limit_max, limit_exceeded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [collectionId, workspaceId, collectionId, null, false, false, null, null, null, null, null, null],
   );
   await client.query(
-    `INSERT INTO documents (id, collection_id, status, current_step, name, external_id, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-    [docId, collectionId, 'ready', null, 'scale-bench', null, 'raw', null, 0, null, null, JSON.stringify({}), []],
+    `INSERT INTO documents (id, workspace_id, collection_id, status, current_step, name, external_id, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    [docId, workspaceId, collectionId, 'ready', null, 'scale-bench', null, 'raw', null, 0, null, null, JSON.stringify({}), []],
   );
   const sampleVectors: string[] = [];
   const sampleEvery = Math.max(1, Math.floor(n / 20));
@@ -75,12 +91,12 @@ async function seedScale(client: PoolClient, n: number): Promise<{ collectionId:
     const chunkParams: unknown[] = [];
     for (let j = 0; j < count; j++) {
       const idx = start + j;
-      const b = j * 9;
-      chunkRows.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9})`);
-      chunkParams.push(`sb_chk_${collectionId}_${idx}`, docId, collectionId, idx, `chunk ${idx}`, JSON.stringify({}), null, null, null);
+      const b = j * 10;
+      chunkRows.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10})`);
+      chunkParams.push(`sb_chk_${collectionId}_${idx}`, workspaceId, docId, collectionId, idx, `chunk ${idx}`, JSON.stringify({}), null, null, null);
     }
     await client.query(
-      `INSERT INTO chunks (id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title) VALUES ${chunkRows.join(',')}`,
+      `INSERT INTO chunks (id, workspace_id, document_id, collection_id, index, text, metadata, token_count, page_number, section_title) VALUES ${chunkRows.join(',')}`,
       chunkParams,
     );
 

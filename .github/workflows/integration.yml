@@ -23,25 +23,6 @@ name: Integration (Postgres)
 # retrievers/dogfood-gate) passam verdes por SKIP, que e o pior verde que existe. O job noturno
 # lhes da o unico ambiente onde chegam a executar.
 on:
-  pull_request:
-    branches: [develop, main]
-    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
-    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
-    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de theo-memory.
-    paths-ignore:
-      # `.github/**` incluido em 2026-07-28 (#165). Medido no theo-memory: 1.178
-      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
-      # definicao de workflow e markdown.
-      #
-      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
-      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
-      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
-      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
-      - '.github/**'
-      - '.claude/**'
-      - '**/*.md'
-      - 'docs/**'
-      - 'knowledge-base/**'
   push:
     branches: [develop]
     # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor

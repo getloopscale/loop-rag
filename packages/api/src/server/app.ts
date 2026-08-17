@@ -62,6 +62,7 @@ import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
+import { workspaceScope } from './middleware/workspace-scope.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
@@ -171,6 +172,19 @@ export interface CreateAppOptions {
    * NOT call `pool.end()`.
    */
   readonly pool?: Pool;
+  /**
+   * The same database, WITHOUT the workspace scoping wrapper.
+   *
+   * Credential resolution runs before any workspace context exists — it is what
+   * DISCOVERS the workspace — so it cannot use the scoped pool, which refuses a
+   * statement with no scope bound. Scoping it would be circular: you would need
+   * the workspace to read the row that says which workspace the key belongs to.
+   *
+   * Falls back to `pool` when absent, which keeps in-memory and test setups
+   * working; a deployment that passes only the scoped pool would fail loudly at
+   * the first authenticated request rather than silently mis-scoping one.
+   */
+  readonly rawPool?: Pool;
   /**
    * Optional pg-boss queue for async document ingest (R4.1.3). When
    * provided, POST `/v1/documents/raw` + `/url` enqueue ingest jobs.
@@ -551,8 +565,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // all domain routes. When a pool is present and no explicit verifier was
   // injected, wire the ApiKeyAuthVerifier (DB key_hash lookup) composed with
   // the legacy THEORAG_API_KEY → default-workspace bridge.
-  const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.pool);
+  const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.rawPool ?? options.pool);
   app.use('/v1/*', bearerAuth(authVerifier));
+  // Immediately after the Principal is resolved, and before any route can reach
+  // the database: bind the workspace so PostgreSQL enforces the boundary itself
+  // (migration 0027). Ordering is the security property — see the middleware.
+  app.use('/v1/*', workspaceScope());
 
   // r4-api-rate-limiting T1.2: per-key rate limiting on /v1/* AFTER auth
   // (so we have the API key to use as rate-limit key).
