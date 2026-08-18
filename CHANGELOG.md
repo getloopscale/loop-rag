@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- **Este projeto passou a ter a sua própria lista de pendências.** Quatro achados sobre o looprag viviam na lista de outro repositório desde julho — órfãos por construção: quem mantém aquele repositório nunca os selecionaria, e quem trabalha aqui não sabia que existiam. Eles foram trazidos com toda a evidência original e ganharam números locais. (B-145 do repo loopscale)
+
 ### Security
 - **O isolamento entre workspaces passou a ser aplicado pelo banco de dados.** Um cliente não consegue mais ler nem escrever documentos, trechos ou embeddings de outro, mesmo que uma consulta esqueça o filtro. Antes não havia barreira alguma no banco. Agora são 22 tabelas com política restritiva; a ausência de contexto devolve nada em vez de tudo. Três tabelas sem coluna própria de workspace (embeddings, cotas de coleção, entregas de webhook) são protegidas através do registro a que pertencem, herdando o filtro do pai em vez de redefini-lo. (migration 0027)
 - **O contexto do workspace passou a viajar junto com a requisição**, vindo da credencial autenticada e nunca de algo que o cliente envia. É aplicado a cada conexão entregue aos repositórios, que não mudaram. Uma operação sem contexto **falha alto** em vez de devolver lista vazia.
