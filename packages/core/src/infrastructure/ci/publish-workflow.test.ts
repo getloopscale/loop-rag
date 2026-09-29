@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
+import { parseYamlSafely } from '../../domain/yaml/safe-yaml.js';
+
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../..');
 const PUBLISH = resolve(REPO_ROOT, '.github/workflows/publish.yml');
 const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
@@ -209,5 +211,90 @@ describe('vendored build-publish', () => {
       offending,
       'linha ativa ainda aponta para ghcr.io/getloopscale — um run de getloopscale não tem push lá (403)',
     ).toEqual([]);
+  });
+});
+
+// The shared reusable is ANOTHER repository's file, so no compiler relates its declared
+// inputs and permissions to what this caller passes and grants. GitHub refuses the whole
+// workflow at startup, with zero jobs and no log, when either side disagrees: `attest:` was
+// passed to a reusable that never declared it, and every publish from 2026-08-10 onward died
+// that way (runs 31957750871, 31992231111, 32124486218). These tests pin the contract of the
+// reusable revision this file calls, so the next drift is a red test instead of a silent
+// month without images.
+describe('shared build-publish contract', () => {
+  // `getloopscale/loop-runtime/.github/workflows/build-publish.yml` at this revision.
+  const REUSABLE_REVISION = '1596e81f2ab64a4eb08a7d180e33639138f96b7f';
+  const DECLARED_INPUTS = [
+    'image',
+    'dockerfile',
+    'context',
+    'registry',
+    'build_args',
+    'sign',
+    'verify',
+    'trivy',
+    'dockerhub_image',
+    'runner',
+    'ecr_registry',
+    'aws_role_arn',
+  ];
+  const DECLARED_SECRETS = ['GOMOD_SSH_KEY', 'GOMOD_TOKEN', 'DOCKERHUB_USERNAME', 'DOCKERHUB_TOKEN'];
+  // The reusable's top-level `permissions:` at that revision. A caller granting less is
+  // refused at startup (getloopscale/loop-runtime#436).
+  const REQUIRED_PERMISSIONS: Record<string, string> = {
+    contents: 'read',
+    packages: 'write',
+    'id-token': 'write',
+    attestations: 'write',
+  };
+
+  interface Job {
+    uses?: string;
+    with?: Record<string, unknown>;
+    secrets?: Record<string, unknown>;
+    permissions?: Record<string, string>;
+  }
+  const imageJob = (): Job => {
+    const doc = parseYamlSafely(read(PUBLISH)) as { jobs: Record<string, Job> };
+    const job = Object.values(doc.jobs).find((j) => j.uses?.includes('/build-publish.yml'));
+    expect(job, 'publish.yml has no job calling build-publish').toBeDefined();
+    return job as Job;
+  };
+
+  test('calls the reusable revision whose contract this test pins', () => {
+    expect(imageJob().uses).toBe(
+      `getloopscale/loop-runtime/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
+    );
+  });
+
+  test('passes only inputs the reusable declares', () => {
+    const passed = Object.keys(imageJob().with ?? {});
+    expect(passed.filter((k) => !DECLARED_INPUTS.includes(k))).toEqual([]);
+  });
+
+  test('passes only secrets the reusable declares', () => {
+    const passed = Object.keys(imageJob().secrets ?? {});
+    expect(passed.filter((k) => !DECLARED_SECRETS.includes(k))).toEqual([]);
+  });
+
+  test('grants every permission the reusable asks for', () => {
+    const granted = imageJob().permissions ?? {};
+    for (const [scope, level] of Object.entries(REQUIRED_PERMISSIONS)) {
+      expect(granted[scope], `the image job does not grant ${scope}: ${level}`).toBe(level);
+    }
+  });
+
+  // getloopscale/loop-runtime#446 runs looprag from Amazon ECR by commit SHA. Both values are repository
+  // variables so no account id is fixed in text; unset, the reusable skips ECR.
+  test('publishes to Amazon ECR through the repository variables', () => {
+    const inputs = imageJob().with ?? {};
+    expect(inputs['ecr_registry']).toBe('${{ vars.ECR_REGISTRY }}');
+    expect(inputs['aws_role_arn']).toBe('${{ vars.AWS_IMAGE_PUBLISH_ROLE_ARN }}');
+  });
+
+  // ECR holds exactly one repository for this service, named `looprag`, and it is the
+  // image name the reusable appends to the registry.
+  test('publishes the image under the ECR repository name', () => {
+    expect(imageJob().with?.['image']).toBe('looprag');
   });
 });
