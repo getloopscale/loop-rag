@@ -9,6 +9,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Fixed
 - **The server image builds again.** A Dependabot update had silently moved the image base from Node 22 on Alpine to Node 26 on Debian, where the build cannot run, so no image had been published since. The base is now pinned by tag and digest (`node:22.23.3-alpine3.24`) and Dependabot is kept on the Node 22 line. (#233)
+- **The lint gate finishes again.** Linting the SDK, MCP and API packages each needs more memory than the CI runner gives a Node process by default, so the step crashed out of memory before reporting anything. Lint now runs one package at a time with the same 4 GB heap the type check already uses. (#234)
 - **CI and image publishing run again.** Every job was pinned to a Blacksmith runner label that no runner in the organisation serves any more, so jobs sat in the queue until they were cancelled and no gate, eval or image publish ran — the publish from merged PR #231 had been queued since 2026-09-29. Every job now runs on GitHub-hosted `ubuntu-latest`, `.github/actionlint.yaml` no longer declares the retired labels, and a contract test fails if any workflow job is pinned to a retired fleet again.
 
 ### Added
