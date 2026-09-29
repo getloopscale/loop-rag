@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+- **CI and image publishing run again.** Every job was pinned to a Blacksmith runner label that no runner in the organisation serves any more, so jobs sat in the queue until they were cancelled and no gate, eval or image publish ran — the publish from merged PR #231 had been queued since 2026-09-29. Every job now runs on GitHub-hosted `ubuntu-latest`, `.github/actionlint.yaml` no longer declares the retired labels, and a contract test fails if any workflow job is pinned to a retired fleet again.
+
 ### Added
 - **Este projeto passou a ter a sua própria lista de pendências.** Quatro achados sobre o theo-rag viviam na lista de outro repositório desde julho — órfãos por construção: quem mantém aquele repositório nunca os selecionaria, e quem trabalha aqui não sabia que existiam. Eles foram trazidos com toda a evidência original e ganharam números locais. (B-145 do repo theo)
 
