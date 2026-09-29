@@ -57,7 +57,7 @@ jobs:
   # responde exatamente isso — nao e heuristica de nome de branch.
   guard-release-on-main:
     name: a tag esta contida em main?
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -89,7 +89,7 @@ jobs:
     # Sem `needs:`, o guard rodaria em paralelo e o publish sairia de qualquer forma.
     needs: guard-release-on-main
     name: publish ${{ matrix.pkg.name }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       # `fail-fast: false`: se o `core` falhar, ainda quero saber se sdk e mcp estão sãos. Com
