@@ -37,6 +37,40 @@ describe('GET /v1/healthz/ready (readiness)', () => {
     expect(await res.json()).toEqual({ status: 'not_ready', checks: { db: 'fail' } });
   });
 
+  // Issue #235 — the handler used to map every probe error to db:'fail' inside a bare
+  // `catch {}`. A readiness answer of 503 with no log line hid a WorkspaceScopeError for six
+  // weeks; the error it maps must reach the log, with enough to name the cause.
+  it('logs the error it maps to db:fail', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const app = new OpenAPIHono();
+    const cause = new Error('pool.connect() attempted with no workspace scope');
+    cause.name = 'WorkspaceScopeError';
+    registerReadyzRoute(app, () => Promise.reject(cause), false, logger);
+
+    const res = await app.request('/v1/healthz/ready');
+
+    expect(res.status).toBe(503);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        check: 'db',
+        error_name: 'WorkspaceScopeError',
+        error_message: 'pool.connect() attempted with no workspace scope',
+      },
+      'readiness_probe_failed',
+    );
+  });
+
+  it('does not log when the db probe resolves', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const app = new OpenAPIHono();
+    registerReadyzRoute(app, () => Promise.resolve(), false, logger);
+
+    await app.request('/v1/healthz/ready');
+
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
   it('returns 503 when the db probe hangs past the 2s timeout', async () => {
     vi.useFakeTimers();
     const app = new OpenAPIHono();

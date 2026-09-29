@@ -21,6 +21,9 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
+import { createJsonLogger } from '../shared/logger.js';
+import type { Logger } from '../shared/logger.js';
+
 const healthzRoute = createRoute({
   method: 'get',
   path: '/v1/healthz',
@@ -101,6 +104,7 @@ export function registerReadyzRoute(
   app: OpenAPIHono,
   dbProbe?: () => Promise<void>,
   ephemeral?: boolean,
+  logger: Logger = createJsonLogger(),
 ): void {
   const readiness = async (c: Parameters<Parameters<typeof app.openapi>[1]>[0]) => {
     if (ephemeral === true) {
@@ -117,7 +121,14 @@ export function registerReadyzRoute(
         ),
       ]);
       return c.json({ status: 'ready' as const, checks: { db: 'ok' as const } }, 200);
-    } catch {
+    } catch (err) {
+      // Issue #235: this used to be a bare `catch {}`, so a 503 carried no cause anywhere and
+      // a probe that could never succeed looked exactly like a database that was down.
+      const error = err instanceof Error ? err : new Error(String(err));
+      logger.error(
+        { check: 'db', error_name: error.name, error_message: error.message },
+        'readiness_probe_failed',
+      );
       return c.json({ status: 'not_ready' as const, checks: { db: 'fail' as const } }, 503);
     }
   };
