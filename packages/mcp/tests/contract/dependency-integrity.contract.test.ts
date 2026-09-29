@@ -23,17 +23,17 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..'
 const CI_WORKFLOW = join(REPO_ROOT, '.github/workflows/ci.yml');
 
 /**
- * Frotas em que um job DESTE repo pode legitimamente rodar.
+ * Runner fleets a job in THIS repository may legitimately run on.
  *
- * `blacksmith-*` e a frota atual (ROADMAP_CICD CM3); `self-hosted` fica aceito enquanto
- * algum workflow ainda nao migrou, para que a migracao possa avancar por partes sem
- * deixar este guard vermelho por um motivo que nao e defeito.
+ * GitHub-hosted `ubuntu-latest` is the fleet since 2026-09-29: the org has no runner serving
+ * the Blacksmith labels any more, so a job pinned to `blacksmith-*` waits in the queue until it
+ * is cancelled — and a job that never starts does not show up as failed. The engine's shared
+ * build workflow moved to `ubuntu-latest` on 2026-09-16 and loop-console followed (f0f3cdc4).
  *
- * O que a lista PROIBE, e o unico ponto do guard: runner GitHub-hosted (`ubuntu-latest`,
- * `windows-latest`, ...). Minutos hosted estao bloqueados por billing nesta org, entao um
- * job assim fica na fila para sempre — e um job que nunca comeca nao aparece como falho.
+ * What the list FORBIDS is the whole point of the guard: a label nobody serves.
  */
-const APPROVED_FLEETS = ['blacksmith-', 'self-hosted'] as const;
+const APPROVED_FLEETS = ['ubuntu-latest'] as const;
+const RETIRED_FLEETS = ['blacksmith-', 'self-hosted'] as const;
 
 
 /**
@@ -76,24 +76,35 @@ describe('CI declares the dependency-integrity gate as its own job', () => {
     expect(block?.some((l) => l.includes('continue-on-error'))).toBe(false);
   });
 
-  it('runs the dependency job on an approved fleet, never a GitHub-hosted runner', () => {
-    // A INVARIANTE e a mesma desde o inicio: minutos GitHub-hosted estao bloqueados por
-    // billing nesta org, entao um job fixado em `ubuntu-latest` NUNCA COMECA — e um job que
-    // nunca comeca aparece como nao-falho em varias telas do GitHub. Um gate que nunca roda
-    // e pior que gate nenhum, porque passa a sensacao de cobertura.
-    //
-    // O que mudou (2026-07-28, ROADMAP_CICD CM3) foi a frota aprovada, nao a invariante: o
-    // repo migrou do runner self-hosted para a Blacksmith. Por isso o guard passou a listar
-    // frotas aceitas em vez de fixar uma so — trocar de frota de novo nao deve exigir
-    // reescrever a regra, mas cair num runner GitHub-hosted deve continuar vermelho.
+  it('runs the dependency job on an approved fleet', () => {
+    // A job pinned to a label no runner serves never starts, and a job that never starts
+    // reads as not-failed on several GitHub screens. A gate that never runs is worse than
+    // no gate, because it gives the feeling of coverage.
     const block = jobBlock(workflow, 'dependencies') ?? [];
     const runsOn = block.find((l) => l.trim().startsWith('runs-on:'));
 
     expect(runsOn).toBeDefined();
     expect(
       APPROVED_FLEETS.some((fleet) => runsOn?.includes(fleet)),
-      `runs-on "${runsOn?.trim()}" nao esta em nenhuma frota aprovada (${APPROVED_FLEETS.join(', ')})`,
+      `runs-on "${runsOn?.trim()}" is not on an approved fleet (${APPROVED_FLEETS.join(', ')})`,
     ).toBe(true);
+  });
+
+  it('pins no workflow job to a retired fleet', () => {
+    // Every workflow, not only ci.yml: one job left on a retired label is one gate that
+    // silently never runs.
+    const workflowsDir = join(REPO_ROOT, '.github/workflows');
+    const offenders = readdirSync(workflowsDir)
+      .filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
+      .flatMap((f) =>
+        readFileSync(join(workflowsDir, f), 'utf8')
+          .split('\n')
+          .filter((l) => l.trim().startsWith('runs-on:'))
+          .filter((l) => RETIRED_FLEETS.some((fleet) => l.includes(fleet)))
+          .map((l) => `${f}: ${l.trim()}`),
+      );
+
+    expect(offenders).toEqual([]);
   });
 });
 
@@ -276,7 +287,7 @@ describe('publishing from a developer machine is blocked by default (T3.2 / ADR 
     const packagingRunsOn = block?.find((l) => l.trim().startsWith('runs-on:'));
     expect(
       APPROVED_FLEETS.some((fleet) => packagingRunsOn?.includes(fleet)),
-      `packaging runs-on "${packagingRunsOn?.trim()}" nao esta em nenhuma frota aprovada`,
+      `packaging runs-on "${packagingRunsOn?.trim()}" is not on an approved fleet`,
     ).toBe(true);
   });
 });
