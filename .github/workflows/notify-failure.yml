@@ -46,7 +46,7 @@ jobs:
     # comportamento normal do `concurrency` (o PR cancela o push do mesmo commit) — abrir issue
     # nisso seria fabricar ruido.
     if: ${{ github.event.workflow_run.conclusion == 'failure' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Abrir ou atualizar a issue de falha
