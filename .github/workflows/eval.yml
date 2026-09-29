@@ -47,7 +47,7 @@ jobs:
   # precisaria de service container. O que precisa de pgvector vive no job `judge`.
   deterministic:
     name: eval — tier determinístico (sem chave, sem banco)
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -86,7 +86,7 @@ jobs:
   judge:
     name: eval — tier de juiz (LLM real, agendado)
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 30
 
     # A chave TEM de ser elevada a `env` de job, NÃO lida como `secrets.*` num `if:` de step.

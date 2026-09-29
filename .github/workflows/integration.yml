@@ -74,11 +74,9 @@ jobs:
   # JOB BARATO — todo PR/push. Sem chave de provedor: nada aqui gasta com OpenAI.
   integration:
     name: integration (pgvector + test:integration)
-    # Blacksmith (ROADMAP_CICD CM3). O comentario anterior ("self-hosted loopscale-ci-runner —
-    # GitHub-hosted minutes are billing-blocked") descrevia a frota ANTERIOR e ficou stale na
-    # migracao de 2026-07-28.
+    # GitHub-hosted `ubuntu-latest` (see ci.yml § RUNNER).
     if: github.event_name != 'schedule'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Medido: max 5,4 min (pgvector + schema + test:integration). ~4x o observado.
     timeout-minutes: 20
 
@@ -89,9 +87,8 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: postgres
-        # Ephemeral host port (NOT 5432:5432): the self-hosted runner host is
-        # SHARED across repos' runners, so a fixed host port would collide with a
-        # concurrent job's postgres service. The mapped port is resolved below.
+        # Ephemeral host port (NOT 5432:5432): a fixed host port collides with any
+        # other postgres on the runner host, so the mapped port is resolved below.
         ports:
           - 5432
         options: >-
@@ -179,7 +176,7 @@ jobs:
   integration-live:
     name: integration-live (provedor real — noturno)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Mais folga que o job barato: soma core + api, e as chamadas de provedor tem latencia de rede.
     timeout-minutes: 45
 

@@ -8,15 +8,11 @@
 # Needs no services: these are unit/contract suites, typecheck and build only. The
 # Postgres-backed integration suite stays in integration.yml.
 #
-# RUNNER — Blacksmith, migracao CONCLUIDA em 2026-07-28 (#143 fechada). A tentativa anterior de
-# 2026-07-27 falhou por uma pre-condicao que nao era do workflow: a Blacksmith so serve
-# repositorios de ORGANIZACAO, e o repo ainda estava em conta pessoal. Depois da transferencia
-# para `getloopscale` a label passou a ser servida — verificado por `runner_name=blacksmith-*`
-# preenchido, que e a checagem que vale (`conclusion` sozinho nao prova frota).
-#
-# A medicao que motivou a migracao: no droplet compartilhado os jobs esperavam MEDIANA de
-# 19,1 min (p90 72 min) para executar por 1,8 min. Na Blacksmith a espera media medida e de
-# 12,3 s, maxima 20 s — duas ordens de grandeza.
+# RUNNER — GitHub-hosted `ubuntu-latest` since 2026-09-29. The Blacksmith labels this repo used
+# since 2026-07-28 are served by no runner in the org any more: jobs queued until cancelled, so
+# no gate ran. The engine's shared build workflow moved to `ubuntu-latest` on 2026-09-16 and
+# loop-console followed (f0f3cdc4). `runner_name` on a finished job is the check that proves the
+# fleet — `conclusion` alone does not.
 name: CI
 
 # GATILHOS: PR para `develop` ou `main`, mais push em `develop`.
@@ -75,7 +71,7 @@ concurrency:
 jobs:
   packages:
     name: typecheck + unit + build (all packages)
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Medido: execucao mediana de 1,8 min (amostra de 40 runs, issue #143). O teto e' alto porque o typecheck de packages/api tem pico medido de 2,17 GB RSS e roda com --max-old-space-size=4096; 25 min e' folga sobre o observado, nao estimativa do trabalho.
     timeout-minutes: 25
     steps:
@@ -144,7 +140,7 @@ jobs:
         # heap limit` / exit 134 at ~984 MB — a red CI on `develop` since
         # 2026-07-21 that had nothing to do with the code being checked.
         # 4 GB leaves headroom over the measured peak without starving the
-        # shared self-hosted runner.
+        # runner.
         # The 2.17 GB is itself a smell: this config includes tests/**, so tsc
         # compiles 494 files / 61,664 lines, not the ~20k LoC of src alone.
         # Splitting the api tsconfig into project references is tracked in
@@ -166,7 +162,7 @@ jobs:
   # worse than no gate.
   dependencies:
     name: dependency integrity (dev-vs-prod)
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # O mais barato dos tres: install + o linter dev-vs-prod.
     timeout-minutes: 10
     steps:
@@ -206,7 +202,7 @@ jobs:
   # network failure during the scratch install fails LOUDLY rather than being skipped.
   packaging:
     name: packaging smoke (pack + clean install + import)
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # pnpm pack de cada pacote publicavel + install limpo num diretorio fora da arvore + import. Depende de rede, dai a folga.
     timeout-minutes: 20
     steps:
