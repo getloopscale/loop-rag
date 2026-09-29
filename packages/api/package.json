@@ -46,7 +46,7 @@
     "robots-parser": "^3.0.1",
     "tar": "^7.5.20",
     "tsx": "^4.19.0",
-    "undici": "^8.7.0",
+    "undici": "^8.9.0",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
     "zod": "^3.25.0"

@@ -1,5 +1,5 @@
 /**
- * Office loader — hi-res extraction from docx / pptx / xlsx via `officeparser` v7
+ * Office loader — hi-res extraction from docx / pptx / xlsx via `officeparser` v8
  * (ROADMAP-v2 M3; M8 blueprint ADR D1: one MIT lib for all three OOXML formats).
  *
  * Instead of flattening the AST to plain text, this walks the parsed tree in
