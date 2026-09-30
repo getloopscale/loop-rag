@@ -129,10 +129,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # No build step: `looprag`'s package `exports` map points at TypeScript
-      # source (`./src/**`), which vitest transpiles on the fly — the integration
-      # tests never load `dist/`. Building here would only couple this gate to
-      # core's build health (a wrong-reason red). Review CI-F1.
+      # `looprag`'s package `exports` map points at TypeScript source (`./src/**`),
+      # which vitest transpiles on the fly, so core is NOT built here — that would only
+      # couple this gate to core's build health (a wrong-reason red). Review CI-F1.
+      # `looprag-sdk` and `looprag-mcp` are different: they are consumed from
+      # `dist/`, and the MCP host's RLS suite (getloopscale/loop-runtime#477) imports
+      # `looprag-mcp/http`. Build exactly those two.
+      - name: Build the packages consumed from dist (sdk, mcp)
+        run: pnpm --filter looprag-sdk --filter looprag-mcp run build
 
       # The schema comes from the tracked migrate command, the same one a deployment runs
       # (loopscale#474), never from `drizzle-kit push`: `push` derives from the TypeScript schema
@@ -221,6 +225,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Same as the job above: sdk and mcp are consumed from dist (getloopscale/loop-runtime#477).
+      - name: Build the packages consumed from dist (sdk, mcp)
+        run: pnpm --filter looprag-sdk --filter looprag-mcp run build
 
       # Same as the job above: the tracked migrate command (#181, loopscale#474).
       - name: Apply schema (tracked migrate command)

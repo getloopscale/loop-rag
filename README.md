@@ -433,8 +433,9 @@ so an agent can ingest documents and ask questions about them end to end.
 | `connect_source` · `sync_source` · `list_sources` | Drive the 12 connectors |
 | `get_analytics` | Workspace usage metrics |
 
-It is a thin adapter over the SDK, with one third-party runtime dependency (the official MCP SDK).
-Credentials come from the environment — never as tool arguments, never logged. Setup lives in
+It is a thin adapter over the SDK. Credentials come from the environment — never as tool
+arguments, never logged. Over streamable HTTP the server image runs it as an OAuth 2.1 resource
+server (`src/mcp.ts`) that accepts platform access tokens only. Setup lives in
 [`packages/mcp/README.md`](./packages/mcp/README.md).
 
 ## Use it as a library
