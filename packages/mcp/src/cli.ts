@@ -1,9 +1,10 @@
 /**
  * `@usetheo/rag-mcp` CLI arg parsing (M16, ADR D3).
  *
- * Selects the transport (stdio default; streamable-http for the gateway-fronted
- * Model B deployment) and, for HTTP, the bind host/port + dev-TLS material. Pure +
- * exported so the parsing is unit-tested without booting a listener.
+ * Selects the transport (stdio default; streamable-http for the OAuth resource
+ * server the theo-rag server image runs, usetheoai/theo#477) and, for HTTP, the bind
+ * host/port + TLS material. Pure + exported so the parsing is unit-tested without
+ * booting a listener, and reused by that image's `src/mcp.ts`.
  */
 import { readFileSync } from 'node:fs';
 
@@ -67,4 +68,20 @@ export function parseArgs(argv: readonly string[], readFile: (p: string) => stri
   const tls = certPath !== undefined && keyPath !== undefined ? { cert: readFile(certPath), key: readFile(keyPath) } : undefined;
 
   return { transport: 'streamable-http', host, port, ...(tls !== undefined ? { tls } : {}) };
+}
+
+/**
+ * The standalone `theo-rag-mcp` bin serves stdio only. Over streamable-HTTP the
+ * server is an OAuth resource server and must reach theo-rag's data as the token's
+ * tenant WITHOUT forwarding the caller's token — which needs the in-process API the
+ * server image carries (`packages/api/src/mcp.ts`). Returns the refusal message, or
+ * undefined when the bin may serve `cfg`.
+ */
+export function standaloneBinRefusal(cfg: CliConfig): string | undefined {
+  if (cfg.transport === 'stdio') return undefined;
+  return (
+    'streamable-http is served by the theo-rag server image (command: node_modules/.bin/tsx src/mcp.ts ' +
+    '--transport streamable-http), which validates OAuth access tokens and runs the tools in-process as the ' +
+    "token's tenant. The standalone bin has no tenant-scoped path to the API and serves stdio only."
+  );
 }
