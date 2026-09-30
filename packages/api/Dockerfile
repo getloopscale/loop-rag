@@ -22,13 +22,20 @@ FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
+# The MCP server role (src/mcp.ts, getloopscale/loop-runtime#477) also needs looprag-mcp and
+# looprag-sdk, which — unlike core — are consumed from their compiled dist/.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY packages/core/package.json ./packages/core/package.json
+COPY packages/sdk/package.json ./packages/sdk/package.json
+COPY packages/mcp/package.json ./packages/mcp/package.json
 COPY packages/api/package.json ./packages/api/package.json
 RUN pnpm install --frozen-lockfile
-# Source (both packages run via tsx — no dist build).
+# Source (core and api run via tsx — no dist build; sdk and mcp are compiled here).
 COPY packages/core ./packages/core
+COPY packages/sdk ./packages/sdk
+COPY packages/mcp ./packages/mcp
 COPY packages/api ./packages/api
+RUN pnpm --filter looprag-sdk run build && pnpm --filter looprag-mcp run build
 
 FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runtime
 WORKDIR /app
@@ -48,6 +55,8 @@ RUN corepack enable
 COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder /app/package.json ./
 COPY --from=builder /app/packages/core ./packages/core
+COPY --from=builder /app/packages/sdk ./packages/sdk
+COPY --from=builder /app/packages/mcp ./packages/mcp
 COPY --from=builder /app/packages/api ./packages/api
 # --prod drops devDeps but KEEPS tsx (now a dependency of looprag-api) so the
 # `tsx src/server.ts` start command resolves; the workspace symlink resolves
@@ -73,9 +82,14 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # `pnpm --filter looprag-api start` would need the package manager at runtime.
 # The script it resolves to is exactly `tsx src/server.ts` (packages/api/package.json),
 # so invoke it directly and keep pnpm out of the shipped image entirely.
-# The same image runs the other two roles by overriding the command, never the entrypoint:
+# The same image runs the other roles by overriding the command, never the entrypoint:
 #   worker:  ["node_modules/.bin/tsx", "src/worker.ts"]
 #   migrate: ["node_modules/.bin/tsx", "src/migrate.ts"]  (init container, before both;
 #            reads LOOPKNOWLEDGE_MIGRATE_PG_URI — see README § Database roles and migrations)
+#   mcp:     ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", "18093"]
+#            OAuth resource server (getloopscale/loop-runtime#477): LOOPMCP_RESOURCE + LOOPSCALE_OAUTH_ISSUER
+#            required, LOOPMCP_TLS_TERMINATED_UPSTREAM=true behind the gateway, same
+#            LOOPKNOWLEDGE_PG_URI (rag_app) as the API. Its health probe is
+#            GET /.well-known/oauth-protected-resource, not /v1/healthz.
 WORKDIR /app/packages/api
 CMD ["node_modules/.bin/tsx", "src/server.ts"]
