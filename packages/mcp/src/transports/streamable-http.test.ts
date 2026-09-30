@@ -6,156 +6,290 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { RagClient } from 'looprag-sdk';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { assertNonLocalhostHasTls, bearerFrom, connectStreamableHttp, type StreamableHttpHandle } from './streamable-http.js';
+import { startOAuthFixture, TEST_RESOURCE, type OAuthFixture } from '../../tests/support/oauth-fixture.js';
+import { loadOAuthConfig, type OAuthResourceConfig } from '../auth/oauth-config.js';
+import { createTokenVerifier, type TokenIdentity, type TokenVerifier } from '../auth/token-verifier.js';
 
-/** A stub RagClient — tools/list never invokes it, so an empty object suffices. */
-const stubClient = {} as unknown as RagClient;
+import { assertTransportSecurity, connectStreamableHttp, type StreamableHttpHandle } from './streamable-http.js';
 
+const METADATA_URL = 'https://app-dev.example.test/.well-known/oauth-protected-resource/mcp/rag';
+const INVALID_TOKEN_CHALLENGE = `Bearer error="invalid_token", resource_metadata="${METADATA_URL}"`;
+
+const INITIALIZE = {
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '0' } },
+};
+const MCP_HEADERS = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+
+/** A RagClient whose only behaviour is listing the collections of the tenant it was bound to. */
+function tenantClient(tenantId: string): RagClient {
+  return {
+    collections: {
+      list: () => Promise.resolve({ items: [{ id: `col_${tenantId}`, name: `${tenantId}-docs` }] }),
+    },
+  } as unknown as RagClient;
+}
+
+let as: OAuthFixture;
+let verifier: TokenVerifier;
 let handle: StreamableHttpHandle | undefined;
+let bound: TokenIdentity[] = [];
+let released: string[] = [];
+
+function config(env: Record<string, string> = {}): OAuthResourceConfig {
+  return loadOAuthConfig({ LOOPMCP_RESOURCE: TEST_RESOURCE, LOOPSCALE_OAUTH_ISSUER: as.issuer, LOOPSCALE_OAUTH_JWKS_URI: as.jwksUri, ...env });
+}
+
+async function start(
+  overrides: { env?: Record<string, string>; host?: string; verifier?: TokenVerifier; tls?: { cert: string; key: string } } = {},
+): Promise<StreamableHttpHandle> {
+  const oauth = config(overrides.env);
+  handle = await connectStreamableHttp({
+    host: overrides.host ?? '127.0.0.1',
+    port: 0,
+    oauth,
+    verifier: overrides.verifier ?? verifier,
+    bindTenant: (identity) => {
+      bound.push(identity);
+      return { client: tenantClient(identity.tenantId), release: () => void released.push(identity.tenantId) };
+    },
+    log: () => undefined,
+    ...(overrides.tls !== undefined ? { tls: overrides.tls } : {}),
+  });
+  return handle;
+}
+
+function base(h: StreamableHttpHandle): string {
+  return `http://127.0.0.1:${h.port}`;
+}
+
+async function connectMcpClient(url: string, token: string): Promise<Client> {
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  await client.connect(transport as unknown as Parameters<typeof client.connect>[0]);
+  return client;
+}
+
+async function initializeWith(h: StreamableHttpHandle, headers: Record<string, string>, path = '/'): Promise<Response> {
+  return fetch(`${base(h)}${path}`, { method: 'POST', headers: { ...MCP_HEADERS, ...headers }, body: JSON.stringify(INITIALIZE) });
+}
+
+beforeAll(async () => {
+  as = await startOAuthFixture();
+  verifier = createTokenVerifier({ issuer: as.issuer, resource: TEST_RESOURCE, jwksUri: as.jwksUri });
+});
+
+afterAll(async () => {
+  await as.close();
+});
+
 afterEach(async () => {
   if (handle !== undefined) {
     await handle.close();
     handle = undefined;
   }
+  bound = [];
+  released = [];
 });
 
-async function connectMcpClient(url: string, apiKey: string): Promise<Client> {
-  const client = new Client({ name: 'test-client', version: '0.0.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
-  });
-  // SDK client transport onclose typing friction under exactOptionalPropertyTypes.
-  await client.connect(transport as unknown as Parameters<typeof client.connect>[0]);
-  return client;
-}
 
-describe('assertNonLocalhostHasTls', () => {
+describe('assertTransportSecurity', () => {
   it('accepts localhost without TLS', () => {
-    expect(() => assertNonLocalhostHasTls('127.0.0.1', false)).not.toThrow();
-    expect(() => assertNonLocalhostHasTls('localhost', false)).not.toThrow();
+    expect(() => assertTransportSecurity('127.0.0.1', { tls: false, tlsTerminatedUpstream: false })).not.toThrow();
   });
-  it('refuses a non-localhost host without TLS (fail-fast)', () => {
-    expect(() => assertNonLocalhostHasTls('0.0.0.0', false)).toThrow(/without TLS/);
+  it('refuses a non-localhost host without TLS', () => {
+    expect(() => assertTransportSecurity('0.0.0.0', { tls: false, tlsTerminatedUpstream: false })).toThrow(/without TLS/);
   });
-  it('accepts a non-localhost host WITH TLS', () => {
-    expect(() => assertNonLocalhostHasTls('0.0.0.0', true)).not.toThrow();
+  it('accepts a non-localhost host with TLS', () => {
+    expect(() => assertTransportSecurity('0.0.0.0', { tls: true, tlsTerminatedUpstream: false })).not.toThrow();
   });
-});
-
-describe('bearerFrom', () => {
-  it('extracts the token', () => {
-    expect(bearerFrom('Bearer rag_live_abc')).toBe('rag_live_abc');
-  });
-  it('is undefined when absent or malformed', () => {
-    expect(bearerFrom(undefined)).toBeUndefined();
-    expect(bearerFrom('rag_live_abc')).toBeUndefined();
-    expect(bearerFrom('Bearer ')).toBeUndefined();
+  it('accepts plain HTTP off localhost when TLS is terminated upstream', () => {
+    expect(() => assertTransportSecurity('0.0.0.0', { tls: false, tlsTerminatedUpstream: true })).not.toThrow();
   });
 });
 
-describe('connectStreamableHttp over HTTP (localhost)', () => {
-  it('serves an MCP session and exposes the 9 rag tools; the per-session client is built from the bearer', async () => {
-    const seenKeys: string[] = [];
-    handle = await connectStreamableHttp({
-      host: '127.0.0.1',
-      port: 0,
-      buildClient: (apiKey: string): RagClient => {
-        seenKeys.push(apiKey);
-        return stubClient;
-      },
+describe('protected resource metadata', () => {
+  it('serves the root document without a token', async () => {
+    const h = await start({ env: { LOOPMCP_SCOPES_SUPPORTED: 'rag:read' } });
+    const res = await fetch(`${base(h)}/.well-known/oauth-protected-resource`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      resource: TEST_RESOURCE,
+      authorization_servers: [as.issuer],
+      bearer_methods_supported: ['header'],
+      scopes_supported: ['rag:read'],
     });
+  });
 
-    const client = await connectMcpClient(`http://127.0.0.1:${handle.port}/`, 'rag_live_tenant1');
-    const tools = await client.listTools();
-    const names = tools.tools.map((t) => t.name).sort();
+  it('serves the path-suffixed document without a token', async () => {
+    const h = await start();
+    const res = await fetch(`${base(h)}/.well-known/oauth-protected-resource/mcp/rag`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { resource: string }).resource).toBe(TEST_RESOURCE);
+  });
+});
 
-    expect(names).toEqual([
-      'ask',
-      'connect_source',
-      'create_collection',
-      'get_analytics',
-      'ingest_document',
-      'list_collections',
-      'list_sources',
-      'retrieve',
-      'sync_source',
-    ]);
-    // the session's RagClient was built from THIS request's minted bearer (tenant isolation).
-    expect(seenKeys).toContain('rag_live_tenant1');
+describe('token enforcement', () => {
+  it('answers 401 with the resource_metadata challenge when no Authorization header is sent', async () => {
+    const h = await start();
+    const res = await initializeWith(h, {});
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toBe(INVALID_TOKEN_CHALLENGE);
+    expect(bound).toEqual([]);
+  });
+
+  it('ignores a token passed in the query string', async () => {
+    const h = await start();
+    const token = await as.sign();
+    const res = await initializeWith(h, {}, `/?access_token=${encodeURIComponent(token)}`);
+    expect(res.status).toBe(401);
+    expect(bound).toEqual([]);
+  });
+
+  it('answers 401 to a token from another issuer', async () => {
+    const h = await start();
+    const res = await initializeWith(h, { Authorization: `Bearer ${await as.sign({ iss: 'https://evil.example/' })}` });
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toBe(INVALID_TOKEN_CHALLENGE);
+  });
+
+  it('answers 401 to an API key, which is no longer a credential here', async () => {
+    const h = await start();
+    const res = await initializeWith(h, { Authorization: 'Bearer rag_live_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG' });
+    expect(res.status).toBe(401);
+  });
+
+  it('answers 403 insufficient_scope naming the scope when a required scope is missing', async () => {
+    const h = await start({ env: { LOOPMCP_REQUIRED_SCOPES: 'rag:read' } });
+    const res = await initializeWith(h, { Authorization: `Bearer ${await as.sign({ scope: 'openid' })}` });
+    expect(res.status).toBe(403);
+    expect(res.headers.get('www-authenticate')).toBe(
+      `Bearer error="insufficient_scope", scope="rag:read", resource_metadata="${METADATA_URL}"`,
+    );
+    expect(bound).toEqual([]);
+  });
+
+  it('answers 503 and binds nothing when the key set cannot be fetched', async () => {
+    const offline = createTokenVerifier({ issuer: as.issuer, resource: TEST_RESOURCE, jwksUri: 'http://127.0.0.1:1/jwks.json' });
+    const h = await start({ verifier: offline });
+    const res = await initializeWith(h, { Authorization: `Bearer ${await as.sign()}` });
+    expect(res.status).toBe(503);
+    expect(bound).toEqual([]);
+  });
+
+  it('validates the token on every request of a session, not only on initialize', async () => {
+    const h = await start();
+    const client = await connectMcpClient(`${base(h)}/`, await as.sign());
+    const sessionId = (client.transport as unknown as { sessionId?: string }).sessionId ?? '';
+    const res = await fetch(`${base(h)}/`, {
+      method: 'POST',
+      headers: { ...MCP_HEADERS, 'mcp-session-id': sessionId, 'mcp-protocol-version': '2025-06-18' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    expect(res.status).toBe(401);
     await client.close();
   });
 
-  it('binds a DISTINCT client per session (two tenants → two keys)', async () => {
-    const seenKeys: string[] = [];
-    handle = await connectStreamableHttp({
-      host: '127.0.0.1',
-      port: 0,
-      buildClient: (apiKey: string): RagClient => {
-        seenKeys.push(apiKey);
-        return stubClient;
+  it('refuses a session to a token of a different tenant', async () => {
+    const h = await start();
+    const client = await connectMcpClient(`${base(h)}/`, await as.sign({ tenant_id: 'tenant-a' }));
+    const sessionId = (client.transport as unknown as { sessionId?: string }).sessionId ?? '';
+    const res = await fetch(`${base(h)}/`, {
+      method: 'POST',
+      headers: {
+        ...MCP_HEADERS,
+        'mcp-session-id': sessionId,
+        'mcp-protocol-version': '2025-06-18',
+        Authorization: `Bearer ${await as.sign({ tenant_id: 'tenant-b' })}`,
       },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
     });
-    const c1 = await connectMcpClient(`http://127.0.0.1:${handle.port}/`, 'rag_live_A');
-    const c2 = await connectMcpClient(`http://127.0.0.1:${handle.port}/`, 'rag_live_B');
-    await c1.listTools();
-    await c2.listTools();
-    expect(seenKeys).toContain('rag_live_A');
-    expect(seenKeys).toContain('rag_live_B');
-    await c1.close();
-    await c2.close();
+    expect(res.status).toBe(404);
+    await client.close();
   });
 
-  it('rejects an oversized pre-auth body with 413 (CWE-400 guard)', async () => {
-    handle = await connectStreamableHttp({ host: '127.0.0.1', port: 0, buildClient: () => stubClient });
-    const huge = 'x'.repeat(300 * 1024); // > MAX_BODY_BYTES (256 KiB)
-    const res = await fetch(`http://127.0.0.1:${handle.port}/`, {
+  it('rejects an oversized body with 413 before reading the token', async () => {
+    const h = await start();
+    const res = await fetch(`${base(h)}/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { junk: huge } }),
+      headers: { ...MCP_HEADERS, Authorization: `Bearer ${await as.sign()}` },
+      body: JSON.stringify({ ...INITIALIZE, params: { junk: 'x'.repeat(300 * 1024) } }),
     });
     expect(res.status).toBe(413);
   });
+});
 
-  it('rejects an initialize with no bearer (401 fail-closed)', async () => {
-    handle = await connectStreamableHttp({ host: '127.0.0.1', port: 0, buildClient: () => stubClient });
-    const res = await fetch(`http://127.0.0.1:${handle.port}/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '0' } } }),
-    });
-    expect(res.status).toBe(401);
+describe('tenancy', () => {
+  it('runs a tool call against the client bound to the token tenant', async () => {
+    const h = await start();
+    const client = await connectMcpClient(`${base(h)}/`, await as.sign({ tenant_id: 'tenant-a' }));
+    const result = (await client.callTool({ name: 'list_collections', arguments: {} })) as { content: { text: string }[] };
+    expect(result.content[0]?.text).toContain('col_tenant-a');
+    expect(bound.map((b) => b.tenantId)).toEqual(['tenant-a']);
+    await client.close();
+  });
+
+  it('binds each session to its own tenant', async () => {
+    const h = await start();
+    const a = await connectMcpClient(`${base(h)}/`, await as.sign({ tenant_id: 'tenant-a' }));
+    const b = await connectMcpClient(`${base(h)}/`, await as.sign({ tenant_id: 'tenant-b', sub: 'user-2' }));
+    const ra = (await a.callTool({ name: 'list_collections', arguments: {} })) as { content: { text: string }[] };
+    const rb = (await b.callTool({ name: 'list_collections', arguments: {} })) as { content: { text: string }[] };
+    expect(ra.content[0]?.text).toContain('col_tenant-a');
+    expect(rb.content[0]?.text).toContain('col_tenant-b');
+    expect(rb.content[0]?.text).not.toContain('tenant-a');
+    await a.close();
+    await b.close();
+  });
+
+  it('releases the tenant binding when the listener closes', async () => {
+    const h = await start();
+    const client = await connectMcpClient(`${base(h)}/`, await as.sign());
+    await client.listTools();
+    await h.close();
+    handle = undefined;
+    expect(released).toEqual(['tenant-a']);
   });
 });
 
-describe('connectStreamableHttp over HTTPS (dev-TLS)', () => {
+describe('transport security', () => {
+  it('serves plain HTTP off localhost when TLS is terminated upstream', async () => {
+    const h = await start({ host: '0.0.0.0', env: { LOOPMCP_TLS_TERMINATED_UPSTREAM: 'true' } });
+    const res = await fetch(`http://127.0.0.1:${h.port}/.well-known/oauth-protected-resource`);
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses to start plain HTTP off localhost without the upstream-TLS declaration', async () => {
+    await expect(start({ host: '0.0.0.0' })).rejects.toThrow(/without TLS/);
+  });
+
   it('boots an HTTPS listener with a self-signed cert and serves the tools', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'rag-mcp-tls-'));
+    const prev = process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
     try {
       execFileSync('openssl', [
         'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
         '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'),
         '-days', '1', '-subj', '/CN=localhost',
-      ]);
-      const cert = readFileSync(join(dir, 'cert.pem'), 'utf8');
-      const key = readFileSync(join(dir, 'key.pem'), 'utf8');
-      handle = await connectStreamableHttp({ host: '127.0.0.1', port: 0, tls: { cert, key }, buildClient: () => stubClient });
-
-      // allow the self-signed cert for this test process only.
-      const prev = process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
+      ], { stdio: 'ignore' });
+      const tls = { cert: readFileSync(join(dir, 'cert.pem'), 'utf8'), key: readFileSync(join(dir, 'key.pem'), 'utf8') };
+      const h = await start({ tls });
       process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
-      try {
-        const client = await connectMcpClient(`https://127.0.0.1:${handle.port}/`, 'rag_live_tls');
-        const tools = await client.listTools();
-        expect(tools.tools.map((t) => t.name)).toContain('ask');
-        await client.close();
-      } finally {
-        if (prev === undefined) delete process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
-        else process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = prev;
-      }
+      const client = await connectMcpClient(`https://127.0.0.1:${h.port}/`, await as.sign());
+      const tools = await client.listTools();
+      expect(tools.tools.map((t) => t.name)).toContain('ask');
+      await client.close();
     } finally {
+      if (prev === undefined) delete process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
+      else process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = prev;
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+    // Generating an RSA key with openssl and a TLS handshake: seconds on a loaded runner.
+  }, 30_000);
 });
