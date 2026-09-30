@@ -6,7 +6,7 @@
  * by a stub middleware, so the test isolates the role gate from token parsing.
  */
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifier.js';
 import { roleSatisfies } from '../auth/auth-verifier.js';
@@ -82,6 +82,42 @@ describe('bearerAuth — infra failure fails closed (F-auth-1)', () => {
     const res = await app.request('/v1/ping', { headers: { Authorization: 'Bearer anything' } });
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ error: 'service_unavailable' });
+  });
+
+  // Issue #241 — on dev-public every Bearer answered 503 and the pod logged nothing about
+  // why: the cause (`relation "api_keys" does not exist`) was swallowed by this catch.
+  it('logs the error it maps to 503', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const cause = Object.assign(new Error('relation "api_keys" does not exist'), { code: '42P01' });
+    const failingVerifier: AuthVerifier = {
+      resolvePrincipal: () => Promise.reject(cause),
+      verify: () => Promise.resolve(true),
+    };
+    const app = new Hono();
+    app.use('/v1/*', bearerAuth(failingVerifier, { logger }));
+    app.get('/v1/ping', (c) => c.json({ ok: true }));
+
+    await app.request('/v1/ping', { headers: { Authorization: 'Bearer rag_live_secret_value' } });
+
+    expect(logger.error).toHaveBeenCalledWith(
+      { error_name: 'Error', error_message: 'relation "api_keys" does not exist', error_code: '42P01' },
+      'credential_resolution_failed',
+    );
+  });
+
+  it('never writes the presented token to the log', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const failingVerifier: AuthVerifier = {
+      resolvePrincipal: () => Promise.reject(new Error('connection terminated')),
+      verify: () => Promise.resolve(true),
+    };
+    const app = new Hono();
+    app.use('/v1/*', bearerAuth(failingVerifier, { logger }));
+    app.get('/v1/ping', (c) => c.json({ ok: true }));
+
+    await app.request('/v1/ping', { headers: { Authorization: 'Bearer rag_live_secret_value' } });
+
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('rag_live_secret_value');
   });
 });
 
