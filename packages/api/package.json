@@ -24,6 +24,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/server.ts",
     "worker": "tsx src/worker.ts",
+    "migrate": "tsx src/migrate.ts",
     "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
   },
   "dependencies": {

@@ -21,7 +21,7 @@ export async function getPool(): Promise<Pool> {
       throw new Error(
         'pgvector extension not installed in $THEORAG_PG_URI database. ' +
           'Run: psql $THEORAG_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector" ' +
-          'OR re-run npm run db:push which does it automatically.',
+          'OR run pnpm --filter @usetheo/rag-api run migrate, which does it automatically.',
       );
     }
     _verified = true;

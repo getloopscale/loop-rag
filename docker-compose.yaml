@@ -14,9 +14,14 @@
 #   docker compose up -d                       # full stack (api + worker)
 #   docker compose down                        # tear down
 #
-# After pgvector boots:
-#   psql $THEORAG_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector"
-#   pnpm --filter @usetheo/rag run db:push
+# Schema: the `migrate` service applies it before api and worker start (theo#474). For
+# library work against pgvector alone, run the same command from the host:
+#   THEORAG_MIGRATE_PG_URI=postgresql://therag:therag@localhost:5432/therag \
+#     pnpm --filter @usetheo/rag-api run migrate
+#
+# Roles: `therag` owns the schema and is a superuser, so it only migrates. The api runs
+# as `rag_app` and the worker as `rag_worker` (dev/postgres-roles.sql creates both on a
+# fresh volume); both processes refuse to boot as a superuser.
 
 services:
   pgvector:
@@ -53,6 +58,8 @@ services:
       # Override POSTGRES_BIND=0.0.0.0 only with strong creds + a firewall.
       - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
+      # Creates rag_app and rag_worker on a fresh volume. The migrate service grants them.
+      - ./dev/postgres-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
       # PostgreSQL 18 mudou a convenção: os dados vão para subdiretórios por versão sob
       # /var/lib/postgresql, e a imagem RECUSA INICIAR se encontrar um mount em .../data — o caminho que
       # esta linha usava, correto para PG ≤ 17. Medido em 2026-08-10: com o mount antigo o contêiner entra
@@ -66,6 +73,26 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------------
+  # theo#474 — schema migrations, tracked. Runs to completion before api and
+  # worker start; a no-op when the schema is current. Connects as the owner.
+  # ---------------------------------------------------------------------
+  migrate:
+    build:
+      context: .
+      dockerfile: packages/api/Dockerfile
+    container_name: therag_migrate
+    restart: "no"
+    depends_on:
+      pgvector:
+        condition: service_healthy
+    environment:
+      THEORAG_MIGRATE_PG_URI: ${THEORAG_MIGRATE_PG_URI:-postgresql://therag:therag@pgvector:5432/therag}
+    working_dir: /app/packages/api
+    command: ["node_modules/.bin/tsx", "src/migrate.ts"]
+    healthcheck:
+      disable: true
+
+  # ---------------------------------------------------------------------
   # R4.1 — @usetheo/rag-api HTTP server
   # ---------------------------------------------------------------------
   api:
@@ -75,10 +102,10 @@ services:
     container_name: therag_api
     restart: unless-stopped
     depends_on:
-      pgvector:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
-      THEORAG_PG_URI: ${THEORAG_PG_URI:-postgresql://therag:therag@pgvector:5432/therag}
+      THEORAG_PG_URI: ${THEORAG_PG_URI:-postgresql://rag_app:rag_app@pgvector:5432/therag}
       PORT: ${API_PORT:-8787}
       # OPENAI_API_KEY consumed by the worker, not the HTTP server, but
       # injected here too so an operator can run integration tests inside
@@ -111,10 +138,10 @@ services:
     container_name: therag_worker
     restart: unless-stopped
     depends_on:
-      pgvector:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
-      THEORAG_PG_URI: ${THEORAG_PG_URI:-postgresql://therag:therag@pgvector:5432/therag}
+      THEORAG_PG_URI: ${THEORAG_WORKER_PG_URI:-postgresql://rag_worker:rag_worker@pgvector:5432/therag}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     # Direct tsx, not `pnpm run worker`: the runtime image no longer ships a package
     # manager (see packages/api/Dockerfile — pnpm's vendored tar carried a CRITICAL).
