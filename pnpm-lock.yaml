@@ -57,6 +57,12 @@ importers:
       'looprag':
         specifier: workspace:*
         version: link:../core
+      'looprag-mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      'looprag-sdk':
+        specifier: workspace:*
+        version: link:../sdk
       cockatiel:
         specifier: ^4.0.0
         version: 4.0.0
@@ -118,12 +124,6 @@ importers:
       '@types/tar':
         specifier: ^7.0.87
         version: 7.0.87
-      'looprag-mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      'looprag-sdk':
-        specifier: workspace:*
-        version: link:../sdk
       eslint:
         specifier: ^9.0.0
         version: 9.39.4(jiti@2.7.0)
@@ -133,6 +133,9 @@ importers:
       globby:
         specifier: ^14.0.0
         version: 14.1.0
+      jose:
+        specifier: ^6.2.3
+        version: 6.2.3
       typescript:
         specifier: ^5.4.0
         version: 5.9.3
@@ -255,6 +258,9 @@ importers:
       'looprag-sdk':
         specifier: workspace:*
         version: link:../sdk
+      jose:
+        specifier: ^6.2.3
+        version: 6.2.3
       zod:
         specifier: ^3.25.0
         version: 3.25.76
