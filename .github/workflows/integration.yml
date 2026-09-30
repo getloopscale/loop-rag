@@ -2,7 +2,8 @@
 # invariant-2 tenant-isolation regression guards for #60 store-backstop and #61
 # retriever-layer) was NEVER run in CI — `describeIntegration` silently skips
 # without `THEORAG_PG_URI`, and the only prior workflow was security-sast.yml.
-# This job provisions a pgvector service, applies the schema via `db:push`, and
+# This job provisions a pgvector service, applies the schema with the tracked migrate
+# command (the one path every deployment uses, theo#474), and
 # runs `test:integration` as a REQUIRED gate. `REQUIRE_INTEGRATION=true` makes a
 # lane with an unreachable DB fail loudly instead of skipping green.
 name: Integration (Postgres)
@@ -133,17 +134,11 @@ jobs:
       # tests never load `dist/`. Building here would only couple this gate to
       # core's build health (a wrong-reason red). Review CI-F1.
 
-      # MIGRATIONS, nao `drizzle-kit push` — issue #181. `push` deriva do schema TypeScript;
-      # producao e o e2e do theo-cloud aplicam os 27 SQLs de `src/infrastructure/db/migrations/`.
-      # Duas fontes de schema para o mesmo banco, e a divergencia era invisivel ate uma query:
-      # `0002_add_text_search.sql` cria uma coluna GERADA (`text_search tsvector GENERATED ALWAYS
-      # AS ...`) que o schema Drizzle nao modela, entao `push` nao a criava e o keyword-retriever
-      # morria com `column c.text_search does not exist` (42703).
-      #
-      # Medido nos dois sentidos: com as migrations a coluna existe e os 10 testes passam; com
-      # `push` num banco limpo, `information_schema` devolve 0 para ela.
-      - name: Apply schema (migrations — o MESMO que producao aplica)
-        run: pnpm --filter @usetheo/rag run db:migrate:ci
+      # The schema comes from the tracked migrate command, the same one a deployment runs
+      # (theo#474), never from `drizzle-kit push`: `push` derives from the TypeScript schema
+      # and cannot express the generated `chunks.text_search` column of 0002 (#181).
+      - name: Apply schema (tracked migrate command)
+        run: pnpm --filter @usetheo/rag-api run migrate
 
       # ESCOPO — honestamente limitado, e a limitacao e MEDIDA, nao suposta.
       #
@@ -227,10 +222,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Idem ao job acima (#181): as migrations, nao `push`. Aqui a divergencia MORDIA, porque este
-      # job roda `-r` e alcanca os testes do `core`, onde vive o keyword-retriever.
-      - name: Apply schema (migrations — o MESMO que producao aplica)
-        run: pnpm --filter @usetheo/rag run db:migrate:ci
+      # Same as the job above: the tracked migrate command (#181, theo#474).
+      - name: Apply schema (tracked migrate command)
+        run: pnpm --filter @usetheo/rag-api run migrate
 
       # `-r`, nao `--filter`: e o ponto inteiro deste job — cobrir o core alem da api.
       - name: Run every integration suite (real Postgres + real provider)
