@@ -10,6 +10,7 @@
  *
  * Rule 9: reuses drizzle + node:crypto; no reinvented lookup.
  */
+import { tenantScopedPool, withWorkspaceScope } from 'looprag/tenant-isolation';
 import { api_keys, workspace_users } from 'looprag/vectorstore';
 import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -51,9 +52,25 @@ export function resolveAuthVerifier(
   if (pool === undefined) return undefined;
 
   const db = drizzle(pool);
+  // `workspace_users` is policed by migration 0027 and `api_keys` is not (see that
+  // migration for why). Joining the two on the unscoped handle made the membership side
+  // invisible to any role RLS binds, so every key resolved to 'member' — an owner's key
+  // included (issue #241). The key row tells us the workspace; the role is then read
+  // inside that workspace's scope, where the policy admits it.
+  const scopedDb = drizzle(tenantScopedPool(pool));
+  const memberRole = async (workspaceId: string, userId: string): Promise<WorkspaceRole | null> => {
+    // `await` inside the callback is load-bearing: a drizzle query is a lazy thenable, and
+    // returning it unawaited would run the statement after the scope has already closed.
+    const rows = await withWorkspaceScope(workspaceId, async () =>
+      await scopedDb
+        .select({ role: workspace_users.role })
+        .from(workspace_users)
+        .where(and(eq(workspace_users.workspace_id, workspaceId), eq(workspace_users.user_id, userId)))
+        .limit(1),
+    );
+    return (rows[0]?.role as WorkspaceRole | undefined) ?? null;
+  };
   const lookup: ApiKeyLookup = async (keyHash) => {
-    // r4-api-workspace-members: left-join workspace_users to resolve the member
-    // role (api_keys.user_id + workspace_id → role). No membership → 'member'.
     const rows = await db
       .select({
         id: api_keys.id,
@@ -61,32 +78,26 @@ export function resolveAuthVerifier(
         user_id: api_keys.user_id,
         scopes: api_keys.scopes,
         revoked_at: api_keys.revoked_at,
-        role: workspace_users.role,
       })
       .from(api_keys)
-      .leftJoin(
-        workspace_users,
-        and(
-          eq(workspace_users.workspace_id, api_keys.workspace_id),
-          eq(workspace_users.user_id, api_keys.user_id),
-        ),
-      )
       .where(eq(api_keys.key_hash, keyHash))
       .limit(1);
     const r = rows[0];
-    return r === undefined
-      ? null
-      : {
-          id: r.id,
-          workspaceId: r.workspace_id,
-          userId: r.user_id,
-          // M10 (EC-1): resolveScopes subsumes NULL-backfill AND coerces a
-          // malformed non-array JSONB to the default; a non-null array passes
-          // through verbatim (no-widen — an M12 limited key keeps its stored set).
-          role: (r.role as WorkspaceRole | null) ?? 'member',
-          scopes: resolveScopes(r.scopes),
-          revoked: r.revoked_at !== null,
-        };
+    if (r === undefined) return null;
+    // r4-api-workspace-members: api_keys.user_id + workspace_id → role. No user (a minted
+    // key) or no membership → 'member'.
+    const role = r.user_id === null ? null : await memberRole(r.workspace_id, r.user_id);
+    return {
+      id: r.id,
+      workspaceId: r.workspace_id,
+      userId: r.user_id,
+      // M10 (EC-1): resolveScopes subsumes NULL-backfill AND coerces a
+      // malformed non-array JSONB to the default; a non-null array passes
+      // through verbatim (no-widen — an M12 limited key keeps its stored set).
+      role: role ?? 'member',
+      scopes: resolveScopes(r.scopes),
+      revoked: r.revoked_at !== null,
+    };
   };
   const touch = (id: string): void => {
     // Fire-and-forget; never block or fail the request.
