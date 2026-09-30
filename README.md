@@ -20,7 +20,7 @@ Runs on **your** Postgres, **your** LLM key. No proprietary vector database. Apa
 
 ## Contents
 
-**Start here** — [Why](#why-looprag) · [Requirements](#requirements) · [Quickstart](#quickstart) · [Features](#features)
+**Start here** — [Why](#why-looprag) · [Requirements](#requirements) · [Quickstart](#quickstart) · [Database roles and migrations](#database-roles-and-migrations) · [Features](#features)
 
 **Use it** — [REST API](#rest-api) · [SDK](#typescript-sdk) · [MCP](#mcp-server) · [Library](#use-it-as-a-library) · [Connectors](#connectors)
 
@@ -86,16 +86,21 @@ pnpm install
 # 2. Start Postgres + pgvector (ghcr.io/getloopscale/db)
 pnpm compose:up
 
-# 3. Apply the schema (creates the vector extension + tables)
-export LOOPKNOWLEDGE_PG_URI=postgresql://therag:therag@localhost:5432/therag
-pnpm --filter looprag run db:push
+# 3. Apply the schema as the owner (tracked: safe to re-run, a no-op when current).
+#    The compose volume already holds the rag_app and rag_worker roles
+#    (dev/postgres-roles.sql); migrate grants them.
+LOOPKNOWLEDGE_MIGRATE_PG_URI=postgresql://therag:therag@localhost:5432/therag \
+  pnpm --filter looprag-api run migrate
 
-# 4. Start the API and the ingest worker (two terminals)
+# 4. Start the API and the ingest worker (two terminals). Each refuses to boot as a
+#    superuser: the API runs as rag_app, the worker as rag_worker.
 export OPENAI_API_KEY=sk-...        # embeddings + answers
 # (optional) export LOOPKNOWLEDGE_API_KEY=sk-... to require Bearer auth. With no key set,
 # the server boots in single-"default"-workspace dev mode.
-pnpm --filter looprag-api start     # → http://localhost:8787
-pnpm --filter looprag-api worker    # async document ingest
+LOOPKNOWLEDGE_PG_URI=postgresql://rag_app:rag_app@localhost:5432/therag \
+  pnpm --filter looprag-api start     # → http://localhost:8787
+LOOPKNOWLEDGE_PG_URI=postgresql://rag_worker:rag_worker@localhost:5432/therag \
+  pnpm --filter looprag-api worker    # async document ingest
 ```
 
 Now drive it end to end:
@@ -123,6 +128,43 @@ curl -X POST http://localhost:8787/v1/answers \
 ```
 
 > **Tip** — `docker compose up -d` brings the whole stack (database + api + worker) up at once.
+
+## Database roles and migrations
+
+A deployment uses three database roles, and each process checks its own at boot:
+
+| Role | Who connects | Env var | Must be |
+|---|---|---|---|
+| schema owner (e.g. `therag`) | the `migrate` command | `LOOPKNOWLEDGE_MIGRATE_PG_URI` | owner of the database; no request is ever served through it |
+| `rag_app` | the API server | `LOOPKNOWLEDGE_PG_URI` | `NOSUPERUSER NOBYPASSRLS` — the server refuses a superuser or BYPASSRLS role |
+| `rag_worker` | the ingest worker | `LOOPKNOWLEDGE_PG_URI` (of the worker) | `NOSUPERUSER NOBYPASSRLS`, a member of `rag_worker` — the worker refuses anything else |
+
+The platform creates `rag_app` and `rag_worker` (with `LOGIN` and their own passwords);
+the migrate command never creates roles. It grants them, on every run, DML on the
+`public` and `pgboss` schemas and the worker's cross-workspace policies — so a role
+created after the first migration is completed by the next run.
+
+Run the migrate command before the server and the worker on every deploy, for example
+as a Kubernetes init container of the published image:
+
+```
+workingDir: /app/packages/api
+command:    ["node_modules/.bin/tsx", "src/migrate.ts"]
+env:        LOOPKNOWLEDGE_MIGRATE_PG_URI=<owner connection string>
+```
+
+It records applied migrations in `drizzle.__drizzle_migrations`, applies each pending one
+in its own transaction under a Postgres advisory lock (so replicas starting together
+cannot race), installs pg-boss's schema and the application queues, and exits 0 without
+changing anything when the database is current. A failure exits 1 and names the
+migration. Without `LOOPKNOWLEDGE_MIGRATE_PG_URI` it falls back to `LOOPKNOWLEDGE_PG_URI`.
+
+A database migrated before this command existed has the schema and no ledger; the
+command refuses to touch it. Adopt it once, naming the last migration it received:
+
+```
+node_modules/.bin/tsx src/migrate.ts --baseline 0028_default_collection_per_workspace
+```
 
 ## Features
 
