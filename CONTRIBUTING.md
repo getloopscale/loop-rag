@@ -6,7 +6,7 @@ Notes for human contributors and downstream maintainers. The full cycle-based en
 
 `drizzle-kit push` does NOT natively emit pgvector index DDL (HNSW, IVFFlat). The HNSW index `embeddings_vector_hnsw` is declared as a manual `CREATE INDEX IF NOT EXISTS` appended to the migration SQL at [`src/vectorstore/migrations/0000_striped_bloodstorm.sql`](packages/core/src/infrastructure/db/migrations/0000_striped_bloodstorm.sql) (lines 92-93).
 
-A fresh test environment that applies the schema via `npm run db:push` ends up WITHOUT the HNSW index because drizzle-kit's diff engine cannot read or emit `USING hnsw (vector vector_cosine_ops)`. Tests that depend on planner HNSW selection (notably the `integration_uses_hnsw_index_under_seqscan_off` scenario in `packages/core/tests/integration/retrievers/vector-retriever.integration.test.ts`) MUST call the helper `ensureHnswIndex(pool)` from [`packages/core/tests/integration/_helpers/db.ts`](./packages/core/tests/integration/_helpers/db.ts) before seeding:
+A test environment whose schema came from `drizzle-kit push` (not a supported schema path — use `pnpm --filter looprag-api run migrate`) ends up WITHOUT the HNSW index because drizzle-kit's diff engine cannot read or emit `USING hnsw (vector vector_cosine_ops)`. Tests that depend on planner HNSW selection (notably the `integration_uses_hnsw_index_under_seqscan_off` scenario in `packages/core/tests/integration/retrievers/vector-retriever.integration.test.ts`) MUST call the helper `ensureHnswIndex(pool)` from [`packages/core/tests/integration/_helpers/db.ts`](./packages/core/tests/integration/_helpers/db.ts) before seeding:
 
 ```ts
 import { ensureHnswIndex } from '../_helpers/db.js';
