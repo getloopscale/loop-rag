@@ -595,6 +595,9 @@ export interface BootWorkerDeps {
      * epoch on ingest completion. Older injected loaders that omit it simply
      * skip the bump (TTL still expires stale entries). */
     createPostgresCollectionsRepository?: (pool: Pool) => CollectionsRepository;
+    /** loopscale#474 — refuses a pool whose role is not a contained `rag_worker`. The default
+     * loader always supplies it; an injected loader that omits it skips the check. */
+    assertWorkerRole?: (pool: Pool) => Promise<unknown>;
   }>;
 }
 
@@ -788,6 +791,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     (async () => {
       const { resolveQueue } = await import('./server/queue/queue.js');
       const { resolvePool } = await import('./server.js');
+      const { assertWorkerRole } = await import('./server/shared/db-role-guard.js');
       const { createPostgresDocumentsRepository } = await import(
         './server/store/documents-store-pg.js'
       );
@@ -800,6 +804,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       return {
         resolveQueue,
         resolvePool,
+        assertWorkerRole,
         createPostgresDocumentsRepository,
         createPostgresCheckpointsRepository,
         createPostgresCollectionsRepository,
@@ -831,6 +836,21 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     );
     exit(1);
     return; // unreachable in prod; preserves the contract for fake `exit` in tests
+  }
+
+  if (modules.assertWorkerRole !== undefined) {
+    try {
+      await modules.assertWorkerRole(pool);
+    } catch (err) {
+      log.error(`[worker] ${err instanceof Error ? err.message : String(err)}`);
+      try {
+        await pool.end();
+      } catch {
+        // The refusal logged above is the failure being reported; closing is best effort.
+      }
+      exit(1);
+      return;
+    }
   }
 
   // T4.1: LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real

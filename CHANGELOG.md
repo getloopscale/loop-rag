@@ -7,6 +7,15 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+- **A tracked `migrate` command that a platform can run on every deploy (getloopscale/loop-runtime#474).** `node_modules/.bin/tsx src/migrate.ts` in the published image (or `pnpm --filter looprag-api run migrate`) connects as the schema owner from `LOOPKNOWLEDGE_MIGRATE_PG_URI` (falling back to `LOOPKNOWLEDGE_PG_URI`), applies each pending migration once, in its own transaction, under a Postgres advisory lock so replicas starting together cannot race, installs the job queue schema and queues, and grants the `rag_app` and `rag_worker` roles. It records what it applied, exits 0 without changing anything when the database is current, and exits 1 naming the migration that failed. A database migrated before this command existed is refused rather than re-migrated; `--baseline <last applied migration>` adopts it once. Until now nothing in a platform deployment applied the schema at all, so on dev-public every authenticated call answered 503.
+
+### Changed
+- **The API server refuses to start as a database superuser or a role with BYPASSRLS, and the worker refuses any role that is not a contained member of `rag_worker` (getloopscale/loop-runtime#474).** Row level security does not apply to a superuser, so a server connected as one served every workspace's data with no error; a worker connected as the schema owner matched no rows and reported success while persisting nothing. Point the API's `LOOPKNOWLEDGE_PG_URI` at `rag_app` and the worker's at `rag_worker` (both `NOSUPERUSER NOBYPASSRLS`, created by the platform); the local compose stack now does this and runs `migrate` first. This is a breaking change for any deployment that connects as the owner.
+
+### Removed
+- **`db:push`, `db:push:ci`, `db:migrate:ci` and `scripts/apply-migrations.mjs`.** The migrate command is the one schema path, in CI, in compose and in a deployment (getloopscale/loop-runtime#474).
+
 ### Fixed
 - **A platform-admin key can mint and rotate keys for tenant workspaces, and a member's key keeps its role, when the service runs as a database role that row level security applies to (#241).** Minting or rotating a key for another workspace answered 500, because the tenant's workspace row was written under the caller's workspace and the database refused it; every key also resolved to role `member`, an owner's included, because the membership lookup ran with no workspace. Both now run in the workspace they are about. A request that cannot be authenticated because the credential store fails still answers 503, and the service now logs why (`credential_resolution_failed`, with the error and its database code, never the token) — on the deployment that reported this, the cause was a database whose schema had never been applied.
 - **The server image builds again.** A Dependabot update had silently moved the image base from Node 22 on Alpine to Node 26 on Debian, where the build cannot run, so no image had been published since. The base is now pinned by tag and digest (`node:22.23.3-alpine3.24`) and Dependabot is kept on the Node 22 line. (#233)

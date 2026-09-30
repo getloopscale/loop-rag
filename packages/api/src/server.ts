@@ -33,6 +33,7 @@ import type PgBoss from 'pg-boss';
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues, resolveQueue } from './server/queue/queue.js';
+import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { createJsonLogger } from './server/shared/logger.js';
 import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
@@ -182,6 +183,18 @@ async function bootServer(): Promise<void> {
     ...(bootEnv.mode === 'persistent' ? { uri: bootEnv.pgUri } : {}),
     warn,
   });
+  // loopscale#474: refuse to serve through a role row level security does not bind. Checked
+  // before the queue or the app exist, so a refusal leaves nothing running but this pool.
+  // Ephemeral mode is exempt: it reports not_ready and must never receive traffic.
+  if (bootEnv.mode === 'persistent' && rawPool !== undefined) {
+    try {
+      const posture = await assertRequestRoleContained(rawPool);
+      logger.info({ component: 'boot', role: posture.role }, 'request connection is bound by row level security');
+    } catch (err) {
+      await rawPool.end().catch(() => undefined);
+      throw err;
+    }
+  }
   const pool = rawPool === undefined ? undefined : tenantScopedPool(rawPool);
   const queue = resolveQueue({ env: process.env, warn });
 
@@ -318,6 +331,8 @@ if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
     const logger = createJsonLogger();
     if (error instanceof BootConfigError) {
       logger.error({ variable: error.variable }, error.message);
+    } else if (error instanceof DatabaseRoleRefusal) {
+      logger.error({ role: error.role }, error.message);
     } else {
       // EC-15: keep the stack — a bare string conversion of the error would drop it and
       // make a queue/pool bootstrap failure LESS diagnosable than before this guard.
