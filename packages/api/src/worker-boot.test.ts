@@ -193,6 +193,30 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce());
   }, 30_000);
 
+  it('exits 1 without starting the queue when the database role cannot cross workspaces (loopscale#474)', async () => {
+    const logFns = makeLogFns();
+    const exit = makeExitSpy();
+    const queue = makeFakeQueue();
+    const loadModules = vi.fn(async () => ({
+      resolveQueue: () => queue,
+      resolvePool: () => makeFakePool(),
+      createPostgresDocumentsRepository: () => {
+        throw new Error('unused');
+      },
+      createPostgresCheckpointsRepository: () => {
+        throw new Error('unused');
+      },
+      assertWorkerRole: () =>
+        Promise.reject(new Error('the worker connection authenticates as "looprag", not rag_worker')),
+    }));
+
+    await bootWorker({ env: { LOOPRAG_PG_URI: 'postgres://stub' }, logFns, exit, loadModules });
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(logFns.error).toHaveBeenCalledWith(expect.stringContaining('rag_worker'));
+    expect(queue.start).not.toHaveBeenCalled();
+  }, 30_000);
+
   it('boots the worker happy path (pre + post T4.1: pool + queue resolve)', async () => {
     const logFns = makeLogFns();
     const exit = makeExitSpy();

@@ -73,5 +73,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # `pnpm --filter looprag-api start` would need the package manager at runtime.
 # The script it resolves to is exactly `tsx src/server.ts` (packages/api/package.json),
 # so invoke it directly and keep pnpm out of the shipped image entirely.
+# The same image runs the other two roles by overriding the command, never the entrypoint:
+#   worker:  ["node_modules/.bin/tsx", "src/worker.ts"]
+#   migrate: ["node_modules/.bin/tsx", "src/migrate.ts"]  (init container, before both;
+#            reads LOOPRAG_MIGRATE_PG_URI — see README § Database roles and migrations)
 WORKDIR /app/packages/api
 CMD ["node_modules/.bin/tsx", "src/server.ts"]

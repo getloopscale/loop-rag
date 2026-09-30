@@ -25,8 +25,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import PgBoss from 'pg-boss';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { ensureQueues } from '../../src/server/queue/queue.js';
 import { MISSING_PG_URI_MESSAGE } from '../../src/server/shared/env-guard.js';
 import { describeIntegration, requireDbUrl } from './_helpers/env.js';
 
@@ -234,9 +237,85 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
   }, 45_000);
 });
 
+/**
+ * loopscale#474: the server refuses a request role that row level security does not bind, so
+ * the persistent boot runs as a contained role — the shape a deployment must have. The
+ * role is provisioned here the way the migrate command grants `rag_app`: DML on the
+ * public and pgboss schemas, nothing else. pg-boss's schema and queues are installed as
+ * the owner first, because the contained role holds no DDL.
+ */
+const CONTAINED_ROLE = 'rag_boot_guard_contained';
+const CONTAINED_PASSWORD = 'boot-guard-contained';
+
+function containedUri(): string {
+  const url = new URL(requireDbUrl());
+  url.username = CONTAINED_ROLE;
+  url.password = CONTAINED_PASSWORD;
+  return url.toString();
+}
+
+async function provisionContainedRole(): Promise<void> {
+  const boss = new PgBoss({ connectionString: requireDbUrl(), supervise: false, schedule: false });
+  await boss.start();
+  await ensureQueues(boss);
+  await boss.stop({ graceful: false });
+
+  const owner = new pg.Client({ connectionString: requireDbUrl() });
+  await owner.connect();
+  try {
+    await dropContainedRole(owner);
+    await owner.query(
+      `CREATE ROLE ${CONTAINED_ROLE} LOGIN PASSWORD '${CONTAINED_PASSWORD}' NOSUPERUSER NOBYPASSRLS`,
+    );
+    for (const schema of ['public', 'pgboss']) {
+      await owner.query(`GRANT USAGE ON SCHEMA ${schema} TO ${CONTAINED_ROLE}`);
+      await owner.query(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${CONTAINED_ROLE}`,
+      );
+      await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${CONTAINED_ROLE}`);
+    }
+  } finally {
+    await owner.end();
+  }
+}
+
+async function dropContainedRole(owner: pg.Client): Promise<void> {
+  const exists = await owner.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [CONTAINED_ROLE]);
+  if (exists.rowCount === 0) return;
+  await owner.query(`DROP OWNED BY ${CONTAINED_ROLE}`);
+  await owner.query(`DROP ROLE ${CONTAINED_ROLE}`);
+}
+
 describeIntegration('boot guard — persistent mode (needs a real Postgres)', () => {
-  it('boots with LOOPRAG_PG_URI: liveness 200, readiness 200 db:ok, SIGTERM exits 0', async () => {
+  beforeAll(provisionContainedRole, 120_000);
+
+  afterAll(async () => {
+    const owner = new pg.Client({ connectionString: requireDbUrl() });
+    await owner.connect();
+    try {
+      await dropContainedRole(owner);
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('refuses to boot as a superuser request role and exits 1 naming the role to use (loopscale#474)', async () => {
     const uri = requireDbUrl();
+    const server = spawnServer({ LOOPRAG_PG_URI: uri });
+
+    expect(await server.exit()).toBe(1);
+    const refusal = server
+      .records()
+      .find((r) => r['level'] === 'error' && String(r['msg']).includes('superuser'));
+    expect(refusal, server.output()).toBeDefined();
+    expect(String(refusal?.['msg'])).toContain('rag_app');
+    expect(server.output()).not.toMatch(/listening on/);
+    const password = new URL(uri).password;
+    if (password !== '') expect(server.output()).not.toContain(`:${password}@`);
+  }, 90_000);
+
+  it('boots with LOOPRAG_PG_URI: liveness 200, readiness 200 db:ok, SIGTERM exits 0', async () => {
+    const uri = containedUri();
     const server = spawnServer({ LOOPRAG_PG_URI: uri });
 
     const port = await waitForListening(server); // EC-14
