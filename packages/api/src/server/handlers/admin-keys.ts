@@ -14,6 +14,7 @@
  * @see theo-memory/packages/api/src/server/handlers/admin-keys.ts
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import { withWorkspaceScope } from '@usetheo/rag/tenant-isolation';
 import type { Context } from 'hono';
 
 import { BOOTSTRAP_SUBJECT } from '../auth/auth-verifier.js';
@@ -126,7 +127,14 @@ export function registerAdminKeysRoutes(app: OpenAPIHono, deps: AdminKeysDeps): 
       }
     }
 
-    const result = await apiKeysRepo.mint(targetWs, { name: name.trim(), scopes });
+    // The write runs in the TARGET workspace's scope (issue #241). The request is scoped to
+    // the caller's own workspace, so a platform-admin minting for a tenant used to upsert
+    // that tenant's `workspaces` row under the caller's context — which the fail-closed
+    // policy refuses for any role RLS binds. Authorization is already decided above; this
+    // only makes the database see the tenant the statement is actually about.
+    const result = await withWorkspaceScope(targetWs, () =>
+      apiKeysRepo.mint(targetWs, { name: name.trim(), scopes }),
+    );
     return c.json(result, 201);
   });
 
@@ -177,8 +185,11 @@ export function registerAdminKeysRoutes(app: OpenAPIHono, deps: AdminKeysDeps): 
     // must NOT obtain a rag:platform-admin (or cross-tenant) credential via rotate.
     const forbidden = mintForbiddenReason(principal, t.ws, scopes);
     if (forbidden !== null) return jsonErr(c, 403, { error: 'insufficient_scope', message: forbidden });
-    await apiKeysRepo.revoke(t.ws, id);
-    const result = await apiKeysRepo.mint(t.ws, { name: existing.name, scopes });
+    // Same reason as the mint above (issue #241): write in the target workspace's scope.
+    const result = await withWorkspaceScope(t.ws, async () => {
+      await apiKeysRepo.revoke(t.ws, id);
+      return apiKeysRepo.mint(t.ws, { name: existing.name, scopes });
+    });
     return c.json(result, 201);
   });
 }
