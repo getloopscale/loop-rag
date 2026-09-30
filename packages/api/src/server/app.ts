@@ -573,7 +573,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // injected, wire the ApiKeyAuthVerifier (DB key_hash lookup) composed with
   // the legacy THEORAG_API_KEY → default-workspace bridge.
   const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.rawPool ?? options.pool);
-  app.use('/v1/*', bearerAuth(authVerifier));
+  app.use('/v1/*', bearerAuth(authVerifier, { logger }));
   // Immediately after the Principal is resolved, and before any route can reach
   // the database: bind the workspace so PostgreSQL enforces the boundary itself
   // (migration 0027). Ordering is the security property — see the middleware.
