@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CliError, parseArgs } from './cli.js';
+import { CliError, parseArgs, standaloneBinRefusal } from './cli.js';
 
 describe('parseArgs', () => {
   it('defaults to stdio when no --transport', () => {
@@ -40,5 +40,16 @@ describe('parseArgs', () => {
 
   it('rejects an out-of-range port', () => {
     expect(() => parseArgs(['--transport', 'streamable-http', '--port', '99999'])).toThrow(/--port/);
+  });
+});
+
+describe('standaloneBinRefusal', () => {
+  it('lets the standalone bin serve stdio', () => {
+    expect(standaloneBinRefusal({ transport: 'stdio' })).toBeUndefined();
+  });
+
+  it('refuses streamable-http in the standalone bin, which has no tenant-scoped path to the API', () => {
+    const cfg = parseArgs(['--transport', 'streamable-http']);
+    expect(standaloneBinRefusal(cfg)).toMatch(/theo-rag server image/);
   });
 });
