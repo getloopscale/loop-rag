@@ -239,6 +239,6 @@ Cada slice declara dogfood gate no plan correspondente em `.claude/knowledge-bas
 - `cycle-dogfood-run` cycle SoT: [`.claude/rules/cycle-dogfood-run.md`](../../.claude/rules/cycle-dogfood-run.md).
 - `dogfood-run-golden-rule` (WARN-only invariant LOCKED): [`.claude/rules/dogfood-run-golden-rule.md`](../../.claude/rules/dogfood-run-golden-rule.md).
 - Dogfood manifest (anchor `rag-api-rest-e2e`, status `planned`): [`.claude/knowledge-base/dogfood/manifest.md`](../../.claude/knowledge-base/dogfood/manifest.md).
-- ADR 0002 — gate de `/code-quality` dentro de `run_validation.py`: ``.claude/knowledge-base/adrs/0002-cq-gate-in-validate.md`` *(removido do versionamento)*.
+- ADR 0002 — gate de `/code-quality` dentro de `run_validation.py`: ``docs/adrs/0002-cq-gate-in-validate.md`` *(removido do versionamento)*.
 - Release record v0.0.0-rc.9 (cortou após ship do cycle-dogfood-run): [`.claude/knowledge-base/releases/v0.0.0-rc.9-release.md`](../../.claude/knowledge-base/releases/v0.0.0-rc.9-release.md).
 - Plano formal mais recente: ``dogfood-run-plan.md`` *(removido do versionamento)*. R4.1.1 baseline (POST `/v1/collections`) shipped sem `/auto-plan` formal — registrado nos commits `8fcb0c5..f784ee8` (T1.1, T1.2, T2.1, T3.x).
