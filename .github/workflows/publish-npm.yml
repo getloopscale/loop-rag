@@ -77,7 +77,14 @@ jobs:
             echo "::notice::gatilho $EVENT — guard de tag nao se aplica."
             exit 0
           fi
-          git fetch --quiet origin main
+          # fetch-depth: 0 already fetched refs/heads/* into refs/remotes/origin/*.
+          # A second `git fetch` has no credential (persist-credentials: false) and
+          # fails on this private repository, so read the ref the checkout brought.
+          # A missing ref still fails closed.
+          if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+            echo "::error::origin/main is missing from the checkout; refusing to publish."
+            exit 1
+          fi
           if git merge-base --is-ancestor "$SHA" origin/main; then
             echo "OK — $SHA esta contido em main."
           else
