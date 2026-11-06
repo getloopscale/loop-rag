@@ -51,11 +51,9 @@ concurrency:
 jobs:
   semgrep:
     name: semgrep (TypeScript / OWASP)
-    # Blacksmith (ROADMAP_CICD CM3). O comentario anterior dizia "self-hosted (loopscale-ci-runner) —
-    # GitHub-hosted minutes are billing-blocked": era verdade ate 2026-07-28 e deixou de ser na
-    # migracao. Um comentario stale sobre QUAL frota serve o job e pior que nenhum — foi o que fez
-    # a label ser diagnosticada tres vezes antes de alguem olhar `runner_name`.
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # GitHub-hosted `ubuntu-latest` (see ci.yml § RUNNER). A stale comment about WHICH fleet
+    # serves a job is worse than none: check `runner_name` on a finished run.
+    runs-on: ubuntu-latest
     # Medido: max 3,1 min (semgrep em container). A folga cobre o pull da imagem num runner frio.
     timeout-minutes: 15
     steps:

@@ -2,7 +2,8 @@
 # invariant-2 tenant-isolation regression guards for #60 store-backstop and #61
 # retriever-layer) was NEVER run in CI — `describeIntegration` silently skips
 # without `LOOPRAG_PG_URI`, and the only prior workflow was security-sast.yml.
-# This job provisions a pgvector service, applies the schema via `db:push`, and
+# This job provisions a pgvector service, applies the schema with the tracked migrate
+# command (the one path every deployment uses, loopscale#474), and
 # runs `test:integration` as a REQUIRED gate. `REQUIRE_INTEGRATION=true` makes a
 # lane with an unreachable DB fail loudly instead of skipping green.
 name: Integration (Postgres)
@@ -74,11 +75,9 @@ jobs:
   # JOB BARATO — todo PR/push. Sem chave de provedor: nada aqui gasta com OpenAI.
   integration:
     name: integration (pgvector + test:integration)
-    # Blacksmith (ROADMAP_CICD CM3). O comentario anterior ("self-hosted loopscale-ci-runner —
-    # GitHub-hosted minutes are billing-blocked") descrevia a frota ANTERIOR e ficou stale na
-    # migracao de 2026-07-28.
+    # GitHub-hosted `ubuntu-latest` (see ci.yml § RUNNER).
     if: github.event_name != 'schedule'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Medido: max 5,4 min (pgvector + schema + test:integration). ~4x o observado.
     timeout-minutes: 20
 
@@ -89,9 +88,8 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: postgres
-        # Ephemeral host port (NOT 5432:5432): the self-hosted runner host is
-        # SHARED across repos' runners, so a fixed host port would collide with a
-        # concurrent job's postgres service. The mapped port is resolved below.
+        # Ephemeral host port (NOT 5432:5432): a fixed host port collides with any
+        # other postgres on the runner host, so the mapped port is resolved below.
         ports:
           - 5432
         options: >-
@@ -131,22 +129,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # No build step: `looprag`'s package `exports` map points at TypeScript
-      # source (`./src/**`), which vitest transpiles on the fly — the integration
-      # tests never load `dist/`. Building here would only couple this gate to
-      # core's build health (a wrong-reason red). Review CI-F1.
+      # `looprag`'s package `exports` map points at TypeScript source (`./src/**`),
+      # which vitest transpiles on the fly, so core is NOT built here — that would only
+      # couple this gate to core's build health (a wrong-reason red). Review CI-F1.
+      # `looprag-sdk` and `looprag-mcp` are different: they are consumed from
+      # `dist/`, and the MCP host's RLS suite (getloopscale/loop-runtime#477) imports
+      # `looprag-mcp/http`. Build exactly those two.
+      - name: Build the packages consumed from dist (sdk, mcp)
+        run: pnpm --filter looprag-sdk --filter looprag-mcp run build
 
-      # MIGRATIONS, nao `drizzle-kit push` — issue #181. `push` deriva do schema TypeScript;
-      # producao e o e2e do loop-console aplicam os 27 SQLs de `src/infrastructure/db/migrations/`.
-      # Duas fontes de schema para o mesmo banco, e a divergencia era invisivel ate uma query:
-      # `0002_add_text_search.sql` cria uma coluna GERADA (`text_search tsvector GENERATED ALWAYS
-      # AS ...`) que o schema Drizzle nao modela, entao `push` nao a criava e o keyword-retriever
-      # morria com `column c.text_search does not exist` (42703).
-      #
-      # Medido nos dois sentidos: com as migrations a coluna existe e os 10 testes passam; com
-      # `push` num banco limpo, `information_schema` devolve 0 para ela.
-      - name: Apply schema (migrations — o MESMO que producao aplica)
-        run: pnpm --filter looprag run db:migrate:ci
+      # The schema comes from the tracked migrate command, the same one a deployment runs
+      # (loopscale#474), never from `drizzle-kit push`: `push` derives from the TypeScript schema
+      # and cannot express the generated `chunks.text_search` column of 0002 (#181).
+      - name: Apply schema (tracked migrate command)
+        run: pnpm --filter looprag-api run migrate
 
       # ESCOPO — honestamente limitado, e a limitacao e MEDIDA, nao suposta.
       #
@@ -179,7 +175,7 @@ jobs:
   integration-live:
     name: integration-live (provedor real — noturno)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     # Mais folga que o job barato: soma core + api, e as chamadas de provedor tem latencia de rede.
     timeout-minutes: 45
 
@@ -230,10 +226,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Idem ao job acima (#181): as migrations, nao `push`. Aqui a divergencia MORDIA, porque este
-      # job roda `-r` e alcanca os testes do `core`, onde vive o keyword-retriever.
-      - name: Apply schema (migrations — o MESMO que producao aplica)
-        run: pnpm --filter looprag run db:migrate:ci
+      # Same as the job above: sdk and mcp are consumed from dist (getloopscale/loop-runtime#477).
+      - name: Build the packages consumed from dist (sdk, mcp)
+        run: pnpm --filter looprag-sdk --filter looprag-mcp run build
+
+      # Same as the job above: the tracked migrate command (#181, loopscale#474).
+      - name: Apply schema (tracked migrate command)
+        run: pnpm --filter looprag-api run migrate
 
       # `-r`, nao `--filter`: e o ponto inteiro deste job — cobrir o core alem da api.
       - name: Run every integration suite (real Postgres + real provider)

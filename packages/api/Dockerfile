@@ -7,25 +7,37 @@
 # M18: this image is what the hermetic edge e2e builds (loop-console tests/e2e) — the
 # container the ForwardAuth isolation proof runs against.
 
-# Base fixada por DIGEST, nao por tag. `node:22-alpine` e mutavel: o mesmo Dockerfile produz
-# imagens diferentes em dias diferentes, e o build deixa de ser reproduzivel — o unico furo de
-# uma cadeia que de resto e assinada (cosign) e atestada (SBOM+SLSA). Resolvido de
-# `node:22-alpine` em 2026-07-28. O Dependabot (.github/dependabot.yml) mantem o digest vivo:
-# pin sem atualizador troca um modo de falha (imagem que muda sob os pes) por outro (base
-# congelada acumulando CVE).
-FROM node@sha256:0473e7dc433a1310f436edee02aa79737ec78a4b345433ab0963d4a256f9ad85 AS builder
+# Base pinned by TAG and DIGEST. The digest makes the build reproducible (the one gap in
+# a chain that is otherwise cosign-signed and SBOM/SLSA-attested); the tag states the
+# intent — Node 22 on Alpine — which the image REQUIRES: `apk upgrade`, `corepack` and
+# the non-root `node` user below all assume it.
+#
+# The tag is not decoration (issue #233). Until 2026-09-29 this line was a bare
+# `node@sha256:…` digest, and Dependabot, with no tag to follow, tracked `node:latest`:
+# 83a0df1e moved it from 22-alpine (16e22a5) to Node 26.5.0 on Debian trixie (0473e7d),
+# where `apk` does not exist and corepack is no longer bundled, so every build died at
+# the first RUN. .github/dependabot.yml keeps the digest fresh inside the 22 line and
+# refuses a semver-major bump for `node`.
+FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS builder
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
+# The MCP server role (src/mcp.ts, getloopscale/loop-runtime#477) also needs looprag-mcp and
+# looprag-sdk, which — unlike core — are consumed from their compiled dist/.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY packages/core/package.json ./packages/core/package.json
+COPY packages/sdk/package.json ./packages/sdk/package.json
+COPY packages/mcp/package.json ./packages/mcp/package.json
 COPY packages/api/package.json ./packages/api/package.json
 RUN pnpm install --frozen-lockfile
-# Source (both packages run via tsx — no dist build).
+# Source (core and api run via tsx — no dist build; sdk and mcp are compiled here).
 COPY packages/core ./packages/core
+COPY packages/sdk ./packages/sdk
+COPY packages/mcp ./packages/mcp
 COPY packages/api ./packages/api
+RUN pnpm --filter looprag-sdk run build && pnpm --filter looprag-mcp run build
 
-FROM node@sha256:0473e7dc433a1310f436edee02aa79737ec78a4b345433ab0963d4a256f9ad85 AS runtime
+FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # Node 22: `undici@8` (the SSRF-pinned Agent in connectors/web-page-fetcher) declares
@@ -43,6 +55,8 @@ RUN corepack enable
 COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder /app/package.json ./
 COPY --from=builder /app/packages/core ./packages/core
+COPY --from=builder /app/packages/sdk ./packages/sdk
+COPY --from=builder /app/packages/mcp ./packages/mcp
 COPY --from=builder /app/packages/api ./packages/api
 # --prod drops devDeps but KEEPS tsx (now a dependency of looprag-api) so the
 # `tsx src/server.ts` start command resolves; the workspace symlink resolves
@@ -68,5 +82,14 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # `pnpm --filter looprag-api start` would need the package manager at runtime.
 # The script it resolves to is exactly `tsx src/server.ts` (packages/api/package.json),
 # so invoke it directly and keep pnpm out of the shipped image entirely.
+# The same image runs the other roles by overriding the command, never the entrypoint:
+#   worker:  ["node_modules/.bin/tsx", "src/worker.ts"]
+#   migrate: ["node_modules/.bin/tsx", "src/migrate.ts"]  (init container, before both;
+#            reads LOOPRAG_MIGRATE_PG_URI — see README § Database roles and migrations)
+#   mcp:     ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", "18093"]
+#            OAuth resource server (getloopscale/loop-runtime#477): LOOPMCP_RESOURCE + LOOPSCALE_OAUTH_ISSUER
+#            required, LOOPMCP_TLS_TERMINATED_UPSTREAM=true behind the gateway, same
+#            LOOPRAG_PG_URI (rag_app) as the API. Its health probe is
+#            GET /.well-known/oauth-protected-resource, not /v1/healthz.
 WORKDIR /app/packages/api
 CMD ["node_modules/.bin/tsx", "src/server.ts"]

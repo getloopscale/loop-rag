@@ -24,6 +24,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/server.ts",
     "worker": "tsx src/worker.ts",
+    "migrate": "tsx src/migrate.ts",
     "dogfood-run": "node --env-file=../../.env --import tsx ./dogfood/runner.ts"
   },
   "dependencies": {
@@ -34,6 +35,8 @@
     "@paralleldrive/cuid2": "^2.3.1",
     "@types/hast": "^3.0.4",
     "looprag": "workspace:*",
+    "looprag-mcp": "workspace:*",
+    "looprag-sdk": "workspace:*",
     "cockatiel": "^4.0.0",
     "drizzle-orm": "^0.45.0",
     "google-auth-library": "^10.9.0",
@@ -46,7 +49,7 @@
     "robots-parser": "^3.0.1",
     "tar": "^7.5.20",
     "tsx": "^4.19.0",
-    "undici": "^8.7.0",
+    "undici": "^8.9.0",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
     "zod": "^3.25.0"
@@ -56,11 +59,10 @@
     "@types/node": "^20.0.0",
     "@types/pg": "^8.11.0",
     "@types/tar": "^7.0.87",
-    "looprag-mcp": "workspace:*",
-    "looprag-sdk": "workspace:*",
     "eslint": "^9.0.0",
     "eslint-plugin-import": "^2.30.0",
     "globby": "^14.0.0",
+    "jose": "^6.2.3",
     "typescript": "^5.4.0",
     "typescript-eslint": "^8.0.0",
     "vitest": "^4.0.0"

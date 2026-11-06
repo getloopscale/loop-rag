@@ -1,4 +1,6 @@
 # Image publish (o deploy e PULL — ver o bloco abaixo).
+#   Every push also lands in Amazon ECR as <ECR_REGISTRY>/looprag:<full commit sha>
+#   (immutable), which the platform runs from (getloopscale/loop-runtime#446).
 #   develop push → build packages/api/Dockerfile → ghcr.io/getloopscale/loop-rag:develop
 #                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate.
 #   v* tag       → :X.Y.Z + :X.Y + :latest, SBOM + SLSA + keyless cosign — NOT deployed
@@ -58,7 +60,7 @@ jobs:
   # nao virar promessa que o gate nao cumpre.
   gate:
     name: verificacao antes de publicar
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -101,39 +103,43 @@ jobs:
     # Sem `needs:`, o gate acima rodaria em paralelo e a imagem sairia de qualquer forma — que e
     # exatamente o defeito que esta issue corrige.
     needs: gate
-    # As permissoes elevadas vivem AQUI, no unico job que as consome.
+    # The elevated scopes live HERE, on the only job that consumes them. They are exactly the
+    # reusable's own `permissions:`: GitHub refuses at startup, with no log, a reusable that asks
+    # for more than its caller grants (getloopscale/loop-runtime#436). `attestations` is for its
+    # GitHub-native provenance; `id-token` signs keylessly and assumes the ECR publish role.
     permissions:
       contents: read
       packages: write
-      id-token: write   # keyless cosign via GitHub OIDC (release only)
-    # VENDORIZADO (ROADMAP_CICD CM1): reusable privado e' same-owner-only; ao migrar
-    # para getloopscale esta chamada morreria no PARSE (workflow was not found), sem criar
-    # job algum. Ver o cabecalho de build-publish.yml para a condicao de remocao.
-    # tests/integration/publish-workflow.test.ts trava esta referencia.
-    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@d1f3c94762609d2732ae73624c333d36a350e6ab # develop
+      id-token: write
+      attestations: write
+    # The shared reusable, pinned by SHA. The revision that was here (`d1f3c947`) did not declare
+    # the `attest:` input this job passed, and GitHub refuses a workflow that passes an undeclared
+    # input at startup with zero jobs — every publish from 2026-08-10 on died that way, so no
+    # image reached the registry. This revision adds the ECR inputs below.
+    # packages/core/src/infrastructure/ci/publish-workflow.test.ts pins the revision together
+    # with the inputs, secrets and permissions it declares.
+    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@1596e81f2ab64a4eb08a7d180e33639138f96b7f # develop
     with:
+      # Also the Amazon ECR repository name: the reusable pushes to <ecr_registry>/<image>.
       image: looprag
       dockerfile: ./packages/api/Dockerfile
       context: .
       trivy: true
-      # ASSINA E ATESTA TAMBEM O `:develop` (#162, achados H5/M12).
-      #
-      # Antes, `sign` e `attest` so eram ligados em tag de release — e o artefato REALMENTE
-      # implantado e o `:develop`, que o reconciliador do host puxa a cada 5 min. A garantia
-      # existia num canal diferente do que roda: a release era assinada, e o que estava em
-      # producao de dev nao.
-      #
-      # `sign` sempre. Assinar e barato (cosign keyless, sem chave armazenada) e e o que permite
-      # ao consumidor provar a origem do que puxou.
+      # Sign the `:develop` channel too (#162, findings H5/M12): it is the artifact actually
+      # deployed. In this reusable `sign` also carries SBOM + provenance (mode=max); the separate
+      # `attest` input the vendored copy had does not exist here, so it is folded in.
       sign: true
-      # `verify` sempre, pelo mesmo motivo: uma assinatura que nunca e verificada e cerimonia.
-      # O regexp de identidade ancora a ref (develop OU tags/v*), entao os dois caminhos passam.
-      verify: true
-      # `attest` tambem sempre. Ele custa mais (SBOM + provenance mode=max), e essa era a razao
-      # de estar so no release quando as duas manoplas eram uma so. Separadas, o custo e
-      # justificavel: o canal continuamente implantado e justamente o que a auditoria precisa
-      # conseguir inspecionar.
-      attest: true
+      # Verify only on a release tag, as loop-console does. `cosign verify` resolves against
+      # Rekor/Fulcio AFTER the push, so a Sigstore outage would redden a run whose image already
+      # published. The reusable also pins the identity to the CALLER repository while a keyless
+      # certificate names the reusable's own workflow ref — suspected to fail cross-repo
+      # (getloopscale/loop-runtime#457).
+      verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # Amazon ECR, the registry the platform runs this service from by commit SHA
+      # (getloopscale/loop-runtime#446). Repository variables, not secrets; unset, the reusable skips ECR
+      # and GHCR publishes as before.
+      ecr_registry: ${{ vars.ECR_REGISTRY }}
+      aws_role_arn: ${{ vars.AWS_IMAGE_PUBLISH_ROLE_ARN }}
     # Explicit (not `secrets: inherit`) — all optional/empty here; looprag uses neither a
     # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
     secrets:

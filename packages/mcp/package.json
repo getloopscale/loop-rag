@@ -20,6 +20,10 @@
     "./server": {
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
+    },
+    "./http": {
+      "types": "./dist/http.d.ts",
+      "default": "./dist/http.js"
     }
   },
   "files": [
@@ -36,6 +40,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "looprag-sdk": "workspace:*",
+    "jose": "^6.2.3",
     "zod": "^3.25.0"
   },
   "devDependencies": {

@@ -13,6 +13,7 @@ import type { AuthVerifier, Principal, WorkspaceRole } from '../auth/auth-verifi
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID, roleSatisfies } from '../auth/auth-verifier.js';
 import { BearerAuthVerifier, readApiKey } from '../auth/bearer-verifier.js';
 import { RAG_DATA_SCOPES, scopeSatisfies } from '../auth/scope-hierarchy.js';
+import { createJsonLogger, type Logger } from '../shared/logger.js';
 
 const BEARER_RE = /^bearer\s+(.+)$/i;
 
@@ -158,6 +159,21 @@ export function parseRequireCredentialEnv(raw: string | undefined): boolean {
 }
 
 /**
+ * The log fields for a credential-resolution failure: the error's class, message and —
+ * when the driver supplies one — its SQLSTATE. Built from the error alone, so the token
+ * the caller presented can never reach the log through this path.
+ */
+function describeResolutionFailure(err: unknown): Record<string, string> {
+  const error = err instanceof Error ? err : new Error(String(err));
+  const code = (error as { code?: unknown }).code;
+  return {
+    error_name: error.name,
+    error_message: error.message,
+    ...(typeof code === 'string' ? { error_code: code } : {}),
+  };
+}
+
+/**
  * Build the bearer-auth middleware.
  *
  * @param verifier — optional override for testing or future auth impls.
@@ -168,13 +184,16 @@ export function parseRequireCredentialEnv(raw: string | undefined): boolean {
  *   privileged default owner Principal (invariant #5). Defaults from
  *   `LOOPRAG_REQUIRE_CREDENTIAL` (read once at construction — hoisted); pass
  *   explicitly for deterministic tests (an explicit `false` overrides the env).
+ * @param opts.logger — where a credential-resolution failure is reported before the
+ *   middleware answers 503 (issue #241). Defaults to the JSON stdout logger.
  */
 export function bearerAuth(
   verifier?: AuthVerifier,
-  opts: { readonly requireCredential?: boolean } = {},
+  opts: { readonly requireCredential?: boolean; readonly logger?: Logger } = {},
 ): MiddlewareHandler {
   const requireCredential =
     opts.requireCredential ?? parseRequireCredentialEnv(process.env['LOOPRAG_REQUIRE_CREDENTIAL']);
+  const logger = opts.logger ?? createJsonLogger();
   return async (c, next): Promise<void | Response> => {
     // Auth-exempt paths skip auth even when enabled (healthz/openapi stay public,
     // even under fail-closed mode — a locked-out liveness probe breaks orchestration).
@@ -230,7 +249,11 @@ export function bearerAuth(
     let principal: Principal | null;
     try {
       principal = await effectiveVerifier.resolvePrincipal(token);
-    } catch {
+    } catch (err) {
+      // Issue #241: this catch used to be bare, so every Bearer answered 503 while the pod
+      // logged nothing — the cause on dev-public was `relation "api_keys" does not exist`,
+      // readable only by attaching to the database. Name the cause; never the token.
+      logger.error(describeResolutionFailure(err), 'credential_resolution_failed');
       return c.json(
         { error: 'service_unavailable', message: 'Authentication backend unavailable' },
         503,

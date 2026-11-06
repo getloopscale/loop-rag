@@ -118,3 +118,8 @@ packages/*/coverage/
 
 # Backups gerados por ferramenta de patch — nunca versionados
 .claude/.patch-backups/
+
+# Personal maintenance registry, not a project artifact (moved to loopscale/BACKLOG.md on 2026-10-05).
+BACKLOG.md
+.BACKLOG.md.lock
+.claude/
