@@ -124,6 +124,10 @@
     "./tenant-isolation": {
       "types": "./src/infrastructure/db/tenant-isolation.ts",
       "default": "./src/infrastructure/db/tenant-isolation.ts"
+    },
+    "./migrator": {
+      "types": "./src/infrastructure/db/migrator.ts",
+      "default": "./src/infrastructure/db/migrator.ts"
     }
   },
   "engines": {
@@ -131,6 +135,8 @@
   },
   "files": [
     "src/**/*.ts",
+    "src/infrastructure/db/migrations/*.sql",
+    "src/infrastructure/db/migrations/meta/_journal.json",
     "!src/**/__tests__/**",
     "!src/**/*.test.ts",
     "!src/**/*.test-d.ts"
@@ -148,14 +154,11 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "pretest:e2e": "pnpm run build",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
-    "db:push": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.THEORAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push",
-    "db:push:ci": "node -e \"const{Pool}=require('pg');const p=new Pool({connectionString:process.env.THEORAG_PG_URI});p.query('CREATE EXTENSION IF NOT EXISTS vector').then(()=>p.end())\" && drizzle-kit push --force",
     "db:generate": "drizzle-kit generate",
     "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts",
-    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1",
-    "db:migrate:ci": "node scripts/apply-migrations.mjs"
+    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.3.1",
@@ -163,7 +166,7 @@
     "@types/mdast": "^4.0.4",
     "@types/papaparse": "^5.3.0",
     "drizzle-orm": "^0.45.0",
-    "js-yaml": "4.3.0",
+    "js-yaml": "4.3.2",
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",
@@ -191,7 +194,7 @@
     "@anthropic-ai/sdk": "^0.105.0",
     "@huggingface/transformers": "^3.0.0",
     "cohere-ai": "^8.0.0",
-    "officeparser": "^7.2.1",
+    "officeparser": "^8.0.0",
     "papaparse": "^5.5.4",
     "tesseract.js": "^7.0.0"
   },

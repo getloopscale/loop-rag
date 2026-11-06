@@ -529,12 +529,19 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerVersionRoute(app);
   // Readiness probes the DB. Default the probe from the pool (SELECT 1) when present;
   // in-memory mode has no DB dependency, so no probe → ready with db:'skipped'.
+  //
+  // The probe runs on the UNSCOPED handle (issue #235). `pool` is `tenantScopedPool(rawPool)`
+  // in production, which refuses any statement issued outside a request's workspace scope —
+  // and a readiness probe never has one, so every probe threw WorkspaceScopeError before
+  // reaching Postgres and readiness answered 503 against a healthy database. `SELECT 1`
+  // reads no tenant data: the same reasoning that gives credential resolution `rawPool`.
+  const probePool = options.rawPool ?? options.pool;
   const dbProbe =
     options.dbProbe ??
-    (options.pool !== undefined
-      ? (): Promise<void> => options.pool!.query('SELECT 1').then(() => undefined)
+    (probePool !== undefined
+      ? (): Promise<void> => probePool.query('SELECT 1').then(() => undefined)
       : undefined);
-  registerReadyzRoute(app, dbProbe, options.ephemeral);
+  registerReadyzRoute(app, dbProbe, options.ephemeral, logger);
 
   // r4-api-openapi-public T1.1: publish auto-generated OpenAPI 3.1 spec.
   // Mount BEFORE bearer middleware so /v1/openapi.json is auth-exempt
@@ -566,7 +573,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // injected, wire the ApiKeyAuthVerifier (DB key_hash lookup) composed with
   // the legacy THEORAG_API_KEY → default-workspace bridge.
   const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.rawPool ?? options.pool);
-  app.use('/v1/*', bearerAuth(authVerifier));
+  app.use('/v1/*', bearerAuth(authVerifier, { logger }));
   // Immediately after the Principal is resolved, and before any route can reach
   // the database: bind the workspace so PostgreSQL enforces the boundary itself
   // (migration 0027). Ordering is the security property — see the middleware.

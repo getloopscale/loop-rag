@@ -1,20 +1,21 @@
 /**
- * `@usetheo/rag-mcp` streamable-HTTP + dev-TLS transport (M16, ADR D3).
+ * `@usetheo/rag-mcp` streamable-HTTP transport — an OAuth 2.1 resource server
+ * (Theo MCP contract, usetheoai/theo#477 step 6).
  *
- * The rag-mcp server is fronted by the Theo MCP Gateway (Model B): the gateway
- * validates the consumer key, mints a PER-TENANT `rag_live_*` key, and injects it
- * downstream as `Authorization: Bearer <minted-key>`. This listener therefore binds
- * a SEPARATE RagClient PER MCP SESSION from that request's bearer, so each tenant's
- * tool calls hit theo-rag's REST API with ITS OWN minted key (tenant isolation).
+ * Every request except the RFC 9728 metadata documents carries
+ * `Authorization: Bearer <access token>`, and every one is validated here — the
+ * gateway in front validates too, but this server never trusts it alone. A token
+ * in the query string is ignored. API keys are not a credential on this surface.
  *
- * Session lifecycle (SDK-canonical stateful pattern): `initialize` (no session id)
- * → read the bearer → build a per-session RagClient + McpServer + transport (UUID
- * session id) → store it; subsequent requests route by `Mcp-Session-Id` to the stored
- * transport; the session is dropped on close.
+ * NO TOKEN PASSTHROUGH. The validated token is for this resource only and never
+ * leaves this process. What the session receives is a RagClient produced by the
+ * injected `bindTenant` from the token's IDENTITY (tenant, subject), so how the
+ * server reaches theo-rag's data — and with which credential of its own — is the
+ * composition root's decision, not the caller's token.
  *
- * Mirrors theo-memory's transport shape (Rule 9) but keys the client per session
- * (theo-memory binds workspace via async scope on a singleton client; theo-rag binds
- * the whole client because the SDK client is constructed with a fixed key).
+ * Sessions are bound to the tenant and subject that opened them: a later request
+ * on the same `Mcp-Session-Id` with a token for anyone else is answered 404, as
+ * if the session did not exist.
  */
 import { randomUUID } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
@@ -25,8 +26,20 @@ import type { AddressInfo } from 'node:net';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { RagClient } from '@usetheo/rag-sdk';
+import type { RagClient } from '@usetheo/rag-sdk';
 
+import {
+  protectedResourceMetadata,
+  resourceMetadataPaths,
+  resourceMetadataUrl,
+  type OAuthResourceConfig,
+} from '../auth/oauth-config.js';
+import {
+  InvalidTokenError,
+  TokenVerifierUnavailableError,
+  type TokenIdentity,
+  type TokenVerifier,
+} from '../auth/token-verifier.js';
 import { createServer } from '../server.js';
 
 /** Hosts treated as localhost for the non-localhost-without-TLS guard (network hygiene). */
@@ -34,8 +47,8 @@ const LOCALHOST_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
 
 const SESSION_HEADER = 'mcp-session-id';
 
-/** Max request-body bytes accepted before auth (MCP JSON-RPC frames are small). Guards
- *  against a pre-auth memory-exhaustion DoS — a large body is rejected 413 before parsing. */
+/** Max request-body bytes accepted (MCP JSON-RPC frames are small). Guards against a
+ *  memory-exhaustion DoS — a large body is rejected 413 before parsing. */
 const MAX_BODY_BYTES = 256 * 1024;
 
 /** Max concurrent MCP sessions — bounds listener memory (each holds a client + server). */
@@ -44,18 +57,25 @@ const MAX_SESSIONS = 1024;
 /** Raised by readJsonBody when the request body exceeds MAX_BODY_BYTES. */
 class BodyTooLargeError extends Error {}
 
+/** What a session runs its tools against, and how to let it go. */
+export interface TenantBinding {
+  readonly client: RagClient;
+  release?(): void | Promise<void>;
+}
+
+/** Structured operator log. Never receives a token. */
+export type TransportLog = (event: string, fields: Record<string, unknown>) => void;
+
 export interface StreamableHttpOptions {
   readonly port: number;
   readonly host: string;
-  /** theo-rag REST base URL for the per-session RagClient (default: SDK default). */
-  readonly baseURL?: string;
-  /** TLS material — PEM strings; when present the listener binds via https. Required off-localhost. */
+  /** TLS material — PEM strings; when present the listener binds via https. */
   readonly tls?: { readonly cert: string; readonly key: string };
-  /**
-   * Per-session RagClient factory (DIP — overridable in tests). Default builds a real
-   * `@usetheo/rag-sdk` client bound to the request's minted bearer + baseURL.
-   */
-  readonly buildClient?: (apiKey: string) => RagClient;
+  readonly oauth: OAuthResourceConfig;
+  readonly verifier: TokenVerifier;
+  /** Produces the tenant-scoped RagClient a session's tools call. Receives the identity, never the token. */
+  readonly bindTenant: (identity: TokenIdentity) => TenantBinding | Promise<TenantBinding>;
+  readonly log?: TransportLog;
 }
 
 export interface StreamableHttpHandle {
@@ -65,29 +85,29 @@ export interface StreamableHttpHandle {
   close(): Promise<void>;
 }
 
-/** Refuse to start on a non-localhost host without TLS (fail-fast, Unbreakable Rule 8). */
-export function assertNonLocalhostHasTls(host: string, hasTls: boolean): void {
-  if (LOCALHOST_HOSTS.has(host) || hasTls) return;
+/**
+ * Refuse to start on a non-localhost host without TLS (fail-fast), unless TLS is
+ * terminated upstream by the gateway or mesh (`THEO_MCP_TLS_TERMINATED_UPSTREAM=true`).
+ */
+export function assertTransportSecurity(
+  host: string,
+  opts: { readonly tls: boolean; readonly tlsTerminatedUpstream: boolean },
+): void {
+  if (LOCALHOST_HOSTS.has(host) || opts.tls || opts.tlsTerminatedUpstream) return;
   throw new Error(
     `connectStreamableHttp: refusing to start on non-localhost host "${host}" without TLS. ` +
-      `Pass tls: { cert, key } or bind to localhost.`,
+      `Pass tls: { cert, key }, bind to localhost, or set THEO_MCP_TLS_TERMINATED_UPSTREAM=true ` +
+      `when a gateway or mesh terminates TLS in front of this server.`,
   );
 }
 
-/** Extract the Bearer token from an Authorization header, or undefined when absent/malformed. */
-export function bearerFrom(header: string | undefined): string | undefined {
+/** The bearer from the Authorization header only; undefined when absent or not a Bearer. */
+function bearerFrom(header: string | undefined): string | undefined {
   if (header === undefined) return undefined;
-  const m = /^Bearer\s+(.+)$/.exec(header.trim());
-  const tok = m?.[1];
-  return tok !== undefined && tok.length > 0 ? tok : undefined;
+  const m = /^Bearer\s+(\S+)\s*$/i.exec(header.trim());
+  return m?.[1];
 }
 
-/**
- * Read the full request body (bounded) and JSON-parse it; returns undefined on
- * empty/unparseable body. Throws BodyTooLargeError once the accumulated bytes exceed
- * MAX_BODY_BYTES — the cap is enforced INCREMENTALLY (before buffering the whole body)
- * so an oversized pre-auth POST cannot exhaust memory (CWE-400).
- */
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -95,8 +115,7 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     const buf = chunk as Buffer;
     total += buf.length;
     if (total > MAX_BODY_BYTES) {
-      // Stop accumulating and surface a 413 (the caller writes the response). Do NOT
-      // destroy the socket here — that would reset the connection before the 413 flushes.
+      // Stop accumulating and surface a 413; do NOT destroy the socket before it flushes.
       throw new BodyTooLargeError(`request body exceeds ${MAX_BODY_BYTES} bytes`);
     }
     chunks.push(buf);
@@ -109,101 +128,149 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+function jsonRpcError(res: ServerResponse, status: number, code: number, message: string, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
+  res.end(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }));
+}
+
 interface Session {
   readonly transport: StreamableHTTPServerTransport;
+  readonly tenantId: string;
+  readonly subject: string;
   close(): Promise<void>;
 }
 
+const defaultLog: TransportLog = (event, fields) => {
+  process.stderr.write(`${JSON.stringify({ level: 'warn', component: 'theo-rag-mcp', event, ...fields })}\n`);
+};
+
 /**
- * Boots an http/https server and serves the rag-mcp over a stateful streamable-HTTP
- * transport, binding one RagClient per session from the request bearer. Returns a
- * handle for graceful shutdown.
+ * Boots an http/https server and serves the rag MCP over a stateful streamable-HTTP
+ * transport as an OAuth 2.1 resource server. Returns a handle for graceful shutdown.
  */
 export async function connectStreamableHttp(options: StreamableHttpOptions): Promise<StreamableHttpHandle> {
-  assertNonLocalhostHasTls(options.host, options.tls !== undefined);
+  const { oauth, verifier, bindTenant } = options;
+  assertTransportSecurity(options.host, { tls: options.tls !== undefined, tlsTerminatedUpstream: oauth.tlsTerminatedUpstream });
 
-  const buildClient =
-    options.buildClient ??
-    ((apiKey: string): RagClient =>
-      new RagClient(
-        options.baseURL !== undefined && options.baseURL.length > 0 ? { apiKey, baseURL: options.baseURL } : { apiKey },
-      ));
-
+  const log = options.log ?? defaultLog;
+  const metadataPaths = new Set(resourceMetadataPaths(oauth.resource));
+  const metadataBody = JSON.stringify(protectedResourceMetadata(oauth));
+  const metadataUrl = resourceMetadataUrl(oauth.resource);
+  const invalidTokenChallenge = `Bearer error="invalid_token", resource_metadata="${metadataUrl}"`;
   const sessions = new Map<string, Session>();
 
-  const handler = (req: IncomingMessage, res: ServerResponse): void => {
-    void (async (): Promise<void> => {
-      try {
-        const sessionId = req.headers[SESSION_HEADER];
-        if (typeof sessionId === 'string' && sessions.has(sessionId)) {
-          await sessions.get(sessionId)!.transport.handleRequest(req, res);
-          return;
-        }
-
-        // Bound the session table BEFORE buffering a new-session body (resource cap).
-        if (sessions.size >= MAX_SESSIONS) {
-          res.writeHead(503, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32003, message: 'Service Unavailable: session limit reached' }, id: null }));
-          return;
-        }
-
-        const body = await readJsonBody(req);
-        if (!isInitializeRequest(body)) {
-          // No session and not an initialize → the SDK contract is violated.
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Bad Request: no valid session id' }, id: null }));
-          return;
-        }
-
-        // initialize — bind this session to the request's minted per-tenant key.
-        const apiKey = bearerFrom(req.headers.authorization);
-        if (apiKey === undefined) {
-          res.writeHead(401, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32001, message: 'Unauthorized: missing bearer' }, id: null }));
-          return;
-        }
-
-        const server = createServer(buildClient(apiKey));
-        const transport = new StreamableHTTPServerTransport({
-          sessionIdGenerator: () => randomUUID(),
-          onsessioninitialized: (sid: string): void => {
-            sessions.set(sid, {
-              transport,
-              close: async (): Promise<void> => {
-                await server.close();
-              },
-            });
-          },
-        });
-        transport.onclose = (): void => {
-          if (transport.sessionId !== undefined) {
-            const s = sessions.get(transport.sessionId);
-            sessions.delete(transport.sessionId);
-            void s?.close();
-          }
-        };
-        // The SDK's StreamableHTTPServerTransport declares onclose as
-        // `(() => void) | undefined`, which does not satisfy the Transport interface's
-        // `onclose?: () => void` under our `exactOptionalPropertyTypes`. Structural cast
-        // at this SDK-interop boundary only (our own types stay strict).
-        await server.connect(transport as unknown as Parameters<typeof server.connect>[0]);
-        await transport.handleRequest(req, res, body);
-      } catch (err: unknown) {
-        if (err instanceof BodyTooLargeError) {
-          if (!res.headersSent) {
-            res.writeHead(413, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32002, message: 'Payload Too Large' }, id: null }));
-          }
-          return;
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`[theo-rag-mcp] transport error: ${message}\n`);
-        if (!res.headersSent) {
-          res.writeHead(500, { 'Content-Type': 'text/plain' });
-          res.end('Internal Server Error\n');
-        }
+  /** Validates the request's token; writes the error response and returns undefined when it fails. */
+  const authenticate = async (req: IncomingMessage, res: ServerResponse): Promise<TokenIdentity | undefined> => {
+    const token = bearerFrom(req.headers.authorization);
+    if (token === undefined) {
+      log('mcp_auth_rejected', { reason: 'missing bearer token in Authorization header', path: req.url?.split('?')[0] });
+      jsonRpcError(res, 401, -32001, 'Unauthorized', { 'WWW-Authenticate': invalidTokenChallenge });
+      return undefined;
+    }
+    let identity: TokenIdentity;
+    try {
+      identity = await verifier.verify(token);
+    } catch (err) {
+      if (err instanceof InvalidTokenError) {
+        log('mcp_auth_rejected', { reason: err.reason });
+        jsonRpcError(res, 401, -32001, 'Unauthorized', { 'WWW-Authenticate': invalidTokenChallenge });
+        return undefined;
       }
-    })();
+      if (err instanceof TokenVerifierUnavailableError) {
+        log('mcp_auth_unavailable', { reason: err.reason });
+        jsonRpcError(res, 503, -32003, 'Service Unavailable: token verification is unavailable');
+        return undefined;
+      }
+      throw err;
+    }
+    const missing = oauth.requiredScopes.filter((s) => !identity.scopes.includes(s));
+    if (missing.length > 0) {
+      log('mcp_auth_forbidden', { reason: 'insufficient_scope', missing, tenant_id: identity.tenantId, sub: identity.subject });
+      jsonRpcError(res, 403, -32001, 'Forbidden: insufficient scope', {
+        'WWW-Authenticate': `Bearer error="insufficient_scope", scope="${oauth.requiredScopes.join(' ')}", resource_metadata="${metadataUrl}"`,
+      });
+      return undefined;
+    }
+    return identity;
+  };
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const path = (req.url ?? '/').split('?')[0] ?? '/';
+    if (req.method === 'GET' && metadataPaths.has(path)) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' });
+      res.end(metadataBody);
+      return;
+    }
+
+    const sessionId = req.headers[SESSION_HEADER];
+    if (typeof sessionId === 'string' && sessions.has(sessionId)) {
+      const identity = await authenticate(req, res);
+      if (identity === undefined) return;
+      const session = sessions.get(sessionId)!;
+      if (session.tenantId !== identity.tenantId || session.subject !== identity.subject) {
+        log('mcp_session_mismatch', { tenant_id: identity.tenantId, sub: identity.subject });
+        jsonRpcError(res, 404, -32001, 'Session not found');
+        return;
+      }
+      await session.transport.handleRequest(req, res);
+      return;
+    }
+
+    // Bound the session table BEFORE buffering a new-session body (resource cap).
+    if (sessions.size >= MAX_SESSIONS) {
+      jsonRpcError(res, 503, -32003, 'Service Unavailable: session limit reached');
+      return;
+    }
+
+    const body = await readJsonBody(req);
+    const identity = await authenticate(req, res);
+    if (identity === undefined) return;
+
+    if (!isInitializeRequest(body)) {
+      jsonRpcError(res, 400, -32000, 'Bad Request: no valid session id');
+      return;
+    }
+
+    const binding = await bindTenant(identity);
+    const server = createServer(binding.client);
+    const release = async (): Promise<void> => {
+      await server.close();
+      await binding.release?.();
+    };
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (sid: string): void => {
+        sessions.set(sid, { transport, tenantId: identity.tenantId, subject: identity.subject, close: release });
+      },
+    });
+    transport.onclose = (): void => {
+      if (transport.sessionId !== undefined) {
+        const s = sessions.get(transport.sessionId);
+        sessions.delete(transport.sessionId);
+        void s?.close();
+      }
+    };
+    // The SDK's StreamableHTTPServerTransport declares onclose as
+    // `(() => void) | undefined`, which does not satisfy the Transport interface's
+    // `onclose?: () => void` under our `exactOptionalPropertyTypes`. Structural cast
+    // at this SDK-interop boundary only (our own types stay strict).
+    await server.connect(transport as unknown as Parameters<typeof server.connect>[0]);
+    await transport.handleRequest(req, res, body);
+  };
+
+  const handler = (req: IncomingMessage, res: ServerResponse): void => {
+    handle(req, res).catch((err: unknown) => {
+      if (err instanceof BodyTooLargeError) {
+        if (!res.headersSent) jsonRpcError(res, 413, -32002, 'Payload Too Large');
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      log('mcp_transport_error', { error: message });
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.end('Internal Server Error\n');
+      }
+    });
   };
 
   const httpServer: HttpServer | HttpsServer =
@@ -227,8 +294,10 @@ export async function connectStreamableHttp(options: StreamableHttpOptions): Pro
     port: resolvedPort,
     address: () => httpServer.address(),
     close: async (): Promise<void> => {
-      for (const s of sessions.values()) await s.close();
+      const open = [...sessions.values()];
       sessions.clear();
+      for (const s of open) await s.close();
+      httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     },
   };
