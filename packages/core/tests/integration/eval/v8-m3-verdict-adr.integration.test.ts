@@ -22,7 +22,7 @@ import { describe, expect, it } from 'vitest';
 // up (eval → integration → tests → core → packages → root). Resolve from this module's URL so
 // the paths are cwd-independent (mirrors run-v8-m2-scale-law.ts's repo-root convention).
 const repoRoot = fileURLToPath(new URL('../../../../../', import.meta.url));
-const ADR_PATH = path.join(repoRoot, '.claude/knowledge-base/adrs/0006-v8-corpus-scale-global-verdict.md');
+const ADR_PATH = path.join(repoRoot, 'docs/adrs/0006-v8-corpus-scale-global-verdict.md');
 const ROADMAP_PATH = path.join(repoRoot, 'ROADMAP-v8.md');
 const M1_AUDIT_REL = '.claude/knowledge-base/audits/v8-m1-hypothesis-2026-07-14.md';
 const M2_AUDIT_REL = '.claude/knowledge-base/audits/v8-m2-scale-law-2026-07-14.md';
