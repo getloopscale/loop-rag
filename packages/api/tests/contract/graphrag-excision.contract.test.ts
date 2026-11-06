@@ -37,8 +37,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** <repo-root> — tests/contract -> tests -> api -> packages -> root */
 export const REPO_ROOT = resolve(HERE, '../../../..');
 
-const ADR_0009 = resolve(REPO_ROOT, '.claude/knowledge-base/adrs/0009-graphrag-excision-carrying-cost.md');
-const ADR_0006 = resolve(REPO_ROOT, '.claude/knowledge-base/adrs/0006-v8-corpus-scale-global-verdict.md');
+const ADR_0009 = resolve(REPO_ROOT, 'docs/adrs/0009-graphrag-excision-carrying-cost.md');
+const ADR_0006 = resolve(REPO_ROOT, 'docs/adrs/0006-v8-corpus-scale-global-verdict.md');
 
 const FALSIFICATION_DENIAL_HEADING = '## Why this is NOT a falsification';
 
@@ -142,8 +142,8 @@ describe('T0.1 — ADR 0009 supersedes ADR 0006 on carrying-cost grounds', () =>
     expect(body).toContain('TRD-15');
     // They were audit suggestions, never files. Prove the files do not exist, so the
     // declination is honest rather than a claim that a real draft was retired.
-    expect(existsSync(resolve(REPO_ROOT, '.claude/knowledge-base/adrs/0008-indice-de-grafo-derivado-best-effort.md'))).toBe(false);
-    expect(existsSync(resolve(REPO_ROOT, '.claude/knowledge-base/adrs/0011-criterio-de-kill-do-graphrag.md'))).toBe(false);
+    expect(existsSync(resolve(REPO_ROOT, 'docs/adrs/0008-indice-de-grafo-derivado-best-effort.md'))).toBe(false);
+    expect(existsSync(resolve(REPO_ROOT, 'docs/adrs/0011-criterio-de-kill-do-graphrag.md'))).toBe(false);
   });
 
   it('adr_0009_lists_at_least_three_rejected_alternatives', () => {
@@ -1197,7 +1197,7 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
   });
 
   it('row_count_baseline_file_exists_and_names_all_six_tables', () => {
-    const f = resolve(REPO_ROOT, '.claude/knowledge-base/releases/graph-table-row-counts-2026-07-26.md');
+    const f = resolve(REPO_ROOT, 'docs/releases/graph-table-row-counts-2026-07-26.md');
     expect(existsSync(f)).toBe(true);
     const body = readFileSync(f, 'utf8');
     for (const t of [

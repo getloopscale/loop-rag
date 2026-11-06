@@ -293,7 +293,7 @@ describe('publishing from a developer machine is blocked by default (T3.2 / ADR 
 });
 
 describe('the optional-dependency decision is recorded, not just executed (T4.1)', () => {
-  const ADR = join(REPO_ROOT, '.claude/knowledge-base/adrs/0007-contrato-de-optional-dependencies.md');
+  const ADR = join(REPO_ROOT, 'docs/adrs/0007-contrato-de-optional-dependencies.md');
   const DRAFT = join(REPO_ROOT, 'system-design-output/adr/0012-contrato-de-optional-dependencies.md');
 
   it('publishes ADR 0007 with the frontmatter its siblings use', () => {
