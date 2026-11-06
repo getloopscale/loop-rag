@@ -38,7 +38,7 @@
     "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.31.0",
     "looprag-sdk": "workspace:*",
     "jose": "^6.2.3",
     "zod": "^3.25.0"
