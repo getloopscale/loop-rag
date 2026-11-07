@@ -250,11 +250,7 @@ export async function connectStreamableHttp(options: StreamableHttpOptions): Pro
         void s?.close();
       }
     };
-    // The SDK's StreamableHTTPServerTransport declares onclose as
-    // `(() => void) | undefined`, which does not satisfy the Transport interface's
-    // `onclose?: () => void` under our `exactOptionalPropertyTypes`. Structural cast
-    // at this SDK-interop boundary only (our own types stay strict).
-    await server.connect(transport as unknown as Parameters<typeof server.connect>[0]);
+    await server.connect(transport);
     await transport.handleRequest(req, res, body);
   };
 
