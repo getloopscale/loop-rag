@@ -1,6 +1,6 @@
 # Image publish (o deploy e PULL — ver o bloco abaixo).
 #   Every push also lands in Amazon ECR as <ECR_REGISTRY>/looprag:<full commit sha>
-#   (immutable), which the platform runs from (getloopscale/loop-runtime#446).
+#   (immutable), which the platform runs from (getloopscale/engine#446).
 #   develop push → build packages/api/Dockerfile → ghcr.io/getloopscale/loop-rag:develop
 #                  (+ :develop-<sha>) behind the Trivy CRITICAL/HIGH gate.
 #   v* tag       → :X.Y.Z + :X.Y + :latest, SBOM + SLSA + keyless cosign — NOT deployed
@@ -105,7 +105,7 @@ jobs:
     needs: gate
     # The elevated scopes live HERE, on the only job that consumes them. They are exactly the
     # reusable's own `permissions:`: GitHub refuses at startup, with no log, a reusable that asks
-    # for more than its caller grants (getloopscale/loop-runtime#436). `attestations` is for its
+    # for more than its caller grants (getloopscale/engine#436). `attestations` is for its
     # GitHub-native provenance; `id-token` signs keylessly and assumes the ECR publish role.
     permissions:
       contents: read
@@ -118,7 +118,7 @@ jobs:
     # image reached the registry. This revision adds the ECR inputs below.
     # packages/core/src/infrastructure/ci/publish-workflow.test.ts pins the revision together
     # with the inputs, secrets and permissions it declares.
-    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@1596e81f2ab64a4eb08a7d180e33639138f96b7f # develop
+    uses: getloopscale/engine/.github/workflows/build-publish.yml@1596e81f2ab64a4eb08a7d180e33639138f96b7f # develop
     with:
       # Also the Amazon ECR repository name: the reusable pushes to <ecr_registry>/<image>.
       image: looprag
@@ -133,10 +133,10 @@ jobs:
       # Rekor/Fulcio AFTER the push, so a Sigstore outage would redden a run whose image already
       # published. The reusable also pins the identity to the CALLER repository while a keyless
       # certificate names the reusable's own workflow ref — suspected to fail cross-repo
-      # (getloopscale/loop-runtime#457).
+      # (getloopscale/engine#457).
       verify: ${{ startsWith(github.ref, 'refs/tags/v') }}
       # Amazon ECR, the registry the platform runs this service from by commit SHA
-      # (getloopscale/loop-runtime#446). Repository variables, not secrets; unset, the reusable skips ECR
+      # (getloopscale/engine#446). Repository variables, not secrets; unset, the reusable skips ECR
       # and GHCR publishes as before.
       ecr_registry: ${{ vars.ECR_REGISTRY }}
       aws_role_arn: ${{ vars.AWS_IMAGE_PUBLISH_ROLE_ARN }}
