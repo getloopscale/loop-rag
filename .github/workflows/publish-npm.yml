@@ -7,7 +7,7 @@ name: publish-npm
 #
 # ⚠️ PRÉ-REQUISITO MANUAL, FORA DESTE REPOSITÓRIO. O publish usa **trusted publishing por OIDC**
 # (sem segredo no caminho), e isso exige registrar o trusted publisher em npmjs.com para
-# `usetheoai/theo-rag` + `.github/workflows/publish-npm.yml`, para CADA um dos três pacotes. Sem o
+# `getloopscale/looprag` + `.github/workflows/publish-npm.yml`, para CADA um dos três pacotes. Sem o
 # registro não existe token OIDC para trocar e o publish falha na autenticação. O `NPM_TOKEN`
 # que existia nos secrets deste repo foi APAGADO em 2026-07-28, depois que os trusted
 # publishers passaram a funcionar: um token de longa duração com direito de publish é
