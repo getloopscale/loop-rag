@@ -30,7 +30,7 @@ const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
 const DEPLOY_COMPOSE = resolve(REPO_ROOT, 'docker-compose.deploy.yml');
 
 const LOCAL_REF = 'uses: ./.github/workflows/build-publish.yml';
-const UPSTREAM_REF = 'uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml';
+const UPSTREAM_REF = 'uses: getloopscale/engine/.github/workflows/build-publish.yml';
 const EXPECTED_IDENTITY =
   String.raw`^https://github\.com/getloopscale/loop-rag/\.github/workflows/build-publish\.yml@`;
 
@@ -222,7 +222,7 @@ describe('vendored build-publish', () => {
 // reusable revision this file calls, so the next drift is a red test instead of a silent
 // month without images.
 describe('shared build-publish contract', () => {
-  // `getloopscale/loop-runtime/.github/workflows/build-publish.yml` at this revision.
+  // `getloopscale/engine/.github/workflows/build-publish.yml` at this revision.
   const REUSABLE_REVISION = '1596e81f2ab64a4eb08a7d180e33639138f96b7f';
   const DECLARED_INPUTS = [
     'image',
@@ -263,7 +263,7 @@ describe('shared build-publish contract', () => {
 
   test('calls the reusable revision whose contract this test pins', () => {
     expect(imageJob().uses).toBe(
-      `getloopscale/loop-runtime/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
+      `getloopscale/engine/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
     );
   });
 
