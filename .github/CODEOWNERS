@@ -8,7 +8,7 @@
 # aprovação, e nada do lado do servidor impede um push direto em `main`.
 #
 # Medido em 2026-07-28:
-#     GET /repos/getloopscale/loop-rag/branches/main/protection
+#     GET /repos/getloopscale/looprag/branches/main/protection
 #     → HTTP 403 "Upgrade to GitHub Pro or make this repository public to enable this feature"
 #
 # Em repositório privado neste plano o recurso NÃO EXISTE. O desbloqueio natural é a abertura do
