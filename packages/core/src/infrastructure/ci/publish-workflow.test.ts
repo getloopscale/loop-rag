@@ -223,7 +223,7 @@ describe('vendored build-publish', () => {
 // month without images.
 describe('shared build-publish contract', () => {
   // `getloopscale/engine/.github/workflows/build-publish.yml` at this revision.
-  const REUSABLE_REVISION = '1596e81f2ab64a4eb08a7d180e33639138f96b7f';
+  const REUSABLE_REVISION = '34b1e37f41846cd8172f43748f0a5d7429eaacc2';
   const DECLARED_INPUTS = [
     'image',
     'dockerfile',
