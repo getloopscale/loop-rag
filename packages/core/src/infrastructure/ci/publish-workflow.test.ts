@@ -30,7 +30,7 @@ const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
 const DEPLOY_COMPOSE = resolve(REPO_ROOT, 'docker-compose.deploy.yml');
 
 const LOCAL_REF = 'uses: ./.github/workflows/build-publish.yml';
-const UPSTREAM_REF = 'uses: getloopscale/engine/.github/workflows/build-publish.yml';
+const UPSTREAM_REF = 'uses: getloopscale/loopzero/.github/workflows/build-publish.yml';
 const EXPECTED_IDENTITY =
   String.raw`^https://github\.com/getloopscale/loop-rag/\.github/workflows/build-publish\.yml@`;
 
@@ -188,10 +188,10 @@ describe('vendored build-publish', () => {
     }
 
     // Aceita as DUAS formas de chamar o reusable — a cópia local e a upstream
-    // (`getloopscale/engine/...@ref`). Casar só a local faria este guard ficar cego
+    // (`getloopscale/loopzero/...@ref`). Casar só a local faria este guard ficar cego
     // exatamente no commit que migra a referência, que é quando ele mais importa.
     expect(
-      active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/engine\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
+      active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/loopzero\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
       'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
     ).toBe(true);
   });
@@ -222,8 +222,8 @@ describe('vendored build-publish', () => {
 // reusable revision this file calls, so the next drift is a red test instead of a silent
 // month without images.
 describe('shared build-publish contract', () => {
-  // `getloopscale/engine/.github/workflows/build-publish.yml` at this revision.
-  const REUSABLE_REVISION = '34b1e37f41846cd8172f43748f0a5d7429eaacc2';
+  // `getloopscale/loopzero/.github/workflows/build-publish.yml` at this revision.
+  const REUSABLE_REVISION = '6a07e48af6d1672af21adede244c0d32ed1eb731';
   const DECLARED_INPUTS = [
     'image',
     'dockerfile',
@@ -263,7 +263,7 @@ describe('shared build-publish contract', () => {
 
   test('calls the reusable revision whose contract this test pins', () => {
     expect(imageJob().uses).toBe(
-      `getloopscale/engine/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
+      `getloopscale/loopzero/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
     );
   });
 
