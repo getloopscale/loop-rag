@@ -30,7 +30,7 @@ const VENDORED = resolve(REPO_ROOT, '.github/workflows/build-publish.yml');
 const DEPLOY_COMPOSE = resolve(REPO_ROOT, 'docker-compose.deploy.yml');
 
 const LOCAL_REF = 'uses: ./.github/workflows/build-publish.yml';
-const UPSTREAM_REF = 'uses: getloopscale/loopzero/.github/workflows/build-publish.yml';
+const UPSTREAM_REF = 'uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml';
 const EXPECTED_IDENTITY =
   String.raw`^https://github\.com/usetheoai/theo-rag/\.github/workflows/build-publish\.yml@`;
 
@@ -188,7 +188,7 @@ describe('vendored build-publish', () => {
     }
 
     // Aceita as DUAS formas de chamar o reusable — a cópia local e a upstream
-    // (`getloopscale/loopzero/...@ref`). Casar só a local faria este guard ficar cego
+    // (`getloopscale/loop-runtime/...@ref`). Casar só a local faria este guard ficar cego
     // exatamente no commit que migra a referência, que é quando ele mais importa.
     expect(
       active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/loopzero\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
@@ -222,8 +222,8 @@ describe('vendored build-publish', () => {
 // reusable revision this file calls, so the next drift is a red test instead of a silent
 // month without images.
 describe('shared build-publish contract', () => {
-  // `getloopscale/loopzero/.github/workflows/build-publish.yml` at this revision.
-  const REUSABLE_REVISION = '6a07e48af6d1672af21adede244c0d32ed1eb731';
+  // `getloopscale/loop-runtime/.github/workflows/build-publish.yml` at this revision.
+  const REUSABLE_REVISION = '54daa7e9587cb285f4aac9e012a9949a3a1f9ad6';
   const DECLARED_INPUTS = [
     'image',
     'dockerfile',
@@ -263,7 +263,7 @@ describe('shared build-publish contract', () => {
 
   test('calls the reusable revision whose contract this test pins', () => {
     expect(imageJob().uses).toBe(
-      `getloopscale/loopzero/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
+      `getloopscale/loop-runtime/.github/workflows/build-publish.yml@${REUSABLE_REVISION}`,
     );
   });
 
