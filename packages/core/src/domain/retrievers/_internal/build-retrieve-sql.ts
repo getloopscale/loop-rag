@@ -62,6 +62,78 @@ export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
       `;
 }
 
+/**
+ * The same retrieval, ranked exactly inside the request's scope.
+ *
+ * The HNSW index returns the nearest rows of the whole table and the scope is applied to
+ * what it returned, so a scope holding a small share of the table gets fewer rows than it
+ * has, or none. Here the scope's rows are selected first, in a MATERIALIZED CTE the
+ * planner cannot fold back into an ordered index scan, and every one of them is ranked.
+ * The result is the true top-k of the scope, whatever else the table holds.
+ *
+ * It reads every embedding of the scope, so the caller uses it only below a bound
+ * (`EXACT_SCOPE_MAX_CHUNKS` in vector-retriever.ts).
+ */
+export function buildScopedExactRetrieveSql(p: RetrieveSqlPlaceholders): string {
+  const whereClause = composeWhere(p.wherePh, p.collPh, p.wsPh);
+  return `
+        WITH scoped AS MATERIALIZED (
+          SELECT e.chunk_id, e.vector <=> ${p.vecPh}::vector AS distance
+          FROM embeddings e
+            JOIN chunks c ON c.id = e.chunk_id
+            JOIN documents d ON d.id = c.document_id
+          ${whereClause}
+        ),
+        nearest AS (
+          SELECT chunk_id, distance
+          FROM scoped
+          ORDER BY distance ASC, chunk_id ASC
+          LIMIT ${p.limitPh}
+        )
+        SELECT
+          c.id,
+          c.text,
+          c.index,
+          c.metadata,
+          c.content_type,
+          c.media_track,
+          c.document_id,
+          c.created_at,
+          d.name AS document_name,
+          d.metadata AS document_metadata,
+          1 - n.distance AS score
+        FROM nearest n
+          JOIN chunks c ON c.id = n.chunk_id
+          JOIN documents d ON d.id = c.document_id
+        ORDER BY n.distance ASC, c.id ASC
+      `;
+}
+
+export interface ScopeProbeSqlPlaceholders {
+  collPh?: string | undefined;
+  wsPh?: string | undefined;
+  /** `$N` literal for the number of chunks at which the probe stops counting. */
+  limitPh: string;
+}
+
+/**
+ * Count the chunks of a scope, stopping at a limit: the caller only needs to know whether
+ * the scope is small enough to rank exactly. The metadata filter is left out, so the
+ * count is an upper bound and the probe stays on the chunks table and its indexes.
+ */
+export function buildScopeProbeSql(p: ScopeProbeSqlPlaceholders): string {
+  const whereClause = composeWhere('', p.collPh, p.wsPh);
+  return `
+        SELECT count(*) AS scope_chunks
+        FROM (
+          SELECT 1
+          FROM chunks c
+          ${whereClause}
+          LIMIT ${p.limitPh}
+        ) bounded
+      `;
+}
+
 function composeWhere(wherePh: string, collPh?: string, wsPh?: string): string {
   const parts: string[] = [];
   if (wherePh.length > 0) parts.push(wherePh);

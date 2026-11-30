@@ -211,6 +211,50 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     }
   });
 
+  // The HNSW index returns the nearest rows of the whole table and the scope is applied
+  // after. A small collection beside a large one then gets fewer rows than it holds, or
+  // none. `enable_sort = off` makes the planner take that index plan here, as it would on
+  // its own with other statistics.
+  it('a small collection keeps its nearest chunks beside a large one', { timeout: 120_000 }, async () => {
+    const pool = await getPool();
+    await ensureHnswIndex(pool);
+    const large = makeCollectionRow();
+    const small = makeCollectionRow();
+    const largeDoc = makeDocumentRow(large['id'] as string);
+    const smallDoc = makeDocumentRow(small['id'] as string);
+    const largeChunks = Array.from({ length: 1500 }, (_, i) =>
+      makeChunkRow(largeDoc['id'] as string, large['id'] as string, i, `large corpus passage ${i}`),
+    );
+    const smallChunks = Array.from({ length: 8 }, (_, i) =>
+      makeChunkRow(smallDoc['id'] as string, small['id'] as string, i, `small corpus passage ${i}`),
+    );
+    await seedCorpus(pool, [large, small], [largeDoc, smallDoc], [...largeChunks, ...smallChunks]);
+    await pool.query('ANALYZE chunks');
+    await pool.query('ANALYZE embeddings');
+
+    const client = await pool.connect();
+    try {
+      await client.query('SET enable_sort = off');
+      const r = createVectorRetriever({
+        pool: client as unknown as Awaited<ReturnType<typeof getPool>>,
+        embedder: stubEmbedder,
+      });
+      const params = RetrieveParamsSchema.parse({
+        query: 'a question about anything',
+        top_k: 8,
+        collection: small['id'],
+      });
+
+      const out = await r.retrieve(params);
+
+      expect(out).toHaveLength(8);
+      expect(new Set(out.map((c) => c.document_id))).toEqual(new Set([smallDoc['id']]));
+    } finally {
+      await client.query('RESET enable_sort');
+      client.release();
+    }
+  });
+
   it('integration_cross_collection_isolation_real_pgvector — collection scope', async () => {
     const pool = await getPool();
     const collA = makeCollectionRow();

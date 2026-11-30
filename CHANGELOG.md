@@ -11,6 +11,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **BREAKING**: every environment variable is `LOOPRAG_*` now (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the prefix used before the rename is no longer read. The compose defaults for database, user and volumes are `looprag`, and the crawler identifies itself as `LoopRagBot`. A deployment has to rename its variables before it upgrades.
 
 ### Fixed
+- **A collection or workspace with up to 10,000 chunks always gets its true nearest chunks (#267).** The vector retriever filtered and ordered in one statement, and when PostgreSQL served the order from the HNSW index, a small scope in a table shared with larger ones could get fewer chunks than it held, or none. The retriever now counts the scope first and, up to that size, ranks every chunk of it exactly. Larger scopes still go through the index. Each retrieval runs one more statement, a bounded count on `chunks`.
 - `docker-compose.deploy.yml` pulls `ghcr.io/getloopscale/looprag:develop`, the image the publish workflow pushes. It named `ghcr.io/getloopscale/loop-rag`, which is the repository and not an image, so a host following the file never found one.
 
 ### Security

@@ -28,7 +28,11 @@ import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
 import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 
-import { buildRetrieveSql } from './_internal/build-retrieve-sql.js';
+import {
+  buildRetrieveSql,
+  buildScopeProbeSql,
+  buildScopedExactRetrieveSql,
+} from './_internal/build-retrieve-sql.js';
 import { capChunksPerDocument } from './_internal/cap-per-document.js';
 import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';
@@ -60,6 +64,17 @@ export const RECENCY_DECAY_DEFAULT = 0.004;
  */
 export const RETRIEVAL_POOL_FANOUT = 5;
 export const RETRIEVAL_POOL_MAX = 200;
+
+/**
+ * The largest scope, in chunks, that is ranked exactly instead of through the HNSW index.
+ *
+ * Below it a request gets the true top-k of its collection or workspace, which the index
+ * cannot promise in a table shared with others: it ranks the whole table and the scope
+ * filters what it returned. The exact ranking reads every embedding of the scope; on
+ * PostgreSQL 19.0 with pgvector 0.8.7 and row security on, that took 3 ms for 100 chunks
+ * and 770 ms for 40,000 (measured 2026-11-30), so this bound costs about 200 ms at worst.
+ */
+export const EXACT_SCOPE_MAX_CHUNKS = 10_000;
 
 interface RawRetrievalRow {
   id: string;
@@ -150,13 +165,11 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
           ? Math.min(params.top_k * RETRIEVAL_POOL_FANOUT, RETRIEVAL_POOL_MAX)
           : params.top_k;
       const limitPh = builder.bind(fetchLimit);
-      const sql = buildRetrieveSql({
-        vecPh,
-        wherePh: filterRes.where,
-        collPh,
-        wsPh,
-        limitPh,
-      });
+      const placeholders = { vecPh, wherePh: filterRes.where, collPh, wsPh, limitPh };
+      const scopeIsSmall = await scopeFitsExactRanking(pool, params.collection, params.workspaceId);
+      const sql = scopeIsSmall
+        ? buildScopedExactRetrieveSql(placeholders)
+        : buildRetrieveSql(placeholders);
 
       const result = await pool.query<RawRetrievalRow>(sql, builder.getParams());
 
@@ -181,6 +194,32 @@ export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
       return recencyOn || capOn ? chunks.slice(0, params.top_k) : chunks;
     },
   };
+}
+
+/** Whether the request's scope holds few enough chunks to be ranked exactly. */
+async function scopeFitsExactRanking(
+  pool: VectorRetrieverOptions['pool'],
+  collection: string | undefined,
+  workspaceId: string | undefined,
+): Promise<boolean> {
+  const builder = new ParamBuilder();
+  const collPh = collection !== undefined ? builder.bind(collection) : undefined;
+  const wsPh = workspaceId !== undefined ? builder.bind(workspaceId) : undefined;
+  const limitPh = builder.bind(EXACT_SCOPE_MAX_CHUNKS + 1);
+  const result = await pool.query<{ scope_chunks: string | number }>(
+    buildScopeProbeSql({ collPh, wsPh, limitPh }),
+    builder.getParams(),
+  );
+  // count(*) is a bigint, which the driver hands over as text.
+  const scopeChunks = Number(result.rows[0]?.scope_chunks);
+  if (!Number.isInteger(scopeChunks)) {
+    throw new RetrieverError('scope probe returned no chunk count', null, {
+      collection: collection ?? null,
+      workspace_id: workspaceId ?? null,
+      rows: result.rows.length,
+    });
+  }
+  return scopeChunks <= EXACT_SCOPE_MAX_CHUNKS;
 }
 
 function mapRow(row: RawRetrievalRow): ScoredChunk {
