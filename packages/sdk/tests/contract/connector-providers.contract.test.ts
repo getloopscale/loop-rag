@@ -82,7 +82,7 @@ describe('SDK exposes the connector registry as a value', () => {
     const emitted = listFilesRecursive(join(PKG_ROOT, 'dist'), (f) => f.endsWith('.js'));
     expect(emitted.length).toBeGreaterThan(0);
 
-    const offenders = emitted.filter((file) => /['"]loopscale\/rag(\/|['"])/u.test(readFileSync(file, 'utf8')));
+    const offenders = emitted.filter((file) => /['"]looprag(\/|['"])/u.test(readFileSync(file, 'utf8')));
     expect(offenders).toEqual([]);
   });
 });
