@@ -17,7 +17,7 @@ rows via the `type` breakdown.
 ## Counts
 
 Measured against the local development Postgres
-(`docker compose` service `pgvector`, container `therag_pgvector`, database `therag`)
+(`docker compose` service `pgvector`, container `looprag_pgvector`, database `looprag`)
 on 2026-07-26:
 
 | Table | Rows |
@@ -35,9 +35,9 @@ split between `type='wiki_page'` (wiki-written) and any other value (GraphRAG-wr
 Reproduce:
 
 ```sh
-docker exec therag_pgvector psql -U therag -d therag -At -c \
+docker exec looprag_pgvector psql -U looprag -d looprag -At -c \
   "SELECT count(*) FROM graph_entities"        # repeat per table
-docker exec therag_pgvector psql -U therag -d therag -At -F'|' -c \
+docker exec looprag_pgvector psql -U looprag -d looprag -At -F'|' -c \
   "SELECT COALESCE(type,'<null>'), count(*) FROM graph_entities GROUP BY 1 ORDER BY 2 DESC"
 ```
 

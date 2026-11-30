@@ -7,8 +7,8 @@
  *     node_modules/.bin/tsx src/migrate.ts                     (working dir /app/packages/api)
  *     node_modules/.bin/tsx src/migrate.ts --baseline <tag>    (once, to adopt a legacy DB)
  *
- * It connects as the SCHEMA OWNER, read from `LOOPKNOWLEDGE_MIGRATE_PG_URI` (falling back to
- * `LOOPKNOWLEDGE_PG_URI` where one role does everything, as in local development), and runs,
+ * It connects as the SCHEMA OWNER, read from `LOOPRAG_MIGRATE_PG_URI` (falling back to
+ * `LOOPRAG_PG_URI` where one role does everything, as in local development), and runs,
  * under one advisory lock:
  *
  *   1. the SQL migrations, tracked and each in its own transaction (`looprag/migrator`);
@@ -33,8 +33,8 @@ import { ensureQueues } from './server/queue/queue.js';
 import { createJsonLogger, type Logger } from './server/shared/logger.js';
 import { redactUri } from './server.js';
 
-export const MIGRATE_PG_URI_VARIABLE = 'LOOPKNOWLEDGE_MIGRATE_PG_URI';
-const FALLBACK_PG_URI_VARIABLE = 'LOOPKNOWLEDGE_PG_URI';
+export const MIGRATE_PG_URI_VARIABLE = 'LOOPRAG_MIGRATE_PG_URI';
+const FALLBACK_PG_URI_VARIABLE = 'LOOPRAG_PG_URI';
 /** Schemas the request and worker roles read and write. */
 const GRANTED_SCHEMAS = ['public', 'pgboss'] as const;
 

@@ -178,9 +178,9 @@ describe('default-site scopes (M10 T3.2 — two-axis, least privilege)', () => {
     expect(captured?.scopes).not.toContain('rag:platform-admin');
   });
 
-  it('dev-mode default Principal (auth disabled — LOOPKNOWLEDGE_API_KEY unset) carries RAG_DATA_SCOPES, no admin', async () => {
-    const saved = process.env['LOOPKNOWLEDGE_API_KEY'];
-    delete process.env['LOOPKNOWLEDGE_API_KEY']; // force the auth-disabled dev-mode branch
+  it('dev-mode default Principal (auth disabled — LOOPRAG_API_KEY unset) carries RAG_DATA_SCOPES, no admin', async () => {
+    const saved = process.env['LOOPRAG_API_KEY'];
+    delete process.env['LOOPRAG_API_KEY']; // force the auth-disabled dev-mode branch
     try {
       const app = new Hono();
       let captured: Principal | undefined;
@@ -194,8 +194,8 @@ describe('default-site scopes (M10 T3.2 — two-axis, least privilege)', () => {
       expect(captured?.scopes).not.toContain('rag:admin');
       expect(captured?.scopes).not.toContain('rag:platform-admin');
     } finally {
-      if (saved === undefined) delete process.env['LOOPKNOWLEDGE_API_KEY'];
-      else process.env['LOOPKNOWLEDGE_API_KEY'] = saved;
+      if (saved === undefined) delete process.env['LOOPRAG_API_KEY'];
+      else process.env['LOOPRAG_API_KEY'] = saved;
     }
   });
 });
@@ -216,15 +216,15 @@ describe('parseRequireCredentialEnv (M13 — strict true/1 only)', () => {
 });
 
 describe('bearerAuth fail-closed multi-tenant mode (M13)', () => {
-  /** Run body with LOOPKNOWLEDGE_API_KEY unset (the no-credential-config path). */
+  /** Run body with LOOPRAG_API_KEY unset (the no-credential-config path). */
   async function withoutApiKey(body: () => Promise<void>): Promise<void> {
-    const saved = process.env['LOOPKNOWLEDGE_API_KEY'];
-    delete process.env['LOOPKNOWLEDGE_API_KEY'];
+    const saved = process.env['LOOPRAG_API_KEY'];
+    delete process.env['LOOPRAG_API_KEY'];
     try {
       await body();
     } finally {
-      if (saved === undefined) delete process.env['LOOPKNOWLEDGE_API_KEY'];
-      else process.env['LOOPKNOWLEDGE_API_KEY'] = saved;
+      if (saved === undefined) delete process.env['LOOPRAG_API_KEY'];
+      else process.env['LOOPRAG_API_KEY'] = saved;
     }
   }
 
@@ -304,8 +304,8 @@ describe('bearerAuth fail-closed multi-tenant mode (M13)', () => {
 
   it('EC-1: an explicit opts.requireCredential=false overrides a truthy env (?? precedence)', async () => {
     await withoutApiKey(async () => {
-      const savedReq = process.env['LOOPKNOWLEDGE_REQUIRE_CREDENTIAL'];
-      process.env['LOOPKNOWLEDGE_REQUIRE_CREDENTIAL'] = 'true';
+      const savedReq = process.env['LOOPRAG_REQUIRE_CREDENTIAL'];
+      process.env['LOOPRAG_REQUIRE_CREDENTIAL'] = 'true';
       try {
         const app = new Hono();
         app.use('/v1/*', bearerAuth(undefined, { requireCredential: false }));
@@ -313,15 +313,15 @@ describe('bearerAuth fail-closed multi-tenant mode (M13)', () => {
         const res = await app.request('/v1/ping');
         expect(res.status).toBe(200); // explicit false wins over env 'true'
       } finally {
-        if (savedReq === undefined) delete process.env['LOOPKNOWLEDGE_REQUIRE_CREDENTIAL'];
-        else process.env['LOOPKNOWLEDGE_REQUIRE_CREDENTIAL'] = savedReq;
+        if (savedReq === undefined) delete process.env['LOOPRAG_REQUIRE_CREDENTIAL'];
+        else process.env['LOOPRAG_REQUIRE_CREDENTIAL'] = savedReq;
       }
     });
   });
 
-  it('EC-2: single-key mode (LOOPKNOWLEDGE_API_KEY set) + require → valid token 200, missing header → 401 unauthorized (NOT CREDENTIAL_REQUIRED)', async () => {
-    const saved = process.env['LOOPKNOWLEDGE_API_KEY'];
-    process.env['LOOPKNOWLEDGE_API_KEY'] = 'single-key-secret';
+  it('EC-2: single-key mode (LOOPRAG_API_KEY set) + require → valid token 200, missing header → 401 unauthorized (NOT CREDENTIAL_REQUIRED)', async () => {
+    const saved = process.env['LOOPRAG_API_KEY'];
+    process.env['LOOPRAG_API_KEY'] = 'single-key-secret';
     try {
       const app = new Hono();
       app.use('/v1/*', bearerAuth(undefined, { requireCredential: true }));
@@ -337,8 +337,8 @@ describe('bearerAuth fail-closed multi-tenant mode (M13)', () => {
       expect(body.code).toBeUndefined();
       expect(body.error).toBe('unauthorized');
     } finally {
-      if (saved === undefined) delete process.env['LOOPKNOWLEDGE_API_KEY'];
-      else process.env['LOOPKNOWLEDGE_API_KEY'] = saved;
+      if (saved === undefined) delete process.env['LOOPRAG_API_KEY'];
+      else process.env['LOOPRAG_API_KEY'] = saved;
     }
   });
 });

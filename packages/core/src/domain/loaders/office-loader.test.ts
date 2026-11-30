@@ -33,10 +33,10 @@ const ast = (content: OfficeNodeLike[], attachments: AttachmentFixture[] = []): 
 
 describe('createOfficeLoader (M3 T2.1 — hi-res tables + embedded images)', () => {
   it('yields text chunks for a text-only AST (regression — no contentType)', async () => {
-    const loader = createOfficeLoader({ parse: () => Promise.resolve(ast([para('LOOPKNOWLEDGE_FIXTURE_OK body')])) });
+    const loader = createOfficeLoader({ parse: () => Promise.resolve(ast([para('LOOPRAG_FIXTURE_OK body')])) });
     const chunks = await collect(loader, Buffer.from('fake-docx'));
     expect(chunks.length).toBeGreaterThanOrEqual(1);
-    expect(chunks[0]!.text).toContain('LOOPKNOWLEDGE_FIXTURE_OK');
+    expect(chunks[0]!.text).toContain('LOOPRAG_FIXTURE_OK');
     expect(chunks[0]!.meta.contentType).toBeUndefined();
   });
 

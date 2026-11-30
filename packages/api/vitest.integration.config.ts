@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 /**
  * Integration tests run looprag-api against a real Postgres +
  * pgvector container (docker-compose `pgvector` service). Tests are
- * gated by `LOOPKNOWLEDGE_PG_URI`: when absent, suites SKIP via
+ * gated by `LOOPRAG_PG_URI`: when absent, suites SKIP via
  * `describe.skipIf` at the file level. Mirror of
  * packages/rag/vitest.integration.config.ts.
  *

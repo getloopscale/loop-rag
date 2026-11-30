@@ -5,7 +5,7 @@
  * instead of 500-ing; and the ROLE PIN end-to-end — a minted key (`user_id=null`)
  * resolves through the REAL pg-verifier leftJoin to role `member`, so it is 403
  * on the `requireRole('admin')` management surface.
- * Skips when LOOPKNOWLEDGE_PG_URI absent.
+ * Skips when LOOPRAG_PG_URI absent.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 

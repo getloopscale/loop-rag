@@ -5,7 +5,7 @@
  * (tenant B cannot resolve tenant A's connection) and the OAuth refresh_token is
  * encrypted at rest. Reuses the workspace-scoped connections store unchanged.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

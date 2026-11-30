@@ -9,7 +9,7 @@
  * strategy-dispatching retriever (providers/retriever-selection.ts). The seeded
  * corpus uses distinctive terms ('solar', 'carbon', ...) so keyword FTS matches.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (describeIntegration skips otherwise).
+ * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
 import { createStubEmbedder } from 'looprag/embedders';
 import { afterAll, beforeEach, expect, it } from 'vitest';

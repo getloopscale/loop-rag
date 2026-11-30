@@ -6,7 +6,7 @@
  * refresh_token is encrypted at rest. Reuses the workspace-scoped connections store
  * unchanged — the provider changes, the isolation invariant does not.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

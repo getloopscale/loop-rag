@@ -2,7 +2,7 @@
  * R4.1 cross-cutting / r4-api-auth-baseline T1.2 — BearerAuthVerifier.
  *
  * Mirrors `loopmem` src/server/auth/bearer-verifier.ts verbatim.
- * Reads `LOOPKNOWLEDGE_API_KEY` from env with fail-closed semantics:
+ * Reads `LOOPRAG_API_KEY` from env with fail-closed semantics:
  *   undefined → auth disabled (alpha mode)
  *   empty/whitespace → fail-closed (every request 401)
  *   value → enforce bearer match
@@ -16,14 +16,14 @@ import type { AuthVerifier, Principal } from './auth-verifier.js';
 import { DEFAULT_OWNER_USER_ID, DEFAULT_WORKSPACE_ID } from './auth-verifier.js';
 import { RAG_DATA_SCOPES } from './scope-hierarchy.js';
 
-const LOOPKNOWLEDGE_API_KEY_ENV = 'LOOPKNOWLEDGE_API_KEY';
+const LOOPRAG_API_KEY_ENV = 'LOOPRAG_API_KEY';
 
 /**
  * Read the API key from env with fail-closed sentinel semantics.
  * @param env — process.env or override for testing.
  */
 export function readApiKey(env: Record<string, string | undefined> = process.env): string | undefined {
-  const raw = env[LOOPKNOWLEDGE_API_KEY_ENV];
+  const raw = env[LOOPRAG_API_KEY_ENV];
   if (raw === undefined) return undefined;
   if (raw.trim() === '') return '';
   return raw;
@@ -47,7 +47,7 @@ export class BearerAuthVerifier implements AuthVerifier {
   }
 
   /**
-   * r4-api-workspace-isolation: the legacy single `LOOPKNOWLEDGE_API_KEY` maps to the
+   * r4-api-workspace-isolation: the legacy single `LOOPRAG_API_KEY` maps to the
    * `"default"` workspace (compat bridge). A valid token → default workspace;
    * an invalid token → null (401 upstream).
    */

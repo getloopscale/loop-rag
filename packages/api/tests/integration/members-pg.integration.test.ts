@@ -8,7 +8,7 @@
  * `onConflictDoNothing` → 409 reason instead of a raw PK 500 (F-auth-4), the
  * soft-revoke `revoked_at` filter, and workspace scoping (cross-workspace → no-op).
  *
- * Suite skips when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite skips when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 

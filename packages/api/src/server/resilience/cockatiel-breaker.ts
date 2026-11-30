@@ -131,7 +131,7 @@ export function createCockatielBreaker(config: CockatielBreakerConfig): CircuitB
           // domain's typed error so no caller has to know `cockatiel` exists.
           report('rejected_by_breaker', Date.now() - startedAt);
           // review F-api-5: the cooldown the circuit was CONFIGURED with rides along, so
-          // `Retry-After` follows `LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS` instead of a constant.
+          // `Retry-After` follows `LOOPRAG_BREAKER_HALF_OPEN_MS` instead of a constant.
           // Rounded UP — telling a client to come back early is the failure mode that
           // amplifies load.
           throw new BreakerOpenError(

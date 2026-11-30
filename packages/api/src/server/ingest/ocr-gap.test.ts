@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { detectPdfOcrGap } from './ocr-gap.js';
 
-const ENV = 'LOOPKNOWLEDGE_OCR_GAP_CHARS_PER_PAGE';
+const ENV = 'LOOPRAG_OCR_GAP_CHARS_PER_PAGE';
 afterEach(() => {
   delete process.env[ENV];
 });
@@ -44,7 +44,7 @@ describe('detectPdfOcrGap (#103 T0.1)', () => {
     expect(gap).toBe(false);
   });
 
-  it('honors the LOOPKNOWLEDGE_OCR_GAP_CHARS_PER_PAGE override', async () => {
+  it('honors the LOOPRAG_OCR_GAP_CHARS_PER_PAGE override', async () => {
     // 50 chars over 1 page = 50 chars/page: flagged at the default 300, NOT flagged at 40.
     const input = { mime: 'application/pdf', buf: Buffer.from('x'), text: 'y'.repeat(50), pageCount: 1 } as const;
     expect(await detectPdfOcrGap(input)).toBe(true); // default 300

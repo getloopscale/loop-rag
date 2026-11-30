@@ -6,7 +6,7 @@
  * `createAnswerPipeline` wires the real streaming path from the injected
  * stub LlmProvider (which implements `generateStream`).
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (describeIntegration skips otherwise).
+ * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
 import { createStubEmbedder } from 'looprag/embedders';
 import type { LlmProvider, LlmDelta, Message } from 'looprag/llm-providers';

@@ -15,14 +15,14 @@ open, and binding v8-M8 to answer it.
 
 The thin path was built. It was never operated. Four roadmaps after the substrate landed:
 
-- `LOOPKNOWLEDGE_GRAPH_EXTRACTION` — the flag that makes the substrate non-empty — is set in **zero
+- `LOOPRAG_GRAPH_EXTRACTION` — the flag that makes the substrate non-empty — is set in **zero
   deployments and zero CI jobs** (`ROADMAP-v9.md:199`). The gate never opens.
 - Consequently `strategy:'graph'` and `strategy:'global'` reach `graphWithVectorFallback`
   (`packages/api/src/server/providers/retriever-selection.ts:75-99`), which catches the empty result
   and silently re-issues the query as `strategy:'vector'`. The public contract advertises five
   retrieval strategies; three of them do anything.
-- The unexecuted capability nonetheless carries: **9 environment flags** (7 × `LOOPKNOWLEDGE_GRAPH_*`,
-  2 × `LOOPKNOWLEDGE_QUERY_ROUTER*`), **6 database tables**, **4 declared dependencies**
+- The unexecuted capability nonetheless carries: **9 environment flags** (7 × `LOOPRAG_GRAPH_*`,
+  2 × `LOOPRAG_QUERY_ROUTER*`), **6 database tables**, **4 declared dependencies**
   (`graphology`, `graphology-communities-louvain`, `seedrandom`, `@types/seedrandom`), roughly
   **2,100 lines** of unreachable production code, an eval family, and six live dogfood scenarios.
 - The only answer-shaped metric ever taken still favours vector: v7-M7 `recall_at_k` measured

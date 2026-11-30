@@ -13,7 +13,7 @@
  * the new status, fires controller.abort(), and the embedder receives
  * the abort signal.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI.
+ * Gated by LOOPRAG_PG_URI.
  */
 import { beforeEach, afterAll, expect, it, vi } from 'vitest';
 

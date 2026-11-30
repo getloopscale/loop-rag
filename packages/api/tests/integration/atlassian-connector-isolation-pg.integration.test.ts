@@ -8,7 +8,7 @@
  * unchanged, so this is the regression proof that the M18 two-provider-id refresh axis did
  * not weaken isolation or the fail-closed vault gate.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

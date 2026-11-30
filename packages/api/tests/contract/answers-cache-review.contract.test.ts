@@ -122,7 +122,7 @@ describe('POST /v1/answers — M9 review absorption', () => {
 
   it('H5: semantic cache OFF by default — a similar (not exact) query still computes', async () => {
     const { pipeline, answer } = spyPipeline();
-    // No semanticEmbedder passed (LOOPKNOWLEDGE_SEMANTIC_CACHE unset) → semantic OFF.
+    // No semanticEmbedder passed (LOOPRAG_SEMANTIC_CACHE unset) → semantic OFF.
     const app = createApp({ collectionsRepository: collectionsRepo, pipeline, cache: createMemoryCache() });
     await app.request('/v1/answers', ask({ question: 'what is loopscale?', collection_id: colId, top_k: 5 }));
     await app.request('/v1/answers', ask({ question: 'what is loopscale??', collection_id: colId, top_k: 5 }));
@@ -138,7 +138,7 @@ describe('POST /v1/answers — semantic cache ON (review H5)', () => {
   beforeEach(async () => {
     collectionsRepo = createInMemoryCollectionsRepository();
     colId = (await collectionsRepo.create('default', { name: 'c', metadata: {} })).id;
-    vi.stubEnv('LOOPKNOWLEDGE_SEMANTIC_CACHE', 'on');
+    vi.stubEnv('LOOPRAG_SEMANTIC_CACHE', 'on');
   });
 
   it('a near-identical query is served from the semantic cache (pipeline runs once)', async () => {

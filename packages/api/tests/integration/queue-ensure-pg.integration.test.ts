@@ -12,7 +12,7 @@
  * deterministic, environment-independent contract is the POSITIVE one: after
  * ensureQueues the queues exist and the send lands.
  *
- * Skips when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Skips when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import PgBoss from 'pg-boss';
 import { afterAll, beforeAll, expect, it } from 'vitest';

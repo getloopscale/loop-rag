@@ -95,7 +95,7 @@ export const AnswerRequestSchema = z
     corrective: z.boolean().default(false),
     // M3 crag-web-fallback: opt-in web-search fallback on a genuine corpus-miss.
     // Default false. Requires `corrective: true` (it is the corpus-miss branch of
-    // the corrective flow) AND a server-configured LOOPKNOWLEDGE_TAVILY_API_KEY.
+    // the corrective flow) AND a server-configured LOOPRAG_TAVILY_API_KEY.
     corrective_web_fallback: z.boolean().default(false),
     // M10 (T1.3/T2.3): activated retrieval knobs, identical to /v1/retrievals.
     recency_bias: z.boolean().default(false),
@@ -113,7 +113,7 @@ export interface AnswersRoutesDeps {
   /** M9 caching layer: exact answer cache. When absent OR a no-op cache,
    * every request runs the pipeline (today's behavior). */
   readonly cache?: Cache;
-  /** M9 semantic cache (ADR D3): present ONLY when LOOPKNOWLEDGE_SEMANTIC_CACHE=on.
+  /** M9 semantic cache (ADR D3): present ONLY when LOOPRAG_SEMANTIC_CACHE=on.
    * When set, an exact-cache miss falls through to a cosine-similarity lookup
    * over prior cached answers in the same (workspace, collection, epoch)
    * namespace. OFF by default (absent). */
@@ -165,14 +165,14 @@ export const answersRouteDefs = [
     method: 'post', path: '/v1/answers', security: [{ bearerAuth: [] }], tags: ['answers'],
     request: { body: { content: { 'application/json': { schema: oz.object({ question: oz.string(), collection_id: oz.string(), strategy: oz.enum(['vector', 'keyword', 'hybrid']).optional().openapi({ description: "Retriever selection on the ask path (vector/keyword/hybrid). Default vector. 'graph' and 'global' were REMOVED in v9-M2 (ADR 0009); sending either returns 422 naming the removal." }), top_k: oz.number().optional(), rerank: oz.boolean().optional(), rerank_top_n: oz.number().optional(), self_check: oz.boolean().optional(), corrective: oz.boolean().optional(), corrective_web_fallback: oz.boolean().optional(), recency_bias: oz.boolean().optional().openapi({ description: 'M10: bias retrieval toward recently-ingested chunks. Default false.' }), max_chunks_per_document: oz.number().optional().openapi({ description: 'M10: cap chunks per document (1..50).' }) }) } } } },
     responses: {
-      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPKNOWLEDGE_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPKNOWLEDGE_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
+      200: { description: 'RAG answer. When `rerank=true`, retrieved chunks are reordered by the configured reranker (`rerank_score` populated) before answer synthesis; the chunk `score` field remains the pre-rerank retrieval score. NOTE: the deployment-default reranker is a passthrough stub (identity order — sets `rerank_score = score`); a real cross-encoder reorders only when the server is started with `LOOPRAG_RERANKER=local`. When `self_check=true`, the response `confidence` field is populated (`high` = grounded on first try, `medium` = grounded after one corrective regeneration, `low` = still ungrounded); a grader failure leaves `confidence` absent (fail-soft). When `corrective=true` (CRAG), an irrelevant retrieval triggers one query-rewrite + re-retrieve before answer synthesis (fail-soft: keeps the original chunks if the rewrite finds nothing). When `corrective_web_fallback=true` (requires `corrective=true` AND a server-configured `LOOPRAG_TAVILY_API_KEY`), a genuine corpus-miss (rewrite + re-retrieve still finds nothing) falls back to a Tavily web search; web-sourced chunks carry `metadata.source="web"` and `document_name`=the source URL (fail-soft: keeps the corpus result on any web failure).', content: { 'application/json': { schema: oz.object({}).passthrough() } } },
       400: { description: 'Empty question / invalid JSON', content: { 'application/json': { schema: oaErr } } },
       404: { description: 'Collection not found', content: { 'application/json': { schema: oaErr } } },
       408: { description: 'The client disconnected before the answer was ready (v9-M3 T0.2). Upstream provider work is cancelled; the body is empty because there is no longer a caller to read it.' },
       422: { description: 'Validation error', content: { 'application/json': { schema: oaErr } } },
       429: { description: 'The circuit breaker for the answering LLM provider is OPEN, so the call was SHED — the provider was never contacted (v9-M3 T2.2, ADR D2/D3). Scoped to `(provider, workspace)`, so another tenant is unaffected. A 4xx rather than a 5xx on purpose: nothing broke here, and a client library retrying a 5xx immediately would resend exactly the traffic being shed. Back off and retry after `Retry-After` seconds. Body carries `provider` and `state`.', content: { 'application/json': { schema: oaErr } } },
       503: { description: 'LLM / embedder / retrieval infra unavailable', content: { 'application/json': { schema: oaErr } } },
-      504: { description: 'The absolute request deadline elapsed before the answer completed (v9-M3 T0.2, ADR D1). Distinct from 503: the provider did not fail, it did not finish in time. Upstream work is cancelled. The ceiling is `LOOPKNOWLEDGE_ANSWER_DEADLINE_MS` (default 300000 ms); the response echoes it as `deadline_ms`.', content: { 'application/json': { schema: oaErr } } },
+      504: { description: 'The absolute request deadline elapsed before the answer completed (v9-M3 T0.2, ADR D1). Distinct from 503: the provider did not fail, it did not finish in time. Upstream work is cancelled. The ceiling is `LOOPRAG_ANSWER_DEADLINE_MS` (default 300000 ms); the response echoes it as `deadline_ms`.', content: { 'application/json': { schema: oaErr } } },
     },
   }),
 ];
@@ -321,7 +321,7 @@ export function registerAnswersRoutes(
         }
       }
 
-      // M9 semantic cache (D3, OFF unless LOOPKNOWLEDGE_SEMANTIC_CACHE=on): after an
+      // M9 semantic cache (D3, OFF unless LOOPRAG_SEMANTIC_CACHE=on): after an
       // exact miss, embed the normalized query and reuse a cosine-similar cached
       // answer in the SAME (workspace, collection, epoch) namespace (EC-6).
       // Review DC-MEDIUM: the namespace ALSO discriminates the answer-affecting

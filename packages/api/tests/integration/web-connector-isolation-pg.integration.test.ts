@@ -7,7 +7,7 @@
  * WITHOUT a vault. Mirrors `s3-connector-isolation-pg` — the store is reused unchanged,
  * so this is the regression proof that the M16 no-credential seam did not weaken isolation.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 

@@ -26,8 +26,8 @@ The server reads two environment variables (env only — never passed as tool ar
 
 | Variable | Required | Default |
 |---|---|---|
-| `LOOPKNOWLEDGE_API_KEY` | **yes** | — (the server refuses to start without it) |
-| `LOOPKNOWLEDGE_API_URL` | no | the SDK's `DEFAULT_BASE_URL` |
+| `LOOPRAG_API_KEY` | **yes** | — (the server refuses to start without it) |
+| `LOOPRAG_API_URL` | no | the SDK's `DEFAULT_BASE_URL` |
 
 ## Quickstart
 
@@ -36,7 +36,7 @@ The server reads two environment variables (env only — never passed as tool ar
 pnpm --filter looprag-mcp build
 
 # Copy the example config and fill in your key
-cp .mcp.json.example .mcp.json   # then edit env.LOOPKNOWLEDGE_API_KEY
+cp .mcp.json.example .mcp.json   # then edit env.LOOPRAG_API_KEY
 ```
 
 `.mcp.json` (Claude Code / Desktop):
@@ -48,8 +48,8 @@ cp .mcp.json.example .mcp.json   # then edit env.LOOPKNOWLEDGE_API_KEY
       "command": "node",
       "args": ["packages/mcp/dist/index.js"],
       "env": {
-        "LOOPKNOWLEDGE_API_URL": "http://localhost:8787",
-        "LOOPKNOWLEDGE_API_KEY": "your-key"
+        "LOOPRAG_API_URL": "http://localhost:8787",
+        "LOOPRAG_API_KEY": "your-key"
       }
     }
   }
@@ -83,7 +83,7 @@ command: ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", 
 | `LOOPMCP_SCOPES_SUPPORTED` | no | Comma-separated, advertised in the metadata document |
 | `LOOPMCP_REQUIRED_SCOPES` | no | Comma-separated; a token missing one answers 403 `insufficient_scope` |
 | `LOOPMCP_TLS_TERMINATED_UPSTREAM` | no | `true` to bind plain HTTP off localhost behind a gateway or mesh that terminates TLS |
-| `LOOPKNOWLEDGE_PG_URI` | **yes** | The request role (`rag_app`), exactly as for the API server |
+| `LOOPRAG_PG_URI` | **yes** | The request role (`rag_app`), exactly as for the API server |
 
 Every request needs `Authorization: Bearer <access token>` — RS256, `kid` present, issued by
 `LOOPSCALE_OAUTH_ISSUER`, audience containing `LOOPMCP_RESOURCE`, a non-empty `tenant_id`. A missing

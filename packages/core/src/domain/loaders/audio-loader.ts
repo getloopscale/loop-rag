@@ -22,7 +22,7 @@ import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 export interface AudioLoaderOptions {
   /** Buffer → transcript (+ optional segments). Injected in tests. Default
    * self-builds the OpenAI Whisper provider from env (OPENAI_API_KEY /
-   * LOOPKNOWLEDGE_TRANSCRIPTION_MODEL) and calls it. */
+   * LOOPRAG_TRANSCRIPTION_MODEL) and calls it. */
   transcribe?: (
     input: Buffer,
   ) => Promise<{ text: string; segments?: TranscriptSegment[] }>;

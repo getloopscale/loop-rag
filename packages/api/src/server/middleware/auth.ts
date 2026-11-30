@@ -145,7 +145,7 @@ export function requireScopeOnPrincipal(required: RagScope): MiddlewareHandler {
 }
 
 /**
- * M13 edge-fail-closed — parse `LOOPKNOWLEDGE_REQUIRE_CREDENTIAL`. Only the literal
+ * M13 edge-fail-closed — parse `LOOPRAG_REQUIRE_CREDENTIAL`. Only the literal
  * `"true"` (case-insensitive) or `"1"` (trimmed) enable fail-closed multi-tenant
  * mode; everything else (incl. `"false"`, `"0"`, `"yes"`, empty, whitespace,
  * unset) leaves the legacy single-tenant dev-default. Copied from loopmem
@@ -177,12 +177,12 @@ function describeResolutionFailure(err: unknown): Record<string, string> {
  * Build the bearer-auth middleware.
  *
  * @param verifier — optional override for testing or future auth impls.
- *   When omitted, constructs a BearerAuthVerifier from LOOPKNOWLEDGE_API_KEY env.
- *   When LOOPKNOWLEDGE_API_KEY is undefined → middleware passes through (auth disabled).
+ *   When omitted, constructs a BearerAuthVerifier from LOOPRAG_API_KEY env.
+ *   When LOOPRAG_API_KEY is undefined → middleware passes through (auth disabled).
  * @param opts.requireCredential — M13 fail-closed multi-tenant mode. When true,
  *   a no-credential-configured request returns 401 instead of collapsing to the
  *   privileged default owner Principal (invariant #5). Defaults from
- *   `LOOPKNOWLEDGE_REQUIRE_CREDENTIAL` (read once at construction — hoisted); pass
+ *   `LOOPRAG_REQUIRE_CREDENTIAL` (read once at construction — hoisted); pass
  *   explicitly for deterministic tests (an explicit `false` overrides the env).
  * @param opts.logger — where a credential-resolution failure is reported before the
  *   middleware answers 503 (issue #241). Defaults to the JSON stdout logger.
@@ -192,7 +192,7 @@ export function bearerAuth(
   opts: { readonly requireCredential?: boolean; readonly logger?: Logger } = {},
 ): MiddlewareHandler {
   const requireCredential =
-    opts.requireCredential ?? parseRequireCredentialEnv(process.env['LOOPKNOWLEDGE_REQUIRE_CREDENTIAL']);
+    opts.requireCredential ?? parseRequireCredentialEnv(process.env['LOOPRAG_REQUIRE_CREDENTIAL']);
   const logger = opts.logger ?? createJsonLogger();
   return async (c, next): Promise<void | Response> => {
     // Auth-exempt paths skip auth even when enabled (healthz/openapi stay public,

@@ -46,20 +46,20 @@ const OK_HTML = { status: 200, headers: { 'content-type': 'text/html' }, body: '
 describe('createRobotsChecker', () => {
   it('test_robots_2xx_honored', async () => {
     const rawFetch = fakeFetch(() => ({ status: 200, headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nDisallow: /private' }));
-    const robots = await createRobotsChecker('https://example.com', 'LoopKnowledgeBot', { rawFetch });
+    const robots = await createRobotsChecker('https://example.com', 'LoopRagBot', { rawFetch });
     expect(robots.isAllowed('https://example.com/public')).toBe(true);
     expect(robots.isAllowed('https://example.com/private/secret')).toBe(false);
   });
 
   it('test_robots_404_allow_all', async () => {
     const rawFetch = fakeFetch(() => ({ status: 404, headers: {}, body: '' }));
-    const robots = await createRobotsChecker('https://example.com', 'LoopKnowledgeBot', { rawFetch });
+    const robots = await createRobotsChecker('https://example.com', 'LoopRagBot', { rawFetch });
     expect(robots.isAllowed('https://example.com/anything')).toBe(true);
   });
 
   it('test_robots_5xx_disallow_all (conservative)', async () => {
     const rawFetch = fakeFetch(() => ({ status: 503, headers: {}, body: '' }));
-    const robots = await createRobotsChecker('https://example.com', 'LoopKnowledgeBot', { rawFetch });
+    const robots = await createRobotsChecker('https://example.com', 'LoopRagBot', { rawFetch });
     expect(robots.isAllowed('https://example.com/anything')).toBe(false);
   });
 });
@@ -175,13 +175,13 @@ describe('pinPublicIp (the production undici SSRF-pinning callback)', () => {
 describe('createRobotsChecker — SSRF guard + fetch-throws', () => {
   it('a robots fetch that throws → conservative disallow-all', async () => {
     const rawFetch = vi.fn(async () => { throw new Error('network down'); }) as unknown as RawFetch;
-    const robots = await createRobotsChecker('https://example.com', 'LoopKnowledgeBot', { rawFetch, resolve: async () => [{ address: '8.8.8.8' }] });
+    const robots = await createRobotsChecker('https://example.com', 'LoopRagBot', { rawFetch, resolve: async () => [{ address: '8.8.8.8' }] });
     expect(robots.isAllowed('https://example.com/x')).toBe(false);
   });
 
   it('a robots origin resolving to a private IP → guarded → conservative disallow-all', async () => {
     const rawFetch = fakeFetch(() => ({ status: 200, headers: {}, body: 'User-agent: *\nAllow: /' }));
-    const robots = await createRobotsChecker('http://internal.test', 'LoopKnowledgeBot', { rawFetch, resolve: async () => [{ address: '10.0.0.1' }] });
+    const robots = await createRobotsChecker('http://internal.test', 'LoopRagBot', { rawFetch, resolve: async () => [{ address: '10.0.0.1' }] });
     expect(robots.isAllowed('http://internal.test/x')).toBe(false); // guard blocked → disallow
   });
 });

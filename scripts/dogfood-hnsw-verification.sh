@@ -10,7 +10,7 @@
 # container — proving the fixes are not just present in source but
 # also actually pass at runtime (F-4 behavioral gate).
 #
-# LOOPKNOWLEDGE_PG_URI MUST be set; we do NOT silent-skip — the whole point
+# LOOPRAG_PG_URI MUST be set; we do NOT silent-skip — the whole point
 # of F-4 is to be behavioral, not grep-only.
 
 set -euo pipefail
@@ -18,8 +18,8 @@ set -euo pipefail
 EVIDENCE=".claude/knowledge-base/dogfood/evidence/r1-4-x-2-hnsw-test-hardening.json"
 mkdir -p "$(dirname "$EVIDENCE")"
 
-if [ -z "${LOOPKNOWLEDGE_PG_URI:-}" ]; then
-  echo "DOGFOOD FAIL: LOOPKNOWLEDGE_PG_URI not set — cannot run the behavioral HNSW test"
+if [ -z "${LOOPRAG_PG_URI:-}" ]; then
+  echo "DOGFOOD FAIL: LOOPRAG_PG_URI not set — cannot run the behavioral HNSW test"
   exit 1
 fi
 

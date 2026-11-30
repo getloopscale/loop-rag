@@ -94,12 +94,12 @@ describeIntegration('migrate command (loopscale#474)', () => {
     await admin.end();
   });
 
-  it('migrates the schema, installs the queues and grants the roles from LOOPKNOWLEDGE_MIGRATE_PG_URI', async () => {
+  it('migrates the schema, installs the queues and grants the roles from LOOPRAG_MIGRATE_PG_URI', async () => {
     await admin.query('CREATE ROLE rag_app NOLOGIN NOSUPERUSER NOBYPASSRLS');
     await admin.query('CREATE ROLE rag_worker NOLOGIN NOSUPERUSER NOBYPASSRLS');
     const db = await freshDatabase();
 
-    const run = await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) });
+    const run = await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) });
 
     expect(run.code, run.stdout + run.stderr).toBe(0);
     const tables = await query<{ present: boolean }>(
@@ -121,18 +121,18 @@ describeIntegration('migrate command (loopscale#474)', () => {
 
   it('exits 0 and applies nothing when run again on an up-to-date database', async () => {
     const db = await freshDatabase();
-    expect((await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) })).code).toBe(0);
+    expect((await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) })).code).toBe(0);
 
-    const again = await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) });
+    const again = await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) });
 
     expect(again.code, again.stdout + again.stderr).toBe(0);
     expect(again.stdout).toContain('"applied":[]');
   });
 
-  it('falls back to LOOPKNOWLEDGE_PG_URI when no separate migration connection is configured', async () => {
+  it('falls back to LOOPRAG_PG_URI when no separate migration connection is configured', async () => {
     const db = await freshDatabase();
 
-    const run = await runMigrate({ LOOPKNOWLEDGE_PG_URI: uriFor(db) });
+    const run = await runMigrate({ LOOPRAG_PG_URI: uriFor(db) });
 
     expect(run.code, run.stdout + run.stderr).toBe(0);
   });
@@ -141,7 +141,7 @@ describeIntegration('migrate command (loopscale#474)', () => {
     const run = await runMigrate({});
 
     expect(run.code).toBe(1);
-    expect(run.stdout).toContain('LOOPKNOWLEDGE_MIGRATE_PG_URI');
+    expect(run.stdout).toContain('LOOPRAG_MIGRATE_PG_URI');
   });
 
   it('exits 1 naming the migration that failed', async () => {
@@ -149,7 +149,7 @@ describeIntegration('migrate command (loopscale#474)', () => {
     const first = listMigrations()[0]?.tag ?? '';
     await query(db, 'CREATE TABLE collections (id text)');
 
-    const run = await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) });
+    const run = await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) });
 
     expect(run.code).toBe(1);
     expect(run.stdout).toContain(first);
@@ -163,8 +163,8 @@ describeIntegration('migrate command (loopscale#474)', () => {
     const through = all[all.length - 2] ?? '';
     await query(db, 'CREATE TABLE chunks (id text)');
 
-    const refused = await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) });
-    const baseline = await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) }, ['--baseline', through]);
+    const refused = await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) });
+    const baseline = await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) }, ['--baseline', through]);
 
     expect(refused.code).toBe(1);
     expect(refused.stdout).toContain('--baseline');
@@ -179,7 +179,7 @@ describeIntegration('migrate command (loopscale#474)', () => {
   it('refuses an unknown argument instead of migrating', async () => {
     const db = await freshDatabase();
 
-    const run = await runMigrate({ LOOPKNOWLEDGE_MIGRATE_PG_URI: uriFor(db) }, ['--basline', 'x']);
+    const run = await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(db) }, ['--basline', 'x']);
 
     expect(run.code).toBe(1);
     expect(run.stdout).toContain('--basline');

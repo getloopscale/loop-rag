@@ -1,7 +1,7 @@
 /**
  * ROADMAP-v3 M2 — proves the HNSW scale-bench harness measures a real recall/latency
  * curve against real pgvector (ANN vs exact-KNN), at small feasible scale. Gated on
- * LOOPKNOWLEDGE_PG_URI. The full-scale (1M/5M/10M) run is an operator task.
+ * LOOPRAG_PG_URI. The full-scale (1M/5M/10M) run is an operator task.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 

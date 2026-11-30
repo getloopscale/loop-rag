@@ -41,7 +41,7 @@ reporting (not something to paper over).
 
 ## Consumers
 
-- M4's gate driver ingests `graphrag-v6-real-corpus.json` (with `LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM=1`), then
+- M4's gate driver ingests `graphrag-v6-real-corpus.json` (with `LOOPRAG_GRAPH_EXTRACTION_LLM=1`), then
   runs the `graphrag-v6-real.json` cases through `runGlobalGate` (global vs hybrid+rerank vs
   graph-bounded) and `computeGateVerdict`.
 - The M3 `s018` dogfood scenario exercises a subset live over API/SDK/MCP and reports GQSR.

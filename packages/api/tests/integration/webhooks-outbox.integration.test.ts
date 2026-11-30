@@ -7,7 +7,7 @@
  *  - T6.1 crash-window: an orphan (recordDelivery succeeded, send never landed)
  *    is recovered by the reconciler (re-enqueued + enqueued_at stamped).
  *
- * Requires: LOOPKNOWLEDGE_PG_URI (real pgvector + pg-boss).
+ * Requires: LOOPRAG_PG_URI (real pgvector + pg-boss).
  */
 import { afterEach, beforeEach, expect, it } from 'vitest';
 

@@ -5,7 +5,7 @@
  * rerank_score, while rerank=false leaves order unchanged. The pipeline + retriever
  * run against real pgvector; only the reranker + LLM are deterministic stubs.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (describeIntegration skips otherwise).
+ * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
 import type { ScoredChunk } from 'looprag/contract/chunk';
 import { createStubEmbedder } from 'looprag/embedders';

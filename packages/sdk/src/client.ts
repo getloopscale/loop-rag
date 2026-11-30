@@ -53,7 +53,7 @@ export interface RequestOptions {
  * Default per-attempt request timeout, in ms.
  *
  * Deliberately GENEROUS, and aligned with the server's own `/v1/answers` ceiling
- * (`LOOPKNOWLEDGE_ANSWER_DEADLINE_MS`, default 300000): the SDK must not give up on a
+ * (`LOOPRAG_ANSWER_DEADLINE_MS`, default 300000): the SDK must not give up on a
  * request the API is still legitimately serving, and `/v1/answers` with
  * `self_check` / `corrective` enabled is by far the slowest call in the surface.
  * A deployment that lowers the server deadline should lower this too.

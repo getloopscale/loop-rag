@@ -15,11 +15,11 @@ const contained: RolePosture = {
 
 describe('requestRoleRefusal', () => {
   it('refuses a superuser request role and names the role to use instead', () => {
-    const refusal = requestRoleRefusal({ ...contained, role: 'therag', superuser: true });
+    const refusal = requestRoleRefusal({ ...contained, role: 'looprag', superuser: true });
 
-    expect(refusal).toContain('"therag"');
+    expect(refusal).toContain('"looprag"');
     expect(refusal).toContain('superuser');
-    expect(refusal).toContain('LOOPKNOWLEDGE_PG_URI');
+    expect(refusal).toContain('LOOPRAG_PG_URI');
     expect(refusal).toContain('rag_app');
   });
 
@@ -36,11 +36,11 @@ describe('requestRoleRefusal', () => {
 
 describe('workerRoleRefusal', () => {
   it('refuses a worker role that is not a member of rag_worker', () => {
-    const refusal = workerRoleRefusal({ ...contained, role: 'therag_owner' });
+    const refusal = workerRoleRefusal({ ...contained, role: 'looprag_owner' });
 
-    expect(refusal).toContain('"therag_owner"');
+    expect(refusal).toContain('"looprag_owner"');
     expect(refusal).toContain('rag_worker');
-    expect(refusal).toContain('LOOPKNOWLEDGE_PG_URI');
+    expect(refusal).toContain('LOOPRAG_PG_URI');
   });
 
   it('refuses a superuser worker role even when it is a member of rag_worker', () => {

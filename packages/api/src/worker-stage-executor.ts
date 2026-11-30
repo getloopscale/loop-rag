@@ -85,9 +85,9 @@ export interface BuildDefaultStageExecutorDeps {
 
 // Token-bucket singleton — shared across all jobs for the worker
 // process. Defaults match OpenAI text-embedding-3-small tier-1 (3000 RPM).
-// Operators override via env (LOOPKNOWLEDGE_EMBED_RPM, LOOPKNOWLEDGE_EMBED_BURST).
+// Operators override via env (LOOPRAG_EMBED_RPM, LOOPRAG_EMBED_BURST).
 //
-// F-inf-4 absorbed (review HIGH): a typo like LOOPKNOWLEDGE_EMBED_RPM=abc
+// F-inf-4 absorbed (review HIGH): a typo like LOOPRAG_EMBED_RPM=abc
 // previously produced NaN silently → token-bucket math breaks (no
 // rate limiting, OpenAI 429 storm). We now fail-fast at boot with a
 // precise error so operators fix the env before the worker accepts
@@ -125,7 +125,7 @@ function parsePositiveEnv(
  * embeddings batch settles in seconds; five minutes is a strict improvement over "none"
  * without pretending to be a calibrated number — no ingest latency distribution has been
  * measured yet, and claiming otherwise would be a Rule 3 violation. Override with
- * `LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS` so a wrong value is a config change, not a redeploy.
+ * `LOOPRAG_INGEST_EMBED_DEADLINE_MS` so a wrong value is a config change, not a redeploy.
  */
 const DEFAULT_INGEST_EMBED_DEADLINE_MS = 300_000; // 5 min
 
@@ -145,7 +145,7 @@ export class IngestStageDeadlineError extends Error {
   ) {
     super(
       `[worker] ${stage} stage ended by ${reason} after a ${deadlineMs}ms deadline; the ` +
-        'upstream call was abandoned. Tune with LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS.',
+        'upstream call was abandoned. Tune with LOOPRAG_INGEST_EMBED_DEADLINE_MS.',
     );
   }
 }
@@ -173,8 +173,8 @@ function rejectOnAbort(signal: AbortSignal, makeError: () => Error): { expired: 
 // ROADMAP-v8 M4 — exported so the worker can build ONE shared bucket at boot and inject it into
 // every per-job stage executor (keeping the embedding-rate ceiling shared, not multiplied per job).
 export function defaultBucket(env: NodeJS.ProcessEnv): TokenBucket {
-  const ratePerMinute = parsePositiveEnv(env, 'LOOPKNOWLEDGE_EMBED_RPM', 3000);
-  const burst = parsePositiveEnv(env, 'LOOPKNOWLEDGE_EMBED_BURST', 100);
+  const ratePerMinute = parsePositiveEnv(env, 'LOOPRAG_EMBED_RPM', 3000);
+  const burst = parsePositiveEnv(env, 'LOOPRAG_EMBED_BURST', 100);
   return createTokenBucket({ ratePerMinute, burst });
 }
 
@@ -188,7 +188,7 @@ export function buildDefaultStageExecutor(
   // boot with a message naming the variable, never mid-ingest (`parsePositiveEnv`).
   const embedDeadlineMs = parsePositiveEnv(
     deps.env,
-    'LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS',
+    'LOOPRAG_INGEST_EMBED_DEADLINE_MS',
     DEFAULT_INGEST_EMBED_DEADLINE_MS,
   );
   const loader = createTxtLoader();

@@ -130,7 +130,7 @@ describe('vendored build-publish', () => {
     const composeActive = activeLines(compose);
 
     // CM7/F3 — QUEM PROVISIONA O SEGREDO MUDOU. Enquanto o deploy era push, o job `deploy-dev`
-    // gravava o token no `.env` do host a partir de `secrets.LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN`. Com o
+    // gravava o token no `.env` do host a partir de `secrets.LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`. Com o
     // deploy pull o workflow nao toca no host, entao o token e provisionado UMA VEZ no `.env` pelo
     // operador e o reconciliador o PRESERVA (ele so reescreve as tres chaves de proveniencia, por
     // edicao cirurgica com troca atomica — reescrever o arquivo inteiro destruiria os segredos).
@@ -139,7 +139,7 @@ describe('vendored build-publish', () => {
     // seria travar um contrato que deixou de existir. O que continua valendo — e e o que quebra em
     // silencio se alguem mexer — e o repasse pelo compose.
     expect(
-      publishActive.filter((l) => l.includes('LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN=${{ secrets')),
+      publishActive.filter((l) => l.includes('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets')),
       'publish.yml voltou a gravar o token no host — o deploy e pull; o workflow nao deve tocar no host',
     ).toEqual([]);
 
@@ -147,28 +147,28 @@ describe('vendored build-publish', () => {
     // servico `api` (o worker nao tem superficie HTTP).
     expect(
       composeActive.some((l) =>
-        l.includes('LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN: ${LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN'),
+        l.includes('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: ${LOOPRAG_ADMIN_BOOTSTRAP_TOKEN'),
       ),
-      'docker-compose.deploy.yml nao repassa LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN ao container — o .env do host so interpola, nao injeta: o deploy fica verde e o token nunca chega ao processo',
+      'docker-compose.deploy.yml nao repassa LOOPRAG_ADMIN_BOOTSTRAP_TOKEN ao container — o .env do host so interpola, nao injeta: o deploy fica verde e o token nunca chega ao processo',
     ).toBe(true);
 
     // O fail-closed NAO e segredo, e um INVARIANTE: literal no arquivo versionado, sem manopla.
     // Todo container que usa este override esta num host exposto — dev tratado como producao.
     expect(
-      composeActive.some((l) => /^\s*LOOPKNOWLEDGE_REQUIRE_CREDENTIAL:\s*"true"\s*$/.test(l)),
-      'docker-compose.deploy.yml nao fixa LOOPKNOWLEDGE_REQUIRE_CREDENTIAL: "true" literal — sem ele o deploy sobe aceitando requisicao SEM credencial (colapso no Principal owner default)',
+      composeActive.some((l) => /^\s*LOOPRAG_REQUIRE_CREDENTIAL:\s*"true"\s*$/.test(l)),
+      'docker-compose.deploy.yml nao fixa LOOPRAG_REQUIRE_CREDENTIAL: "true" literal — sem ele o deploy sobe aceitando requisicao SEM credencial (colapso no Principal owner default)',
     ).toBe(true);
 
     // Nenhuma forma interpolada em lugar algum: `${VAR:-true}` deixaria um `.env` com `=false`
     // reabrir a superficie sem que nada falhasse, e o `.env` e gitignored, escrito em runtime,
     // fora de revisao. Idem gravar a variavel pelo workflow — seria uma segunda fonte de verdade.
     expect(
-      composeActive.filter((l) => l.includes('${LOOPKNOWLEDGE_REQUIRE_CREDENTIAL')),
-      'LOOPKNOWLEDGE_REQUIRE_CREDENTIAL aparece interpolado no compose — isso e uma manopla para desligar o fail-closed via .env',
+      composeActive.filter((l) => l.includes('${LOOPRAG_REQUIRE_CREDENTIAL')),
+      'LOOPRAG_REQUIRE_CREDENTIAL aparece interpolado no compose — isso e uma manopla para desligar o fail-closed via .env',
     ).toEqual([]);
     expect(
-      publishActive.filter((l) => l.includes('LOOPKNOWLEDGE_REQUIRE_CREDENTIAL')),
-      'o workflow grava LOOPKNOWLEDGE_REQUIRE_CREDENTIAL no .env — segunda fonte de verdade para um invariante que ja e literal no compose',
+      publishActive.filter((l) => l.includes('LOOPRAG_REQUIRE_CREDENTIAL')),
+      'o workflow grava LOOPRAG_REQUIRE_CREDENTIAL no .env — segunda fonte de verdade para um invariante que ja e literal no compose',
     ).toEqual([]);
   });
 

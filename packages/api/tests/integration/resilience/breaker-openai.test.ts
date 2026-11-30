@@ -207,7 +207,7 @@ describeIntegration('v9-M3 T2.2 — the OpenAI circuit breaker, end to end', () 
     expect(shedBody.state).toBe('open');
     // review F-api-5: DERIVED from the circuit's own cooldown, not the literal the
     // handler used to hardcode. A constant here would keep passing after the header
-    // stopped agreeing with `LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS`.
+    // stopped agreeing with `LOOPRAG_BREAKER_HALF_OPEN_MS`.
     expect(shedRes.headers.get('retry-after')).toBe(
       String(Math.ceil(FAST_CIRCUIT.halfOpenAfterMs / 1000)),
     );

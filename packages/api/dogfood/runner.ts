@@ -153,7 +153,7 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   }
 
   // H6 absorbed (F-dom-1): preflight DOGFOOD_BLOCKED when slice signals
-  // pg-mode but LOOPKNOWLEDGE_PG_URI was not propagated to the runner subprocess.
+  // pg-mode but LOOPRAG_PG_URI was not propagated to the runner subprocess.
   // Without this, the runner would silently boot in-memory and sub-case 9
   // would fail-fast with a hard error, polluting the regression baseline
   // with a false-positive DOGFOOD_REGRESSION.
@@ -161,9 +161,9 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // The set of pg-bound slugs is intentionally explicit (vs heuristic) so
   // operator typos surface quickly; expand by editing _helpers/pg-bound-slugs.ts
   // when R4.1.3+ pg slices land (F-arch-pass2-7 absorbed: shared SoT).
-  const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  const pgUri = process.env['LOOPRAG_PG_URI'];
   // dogfood-run-golden-rule § 3 hard cap #3: Postgres MUST be reachable — a dogfood on
-  // real infra requires a real DB. Without LOOPKNOWLEDGE_PG_URI the app silently degrades to
+  // real infra requires a real DB. Without LOOPRAG_PG_URI the app silently degrades to
   // in-memory stores, so CRUD scenarios pass in-memory while async-ingest endpoints 503
   // (no queue) — false confidence. Require it UNCONDITIONALLY (not just pg-bound slugs),
   // so a missing DB is a loud BLOCKED, never a silent in-memory pass. (`isPgBoundSlug`
@@ -176,14 +176,14 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
       hard_caps_triggered: ['dogfood_run_postgres_uri_missing'],
       scenarios_run: 0,
       regression_count: 0,
-      reason: `LOOPKNOWLEDGE_PG_URI is not set — dogfood requires a real Postgres (golden-rule hard cap #3). The app would silently run in-memory (async-ingest endpoints 503). Export LOOPKNOWLEDGE_PG_URI or set it in .env.`,
+      reason: `LOOPRAG_PG_URI is not set — dogfood requires a real Postgres (golden-rule hard cap #3). The app would silently run in-memory (async-ingest endpoints 503). Export LOOPRAG_PG_URI or set it in .env.`,
     };
     _emitVerdict(v);
     return v;
   }
 
   // H8 absorbed (F-arch-2 / F-dom-2): pool injection is driven by
-  // LOOPKNOWLEDGE_PG_URI presence, NOT by slice slug. The slice-slug coupling
+  // LOOPRAG_PG_URI presence, NOT by slice slug. The slice-slug coupling
   // forced every new pg-bound slice to edit runner.ts (OCP violation).
   // The slug gate above (PG_BOUND_SLUGS) only governs the BLOCKED
   // preflight assertion — pool injection itself is generic.
@@ -193,14 +193,14 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   const pool = pgUri === undefined || pgUri === '' ? undefined : new Pool({ connectionString: pgUri });
 
   // r4-api-dogfood-live-foundation: with a real pool, createApp wires REAL auth
-  // (resolveAuthVerifier → api-key DB lookup + legacy LOOPKNOWLEDGE_API_KEY bridge).
+  // (resolveAuthVerifier → api-key DB lookup + legacy LOOPRAG_API_KEY bridge).
   // Ensure a known API key (legacy bridge → 'default' workspace) + seed the
   // default workspace/owner so authenticated scenarios AND the workspace_id FK
   // both resolve. Scenarios receive a pre-authenticated `fetch` (real Bearer auth
   // exercised end-to-end — honest, not bypassed). Mirrors the integration harness
   // `seedDefaultWorkspace` but over real HTTP with a real key.
-  const dogfoodApiKey = process.env['LOOPKNOWLEDGE_API_KEY'] ?? 'dogfood-live-key';
-  process.env['LOOPKNOWLEDGE_API_KEY'] = dogfoodApiKey;
+  const dogfoodApiKey = process.env['LOOPRAG_API_KEY'] ?? 'dogfood-live-key';
+  process.env['LOOPRAG_API_KEY'] = dogfoodApiKey;
   if (pool !== undefined) {
     await pool.query(
       "INSERT INTO workspaces (id, name) VALUES ('default', 'Default Workspace') ON CONFLICT (id) DO NOTHING",
@@ -324,8 +324,8 @@ export async function runDogfood(opts: RunnerOptions = {}): Promise<VerdictJson>
   // polls GET /v1/documents/:id repeatedly). The per-key rate limiter is a real product
   // feature but NOT the subject under test in this functional suite — a burst of scenarios
   // would otherwise trip 429s non-deterministically for whichever scenarios run last. Raise
-  // the ceiling for the harness unless the operator pinned LOOPKNOWLEDGE_RATE_LIMIT_RPM explicitly.
-  if (process.env['LOOPKNOWLEDGE_RATE_LIMIT_RPM'] === undefined) appOpts.rateLimitRpm = 1_000_000;
+  // the ceiling for the harness unless the operator pinned LOOPRAG_RATE_LIMIT_RPM explicitly.
+  if (process.env['LOOPRAG_RATE_LIMIT_RPM'] === undefined) appOpts.rateLimitRpm = 1_000_000;
   // Configure a connector credential vault for the harness so the connectors surface
   // (connect → list → sync → delete) can be exercised end-to-end via SDK/MCP (M21). The
   // fail-closed behavior (503 when no vault key) is separately proven in unit tests; here

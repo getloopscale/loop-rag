@@ -85,11 +85,11 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # The same image runs the other roles by overriding the command, never the entrypoint:
 #   worker:  ["node_modules/.bin/tsx", "src/worker.ts"]
 #   migrate: ["node_modules/.bin/tsx", "src/migrate.ts"]  (init container, before both;
-#            reads LOOPKNOWLEDGE_MIGRATE_PG_URI — see README § Database roles and migrations)
+#            reads LOOPRAG_MIGRATE_PG_URI — see README § Database roles and migrations)
 #   mcp:     ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", "18093"]
 #            OAuth resource server (getloopscale/loop-runtime#477): LOOPMCP_RESOURCE + LOOPSCALE_OAUTH_ISSUER
 #            required, LOOPMCP_TLS_TERMINATED_UPSTREAM=true behind the gateway, same
-#            LOOPKNOWLEDGE_PG_URI (rag_app) as the API. Its health probe is
+#            LOOPRAG_PG_URI (rag_app) as the API. Its health probe is
 #            GET /.well-known/oauth-protected-resource, not /v1/healthz.
 WORKDIR /app/packages/api
 CMD ["node_modules/.bin/tsx", "src/server.ts"]

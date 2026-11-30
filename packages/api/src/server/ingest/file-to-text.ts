@@ -23,11 +23,11 @@ import {
 
 /**
  * ROADMAP-v3 M4 — the optional docling `hi_res` PDF backend. Returns a `convert` ONLY when
- * `LOOPKNOWLEDGE_DOCLING_URL` is configured (opt-in); absent in dev / for non-adopters, so the PDF
+ * `LOOPRAG_DOCLING_URL` is configured (opt-in); absent in dev / for non-adopters, so the PDF
  * path is byte-for-byte unchanged. Injectable in tests.
  */
 function defaultDoclingConvert(): DoclingConvert | undefined {
-  const url = process.env['LOOPKNOWLEDGE_DOCLING_URL'];
+  const url = process.env['LOOPRAG_DOCLING_URL'];
   return url ? createDoclingConvert(url) : undefined;
 }
 
@@ -213,7 +213,7 @@ export async function fileToChunks(
   loaderMap: Record<string, LoaderFactory> = MIME_TO_LOADER,
   // ROADMAP-v2 M4 — the fast tier requests the text-only loader path (skip OCR/images/tables).
   textOnly = false,
-  // ROADMAP-v3 M4 — optional docling hi_res backend for PDF (opt-in via LOOPKNOWLEDGE_DOCLING_URL).
+  // ROADMAP-v3 M4 — optional docling hi_res backend for PDF (opt-in via LOOPRAG_DOCLING_URL).
   doclingConvert: DoclingConvert | undefined = defaultDoclingConvert(),
 ): Promise<LoadedChunkDto[]> {
   const factory = loaderMap[mime];

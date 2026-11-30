@@ -39,7 +39,7 @@ import { Pool } from 'pg';
 import { requireDbUrl } from './env.js';
 import { LANE_LOCK_CLASS, LANE_LOCK_OBJ, getPool, setupCleanDb } from './db.js';
 
-const HAS_DB = process.env['LOOPKNOWLEDGE_PG_URI'] !== undefined;
+const HAS_DB = process.env['LOOPRAG_PG_URI'] !== undefined;
 
 describe.skipIf(!HAS_DB)('lane lock — exclusão entre lanes (#105, #146)', () => {
   setupCleanDb({ beforeEach, afterAll });

@@ -276,7 +276,7 @@ function defaultRunner(scenario: Scenario, scratch: string): void {
     timeout: scenario.timeoutMs,
     encoding: 'utf8',
     input: '',
-    env: { ...process.env, LOOPKNOWLEDGE_API_KEY: 'sk-pack-smoke', LOOPKNOWLEDGE_API_URL: 'http://127.0.0.1:9' },
+    env: { ...process.env, LOOPRAG_API_KEY: 'sk-pack-smoke', LOOPRAG_API_URL: 'http://127.0.0.1:9' },
   });
   const stderr = result.stderr ?? '';
   if (!stderr.includes('connected over stdio')) {

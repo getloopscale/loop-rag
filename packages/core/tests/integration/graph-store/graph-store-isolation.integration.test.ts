@@ -1,6 +1,6 @@
 /**
  * ROADMAP.md M19 T1.2 — the graph store is idempotent, workspace-isolated, and
- * race-safe against parallel writes. Real Postgres (gated on LOOPKNOWLEDGE_PG_URI).
+ * race-safe against parallel writes. Real Postgres (gated on LOOPRAG_PG_URI).
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 

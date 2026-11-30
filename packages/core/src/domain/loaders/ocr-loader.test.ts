@@ -18,10 +18,10 @@ describe('createOcrLoader', () => {
   });
 
   it('yields one chunk with the OCR text (injected recognize seam)', async () => {
-    const loader = createOcrLoader({ recognize: () => Promise.resolve('LOOPKNOWLEDGE_FIXTURE_OK scanned') });
+    const loader = createOcrLoader({ recognize: () => Promise.resolve('LOOPRAG_FIXTURE_OK scanned') });
     const chunks = await collect(loader, Buffer.from('png-bytes'));
     expect(chunks).toHaveLength(1);
-    expect(chunks[0]!.text).toContain('LOOPKNOWLEDGE_FIXTURE_OK');
+    expect(chunks[0]!.text).toContain('LOOPRAG_FIXTURE_OK');
   });
 
   it('is best-effort: a recognize failure yields no chunk and does NOT throw', async () => {

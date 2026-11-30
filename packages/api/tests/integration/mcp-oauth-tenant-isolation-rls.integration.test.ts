@@ -88,7 +88,7 @@ describeIntegration('MCP host tenancy under a request role bound by RLS (#477)',
     await owner.query(`GRANT USAGE ON SCHEMA public TO ${APP_ROLE}`);
     await owner.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP_ROLE}`);
     await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${APP_ROLE}`);
-    const appUri = uriForRole(process.env['LOOPKNOWLEDGE_PG_URI'] ?? '', APP_ROLE, APP_PASSWORD);
+    const appUri = uriForRole(process.env['LOOPRAG_PG_URI'] ?? '', APP_ROLE, APP_PASSWORD);
     restrictedRaw = new pg.Pool({ connectionString: appUri, max: 4 });
     scoped = tenantScopedPool(new pg.Pool({ connectionString: appUri, max: 4 }));
   }, 120_000);

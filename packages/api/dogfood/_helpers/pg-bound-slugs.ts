@@ -3,7 +3,7 @@
  *
  * Single source of truth shared between:
  *   - `dogfood/runner.ts` — preflight DOGFOOD_BLOCKED when slug in this
- *     set but `LOOPKNOWLEDGE_PG_URI` is unset (H6 absorbed).
+ *     set but `LOOPRAG_PG_URI` is unset (H6 absorbed).
  *   - `dogfood/scenarios/s001-collection-crud/scenario.ts` — sub-case 9
  *     env-gate for the persistence_roundtrip_pg assertion.
  *

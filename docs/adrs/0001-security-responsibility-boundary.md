@@ -19,7 +19,7 @@ Evidence from peers (`knowledge-base/references/`):
 
 - **SSRF on user-supplied URL fetch:** R2R has no explicit guard; AnythingLLM's
   `collector` fetches `processLink(link)` with no visible private-IP/SSRF check.
-  LoopKnowledge already had `assertPublicUrlPinned` + DNS pinning — ahead of both.
+  LoopRag already had `assertPublicUrlPinned` + DNS pinning — ahead of both.
 - **Container non-root:** R2R runs as root (no `USER`); AnythingLLM drops to
   `USER anythingllm`. Genuinely split — it is a deploy-layer-shared default.
 

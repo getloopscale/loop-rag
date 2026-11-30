@@ -476,7 +476,7 @@ describe('breaker registry — configuration is validated at the boundary', () =
     // i.e. mid-request during production traffic rather than at startup.
     for (const bad of [0, 1, 1.5, -0.2]) {
       expect(() => createBreakerRegistry({ threshold: bad }), `threshold ${bad}`).toThrow(
-        /LOOPKNOWLEDGE_BREAKER_THRESHOLD/,
+        /LOOPRAG_BREAKER_THRESHOLD/,
       );
     }
     expect(() => createBreakerRegistry({ threshold: 0.5 })).not.toThrow();

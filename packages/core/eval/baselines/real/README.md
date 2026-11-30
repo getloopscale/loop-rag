@@ -1,6 +1,6 @@
 # Baselines com embedder REAL — referência histórica, não gate
 
-Estes números vêm de execuções com `LOOPKNOWLEDGE_EVAL_EMBEDDER=openai` e **custam chamadas de API
+Estes números vêm de execuções com `LOOPRAG_EVAL_EMBEDDER=openai` e **custam chamadas de API
 por execução**. Por isso são referência, e **não** o gate de PR: o gate roda com `stubEmbed`,
 que é determinístico e gratuito.
 
@@ -51,8 +51,8 @@ Se o recuperador piorar, o harness acusa.
 ```bash
 packages/core/eval/fetch-nfcorpus.sh
 export OPENAI_API_KEY=...        # nunca commitado
-LOOPKNOWLEDGE_EVAL_EMBEDDER=openai LOOPKNOWLEDGE_EVAL_DATASET=nfcorpus \
+LOOPRAG_EVAL_EMBEDDER=openai LOOPRAG_EVAL_DATASET=nfcorpus \
   pnpm --filter looprag eval:live
 ```
 
-`LOOPKNOWLEDGE_EVAL_K` ajusta o corte (default 10).
+`LOOPRAG_EVAL_K` ajusta o corte (default 10).

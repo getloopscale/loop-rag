@@ -1,5 +1,5 @@
 /**
- * No-op `Cache` — used when caching is disabled (`LOOPKNOWLEDGE_CACHE=off`).
+ * No-op `Cache` — used when caching is disabled (`LOOPRAG_CACHE=off`).
  *
  * Per plan cache-layer (M9) T1.3: every `get` is a miss, every `set`/`delete`
  * a discard. This lets every call site stay unconditional (no scattered

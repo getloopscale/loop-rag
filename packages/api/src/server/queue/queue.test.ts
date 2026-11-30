@@ -16,7 +16,7 @@ import {
 } from './queue.js';
 
 describe('resolveQueue (lib/queue.ts env→Boss)', () => {
-  it('returns undefined AND warns when LOOPKNOWLEDGE_PG_URI is absent', () => {
+  it('returns undefined AND warns when LOOPRAG_PG_URI is absent', () => {
     const warn = vi.fn<(msg: string) => void>();
     const buildQueue = vi.fn<(config: PgBoss.ConstructorOptions) => PgBoss>();
 
@@ -24,12 +24,12 @@ describe('resolveQueue (lib/queue.ts env→Boss)', () => {
 
     expect(result).toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
-    expect(warn.mock.calls[0]?.[0]).toMatch(/LOOPKNOWLEDGE_PG_URI not set/);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/LOOPRAG_PG_URI not set/);
     expect(warn.mock.calls[0]?.[0]).toMatch(/queue/);
     expect(buildQueue).not.toHaveBeenCalled();
   });
 
-  it('builds a Boss with connectionString when LOOPKNOWLEDGE_PG_URI is set', () => {
+  it('builds a Boss with connectionString when LOOPRAG_PG_URI is set', () => {
     const warn = vi.fn<(msg: string) => void>();
     const fakeBoss = { __marker: 'fake-boss' } as unknown as PgBoss;
     const buildQueue = vi.fn<(config: PgBoss.ConstructorOptions) => PgBoss>(
@@ -37,7 +37,7 @@ describe('resolveQueue (lib/queue.ts env→Boss)', () => {
     );
 
     const result = resolveQueue({
-      env: { LOOPKNOWLEDGE_PG_URI: 'postgresql://user:pass@host:5432/db' },
+      env: { LOOPRAG_PG_URI: 'postgresql://user:pass@host:5432/db' },
       warn,
       buildQueue,
     });

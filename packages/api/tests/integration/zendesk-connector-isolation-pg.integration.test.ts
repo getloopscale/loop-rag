@@ -1,4 +1,4 @@
-/** ROADMAP-v4 M5 (T3.1) — Zendesk connection isolation against REAL Postgres. SKIPS without LOOPKNOWLEDGE_PG_URI. */
+/** ROADMAP-v4 M5 (T3.1) — Zendesk connection isolation against REAL Postgres. SKIPS without LOOPRAG_PG_URI. */
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCredentialVault } from '../../src/server/connectors/credential-vault.js';

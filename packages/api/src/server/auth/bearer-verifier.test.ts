@@ -6,25 +6,25 @@ import { describe, expect, it } from 'vitest';
 import { BearerAuthVerifier, readApiKey } from './bearer-verifier.js';
 
 describe('readApiKey (env reader with fail-closed semantics)', () => {
-  it('returns the value when LOOPKNOWLEDGE_API_KEY is set', () => {
-    expect(readApiKey({ LOOPKNOWLEDGE_API_KEY: 'secret-123' })).toBe('secret-123');
+  it('returns the value when LOOPRAG_API_KEY is set', () => {
+    expect(readApiKey({ LOOPRAG_API_KEY: 'secret-123' })).toBe('secret-123');
   });
 
-  it('returns undefined when LOOPKNOWLEDGE_API_KEY is absent → auth disabled', () => {
+  it('returns undefined when LOOPRAG_API_KEY is absent → auth disabled', () => {
     expect(readApiKey({})).toBeUndefined();
   });
 
-  it('returns empty string when LOOPKNOWLEDGE_API_KEY is empty → fail-closed sentinel', () => {
-    expect(readApiKey({ LOOPKNOWLEDGE_API_KEY: '' })).toBe('');
+  it('returns empty string when LOOPRAG_API_KEY is empty → fail-closed sentinel', () => {
+    expect(readApiKey({ LOOPRAG_API_KEY: '' })).toBe('');
   });
 
-  it('returns empty string when LOOPKNOWLEDGE_API_KEY is whitespace-only → fail-closed', () => {
-    expect(readApiKey({ LOOPKNOWLEDGE_API_KEY: '   ' })).toBe('');
-    expect(readApiKey({ LOOPKNOWLEDGE_API_KEY: '\t\n' })).toBe('');
+  it('returns empty string when LOOPRAG_API_KEY is whitespace-only → fail-closed', () => {
+    expect(readApiKey({ LOOPRAG_API_KEY: '   ' })).toBe('');
+    expect(readApiKey({ LOOPRAG_API_KEY: '\t\n' })).toBe('');
   });
 
   it('preserves value verbatim — no trim (EC-3 from loopmem)', () => {
-    expect(readApiKey({ LOOPKNOWLEDGE_API_KEY: ' padded ' })).toBe(' padded ');
+    expect(readApiKey({ LOOPRAG_API_KEY: ' padded ' })).toBe(' padded ');
   });
 });
 

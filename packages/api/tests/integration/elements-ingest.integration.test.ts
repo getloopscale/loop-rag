@@ -2,7 +2,7 @@
  * Integration tests — element extraction at the document-creation boundary
  * (r4-api-elements T4.1/T4.2) via real Postgres. Uploads a document and asserts
  * elements were extracted + persisted, the runtime counter fired (pillar c),
- * and re-upload replaces elements (T4.2). Skips when LOOPKNOWLEDGE_PG_URI absent.
+ * and re-upload replaces elements (T4.2). Skips when LOOPRAG_PG_URI absent.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

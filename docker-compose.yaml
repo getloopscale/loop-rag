@@ -16,10 +16,10 @@
 #
 # Schema: the `migrate` service applies it before api and worker start (loopscale#474). For
 # library work against pgvector alone, run the same command from the host:
-#   LOOPKNOWLEDGE_MIGRATE_PG_URI=postgresql://therag:therag@localhost:5432/therag \
+#   LOOPRAG_MIGRATE_PG_URI=postgresql://looprag:looprag@localhost:5432/looprag \
 #     pnpm --filter looprag-api run migrate
 #
-# Roles: `therag` owns the schema and is a superuser, so it only migrates. The api runs
+# Roles: `looprag` owns the schema and is a superuser, so it only migrates. The api runs
 # as `rag_app` and the worker as `rag_worker` (dev/postgres-roles.sql creates both on a
 # fresh volume); both processes refuse to boot as a superuser.
 
@@ -43,15 +43,15 @@ services:
     # NÃO VERIFICADO, e declarado: uso do índice pelo planner em escala real (a 500 linhas ele escolhe
     # Seq Scan, que é a decisão correta nesse tamanho); e a suíte de testes deste repositório.
     image: ghcr.io/getloopscale/db:0.140.0
-    container_name: therag_pgvector
+    container_name: looprag_pgvector
     restart: unless-stopped
     # SECURITY (audit #9, CWE-1188): the defaults below are for LOCAL DEV ONLY.
     # Production MUST set a strong POSTGRES_PASSWORD (and ideally POSTGRES_USER)
-    # via env/secret — never ship the `therag` default to a real deployment.
+    # via env/secret — never ship the `looprag` default to a real deployment.
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-therag}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-therag}
-      POSTGRES_DB: ${POSTGRES_DB:-therag}
+      POSTGRES_USER: ${POSTGRES_USER:-looprag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-looprag}
+      POSTGRES_DB: ${POSTGRES_DB:-looprag}
     ports:
       # SECURITY (audit #9): bound to 127.0.0.1 so the (weakly-credentialed) dev
       # database is reachable only from the host, never exposed on the LAN.
@@ -66,7 +66,7 @@ services:
       # em loop de reinício, com volume novo OU existente. Ver docker-library/postgres#1259.
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-therag} -d ${POSTGRES_DB:-therag}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-looprag} -d ${POSTGRES_DB:-looprag}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -80,13 +80,13 @@ services:
     build:
       context: .
       dockerfile: packages/api/Dockerfile
-    container_name: therag_migrate
+    container_name: looprag_migrate
     restart: "no"
     depends_on:
       pgvector:
         condition: service_healthy
     environment:
-      LOOPKNOWLEDGE_MIGRATE_PG_URI: ${LOOPKNOWLEDGE_MIGRATE_PG_URI:-postgresql://therag:therag@pgvector:5432/therag}
+      LOOPRAG_MIGRATE_PG_URI: ${LOOPRAG_MIGRATE_PG_URI:-postgresql://looprag:looprag@pgvector:5432/looprag}
     working_dir: /app/packages/api
     command: ["node_modules/.bin/tsx", "src/migrate.ts"]
     healthcheck:
@@ -99,13 +99,13 @@ services:
     build:
       context: .
       dockerfile: packages/api/Dockerfile
-    container_name: therag_api
+    container_name: looprag_api
     restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
     environment:
-      LOOPKNOWLEDGE_PG_URI: ${LOOPKNOWLEDGE_PG_URI:-postgresql://rag_app:rag_app@pgvector:5432/therag}
+      LOOPRAG_PG_URI: ${LOOPRAG_PG_URI:-postgresql://rag_app:rag_app@pgvector:5432/looprag}
       PORT: ${API_PORT:-8787}
       # OPENAI_API_KEY consumed by the worker, not the HTTP server, but
       # injected here too so an operator can run integration tests inside
@@ -135,13 +135,13 @@ services:
     build:
       context: .
       dockerfile: packages/api/Dockerfile
-    container_name: therag_worker
+    container_name: looprag_worker
     restart: unless-stopped
     depends_on:
       migrate:
         condition: service_completed_successfully
     environment:
-      LOOPKNOWLEDGE_PG_URI: ${LOOPKNOWLEDGE_WORKER_PG_URI:-postgresql://rag_worker:rag_worker@pgvector:5432/therag}
+      LOOPRAG_PG_URI: ${LOOPRAG_WORKER_PG_URI:-postgresql://rag_worker:rag_worker@pgvector:5432/looprag}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     # Direct tsx, not `pnpm run worker`: the runtime image no longer ships a package
     # manager (see packages/api/Dockerfile — pnpm's vendored tar carried a CRITICAL).
@@ -169,4 +169,4 @@ services:
 
 volumes:
   pgdata:
-    name: therag_pgdata
+    name: looprag_pgdata

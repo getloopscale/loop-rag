@@ -154,7 +154,7 @@ afterEach(() => {
 });
 
 describe('boot guard — states that need no database (EC-13: NOT gated)', () => {
-  it('refuses to boot without LOOPKNOWLEDGE_PG_URI and exits 1 with the typed message', async () => {
+  it('refuses to boot without LOOPRAG_PG_URI and exits 1 with the typed message', async () => {
     const server = spawnServer({});
 
     const code = await server.exit();
@@ -164,7 +164,7 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
       .records()
       .find((r) => r['level'] === 'error' && r['msg'] === MISSING_PG_URI_MESSAGE);
     expect(refusal).toBeDefined();
-    expect(refusal?.['variable']).toBe('LOOPKNOWLEDGE_PG_URI');
+    expect(refusal?.['variable']).toBe('LOOPRAG_PG_URI');
 
     // EC-6 por AUSENCIA DE VESTIGIO — o guard disparou antes de qualquer cliente existir.
     //
@@ -183,7 +183,7 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
   }, 45_000);
 
   it('boots with the opt-in: liveness 200, readiness 503 db:ephemeral, banner emitted', async () => {
-    const server = spawnServer({ LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true' });
+    const server = spawnServer({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true' });
 
     const port = await waitForListening(server); // EC-14 — asserted BEFORE any HTTP call
 
@@ -201,7 +201,7 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
   it('drains and exits 0 on SIGTERM in ephemeral mode (EC-8)', async () => {
     // In ephemeral mode the drainables array holds ONLY server.close — a restructure
     // that assumed at least one queue/pool drainable would hang here and nowhere else.
-    const server = spawnServer({ LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true' });
+    const server = spawnServer({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true' });
     await waitForListening(server);
 
     server.child.kill('SIGTERM');
@@ -214,7 +214,7 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
     // failure lands in the fallback branch of the single top-level catch.
     const password = 'hunter2';
     const server = spawnServer({
-      LOOPKNOWLEDGE_PG_URI: `postgresql://loopknowledge:${password}@127.0.0.1:59999/loopknowledge`,
+      LOOPRAG_PG_URI: `postgresql://looprag:${password}@127.0.0.1:59999/looprag`,
     });
 
     expect(await server.exit()).toBe(1);
@@ -232,7 +232,7 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
     const server = spawnServer({});
 
     expect(await server.exit()).toBe(1);
-    expect(server.stdout()).toContain('LOOPKNOWLEDGE_PG_URI');
+    expect(server.stdout()).toContain('LOOPRAG_PG_URI');
     expect(server.stderr()).toBe('');
   }, 45_000);
 });
@@ -301,7 +301,7 @@ describeIntegration('boot guard — persistent mode (needs a real Postgres)', ()
 
   it('refuses to boot as a superuser request role and exits 1 naming the role to use (loopscale#474)', async () => {
     const uri = requireDbUrl();
-    const server = spawnServer({ LOOPKNOWLEDGE_PG_URI: uri });
+    const server = spawnServer({ LOOPRAG_PG_URI: uri });
 
     expect(await server.exit()).toBe(1);
     const refusal = server
@@ -314,9 +314,9 @@ describeIntegration('boot guard — persistent mode (needs a real Postgres)', ()
     if (password !== '') expect(server.output()).not.toContain(`:${password}@`);
   }, 90_000);
 
-  it('boots with LOOPKNOWLEDGE_PG_URI: liveness 200, readiness 200 db:ok, SIGTERM exits 0', async () => {
+  it('boots with LOOPRAG_PG_URI: liveness 200, readiness 200 db:ok, SIGTERM exits 0', async () => {
     const uri = containedUri();
-    const server = spawnServer({ LOOPKNOWLEDGE_PG_URI: uri });
+    const server = spawnServer({ LOOPRAG_PG_URI: uri });
 
     const port = await waitForListening(server); // EC-14
 
@@ -338,11 +338,11 @@ describeIntegration('boot guard — persistent mode (needs a real Postgres)', ()
     expect(await server.exit()).toBe(0);
   }, 90_000);
 
-  it('lets the ephemeral opt-in win even when LOOPKNOWLEDGE_PG_URI is also set (EC-7)', async () => {
+  it('lets the ephemeral opt-in win even when LOOPRAG_PG_URI is also set (EC-7)', async () => {
     // The developer's most likely real configuration: URI in .env, flag exported ad hoc.
     const server = spawnServer({
-      LOOPKNOWLEDGE_PG_URI: requireDbUrl(),
-      LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true',
+      LOOPRAG_PG_URI: requireDbUrl(),
+      LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true',
     });
 
     const port = await waitForListening(server);

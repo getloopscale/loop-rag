@@ -89,7 +89,7 @@ const readyzRoute = createRoute({
  * DB dependency declared: the TEST-DOUBLE default, which stays `ready`/`skipped`.
  *
  * `ephemeral` (v9-M1, ADR 0008 D5) is the other half of that distinction: the process
- * BOOTED without persistence behind LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE — permanent
+ * BOOTED without persistence behind LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE — permanent
  * incapacity, so it answers 503 "to avoid directing traffic to Pods that can only respond
  * with error messages". It is checked FIRST, so ephemeral mode never pays the probe
  * timeout and never depends on whether a pool happened to be injected.

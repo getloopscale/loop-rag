@@ -206,7 +206,7 @@ export function registerDocumentsContentRoutes(
       nextMetadata['ocr_gap'] = true;
       // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
       console.error(
-        `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPKNOWLEDGE_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
+        `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPRAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
       );
     }
 

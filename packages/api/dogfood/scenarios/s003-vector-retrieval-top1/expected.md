@@ -43,7 +43,7 @@ evolutive scenario catalog complete (per
 - Sub-case 5 caps verdict at `DOGFOOD_PASS_WITH_CAVEATS` per
   `dogfood-run-golden-rule.md § 2` when `latency_p95 ∈ [500ms, 1000ms]`
 - Sub-case 6 is skipped-as-passed when `SLICE_SLUG` is NOT in
-  `PG_BOUND_SLUGS` (no LOOPKNOWLEDGE_PG_URI, no DB roundtrip possible)
+  `PG_BOUND_SLUGS` (no LOOPRAG_PG_URI, no DB roundtrip possible)
 
 ## Deferred from this slice (R4.1.4 plan T6.1)
 
@@ -59,7 +59,7 @@ evolutive scenario catalog complete (per
 
 ```bash
 SLICE_SLUG=r4-api-retrievals \
-LOOPKNOWLEDGE_PG_URI=postgresql://therag:therag@localhost:5433/therag \
+LOOPRAG_PG_URI=postgresql://looprag:looprag@localhost:5433/looprag \
 OPENAI_API_KEY=sk-... \
   pnpm --filter looprag-api dogfood-run
 ```

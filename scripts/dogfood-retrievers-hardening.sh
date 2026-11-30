@@ -27,10 +27,10 @@ echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Running contract suite (src/retrievers/__
 npm test -- src/retrievers/__tests__/ 2>&1 | tee -a "$LOG"
 
 # 2) Integration suite: scenarios 1-5, 7, 8 + aggregator
-#    LOOPKNOWLEDGE_PG_URI MUST be set for the integration scenarios that touch
+#    LOOPRAG_PG_URI MUST be set for the integration scenarios that touch
 #    real pgvector to actually run (otherwise describeIntegration SKIPs).
-if [ -z "${LOOPKNOWLEDGE_PG_URI:-}" ]; then
-  echo "FATAL: LOOPKNOWLEDGE_PG_URI is not set; aggregator integration scenarios will SKIP and gate cannot reach 8" | tee -a "$LOG"
+if [ -z "${LOOPRAG_PG_URI:-}" ]; then
+  echo "FATAL: LOOPRAG_PG_URI is not set; aggregator integration scenarios will SKIP and gate cannot reach 8" | tee -a "$LOG"
   exit 1
 fi
 

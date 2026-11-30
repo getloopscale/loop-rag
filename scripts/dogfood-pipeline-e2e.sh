@@ -7,7 +7,7 @@
 # container + deterministic stub LlmProvider, then parses vitest output
 # to count the 3 Goal SMART assertions that passed.
 #
-# LOOPKNOWLEDGE_PG_URI MUST be set; we do NOT silent-skip — pattern locked by
+# LOOPRAG_PG_URI MUST be set; we do NOT silent-skip — pattern locked by
 # R1.4.x.2 T5.1 precedent.
 
 set -euo pipefail
@@ -15,8 +15,8 @@ set -euo pipefail
 EVIDENCE=".claude/knowledge-base/dogfood/evidence/r1-5-pipeline-orchestrator.json"
 mkdir -p "$(dirname "$EVIDENCE")"
 
-if [ -z "${LOOPKNOWLEDGE_PG_URI:-}" ]; then
-  echo "DOGFOOD FAIL: LOOPKNOWLEDGE_PG_URI not set — cannot run the behavioral e2e test"
+if [ -z "${LOOPRAG_PG_URI:-}" ]; then
+  echo "DOGFOOD FAIL: LOOPRAG_PG_URI not set — cannot run the behavioral e2e test"
   exit 1
 fi
 

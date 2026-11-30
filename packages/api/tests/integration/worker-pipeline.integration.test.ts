@@ -19,7 +19,7 @@
  * (review HIGH) renamed the test below to honestly reflect the early
  * return lane it actually exercises.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (skipped otherwise via describeIntegration).
+ * Gated by LOOPRAG_PG_URI (skipped otherwise via describeIntegration).
  */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 

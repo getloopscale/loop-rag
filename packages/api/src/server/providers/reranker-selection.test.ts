@@ -11,12 +11,12 @@ const explicitReranker: Reranker = {
 
 describe('selectReranker (T1.1)', () => {
   it('test_select_reranker_explicit_wins', () => {
-    const r = selectReranker({ explicit: explicitReranker, env: { LOOPKNOWLEDGE_RERANKER: 'local' } });
+    const r = selectReranker({ explicit: explicitReranker, env: { LOOPRAG_RERANKER: 'local' } });
     expect(r).toBe(explicitReranker);
   });
 
   it('test_select_reranker_env_local_returns_local', () => {
-    const r = selectReranker({ env: { LOOPKNOWLEDGE_RERANKER: 'local' } });
+    const r = selectReranker({ env: { LOOPRAG_RERANKER: 'local' } });
     expect(r.provider).not.toBe('stub');
     expect(r.provider).toBe('local');
   });

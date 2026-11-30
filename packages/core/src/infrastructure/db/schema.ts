@@ -770,7 +770,7 @@ export const cache_entries = pgTable(
 
 /**
  * M12 edge-admin-mint — single-use bootstrap flag for the admin key-mint path.
- * One row (id=1, seeded by migration 0011). `LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN`
+ * One row (id=1, seeded by migration 0011). `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`
  * authenticates as a synthetic platform-admin ONLY while `consumed=false`; the
  * mint handler flips it (consume-first) so the bootstrap token mints exactly one
  * admin key. Operator reset: `UPDATE admin_bootstrap SET consumed=false WHERE id=1`.

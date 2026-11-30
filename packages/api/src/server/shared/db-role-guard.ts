@@ -5,7 +5,7 @@
  * Migration 0027 put fail-closed row level security on every workspace-scoped table. A
  * superuser, or any role with BYPASSRLS, ignores those policies entirely — FORCE ROW
  * LEVEL SECURITY included — so a server connected as one serves every tenant's rows to
- * every request and nothing reports it. dev-public ran exactly that way (`therag`,
+ * every request and nothing reports it. dev-public ran exactly that way (`looprag`,
  * rolsuper = t, rolbypassrls = t).
  *
  * The worker has the opposite failure. It must cross workspaces, and the only role the
@@ -84,9 +84,9 @@ export function requestRoleRefusal(posture: RolePosture): string | undefined {
   return (
     `the request connection authenticates as "${posture.role}", which ${reason}, so the ` +
     'row level security of migration 0027 does not apply to it and one workspace could read ' +
-    `another's data with no error. Point LOOPKNOWLEDGE_PG_URI at a NOSUPERUSER NOBYPASSRLS role ` +
+    `another's data with no error. Point LOOPRAG_PG_URI at a NOSUPERUSER NOBYPASSRLS role ` +
     `(\`${REQUEST_ROLE}\`) and let the migrate command grant it; the schema owner belongs in ` +
-    'LOOPKNOWLEDGE_MIGRATE_PG_URI only.'
+    'LOOPRAG_MIGRATE_PG_URI only.'
   );
 }
 
@@ -97,7 +97,7 @@ export function workerRoleRefusal(posture: RolePosture): string | undefined {
     return (
       `the worker connection authenticates as "${posture.role}", which ${reason}. The worker ` +
       `crosses workspaces through the named policies granted to \`${WORKER_ROLE}\`, not by ` +
-      `bypassing row level security. Point the worker's LOOPKNOWLEDGE_PG_URI at \`${WORKER_ROLE}\` ` +
+      `bypassing row level security. Point the worker's LOOPRAG_PG_URI at \`${WORKER_ROLE}\` ` +
       '(NOSUPERUSER NOBYPASSRLS).'
     );
   }
@@ -106,7 +106,7 @@ export function workerRoleRefusal(posture: RolePosture): string | undefined {
       `the worker connection authenticates as "${posture.role}", which is not a member of ` +
       `\`${WORKER_ROLE}\` — the only role the *_worker_cross_workspace policies grant. Every ` +
       'query would match zero rows and ingestion would report success while persisting ' +
-      `nothing. Point the worker's LOOPKNOWLEDGE_PG_URI at \`${WORKER_ROLE}\`.`
+      `nothing. Point the worker's LOOPRAG_PG_URI at \`${WORKER_ROLE}\`.`
     );
   }
   return undefined;

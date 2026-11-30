@@ -113,7 +113,7 @@ export const answersStreamRouteDefs = [
           '`event: done` as a failure. When `rerank=true`, retrieved chunks are reordered by the ' +
           'configured reranker (`rerank_score` populated in the `citations` event) before answer ' +
           'synthesis — the deployment-default reranker is a passthrough stub (identity order); a real ' +
-          'cross-encoder reorders only when the server runs with `LOOPKNOWLEDGE_RERANKER=local`. The ' +
+          'cross-encoder reorders only when the server runs with `LOOPRAG_RERANKER=local`. The ' +
           '`event: error` `data` is `{"error": <code>}` where `<code>` is one of: `streaming_failed` ' +
           '(provider lacks streaming), `llm_unavailable`, `embedder_unavailable`, `retrieval_infra_error`, ' +
           '`retrieval_failed`, `rerank_infra_error`, `internal_error`. When `self_check=true`, the `done` ' +

@@ -14,7 +14,7 @@ export default defineConfig({
   out: './src/infrastructure/db/migrations',
   dialect: 'postgresql',
   dbCredentials: {
-    url: process.env['LOOPKNOWLEDGE_PG_URI'] ?? 'postgresql://therag:therag@localhost:5432/therag',
+    url: process.env['LOOPRAG_PG_URI'] ?? 'postgresql://looprag:looprag@localhost:5432/looprag',
   },
   verbose: true,
   strict: true,

@@ -218,8 +218,8 @@ export async function runScaleBench(
 }
 
 async function main(): Promise<void> {
-  const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
-  if (!pgUri) throw new Error('LOOPKNOWLEDGE_PG_URI is not set — start pgvector and export the connection string.');
+  const pgUri = process.env['LOOPRAG_PG_URI'];
+  if (!pgUri) throw new Error('LOOPRAG_PG_URI is not set — start pgvector and export the connection string.');
   const { Pool } = await import('pg');
   const { writeFileSync } = await import('node:fs');
   const pool = new Pool({ connectionString: pgUri });

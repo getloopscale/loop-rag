@@ -4,8 +4,8 @@
       "command": "node",
       "args": ["packages/mcp/dist/index.js"],
       "env": {
-        "LOOPKNOWLEDGE_API_URL": "http://localhost:8787",
-        "LOOPKNOWLEDGE_API_KEY": "REPLACE_WITH_YOUR_API_KEY"
+        "LOOPRAG_API_URL": "http://localhost:8787",
+        "LOOPRAG_API_KEY": "REPLACE_WITH_YOUR_API_KEY"
       }
     }
   }

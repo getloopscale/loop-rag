@@ -16,20 +16,20 @@ import { selectEmbedder } from './embedder-selection.js';
 const tag = (e: unknown): string => (e as { tag: string }).tag;
 
 describe('selectEmbedder — M7 Cohere branch', () => {
-  it('selects Cohere when LOOPKNOWLEDGE_EMBEDDER_PROVIDER=cohere and COHERE_API_KEY is set', () => {
+  it('selects Cohere when LOOPRAG_EMBEDDER_PROVIDER=cohere and COHERE_API_KEY is set', () => {
     const picked = selectEmbedder({
-      env: { LOOPKNOWLEDGE_EMBEDDER_PROVIDER: 'cohere', COHERE_API_KEY: 'co-key', OPENAI_API_KEY: 'sk-oai' },
+      env: { LOOPRAG_EMBEDDER_PROVIDER: 'cohere', COHERE_API_KEY: 'co-key', OPENAI_API_KEY: 'sk-oai' },
     });
     expect(tag(picked)).toBe('cohere');
   });
 
-  it('falls back to OpenAI (default preserved) when LOOPKNOWLEDGE_EMBEDDER_PROVIDER is unset', () => {
+  it('falls back to OpenAI (default preserved) when LOOPRAG_EMBEDDER_PROVIDER is unset', () => {
     const picked = selectEmbedder({ env: { OPENAI_API_KEY: 'sk-oai', COHERE_API_KEY: 'co-key' } });
     expect(tag(picked)).toBe('openai');
   });
 
   it('falls back to OpenAI when cohere is requested but COHERE_API_KEY is missing', () => {
-    const picked = selectEmbedder({ env: { LOOPKNOWLEDGE_EMBEDDER_PROVIDER: 'cohere', OPENAI_API_KEY: 'sk-oai' } });
+    const picked = selectEmbedder({ env: { LOOPRAG_EMBEDDER_PROVIDER: 'cohere', OPENAI_API_KEY: 'sk-oai' } });
     expect(tag(picked)).toBe('openai');
   });
 
@@ -42,7 +42,7 @@ describe('selectEmbedder — M7 Cohere branch', () => {
     const explicit = { tag: 'explicit', provider: 'openai', model: 'x', embed: vi.fn(), embedBatch: vi.fn() } as never;
     const picked = selectEmbedder({
       explicit,
-      env: { LOOPKNOWLEDGE_EMBEDDER_PROVIDER: 'cohere', COHERE_API_KEY: 'co-key' },
+      env: { LOOPRAG_EMBEDDER_PROVIDER: 'cohere', COHERE_API_KEY: 'co-key' },
     });
     expect(picked).toBe(explicit);
   });

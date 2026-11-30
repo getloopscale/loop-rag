@@ -60,7 +60,7 @@ scenario catalog complete (per
 ```bash
 # Per cycle-dogfood-run.md (WARN-but-continue gate; never blocks merge)
 OPENAI_API_KEY=sk-... \
-LOOPKNOWLEDGE_PG_URI=postgresql://therag:therag@localhost:5433/therag \
+LOOPRAG_PG_URI=postgresql://looprag:looprag@localhost:5433/looprag \
 DOGFOOD_USD_CAP=0.50 \
 pnpm --filter looprag-api dogfood-run --scenario s004-answer-with-citations
 ```

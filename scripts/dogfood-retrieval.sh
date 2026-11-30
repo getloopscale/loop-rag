@@ -12,7 +12,7 @@
 # The OpenAI gate (semantic, expected_query path) is env-gated; CI
 # typically lacks OPENAI_API_KEY and reports openai_skipped=true.
 # The stub identity path runs against the real pgvector container
-# (LOOPKNOWLEDGE_PG_URI required); when absent, vitest skips the gates and
+# (LOOPRAG_PG_URI required); when absent, vitest skips the gates and
 # the aggregate is 0 with reason="pgvector_uri_missing".
 #
 # Pattern mirrors scripts/dogfood-embeddings.sh (R1.3) +
@@ -63,7 +63,7 @@ STUB_ID_SKIPPED=$(count_skipped "dogfood gate stub top1_identity_recall")
 OAI_SEM=$(count_passed "dogfood gate openai top1_semantic_recall")
 OAI_SEM_SKIPPED=$(count_skipped "dogfood gate openai top1_semantic_recall")
 
-# stub skipped iff entire describe block skipped (env-gate LOOPKNOWLEDGE_PG_URI).
+# stub skipped iff entire describe block skipped (env-gate LOOPRAG_PG_URI).
 if [[ "$STUB_ID_SKIPPED" -ge 1 ]]; then
   STUB_SKIPPED_BOOL="true"
   REASON="pgvector_uri_missing"

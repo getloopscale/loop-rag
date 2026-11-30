@@ -5,7 +5,7 @@
  * 1. CRUD lifecycle of webhook endpoints against real DB
  * 2. Delivery row creation verification
  *
- * Requires: LOOPKNOWLEDGE_PG_URI (real pgvector + pg-boss).
+ * Requires: LOOPRAG_PG_URI (real pgvector + pg-boss).
  */
 import { expect, it, beforeEach, afterAll } from 'vitest';
 

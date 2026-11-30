@@ -1,7 +1,7 @@
 # Issue #73: the integration suite (~108 tests against real Postgres, incl. the
 # invariant-2 tenant-isolation regression guards for #60 store-backstop and #61
 # retriever-layer) was NEVER run in CI — `describeIntegration` silently skips
-# without `LOOPKNOWLEDGE_PG_URI`, and the only prior workflow was security-sast.yml.
+# without `LOOPRAG_PG_URI`, and the only prior workflow was security-sast.yml.
 # This job provisions a pgvector service, applies the schema with the tracked migrate
 # command (the one path every deployment uses, loopscale#474), and
 # runs `test:integration` as a REQUIRED gate. `REQUIRE_INTEGRATION=true` makes a
@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port — shared self-hosted host)
-        run: echo "LOOPKNOWLEDGE_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0
@@ -210,7 +210,7 @@ jobs:
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port)
-        run: echo "LOOPKNOWLEDGE_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
+        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0

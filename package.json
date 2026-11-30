@@ -1,7 +1,7 @@
 {
-  "name": "looprag-engine",
+  "name": "looprag-workspace",
   "version": "0.0.0-rc.0",
-  "description": "Workspace root for the looprag-engine monorepo. Source packages live under packages/*; this manifest carries no runtime deps.",
+  "description": "Workspace root for the looprag-workspace monorepo. Source packages live under packages/*; this manifest carries no runtime deps.",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",

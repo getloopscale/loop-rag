@@ -27,7 +27,7 @@ CVE-2026-14257
 # sharp enters the image through exactly one edge: `@huggingface/transformers`, an
 # optionalDependency of looprag that exists solely for `createLocalReranker`. The
 # 2026-07-25 system-design audit measured that path as selected by NO deployment, NO CI
-# job, NO dogfood scenario and NO integration test (finding DEL-6), and `LOOPKNOWLEDGE_RERANKER`
+# job, NO dogfood scenario and NO integration test (finding DEL-6), and `LOOPRAG_RERANKER`
 # has been a stale flag for 33 days — so the vulnerable image-processing code never runs.
 # The fix (sharp 0.35.0) is blocked by this repo's `trustPolicy: no-downgrade`: the
 # resulting tree pulls semver@6.3.1, which pnpm rejects because earlier versions carried

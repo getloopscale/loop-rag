@@ -16,14 +16,14 @@ import { runDogfood } from './runner.js';
 
 const ORIGINAL_ENV = { ...process.env };
 
-// Issue #109: the runner now requires LOOPKNOWLEDGE_PG_URI UNCONDITIONALLY (runner.ts:180) and
+// Issue #109: the runner now requires LOOPRAG_PG_URI UNCONDITIONALLY (runner.ts:180) and
 // discovers the FULL scenario catalog via globby — many scenarios call OpenAI. Orchestration
 // tests that must PROCEED past preflight (discover/run/evidence/regression) therefore need a
 // real Postgres AND a scenario subset that does not call OpenAI. They are gated on a reachable
 // test DB and narrowed to the in-memory `s001-collection-crud` (pure /v1/collections CRUD, no
 // OpenAI) via DOGFOOD_SCENARIO_GLOB — deterministic: they run in the PG lane, skip otherwise.
 // The preflight tests below stay in the unit lane (they assert the BLOCKED contract).
-const hasDb = Boolean(process.env['LOOPKNOWLEDGE_PG_URI']);
+const hasDb = Boolean(process.env['LOOPRAG_PG_URI']);
 const S001_ONLY_GLOB = 'scenarios/s001-collection-crud/scenario.ts';
 
 describe('runDogfood orchestration', () => {
@@ -56,27 +56,27 @@ describe('runDogfood orchestration', () => {
   });
 
   // F-wire-5 / H6 absorbed: PG_BOUND_SLUGS preflight test
-  it('emits DOGFOOD_BLOCKED when slice in PG_BOUND_SLUGS but LOOPKNOWLEDGE_PG_URI absent', async () => {
-    delete process.env['LOOPKNOWLEDGE_PG_URI'];
+  it('emits DOGFOOD_BLOCKED when slice in PG_BOUND_SLUGS but LOOPRAG_PG_URI absent', async () => {
+    delete process.env['LOOPRAG_PG_URI'];
     const verdict = await runDogfood({ writeEvidence: false, slice: 'r4-api-collections-pg' });
     expect(verdict.verdict).toBe('DOGFOOD_BLOCKED');
     expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');
     expect(verdict.scenarios_run).toBe(0);
-    expect(verdict.reason).toMatch(/LOOPKNOWLEDGE_PG_URI/);
+    expect(verdict.reason).toMatch(/LOOPRAG_PG_URI/);
   });
 
-  it('emits DOGFOOD_BLOCKED when slice in PG_BOUND_SLUGS but LOOPKNOWLEDGE_PG_URI empty string', async () => {
-    process.env['LOOPKNOWLEDGE_PG_URI'] = '';
+  it('emits DOGFOOD_BLOCKED when slice in PG_BOUND_SLUGS but LOOPRAG_PG_URI empty string', async () => {
+    process.env['LOOPRAG_PG_URI'] = '';
     const verdict = await runDogfood({ writeEvidence: false, slice: 'r4-api-collections-pg' });
     expect(verdict.verdict).toBe('DOGFOOD_BLOCKED');
     expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');
   });
 
-  it('LOOPKNOWLEDGE_PG_URI is required UNCONDITIONALLY — even a non-pg-bound slice BLOCKS without it (runner.ts:176-180)', async () => {
+  it('LOOPRAG_PG_URI is required UNCONDITIONALLY — even a non-pg-bound slice BLOCKS without it (runner.ts:176-180)', async () => {
     // Issue #109 / H6: the rc.9 "non-pg slice runs in-memory" behavior was intentionally
     // removed — a missing DB is now a loud BLOCKED for EVERY slice (never a silent in-memory
     // pass that would 503 on async-ingest endpoints). This asserts the current contract.
-    delete process.env['LOOPKNOWLEDGE_PG_URI'];
+    delete process.env['LOOPRAG_PG_URI'];
     const verdict = await runDogfood({ writeEvidence: false, slice: 'rc-9-baseline-non-pg' });
     expect(verdict.verdict).toBe('DOGFOOD_BLOCKED');
     expect(verdict.hard_caps_triggered).toContain('dogfood_run_postgres_uri_missing');

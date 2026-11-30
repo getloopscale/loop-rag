@@ -17,7 +17,7 @@
  */
 
 /**
- * Fail-fast parse for `LOOPKNOWLEDGE_INGEST_BATCH_SIZE` (the pg-boss WorkOption batchSize).
+ * Fail-fast parse for `LOOPRAG_INGEST_BATCH_SIZE` (the pg-boss WorkOption batchSize).
  * Unset/empty → 1 (the sequential default — no behavior change). A batchSize is a POSITIVE
  * integer (≥ 1); 0, negative, fractional, or non-numeric THROWS at boot so a typo cannot
  * silently change ingest concurrency (Rule 8).
@@ -26,7 +26,7 @@ export function parseBatchSize(raw: string | undefined): number {
   if (raw === undefined || raw === '') return 1;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new Error(`[worker] invalid LOOPKNOWLEDGE_INGEST_BATCH_SIZE='${raw}': must be a positive integer ≥ 1 (parsed: ${parsed}).`);
+    throw new Error(`[worker] invalid LOOPRAG_INGEST_BATCH_SIZE='${raw}': must be a positive integer ≥ 1 (parsed: ${parsed}).`);
   }
   return parsed;
 }

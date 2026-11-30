@@ -51,10 +51,10 @@ export interface RetrieverSelectionOptions {
  */
 export function createDispatchingRetriever(opts: RetrieverSelectionOptions): DispatchingRetriever {
   const { pool, embedder, overrides } = opts;
-  // M10 (ADR D1, /review ARCH-M10-03) — honor LOOPKNOWLEDGE_RECENCY_DECAY at the
+  // M10 (ADR D1, /review ARCH-M10-03) — honor LOOPRAG_RECENCY_DECAY at the
   // composition root so the documented env override is live (else the decay knob
   // was always the default). Invalid/absent → undefined → RECENCY_DECAY_DEFAULT.
-  const envDecay = Number.parseFloat(process.env['LOOPKNOWLEDGE_RECENCY_DECAY'] ?? '');
+  const envDecay = Number.parseFloat(process.env['LOOPRAG_RECENCY_DECAY'] ?? '');
   const recencyDecay = Number.isFinite(envDecay) ? envDecay : undefined;
   const vector =
     overrides?.vector ??

@@ -4,7 +4,7 @@
  *
  * UNIT-LEVEL only (no real pg). Full integration tests against real pgvector
  * land in T6.1 (the Goal SMART gate) — that test exercises create + listActive
- * + recordDelivery + markDelivered end-to-end against LOOPKNOWLEDGE_PG_URI.
+ * + recordDelivery + markDelivered end-to-end against LOOPRAG_PG_URI.
  *
  * Here we verify the FACTORY shape + the type contract — the in-memory
  * sibling's behavioral test suite (T2.1) covers the interface semantics.

@@ -11,7 +11,7 @@ import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
  * ingest + query → cosine compares like-vectors only):
  *
  *   1. Explicit injection via `opts.explicit` wins.
- *   2. Else (M7): `LOOPKNOWLEDGE_EMBEDDER_PROVIDER=cohere` + `COHERE_API_KEY` set → Cohere
+ *   2. Else (M7): `LOOPRAG_EMBEDDER_PROVIDER=cohere` + `COHERE_API_KEY` set → Cohere
  *      (default `embed-v4.0` @ `outputDimension: 1536` — matches the schema
  *      `vector(1536)` column so ingest persists; review F-arch HIGH fix).
  *   3. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
@@ -21,7 +21,7 @@ import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
  * M7 OPERATIONAL CONSTRAINT (consistency guard deferred — see backlog
  * `m7-embedder-identity-consistency-guard`): the LOCKED rule keeps ingest +
  * query on the SAME env-selected embedder, so vectors stay comparable WITHIN
- * a deployment. But changing `LOOPKNOWLEDGE_EMBEDDER_PROVIDER` (or the model) AFTER
+ * a deployment. But changing `LOOPRAG_EMBEDDER_PROVIDER` (or the model) AFTER
  * a collection is populated makes new query vectors incomparable to the stored
  * document vectors → silent garbage retrieval. Until the fail-fast guard is
  * wired at the retrieval boundary, do NOT switch the embedder on a populated
@@ -53,7 +53,7 @@ export function selectEmbedder(opts: SelectEmbedderOptions = {}): Embedder {
   const env = opts.env ?? process.env;
 
   // M7: explicit Cohere selection (env-keyed) before the OpenAI default.
-  const provider = (env['LOOPKNOWLEDGE_EMBEDDER_PROVIDER'] ?? '').toLowerCase();
+  const provider = (env['LOOPRAG_EMBEDDER_PROVIDER'] ?? '').toLowerCase();
   const cohereKey = env['COHERE_API_KEY'] ?? '';
   const breakers = opts.breakers !== undefined ? { breakers: opts.breakers } : {};
   if (provider === 'cohere' && cohereKey.length > 0) {

@@ -20,7 +20,7 @@
  *   LOOPMCP_REQUIRED_SCOPES          optional — scopes every token must carry (else 403)
  *   LOOPMCP_TLS_TERMINATED_UPSTREAM  "true" to bind plain HTTP off localhost behind a
  *                                     gateway or mesh that terminates TLS
- *   LOOPKNOWLEDGE_PG_URI                    required — the request role (`rag_app`), as for the API
+ *   LOOPRAG_PG_URI                    required — the request role (`rag_app`), as for the API
  *   plus the provider variables the API server reads (embeddings, answer model, storage).
  */
 import { tenantScopedPool } from 'looprag/tenant-isolation';

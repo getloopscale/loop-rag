@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/banner.svg" alt="LoopKnowledge — the open-source RAG engine for TypeScript" width="840" />
+<img src="./assets/banner.svg" alt="LoopRag — the open-source RAG engine for TypeScript" width="840" />
 
 **Drop documents in. Get cited answers out.**
 
@@ -30,14 +30,14 @@ Runs on **your** Postgres, **your** LLM key. No proprietary vector database. Apa
 
 ---
 
-## Why LoopKnowledge?
+## Why LoopRag?
 
 Building retrieval-augmented generation in-house means stitching together a loader, a chunker, an
 embedder, a vector store, a retriever, a reranker, an LLM client, an async ingest queue,
 idempotency, webhooks, and citation tracking — and then keeping all of it correct. Managed RAG APIs
 solve that, but they take your data, lock you to their stack, and bill per call.
 
-**LoopKnowledge gives you the whole pipeline as code you own.** Point it at a Postgres database, give it
+**LoopRag gives you the whole pipeline as code you own.** Point it at a Postgres database, give it
 an OpenAI key, and you have a RAG service — the same shape you'd pay a SaaS for — running on your
 own infrastructure.
 
@@ -75,7 +75,7 @@ that never touches Cohere never loads `cohere-ai`.
 
 ## Quickstart
 
-LoopKnowledge is **pre-release and not yet published to npm** — run it from source.
+LoopRag is **pre-release and not yet published to npm** — run it from source.
 
 ```bash
 # 1. Clone
@@ -89,17 +89,17 @@ pnpm compose:up
 # 3. Apply the schema as the owner (tracked: safe to re-run, a no-op when current).
 #    The compose volume already holds the rag_app and rag_worker roles
 #    (dev/postgres-roles.sql); migrate grants them.
-LOOPKNOWLEDGE_MIGRATE_PG_URI=postgresql://therag:therag@localhost:5432/therag \
+LOOPRAG_MIGRATE_PG_URI=postgresql://looprag:looprag@localhost:5432/looprag \
   pnpm --filter looprag-api run migrate
 
 # 4. Start the API and the ingest worker (two terminals). Each refuses to boot as a
 #    superuser: the API runs as rag_app, the worker as rag_worker.
 export OPENAI_API_KEY=sk-...        # embeddings + answers
-# (optional) export LOOPKNOWLEDGE_API_KEY=sk-... to require Bearer auth. With no key set,
+# (optional) export LOOPRAG_API_KEY=sk-... to require Bearer auth. With no key set,
 # the server boots in single-"default"-workspace dev mode.
-LOOPKNOWLEDGE_PG_URI=postgresql://rag_app:rag_app@localhost:5432/therag \
+LOOPRAG_PG_URI=postgresql://rag_app:rag_app@localhost:5432/looprag \
   pnpm --filter looprag-api start     # → http://localhost:8787
-LOOPKNOWLEDGE_PG_URI=postgresql://rag_worker:rag_worker@localhost:5432/therag \
+LOOPRAG_PG_URI=postgresql://rag_worker:rag_worker@localhost:5432/looprag \
   pnpm --filter looprag-api worker    # async document ingest
 ```
 
@@ -135,9 +135,9 @@ A deployment uses three database roles, and each process checks its own at boot:
 
 | Role | Who connects | Env var | Must be |
 |---|---|---|---|
-| schema owner (e.g. `therag`) | the `migrate` command | `LOOPKNOWLEDGE_MIGRATE_PG_URI` | owner of the database; no request is ever served through it |
-| `rag_app` | the API server | `LOOPKNOWLEDGE_PG_URI` | `NOSUPERUSER NOBYPASSRLS` — the server refuses a superuser or BYPASSRLS role |
-| `rag_worker` | the ingest worker | `LOOPKNOWLEDGE_PG_URI` (of the worker) | `NOSUPERUSER NOBYPASSRLS`, a member of `rag_worker` — the worker refuses anything else |
+| schema owner (e.g. `looprag`) | the `migrate` command | `LOOPRAG_MIGRATE_PG_URI` | owner of the database; no request is ever served through it |
+| `rag_app` | the API server | `LOOPRAG_PG_URI` | `NOSUPERUSER NOBYPASSRLS` — the server refuses a superuser or BYPASSRLS role |
+| `rag_worker` | the ingest worker | `LOOPRAG_PG_URI` (of the worker) | `NOSUPERUSER NOBYPASSRLS`, a member of `rag_worker` — the worker refuses anything else |
 
 The platform creates `rag_app` and `rag_worker` (with `LOGIN` and their own passwords);
 the migrate command never creates roles. It grants them, on every run, DML on the
@@ -150,14 +150,14 @@ as a Kubernetes init container of the published image:
 ```
 workingDir: /app/packages/api
 command:    ["node_modules/.bin/tsx", "src/migrate.ts"]
-env:        LOOPKNOWLEDGE_MIGRATE_PG_URI=<owner connection string>
+env:        LOOPRAG_MIGRATE_PG_URI=<owner connection string>
 ```
 
 It records applied migrations in `drizzle.__drizzle_migrations`, applies each pending one
 in its own transaction under a Postgres advisory lock (so replicas starting together
 cannot race), installs pg-boss's schema and the application queues, and exits 0 without
 changing anything when the database is current. A failure exits 1 and names the
-migration. Without `LOOPKNOWLEDGE_MIGRATE_PG_URI` it falls back to `LOOPKNOWLEDGE_PG_URI`.
+migration. Without `LOOPRAG_MIGRATE_PG_URI` it falls back to `LOOPRAG_PG_URI`.
 
 A database migrated before this command existed has the schema and no ledger; the
 command refuses to touch it. Adopt it once, naming the last migration it received:
@@ -179,7 +179,7 @@ node_modules/.bin/tsx src/migrate.ts --baseline 0028_default_collection_per_work
 - **Open Wiki (OKF)** — a deterministic, zero-LLM producer that turns an extracted entity graph into cross-linked knowledge pages, which then feed retrieval back. See [Open Wiki](#open-wiki-okf).
 - **Async ingest that survives failure** — a Postgres-backed worker queue (pg-boss) with a state machine and per-stage checkpoints, so a crashed ingest resumes instead of restarting.
 - **Idempotent by content & key** — re-ingesting the same bytes (SHA-256) or the same `Idempotency-Key` is a no-op, not a duplicate.
-- **Caching** — an embedding cache and a semantic answer cache (`LOOPKNOWLEDGE_SEMANTIC_CACHE=on`), both behind a swappable port.
+- **Caching** — an embedding cache and a semantic answer cache (`LOOPRAG_SEMANTIC_CACHE=on`), both behind a swappable port.
 - **Resilience primitives** — per-workspace circuit breakers and timeouts around every external provider.
 - **Webhooks** — HMAC-signed delivery with exponential backoff, retries, and a dead-letter queue.
 - **Hardened ingest from URLs** — SSRF protection with DNS pinning (TOCTOU-safe) on every outbound fetch.
@@ -209,7 +209,7 @@ with zero external calls** in unit tests.
 
 ## Ingesting anything
 
-A document is not always text. LoopKnowledge turns each format into searchable chunks tagged with a
+A document is not always text. LoopRag turns each format into searchable chunks tagged with a
 `content_type`, so you can filter retrieval by modality.
 
 | You upload | What gets indexed | `content_type` |
@@ -236,12 +236,12 @@ server-authoritative signal a caller can never set) and emits a structured
 `[ingest] ocr_gap detected …` log.
 
 Detection is a chars-per-page heuristic, conservative by default and tunable with
-`LOOPKNOWLEDGE_OCR_GAP_CHARS_PER_PAGE`. It is fail-soft: a PDF it cannot parse is never failed on this
+`LOOPRAG_OCR_GAP_CHARS_PER_PAGE`. It is fail-soft: a PDF it cannot parse is never failed on this
 account.
 
 **Remediation — the docling OCR opt-in.** To actually extract a scanned PDF's body, run an external
 [`docling-serve`](https://github.com/docling-project/docling-serve), point the API at it with
-`LOOPKNOWLEDGE_DOCLING_URL`, and re-ingest with `ingest_mode=hi_res`. The PDF then routes to docling,
+`LOOPRAG_DOCLING_URL`, and re-ingest with `ingest_mode=hi_res`. The PDF then routes to docling,
 which OCRs image-only pages; a docling failure degrades fail-soft to the default path, so a
 document is never lost.
 
@@ -370,7 +370,7 @@ dead-lettered after the retry budget.
 A workspace always retains **at least one owner** — removing or demoting the last one returns 409.
 Analytics stores **no raw query text**: it returns volume, p50/p95 latency, empty-retrieval rate,
 and the `confidence` distribution. Writes are fire-and-forget and fail-soft; set
-`LOOPKNOWLEDGE_ANALYTICS=off` to disable persistence entirely.
+`LOOPRAG_ANALYTICS=off` to disable persistence entirely.
 
 </details>
 
@@ -389,7 +389,7 @@ an `AsyncIterable` you can `for await` over.
 ```ts
 import { RagClient } from 'looprag-sdk';
 
-const loopscale = new RagClient({ apiKey: process.env.LOOPKNOWLEDGE_API_KEY, baseURL: 'http://localhost:8787' });
+const loopscale = new RagClient({ apiKey: process.env.LOOPRAG_API_KEY, baseURL: 'http://localhost:8787' });
 
 // Cited answer — opt into the quality flags as needed.
 const answer = await loopscale.answers.create({
@@ -453,7 +453,7 @@ import { createVectorRetriever } from 'looprag/retrievers';
 import { createOpenAILlmProvider } from 'looprag/llm-providers';
 import { createAnswerPipeline } from 'looprag/pipeline';
 
-const pool = new Pool({ connectionString: process.env.LOOPKNOWLEDGE_PG_URI });
+const pool = new Pool({ connectionString: process.env.LOOPRAG_PG_URI });
 const tokenizer = createTiktokenTokenizer();
 const embedder = createOpenAIEmbedder({ model: 'text-embedding-3-small' });
 
@@ -491,7 +491,7 @@ synced image-only PDF arrives flagged with `metadata.ocr_gap` rather than as a t
 ## Answer quality
 
 The biggest failure mode of production RAG is a confident answer built on thin or irrelevant
-retrievals. LoopKnowledge ships two opt-in defenses as injectable pipeline stages that compose on both
+retrievals. LoopRag ships two opt-in defenses as injectable pipeline stages that compose on both
 `/v1/answers` and `/v1/answers/stream`:
 
 - **`self_check` (Self-RAG)** — after generation, an LLM grader judges whether the answer is
@@ -589,7 +589,7 @@ Quality features earn their latency and cost only if they measurably help. The e
 
 ```bash
 pnpm --filter looprag eval                          # deterministic stub — the PR gate, free
-LOOPKNOWLEDGE_EVAL_EMBEDDER=openai pnpm --filter looprag eval   # real embedder — costs API calls
+LOOPRAG_EVAL_EMBEDDER=openai pnpm --filter looprag eval   # real embedder — costs API calls
 ```
 
 **Measured on nfcorpus (BEIR), 2026-07-29** — 3,633 documents, 323 queries,
@@ -597,7 +597,7 @@ LOOPKNOWLEDGE_EVAL_EMBEDDER=openai pnpm --filter looprag eval   # real embedder 
 
 | | nDCG@10 |
 |---|---|
-| **LoopKnowledge** | **0.3740** |
+| **LoopRag** | **0.3740** |
 | BM25 (BEIR, published) | ≈ 0.325 |
 | Dense retrievers (BEIR, published range) | 0.19 – 0.38 |
 
@@ -640,7 +640,7 @@ system.
 
 ## Comparison
 
-| | **LoopKnowledge** | Ragie | R2R | Morphik | LlamaCloud |
+| | **LoopRag** | Ragie | R2R | Morphik | LlamaCloud |
 |---|---|---|---|---|---|
 | Open source | ✅ Apache-2.0 | ❌ | ✅ | ✅ | ❌ |
 | Self-hosted | ✅ | ❌ (managed) | ✅ | ✅ | ❌ (managed) |
@@ -657,11 +657,11 @@ system.
 | No proprietary infra | ✅ any Postgres | ❌ | ✅ | ✅ | ❌ |
 
 <sub>**Compiled from public documentation in June 2026 and not re-verified since — treat it as
-dated.** LoopKnowledge is the TypeScript-native, self-hosted choice; it tracks API parity with managed
+dated.** LoopRag is the TypeScript-native, self-hosted choice; it tracks API parity with managed
 services while keeping your data — and your authorization layer — on infrastructure you control.
 <br>¹ R2R's docs note collection permissioning "will likely evolve" (current roles: owner / member / non-member).
 ² Morphik markets RBAC, but the self-hosted OSS role schema is undocumented (Console is an `ee/` feature; source-available under BSL 1.1).
-³ Ragie and LlamaCloud issue API keys, but their at-rest hashing algorithm is not disclosed (`n/d` = not disclosed). LoopKnowledge (SHA-256) and R2R (bcrypt) are confirmed in source.
+³ Ragie and LlamaCloud issue API keys, but their at-rest hashing algorithm is not disclosed (`n/d` = not disclosed). LoopRag (SHA-256) and R2R (bcrypt) are confirmed in source.
 Spot an error? Open a PR.</sub>
 
 ## Roadmap
@@ -717,7 +717,7 @@ for third-party attributions.
 
 <div align="center">
 
-**If LoopKnowledge is useful to you, [give it a ⭐](https://github.com/getloopscale/loop-rag) — it's the signal that keeps the project moving.**
+**If LoopRag is useful to you, [give it a ⭐](https://github.com/getloopscale/loop-rag) — it's the signal that keeps the project moving.**
 
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.getloopscale.com/)
 [![X](https://img.shields.io/badge/X-@getloopscale-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/getloopscale)

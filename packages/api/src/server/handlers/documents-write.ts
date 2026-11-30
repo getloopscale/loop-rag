@@ -140,13 +140,13 @@ export async function parseMultipartUpload(
   metadata['ingest_mode'] = ingestMode;
   // #103 — flag image-only / scanned PDFs (extracted text far below the page count)
   // so a scanned PDF is never a silent title-only success. Fail-soft (D2): detection
-  // never fails the ingest. Remediation: the docling-OCR opt-in (LOOPKNOWLEDGE_DOCLING_URL +
+  // never fails the ingest. Remediation: the docling-OCR opt-in (LOOPRAG_DOCLING_URL +
   // ingest_mode=hi_res).
   if (await detectPdfOcrGap({ mime, buf, text: content })) {
     metadata['ocr_gap'] = true;
     // eslint-disable-next-line no-console -- structured stderr signal; the gap must not be silent
     console.error(
-      `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPKNOWLEDGE_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
+      `[ingest] ocr_gap detected (${file.name}): image-only PDF — body not extracted; enable docling-OCR (LOOPRAG_DOCLING_URL + ingest_mode=hi_res) to OCR it`,
     );
   }
   // M11 (review M11-WIRE-07): thread external_id from the multipart form so a

@@ -24,7 +24,7 @@
  * EC-7-style: Promise.all(3) concurrent answers on same collection
  * exercise shared state.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (describeIntegration skips otherwise).
+ * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 

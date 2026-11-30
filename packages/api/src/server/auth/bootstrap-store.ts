@@ -1,6 +1,6 @@
 /**
  * M12 edge-admin-mint — single-use admin bootstrap (copied from loopmem
- * `auth/bootstrap-token.ts`, Rule 9). Backs `LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN`:
+ * `auth/bootstrap-token.ts`, Rule 9). Backs `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`:
  * the token authenticates as a synthetic platform-admin ONLY while
  * `admin_bootstrap.consumed=false`, and the mint handler flips it (consume-first)
  * so exactly one admin key can be bootstrapped.

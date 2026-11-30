@@ -234,7 +234,7 @@ async function _subCase8_deleteRemoves(ctx: ScenarioCtx): Promise<SubCaseResult>
  * Env-gated by SLICE_SLUG=r4-api-collections-pg: when the slice is NOT
  * r4-api-collections-pg, this returns skipped-as-passed so other slices
  * (and the rc.9 baseline) do not appear regressed. When the slice IS
- * r4-api-collections-pg AND LOOPKNOWLEDGE_PG_URI is set, it opens its own
+ * r4-api-collections-pg AND LOOPRAG_PG_URI is set, it opens its own
  * pg.Client (independent of the runner's pool injection), POSTs a
  * collection over HTTP, then runs a raw `SELECT id, name FROM collections
  * WHERE id = $1` to prove persistence reached Postgres.
@@ -244,12 +244,12 @@ async function _subCase9_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
   if (!isPgBoundSlug(process.env['SLICE_SLUG'])) {
     return { name: 'persistence_roundtrip_pg', passed: true };
   }
-  const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  const pgUri = process.env['LOOPRAG_PG_URI'];
   if (pgUri === undefined || pgUri === '') {
     return {
       name: 'persistence_roundtrip_pg',
       passed: false,
-      error: 'SLICE_SLUG=r4-api-collections-pg but LOOPKNOWLEDGE_PG_URI is not set',
+      error: 'SLICE_SLUG=r4-api-collections-pg but LOOPRAG_PG_URI is not set',
     };
   }
   try {

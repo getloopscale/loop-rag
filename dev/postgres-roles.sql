@@ -3,9 +3,9 @@
 -- Mounted by docker-compose.yaml into /docker-entrypoint-initdb.d/, so it runs once, when
 -- the volume is created. On an existing volume, apply it by hand (it is idempotent):
 --
---   psql postgresql://therag:therag@localhost:5432/therag -f dev/postgres-roles.sql
+--   psql postgresql://looprag:looprag@localhost:5432/looprag -f dev/postgres-roles.sql
 --
--- WHY. The user compose creates (`therag`) is a superuser, and a superuser ignores the row
+-- WHY. The user compose creates (`looprag`) is a superuser, and a superuser ignores the row
 -- level security of migration 0027. The server refuses to boot as one, and the worker
 -- refuses any role that is not a contained member of `rag_worker` (loopscale#474).
 --

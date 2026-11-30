@@ -46,7 +46,7 @@ export const EMBEDDINGS_DIM = DEFAULT_EMBEDDING_DIM;
  * M10 (ADR D1) — default recency decay. ~7-day half-life: the recency term
  * `(1 - decay) ** hoursSinceIngestion` halves roughly every 168h. Overridable
  * per-retriever via `VectorRetrieverOptions.recencyDecay` (set from
- * `LOOPKNOWLEDGE_RECENCY_DECAY` at the composition root).
+ * `LOOPRAG_RECENCY_DECAY` at the composition root).
  */
 export const RECENCY_DECAY_DEFAULT = 0.004;
 

@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 /**
  * Integration tests run against a real Postgres + pgvector container
- * (docker-compose `pgvector` service). Tests are gated by LOOPKNOWLEDGE_PG_URI:
+ * (docker-compose `pgvector` service). Tests are gated by LOOPRAG_PG_URI:
  * when absent, suites SKIP via describe.skipIf at the file level.
  *
  * fileParallelism is disabled because integration tests share the same

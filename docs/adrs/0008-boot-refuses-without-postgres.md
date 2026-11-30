@@ -8,7 +8,7 @@
 
 ## Context
 
-With `LOOPKNOWLEDGE_PG_URI` absent, `resolvePool` emitted a `console.warn` and returned
+With `LOOPRAG_PG_URI` absent, `resolvePool` emitted a `console.warn` and returned
 `undefined` (`packages/api/src/server.ts`); `createApp` then substituted **eight**
 repositories with in-memory `Map` implementations (`packages/api/src/server/app.ts`);
 and `/v1/healthz/ready` answered **200 `ready`** with `checks.db='skipped'`
@@ -85,7 +85,7 @@ it exists to remove, one layer over.
 
 ### D4 — The opt-in is default-deny, alarmingly named, and parsed by exact match
 
-The variable is `LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE`, off by default. Only the
+The variable is `LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE`, off by default. Only the
 literal values `'true'` and `'1'` enable it; every other value — including `'True'`,
 `'yes'`, `' true'` — is treated as not set, so a typo fails **closed**. When enabled, a
 once-at-boot structured warning names the mode and states that data will not survive a
@@ -97,7 +97,7 @@ both shapes available here: a constructor option (`dangerouslyAllowBrowser` in
 (`MCP_DANGEROUSLY_ALLOW_INSECURE_ISSUER_URL` in
 `.claude/knowledge-base/references/mcp-typescript-sdk/src/server/auth/router.ts`), the
 latter being exactly this shape and the source of both the exact-match parsing and the
-once-at-load banner. The roadmap's suggested `LOOPKNOWLEDGE_EPHEMERAL=true` is serviceable but
+once-at-load banner. The roadmap's suggested `LOOPRAG_EPHEMERAL=true` is serviceable but
 reads as routine configuration; the longer name carries its own warning into every
 compose file and manifest that sets it, which makes it a review signal.
 
@@ -151,8 +151,8 @@ reasons in order of weight.
 1. **There is no reliable marker, and an unreliable one fails open.** `NODE_ENV` is
    refuted above. `KUBERNETES_SERVICE_HOST` is wrong in both directions — developers run
    kind/minikube locally, and customers deploy on bare Docker hosts. A new
-   `LOOPKNOWLEDGE_ENV=production` marker is circular: exactly as forgettable as
-   `LOOPKNOWLEDGE_PG_URI`, and forgetting it fails **open** — a guard that silently does nothing
+   `LOOPRAG_ENV=production` marker is circular: exactly as forgettable as
+   `LOOPRAG_PG_URI`, and forgetting it fails **open** — a guard that silently does nothing
    when its input is absent is worse than no guard, because it manufactures confidence.
 2. **The silent-stall risk does not materialize.** A pod that never becomes ready is one
    of the loudest states Kubernetes has: the Deployment shows `0/N ready`, the rollout
@@ -161,7 +161,7 @@ reasons in order of weight.
    *default* production path is not the parked pod at all — it is D1's boot refusal,
    which exits non-zero and produces a container restart loop.
 3. **Parsimony rung 1.** The residual risk after D1 + D4 + D5 is "an operator deliberately
-   typed `LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true` into a production manifest and
+   typed `LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true` into a production manifest and
    ignored a not-ready pod". The mitigations for that scenario — the alarming name at
    manifest-authoring time and the 503 — already ship here.
 
@@ -206,7 +206,7 @@ no-op process. The asymmetry between the two entrypoints is intentional; the obv
 
 ## Consequences
 
-- Losing `LOOPKNOWLEDGE_PG_URI` becomes a loud, immediate, typed boot refusal with a non-zero
+- Losing `LOOPRAG_PG_URI` becomes a loud, immediate, typed boot refusal with a non-zero
   exit, instead of a silently lossy server answering 2xx.
 - A malformed URI fails at boot with a message naming the accepted prefixes, instead of
   connecting to a phantom localhost database through libpq defaults.

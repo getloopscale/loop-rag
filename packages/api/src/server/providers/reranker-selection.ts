@@ -4,7 +4,7 @@
  *
  * Selection rule (ADR D2):
  *   1. Explicit injection via `opts.explicit` wins (test seam).
- *   2. Else: local cross-encoder when `LOOPKNOWLEDGE_RERANKER=local` (opt-in — the
+ *   2. Else: local cross-encoder when `LOOPRAG_RERANKER=local` (opt-in — the
  *      local reranker dynamic-imports `@huggingface/transformers` and downloads
  *      a model on first use, so it MUST be explicitly enabled).
  *   3. Else: stub reranker (identity passthrough — CI/dev default, zero cost).
@@ -29,5 +29,5 @@ export interface SelectRerankerOptions {
 export function selectReranker(opts: SelectRerankerOptions = {}): Reranker {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
-  return env['LOOPKNOWLEDGE_RERANKER'] === 'local' ? createLocalReranker({}) : createStubReranker();
+  return env['LOOPRAG_RERANKER'] === 'local' ? createLocalReranker({}) : createStubReranker();
 }

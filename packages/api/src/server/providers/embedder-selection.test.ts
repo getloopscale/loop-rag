@@ -62,7 +62,7 @@ describe('selectEmbedder — circuit-breaker registry threading (v9-M3 T3.1)', (
     const { registry, keys } = spyRegistry();
 
     const embedder = selectEmbedder({
-      env: { LOOPKNOWLEDGE_EMBEDDER_PROVIDER: 'cohere', COHERE_API_KEY: 'co-test-key' },
+      env: { LOOPRAG_EMBEDDER_PROVIDER: 'cohere', COHERE_API_KEY: 'co-test-key' },
       breakers: registry,
     });
 

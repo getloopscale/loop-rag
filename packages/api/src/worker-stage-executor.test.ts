@@ -88,34 +88,34 @@ describe('worker-stage-executor — F-inf-4 env-knob validation', () => {
     ).not.toThrow();
   });
 
-  it('throws fail-fast when LOOPKNOWLEDGE_EMBED_RPM is non-numeric (typo)', () => {
+  it('throws fail-fast when LOOPRAG_EMBED_RPM is non-numeric (typo)', () => {
     expect(() =>
       buildDefaultStageExecutor({
         pool: fakePool(),
-        env: { LOOPKNOWLEDGE_EMBED_RPM: 'abc' },
+        env: { LOOPRAG_EMBED_RPM: 'abc' },
         logger: silentLogger(),
       }),
-    ).toThrow(/LOOPKNOWLEDGE_EMBED_RPM='abc'/);
+    ).toThrow(/LOOPRAG_EMBED_RPM='abc'/);
   });
 
-  it('throws fail-fast when LOOPKNOWLEDGE_EMBED_BURST is zero', () => {
+  it('throws fail-fast when LOOPRAG_EMBED_BURST is zero', () => {
     expect(() =>
       buildDefaultStageExecutor({
         pool: fakePool(),
-        env: { LOOPKNOWLEDGE_EMBED_BURST: '0' },
+        env: { LOOPRAG_EMBED_BURST: '0' },
         logger: silentLogger(),
       }),
-    ).toThrow(/LOOPKNOWLEDGE_EMBED_BURST='0'/);
+    ).toThrow(/LOOPRAG_EMBED_BURST='0'/);
   });
 
-  it('throws fail-fast when LOOPKNOWLEDGE_EMBED_RPM is negative', () => {
+  it('throws fail-fast when LOOPRAG_EMBED_RPM is negative', () => {
     expect(() =>
       buildDefaultStageExecutor({
         pool: fakePool(),
-        env: { LOOPKNOWLEDGE_EMBED_RPM: '-100' },
+        env: { LOOPRAG_EMBED_RPM: '-100' },
         logger: silentLogger(),
       }),
-    ).toThrow(/LOOPKNOWLEDGE_EMBED_RPM='-100'/);
+    ).toThrow(/LOOPRAG_EMBED_RPM='-100'/);
   });
 
   it('accepts valid positive integer override', () => {
@@ -123,8 +123,8 @@ describe('worker-stage-executor — F-inf-4 env-knob validation', () => {
       buildDefaultStageExecutor({
         pool: fakePool(),
         env: {
-          LOOPKNOWLEDGE_EMBED_RPM: '500',
-          LOOPKNOWLEDGE_EMBED_BURST: '20',
+          LOOPRAG_EMBED_RPM: '500',
+          LOOPRAG_EMBED_BURST: '20',
         },
         logger: silentLogger(),
       }),
@@ -372,7 +372,7 @@ describe('worker-stage-executor — embedding deadline (review F-conc-3)', () =>
     const logger = silentLogger();
     const executor = buildDefaultStageExecutor({
       pool: fakePool(),
-      env: { LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS: '60' },
+      env: { LOOPRAG_INGEST_EMBED_DEADLINE_MS: '60' },
       logger,
       embedder: hangingEmbedder(),
     });
@@ -398,7 +398,7 @@ describe('worker-stage-executor — embedding deadline (review F-conc-3)', () =>
     // stage's own deadline can end the call.
     const executor = buildDefaultStageExecutor({
       pool: fakePool(),
-      env: { LOOPKNOWLEDGE_INGEST_EMBED_DEADLINE_MS: '60' },
+      env: { LOOPRAG_INGEST_EMBED_DEADLINE_MS: '60' },
       logger: silentLogger(),
       embedder: hangingEmbedder(),
     });

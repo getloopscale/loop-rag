@@ -5,7 +5,7 @@
  *
  * **OFF by default (ADR D3).** Similarity ≠ identity, so an always-on semantic
  * cache could serve a subtly-wrong answer. It ships behind
- * `LOOPKNOWLEDGE_SEMANTIC_CACHE=on` and may only be enabled after the M2 eval gate
+ * `LOOPRAG_SEMANTIC_CACHE=on` and may only be enabled after the M2 eval gate
  * proves no faithfulness regression (`semantic-faithfulness-gate.test.ts`).
  *
  * No peer ships a semantic answer-cache (blueprint Corner 4 — honest negative

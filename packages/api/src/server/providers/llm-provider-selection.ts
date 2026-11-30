@@ -4,14 +4,14 @@
  *
  * Selection rule:
  *   1. Explicit injection via `opts.explicit` wins (test seam).
- *   2. Else (M7): `LOOPKNOWLEDGE_LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` set → Anthropic.
+ *   2. Else (M7): `LOOPRAG_LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY` set → Anthropic.
  *   3. Else: OpenAI when `OPENAI_API_KEY` is set (length > 0).
  *   4. Else: stub LlmProvider (deterministic — per R1.5 EC-4).
  *
  * M7 (multi-provider): the Anthropic branch removes single-vendor lock-in;
  * the grader (M0) + query-rewriter (M1) consume this helper, so they inherit
  * the selected provider automatically. OpenAI stays the default when
- * `LOOPKNOWLEDGE_LLM_PROVIDER` is unset.
+ * `LOOPRAG_LLM_PROVIDER` is unset.
  *
  * Per plan ADR D6 the helper is ≤ 30 LoC pure selection — no logging,
  * no side-effects. Callers add observability at their own layer.
@@ -46,7 +46,7 @@ export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvi
   const env = opts.env ?? process.env;
 
   // M7: explicit Anthropic selection (env-keyed) before the OpenAI default.
-  const provider = (env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? '').toLowerCase();
+  const provider = (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase();
   const anthropicKey = env['ANTHROPIC_API_KEY'] ?? '';
   if (provider === 'anthropic' && anthropicKey.length > 0) {
     return createAnthropicLlmProvider({

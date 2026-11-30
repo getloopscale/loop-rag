@@ -1,5 +1,5 @@
 /**
- * #134 — o worker gateava PRESENÇA, não FORMA, do `LOOPKNOWLEDGE_PG_URI`.
+ * #134 — o worker gateava PRESENÇA, não FORMA, do `LOOPRAG_PG_URI`.
  *
  * ── O defeito ────────────────────────────────────────────────────────────────────────
  * `resolvePool` e `resolveQueue` devolvem `undefined` apenas quando a variável está
@@ -27,7 +27,7 @@ import { bootWorker } from '../../src/worker.js';
 
 /** Loader que EXPLODE se for chamado: chegar até ele já é a falha. */
 function loaderThatMustNotRun(): never {
-  throw new Error('bootWorker carregou módulos com LOOPKNOWLEDGE_PG_URI malformado');
+  throw new Error('bootWorker carregou módulos com LOOPRAG_PG_URI malformado');
 }
 
 function harness(pgUri: string) {
@@ -38,7 +38,7 @@ function harness(pgUri: string) {
     exit,
     run: () =>
       bootWorker({
-        env: { LOOPKNOWLEDGE_PG_URI: pgUri } as NodeJS.ProcessEnv,
+        env: { LOOPRAG_PG_URI: pgUri } as NodeJS.ProcessEnv,
         logFns: {
           info: () => undefined,
           warn: () => undefined,
@@ -52,7 +52,7 @@ function harness(pgUri: string) {
   };
 }
 
-describe('worker boot — validação de FORMA do LOOPKNOWLEDGE_PG_URI (#134, ADR 0008 D2)', () => {
+describe('worker boot — validação de FORMA do LOOPRAG_PG_URI (#134, ADR 0008 D2)', () => {
   // Um por linha: cada um é uma forma de "presente mas não é uma URI de Postgres".
   for (const malformed of ['mysql://user@host/db', 'not-a-uri', 'http://localhost:5432', '   ']) {
     it(`test_worker_recusa_boot_quando_pg_uri_e_malformado: ${JSON.stringify(malformed)}`, async () => {
@@ -61,7 +61,7 @@ describe('worker boot — validação de FORMA do LOOPKNOWLEDGE_PG_URI (#134, AD
       await h.run();
 
       // (1) recusou — e a recusa NOMEIA a variável, para que o operador saiba o que corrigir.
-      expect(h.errors.join('\n')).toContain('LOOPKNOWLEDGE_PG_URI');
+      expect(h.errors.join('\n')).toContain('LOOPRAG_PG_URI');
       // (2) e não chegou a carregar módulo nenhum: se tivesse chegado, o loader teria
       //     explodido com outra mensagem e a asserção (1) falharia por motivo errado.
       expect(h.errors.join('\n')).not.toContain('carregou módulos');

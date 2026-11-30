@@ -150,7 +150,7 @@ describe('createFfmpegFrameSampler (M2 T1.2)', () => {
       const { spawnSync: sync } = await import('node:child_process');
       const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
       const { tmpdir } = await import('node:os');
-      const dir = mkdtempSync(join(tmpdir(), 'loopknowledge-realvid-'));
+      const dir = mkdtempSync(join(tmpdir(), 'looprag-realvid-'));
       try {
         const clip = join(dir, 'clip.mp4');
         const gen = sync('ffmpeg', [

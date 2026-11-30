@@ -16,8 +16,8 @@ describe('resolveAnalyticsSink (M5)', () => {
   });
 
   it('test_resolve_off_returns_noop_even_with_pool', async () => {
-    // LOOPKNOWLEDGE_ANALYTICS=off gates the DB write itself — returns no-op despite a pool.
-    const sink = resolveAnalyticsSink({ pool: fakePool, env: { LOOPKNOWLEDGE_ANALYTICS: 'off' } });
+    // LOOPRAG_ANALYTICS=off gates the DB write itself — returns no-op despite a pool.
+    const sink = resolveAnalyticsSink({ pool: fakePool, env: { LOOPRAG_ANALYTICS: 'off' } });
     // no-op aggregate returns zeros (does not touch the pool)
     const s = await sink.aggregate('ws_1', new Date('2026-06-23T00:00:00.000Z'));
     expect(s.totals.retrievals).toBe(0);

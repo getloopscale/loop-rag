@@ -15,7 +15,7 @@
  * independent of the HTTP read path — proves persistence, not just
  * round-tripping through a Map.
  *
- * Suite skips when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite skips when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 

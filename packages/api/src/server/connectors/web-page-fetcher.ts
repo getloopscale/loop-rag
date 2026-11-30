@@ -41,7 +41,7 @@ export class TooManyRedirectsError extends Error {
   }
 }
 
-const USER_AGENT = 'LoopKnowledgeBot/1.0 (+https://getloopscale.com/bot)';
+const USER_AGENT = 'LoopRagBot/1.0 (+https://getloopscale.com/bot)';
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024; // 5 MiB per page (OOM guard)
 const DEFAULT_MAX_REDIRECTS = 5;
 const DEFAULT_TIMEOUT_MS = 10_000;

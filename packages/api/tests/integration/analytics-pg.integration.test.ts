@@ -3,7 +3,7 @@
  * Proves: query_events rows persist via the pg sink; the persisted row carries
  * NO raw-text column (privacy by shape); aggregate() computes live counts +
  * percentiles + confidence distribution; empty window → zeros (EC-3).
- * Skips when LOOPKNOWLEDGE_PG_URI absent.
+ * Skips when LOOPRAG_PG_URI absent.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 

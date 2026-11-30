@@ -6,7 +6,7 @@
  * BLOCKER F-tests-2 / F-wire-4 / F-xval-4 — closes the gap left by the
  * unit-only test coverage.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (skipped otherwise via describeIntegration).
+ * Gated by LOOPRAG_PG_URI (skipped otherwise via describeIntegration).
  */
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 

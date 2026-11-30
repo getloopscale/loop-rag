@@ -21,8 +21,8 @@ export async function getPool(): Promise<Pool> {
     );
     if (result.rows.length === 0) {
       throw new Error(
-        'pgvector extension not installed in $LOOPKNOWLEDGE_PG_URI database. ' +
-          'Run: psql $LOOPKNOWLEDGE_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector" ' +
+        'pgvector extension not installed in $LOOPRAG_PG_URI database. ' +
+          'Run: psql $LOOPRAG_PG_URI -c "CREATE EXTENSION IF NOT EXISTS vector" ' +
           'OR run `pnpm --filter looprag-api run migrate`, which does it automatically.',
       );
     }

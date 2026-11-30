@@ -80,17 +80,17 @@ export function writeBaseline(path: string, report: EvalReport): void {
 }
 
 /**
- * Operator entrypoint. Exige pgvector vivo (`LOOPKNOWLEDGE_PG_URI`) — e **nada mais**.
+ * Operator entrypoint. Exige pgvector vivo (`LOOPRAG_PG_URI`) — e **nada mais**.
  *
  * A frase que estava aqui até o M10 dizia "+ a target corpus already ingested", e era
  * justamente essa pré-condição não-registrada que tornava a prova do M0 irreproduzível
  * (#183). O harness agora ingere o próprio corpus.
  */
 async function main(): Promise<void> {
-  const pgUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  const pgUri = process.env['LOOPRAG_PG_URI'];
   if (!pgUri) {
     // Fail-fast (R4) — never write a zeroed baseline against a missing DB.
-    throw new Error('LOOPKNOWLEDGE_PG_URI is not set — start pgvector and export the connection string.');
+    throw new Error('LOOPRAG_PG_URI is not set — start pgvector and export the connection string.');
   }
   // Deferred here to keep the module import side-effect-free (unit/integration import the core only).
   const { Pool } = await import('pg');
@@ -104,18 +104,18 @@ async function main(): Promise<void> {
     '../src/domain/embedders/index.js'
   );
 
-  // `LOOPKNOWLEDGE_EVAL_EMBEDDER=openai` mede com o embedder REAL. O default segue `stub`:
+  // `LOOPRAG_EVAL_EMBEDDER=openai` mede com o embedder REAL. O default segue `stub`:
   // deterministico, gratuito e suficiente para provar que o mecanismo mede. Com o real,
   // o numero passa a ser comparavel com a literatura — e passa a custar dinheiro por
   // execucao, o que e exatamente por que ele nao e o default nem entra no gate de PR.
-  const useReal = process.env['LOOPKNOWLEDGE_EVAL_EMBEDDER'] === 'openai';
+  const useReal = process.env['LOOPRAG_EVAL_EMBEDDER'] === 'openai';
   const embedder = useReal ? createOpenAIEmbedder() : createStubEmbedder();
 
-  // `LOOPKNOWLEDGE_EVAL_DATASET` escolhe o golden set. Default `v1` (o par pequeno versionado);
+  // `LOOPRAG_EVAL_DATASET` escolhe o golden set. Default `v1` (o par pequeno versionado);
   // `nfcorpus` e o benchmark publico, buscado sob demanda (ADR D2 do blueprint: mesmo
   // formato, mesmo carregador, duas escalas — um so caminho de codigo, entao o smoke
   // exercita o que a execucao real exercita).
-  const datasetName = process.env['LOOPKNOWLEDGE_EVAL_DATASET'] ?? 'v1';
+  const datasetName = process.env['LOOPRAG_EVAL_DATASET'] ?? 'v1';
   const goldenDir = fileURLToPath(new URL(`./fixtures/${datasetName}`, import.meta.url));
   // Um baseline POR DATASET. A primeira execucao em nfcorpus sobrescreveu o baseline do
   // golden set `v1` e reportou 3 'regressoes' que eram apenas datasets diferentes sendo
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
     // #195 — `k` configuravel, default 10. Os numeros publicados de BEIR sao @10; medir
     // @5 e compara-los com a literatura seria comparacao injusta a nosso favor, porque
     // cortar mais cedo favorece o nDCG quando os acertos estao no topo.
-    const K = Number(process.env['LOOPKNOWLEDGE_EVAL_K'] ?? '10');
+    const K = Number(process.env['LOOPRAG_EVAL_K'] ?? '10');
     const dataset = {
       k: K,
       cases: golden.queries.map((q) => ({

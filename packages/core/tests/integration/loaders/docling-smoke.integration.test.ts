@@ -1,5 +1,5 @@
 /**
- * ROADMAP-v3 M4 — gated real docling-serve smoke. SKIPs cleanly when LOOPKNOWLEDGE_DOCLING_URL
+ * ROADMAP-v3 M4 — gated real docling-serve smoke. SKIPs cleanly when LOOPRAG_DOCLING_URL
  * is absent (dev / non-adopters); runs only when an operator points it at a live
  * docling-serve. Mirrors the M2 real-ffmpeg gated smoke.
  */
@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createDoclingConvert, createDoclingLoader } from '../../../src/domain/loaders/index.js';
 import type { LoadedChunk } from '../../../src/domain/loaders/index.js';
 
-const DOCLING_URL = process.env['LOOPKNOWLEDGE_DOCLING_URL'];
+const DOCLING_URL = process.env['LOOPRAG_DOCLING_URL'];
 
 async function collect(stream: AsyncIterable<LoadedChunk>): Promise<LoadedChunk[]> {
   const out: LoadedChunk[] = [];

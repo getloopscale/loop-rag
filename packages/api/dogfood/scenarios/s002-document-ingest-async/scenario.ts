@@ -229,12 +229,12 @@ async function _subCase4_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
   if (!isPgBoundSlug(process.env['SLICE_SLUG'])) {
     return { name: 'persistence_roundtrip_pg', passed: true }; // skipped-as-passed
   }
-  const dbUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  const dbUri = process.env['LOOPRAG_PG_URI'];
   if (dbUri === undefined || dbUri === '') {
     return {
       name: 'persistence_roundtrip_pg',
       passed: false,
-      error: 'LOOPKNOWLEDGE_PG_URI required when SLICE_SLUG=r4-api-documents (PG_BOUND_SLUGS preflight should have caught this)',
+      error: 'LOOPRAG_PG_URI required when SLICE_SLUG=r4-api-documents (PG_BOUND_SLUGS preflight should have caught this)',
     };
   }
   try {
@@ -309,7 +309,7 @@ async function _subCase4_persistenceRoundtripPg(ctx: ScenarioCtx): Promise<SubCa
  * Asserts the full async ingest loop: POST /raw → poll status ≤ 30s →
  * documents.status='ready' AND chunks>0 AND embeddings>0. Env-gated:
  * runs only when `SLICE_SLUG=r4-api-worker-pipeline-wiring` AND
- * `LOOPKNOWLEDGE_PG_URI` is set. OPENAI_API_KEY absence is OK — default
+ * `LOOPRAG_PG_URI` is set. OPENAI_API_KEY absence is OK — default
  * stub embedder produces 1536-dim vectors so the count assertions
  * still hold; `openai_cost_usd>0` assertion is skipped when no key.
  *
@@ -320,11 +320,11 @@ async function _subCase5_workerPipelineFullLoopObserved(
   ctx: ScenarioCtx,
 ): Promise<SubCaseResult> {
   // r4-api-dogfood-live-foundation: the runner now boots a REAL in-process
-  // pg-boss worker whenever LOOPKNOWLEDGE_PG_URI is set, so the full ingest loop
+  // pg-boss worker whenever LOOPRAG_PG_URI is set, so the full ingest loop
   // (POST → worker → status=ready → chunks+embeddings > 0, all via real OpenAI)
   // is exercised on EVERY pg-bound run — not just the legacy worker-pipeline-wiring
   // slice. Without a DB (in-memory mode) there is no worker → skip-as-passed.
-  const dbUri = process.env['LOOPKNOWLEDGE_PG_URI'];
+  const dbUri = process.env['LOOPRAG_PG_URI'];
   if (dbUri === undefined || dbUri === '') {
     return { name: 'worker_pipeline_full_loop_observed', passed: true }; // skipped-as-passed (in-memory, no worker)
   }

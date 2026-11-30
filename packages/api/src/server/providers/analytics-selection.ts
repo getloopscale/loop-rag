@@ -2,7 +2,7 @@
  * M5 — AnalyticsSink selection helper. Mirrors `reranker-selection.ts` at the
  * role level. Selection rule (blueprint rag-analytics ADR D2):
  *   1. Explicit injection via `opts.explicit` wins (test seam).
- *   2. Else if `LOOPKNOWLEDGE_ANALYTICS=off` OR no Postgres pool → no-op sink (the
+ *   2. Else if `LOOPRAG_ANALYTICS=off` OR no Postgres pool → no-op sink (the
  *      opt-out gates the DB WRITE itself — closing anythingllm's gap where
  *      `DISABLE_TELEMETRY` skips only the client).
  *   3. Else → Postgres-backed sink.
@@ -30,7 +30,7 @@ export interface ResolveAnalyticsSinkOptions {
 export function resolveAnalyticsSink(opts: ResolveAnalyticsSinkOptions = {}): AnalyticsSink {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
-  if (env['LOOPKNOWLEDGE_ANALYTICS'] === 'off' || opts.pool === undefined) {
+  if (env['LOOPRAG_ANALYTICS'] === 'off' || opts.pool === undefined) {
     return createNoopAnalyticsSink();
   }
   return createPostgresAnalyticsSink(opts.pool, opts.logger);

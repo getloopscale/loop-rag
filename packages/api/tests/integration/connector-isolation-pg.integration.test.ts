@@ -5,7 +5,7 @@
  * connection + its encrypted credentials are workspace-scoped — tenant B cannot
  * resolve tenant A's connection (invariant workspace_id == tenant_id).
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

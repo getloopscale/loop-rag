@@ -12,7 +12,7 @@
  *   T2.2 — the LLM extractors are gone, the heuristic one is kept
  *   T2.3 — the community substrate + the two community routes are gone
  *   T2.4 — the narrowed GraphStore port and the narrowed barrels
- *   T3.1 — no LOOPKNOWLEDGE_GRAPH_* flag survives
+ *   T3.1 — no LOOPRAG_GRAPH_* flag survives
  *   T3.2 — the three dependencies are gone from manifest AND lockfile
  *   T3.3 — no eval/dogfood asset references a removed strategy
  */
@@ -431,7 +431,7 @@ describe('T1.2 — the query router is removed', () => {
   });
 
   it('no_production_source_references_the_router_flag', () => {
-    const hits = grepProductionSources(/LOOPKNOWLEDGE_QUERY_ROUTER/);
+    const hits = grepProductionSources(/LOOPRAG_QUERY_ROUTER/);
     expect(hits).toEqual([]);
   });
 
@@ -809,14 +809,14 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
 });
 
 // ---------------------------------------------------------------------------
-// T3.1 — no LOOPKNOWLEDGE_GRAPH_* flag survives; graph-token-cap becomes env-flags
+// T3.1 — no LOOPRAG_GRAPH_* flag survives; graph-token-cap becomes env-flags
 // ---------------------------------------------------------------------------
 
 describe('T3.1 — graph flags and parseTokenCap removed', () => {
-  it('no_loopknowledge_graph_flag_in_any_production_source', () => {
+  it('no_looprag_graph_flag_in_any_production_source', () => {
     // The dogfood runner is included explicitly: it sits outside the api tsconfig
     // include, so a stale reference there surfaces only at dogfood-run time (EC-7).
-    expect(grepProductionSources(/LOOPKNOWLEDGE_GRAPH/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
+    expect(grepProductionSources(/LOOPRAG_GRAPH/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
   });
 
   it('parse_token_cap_is_gone_and_the_module_is_renamed', () => {
@@ -835,10 +835,10 @@ describe('T3.1 — graph flags and parseTokenCap removed', () => {
   // Review round (2026-07-27), F-envflag-7. The plan (:122) justified keeping BOTH helpers
   // because they "have non-graph callers and MUST survive". Measured against the base
   // commit, that premise was already false for `isEnvFlagTrue`: its only three callers were
-  // app.ts:655 (LOOPKNOWLEDGE_QUERY_ROUTER), worker.ts:837 and dogfood/runner.ts:289 (both
-  // LOOPKNOWLEDGE_GRAPH_EXTRACTION_LLM) — every one a graph or router flag, all deleted by this
+  // app.ts:655 (LOOPRAG_QUERY_ROUTER), worker.ts:837 and dogfood/runner.ts:289 (both
+  // LOOPRAG_GRAPH_EXTRACTION_LLM) — every one a graph or router flag, all deleted by this
   // same milestone. The plan's own premise was invalidated by its own execution.
-  // `parseBatchSize` is the real survivor: worker.ts:1038 reads LOOPKNOWLEDGE_INGEST_BATCH_SIZE.
+  // `parseBatchSize` is the real survivor: worker.ts:1038 reads LOOPRAG_INGEST_BATCH_SIZE.
   it('parse_batch_size_survives_the_rename_and_is_the_only_export', async () => {
     const mod = (await import('../../src/env-flags.js')) as Record<string, unknown>;
     expect(mod['isEnvFlagTrue']).toBeUndefined();
@@ -992,7 +992,7 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
       const f = resolve(SCENARIOS, d, 'scenario.ts');
       if (!existsSync(f)) continue;
       const src = readFileSync(f, 'utf8');
-      if (/strategy:\s*'(graph|global)'/.test(src) || /LOOPKNOWLEDGE_(GRAPH|QUERY_ROUTER)/.test(src)) offenders.push(d);
+      if (/strategy:\s*'(graph|global)'/.test(src) || /LOOPRAG_(GRAPH|QUERY_ROUTER)/.test(src)) offenders.push(d);
     }
     expect(offenders).toEqual([]);
   });
@@ -1177,7 +1177,7 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     // version ends up carrying it. Scanning every `### Removed` block also keeps the
     // test honest if a future edit splits the entries across versions.
     const body = readFileSync(resolve(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
-    const TOKENS = ['graph', 'global', '0009', 'graphology', 'seedrandom', 'LOOPKNOWLEDGE_GRAPH'];
+    const TOKENS = ['graph', 'global', '0009', 'graphology', 'seedrandom', 'LOOPRAG_GRAPH'];
 
     const blocks: string[] = [];
     for (let i = body.indexOf('### Removed'); i !== -1; i = body.indexOf('### Removed', i + 1)) {

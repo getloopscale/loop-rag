@@ -18,7 +18,7 @@ composition (deferred to backlog `r4-api-worker-pipeline-wiring`).
 - All 4 PASS → `outcome: pass`
 - Any sub-case fails → `outcome: partial` or `fail`
 - Sub-case 4 is **skipped-as-passed** when `SLICE_SLUG` is NOT in
-  `PG_BOUND_SLUGS` (no LOOPKNOWLEDGE_PG_URI, no DB roundtrip possible)
+  `PG_BOUND_SLUGS` (no LOOPRAG_PG_URI, no DB roundtrip possible)
 
 ## Deferred from plan
 
@@ -34,7 +34,7 @@ composition (deferred to backlog `r4-api-worker-pipeline-wiring`).
 
 ```bash
 SLICE_SLUG=r4-api-documents \
-LOOPKNOWLEDGE_PG_URI=postgresql://therag:therag@localhost:5433/therag \
+LOOPRAG_PG_URI=postgresql://looprag:looprag@localhost:5433/looprag \
 OPENAI_API_KEY=sk-... \
   pnpm --filter looprag-api dogfood-run
 ```

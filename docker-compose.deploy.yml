@@ -10,9 +10,9 @@ services:
     pull_policy: always
     # Build metadata surfaced by GET /v1/version — written into .env by the deploy job.
     environment:
-      LOOPKNOWLEDGE_GIT_SHA: ${LOOPKNOWLEDGE_GIT_SHA:-unknown}
-      LOOPKNOWLEDGE_VERSION: ${LOOPKNOWLEDGE_VERSION:-dev}
-      LOOPKNOWLEDGE_BUILD_TIME: ${LOOPKNOWLEDGE_BUILD_TIME:-unknown}
+      LOOPRAG_GIT_SHA: ${LOOPRAG_GIT_SHA:-unknown}
+      LOOPRAG_VERSION: ${LOOPRAG_VERSION:-dev}
+      LOOPRAG_BUILD_TIME: ${LOOPRAG_BUILD_TIME:-unknown}
       # M13 fail-closed — LITERAL, sem interpolação, de propósito.
       #
       # Este arquivo é o override de DEPLOY: todo container que o usa está num host exposto à
@@ -24,12 +24,12 @@ services:
       #
       # `docker-compose.yaml` (base, dev local em localhost) segue sem a variável — ali o modo
       # aberto é o default histórico e o serviço não está exposto.
-      LOOPKNOWLEDGE_REQUIRE_CREDENTIAL: "true"
+      LOOPRAG_REQUIRE_CREDENTIAL: "true"
       # M12 bootstrap admin — este SIM vem do `.env` (é um secret, valor por deploy). O `.env` do
       # host é lido por compose apenas para INTERPOLAÇÃO: sem esta linha a variável nunca chega ao
       # processo do container e o deploy fica verde com o bootstrap desligado. Sem default: vazio
       # ⇒ `bootstrapEnabled=false` (fail-closed por ausência), correto quando não há secret.
-      LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN: ${LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN:-}
+      LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: ${LOOPRAG_ADMIN_BOOTSTRAP_TOKEN:-}
   worker:
     image: ghcr.io/getloopscale/looprag:develop
     pull_policy: always

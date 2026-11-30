@@ -5,7 +5,7 @@
  * (tenant B cannot resolve tenant A's connection) and the static token (in the
  * `{token, repos}` config blob) is encrypted at rest.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

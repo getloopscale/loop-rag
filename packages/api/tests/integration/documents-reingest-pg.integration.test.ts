@@ -9,7 +9,7 @@
  *  - checkExternalId is workspace-scoped — tenant B cannot resolve tenant A's
  *    document even with the same collection_id + external_id (isolation invariant)
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import type PgBoss from 'pg-boss';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';

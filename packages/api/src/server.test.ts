@@ -21,7 +21,7 @@ const API_PACKAGE_JSON = JSON.parse(
 ) as { scripts: Record<string, string> };
 
 describe('resolvePool (server.ts env→Pool)', () => {
-  it('returns undefined AND warns when LOOPKNOWLEDGE_PG_URI is absent (EC-3 honesty)', () => {
+  it('returns undefined AND warns when LOOPRAG_PG_URI is absent (EC-3 honesty)', () => {
     const warn = vi.fn<(msg: string) => void>();
     const buildPool = vi.fn<(config: PoolConfig) => Pool>();
 
@@ -29,29 +29,29 @@ describe('resolvePool (server.ts env→Pool)', () => {
 
     expect(result).toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
-    expect(warn.mock.calls[0]?.[0]).toMatch(/LOOPKNOWLEDGE_PG_URI not set/);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/LOOPRAG_PG_URI not set/);
     expect(warn.mock.calls[0]?.[0]).toMatch(/will NOT persist/);
     expect(buildPool).not.toHaveBeenCalled();
   });
 
-  it('returns undefined AND warns when LOOPKNOWLEDGE_PG_URI is empty string', () => {
+  it('returns undefined AND warns when LOOPRAG_PG_URI is empty string', () => {
     const warn = vi.fn<(msg: string) => void>();
     const buildPool = vi.fn<(config: PoolConfig) => Pool>();
 
-    const result = resolvePool({ env: { LOOPKNOWLEDGE_PG_URI: '' }, warn, buildPool });
+    const result = resolvePool({ env: { LOOPRAG_PG_URI: '' }, warn, buildPool });
 
     expect(result).toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
     expect(buildPool).not.toHaveBeenCalled();
   });
 
-  it('builds a Pool with F-dom-4 tuning when LOOPKNOWLEDGE_PG_URI is set', () => {
+  it('builds a Pool with F-dom-4 tuning when LOOPRAG_PG_URI is set', () => {
     const warn = vi.fn<(msg: string) => void>();
     const fakePool = { __marker: 'fake' } as unknown as Pool;
     const buildPool = vi.fn<(config: PoolConfig) => Pool>(() => fakePool);
 
     const result = resolvePool({
-      env: { LOOPKNOWLEDGE_PG_URI: 'postgresql://user:pass@host:5432/db' },
+      env: { LOOPRAG_PG_URI: 'postgresql://user:pass@host:5432/db' },
       warn,
       buildPool,
     });
@@ -120,8 +120,8 @@ describe('redactUri (EC-12 — credentials never reach the log sink)', () => {
   });
 
   it('redacts the postgresql:// spelling too, and leaves credential-free text intact', () => {
-    expect(redactUri('postgresql://admin:s3cr3t@db:5432/loopknowledge')).toBe(
-      'postgresql://***@db:5432/loopknowledge',
+    expect(redactUri('postgresql://admin:s3cr3t@db:5432/looprag')).toBe(
+      'postgresql://***@db:5432/looprag',
     );
     expect(redactUri('boot failed: ECONNREFUSED 127.0.0.1:5432')).toBe(
       'boot failed: ECONNREFUSED 127.0.0.1:5432',
@@ -161,7 +161,7 @@ describe('resolvePool consumes the validated URI (review H-2)', () => {
   it('uses the caller-supplied uri rather than re-reading process.env', () => {
     let seen: PoolConfig | undefined;
     const pool = resolvePool({
-      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://raw@host/db' },
+      env: { LOOPRAG_PG_URI: 'postgres://raw@host/db' },
       uri: 'postgres://validated@host/db',
       warn: () => undefined,
       buildPool: (config) => {
@@ -177,7 +177,7 @@ describe('resolvePool consumes the validated URI (review H-2)', () => {
   it('falls back to the environment when no uri is supplied', () => {
     let seen: PoolConfig | undefined;
     resolvePool({
-      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://fallback@host/db' },
+      env: { LOOPRAG_PG_URI: 'postgres://fallback@host/db' },
       warn: () => undefined,
       buildPool: (config) => {
         seen = config;

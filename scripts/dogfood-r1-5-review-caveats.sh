@@ -95,7 +95,7 @@ else
   exit 1
 fi
 
-if [ -n "${LOOPKNOWLEDGE_PG_URI:-}" ]; then
+if [ -n "${LOOPRAG_PG_URI:-}" ]; then
   echo "[INFO] Running pipeline e2e integration tests..."
   if npm run test:integration --silent -- tests/integration/pipeline/e2e.test.ts tests/integration/embedders/stub-embedder.test.ts tests/integration/embedders/openai-embedder.test.ts > /dev/null 2>&1; then
     echo "[INFO] Integration suites green"
@@ -104,7 +104,7 @@ if [ -n "${LOOPKNOWLEDGE_PG_URI:-}" ]; then
     exit 1
   fi
 else
-  echo "[WARN] LOOPKNOWLEDGE_PG_URI not set; skipping behavioral integration runs (grep gates passed)"
+  echo "[WARN] LOOPRAG_PG_URI not set; skipping behavioral integration runs (grep gates passed)"
 fi
 
 emit_json_array() {

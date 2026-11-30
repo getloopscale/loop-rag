@@ -102,7 +102,7 @@ export function queueUnavailable(c: Context): Response {
   return c.json(
     {
       error: 'queue_unavailable',
-      detail: 'LOOPKNOWLEDGE_PG_URI not set — async ingest queue is not configured',
+      detail: 'LOOPRAG_PG_URI not set — async ingest queue is not configured',
     },
     503,
   );

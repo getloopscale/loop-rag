@@ -4,7 +4,7 @@
  * Builds the production `AuthVerifier` when a Postgres pool is present:
  *  1. an `ApiKeyAuthVerifier` backed by a SHA-256 `key_hash` lookup against the
  *     `api_keys` table (multiple keys → workspaces; revoked keys → 401), AND
- *  2. a legacy compat bridge — if `LOOPKNOWLEDGE_API_KEY` is set and the api_keys
+ *  2. a legacy compat bridge — if `LOOPRAG_API_KEY` is set and the api_keys
  *     lookup misses, a constant-time match against the legacy key resolves to
  *     the `"default"` workspace (existing single-key deployments keep working).
  *
@@ -28,7 +28,7 @@ import { resolveScopes } from './scope-hierarchy.js';
 // Re-exported for callers that import the sentinel alongside the verifier.
 export { BOOTSTRAP_SUBJECT };
 
-const BOOTSTRAP_TOKEN_ENV = 'LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN';
+const BOOTSTRAP_TOKEN_ENV = 'LOOPRAG_ADMIN_BOOTSTRAP_TOKEN';
 
 /** Constant-time equality (length-guarded — EC-4 from bearer-verifier). */
 function tokensMatch(received: string, expected: string): boolean {
@@ -122,7 +122,7 @@ export function resolveAuthVerifier(
     async resolvePrincipal(token: string): Promise<Principal | null> {
       const fromDb = await apiKeyVerifier.resolvePrincipal(token);
       if (fromDb !== null) return fromDb;
-      // Legacy compat bridge: LOOPKNOWLEDGE_API_KEY → default workspace.
+      // Legacy compat bridge: LOOPRAG_API_KEY → default workspace.
       const fromLegacy = legacyVerifier ? await legacyVerifier.resolvePrincipal(token) : null;
       if (fromLegacy !== null) return fromLegacy;
       // M12 bootstrap bridge: only when the token matches the env bootstrap token

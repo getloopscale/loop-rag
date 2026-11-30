@@ -27,11 +27,11 @@ import type { FrameSampleOptions, FrameSampler } from './types.js';
 export type SpawnLike = (command: string, args: readonly string[]) => ChildProcess;
 
 /**
- * #82 — default ffmpeg concurrency, env-overridable via `LOOPKNOWLEDGE_FFMPEG_MAX_CONCURRENCY`.
+ * #82 — default ffmpeg concurrency, env-overridable via `LOOPRAG_FFMPEG_MAX_CONCURRENCY`.
  * Conservative (2): ffmpeg is CPU/memory heavy and the worker also runs OCR + embedding.
  */
 function defaultMaxConcurrency(): number {
-  const raw = Number.parseInt(process.env['LOOPKNOWLEDGE_FFMPEG_MAX_CONCURRENCY'] ?? '', 10);
+  const raw = Number.parseInt(process.env['LOOPRAG_FFMPEG_MAX_CONCURRENCY'] ?? '', 10);
   return Number.isInteger(raw) && raw > 0 ? raw : 2;
 }
 
@@ -64,7 +64,7 @@ export interface FfmpegFrameSamplerOptions {
   /** Injected spawn (test seam). Default `child_process.spawn`. */
   spawn?: SpawnLike;
   /** #82 — concurrency gate bounding in-flight ffmpeg spawns. Default: the process-wide
-   * shared semaphore sized from `LOOPKNOWLEDGE_FFMPEG_MAX_CONCURRENCY` (2). Injected in tests. */
+   * shared semaphore sized from `LOOPRAG_FFMPEG_MAX_CONCURRENCY` (2). Injected in tests. */
   semaphore?: Semaphore;
 }
 
@@ -151,7 +151,7 @@ export function createFfmpegFrameSampler(opts: FfmpegFrameSamplerOptions = {}): 
         });
       }
       const maxFrames = Math.max(1, sampleOpts?.maxFrames ?? defaultMaxFrames);
-      const dir = await mkdtemp(join(tmpdir(), 'loopknowledge-frames-'));
+      const dir = await mkdtemp(join(tmpdir(), 'looprag-frames-'));
       try {
         const inPath = join(dir, `input.${inputExt}`);
         await writeFile(inPath, video);

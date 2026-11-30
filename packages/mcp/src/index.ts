@@ -3,7 +3,7 @@
  * `looprag-mcp` entrypoint (plan T4.1).
  *
  * The standalone bin serves `stdio` — a single-user local agent, authenticated to
- * the REST API with the user's own `LOOPKNOWLEDGE_API_KEY`. The streamable-HTTP transport
+ * the REST API with the user's own `LOOPRAG_API_KEY`. The streamable-HTTP transport
  * is an OAuth 2.1 resource server and runs inside the looprag server image
  * (`packages/api/src/mcp.ts`); this bin refuses it (see `standaloneBinRefusal`).
  *
@@ -25,7 +25,7 @@ async function main(): Promise<void> {
     throw new Error(refusal);
   }
 
-  const client = buildSdkClient(); // reads LOOPKNOWLEDGE_API_URL / LOOPKNOWLEDGE_API_KEY (env only)
+  const client = buildSdkClient(); // reads LOOPRAG_API_URL / LOOPRAG_API_KEY (env only)
   const server = createServer(client);
   await server.connect(new StdioServerTransport());
   console.error('[looprag-mcp] connected over stdio');

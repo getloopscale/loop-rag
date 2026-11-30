@@ -113,7 +113,7 @@ export async function tryCancelActiveJob(
 /**
  * Fallback `Retry-After` for a shed call whose error carries no cooldown.
  *
- * Matches the shipped `LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS` default, so the fallback and the
+ * Matches the shipped `LOOPRAG_BREAKER_HALF_OPEN_MS` default, so the fallback and the
  * configured value agree out of the box (review F-api-5).
  */
 const DEFAULT_SHED_RETRY_AFTER_SECONDS = 30;

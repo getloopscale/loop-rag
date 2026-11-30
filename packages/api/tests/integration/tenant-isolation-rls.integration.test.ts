@@ -80,7 +80,7 @@ describeIntegration('tenant isolation is enforced by PostgreSQL', () => {
       );
     }
 
-    const uri = process.env['LOOPKNOWLEDGE_PG_URI'] ?? '';
+    const uri = process.env['LOOPRAG_PG_URI'] ?? '';
     const appUri = uriForRole(uri, APP_ROLE, APP_PASSWORD);
     restrictedRaw = new pg.Pool({ connectionString: appUri, max: 4 });
     scoped = tenantScopedPool(new pg.Pool({ connectionString: appUri, max: 4 }));

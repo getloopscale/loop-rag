@@ -43,12 +43,12 @@ export interface OpenAITranscriptionOptions {
   client?: TranscriptionClientLike;
   /** API key. Defaults to `process.env.OPENAI_API_KEY`. */
   apiKey?: string;
-  /** Model id. Defaults to `LOOPKNOWLEDGE_TRANSCRIPTION_MODEL` or `whisper-1`. */
+  /** Model id. Defaults to `LOOPRAG_TRANSCRIPTION_MODEL` or `whisper-1`. */
   model?: string;
   /** SDK client retry count (native exponential backoff). Default 2. */
   maxRetries?: number;
   /** Per-request timeout in ms (SECURITY: bounds a hung upstream — the SDK
-   * default is 10 min × retries). Defaults to `LOOPKNOWLEDGE_TRANSCRIPTION_TIMEOUT_MS`
+   * default is 10 min × retries). Defaults to `LOOPRAG_TRANSCRIPTION_TIMEOUT_MS`
    * or 120_000. */
   timeoutMs?: number;
   /** Filename hint for `toFile` (extension helps the API pick the codec).
@@ -69,7 +69,7 @@ function supportsSegments(model: string): boolean {
 export function createOpenAITranscriptionProvider(
   opts: OpenAITranscriptionOptions = {},
 ): TranscriptionProvider {
-  const model = opts.model ?? process.env['LOOPKNOWLEDGE_TRANSCRIPTION_MODEL'] ?? 'whisper-1';
+  const model = opts.model ?? process.env['LOOPRAG_TRANSCRIPTION_MODEL'] ?? 'whisper-1';
   const apiKey = opts.apiKey ?? process.env['OPENAI_API_KEY'] ?? '';
 
   // Eager validation (ADR D4 / Rule 8): no key AND no injected client → fail at construct.
@@ -85,7 +85,7 @@ export function createOpenAITranscriptionProvider(
   // narrow structural port (uniform with the injected test mock). The double
   // assertion is the single documented bridge between the concrete SDK and the seam.
   const timeoutMs =
-    opts.timeoutMs ?? (Number(process.env['LOOPKNOWLEDGE_TRANSCRIPTION_TIMEOUT_MS'] ?? '') || 120_000);
+    opts.timeoutMs ?? (Number(process.env['LOOPRAG_TRANSCRIPTION_TIMEOUT_MS'] ?? '') || 120_000);
   // Lazy module (ADR D4). BOTH values this provider needs — the `OpenAI` constructor
   // and `toFile` — come from the same module object, so one ensureModule() serves both
   // and a transcribe() call imports exactly once per provider instance.

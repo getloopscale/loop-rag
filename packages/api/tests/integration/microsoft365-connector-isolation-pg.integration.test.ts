@@ -7,7 +7,7 @@
  * `connector-isolation-pg` for the google-drive/notion providers — the store is
  * reused unchanged, so this is the regression proof that M14 did not weaken it.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

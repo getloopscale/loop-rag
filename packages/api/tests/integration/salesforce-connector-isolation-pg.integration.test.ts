@@ -1,6 +1,6 @@
 /**
  * ROADMAP-v4 M3 (T3.1) — Salesforce connection isolation against REAL Postgres.
- * Workspace-scoped + refresh_token encrypted at rest. SKIPS without LOOPKNOWLEDGE_PG_URI.
+ * Workspace-scoped + refresh_token encrypted at rest. SKIPS without LOOPRAG_PG_URI.
  */
 import { randomBytes } from 'node:crypto';
 

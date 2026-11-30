@@ -6,7 +6,7 @@
  * (no rollup table — ADR D3); empty windows coerce to zeros (EC-3).
  *
  * DIP: injected by `resolveAnalyticsSink` in `app.ts` when a `pg.Pool` is present
- * AND `LOOPKNOWLEDGE_ANALYTICS !== 'off'`.
+ * AND `LOOPRAG_ANALYTICS !== 'off'`.
  */
 import { createId } from '@paralleldrive/cuid2';
 import { ingest_events, query_events } from 'looprag/vectorstore';

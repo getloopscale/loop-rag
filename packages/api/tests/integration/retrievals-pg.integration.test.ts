@@ -13,7 +13,7 @@
  * EC-8: chunks.length === 5 assertion inside seed-corpus.ts.
  * EC-9 (accepted): pipeline.ingest is LIB (sync await), NOT worker.
  *
- * Gated by LOOPKNOWLEDGE_PG_URI (describeIntegration skips otherwise).
+ * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 

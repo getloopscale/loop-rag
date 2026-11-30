@@ -8,8 +8,8 @@
  * caller owns exit and logging; see ADR 0008 D3).
  *
  * SCOPE BOUNDARY (deliberate, not an oversight): this module validates
- * PERSISTENCE CONFIGURATION ONLY — `LOOPKNOWLEDGE_PG_URI` and the ephemeral opt-in.
- * It does NOT validate `PORT`, `LOOPKNOWLEDGE_API_KEY`, or any other variable, so the
+ * PERSISTENCE CONFIGURATION ONLY — `LOOPRAG_PG_URI` and the ephemeral opt-in.
+ * It does NOT validate `PORT`, `LOOPRAG_API_KEY`, or any other variable, so the
  * name must not be read as "the environment is validated". Widening the scope
  * is YAGNI for this milestone.
  *
@@ -21,27 +21,27 @@
 import { z } from 'zod';
 
 /** Alarming, default-deny opt-in (ADR 0008 D4). Only `'true'` / `'1'` enable it. */
-export const EPHEMERAL_FLAG = 'LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE';
+export const EPHEMERAL_FLAG = 'LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE';
 
 /** The one variable this guard requires for a persistent boot. */
-export const PG_URI_VARIABLE = 'LOOPKNOWLEDGE_PG_URI';
+export const PG_URI_VARIABLE = 'LOOPRAG_PG_URI';
 
-/** Emitted when `LOOPKNOWLEDGE_PG_URI` is absent or blank. Asserted verbatim by tests. */
+/** Emitted when `LOOPRAG_PG_URI` is absent or blank. Asserted verbatim by tests. */
 export const MISSING_PG_URI_MESSAGE = [
-  'LOOPKNOWLEDGE_PG_URI is not set. looprag-api refuses to start without a database because the',
-  'in-memory store loses every write on restart. Set LOOPKNOWLEDGE_PG_URI to a postgres:// or',
+  'LOOPRAG_PG_URI is not set. looprag-api refuses to start without a database because the',
+  'in-memory store loses every write on restart. Set LOOPRAG_PG_URI to a postgres:// or',
   'postgresql:// connection string. To run WITHOUT persistence for local development only, set',
-  'LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true — that mode reports not_ready on',
+  'LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true — that mode reports not_ready on',
   '/v1/healthz/ready and must never receive production traffic.',
 ].join(' ');
 
-/** Emitted when `LOOPKNOWLEDGE_PG_URI` is set but is not a PostgreSQL URI. Value never echoed. */
+/** Emitted when `LOOPRAG_PG_URI` is set but is not a PostgreSQL URI. Value never echoed. */
 export const MALFORMED_PG_URI_MESSAGE = [
-  'LOOPKNOWLEDGE_PG_URI is set but is not a PostgreSQL connection string: it must start with',
+  'LOOPRAG_PG_URI is set but is not a PostgreSQL connection string: it must start with',
   'postgres:// or postgresql://. The value is not shown here because it can carry a password.',
   'A malformed value would otherwise reach pg / pg-boss, which fall back to libpq localhost',
   'defaults and connect to a phantom database. To run WITHOUT persistence for local development',
-  'only, set LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true — that mode reports not_ready on',
+  'only, set LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE=true — that mode reports not_ready on',
   '/v1/healthz/ready and must never receive production traffic.',
 ].join(' ');
 
@@ -71,7 +71,7 @@ export type BootEnvironment =
  * produces a shape error about a value that visibly has the right prefix.
  */
 const PersistentEnvSchema = z.object({
-  LOOPKNOWLEDGE_PG_URI: z
+  LOOPRAG_PG_URI: z
     .string()
     .transform((value) => value.trim())
     .pipe(
@@ -164,5 +164,5 @@ export function validateBootEnvironment(
   if (!result.success) {
     throw new BootConfigError(refusalMessage(env[PG_URI_VARIABLE]), PG_URI_VARIABLE);
   }
-  return { mode: 'persistent', pgUri: result.data.LOOPKNOWLEDGE_PG_URI };
+  return { mode: 'persistent', pgUri: result.data.LOOPRAG_PG_URI };
 }

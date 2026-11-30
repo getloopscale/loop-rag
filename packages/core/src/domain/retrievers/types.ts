@@ -49,7 +49,7 @@ export interface VectorRetrieverOptions {
    * M10 (ADR D1) — recency decay knob in (0, 1); clamped. Higher ⇒ faster
    * falloff ⇒ stronger recency discrimination. Defaults to a ~7-day half-life
    * (`RECENCY_DECAY_DEFAULT`). Set at the composition root from
-   * `LOOPKNOWLEDGE_RECENCY_DECAY`.
+   * `LOOPRAG_RECENCY_DECAY`.
    */
   recencyDecay?: number;
 }

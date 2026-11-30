@@ -3,14 +3,14 @@
  * `@hono/node-server`, listens on PORT (default 8787), and logs the
  * resolved address. Mirrors loopmem's runner shape.
  *
- * R4.1.2 (EC-3 absorbed): when `LOOPKNOWLEDGE_PG_URI` is exported, this
+ * R4.1.2 (EC-3 absorbed): when `LOOPRAG_PG_URI` is exported, this
  * entry point builds a `pg.Pool` and injects it into `createApp({pool})`
  * so collections persist to Postgres. Without the env var, the
  * in-memory fallback is used and a warning is logged so operators
  * notice that data will NOT survive restart.
  *
  * R4.1.3 T4.3: also resolves a `pg-boss` queue via `resolveQueue` (same
- * `LOOPKNOWLEDGE_PG_URI` per ADR D1 — pg-boss co-locates in the LOOPKNOWLEDGE
+ * `LOOPRAG_PG_URI` per ADR D1 — pg-boss co-locates in the LOOPRAG
  * Postgres schema). The queue is injected into `createApp({pool, queue})`
  * so POST `/v1/documents/raw` + `/url` can enqueue ingest jobs. Without
  * the queue, those endpoints return 503. Worker boot (the consumer of
@@ -85,13 +85,13 @@ export const redactUri = (text: string): string =>
 
 /** Emitted once at boot when the ephemeral opt-in is honored (ADR 0008 D4). */
 const EPHEMERAL_BANNER =
-  '[looprag-api] EPHEMERAL MODE — LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE is set, so this ' +
+  '[looprag-api] EPHEMERAL MODE — LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE is set, so this ' +
   'process runs on in-memory stores. Every write is lost on restart, and /v1/healthz/ready ' +
   'reports not_ready so no orchestrator routes production traffic here.';
 
 /**
  * F-tests-6 absorbed: extract Pool resolution so it is testable as a
- * pure function. Returns `undefined` when `LOOPKNOWLEDGE_PG_URI` is unset
+ * pure function. Returns `undefined` when `LOOPRAG_PG_URI` is unset
  * AND logs a warning via the injected logger (default: console).
  *
  * NOTE: production callers MUST consume the resolved Pool; tests can
@@ -113,10 +113,10 @@ export interface ResolvePoolDeps {
 }
 
 export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
-  const pgUri = deps.uri ?? deps.env['LOOPKNOWLEDGE_PG_URI'];
+  const pgUri = deps.uri ?? deps.env['LOOPRAG_PG_URI'];
   if (pgUri === undefined || pgUri === '') {
     deps.warn(
-      '[looprag-api] LOOPKNOWLEDGE_PG_URI not set — using in-memory store (data will NOT persist across restarts).',
+      '[looprag-api] LOOPRAG_PG_URI not set — using in-memory store (data will NOT persist across restarts).',
     );
     return undefined;
   }
@@ -159,11 +159,11 @@ async function bootServer(): Promise<void> {
   }
   const warn = (msg: string): void => logger.warn({ component: 'boot' }, msg);
 
-  // r4-api-workspace-isolation: the F-dom-5 `LOOPKNOWLEDGE_ACK_NO_AUTH` refuse-to-boot
+  // r4-api-workspace-isolation: the F-dom-5 `LOOPRAG_ACK_NO_AUTH` refuse-to-boot
   // guard is REMOVED. Per-workspace authorization now scopes every /v1 object to
   // the workspace resolved from the API key (cross-workspace access → 404), so
   // the multitenant-unsafe condition that guard protected against no longer
-  // exists. Auth posture: when LOOPKNOWLEDGE_API_KEY is set (or a pool-backed
+  // exists. Auth posture: when LOOPRAG_API_KEY is set (or a pool-backed
   // api_keys table is populated) requests are authenticated + scoped; with
   // neither, the server runs in single-"default"-workspace dev mode (no
   // cross-tenant surface). OWASP A01:2021 — closed.
@@ -250,8 +250,8 @@ async function bootServer(): Promise<void> {
       // r6-api-webhook-outbox: start the orphan-recovery reconciler. Closes the
       // H1 crash window — re-enqueues webhook_deliveries rows whose original
       // send never landed. Interval + orphan-age are env-tunable.
-      const reconcileMs = Number(process.env['LOOPKNOWLEDGE_WEBHOOK_RECONCILE_MS'] ?? 30_000);
-      const orphanAgeMs = Number(process.env['LOOPKNOWLEDGE_WEBHOOK_ORPHAN_AGE_MS'] ?? 60_000);
+      const reconcileMs = Number(process.env['LOOPRAG_WEBHOOK_RECONCILE_MS'] ?? 30_000);
+      const orphanAgeMs = Number(process.env['LOOPRAG_WEBHOOK_ORPHAN_AGE_MS'] ?? 60_000);
       reconciler = startReconciler(
         {
           repo: webhookRepo,

@@ -109,7 +109,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     ]);
   }, 180_000);
 
-  it('exits 1 when LOOPKNOWLEDGE_PG_URI is unset (pool/queue undefined)', async () => {
+  it('exits 1 when LOOPRAG_PG_URI is unset (pool/queue undefined)', async () => {
     const logFns = makeLogFns();
     const exit = makeExitSpy();
     const loadModules = vi.fn(async () => ({
@@ -138,12 +138,12 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     // A assercao passou a ser sobre o CONTRATO (saiu 1, nomeou a variavel) e nao sobre
     // a redacao. Prende-la a prosa exata quebraria o teste a cada melhoria de mensagem.
     expect(logFns.error).toHaveBeenCalledWith(
-      expect.stringMatching(/LOOPKNOWLEDGE_PG_URI/),
-      expect.objectContaining({ variable: 'LOOPKNOWLEDGE_PG_URI' }),
+      expect.stringMatching(/LOOPRAG_PG_URI/),
+      expect.objectContaining({ variable: 'LOOPRAG_PG_URI' }),
     );
   });
 
-  it('T4.1 — LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER env gate REMOVED; boot succeeds without it', async () => {
+  it('T4.1 — LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED; boot succeeds without it', async () => {
     const logFns = makeLogFns();
     const exit = makeExitSpy();
     const pool = makeFakePool();
@@ -174,7 +174,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     }));
 
     await bootWorker({
-      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://stub' }, // NO placeholder env
+      env: { LOOPRAG_PG_URI: 'postgres://stub' }, // NO placeholder env
       logFns,
       exit,
       loadModules,
@@ -207,10 +207,10 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
         throw new Error('unused');
       },
       assertWorkerRole: () =>
-        Promise.reject(new Error('the worker connection authenticates as "therag", not rag_worker')),
+        Promise.reject(new Error('the worker connection authenticates as "looprag", not rag_worker')),
     }));
 
-    await bootWorker({ env: { LOOPKNOWLEDGE_PG_URI: 'postgres://stub' }, logFns, exit, loadModules });
+    await bootWorker({ env: { LOOPRAG_PG_URI: 'postgres://stub' }, logFns, exit, loadModules });
 
     expect(exit).toHaveBeenCalledWith(1);
     expect(logFns.error).toHaveBeenCalledWith(expect.stringContaining('rag_worker'));
@@ -249,7 +249,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     await bootWorker({
       env: {
-        LOOPKNOWLEDGE_PG_URI: 'postgres://stub',
+        LOOPRAG_PG_URI: 'postgres://stub',
       },
       logFns,
       exit,
@@ -439,7 +439,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     await bootWorker({
       env: {
-        LOOPKNOWLEDGE_PG_URI: 'postgres://stub',
+        LOOPRAG_PG_URI: 'postgres://stub',
       },
       logFns,
       exit,
@@ -474,7 +474,7 @@ describe('bootWorker — ingest breaker observability (review F-wire-4)', () => 
     );
 
     await bootWorker({
-      env: { LOOPKNOWLEDGE_PG_URI: 'postgres://stub' },
+      env: { LOOPRAG_PG_URI: 'postgres://stub' },
       logFns,
       exit: makeExitSpy(),
       loadModules,

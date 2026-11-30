@@ -22,7 +22,7 @@
  *  - POST /retry endpoint (deferred at T4.2 → r4-api-documents-retry-endpoint)
  *  - mode=hi_res 422 validation (handler doesn't carry mode yet — defer)
  *
- * Suite skips when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite skips when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import type PgBoss from 'pg-boss';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';

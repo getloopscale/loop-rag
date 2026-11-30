@@ -17,7 +17,7 @@ import {
 } from './env-guard.js';
 
 describe('validateBootEnvironment — refusal (negative cases)', () => {
-  it('throws BootConfigError naming LOOPKNOWLEDGE_PG_URI when the variable is absent', () => {
+  it('throws BootConfigError naming LOOPRAG_PG_URI when the variable is absent', () => {
     let caught: unknown;
     try {
       validateBootEnvironment({});
@@ -27,14 +27,14 @@ describe('validateBootEnvironment — refusal (negative cases)', () => {
 
     expect(caught).toBeInstanceOf(BootConfigError);
     expect((caught as BootConfigError).message).toBe(MISSING_PG_URI_MESSAGE);
-    expect((caught as BootConfigError).variable).toBe('LOOPKNOWLEDGE_PG_URI');
+    expect((caught as BootConfigError).variable).toBe('LOOPRAG_PG_URI');
     expect((caught as BootConfigError).name).toBe('BootConfigError');
   });
 
-  it('throws the same typed error when LOOPKNOWLEDGE_PG_URI is an empty string', () => {
+  it('throws the same typed error when LOOPRAG_PG_URI is an empty string', () => {
     let caught: unknown;
     try {
-      validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: '' });
+      validateBootEnvironment({ LOOPRAG_PG_URI: '' });
     } catch (error) {
       caught = error;
     }
@@ -46,7 +46,7 @@ describe('validateBootEnvironment — refusal (negative cases)', () => {
   it('throws a shape error naming both accepted prefixes when the URI is not postgres', () => {
     let caught: unknown;
     try {
-      validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: 'mysql://x' });
+      validateBootEnvironment({ LOOPRAG_PG_URI: 'mysql://x' });
     } catch (error) {
       caught = error;
     }
@@ -57,11 +57,11 @@ describe('validateBootEnvironment — refusal (negative cases)', () => {
     expect(MALFORMED_PG_URI_MESSAGE).toContain('postgresql://');
   });
 
-  it('never echoes the value of LOOPKNOWLEDGE_PG_URI in the error (EC-12 — credentials)', () => {
+  it('never echoes the value of LOOPRAG_PG_URI in the error (EC-12 — credentials)', () => {
     const secretUri = 'mysql://user:hunter2@h:3306/d';
     let caught: unknown;
     try {
-      validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: secretUri });
+      validateBootEnvironment({ LOOPRAG_PG_URI: secretUri });
     } catch (error) {
       caught = error;
     }
@@ -76,7 +76,7 @@ describe('validateBootEnvironment — refusal (negative cases)', () => {
 
 describe('validateBootEnvironment — ephemeral opt-in (fail-closed parsing)', () => {
   it.each(['true', '1'])('returns ephemeral when the flag is the literal %s', (raw) => {
-    expect(validateBootEnvironment({ LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: raw })).toEqual({
+    expect(validateBootEnvironment({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: raw })).toEqual({
       mode: 'ephemeral',
     });
   });
@@ -85,36 +85,36 @@ describe('validateBootEnvironment — ephemeral opt-in (fail-closed parsing)', (
     'fails closed (refuses to boot) when the flag is %j',
     (raw) => {
       expect(() =>
-        validateBootEnvironment({ LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: raw }),
+        validateBootEnvironment({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: raw }),
       ).toThrow(BootConfigError);
     },
   );
 });
 
 describe('validateBootEnvironment — persistent mode', () => {
-  it('returns the URI when LOOPKNOWLEDGE_PG_URI is a well-formed connection string', () => {
-    expect(validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: 'postgresql://u:p@h:5432/d' })).toEqual({
+  it('returns the URI when LOOPRAG_PG_URI is a well-formed connection string', () => {
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/d' })).toEqual({
       mode: 'persistent',
       pgUri: 'postgresql://u:p@h:5432/d',
     });
   });
 
   it('accepts the postgres:// prefix as well as postgresql://', () => {
-    expect(validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: 'postgres://u:p@h:5432/d' })).toEqual({
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: 'postgres://u:p@h:5432/d' })).toEqual({
       mode: 'persistent',
       pgUri: 'postgres://u:p@h:5432/d',
     });
   });
 
   it('trims a trailing newline from the URI and returns the trimmed value (EC-3)', () => {
-    expect(validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: 'postgresql://u:p@h:5432/d\n' })).toEqual({
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/d\n' })).toEqual({
       mode: 'persistent',
       pgUri: 'postgresql://u:p@h:5432/d',
     });
   });
 
   it('trims leading whitespace instead of reporting a confusing shape error (EC-3)', () => {
-    expect(validateBootEnvironment({ LOOPKNOWLEDGE_PG_URI: '  postgresql://u:p@h:5432/d' })).toEqual({
+    expect(validateBootEnvironment({ LOOPRAG_PG_URI: '  postgresql://u:p@h:5432/d' })).toEqual({
       mode: 'persistent',
       pgUri: 'postgresql://u:p@h:5432/d',
     });
@@ -123,8 +123,8 @@ describe('validateBootEnvironment — persistent mode', () => {
   it('lets the ephemeral opt-in win when both the URI and the flag are set', () => {
     expect(
       validateBootEnvironment({
-        LOOPKNOWLEDGE_PG_URI: 'postgresql://u:p@h:5432/d',
-        LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true',
+        LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/d',
+        LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE: 'true',
       }),
     ).toEqual({ mode: 'ephemeral' });
   });
@@ -146,7 +146,7 @@ describe('validateBootEnvironment — persistent mode', () => {
 // Não corrige o undici; converte um crash misterioso e intermitente numa recusa que
 // NOMEIA a causa (Regra 8: falhe cedo, falhe claro; mesmo princípio da ADR 0008).
 describe('validateBootEnvironment — piso de versão do Node (#120)', () => {
-  const OK = { LOOPKNOWLEDGE_PG_URI: 'postgresql://u:p@h:5432/db' };
+  const OK = { LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/db' };
 
   it('test_recusa_boot_em_node_abaixo_do_piso_declarado', () => {
     expect(() => validateBootEnvironment(OK, { nodeVersion: 'v22.12.0' })).toThrow(BootConfigError);
@@ -175,7 +175,7 @@ describe('validateBootEnvironment — piso de versão do Node (#120)', () => {
   it('test_modo_efemero_tambem_respeita_o_piso', () => {
     // O opt-in efêmero dispensa Postgres, não o runtime: o undici quebra igual.
     expect(() =>
-      validateBootEnvironment({ LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL: 'true' }, { nodeVersion: 'v22.12.0' }),
+      validateBootEnvironment({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL: 'true' }, { nodeVersion: 'v22.12.0' }),
     ).toThrow(BootConfigError);
   });
 });

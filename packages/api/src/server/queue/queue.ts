@@ -7,8 +7,8 @@
  *
  * Shape mirrors `resolvePool` in `packages/api/src/server.ts:39-57` — twin
  * functions for twin Postgres-backed resources (Pool + pg-boss share the
- * SAME `LOOPKNOWLEDGE_PG_URI` because pg-boss auto-creates its `pgboss` schema in
- * the LOOPKNOWLEDGE database on first `Boss.start()`).
+ * SAME `LOOPRAG_PG_URI` because pg-boss auto-creates its `pgboss` schema in
+ * the LOOPRAG database on first `Boss.start()`).
  *
  * @see ADR D1 (pg-boss ^10.4.2 as queue engine — engine pin justified by
  *   Node-20 compatibility; v11+ deferred to backlog `r4-api-pg-boss-major-bump`)
@@ -162,7 +162,7 @@ interface ResolveQueueDeps {
 }
 
 /**
- * Build a pg-boss queue client from `LOOPKNOWLEDGE_PG_URI` env, or `undefined`
+ * Build a pg-boss queue client from `LOOPRAG_PG_URI` env, or `undefined`
  * (with a logged warning) when the env is unset/empty. Mirrors
  * `resolvePool` honesty: NEVER throws on missing env — the caller decides
  * whether absence is fatal (e.g., the worker.ts entrypoint refuses to boot
@@ -170,10 +170,10 @@ interface ResolveQueueDeps {
  * fails-fast on handler enqueue attempts instead).
  */
 export function resolveQueue(deps: ResolveQueueDeps): PgBoss | undefined {
-  const pgUri = deps.env['LOOPKNOWLEDGE_PG_URI'];
+  const pgUri = deps.env['LOOPRAG_PG_URI'];
   if (pgUri === undefined || pgUri === '') {
     deps.warn(
-      '[looprag-api] LOOPKNOWLEDGE_PG_URI not set — queue is undefined (async ingest endpoints will fail-fast on enqueue).',
+      '[looprag-api] LOOPRAG_PG_URI not set — queue is undefined (async ingest endpoints will fail-fast on enqueue).',
     );
     return undefined;
   }

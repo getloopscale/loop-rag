@@ -96,18 +96,18 @@ jobs:
     # gate MORTO por 30 runs seguidos parecendo apenas "vermelho".
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      LOOPKNOWLEDGE_PG_URI: postgres://therag:therag@127.0.0.1:5432/therag
+      LOOPRAG_PG_URI: postgres://looprag:looprag@127.0.0.1:5432/looprag
 
     services:
       pgvector:
         image: ankane/pgvector:v0.5.1
         env:
-          POSTGRES_USER: therag
-          POSTGRES_PASSWORD: therag
-          POSTGRES_DB: therag
+          POSTGRES_USER: looprag
+          POSTGRES_PASSWORD: looprag
+          POSTGRES_DB: looprag
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U therag"
+          --health-cmd "pg_isready -U looprag"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10

@@ -21,7 +21,7 @@ const DEFAULT_CHARS_PER_PAGE = 300;
 
 /** Conservative chars-per-page threshold; below it a PDF is treated as image-only. */
 function charsPerPageThreshold(): number {
-  const raw = Number.parseFloat(process.env['LOOPKNOWLEDGE_OCR_GAP_CHARS_PER_PAGE'] ?? '');
+  const raw = Number.parseFloat(process.env['LOOPRAG_OCR_GAP_CHARS_PER_PAGE'] ?? '');
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_CHARS_PER_PAGE;
 }
 

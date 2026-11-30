@@ -21,7 +21,7 @@ function fakePool(consumed: boolean): Pool {
 }
 
 describe('bootstrap bridge in resolveAuthVerifier (M12)', () => {
-  const env = { LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN: BOOTSTRAP };
+  const env = { LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: BOOTSTRAP };
 
   it('resolves a platform-admin Principal for the bootstrap token when not consumed', async () => {
     const v = resolveAuthVerifier(fakePool(false), env)!;

@@ -2,7 +2,7 @@
  * F-wire-3 absorbed: pillar (c) "worker process drains gracefully on
  * SIGTERM" was previously NOT_OBSERVED at integration level — only the
  * unit-test path against `makeFakeProcess` exercised it. This suite
- * boots a REAL `pg-boss` (R4.1.3 ADR D1 — co-located in LOOPKNOWLEDGE
+ * boots a REAL `pg-boss` (R4.1.3 ADR D1 — co-located in LOOPRAG
  * Postgres) plus the same `pg.Pool` the worker uses in production,
  * registers the ingest handler via `setupWorker`, captures the
  * drainables array via the `setupDrain` injection seam, and invokes
@@ -24,7 +24,7 @@
  *     it adds CI flakiness without proving anything more than what the
  *     `processRef` injection seam already covers in unit tests.
  *
- * Skipped automatically when LOOPKNOWLEDGE_PG_URI is unset (same gate as the
+ * Skipped automatically when LOOPRAG_PG_URI is unset (same gate as the
  * rest of the integration suite). Mirror of the worker boot wiring in
  * `packages/api/src/worker.ts`.
  */
@@ -54,7 +54,7 @@ describeIntegration('worker-drain integration', () => {
       env: process.env,
       warn: () => undefined,
     });
-    expect(queue, 'resolveQueue must produce a pg-boss instance when LOOPKNOWLEDGE_PG_URI is set').toBeDefined();
+    expect(queue, 'resolveQueue must produce a pg-boss instance when LOOPRAG_PG_URI is set').toBeDefined();
     if (queue === undefined) return;
 
     const captured: { drainables?: readonly (() => Promise<void>)[]; timeoutMs?: number } = {};

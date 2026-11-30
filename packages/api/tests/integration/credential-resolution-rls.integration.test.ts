@@ -90,7 +90,7 @@ describeIntegration('credential resolution under a request role bound by RLS (#2
     );
     await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${APP_ROLE}`);
 
-    const appUri = uriForRole(process.env['LOOPKNOWLEDGE_PG_URI'] ?? '', APP_ROLE, APP_PASSWORD);
+    const appUri = uriForRole(process.env['LOOPRAG_PG_URI'] ?? '', APP_ROLE, APP_PASSWORD);
     restrictedRaw = new pg.Pool({ connectionString: appUri, max: 4 });
     scoped = tenantScopedPool(new pg.Pool({ connectionString: appUri, max: 4 }));
   }, 120_000);
@@ -106,7 +106,7 @@ describeIntegration('credential resolution under a request role bound by RLS (#2
       `INSERT INTO admin_bootstrap (id, consumed) VALUES (1, false)
        ON CONFLICT (id) DO UPDATE SET consumed = false, consumed_at = NULL`,
     );
-    vi.stubEnv('LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN', BOOTSTRAP_TOKEN);
+    vi.stubEnv('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN', BOOTSTRAP_TOKEN);
   });
 
   afterEach(() => {

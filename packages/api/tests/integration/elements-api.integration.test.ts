@@ -2,7 +2,7 @@
  * Integration tests — read-only elements API (r4-api-elements T5.1) via real
  * Postgres. Lifecycle: seed via the create boundary → list (cursor, no-dup) →
  * get by id → 404 unknown document → cross-workspace 404 → 422 bad cursor.
- * Skips when LOOPKNOWLEDGE_PG_URI absent.
+ * Skips when LOOPRAG_PG_URI absent.
  */
 import type PgBoss from 'pg-boss';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';

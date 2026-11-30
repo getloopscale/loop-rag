@@ -3,8 +3,8 @@
  * so ops can curl it to confirm exactly which commit is deployed without a key.
  *
  * The fields come from env injected at deploy time (see the deploy-dev job in
- * .github/workflows/publish.yml + docker-compose.deploy.yml): `LOOPKNOWLEDGE_GIT_SHA`,
- * `LOOPKNOWLEDGE_VERSION`, `LOOPKNOWLEDGE_BUILD_TIME`. Unset → sane fallbacks (never throws).
+ * .github/workflows/publish.yml + docker-compose.deploy.yml): `LOOPRAG_GIT_SHA`,
+ * `LOOPRAG_VERSION`, `LOOPRAG_BUILD_TIME`. Unset → sane fallbacks (never throws).
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
@@ -22,9 +22,9 @@ export interface BuildInfo {
 export function readBuildInfo(env: NodeJS.ProcessEnv = process.env): BuildInfo {
   return {
     name: 'looprag-api',
-    version: env['LOOPKNOWLEDGE_VERSION'] ?? 'dev',
-    git_sha: env['LOOPKNOWLEDGE_GIT_SHA'] ?? 'unknown',
-    built_at: env['LOOPKNOWLEDGE_BUILD_TIME'] ?? 'unknown',
+    version: env['LOOPRAG_VERSION'] ?? 'dev',
+    git_sha: env['LOOPRAG_GIT_SHA'] ?? 'unknown',
+    built_at: env['LOOPRAG_BUILD_TIME'] ?? 'unknown',
     node: process.version,
   };
 }

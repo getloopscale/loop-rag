@@ -40,4 +40,4 @@ for name, obj in (('corpus.json',corpus),('queries.json',queries),('qrels.json',
 print(f"  corpus={len(corpus)} queries={len(queries)} gold={sum(len(v) for v in qrels.values())} orfaos_removidos={orfaos}")
 PY
 echo "pronto: $DIR"
-echo "rode: LOOPKNOWLEDGE_EVAL_DATASET=nfcorpus pnpm --filter looprag eval:live"
+echo "rode: LOOPRAG_EVAL_DATASET=nfcorpus pnpm --filter looprag eval:live"

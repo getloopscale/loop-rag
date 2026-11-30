@@ -2,8 +2,8 @@
  * M9 — `Cache` selection helper. Mirrors `analytics-selection.ts` at the role
  * level. Selection rule (plan cache-layer ADR D1/D4):
  *   1. Explicit injection via `opts.explicit` wins (test seam).
- *   2. Else `LOOPKNOWLEDGE_CACHE=off` → no-op cache (disables the whole layer).
- *   3. Else `LOOPKNOWLEDGE_CACHE=postgres` (+ pool) → Postgres-backed cache (T6.2).
+ *   2. Else `LOOPRAG_CACHE=off` → no-op cache (disables the whole layer).
+ *   3. Else `LOOPRAG_CACHE=postgres` (+ pool) → Postgres-backed cache (T6.2).
  *   4. Else → in-memory cache (default; single-node, zero new dep).
  *
  * The cache is ALWAYS resolved (in-memory default), so callers never see
@@ -29,7 +29,7 @@ export interface ResolveCacheOptions {
 export function resolveCache(opts: ResolveCacheOptions = {}): Cache {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
-  const mode = env['LOOPKNOWLEDGE_CACHE'];
+  const mode = env['LOOPRAG_CACHE'];
   if (mode === 'off') return createNoopCache();
   if (mode === 'postgres' && opts.pool !== undefined) {
     return createPostgresCache(opts.pool, opts.logger);

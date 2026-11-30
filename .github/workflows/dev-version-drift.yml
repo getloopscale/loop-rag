@@ -85,7 +85,7 @@ jobs:
           # lugar onde nunca houve nada. Medido em 2026-08-16: da internet, 8787
           # devolve ConnectionRefused e 18082 devolve o JSON de versão. A confusão
           # é fácil justamente porque as duas existem e só uma é alcançável daqui.
-          THERAG_PORT: '18082'
+          LOOPRAG_PORT: '18082'
           # O token do próprio repositório basta: o `publish` que consultamos é DESTE repo. Foi a
           # simplificação que trouxe este workflow para cá — na versão que vivia no repo de
           # operação, `gh run list` e o checkout precisavam de um PAT cross-repo.
@@ -109,7 +109,7 @@ jobs:
             exit 0
           fi
 
-          URL="http://${DEV_HOST}:${THERAG_PORT}/v1/version"
+          URL="http://${DEV_HOST}:${LOOPRAG_PORT}/v1/version"
           echo "esperado (último publish verde): ${EXPECTED}"
 
           # RETRY COM PROPÓSITO, não superstição: o timer do reconciliador dispara a cada 5 min e
@@ -164,7 +164,7 @@ jobs:
               fi
             else
               echo "O commit do host é DESCONHECIDO neste repositório. Imagem de outra origem, ou o"
-              echo "container subiu sem a env de proveniência (\`LOOPKNOWLEDGE_GIT_SHA\` ausente → \`unknown\`)."
+              echo "container subiu sem a env de proveniência (\`LOOPRAG_GIT_SHA\` ausente → \`unknown\`)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1

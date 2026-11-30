@@ -11,7 +11,7 @@
 | 2 | Ingest a document via POST `/v1/documents/raw` | 202 + body contains `id: doc_*` |
 | 3 | Ephemeral receiver gets `document.created` POST within 5s | Received body parses as `WebhookPayloadSchema` with `event_type: 'document.created'` |
 | 4 | Signature `x-loopscale-webhook-signature: t=<unix>&s=<hex>` is valid | `verifyWebhookSignature(secret, body, header, now)` returns `{valid: true}` |
-| 5 | `webhook_deliveries` row exists with `delivered_at IS NOT NULL` | SQL query against `LOOPKNOWLEDGE_PG_URI` returns 1 row for the matching endpoint_id |
+| 5 | `webhook_deliveries` row exists with `delivered_at IS NOT NULL` | SQL query against `LOOPRAG_PG_URI` returns 1 row for the matching endpoint_id |
 | 6 | DLQ scenario (receiver returns 503 persistently) | After `retryLimit` attempts, job moves to `webhook_delivery_dlq` queue; `delivered_at` remains NULL |
 
 ## Verdict matrix

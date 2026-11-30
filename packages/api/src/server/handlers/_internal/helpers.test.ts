@@ -26,7 +26,7 @@ describe('reingestMetadata (#104 stale-flag-clear)', () => {
 /**
  * v9-M3 review F-api-5 — `Retry-After` must follow the CONFIGURED cooldown.
  *
- * It was hardcoded to `30` while `LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS` is env-overridable. An
+ * It was hardcoded to `30` while `LOOPRAG_BREAKER_HALF_OPEN_MS` is env-overridable. An
  * operator who shortens the cooldown gets clients that wait too long (wasted capacity);
  * one who lengthens it gets clients retrying INTO a still-open circuit — amplifying
  * exactly the load the breaker exists to shed.

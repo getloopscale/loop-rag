@@ -8,7 +8,7 @@
  * unchanged, so this is the regression proof that the M17 no-refresh oauth2 provider
  * did not weaken isolation or the fail-closed vault gate.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

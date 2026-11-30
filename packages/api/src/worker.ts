@@ -604,7 +604,7 @@ export interface BootWorkerDeps {
 // F-dom-13 absorbed: redact credential-shaped keys before logging the
 // arbitrary `obj`. Today no caller passes a pg-boss job object that
 // includes connection info, but the seam is here so a future caller
-// (or a misconfigured operator) cannot leak LOOPKNOWLEDGE_PG_URI password
+// (or a misconfigured operator) cannot leak LOOPRAG_PG_URI password
 // via console output. Mask-on-name covers pass*, secret*, token*,
 // *key (case-insensitive) — the conventional ENV / credential nouns.
 function redactCredentialKeys(obj: unknown): unknown {
@@ -832,7 +832,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 
   if (pool === undefined || queue === undefined) {
     log.error(
-      '[worker] LOOPKNOWLEDGE_PG_URI required for worker boot — both pool and queue must resolve. Exiting 1.',
+      '[worker] LOOPRAG_PG_URI required for worker boot — both pool and queue must resolve. Exiting 1.',
     );
     exit(1);
     return; // unreachable in prod; preserves the contract for fake `exit` in tests
@@ -853,7 +853,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     }
   }
 
-  // T4.1: LOOPKNOWLEDGE_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real
+  // T4.1: LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real
   // executeStage wired below (T3.1 + lib stage closures from T1.1-T1.4),
   // the gate's safety function is fulfilled by the implementation.
   // Continuing to require the env would violate Inquebrável Rule 3.
@@ -904,7 +904,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       graphStore: createGraphStore(pool),
     });
     // Issue #86 — resolve the per-tier ingest metering sink (honors
-    // LOOPKNOWLEDGE_ANALYTICS=off + pool presence, same as the HTTP app).
+    // LOOPRAG_ANALYTICS=off + pool presence, same as the HTTP app).
     const analyticsSink = resolveAnalyticsSink({ env: deps.env, pool });
     return createIngestJobHandler({
       docsRepo,
@@ -1115,7 +1115,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 
   // ROADMAP-v8 M4: pass the per-job handler factory + the configurable batchSize. The factory makes
   // concurrent extraction usage-sink-safe; batchSize defaults to 1 (sequential — no behavior change).
-  const ingestBatchSize = parseBatchSize(deps.env['LOOPKNOWLEDGE_INGEST_BATCH_SIZE']);
+  const ingestBatchSize = parseBatchSize(deps.env['LOOPRAG_INGEST_BATCH_SIZE']);
   await setupWorker({
     pool,
     queue,

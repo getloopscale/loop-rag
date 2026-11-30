@@ -196,7 +196,7 @@ export async function recordAnalyticsSafe(
 }
 
 /**
- * No-op sink — used when analytics is disabled (`LOOPKNOWLEDGE_ANALYTICS=off`) or no
+ * No-op sink — used when analytics is disabled (`LOOPRAG_ANALYTICS=off`) or no
  * Postgres pool is present. `record` is a no-op; `aggregate` returns zeros.
  */
 export function createNoopAnalyticsSink(): AnalyticsSink {

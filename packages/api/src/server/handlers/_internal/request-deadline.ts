@@ -18,7 +18,7 @@ import { withTimeout } from 'looprag/resilience';
  * over today, where the only bound is the vendor SDK's own 600s default multiplied
  * by every retry layer underneath it — i.e. no effective ceiling at all.
  *
- * Overridable per deployment via `LOOPKNOWLEDGE_ANSWER_DEADLINE_MS` (read at the
+ * Overridable per deployment via `LOOPRAG_ANSWER_DEADLINE_MS` (read at the
  * composition root, `app.ts`), per plan ADR D4: a wrong threshold must be a config
  * change, not a redeploy. Expected to be tightened once T1.2's per-provider latency
  * measurement exists — tightening it before that would be a guess.

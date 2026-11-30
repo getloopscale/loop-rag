@@ -116,8 +116,8 @@ export interface CreateAppOptions {
   /**
    * R4.1 cross-cutting / r4-api-auth-baseline T2.1 — injectable AuthVerifier.
    * When provided, `bearerAuth(authVerifier)` middleware is mounted on `/v1/*`.
-   * When absent + `LOOPKNOWLEDGE_API_KEY` undefined → auth disabled (dev mode).
-   * When absent + `LOOPKNOWLEDGE_API_KEY` set → BearerAuthVerifier auto-constructed.
+   * When absent + `LOOPRAG_API_KEY` undefined → auth disabled (dev mode).
+   * When absent + `LOOPRAG_API_KEY` set → BearerAuthVerifier auto-constructed.
    */
   readonly authVerifier?: AuthVerifier;
   /**
@@ -130,7 +130,7 @@ export interface CreateAppOptions {
   readonly logger?: Logger;
   /**
    * v9-M3 T0.2 (ADR D1): absolute request deadline, in ms, for one `POST /v1/answers`
-   * logical call. Precedence: this option → `LOOPKNOWLEDGE_ANSWER_DEADLINE_MS` →
+   * logical call. Precedence: this option → `LOOPRAG_ANSWER_DEADLINE_MS` →
    * `DEFAULT_ANSWER_DEADLINE_MS`. Present so the ceiling is injectable at the
    * composition root and testable without wall-clock waits.
    */
@@ -159,7 +159,7 @@ export interface CreateAppOptions {
    */
   readonly dbProbe?: () => Promise<void>;
   /**
-   * v9-M1 — booted WITHOUT persistence (only source: LOOPKNOWLEDGE_DANGEROUSLY_ALLOW_EPHEMERAL_STORE,
+   * v9-M1 — booted WITHOUT persistence (only source: LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL_STORE,
    * read at the entrypoint). True → readiness answers 503 db:'ephemeral' (ADR 0008 D5).
    */
   readonly ephemeral?: boolean;
@@ -215,7 +215,7 @@ export interface CreateAppOptions {
   readonly retriever?: Retriever;
   /**
    * r4-api-reranking — injectable Reranker (R2.2 cross-encoder). When absent,
-   * `selectReranker` resolves a stub by default (or local via LOOPKNOWLEDGE_RERANKER=local).
+   * `selectReranker` resolves a stub by default (or local via LOOPRAG_RERANKER=local).
    * Injected into the answer pipeline (rerank via queryImpl) + the retrievals
    * handler (post-retrieve rerank step). Tests inject a reordering stub.
    */
@@ -223,12 +223,12 @@ export interface CreateAppOptions {
   /**
    * M5 rag-analytics — injectable AnalyticsSink (test seam). When absent,
    * `resolveAnalyticsSink` returns a Postgres sink (when a pool exists AND
-   * `LOOPKNOWLEDGE_ANALYTICS !== 'off'`) or a no-op. Analytics writes are fail-soft.
+   * `LOOPRAG_ANALYTICS !== 'off'`) or a no-op. Analytics writes are fail-soft.
    */
   readonly analyticsSink?: AnalyticsSink;
   /**
    * M9 caching layer — injectable `Cache` (test seam). When absent, resolved
-   * from `LOOPKNOWLEDGE_CACHE` (off → no-op; postgres + pool → PG; default in-memory).
+   * from `LOOPRAG_CACHE` (off → no-op; postgres + pool → PG; default in-memory).
    * Wraps the embedder (transparent embedding cache) and backs the answer/
    * retrieval caches in the handlers.
    */
@@ -248,7 +248,7 @@ export interface CreateAppOptions {
   readonly rewriter?: QueryRewriter;
   /**
    * M3 crag-web-fallback — injectable web search. When absent, a Tavily adapter
-   * is built iff `LOOPKNOWLEDGE_TAVILY_API_KEY` is set (else undefined → the web
+   * is built iff `LOOPRAG_TAVILY_API_KEY` is set (else undefined → the web
    * fallback no-ops). Invoked only when a request sets `corrective_web_fallback`
    * on a corpus-miss; tests inject a deterministic stub.
    */
@@ -408,7 +408,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
   embedder: Embedder;
 } {
   // M9 T2.2: wrap the selected embedder with the transparent caching decorator.
-  // When LOOPKNOWLEDGE_CACHE=off the cache is a no-op → every get misses → the
+  // When LOOPRAG_CACHE=off the cache is a no-op → every get misses → the
   // decorator is a pass-through (today's behavior preserved).
   const embedder = createCachingEmbedder(
     selectEmbedder({
@@ -446,7 +446,7 @@ function buildPipelineDeps(options: CreateAppOptions, cache: Cache, breakers: Br
   const rewriter = selectQueryRewriter(
     options.rewriter !== undefined ? { explicit: options.rewriter } : { llmProvider },
   );
-  // M3 crag-web-fallback: Tavily adapter iff LOOPKNOWLEDGE_TAVILY_API_KEY is set
+  // M3 crag-web-fallback: Tavily adapter iff LOOPRAG_TAVILY_API_KEY is set
   // (fail-closed to no-op otherwise). Explicit test seam wins. The logger is
   // threaded so a web-fallback outage is observable (ADR D4).
   const webSearch = selectWebSearch(
@@ -571,7 +571,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // on /v1/*. Mount AFTER healthz + openapi.json (both auth-exempt) and BEFORE
   // all domain routes. When a pool is present and no explicit verifier was
   // injected, wire the ApiKeyAuthVerifier (DB key_hash lookup) composed with
-  // the legacy LOOPKNOWLEDGE_API_KEY → default-workspace bridge.
+  // the legacy LOOPRAG_API_KEY → default-workspace bridge.
   const authVerifier = options.authVerifier ?? resolveAuthVerifier(options.rawPool ?? options.pool);
   app.use('/v1/*', bearerAuth(authVerifier, { logger }));
   // Immediately after the Principal is resolved, and before any route can reach
@@ -718,27 +718,27 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // Pipeline deps construction extracted for CC reduction (T1.3).
   const { retriever, pipeline, reranker, embedder } = buildPipelineDeps(options, cache, breakerRegistry);
   registerChunksRoutes(app, chunksRepo, documentsRepo, embedder);
-  // M9 semantic cache (ADR D3) — OFF by default. When LOOPKNOWLEDGE_SEMANTIC_CACHE=on,
+  // M9 semantic cache (ADR D3) — OFF by default. When LOOPRAG_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
-  const semanticCacheEnabled = process.env['LOOPKNOWLEDGE_SEMANTIC_CACHE'] === 'on';
+  const semanticCacheEnabled = process.env['LOOPRAG_SEMANTIC_CACHE'] === 'on';
   // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer-prompt
   // version. Switching the provider (M7) or bumping the prompt version changes
   // the tag → no stale-model answer is served for an unchanged corpus.
   const ANSWER_PROMPT_VERSION = 'v1';
-  const answerLlmProvider = process.env['LOOPKNOWLEDGE_LLM_PROVIDER'] ?? 'openai';
+  const answerLlmProvider = process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai';
   const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_VERSION}`;
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a
   // redeploy; a non-numeric or non-positive value falls back to the documented default
   // instead of silently coercing to 0 (which would abort every request instantly).
-  const envAnswerDeadlineMs = Number.parseInt(process.env['LOOPKNOWLEDGE_ANSWER_DEADLINE_MS'] ?? '', 10);
+  const envAnswerDeadlineMs = Number.parseInt(process.env['LOOPRAG_ANSWER_DEADLINE_MS'] ?? '', 10);
   const answerDeadlineMs =
     options.answerDeadlineMs ??
     (Number.isFinite(envAnswerDeadlineMs) && envAnswerDeadlineMs > 0
       ? envAnswerDeadlineMs
       : DEFAULT_ANSWER_DEADLINE_MS);
-  // M5 rag-analytics: fail-soft sink (no-op when LOOPKNOWLEDGE_ANALYTICS=off or no pool).
+  // M5 rag-analytics: fail-soft sink (no-op when LOOPRAG_ANALYTICS=off or no pool).
   const analyticsSink = resolveAnalyticsSink({
     explicit: options.analyticsSink,
     pool: options.pool,

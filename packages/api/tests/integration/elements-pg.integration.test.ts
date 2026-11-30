@@ -3,7 +3,7 @@
  *
  * Exercises the real elements table: insertMany → list (cursor) → getById,
  * EC-4 idempotency (ON CONFLICT (document_id,index) DO NOTHING), and cascade
- * delete when the parent document is removed. Skips when LOOPKNOWLEDGE_PG_URI absent.
+ * delete when the parent document is removed. Skips when LOOPRAG_PG_URI absent.
  */
 import type { Element } from 'looprag/contract/element';
 import { afterAll, beforeEach, expect, it } from 'vitest';

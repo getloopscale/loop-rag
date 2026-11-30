@@ -12,7 +12,7 @@
 export type { Cache, Clock } from './types.js';
 export { CacheError } from './types.js';
 
-// Backends (T1.2 in-memory default + T1.3 no-op for LOOPKNOWLEDGE_CACHE=off)
+// Backends (T1.2 in-memory default + T1.3 no-op for LOOPRAG_CACHE=off)
 export type { MemoryCacheOptions } from './memory-cache.js';
 export { createMemoryCache } from './memory-cache.js';
 export { createNoopCache } from './noop-cache.js';

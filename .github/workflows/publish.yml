@@ -17,7 +17,7 @@
 #
 # ARMADILHA HERDADA DO loopmem: ao remover o push, a provenienca no `.env` do host congela
 # (era o job de deploy quem a escrevia) e `/v1/version` passa a MENTIR. O reconciliador escreve
-# LOOPKNOWLEDGE_GIT_SHA/VERSION/BUILD_TIME a partir do label OCI da imagem puxada — sem isso o
+# LOOPRAG_GIT_SHA/VERSION/BUILD_TIME a partir do label OCI da imagem puxada — sem isso o
 # endpoint reportaria o commit antigo para sempre, com a CI verde.
 name: publish
 on:

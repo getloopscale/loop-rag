@@ -7,7 +7,7 @@
  * `microsoft365-connector-isolation-pg` — the store is reused unchanged, so this
  * is the regression proof that the M15 non-OAuth seam did not weaken isolation.
  *
- * Suite SKIPS when LOOPKNOWLEDGE_PG_URI is absent (per describeIntegration).
+ * Suite SKIPS when LOOPRAG_PG_URI is absent (per describeIntegration).
  */
 import { randomBytes } from 'node:crypto';
 

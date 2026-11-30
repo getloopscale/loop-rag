@@ -26,11 +26,11 @@ describe('GET /v1/version', () => {
     expect(await res.json()).toEqual(FIXED);
   });
 
-  it('readBuildInfo maps LOOPKNOWLEDGE_* env vars, with fallbacks when unset', () => {
+  it('readBuildInfo maps LOOPRAG_* env vars, with fallbacks when unset', () => {
     const withEnv = readBuildInfo({
-      LOOPKNOWLEDGE_VERSION: 'v1.2.3',
-      LOOPKNOWLEDGE_GIT_SHA: 'deadbeef',
-      LOOPKNOWLEDGE_BUILD_TIME: '2026-07-20T00:00:00Z',
+      LOOPRAG_VERSION: 'v1.2.3',
+      LOOPRAG_GIT_SHA: 'deadbeef',
+      LOOPRAG_BUILD_TIME: '2026-07-20T00:00:00Z',
     });
     expect(withEnv).toMatchObject({
       name: 'looprag-api',

@@ -3,7 +3,7 @@
  *
  * Measures the USD-per-1k-chunks + wall-clock envelope for ingesting the committed v8 corpus
  * through the REAL pipeline (with the reused dogfood metering wrappers), and FAILS CLOSED when the
- * cost exceeds a declared ceiling (`LOOPKNOWLEDGE_INGEST_USD_CEILING`). The DoD wants "measured + committed"
+ * cost exceeds a declared ceiling (`LOOPRAG_INGEST_USD_CEILING`). The DoD wants "measured + committed"
  * — a reproducible harness (mirroring the v8 M0-M2 eval drivers), NOT always-on production telemetry
  * (D2). Reuses `costUsd` / `costPer1kChunks` / metering (Rule 9 — no reimplementation).
  *
@@ -77,7 +77,7 @@ export function renderEnvelopeAudit(result: EnvelopeResult, dateLabel: string): 
     `- wall-clock: ${result.wall_clock_ms} ms`,
     `- ceiling: ${result.ceiling_usd_per_1k.toFixed(4)} USD/1k — within budget: ${result.within_ceiling ? 'YES' : 'NO'}`,
     '',
-    'Reproduce: `LOOPKNOWLEDGE_INGEST_USD_CEILING=<usd> pnpm --filter looprag-api eval:v8-m4-cost` (requires LOOPKNOWLEDGE_PG_URI + OPENAI_API_KEY).',
+    'Reproduce: `LOOPRAG_INGEST_USD_CEILING=<usd> pnpm --filter looprag-api eval:v8-m4-cost` (requires LOOPRAG_PG_URI + OPENAI_API_KEY).',
     '',
   ].join('\n');
 }
@@ -109,13 +109,13 @@ export function envelopeFromDogfoodEvidence(raw: unknown): IngestEnvelope {
 }
 
 async function main(): Promise<void> {
-  const ceilingRaw = process.env['LOOPKNOWLEDGE_INGEST_USD_CEILING'];
+  const ceilingRaw = process.env['LOOPRAG_INGEST_USD_CEILING'];
   if (ceilingRaw === undefined || ceilingRaw === '') {
-    throw new Error('LOOPKNOWLEDGE_INGEST_USD_CEILING is not set — declare the fail-closed ceiling (USD per 1k chunks).');
+    throw new Error('LOOPRAG_INGEST_USD_CEILING is not set — declare the fail-closed ceiling (USD per 1k chunks).');
   }
   const ceilingUsdPer1k = Number(ceilingRaw);
   if (!Number.isFinite(ceilingUsdPer1k) || ceilingUsdPer1k <= 0) {
-    throw new Error(`invalid LOOPKNOWLEDGE_INGEST_USD_CEILING='${ceilingRaw}': must be a positive number.`);
+    throw new Error(`invalid LOOPRAG_INGEST_USD_CEILING='${ceilingRaw}': must be a positive number.`);
   }
 
   const { readdirSync, readFileSync, writeFileSync, mkdirSync } = await import('node:fs');

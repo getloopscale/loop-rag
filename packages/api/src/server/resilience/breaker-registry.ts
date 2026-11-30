@@ -130,9 +130,9 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
 }
 
-/** Kill switch: `LOOPKNOWLEDGE_BREAKER_ENABLED=false` degrades every circuit to pass-through. */
+/** Kill switch: `LOOPRAG_BREAKER_ENABLED=false` degrades every circuit to pass-through. */
 function breakerEnabledFromEnv(): boolean {
-  return process.env['LOOPKNOWLEDGE_BREAKER_ENABLED'] !== 'false';
+  return process.env['LOOPRAG_BREAKER_ENABLED'] !== 'false';
 }
 
 interface Entry {
@@ -144,13 +144,13 @@ export function createBreakerRegistry(config: BreakerRegistryConfig = {}): Break
   const circuits = new Map<string, Entry>();
   const now = config.now ?? ((): number => Date.now());
   const isEnabled = config.isEnabled ?? breakerEnabledFromEnv;
-  const maxCircuits = config.maxCircuits ?? envInt('LOOPKNOWLEDGE_BREAKER_MAX_CIRCUITS', DEFAULTS.maxCircuits);
-  const threshold = config.threshold ?? envInt('LOOPKNOWLEDGE_BREAKER_THRESHOLD', DEFAULTS.threshold);
+  const maxCircuits = config.maxCircuits ?? envInt('LOOPRAG_BREAKER_MAX_CIRCUITS', DEFAULTS.maxCircuits);
+  const threshold = config.threshold ?? envInt('LOOPRAG_BREAKER_THRESHOLD', DEFAULTS.threshold);
   const samplingDurationMs =
-    config.samplingDurationMs ?? envInt('LOOPKNOWLEDGE_BREAKER_SAMPLING_MS', DEFAULTS.samplingDurationMs);
-  const minimumRps = config.minimumRps ?? envInt('LOOPKNOWLEDGE_BREAKER_MIN_RPS', DEFAULTS.minimumRps);
+    config.samplingDurationMs ?? envInt('LOOPRAG_BREAKER_SAMPLING_MS', DEFAULTS.samplingDurationMs);
+  const minimumRps = config.minimumRps ?? envInt('LOOPRAG_BREAKER_MIN_RPS', DEFAULTS.minimumRps);
   const halfOpenAfterMs =
-    config.halfOpenAfterMs ?? envInt('LOOPKNOWLEDGE_BREAKER_HALF_OPEN_MS', DEFAULTS.halfOpenAfterMs);
+    config.halfOpenAfterMs ?? envInt('LOOPRAG_BREAKER_HALF_OPEN_MS', DEFAULTS.halfOpenAfterMs);
 
   // Validate at the boundary, loudly (`error-handling.md § 2`). `cockatiel` throws a
   // bare `RangeError` from inside `SamplingBreaker`'s constructor on a threshold outside
@@ -160,7 +160,7 @@ export function createBreakerRegistry(config: BreakerRegistryConfig = {}): Break
   // startup-time error that says what to fix.
   if (!(threshold > 0 && threshold < 1)) {
     throw new RangeError(
-      `LOOPKNOWLEDGE_BREAKER_THRESHOLD must be a failure RATIO strictly between 0 and 1 (got ${threshold}). ` +
+      `LOOPRAG_BREAKER_THRESHOLD must be a failure RATIO strictly between 0 and 1 (got ${threshold}). ` +
         'It is a fraction of failing calls, not a count: 0.5 means "half the calls in the window failed".',
     );
   }

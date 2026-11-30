@@ -18,7 +18,7 @@ interface WindowEntry {
 
 const WINDOW_MS = 60_000;
 /** Max entries before oldest are evicted. Prevents unbounded growth under unique-key traffic (finding #210). */
-const MAX_BUCKETS = Number(process.env['LOOPKNOWLEDGE_RATE_LIMIT_MAX_BUCKETS'] ?? 10_000);
+const MAX_BUCKETS = Number(process.env['LOOPRAG_RATE_LIMIT_MAX_BUCKETS'] ?? 10_000);
 
 export function createSlidingWindowCounter(rpm: number, maxBuckets = MAX_BUCKETS): SlidingWindowCounter {
   const windows = new Map<string, WindowEntry>();
@@ -91,7 +91,7 @@ function extractRateLimitKey(authHeader: string | undefined, remoteAddr: string 
 }
 
 export function rateLimitMiddleware(opts: RateLimitOptions = {}): MiddlewareHandler {
-  const envRpm = Number.parseInt(process.env['LOOPKNOWLEDGE_RATE_LIMIT_RPM'] ?? '60', 10);
+  const envRpm = Number.parseInt(process.env['LOOPRAG_RATE_LIMIT_RPM'] ?? '60', 10);
   const rpm = opts.rpm ?? (Number.isFinite(envRpm) ? envRpm : 60);
   const counter = createSlidingWindowCounter(rpm);
 
@@ -102,11 +102,11 @@ export function rateLimitMiddleware(opts: RateLimitOptions = {}): MiddlewareHand
     }
 
     // Use socket remote address by default. Only trust X-Forwarded-For when
-    // LOOPKNOWLEDGE_TRUSTED_PROXY is set (code review finding #8 — spoofable header).
+    // LOOPRAG_TRUSTED_PROXY is set (code review finding #8 — spoofable header).
     const socketAddr = (c.env as Record<string, unknown>)?.['incoming']
       ? ((c.env as Record<string, { socket?: { remoteAddress?: string } }>)['incoming']?.socket?.remoteAddress)
       : undefined;
-    const trustedProxy = process.env['LOOPKNOWLEDGE_TRUSTED_PROXY'];
+    const trustedProxy = process.env['LOOPRAG_TRUSTED_PROXY'];
     const clientIp = trustedProxy !== undefined
       ? (c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? socketAddr ?? 'unknown')
       : (socketAddr ?? 'unknown');

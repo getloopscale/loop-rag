@@ -26,16 +26,16 @@ async function extract(buf: Buffer): Promise<string> {
 describe('office loader (real officeparser)', () => {
   it('extracts the sentinel from a real .docx', async () => {
     const text = await extract(fixture('sample.docx'));
-    expect(text).toContain('LOOPKNOWLEDGE_FIXTURE_OK');
+    expect(text).toContain('LOOPRAG_FIXTURE_OK');
   });
 
   it('extracts the sentinel from a real .xlsx', async () => {
     const text = await extract(fixture('sample.xlsx'));
-    expect(text).toContain('LOOPKNOWLEDGE_FIXTURE_OK');
+    expect(text).toContain('LOOPRAG_FIXTURE_OK');
   });
 
   it('extracts the sentinel from a real .pptx', async () => {
     const text = await extract(fixture('sample.pptx'));
-    expect(text).toContain('LOOPKNOWLEDGE_FIXTURE_OK');
+    expect(text).toContain('LOOPRAG_FIXTURE_OK');
   });
 });
