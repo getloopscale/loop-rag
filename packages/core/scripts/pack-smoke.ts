@@ -26,7 +26,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { discoverPublishablePackages, findWorkspaceRoot } from './check-dependencies.js';
@@ -299,7 +299,7 @@ function defaultRunner(scenario: Scenario, scratch: string): void {
 export function runNoOptionalVariant(repoRoot: string, tarballs: readonly string[]): Failure[] {
   const scratch = mkdtempSync(join(tmpdir(), 'loopscale-pack-noopt-'));
   assertScratchOutsideRepo(repoRoot, scratch);
-  const core = tarballs.find((t) => t.includes('getloopscale-rag-0.'));
+  const core = tarballs.find((t) => basename(t).startsWith('looprag-0.'));
   if (core === undefined) {
     return [{ pkg: 'looprag', tier: 1, command: '--no-optional install', stderr: 'core tarball not found' }];
   }

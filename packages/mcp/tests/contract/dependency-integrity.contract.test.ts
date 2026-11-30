@@ -132,7 +132,7 @@ describe('package topology — mcp keeps `mcp -> sdk` as its only edge (T1.1)', 
     // Routing the single core import through the SDK keeps MCP's dependency graph at
     // one edge — the topology ROADMAP-v9 § M0 Top risks explicitly asks us to preserve.
     const offenders = sourceFiles(join(MCP_ROOT, 'src')).filter((file) =>
-      /from\s+['"]loopscale\/rag(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
+      /from\s+['"]looprag(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
     );
 
     expect(offenders).toEqual([]);
