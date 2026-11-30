@@ -93,16 +93,19 @@ describe('vendored build-publish', () => {
   test('o compose de deploy puxa do MESMO namespace que o build publica', () => {
     const compose = read(DEPLOY_COMPOSE);
 
+    // Every active GHCR reference must be the image the publish workflow pushes. A line that
+    // names another owner or another image is the stale pull this test exists to catch.
     const stale = compose
       .split('\n')
-      .filter((l) => !l.trimStart().startsWith('#') && l.includes('ghcr.io/getloopscale'));
+      .filter((l) => !l.trimStart().startsWith('#') && l.includes('ghcr.io/'))
+      .filter((l) => !l.includes('ghcr.io/getloopscale/looprag:'));
     expect(
       stale,
-      'o compose de deploy puxa de ghcr.io/getloopscale — o host recebe 403 e o deploy falha com a CI verde',
+      'the deploy compose pulls a GHCR image other than ghcr.io/getloopscale/looprag: the host gets 403 or a stale image while CI stays green',
     ).toEqual([]);
 
     expect(
-      compose.includes('ghcr.io/getloopscale/loop-rag'),
+      compose.includes('ghcr.io/getloopscale/looprag'),
       'o compose de deploy nao referencia a imagem publicada em ghcr.io/getloopscale',
     ).toBe(true);
   });
@@ -191,7 +194,7 @@ describe('vendored build-publish', () => {
     // (`getloopscale/loop-runtime/...@ref`). Casar só a local faria este guard ficar cego
     // exatamente no commit que migra a referência, que é quando ele mais importa.
     expect(
-      active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/loopzero\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
+      active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/loop-runtime\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
       'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
     ).toBe(true);
   });
@@ -223,7 +226,7 @@ describe('vendored build-publish', () => {
 // month without images.
 describe('shared build-publish contract', () => {
   // `getloopscale/loop-runtime/.github/workflows/build-publish.yml` at this revision.
-  const REUSABLE_REVISION = '54daa7e9587cb285f4aac9e012a9949a3a1f9ad6';
+  const REUSABLE_REVISION = '5b79e14e1adff7fcd5a895aa00f9ceef3a9bb628';
   const DECLARED_INPUTS = [
     'image',
     'dockerfile',
@@ -238,7 +241,14 @@ describe('shared build-publish contract', () => {
     'ecr_registry',
     'aws_role_arn',
   ];
-  const DECLARED_SECRETS = ['GOMOD_SSH_KEY', 'GOMOD_TOKEN', 'DOCKERHUB_USERNAME', 'DOCKERHUB_TOKEN'];
+  const DECLARED_SECRETS = [
+    'GOMOD_SSH_KEY',
+    'GOMOD_TOKEN',
+    'DOCKERHUB_USERNAME',
+    'DOCKERHUB_TOKEN',
+    'FORGE_USERNAME',
+    'FORGE_TOKEN',
+  ];
   // The reusable's top-level `permissions:` at that revision. A caller granting less is
   // refused at startup (getloopscale/loop-runtime#436).
   const REQUIRED_PERMISSIONS: Record<string, string> = {

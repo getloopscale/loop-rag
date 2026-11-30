@@ -197,7 +197,7 @@ jobs:
     env:
       REQUIRE_INTEGRATION: "true"
       # O unico ponto do pipeline onde a chave real e injetada. Ja existe nos secrets do repo
-      # (verificado por `gh secret list -R getloopscale/looprag` em 2026-07-28).
+      # (verificado por `gh secret list -R getloopscale/loop-rag` em 2026-07-28).
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
     steps:

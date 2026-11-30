@@ -6,7 +6,7 @@
 # pgvector is inherited unchanged from the base file (left running, not rebuilt).
 services:
   api:
-    image: ghcr.io/getloopscale/loop-rag:develop
+    image: ghcr.io/getloopscale/looprag:develop
     pull_policy: always
     # Build metadata surfaced by GET /v1/version — written into .env by the deploy job.
     environment:
@@ -31,5 +31,5 @@ services:
       # ⇒ `bootstrapEnabled=false` (fail-closed por ausência), correto quando não há secret.
       LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN: ${LOOPKNOWLEDGE_ADMIN_BOOTSTRAP_TOKEN:-}
   worker:
-    image: ghcr.io/getloopscale/loop-rag:develop
+    image: ghcr.io/getloopscale/looprag:develop
     pull_policy: always

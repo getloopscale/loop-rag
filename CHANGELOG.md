@@ -7,6 +7,9 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+- `docker-compose.deploy.yml` pulls `ghcr.io/getloopscale/looprag:develop`, the image the publish workflow pushes. It named `ghcr.io/getloopscale/loop-rag`, which is the repository and not an image, so a host following the file never found one.
+
 ### Security
 - **The server image no longer ships five vulnerable packages that its CVE gate refused (#253).** proxy-addr 2.0.7 (CVE-2026-90711, critical), `@modelcontextprotocol/sdk` 1.29.0 (CVE-2026-104850), undici 8.11.0 (CVE-2026-109383, CVE-2026-109829, CVE-2026-109855, CVE-2026-109869, CVE-2026-87018), sharp 0.35.4 (GHSA-wq5f-xc86-pv6w) and body-parser 2.3.0 (CVE-2026-111181) now resolve to proxy-addr 2.0.8, `@modelcontextprotocol/sdk` 1.32.2, undici 8.12.3, sharp 0.35.5 and body-parser 2.4.0, each inside the major its consumer declares.
 
