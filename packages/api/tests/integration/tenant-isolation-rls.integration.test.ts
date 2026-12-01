@@ -167,6 +167,59 @@ describeIntegration('tenant isolation is enforced by PostgreSQL', () => {
     expect(survivor.rows[0]?.name).toBe(`collection of ${WS_B}`);
   });
 
+  it('a connection released with a transaction open is rolled back before it is reused', async () => {
+    await withWorkspaceScope(WS_A, async () => {
+      const client = await scoped.connect();
+      await client.query('BEGIN');
+      await client.query(`INSERT INTO collections (id, name, workspace_id) VALUES ($1, $2, $3)`, [
+        'col-left-open',
+        'left open',
+        WS_A,
+      ]);
+      client.release();
+    });
+
+    // Every connection of the pool is borrowed at once, so the one left open is among them.
+    const seen = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        withWorkspaceScope(WS_B, async () => {
+          const client = await scoped.connect();
+          try {
+            const { rows } = await client.query<{ workspace_id: string }>(
+              `SELECT workspace_id FROM collections WHERE id IN ($1, $2, $3)`,
+              [`col-${WS_A}`, `col-${WS_B}`, 'col-left-open'],
+            );
+            return rows.map((r) => r.workspace_id);
+          } finally {
+            client.release();
+          }
+        }),
+      ),
+    );
+    expect(seen).toEqual([[WS_B], [WS_B], [WS_B], [WS_B]]);
+
+    const owner = await getPool();
+    const left = await owner.query(`SELECT 1 FROM collections WHERE id = $1`, ['col-left-open']);
+    expect(left.rowCount).toBe(0);
+  });
+
+  it('a callback-style query outside a transaction is refused instead of running unscoped', async () => {
+    await withWorkspaceScope(WS_A, async () => {
+      const client = await scoped.connect();
+      try {
+        const callbackStyle = client.query.bind(client) as unknown as (
+          text: string,
+          done: () => void,
+        ) => Promise<unknown>;
+        await expect(
+          callbackStyle(`SELECT workspace_id FROM collections`, () => undefined),
+        ).rejects.toBeInstanceOf(WorkspaceScopeError);
+      } finally {
+        client.release();
+      }
+    });
+  });
+
   it('chunks inherit isolation through their parent document', async () => {
     // `embeddings` has no workspace_id: it is policed through `chunks`, which is
     // policed through its own column. Proving the derived policy binds matters —
