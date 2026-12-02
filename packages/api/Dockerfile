@@ -72,6 +72,15 @@ RUN corepack disable && rm -rf /usr/local/lib/node_modules/corepack \
       /usr/local/bin/corepack /usr/local/bin/pnpm /usr/local/bin/pnpx \
       /root/.cache/node/corepack
 EXPOSE 8787
+# Provenance for GET /v1/version (packages/api/src/server/handlers/version.ts), passed by
+# .github/workflows/publish.yml. Without it every image answers `dev` and loop-console's status
+# page cannot say which build runs. Local builds keep the sentinels.
+ARG LOOPRAG_VERSION=dev
+ARG LOOPRAG_GIT_SHA=unknown
+ARG LOOPRAG_BUILD_TIME=unknown
+ENV LOOPRAG_VERSION=${LOOPRAG_VERSION} \
+    LOOPRAG_GIT_SHA=${LOOPRAG_GIT_SHA} \
+    LOOPRAG_BUILD_TIME=${LOOPRAG_BUILD_TIME}
 # Security audit #7 (CWE-250): drop root. node:20-alpine ships a non-root `node` user;
 # 8787 is a non-privileged port.
 USER node
