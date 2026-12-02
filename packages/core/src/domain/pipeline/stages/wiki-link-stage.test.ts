@@ -68,4 +68,16 @@ describe('wikiLinkStage', () => {
     expect(gs.entities.size).toBe(0);
     expect(res).toEqual({ node_count: 0, edge_count: 0 });
   });
+
+  // The console keeps an empty wiki folder visible with a `<folder>/.keep` page. It is a marker,
+  // not a page, so it must not become a graph node (#273).
+  it('adds no node for a folder marker page', async () => {
+    const gs = fakeGraphStore();
+    const pool = fakePool({ name: 'acceptance-folder/.keep', workspace_id: 'ws1', collection_id: 'col1', metadata: { raw_content: '' } });
+
+    const res = await wikiLinkStage({ pool, graphStore: gs.store }, { doc_id: 'doc-keep' });
+
+    expect(gs.entities.size).toBe(0);
+    expect(res).toEqual({ node_count: 0, edge_count: 0 });
+  });
 });
