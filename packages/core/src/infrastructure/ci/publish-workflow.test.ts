@@ -308,3 +308,28 @@ describe('shared build-publish contract', () => {
     expect(imageJob().with?.['image']).toBe('looprag');
   });
 });
+
+// GET /v1/version reads LOOPRAG_VERSION, LOOPRAG_GIT_SHA and LOOPRAG_BUILD_TIME
+// (packages/api/src/server/handlers/version.ts). Without them every image answers `dev`, and
+// loop-console's status page shows looprag with no provenance.
+describe('the image reports the build it came from', () => {
+  const runtimeStage = (): string =>
+    readFileSync(resolve(REPO_ROOT, 'packages/api/Dockerfile'), 'utf8').split(/^FROM\s/mu).at(-1) ?? '';
+
+  test.each(['LOOPRAG_VERSION', 'LOOPRAG_GIT_SHA', 'LOOPRAG_BUILD_TIME'])(
+    'the runtime stage sets %s from the build arg of the same name',
+    (name) => {
+      expect(runtimeStage()).toMatch(new RegExp(`^ARG ${name}=`, 'mu'));
+      expect(runtimeStage()).toMatch(new RegExp(`\\b${name}=\\$\\{${name}\\}`, 'u'));
+    },
+  );
+
+  test('the publish passes the three, naming a branch build after its commit', () => {
+    const text = readFileSync(PUBLISH, 'utf8');
+    expect(text).toContain(
+      "LOOPRAG_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('develop-{0}', github.sha) }}",
+    );
+    expect(text).toContain('LOOPRAG_GIT_SHA=${{ github.sha }}');
+    expect(text).toContain('LOOPRAG_BUILD_TIME=');
+  });
+});
