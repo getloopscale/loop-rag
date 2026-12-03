@@ -786,6 +786,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   if (options.pool !== undefined) {
     registerGraphRoutes(app, {
       graphStore: createGraphStore(options.pool),
+      collections: collectionsRepo,
     });
   }
 

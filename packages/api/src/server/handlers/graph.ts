@@ -19,6 +19,7 @@ import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import type { GraphStore } from 'looprag/pipeline';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
+import type { CollectionsRepository } from '../store/collections-store.js';
 
 const nodeSchema = oz.object({
   id: oz.string(),
@@ -59,12 +60,15 @@ export const graphRouteDefs = [
     responses: {
       200: { description: 'Top-N entity nodes + the edges among them.', content: { 'application/json': { schema: graphSchema } } },
       403: { description: 'INSUFFICIENT_SCOPE (rag:read required)', content: { 'application/json': { schema: orErr } } },
+      404: { description: 'collection_not_found: no collection with this id in the caller workspace', content: { 'application/json': { schema: orErr } } },
     },
   }),
 ];
 
 export interface GraphRoutesDeps {
   readonly graphStore: GraphStore;
+  /** Looked up first, so an id outside the caller's workspace answers 404 like the other collection routes. */
+  readonly collections: Pick<CollectionsRepository, 'get'>;
 }
 
 export function registerGraphRoutes(app: OpenAPIHono, deps: GraphRoutesDeps): void {
@@ -72,6 +76,9 @@ export function registerGraphRoutes(app: OpenAPIHono, deps: GraphRoutesDeps): vo
 
   app.get('/v1/collections/:id/graph', requireScopeOnPrincipal('rag:read'), async (c) => {
     const scope = { workspaceId: getPrincipal(c).workspaceId, collectionId: c.req.param('id') };
+    if ((await deps.collections.get(scope.workspaceId, scope.collectionId)) === undefined) {
+      return c.json({ error: 'collection_not_found', id: scope.collectionId }, 404);
+    }
     const level = intParam(c.req.query('level'), 0, 100);
     const limit = intParam(c.req.query('limit'), 250, 2000);
     const view = await deps.graphStore.listGraph(scope, { level, limit });
