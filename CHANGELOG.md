@@ -11,6 +11,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **BREAKING**: every environment variable is `LOOPRAG_*` now (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the prefix used before the rename is no longer read. The compose defaults for database, user and volumes are `looprag`, and the crawler identifies itself as `LoopRagBot`. A deployment has to rename its variables before it upgrades.
 
 ### Fixed
+- `GET /v1/collections/{id}/graph` answers 404 `collection_not_found` for a collection the workspace does not have, as the other collection routes do, instead of 200 with an empty graph (#275).
 - The collection graph no longer shows a node for a wiki folder's `.keep` marker page, which the console writes to keep an empty folder visible (#273).
 - `GET /v1/version` reports the version, commit and build time of the image instead of `dev`; a develop build reports `develop-<sha>`. (#271)
 - The workspace of a request is set per transaction and no longer on the session, so a pooler in transaction mode cannot run a statement under another workspace. Behind PgBouncer with two server connections, 47 of 200 interleaved requests read rows of the other workspace before this change. A statement sent outside a transaction now runs in one of its own, and a tenant-scoped connection refuses cursors, streams and callback-style queries outside an explicit transaction (#269).

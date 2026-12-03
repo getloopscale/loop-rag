@@ -14,6 +14,7 @@ import type { GraphStore } from 'looprag/pipeline';
 import { describe, expect, it } from 'vitest';
 
 import type { Principal } from '../auth/auth-verifier.js';
+import type { Collection, CollectionsRepository } from '../store/collections-store.js';
 import { registerGraphRoutes } from './graph.js';
 
 interface Capture {
@@ -48,13 +49,25 @@ function stubGraphStore(
   };
 }
 
+/** Collections the stub repository knows, as `workspace/id`. Every other pair is absent. */
+const EXISTING = new Set(['ws-caller/col_1', 'ws-caller/col_empty', 'ws-caller/col_xyz', 'ws1/col_1', 'ws-other/col_theirs']);
+
+const collections: Pick<CollectionsRepository, 'get'> = {
+  get: (workspaceId, id) =>
+    Promise.resolve(
+      EXISTING.has(`${workspaceId}/${id}`)
+        ? ({ id, name: id, workspaceId } as unknown as Collection)
+        : undefined,
+    ),
+};
+
 function appWith(principal: Principal, graphStore: GraphStore) {
   const app = new OpenAPIHono<{ Variables: { principal: Principal } }>();
   app.use('*', async (c, next) => {
     c.set('principal', principal);
     await next();
   });
-  registerGraphRoutes(app as unknown as OpenAPIHono, { graphStore });
+  registerGraphRoutes(app as unknown as OpenAPIHono, { graphStore, collections });
   return app;
 }
 
@@ -102,6 +115,28 @@ describe('GET /v1/collections/:id/graph', () => {
     expect(res.status).toBe(200);
     expect(cap.opts).toEqual({ level: 0, limit: 0 });
     expect(await res.json()).toEqual({ nodes: [], edges: [] });
+  });
+
+  it('is 404 for a collection id the workspace does not have, and never reads the graph', async () => {
+    const cap: Capture = {};
+    const app = appWith(reader, stubGraphStore(cap));
+
+    const res = await app.request('/v1/collections/col_missing/graph');
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'collection_not_found', id: 'col_missing' });
+    expect(cap.scope).toBeUndefined();
+  });
+
+  it("is 404 for another workspace's collection, and never reads the graph", async () => {
+    const cap: Capture = {};
+    const app = appWith(reader, stubGraphStore(cap));
+
+    const res = await app.request('/v1/collections/col_theirs/graph');
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'collection_not_found', id: 'col_theirs' });
+    expect(cap.scope).toBeUndefined();
   });
 
   it('is 403 without rag:read', async () => {
