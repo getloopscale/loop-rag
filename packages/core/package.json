@@ -1,7 +1,7 @@
 {
   "name": "looprag",
   "version": "0.0.0-rc.0",
-  "description": "Open-source RAG (Retrieval-Augmented Generation) engine for the LoopScale ecosystem. Pre-release.",
+  "description": "RAG (Retrieval-Augmented Generation) engine for the LoopScale ecosystem. Pre-release.",
   "type": "module",
   "license": "UNLICENSED",
   "exports": {
