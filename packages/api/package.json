@@ -3,7 +3,7 @@
   "version": "0.0.0-rc.0",
   "description": "REST API server for LoopScaleRag. Exposes POST /v1/{collections,documents,retrievals,answers}. Consumes looprag via workspace protocol.",
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "UNLICENSED",
   "private": true,
   "engines": {
     "node": ">=22.19.0"
