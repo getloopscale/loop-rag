@@ -3,7 +3,7 @@
   "version": "0.0.0-rc.0",
   "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written; depends only on looprag for its published type contracts.",
   "type": "module",
-  "license": "Apache-2.0",
+  "license": "UNLICENSED",
   "engines": {
     "node": ">=20.6.0"
   },
