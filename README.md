@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/banner.svg" alt="LoopRag — the open-source RAG engine for TypeScript" width="840" />
+<img src="./assets/banner.svg" alt="LoopRag — the RAG engine for TypeScript" width="840" />
 
 **Drop documents in. Get cited answers out.**
 
@@ -642,7 +642,7 @@ system.
 
 | | **LoopRag** | Ragie | R2R | Morphik | LlamaCloud |
 |---|---|---|---|---|---|
-| Open source | ✅ Apache-2.0 | ❌ | ✅ | ✅ | ❌ |
+| Open source | ❌ | ❌ | ✅ | ✅ | ❌ |
 | Self-hosted | ✅ | ❌ (managed) | ✅ | ✅ | ❌ (managed) |
 | Primary language | **TypeScript** | — (closed API) | Python | Python | Python / TS SDK |
 | Default vector store | Postgres + pgvector | proprietary | Postgres + pgvector | Postgres | LlamaCloud |
