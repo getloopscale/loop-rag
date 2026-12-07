@@ -12,6 +12,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - **BREAKING**: every environment variable is `LOOPRAG_*` now (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the prefix used before the rename is no longer read. The compose defaults for database, user and volumes are `looprag`, and the crawler identifies itself as `LoopRagBot`. A deployment has to rename its variables before it upgrades.
 
 ### Fixed
+- `rerank=true` with `LOOPRAG_RERANKER=local` reorders chunks by relevance. The local cross-encoder went through the `text-classification` pipeline, whose softmax over the model's single logit is always 1, so every chunk got `rerank_score: 1` and kept the retrieval order. It now scores each query and chunk pair with the model directly and reports the sigmoid of the logit. (#283)
 - `GET /v1/collections/{id}/graph` answers 404 `collection_not_found` for a collection the workspace does not have, as the other collection routes do, instead of 200 with an empty graph (#275).
 - The collection graph no longer shows a node for a wiki folder's `.keep` marker page, which the console writes to keep an empty folder visible (#273).
 - `GET /v1/version` reports the version, commit and build time of the image instead of `dev`; a develop build reports `develop-<sha>`. (#271)
@@ -20,6 +21,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `docker-compose.deploy.yml` pulls `ghcr.io/getloopscale/looprag:develop`, the image the publish workflow pushes. It named `ghcr.io/getloopscale/loop-rag`, which is the repository and not an image, so a host following the file never found one.
 
 ### Security
+- The server image no longer ships `tar` 7.5.21, with 17 HIGH advisories, and the MCP package no longer ships `cross-spawn` 7.0.6, with one CRITICAL and two HIGH. `looprag-api` moves to `tar` 8, the optional `@huggingface/transformers` to 4.3.2, whose `onnxruntime-node` 1.30 no longer depends on `tar`, and an override holds `cross-spawn` at 7.1.1 or later. (#281)
 - **The server image no longer ships five vulnerable packages that its CVE gate refused (#253).** proxy-addr 2.0.7 (CVE-2026-90711, critical), `@modelcontextprotocol/sdk` 1.29.0 (CVE-2026-104850), undici 8.11.0 (CVE-2026-109383, CVE-2026-109829, CVE-2026-109855, CVE-2026-109869, CVE-2026-87018), sharp 0.35.4 (GHSA-wq5f-xc86-pv6w) and body-parser 2.3.0 (CVE-2026-111181) now resolve to proxy-addr 2.0.8, `@modelcontextprotocol/sdk` 1.32.2, undici 8.12.3, sharp 0.35.5 and body-parser 2.4.0, each inside the major its consumer declares.
 
 ## [0.0.0-rc.93] - 2026-11-06

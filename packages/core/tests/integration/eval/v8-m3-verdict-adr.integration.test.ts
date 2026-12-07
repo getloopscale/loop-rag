@@ -1,15 +1,18 @@
 /**
- * ROADMAP-v8 M3 — the executable structural gate for the verdict-fork ADR (0006).
+ * ROADMAP-v8 M3: the executable structural gate for the verdict-fork ADR (0006).
  *
  * M3 is a DECISION milestone; its rigor is evidence fidelity + anti-confirmation-bias
  * ordering (roadmap risk 2), both mechanically checkable by reading the committed files.
- * This test asserts: the ADR exists, states the `CONDITIONAL GO` verdict, its
+ * This test asserts: the ADR exists, states the `CONDITIONAL GO` verdict, and its
  * `## Disconfirming evidence` section PRECEDES `## Confirming evidence` (EC-1: matched as
  * FULL heading lines. Case-insensitively, "Disconfirming" contains "confirming", so a bare
  * `/confirming/i` search would self-match inside the disconfirming heading and defeat the
- * gate; matching the full `## Confirming evidence` line — capital C, `## ` prefix — avoids
- * that collision), the M1+M2 audit citations resolve on disk (EC-2: paths resolved from
- * repo root, cwd-independent), and ROADMAP-v8 M4-M6 carry the branch annotation.
+ * gate; matching the full `## Confirming evidence` line, capital C and `## ` prefix, avoids
+ * that collision).
+ *
+ * Two checks were retired with the files they read (#240): that the M1 and M2 audits under
+ * `.claude/` exist, and that `ROADMAP-v8.md` marks M4 to M6. Neither file is versioned any
+ * more, so the checks passed only on a machine that still had them.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -23,10 +26,6 @@ import { describe, expect, it } from 'vitest';
 // the paths are cwd-independent (mirrors run-v8-m2-scale-law.ts's repo-root convention).
 const repoRoot = fileURLToPath(new URL('../../../../../', import.meta.url));
 const ADR_PATH = path.join(repoRoot, 'docs/adrs/0006-v8-corpus-scale-global-verdict.md');
-const ROADMAP_PATH = path.join(repoRoot, 'ROADMAP-v8.md');
-const M1_AUDIT_REL = '.claude/knowledge-base/audits/v8-m1-hypothesis-2026-07-14.md';
-const M2_AUDIT_REL = '.claude/knowledge-base/audits/v8-m2-scale-law-2026-07-14.md';
-const BRANCH_MARKER = 'v8 branch (M3 D1): CONDITIONAL GO';
 
 describe('v8-m3 verdict-fork ADR — structural gate', () => {
   it('v8_m3_adr_exists_with_disconfirming_first', () => {
@@ -44,25 +43,5 @@ describe('v8-m3 verdict-fork ADR — structural gate', () => {
     expect(disIdx).toBeGreaterThanOrEqual(0);
     expect(conIdx).toBeGreaterThanOrEqual(0);
     expect(disIdx).toBeLessThan(conIdx);
-  });
-
-  it('v8_m3_adr_citations_resolve', () => {
-    // Arrange
-    const adr = readFileSync(ADR_PATH, 'utf8');
-
-    // Assert — each cited audit exists on disk (EC-2 repo-root join) AND the ADR references its basename.
-    for (const rel of [M1_AUDIT_REL, M2_AUDIT_REL]) {
-      expect(existsSync(path.join(repoRoot, rel))).toBe(true);
-      expect(adr).toContain(path.basename(rel));
-    }
-  });
-
-  it('v8_m3_roadmap_m4_m6_annotated', () => {
-    // Arrange
-    const roadmap = readFileSync(ROADMAP_PATH, 'utf8');
-
-    // Assert — the CONDITIONAL-GO branch marker appears exactly 3 times (M4, M5, M6).
-    const count = roadmap.split(BRANCH_MARKER).length - 1;
-    expect(count).toBe(3);
   });
 });
