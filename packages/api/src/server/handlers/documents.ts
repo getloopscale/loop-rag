@@ -411,16 +411,13 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         await mkdir(dirname(full), { recursive: true });
         await writeFile(full, e.content, 'utf8');
       }
-      const chunks: Buffer[] = [];
-      await new Promise<void>((resolve, reject) => {
-        const stream = tarCreate({ gzip: true, cwd: dir }, entries.map((e) => e.path));
-        stream.on('data', (d: Buffer) => chunks.push(Buffer.from(d)));
-        stream.on('end', () => resolve());
-        stream.on('error', (err: unknown) => reject(err instanceof Error ? err : new Error(String(err))));
-      });
+      // tar 8 returns a web ReadableStream; read it whole before `dir` is removed below.
+      const archive = await new Response(
+        tarCreate({ gzip: true, cwd: dir }, entries.map((e) => e.path)),
+      ).arrayBuffer();
       c.header('Content-Type', 'application/gzip');
       c.header('Content-Disposition', 'attachment; filename="okf-wiki-bundle.tar.gz"');
-      return c.body(Buffer.concat(chunks), 200);
+      return c.body(archive, 200);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
