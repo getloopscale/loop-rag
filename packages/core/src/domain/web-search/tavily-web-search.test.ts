@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
+import { ScoredChunkSchema } from 'looprag-contract/chunk';
 import { createTavilyWebSearch } from './tavily-web-search.js';
 
 /** Build a fake `fetch` returning a fixed Response-like object. */

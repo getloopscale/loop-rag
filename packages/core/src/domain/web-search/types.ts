@@ -7,7 +7,7 @@
  * it; the Tavily-backed impl satisfies it; tests inject a stub. Mirrors the M0
  * `Grader` + M1 `QueryRewriter` ports.
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 /** Per-call web-search options. */
 export interface WebSearchOptions {

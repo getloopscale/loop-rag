@@ -6,7 +6,7 @@
  * the request body. The SDK is a credential CONDUIT — it forwards the credential and never
  * logs it (Rule 8). Mirrors the `webhooks.ts` resource shape.
  */
-import type { Connection, ConnectParams } from 'looprag/contract/connector';
+import type { Connection, ConnectParams } from 'looprag-contract/connector';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';

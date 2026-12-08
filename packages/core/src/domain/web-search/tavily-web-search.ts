@@ -8,10 +8,11 @@
  * pre-aborted), borrowing r2r's production posture (ADR D4). The HTTP client is
  * injectable (`fetchImpl`) so tests never touch the network.
  */
+
+import { makeId } from 'looprag-contract/_shared';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import { z } from 'zod';
 
-import { makeId } from '../../contract/_shared/id.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
 // v9-M3 T1.1: the merge-signal-with-deadline helper this file used to own privately now
 // lives in the shared resilience module — it was MOVED there, not copied
 // (`parsimony-ladder.md` rung 4). Behaviour is unchanged; this file's never-throws

@@ -11,7 +11,7 @@
  * available chunks for every document, this is a no-op.
  */
 
-import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 /**
  * Cap the number of chunks any single document contributes.

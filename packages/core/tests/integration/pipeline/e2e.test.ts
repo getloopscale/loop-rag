@@ -26,7 +26,7 @@ import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'loopra
 import { createStubLlmProvider } from 'looprag/llm-providers';
 import { createAnswerPipeline, type PipelineDeps } from 'looprag/pipeline';
 import { createVectorRetriever } from 'looprag/retrievers';
-import { makeId } from '../../../src/contract/_shared/id.js';
+import { makeId } from 'looprag-contract/_shared';
 import { describeIntegration } from '../_helpers/env.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { makeCollectionRow } from '../_helpers/factories.js';

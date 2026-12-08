@@ -3,7 +3,7 @@
  * per-format extractors into a single dispatch via `makeExtractElements`. This
  * is the production entrypoint the API's element-ingest orchestrator calls.
  */
-import type { Element } from '../../contract/element/index.js';
+import type { Element } from 'looprag-contract/element';
 
 import { makeExtractElements, type ElementExtractorInput } from './extractor.js';
 import { HtmlElementExtractor } from './html-extractor.js';

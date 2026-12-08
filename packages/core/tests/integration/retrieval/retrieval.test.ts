@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { toSql as pgvectorToSql } from 'pgvector';
 
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 import {

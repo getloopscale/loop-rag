@@ -21,12 +21,12 @@
  *  - EC-10: ORDER BY ... ASC, c.id ASC for deterministic tie-breaking.
  */
 
-import { toSql as pgvectorToSql } from 'pgvector';
 
-import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
-import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
+import { DEFAULT_EMBEDDING_DIM } from 'looprag-contract/_shared';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import { ScoredChunkSchema } from 'looprag-contract/chunk';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
+import { toSql as pgvectorToSql } from 'pgvector';
 
 import {
   buildRetrieveSql,

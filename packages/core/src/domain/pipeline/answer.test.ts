@@ -7,7 +7,7 @@ import { PipelineError } from './types.js';
 import { LlmProviderError } from '../llm-providers/types.js';
 import type { GenerateOptions, LlmProvider, LlmResponse, Message } from '../llm-providers/types.js';
 import type { Retriever } from '../retrievers/types.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
 import type { Loader } from '../loaders/types.js';

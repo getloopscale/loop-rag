@@ -6,8 +6,8 @@
  * text (so `content.slice(start,end) === text`). Whitespace-only input yields
  * no elements.
  */
-import { makeId } from '../../contract/_shared/index.js';
-import type { Element } from '../../contract/element/index.js';
+import { makeId } from 'looprag-contract/_shared';
+import type { Element } from 'looprag-contract/element';
 
 import type { ElementExtractor, ElementExtractorInput } from './extractor.js';
 

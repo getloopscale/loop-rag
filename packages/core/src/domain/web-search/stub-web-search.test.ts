@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import { createStubWebSearch } from './stub-web-search.js';
 
 const chunk: ScoredChunk = {

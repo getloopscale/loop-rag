@@ -1,5 +1,5 @@
 /** Elements resource (`/v1/elements*`, `/v1/documents/{id}/elements`) — T2.2. */
-import type { Element } from 'looprag/contract/element';
+import type { Element } from 'looprag-contract/element';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';

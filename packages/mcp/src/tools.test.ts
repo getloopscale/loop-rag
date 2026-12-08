@@ -318,7 +318,7 @@ describe('registerTools', () => {
     const { dirname, resolve } = await import('node:path');
     const here = dirname(fileURLToPath(import.meta.url));
     const coreSrc = readFileSync(
-      resolve(here, '../../core/src/contract/retrieval/strategy.ts'),
+      resolve(here, '../../contract/src/retrieval/strategy.ts'),
       'utf8',
     );
     const m = coreSrc.match(/export const REMOVED_STRATEGY_MESSAGE\s*=\s*\n?\s*("[^"]+"|'[^']+');/);

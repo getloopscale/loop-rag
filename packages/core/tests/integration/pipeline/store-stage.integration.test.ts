@@ -10,7 +10,7 @@
  */
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
-import { makeId } from '../../../src/contract/_shared/id.js';
+import { makeId } from 'looprag-contract/_shared';
 import { storeStage } from '../../../src/domain/pipeline/stages/store-stage.js';
 import type { EmbeddedDoc } from '../../../src/domain/pipeline/stages/types.js';
 import type { ChunkedFragment } from '../../../src/domain/chunkers/types.js';

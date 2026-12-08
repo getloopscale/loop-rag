@@ -23,12 +23,12 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { answerCacheKey } from 'looprag/caches';
-import { REMOVED_STRATEGY_MESSAGE, RetrievalStrategySchema } from 'looprag/contract/retrieval';
-import type { RetrieveParams } from 'looprag/contract/retrieval';
+import { REMOVED_STRATEGY_MESSAGE, RetrievalStrategySchema } from 'looprag-contract/retrieval';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
 import { createStubEmbedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import type { Retriever } from 'looprag/retrievers';
-import type { ScoredChunk } from 'looprag/contract/chunk';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';
@@ -377,7 +377,7 @@ describe('T1.1 — strategy enum narrowed to three, graph/global rejected 422', 
     // Repo-wide guard: the enum lives at seven declaration sites and each can drift
     // independently. Asserted over the *narrowed* enum literals only.
     const files = [
-      'packages/core/src/contract/retrieval/strategy.ts',
+      'packages/contract/src/retrieval/strategy.ts',
       'packages/api/src/server/handlers/retrievals.ts',
       'packages/api/src/server/handlers/answers.ts',
       'packages/api/src/server/handlers/answers-stream.ts',

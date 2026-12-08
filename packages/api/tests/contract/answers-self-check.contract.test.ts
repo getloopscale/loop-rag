@@ -5,7 +5,7 @@
  * threads `self_check`. The confidence-mapping behavior is proven at the core
  * level (pipeline/answer.test.ts with a stub grader).
  */
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { AnswerOptions, Pipeline } from 'looprag/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

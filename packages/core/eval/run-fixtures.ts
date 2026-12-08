@@ -16,7 +16,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { ScoredChunk } from '../src/contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
 import { runEvaluation } from '../src/domain/eval/index.js';
 import type { EvalCase, EvalConfig, EvalDataset, EvalReport } from '../src/domain/eval/index.js';
 import { createStubGrader } from '../src/domain/graders/stub-grader.js';

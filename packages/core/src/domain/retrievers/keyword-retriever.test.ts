@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
 
 import { createKeywordRetriever } from './keyword-retriever.js';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Element } from '../../contract/element/index.js';
+import type { Element } from 'looprag-contract/element';
 
 import {
   makeExtractElements,

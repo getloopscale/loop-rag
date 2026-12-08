@@ -19,11 +19,11 @@
  * Every surviving strategy is answered by its own retriever, so the dispatcher no
  * longer special-cases anything and no fallback path exists to observe.
  */
-import type { ScoredChunk } from 'looprag/contract/chunk';
-import type { RetrievalStrategy, RetrieveParams } from 'looprag/contract/retrieval';
 import type { Embedder } from 'looprag/embedders';
 import { createHybridRetriever, createKeywordRetriever, createVectorRetriever } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrievalStrategy, RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
 
 /**

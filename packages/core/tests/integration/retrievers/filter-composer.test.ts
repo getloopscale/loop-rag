@@ -14,7 +14,7 @@ import {
 } from '../../../src/domain/retrievers/index.js';
 import { ParamBuilder } from '../../../src/domain/retrievers/_internal/param-builder.js';
 import { RetrieverError } from '../../../src/domain/retrievers/types.js';
-import type { MetadataFilter } from '../../../src/contract/retrieval/metadata-filter.js';
+import type { MetadataFilter } from 'looprag-contract/retrieval';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 

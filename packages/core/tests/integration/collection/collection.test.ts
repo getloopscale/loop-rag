@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { CollectionSchema } from '../../../src/contract/collection/index.js';
+import { CollectionSchema } from 'looprag-contract/collection';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 import { makeCollectionRow } from '../_helpers/factories.js';

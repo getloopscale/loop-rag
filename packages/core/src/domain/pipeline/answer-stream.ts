@@ -4,8 +4,9 @@
  * Composes query → buildMessages → llmProvider.generateStream →
  * yield deltas → extractCitations on accumulated text → yield citations → done.
  */
-import { makeId } from '../../contract/_shared/id.js';
-import type { Confidence } from '../../contract/answer/answer.js';
+import { makeId } from 'looprag-contract/_shared';
+import type { Confidence } from 'looprag-contract/answer';
+
 import type { GenerateOptions } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';

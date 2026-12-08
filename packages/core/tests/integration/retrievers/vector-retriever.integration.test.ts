@@ -21,7 +21,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createVectorRetriever } from '../../../src/domain/retrievers/index.js';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';

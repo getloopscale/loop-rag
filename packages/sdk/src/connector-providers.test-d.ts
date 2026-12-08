@@ -5,7 +5,7 @@
  * It does NOT prove every provider is PRESENT. This file supplies the other direction,
  * so a provider added to core's union but not to the SDK array is a compile error.
  */
-import type { ConnectorProvider } from 'looprag/contract/connector';
+import type { ConnectorProvider } from 'looprag-contract/connector';
 
 import type { CONNECTOR_PROVIDERS } from './index.js';
 

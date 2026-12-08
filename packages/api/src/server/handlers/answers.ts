@@ -34,11 +34,11 @@ import {
   semanticNamespace,
   semanticStore,
 } from 'looprag/caches';
-import { makeId } from 'looprag/contract/_shared';
-import { type Answer, AnswerSchema } from 'looprag/contract/answer';
-import { RetrievalStrategySchema } from 'looprag/contract/retrieval';
 import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
+import { makeId } from 'looprag-contract/_shared';
+import { type Answer, AnswerSchema } from 'looprag-contract/answer';
+import { RetrievalStrategySchema } from 'looprag-contract/retrieval';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';

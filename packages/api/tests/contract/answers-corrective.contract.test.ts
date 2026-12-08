@@ -4,7 +4,7 @@
  * answer()/answerStream(); CRAG behavior is proven at the core level
  * (pipeline/_internal/corrective-retrieve.test.ts).
  */
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { AnswerOptions, Pipeline } from 'looprag/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

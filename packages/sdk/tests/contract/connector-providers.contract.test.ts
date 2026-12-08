@@ -26,6 +26,7 @@ interface Manifest {
   readonly description?: string;
   readonly dependencies?: Record<string, string>;
   readonly devDependencies?: Record<string, string>;
+  readonly peerDependencies?: Record<string, string>;
 }
 
 const manifest = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8')) as Manifest;
@@ -41,11 +42,19 @@ function listFilesRecursive(dir: string, predicate: (f: string) => boolean): str
 }
 
 describe('SDK manifest declares what its published artifact actually needs', () => {
-  it('declares looprag as a runtime dependency, not a devDependency', () => {
-    // E5: 10 emitted .d.ts files type-import 8 `looprag/contract/*` subpaths while
-    // the manifest declared `"dependencies": {}` — measured as 10 x TS2307 in a real consumer.
-    expect(manifest.dependencies?.['looprag']).toBeDefined();
-    expect(manifest.devDependencies?.['looprag']).toBeUndefined();
+  it('declares looprag-contract as a runtime dependency, not a devDependency', () => {
+    // The emitted .d.ts type-import `looprag-contract/*` subpaths; without the runtime
+    // declaration a consumer sees TS2307 on every one of them.
+    expect(manifest.dependencies?.['looprag-contract']).toBeDefined();
+    expect(manifest.devDependencies?.['looprag-contract']).toBeUndefined();
+  });
+
+  it('does not depend on the server package', () => {
+    // `looprag` is the proprietary server. Depending on it shipped the server source to
+    // every SDK consumer (#285).
+    for (const block of [manifest.dependencies, manifest.devDependencies, manifest.peerDependencies]) {
+      expect(block?.['looprag']).toBeUndefined();
+    }
   });
 
   it('does not claim zero runtime dependencies once it has one', () => {

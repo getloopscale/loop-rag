@@ -6,7 +6,7 @@
  */
 import type { Cache } from 'looprag/caches';
 import { createMemoryCache } from 'looprag/caches';
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { Embedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
 import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';

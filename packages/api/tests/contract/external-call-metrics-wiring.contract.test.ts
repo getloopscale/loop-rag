@@ -21,7 +21,7 @@
  * test that injected a spy logger would have passed BEFORE the fix too — the
  * `options.logger !== undefined` branch was the working one.
  */
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { AnswerOptions, Pipeline } from 'looprag/pipeline';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

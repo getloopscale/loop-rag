@@ -3,7 +3,7 @@
  *
  * The barrel exported 8 of 9 slice directories; `connector/` was omitted with no
  * rationale in the code or the git history, which is what pushed MCP to the deep
- * `looprag/contract/connector` subpath in the first place.
+ * `looprag-contract/connector` subpath in the first place.
  *
  * The expected set is DERIVED FROM DISK, never hard-coded: a hand-maintained list is
  * exactly the failure mode the blueprint's cautionary example documents (it silently

@@ -5,7 +5,7 @@ import {
   formatChunksForPrompt,
   shortIdFor,
 } from './_internal/citations.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 function makeChunk(id: string, text: string, document_id = 'doc_xxx'): ScoredChunk {
   return {

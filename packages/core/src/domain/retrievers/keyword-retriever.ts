@@ -9,11 +9,11 @@
  *
  * Requires migration 0002_add_text_search.sql (tsvector generated column + GIN index).
  */
-import type { Pool } from 'pg';
 
-import { ScoredChunkSchema } from '../../contract/chunk/scored-chunk.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
+import { ScoredChunkSchema } from 'looprag-contract/chunk';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
+import type { Pool } from 'pg';
 
 import { extractContentType } from './_internal/content-type.js';
 import { ParamBuilder } from './_internal/param-builder.js';

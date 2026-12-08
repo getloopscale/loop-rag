@@ -8,8 +8,8 @@
  * bumps `elementMetrics.extract_failed_total`. Empty content → 0 elements, NOT
  * a failure (EC-2).
  */
-import type { Element } from 'looprag/contract/element';
 import { createNativeExtractElements, type ElementExtractorInput } from 'looprag/elements';
+import type { Element } from 'looprag-contract/element';
 
 
 import type { ElementsRepository } from '../store/elements-store.js';

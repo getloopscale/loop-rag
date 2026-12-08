@@ -6,9 +6,9 @@
  *
  * Reconciled against the handlers during /review (api-design findings B1/B2/H1-H4/M1).
  */
-import type { Citation } from 'looprag/contract/answer';
-import type { ScoredChunk } from 'looprag/contract/chunk';
-import type { RetrievalResponse } from 'looprag/contract/retrieval';
+import type { Citation } from 'looprag-contract/answer';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrievalResponse } from 'looprag-contract/retrieval';
 
 /**
  * Common pagination query for list endpoints.
