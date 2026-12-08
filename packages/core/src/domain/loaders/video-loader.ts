@@ -15,7 +15,8 @@
  * `422 file_parse_error`, never a 500.
  */
 
-import type { VideoMode } from '../../contract/document/mode.js';
+import type { VideoMode } from 'looprag-contract/document';
+
 import { createFfmpegFrameSampler } from '../frame-sampling/index.js';
 import { createOpenAITranscriptionProvider, TranscriptionError } from '../transcription/index.js';
 import type { TranscriptSegment } from '../transcription/index.js';

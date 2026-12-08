@@ -4,7 +4,7 @@
  * stub reranker (reverses order, sets rerank_score) — proves the handler applies
  * the reranker post-retrieve when rerank=true, and is a no-op when rerank=false.
  */
-import type { ScoredChunk } from 'looprag/contract/chunk';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Reranker } from 'looprag/rerankers';
 import type { Retriever } from 'looprag/retrievers';
 import { beforeEach, describe, expect, it } from 'vitest';

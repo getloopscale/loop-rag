@@ -22,14 +22,14 @@
  * buffering so deltas reach the client immediately.
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
-import type { RetrievalStrategy } from 'looprag/contract/retrieval';
+import { streamSSE } from 'hono/streaming';
 import { EmbedderError } from 'looprag/embedders';
 import { LlmProviderError } from 'looprag/llm-providers';
 import { PipelineError } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
 import { RerankerError } from 'looprag/rerankers';
 import { RetrieverError } from 'looprag/retrievers';
-import { streamSSE } from 'hono/streaming';
+import type { RetrievalStrategy } from 'looprag-contract/retrieval';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { isInfraRetrieverError, jsonErr } from '../shared/handler-errors.js';

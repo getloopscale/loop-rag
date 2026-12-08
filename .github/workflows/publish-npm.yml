@@ -1,9 +1,9 @@
 name: publish-npm
 
-# TRÊS pacotes publicáveis (`private: false`) e NENHUM caminho de release: todo workflow deste repo
-# builda, testa ou publica a IMAGEM, e nada nunca chegou ao npm. Espelha o `publish-npm.yml` do
-# loopmem, com uma diferença estrutural — lá é um pacote, aqui são três, com formatos
-# diferentes; por isso matriz e não cópia.
+# Three public packages, all MIT: looprag-contract (the wire contract), looprag-sdk and
+# looprag-mcp. The server (`looprag`, packages/core) is private and ships only as the container
+# image; it never goes to npm (#285). The matrix publishes one package at a time, contract first,
+# because each manifest names the version of the one before it.
 #
 # ⚠️ PRÉ-REQUISITO MANUAL, FORA DESTE REPOSITÓRIO. O publish usa **trusted publishing por OIDC**
 # (sem segredo no caminho), e isso exige registrar o trusted publisher em npmjs.com para
@@ -102,16 +102,17 @@ jobs:
       # `fail-fast: false`: se o `core` falhar, ainda quero saber se sdk e mcp estão sãos. Com
       # fail-fast, um defeito num pacote esconde o estado dos outros dois.
       fail-fast: false
+      # One package at a time, in matrix order. The SDK manifest names a contract version and the
+      # MCP manifest names an SDK version; the "Require workspace dependencies on the registry"
+      # step refuses to publish a package whose dependency is not on npm yet.
+      max-parallel: 1
       matrix:
         pkg:
-          # `require` = caminhos que TÊM de estar no tarball. Os três formatos são diferentes e a
-          # diferença é real, não descuido: `looprag` publica TypeScript de `src/` (seu
-          # `exports` aponta para `./src/index.ts`, e é por isso que a suíte de integração não
-          # precisa de build), enquanto sdk e mcp publicam `dist` compilado. Uma checagem genérica
-          # por `dist/` reprovaria o core por estar certo.
-          - { name: 'looprag',     dir: packages/core, require: 'src/index.ts' }
-          - { name: 'looprag-sdk', dir: packages/sdk,  require: 'dist/index.js,dist/index.d.ts' }
-          - { name: 'looprag-mcp', dir: packages/mcp,  require: 'dist/index.js,dist/index.d.ts' }
+          # `require` = paths that MUST be in the tarball. The contract's `publishConfig` swaps its
+          # workspace `exports` (src/*.ts) for the compiled dist/ at pack time.
+          - { name: 'looprag-contract', dir: packages/contract, require: 'dist/index.js,dist/index.d.ts,dist/connector/index.js,LICENSE' }
+          - { name: 'looprag-sdk',      dir: packages/sdk,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
+          - { name: 'looprag-mcp',      dir: packages/mcp,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -245,7 +246,7 @@ jobs:
       # EMPACOTA UMA VEZ, COM `pnpm`, E VERIFICA O ARTEFATO QUE SERÁ PUBLICADO.
       #
       # `pnpm pack`, NÃO `npm pack` — e esta é a diferença que decide se o pacote é instalável.
-      # `looprag-sdk` depende de `looprag` por `workspace:*`, e `looprag-mcp` de
+      # `looprag-sdk` depende de `looprag-contract` por `workspace:*`, e `looprag-mcp` de
       # `looprag-sdk` pelo mesmo protocolo. Medido em 2026-07-28:
       #
       #   npm pack  → tarball com  "looprag": "workspace:*"   ❌ ninguém consegue instalar
@@ -297,6 +298,41 @@ jobs:
           done
           test "$MISSING" -eq 0
           echo "arquivos no tarball: $(wc -l < /tmp/paths.txt)"
+
+      - name: Require workspace dependencies on the registry
+        # Same condition as Publish: a dry run publishes nothing, so there is nothing to wait for.
+        if: >-
+          ${{ steps.version.outputs.published == 'false'
+              && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        working-directory: ${{ matrix.pkg.dir }}
+        run: |
+          set -euo pipefail
+          # Dependencies that live in this workspace, at the version the tarball pins.
+          tar -xzOf "$TARBALL" package/package.json > /tmp/packed-deps.json
+          node -e "
+            const fs = require('fs');
+            const root = process.env.GITHUB_WORKSPACE + '/packages/';
+            const local = new Set(fs.readdirSync(root).map((d) => JSON.parse(fs.readFileSync(root + d + '/package.json', 'utf8')).name));
+            const deps = JSON.parse(fs.readFileSync('/tmp/packed-deps.json', 'utf8')).dependencies ?? {};
+            for (const [name, version] of Object.entries(deps)) if (local.has(name)) console.log(name + '@' + version);
+          " > /tmp/needed.txt
+          # A version published a moment ago by the previous matrix entry can take a few minutes
+          # to show up; wait for it, but never publish without it.
+          while read -r SPEC; do
+            [ -n "$SPEC" ] || continue
+            for ATTEMPT in $(seq 1 30); do
+              if npm view "$SPEC" version >/dev/null 2>&1; then
+                echo "on the registry: $SPEC"
+                continue 2
+              fi
+              echo "waiting for $SPEC (attempt $ATTEMPT of 30)"
+              sleep 10
+            done
+            echo "::error::$SPEC is not on the registry; publish it before this package."
+            exit 1
+          done < /tmp/needed.txt
 
       - name: Publish
         # Três condições, todas necessárias: não é dry-run, a versão ainda não está no registry, e

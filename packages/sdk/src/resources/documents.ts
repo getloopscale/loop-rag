@@ -6,7 +6,7 @@ import type {
   PatchDocumentMetadataParams,
   UpdateDocumentFromUrlParams,
   UpdateDocumentRawParams,
-} from 'looprag/contract/document';
+} from 'looprag-contract/document';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';

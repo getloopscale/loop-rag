@@ -189,7 +189,7 @@ describe('cross-surface registry parity — enum, SDK re-export, MCP tool schema
    * itself, since the schema is built from that very array.
    */
   function providersInCoreEnum(): string[] {
-    const file = join(REPO_ROOT, 'packages/core/src/contract/connector/connect-params.ts');
+    const file = join(REPO_ROOT, 'packages/contract/src/connector/connect-params.ts');
     const text = readFileSync(file, 'utf8');
     const block = text.slice(text.indexOf('export const CONNECTOR_PROVIDERS'), text.indexOf('] as const;'));
     return [...block.matchAll(/^\s*'([a-z0-9-]+)',/gmu)].map((m) => m[1] ?? '').sort();

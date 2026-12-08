@@ -13,8 +13,8 @@
  *  - The scratch directory MUST live outside the repository tree: Node resolves
  *    node_modules by walking UP, so a scratch dir inside the repo silently resolves
  *    every missing specifier from the workspace store and the gate passes while broken.
- *  - `looprag` ships `.ts` SOURCE, so its consumer contract is a TYPECHECK, not a
- *    bare Node import (EC-4).
+ *  - The server package (`looprag`) is private and never packed (#285); the three
+ *    public packages all ship compiled `dist/`.
  *  - `looprag-mcp`'s entry module boots a stdio server at import, so it is never
  *    imported — tier 1 targets the non-booting `/server` subpath and tier 2 spawns the
  *    bin with a bounded timeout (EC-3).
@@ -26,7 +26,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { discoverPublishablePackages, findWorkspaceRoot } from './check-dependencies.js';
@@ -143,11 +143,11 @@ export function assertNoWorkspaceSpecifier(manifestPath: string): void {
   }
 }
 
-const CORE_CONSUMER = `
-import { CONNECTOR_PROVIDERS } from 'looprag/contract/connector';
-import type { ConnectorProvider } from 'looprag/contract';
+const CONTRACT_CONSUMER = `
+import { CONNECTOR_PROVIDERS } from 'looprag-contract/connector';
+import type { ConnectorProvider } from 'looprag-contract';
 const p: ConnectorProvider = 'jira';
-if (!CONNECTOR_PROVIDERS.includes(p)) throw new Error('core deep subpath lost a provider');
+if (!CONNECTOR_PROVIDERS.includes(p)) throw new Error('contract deep subpath lost a provider');
 `;
 
 const SDK_CONSUMER = `
@@ -163,9 +163,19 @@ export type _P = RetrievalParams;
  */
 export function scenarios(): Scenario[] {
   return [
-    // looprag — TypeScript consumer harness, never bare node (EC-4).
-    { pkg: 'looprag', tier: 1, harness: 'tsc', deep: false, timeoutMs: 120_000, code: CORE_CONSUMER },
-    { pkg: 'looprag', tier: 2, harness: 'tsx', deep: true, timeoutMs: 120_000, code: CORE_CONSUMER },
+    // looprag-contract — tier 1 typechecks the published .d.ts, tier 2 runs a deep subpath
+    // under plain Node, which proves `publishConfig` swapped the src/*.ts exports for dist/.
+    { pkg: 'looprag-contract', tier: 1, harness: 'tsc', deep: false, timeoutMs: 120_000, code: CONTRACT_CONSUMER },
+    {
+      pkg: 'looprag-contract',
+      tier: 2,
+      harness: 'node',
+      deep: true,
+      timeoutMs: 60_000,
+      code:
+        "import { RetrieveParamsSchema } from 'looprag-contract/retrieval';" +
+        " if (RetrieveParamsSchema.safeParse({}).success) throw new Error('retrieve params accepted an empty body');",
+    },
     // looprag-sdk — ships compiled dist, so plain Node works.
     // Tier 1 is a TYPECHECK, not a Node import. After EC-1 the SDK's emitted JS names
     // no core specifier at all, so its runtime graph would resolve even with the
@@ -287,48 +297,6 @@ function defaultRunner(scenario: Scenario, scratch: string): void {
 }
 
 
-/**
- * SIS-3 proof, as a RUN rather than an inspection.
- *
- * Installs `looprag` with optional peers excluded and imports two public barrels
- * that reach the OpenAI providers. Before T1.3 this threw `ERR_MODULE_NOT_FOUND` at
- * import time, because three top-level value imports made an "optional" package
- * mandatory. Now the barrels must resolve and NOT throw; only actually calling an
- * OpenAI factory may fail, and then with a typed error.
- */
-export function runNoOptionalVariant(repoRoot: string, tarballs: readonly string[]): Failure[] {
-  const scratch = mkdtempSync(join(tmpdir(), 'loopscale-pack-noopt-'));
-  assertScratchOutsideRepo(repoRoot, scratch);
-  const core = tarballs.find((t) => basename(t).startsWith('looprag-0.'));
-  if (core === undefined) {
-    return [{ pkg: 'looprag', tier: 1, command: '--no-optional install', stderr: 'core tarball not found' }];
-  }
-  try {
-    writeFileSync(
-      join(scratch, 'package.json'),
-      JSON.stringify({ name: 'no-optional-consumer', private: true, type: 'module' }),
-    );
-    run('npm', ['install', '--no-save', '--no-package-lock', '--omit=optional', core], scratch, 300_000);
-    writeFileSync(
-      join(scratch, 'consumer.ts'),
-      "import 'looprag/llm-providers';\nimport 'looprag/embedders';\n",
-    );
-    run(repoBin('tsx'), ['consumer.ts'], scratch, 120_000);
-    rmSync(scratch, { recursive: true, force: true });
-    return [];
-  } catch (error) {
-    const err = error as { stderr?: string; message?: string };
-    return [
-      {
-        pkg: 'looprag',
-        tier: 2,
-        command: 'npm install --omit=optional && import llm-providers + embedders',
-        stderr: `${String(err.stderr ?? err.message ?? error)}\n  scratch retained at ${scratch}`,
-      },
-    ];
-  }
-}
-
 export function packSmoke(log: (line: string) => void = (l) => process.stdout.write(`${l}\n`)): number {
   const root = findWorkspaceRoot(process.cwd());
   const packages = discoverPublishablePackages(root);
@@ -349,12 +317,11 @@ export function packSmoke(log: (line: string) => void = (l) => process.stdout.wr
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ name: 'pack-smoke-consumer', private: true, type: 'module' }));
   run('npm', ['install', '--no-save', '--no-package-lock', ...tarballs], scratch, 300_000);
 
-  for (const pkgDir of ['looprag', 'looprag-sdk', 'looprag-mcp']) {
+  for (const pkgDir of ['looprag-contract', 'looprag-sdk', 'looprag-mcp']) {
     assertNoWorkspaceSpecifier(join(scratch, 'node_modules', pkgDir, 'package.json'));
   }
 
   const failures = runScenarios(scenarios(), scratch, defaultRunner);
-  failures.push(...runNoOptionalVariant(root, tarballs));
   for (const tarball of tarballs) rmSync(tarball, { force: true });
 
   if (failures.length === 0) {

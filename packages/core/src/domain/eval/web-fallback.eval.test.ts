@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Grader } from '../graders/types.js';
 import { createStubGrader } from '../graders/stub-grader.js';
 import { correctiveRetrieve } from '../pipeline/_internal/corrective-retrieve.js';

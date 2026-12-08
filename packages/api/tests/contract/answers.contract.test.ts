@@ -28,7 +28,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Pipeline } from 'looprag/pipeline';
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildMessages } from './_internal/prompt.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 function makeChunk(id: string, text: string): ScoredChunk {
   return {

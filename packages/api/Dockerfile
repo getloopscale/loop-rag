@@ -25,12 +25,14 @@ RUN corepack enable
 # The MCP server role (src/mcp.ts, getloopscale/loop-runtime#477) also needs looprag-mcp and
 # looprag-sdk, which — unlike core — are consumed from their compiled dist/.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY packages/contract/package.json ./packages/contract/package.json
 COPY packages/core/package.json ./packages/core/package.json
 COPY packages/sdk/package.json ./packages/sdk/package.json
 COPY packages/mcp/package.json ./packages/mcp/package.json
 COPY packages/api/package.json ./packages/api/package.json
 RUN pnpm install --frozen-lockfile
-# Source (core and api run via tsx — no dist build; sdk and mcp are compiled here).
+# Source (contract, core and api run via tsx — no dist build; sdk and mcp are compiled here).
+COPY packages/contract ./packages/contract
 COPY packages/core ./packages/core
 COPY packages/sdk ./packages/sdk
 COPY packages/mcp ./packages/mcp
@@ -54,6 +56,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 RUN corepack enable
 COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder /app/package.json ./
+COPY --from=builder /app/packages/contract ./packages/contract
 COPY --from=builder /app/packages/core ./packages/core
 COPY --from=builder /app/packages/sdk ./packages/sdk
 COPY --from=builder /app/packages/mcp ./packages/mcp

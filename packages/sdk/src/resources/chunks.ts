@@ -1,5 +1,5 @@
 /** Chunks resource (`/v1/chunks*`, `/v1/documents/{id}/chunks`) — T2.2. */
-import type { Chunk } from 'looprag/contract/chunk';
+import type { Chunk } from 'looprag-contract/chunk';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';

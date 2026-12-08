@@ -6,10 +6,10 @@
  * with ON CONFLICT (document_id, index) DO NOTHING (EC-4 idempotency), guarded
  * against the empty array (EC-2).
  */
-import type { Element, ElementLocation } from 'looprag/contract/element';
-import { elements } from 'looprag/vectorstore';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { elements } from 'looprag/vectorstore';
+import type { Element, ElementLocation } from 'looprag-contract/element';
 import type { Pool } from 'pg';
 
 import {

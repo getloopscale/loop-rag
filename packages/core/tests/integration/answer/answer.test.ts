@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AnswerSchema } from '../../../src/contract/answer/answer.js';
-import { CreateAnswerParamsSchema } from '../../../src/contract/answer/create-answer-params.js';
-import { makeId } from '../../../src/contract/_shared/id.js';
+import { AnswerSchema } from 'looprag-contract/answer';
+import { CreateAnswerParamsSchema } from 'looprag-contract/answer';
+import { makeId } from 'looprag-contract/_shared';
 
 /**
  * Answer integration tests are SHAPE-focused — the actual LLM call is out of

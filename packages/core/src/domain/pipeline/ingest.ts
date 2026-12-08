@@ -23,7 +23,7 @@
  *      schema column dimension)
  */
 
-import { DEFAULT_EMBEDDING_DIM } from '../../contract/_shared/index.js';
+import { DEFAULT_EMBEDDING_DIM } from 'looprag-contract/_shared';
 
 import { chunkStage } from './stages/chunk-stage.js';
 import { embedStage } from './stages/embed-stage.js';

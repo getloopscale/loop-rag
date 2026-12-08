@@ -16,9 +16,10 @@
  *    UNWRAPPED so caller can inspect; other errors wrap in PipelineError.
  */
 
-import { makeId } from '../../contract/_shared/id.js';
-import type { Answer, Confidence } from '../../contract/answer/answer.js';
-import { AnswerSchema } from '../../contract/answer/answer.js';
+import { makeId } from 'looprag-contract/_shared';
+import type { Answer, Confidence } from 'looprag-contract/answer';
+import { AnswerSchema } from 'looprag-contract/answer';
+
 import type { GenerateOptions, Message } from '../llm-providers/types.js';
 
 import { extractCitations } from './_internal/citations.js';

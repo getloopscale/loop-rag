@@ -9,14 +9,14 @@
  *  - PUT  /v1/documents/:id/url    — url-replace re-ingest (T2.2)
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { VideoModeSchema } from 'looprag/contract/document';
 import type { Context } from 'hono';
+import { parseOkfFrontmatter } from 'looprag/pipeline';
+import { VideoModeSchema } from 'looprag-contract/document';
 
 import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType, SUPPORTED_MIMES, videoLoaderMapFor } from '../ingest/file-to-text.js';
 import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { sha256 } from '../shared/sha256-hash.js';
-import { parseOkfFrontmatter } from 'looprag/pipeline';
 import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
@@ -34,7 +34,6 @@ import {
   reingestMetadata,
   tryCancelActiveJob,
 } from './_internal/helpers.js';
-import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 import {
   MAX_FETCH_BYTES,
   createOrReturnCached,
@@ -46,6 +45,7 @@ import {
   resolveIngestMode,
   type DocumentsRoutesDeps,
 } from './documents-ingest-shared.js';
+import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 
 /** Parse and validate multipart file upload body (CC extraction from POST /documents). */
 export async function parseMultipartUpload(

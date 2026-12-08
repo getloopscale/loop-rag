@@ -4,8 +4,8 @@
  * and a no-op cache disables caching.
  */
 import { createMemoryCache, createNoopCache } from 'looprag/caches';
-import type { ScoredChunk } from 'looprag/contract/chunk';
-import type { RetrieveParams } from 'looprag/contract/retrieval';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Retriever } from 'looprag/retrievers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

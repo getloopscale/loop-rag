@@ -41,6 +41,7 @@
     "hono": "^4.12.31",
     "ipaddr.js": "1.9.1",
     "looprag": "workspace:*",
+    "looprag-contract": "workspace:*",
     "looprag-mcp": "workspace:*",
     "looprag-sdk": "workspace:*",
     "pg": "^8.13.0",

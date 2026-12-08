@@ -13,10 +13,10 @@
  *   x0 = item.x, y0 = pageHeight - (item.y + item.height),
  *   x1 = item.x + item.width, y1 = pageHeight - item.y, page 1-indexed.
  */
-import { getDocumentProxy } from 'unpdf';
 
-import { makeId } from '../../contract/_shared/index.js';
-import type { BoundingBoxLocation, Element } from '../../contract/element/index.js';
+import { makeId } from 'looprag-contract/_shared';
+import type { BoundingBoxLocation, Element } from 'looprag-contract/element';
+import { getDocumentProxy } from 'unpdf';
 
 import type { ElementExtractor, ElementExtractorInput } from './extractor.js';
 

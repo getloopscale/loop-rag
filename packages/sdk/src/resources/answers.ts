@@ -1,5 +1,5 @@
 /** Answers resource (`/v1/answers`, `/v1/answers/stream`) — T2.2 + T3.1 (ADR D5). */
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 
 import { APIResource } from '../resource.js';
 import { streamSSE } from '../streaming.js';

@@ -1,4 +1,4 @@
-import type { Element } from 'looprag/contract/element';
+import type { Element } from 'looprag-contract/element';
 import { describe, expect, it } from 'vitest';
 
 import { createInMemoryElementsRepository } from './elements-store.js';

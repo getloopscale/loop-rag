@@ -1,0 +1,130 @@
+{
+  "name": "looprag-contract",
+  "version": "0.0.0-rc.0",
+  "description": "Zod schemas and TypeScript types for the LoopScaleRag REST API (/v1): the wire contract shared by the server, the SDK and the MCP server.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./_shared": {
+      "types": "./src/_shared/index.ts",
+      "default": "./src/_shared/index.ts"
+    },
+    "./answer": {
+      "types": "./src/answer/index.ts",
+      "default": "./src/answer/index.ts"
+    },
+    "./chunk": {
+      "types": "./src/chunk/index.ts",
+      "default": "./src/chunk/index.ts"
+    },
+    "./collection": {
+      "types": "./src/collection/index.ts",
+      "default": "./src/collection/index.ts"
+    },
+    "./connector": {
+      "types": "./src/connector/index.ts",
+      "default": "./src/connector/index.ts"
+    },
+    "./document": {
+      "types": "./src/document/index.ts",
+      "default": "./src/document/index.ts"
+    },
+    "./element": {
+      "types": "./src/element/index.ts",
+      "default": "./src/element/index.ts"
+    },
+    "./retrieval": {
+      "types": "./src/retrieval/index.ts",
+      "default": "./src/retrieval/index.ts"
+    },
+    "./webhook": {
+      "types": "./src/webhook/index.ts",
+      "default": "./src/webhook/index.ts"
+    }
+  },
+  "publishConfig": {
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./_shared": {
+        "types": "./dist/_shared/index.d.ts",
+        "default": "./dist/_shared/index.js"
+      },
+      "./answer": {
+        "types": "./dist/answer/index.d.ts",
+        "default": "./dist/answer/index.js"
+      },
+      "./chunk": {
+        "types": "./dist/chunk/index.d.ts",
+        "default": "./dist/chunk/index.js"
+      },
+      "./collection": {
+        "types": "./dist/collection/index.d.ts",
+        "default": "./dist/collection/index.js"
+      },
+      "./connector": {
+        "types": "./dist/connector/index.d.ts",
+        "default": "./dist/connector/index.js"
+      },
+      "./document": {
+        "types": "./dist/document/index.d.ts",
+        "default": "./dist/document/index.js"
+      },
+      "./element": {
+        "types": "./dist/element/index.d.ts",
+        "default": "./dist/element/index.js"
+      },
+      "./retrieval": {
+        "types": "./dist/retrieval/index.d.ts",
+        "default": "./dist/retrieval/index.js"
+      },
+      "./webhook": {
+        "types": "./dist/webhook/index.d.ts",
+        "default": "./dist/webhook/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint 'src/**/*.ts' --no-error-on-unmatched-pattern",
+    "test": "vitest run --config vitest.config.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
+  },
+  "dependencies": {
+    "@paralleldrive/cuid2": "^2.3.1",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.4.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/getloopscale/loop-rag.git",
+    "directory": "packages/contract"
+  },
+  "bugs": {
+    "url": "https://github.com/getloopscale/loop-rag/issues"
+  },
+  "homepage": "https://getloopscale.com"
+}

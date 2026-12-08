@@ -9,7 +9,8 @@
  * Plain sequential function — no graph framework (blueprint stages-not-graph ADR;
  * Unbreakable Rule 9).
  */
-import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
 import { queryImpl } from '../query.js';
 import type { AnswerOptions, PipelineDeps } from '../types.js';
 

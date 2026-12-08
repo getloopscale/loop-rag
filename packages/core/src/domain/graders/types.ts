@@ -6,7 +6,7 @@
  * retrieved chunks? The port is a DIP boundary — the pipeline consumes it; the
  * LLM-backed impl satisfies it; tests inject a stub. M1 (CRAG) reuses this port.
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 /** Per-call grader options. */
 export interface GradeOptions {

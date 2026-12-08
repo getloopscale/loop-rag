@@ -28,12 +28,7 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "verbatimModuleSyntax": true,
-    "paths": {
-      "looprag/contract": [
-        "./src/core/index.ts"
-      ]
-    }
+    "verbatimModuleSyntax": true
   },
   "include": [
     "src/**/*.ts",

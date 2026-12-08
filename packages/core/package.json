@@ -1,5 +1,6 @@
 {
   "name": "looprag",
+  "private": true,
   "version": "0.0.0-rc.0",
   "description": "RAG (Retrieval-Augmented Generation) engine for the LoopScale ecosystem. Pre-release.",
   "type": "module",
@@ -8,46 +9,6 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
-    },
-    "./contract": {
-      "types": "./src/contract/index.ts",
-      "default": "./src/contract/index.ts"
-    },
-    "./contract/_shared": {
-      "types": "./src/contract/_shared/index.ts",
-      "default": "./src/contract/_shared/index.ts"
-    },
-    "./contract/collection": {
-      "types": "./src/contract/collection/index.ts",
-      "default": "./src/contract/collection/index.ts"
-    },
-    "./contract/connector": {
-      "types": "./src/contract/connector/index.ts",
-      "default": "./src/contract/connector/index.ts"
-    },
-    "./contract/document": {
-      "types": "./src/contract/document/index.ts",
-      "default": "./src/contract/document/index.ts"
-    },
-    "./contract/chunk": {
-      "types": "./src/contract/chunk/index.ts",
-      "default": "./src/contract/chunk/index.ts"
-    },
-    "./contract/retrieval": {
-      "types": "./src/contract/retrieval/index.ts",
-      "default": "./src/contract/retrieval/index.ts"
-    },
-    "./contract/webhook": {
-      "types": "./src/contract/webhook/index.ts",
-      "default": "./src/contract/webhook/index.ts"
-    },
-    "./contract/element": {
-      "types": "./src/contract/element/index.ts",
-      "default": "./src/contract/element/index.ts"
-    },
-    "./contract/answer": {
-      "types": "./src/contract/answer/index.ts",
-      "default": "./src/contract/answer/index.ts"
     },
     "./loaders": {
       "types": "./src/domain/loaders/index.ts",
@@ -167,6 +128,7 @@
     "@types/papaparse": "^5.3.0",
     "drizzle-orm": "^0.45.0",
     "js-yaml": "4.3.2",
+    "looprag-contract": "workspace:*",
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
     "rehype-parse": "^9.0.0",

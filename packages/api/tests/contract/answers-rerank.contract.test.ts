@@ -5,7 +5,7 @@
  * rerank/rerank_top_n. Actual reordering is proven end-to-end in
  * reranking.integration.test.ts (real pipeline + reordering reranker).
  */
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { AnswerOptions, Pipeline } from 'looprag/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

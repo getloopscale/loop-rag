@@ -7,7 +7,7 @@ import {
   EXACT_SCOPE_MAX_CHUNKS,
 } from '../../../src/domain/retrievers/vector-retriever.js';
 import { RetrieverError } from '../../../src/domain/retrievers/types.js';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import type { Embedder } from '../../../src/domain/embedders/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';

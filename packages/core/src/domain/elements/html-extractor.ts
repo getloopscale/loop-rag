@@ -9,11 +9,11 @@
  * skipped, never throw. EC-5: cell/inline markup renders to plain text.
  */
 import type { Element, Nodes } from 'hast';
+import { makeId } from 'looprag-contract/_shared';
+import type { Element as DocElement, ElementLocation } from 'looprag-contract/element';
 import rehypeParse from 'rehype-parse';
 import { unified } from 'unified';
 
-import { makeId } from '../../contract/_shared/index.js';
-import type { Element as DocElement, ElementLocation } from '../../contract/element/index.js';
 
 import type { ElementExtractor, ElementExtractorInput } from './extractor.js';
 

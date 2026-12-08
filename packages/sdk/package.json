@@ -1,9 +1,9 @@
 {
   "name": "looprag-sdk",
   "version": "0.0.0-rc.0",
-  "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written; depends only on looprag for its published type contracts.",
+  "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written; depends only on looprag-contract for its published type contracts.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=20.6.0"
   },
@@ -27,7 +27,7 @@
     "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
   "dependencies": {
-    "looprag": "workspace:*"
+    "looprag-contract": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

@@ -103,7 +103,7 @@ describe('scenario table', () => {
 
   it('covers two tiers for each of the three publishable packages', () => {
     expect(table).toHaveLength(6);
-    for (const pkg of ['looprag', 'looprag-sdk', 'looprag-mcp']) {
+    for (const pkg of ['looprag-contract', 'looprag-sdk', 'looprag-mcp']) {
       const tiers = table.filter((s) => s.pkg === pkg).map((s) => s.tier).sort();
       expect(tiers).toEqual([1, 2]);
     }
@@ -112,16 +112,6 @@ describe('scenario table', () => {
   it('never makes a tier-2 scenario another shallow entry import', () => {
     // A two-tier gate whose second tier repeats the first is theatre.
     for (const s of table.filter((x) => x.tier === 2)) expect(s.deep).toBe(true);
-  });
-
-  it('runs the core scenarios under a TypeScript harness, never bare node (EC-4)', () => {
-    // looprag ships .ts source and its exports `default` conditions target .ts
-    // files, which Node refuses to load from node_modules. A bare `node -e "import
-    // 'looprag'"` is unsatisfiable BY DESIGN and would make the gate permanently
-    // red for a non-defect.
-    for (const s of table.filter((x) => x.pkg === 'looprag')) {
-      expect(['tsc', 'tsx']).toContain(s.harness);
-    }
   });
 
   it('never imports the MCP entry module (EC-3)', () => {

@@ -4,7 +4,7 @@
  * cached answer (next request is a miss); and a no-op cache disables caching.
  */
 import { createMemoryCache, createNoopCache } from 'looprag/caches';
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { Pipeline } from 'looprag/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

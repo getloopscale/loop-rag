@@ -16,7 +16,7 @@
  * Payload validates ONCE upfront via lib's WebhookPayloadSchema — invalid
  * data (e.g., EC-6 Date instead of ISO string) throws BEFORE any side effect.
  */
-import { WebhookPayloadSchema, type WebhookPayload } from 'looprag/contract/webhook';
+import { WebhookPayloadSchema, type WebhookPayload } from 'looprag-contract/webhook';
 import type PgBoss from 'pg-boss';
 
 

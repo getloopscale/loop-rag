@@ -15,7 +15,7 @@
  * deleted between enqueue and dispatch), throw NonRetriableError to drop the
  * orphaned job — no point retrying against a vanished endpoint.
  */
-import type { WebhookPayload } from 'looprag/contract/webhook';
+import type { WebhookPayload } from 'looprag-contract/webhook';
 import type PgBoss from 'pg-boss';
 
 

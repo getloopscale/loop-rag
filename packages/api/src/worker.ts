@@ -40,9 +40,10 @@
  * @see T3.2 PostgresDocumentsRepository
  * @see T3.3 PostgresCheckpointsRepository
  */
-import type { ConnectorProvider } from 'looprag/contract/connector';
 import type { Connector } from 'looprag/connectors';
 import { createGraphStore } from 'looprag/pipeline';
+import type { StoreResult } from 'looprag/pipeline';
+import type { ConnectorProvider } from 'looprag-contract/connector';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -53,12 +54,11 @@ import {
   nextStage,
   type IngestStage,
 } from './server/ingest/ingest-state-machine.js';
+import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
-import type { StoreResult } from 'looprag/pipeline';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
-import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
 import type { CollectionsRepository } from './server/store/collections-store.js';

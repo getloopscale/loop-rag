@@ -11,7 +11,7 @@
  * The non-obvious part these tests pin is WHY the read must be eager. See
  * `withLazyClientSignal` below.
  */
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import { LlmProviderError } from 'looprag/llm-providers';
 import { PipelineError } from 'looprag/pipeline';
 import type { Pipeline } from 'looprag/pipeline';
