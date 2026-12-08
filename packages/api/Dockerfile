@@ -46,9 +46,6 @@ ENV NODE_ENV=production
 # `engines: node >=22.19.0` — on Node 20 it throws `webidl.util.markAsUncloneable is not a
 # function` at import and the worker crash-loops. CI already tests on Node 22; the image
 # must match, or green tests ship a dead container.
-# Patch OS packages (libssl3/libcrypto3 et al.) to clear fixable CVEs the Trivy gate
-# blocks on — the base image lags the alpine security repo between base-image bumps.
-RUN apk upgrade --no-cache
 # The app uses pnpm (via corepack), NEVER npm. Drop the npm CLI that ships in the base
 # image — its vendored deps (tar/sigstore/cross-spawn/glob/minimatch) carry the bulk of
 # the fixable HIGH CVEs the Trivy gate blocks on, and nothing in this image invokes npm.
@@ -84,6 +81,14 @@ ARG LOOPRAG_BUILD_TIME=unknown
 ENV LOOPRAG_VERSION=${LOOPRAG_VERSION} \
     LOOPRAG_GIT_SHA=${LOOPRAG_GIT_SHA} \
     LOOPRAG_BUILD_TIME=${LOOPRAG_BUILD_TIME}
+# Patch the Alpine packages (openssl, busybox and the rest) to clear the fixable CVEs the Trivy
+# gate blocks on: the base image lags the Alpine security repository between digest bumps.
+# OS_PATCH_RUN changes on every publish (.github/workflows/publish.yml passes the run id), so
+# this layer never comes from the build cache. Without it BuildKit reused the layer of an older
+# build and shipped packages Alpine had already fixed (#290). It sits last so the pnpm layers
+# above stay cached. Local builds keep the default and may reuse the layer.
+ARG OS_PATCH_RUN=local
+RUN echo "patching OS packages for run ${OS_PATCH_RUN}" && apk upgrade --no-cache
 # Security audit #7 (CWE-250): drop root. node:20-alpine ships a non-root `node` user;
 # 8787 is a non-privileged port.
 # The shared build workflow leaves these to the Dockerfile (getloopscale/loop-runtime#385).
