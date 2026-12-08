@@ -3,7 +3,7 @@
   "version": "0.0.0-rc.0",
   "description": "MCP (Model Context Protocol) stdio server for LoopScaleRag — exposes the RAG journeys (create_collection, ingest_document, retrieve, ask) as Claude tools over the looprag-sdk.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=20.6.0"
   },
