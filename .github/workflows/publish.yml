@@ -118,7 +118,7 @@ jobs:
     # image reached the registry. This revision adds the ECR inputs below.
     # packages/core/src/infrastructure/ci/publish-workflow.test.ts pins the revision together
     # with the inputs, secrets and permissions it declares.
-    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@5b79e14e1adff7fcd5a895aa00f9ceef3a9bb628 # develop
+    uses: getloopscale/loop-runtime/.github/workflows/build-publish.yml@cda8121b59a04fcda91bca79e30a67d129d6dc9b # develop
     with:
       # Also the Amazon ECR repository name: the reusable pushes to <ecr_registry>/<image>.
       image: looprag
