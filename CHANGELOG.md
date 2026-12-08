@@ -19,6 +19,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `looprag`, the server package, is private and no longer published to npm; the server ships only as the container image. Its `looprag/contract/*` subpaths moved to `looprag-contract/*`. (#285)
 
 ### Fixed
+
+- The image declares its license, `LicenseRef-Proprietary`, with its title and description, in the Dockerfile; the build no longer fills them from the repository metadata. (#288)
 - `rerank=true` with `LOOPRAG_RERANKER=local` reorders chunks by relevance. The local cross-encoder went through the `text-classification` pipeline, whose softmax over the model's single logit is always 1, so every chunk got `rerank_score: 1` and kept the retrieval order. It now scores each query and chunk pair with the model directly and reports the sigmoid of the logit. (#283)
 - `GET /v1/collections/{id}/graph` answers 404 `collection_not_found` for a collection the workspace does not have, as the other collection routes do, instead of 200 with an empty graph (#275).
 - The collection graph no longer shows a node for a wiki folder's `.keep` marker page, which the console writes to keep an empty folder visible (#273).
