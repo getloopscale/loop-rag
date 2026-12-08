@@ -86,6 +86,10 @@ ENV LOOPRAG_VERSION=${LOOPRAG_VERSION} \
     LOOPRAG_BUILD_TIME=${LOOPRAG_BUILD_TIME}
 # Security audit #7 (CWE-250): drop root. node:20-alpine ships a non-root `node` user;
 # 8787 is a non-privileged port.
+# The shared build workflow leaves these to the Dockerfile (getloopscale/loop-runtime#385).
+LABEL org.opencontainers.image.title="looprag" \
+      org.opencontainers.image.description="Document ingestion and cited answers API" \
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 USER node
 # Security audit #8 (CKV_DOCKER_2): liveness probe so orchestrators can detect a wedged
 # process instead of routing to a dead container.
