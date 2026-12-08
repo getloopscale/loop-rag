@@ -45,7 +45,10 @@ jobs:
     # `workflow_run` dispara em TODA conclusao, inclusive sucesso e cancelamento. Cancelamento e
     # comportamento normal do `concurrency` (o PR cancela o push do mesmo commit) — abrir issue
     # nisso seria fabricar ruido.
-    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    # GitHub only (#291). The script files the issue with the GitHub search and issues APIs; the
+    # company forge answers the search with 404, its workflow_run payload has no name, and the
+    # issue would land in the mirror instead of the GitHub tracker.
+    if: ${{ github.server_url == 'https://github.com' && github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

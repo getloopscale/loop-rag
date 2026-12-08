@@ -30,6 +30,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `docker-compose.deploy.yml` pulls `ghcr.io/getloopscale/looprag:develop`, the image the publish workflow pushes. It named `ghcr.io/getloopscale/loop-rag`, which is the repository and not an image, so a host following the file never found one.
 
 ### Security
+
+- **The server image installs the Alpine security fixes on every publish (#290).** The `apk upgrade` layer came from the build cache, so the image shipped busybox 1.37.0-r31 (CVE-2026-140044) and openssl 3.5.9 (CVE-2026-107494, CVE-2026-124709) although Alpine had fixed them; it now runs on each publish and installs busybox 1.37.0-r32 and openssl 3.5.10.
 - The server image no longer ships `tar` 7.5.21, with 17 HIGH advisories, and the MCP package no longer ships `cross-spawn` 7.0.6, with one CRITICAL and two HIGH. `looprag-api` moves to `tar` 8, the optional `@huggingface/transformers` to 4.3.2, whose `onnxruntime-node` 1.30 no longer depends on `tar`, and an override holds `cross-spawn` at 7.1.1 or later. (#281)
 - **The server image no longer ships five vulnerable packages that its CVE gate refused (#253).** proxy-addr 2.0.7 (CVE-2026-90711, critical), `@modelcontextprotocol/sdk` 1.29.0 (CVE-2026-104850), undici 8.11.0 (CVE-2026-109383, CVE-2026-109829, CVE-2026-109855, CVE-2026-109869, CVE-2026-87018), sharp 0.35.4 (GHSA-wq5f-xc86-pv6w) and body-parser 2.3.0 (CVE-2026-111181) now resolve to proxy-addr 2.0.8, `@modelcontextprotocol/sdk` 1.32.2, undici 8.12.3, sharp 0.35.5 and body-parser 2.4.0, each inside the major its consumer declares.
 

@@ -142,10 +142,12 @@ jobs:
       aws_role_arn: ${{ vars.AWS_IMAGE_PUBLISH_ROLE_ARN }}
       # GET /v1/version reads these (packages/api/Dockerfile, runtime stage). A branch build is
       # named after its commit, as its image tag is; the build time is the commit's.
+      # OS_PATCH_RUN is unique per run, so the Alpine patch layer never comes from the cache (#290).
       build_args: |
         LOOPRAG_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('develop-{0}', github.sha) }}
         LOOPRAG_GIT_SHA=${{ github.sha }}
         LOOPRAG_BUILD_TIME=${{ github.event.head_commit.timestamp || 'unknown' }}
+        OS_PATCH_RUN=${{ github.run_id }}-${{ github.run_attempt }}
     # Explicit (not `secrets: inherit`) — all optional/empty here; looprag uses neither a
     # private Go module nor Docker Hub. Avoids the semgrep github-actions secrets-inherit finding.
     secrets:
