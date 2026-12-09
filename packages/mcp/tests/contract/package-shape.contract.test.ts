@@ -21,8 +21,8 @@ describe('looprag-mcp package shape', () => {
     expect(pkg.dependencies?.['@modelcontextprotocol/sdk']).toBeDefined();
   });
 
-  it('depends on the workspace looprag-sdk', () => {
-    expect(pkg.dependencies?.['looprag-sdk']).toBe('workspace:*');
+  it('depends on the workspace looprag', () => {
+    expect(pkg.dependencies?.['looprag']).toBe('workspace:*');
   });
 
   it('is an ESM package', () => {

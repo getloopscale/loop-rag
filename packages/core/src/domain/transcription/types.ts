@@ -1,5 +1,5 @@
 /**
- * Public transcription contract for `looprag/transcription` (ROADMAP-v2 M1).
+ * Public transcription contract for `looprag-core/transcription` (ROADMAP-v2 M1).
  *
  * Mirrors the `Embedder` port shape (ADR D1): a single `TranscriptionProvider`
  * interface + factory functions per provider (stub + OpenAI Whisper), a typed

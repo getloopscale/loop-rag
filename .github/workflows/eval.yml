@@ -76,10 +76,10 @@ jobs:
       # O gate que impede o golden set de apodrecer em silêncio: se alguém quebrar o
       # contrato editando `eval/fixtures/v1/`, falha aqui, no PR, e não no dia da medição.
       - name: eval — contrato do golden set + métricas
-        run: pnpm --filter looprag test
+        run: pnpm --filter looprag-core test
 
       - name: eval — tier sem LLM (fixtures + regressão contra baseline)
-        run: pnpm --filter looprag eval
+        run: pnpm --filter looprag-core eval
 
   # TIER DE JUIZ — agendado. O `if:` por `github.event_name` mantém a intenção NO ARQUIVO:
   # se alguém acrescentar um gatilho de PR depois, o job continua fora do caminho crítico.
@@ -138,7 +138,7 @@ jobs:
       # intenção: o tier medido PULA honestamente em vez de fabricar um score.
       - name: eval — tier medido (LLM real)
         if: ${{ env.OPENAI_API_KEY != '' }}
-        run: pnpm --filter looprag eval:live
+        run: pnpm --filter looprag-core eval:live
 
       - name: eval — sem chave configurada
         if: ${{ env.OPENAI_API_KEY == '' }}

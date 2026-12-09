@@ -9,9 +9,9 @@
  * `ALL` entries (global `/v1/*` middleware) are skipped; the scanner is proven by
  * positive + negative control probes.
  */
-import { createStubEmbedder } from 'looprag/embedders';
-import type { Pipeline } from 'looprag/pipeline';
-import type { Retriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import type { Pipeline } from 'looprag-core/pipeline';
+import type { Retriever } from 'looprag-core/retrievers';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 

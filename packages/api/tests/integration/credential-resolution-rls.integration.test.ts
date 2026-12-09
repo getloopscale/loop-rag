@@ -14,7 +14,7 @@
  * @see packages/core/src/infrastructure/db/migrations/0027_rls_fail_closed.sql
  * @see tests/integration/tenant-isolation-rls.integration.test.ts — same role recipe
  */
-import { tenantScopedPool } from 'looprag/tenant-isolation';
+import { tenantScopedPool } from 'looprag-core/tenant-isolation';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 

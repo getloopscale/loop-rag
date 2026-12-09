@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Grader } from 'looprag/graders';
-import type { LlmProvider, LlmResponse } from 'looprag/llm-providers';
+import type { Grader } from 'looprag-core/graders';
+import type { LlmProvider, LlmResponse } from 'looprag-core/llm-providers';
 
 import { selectGrader } from './grader-selection.js';
 

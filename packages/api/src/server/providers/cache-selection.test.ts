@@ -1,4 +1,4 @@
-import type { Cache } from 'looprag/caches';
+import type { Cache } from 'looprag-core/caches';
 import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 

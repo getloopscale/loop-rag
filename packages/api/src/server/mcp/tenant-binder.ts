@@ -8,8 +8,8 @@
  * Principal for the token's `tenant_id` with the data verbs only: role `member` (no key
  * or member management) and `rag:read`/`rag:write`/`rag:delete` (no `rag:admin`).
  */
+import { RagClient } from 'looprag';
 import type { TenantBinding, TokenIdentity } from 'looprag-mcp/http';
-import { RagClient } from 'looprag-sdk';
 
 import type { Principal } from '../auth/auth-verifier.js';
 import { RAG_DATA_SCOPES } from '../auth/scope-hierarchy.js';

@@ -5,7 +5,7 @@
  * Ragie parity roadmap M1 quick wins.
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
-import type { Pipeline } from 'looprag/pipeline';
+import type { Pipeline } from 'looprag-core/pipeline';
 import type PgBoss from 'pg-boss';
 
 import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest.js';

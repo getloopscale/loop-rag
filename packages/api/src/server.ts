@@ -25,8 +25,8 @@
  * Drain ORDER on shutdown: server.close → queue.stop → pool.end (HTTP
  * acceptors first, queue producers second, pool resources last).
  */
-import { tenantScopedPool } from 'looprag/tenant-isolation';
 import { serve } from '@hono/node-server';
+import { tenantScopedPool } from 'looprag-core/tenant-isolation';
 import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 

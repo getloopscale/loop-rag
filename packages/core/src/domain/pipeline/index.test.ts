@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createAnswerPipeline,
   PipelineError,
-} from 'looprag/pipeline';
-import { createStubLlmProvider } from 'looprag/llm-providers';
+} from 'looprag-core/pipeline';
+import { createStubLlmProvider } from 'looprag-core/llm-providers';
 import type { Loader } from '../loaders/types.js';
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';

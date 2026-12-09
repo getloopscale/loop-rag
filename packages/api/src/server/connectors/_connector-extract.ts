@@ -6,7 +6,7 @@
  * threaded into `metadata.ocr_gap` by `connector-sync`. Detection is fail-soft
  * (`detectPdfOcrGap` returns false on any error) — a connector never fails a sync over it.
  */
-import type { SourceContent } from 'looprag/connectors';
+import type { SourceContent } from 'looprag-core/connectors';
 
 import { fileToText } from '../ingest/file-to-text.js';
 import { detectPdfOcrGap } from '../ingest/ocr-gap.js';

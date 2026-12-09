@@ -1,5 +1,5 @@
 /**
- * Live eval runner for `looprag/eval` (eval-harness-live-wiring T3.1).
+ * Live eval runner for `looprag-core/eval` (eval-harness-live-wiring T3.1).
  *
  * The M2 `run-fixtures.ts` scored RIGGED stub configs; this runner wires the
  * evaluator to the REAL `createVectorRetriever` against pgvector, so the report
@@ -10,7 +10,7 @@
  * evaluator (DIP — `rules/architecture.md § 2`).
  *
  * `runLiveEvaluation` is the injected-retriever CORE (unit/integration testable);
- * `main()` is the thin operator entrypoint (`pnpm --filter looprag eval:live`).
+ * `main()` is the thin operator entrypoint (`pnpm --filter looprag-core eval:live`).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

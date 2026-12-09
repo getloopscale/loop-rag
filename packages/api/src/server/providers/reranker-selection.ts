@@ -16,8 +16,8 @@
 import {
   createLocalReranker,
   createStubReranker,
-} from 'looprag/rerankers';
-import type { Reranker } from 'looprag/rerankers';
+} from 'looprag-core/rerankers';
+import type { Reranker } from 'looprag-core/rerankers';
 
 export interface SelectRerankerOptions {
   /** Explicit Reranker injection (test seam). Wins over env-based pick. */

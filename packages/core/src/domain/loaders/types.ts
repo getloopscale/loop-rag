@@ -1,5 +1,5 @@
 /**
- * Public loader contract for `looprag/loaders`.
+ * Public loader contract for `looprag-core/loaders`.
  *
  * Per plan r1-1-loaders v1.1 ADRs D1 (interface única, não-ABC) and D2
  * (output `AsyncIterable<LoadedChunk>`).

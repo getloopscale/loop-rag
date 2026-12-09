@@ -11,8 +11,8 @@
  * @see looprag/tenant-isolation
  * @see packages/core/src/infrastructure/db/migrations/0027_rls_fail_closed.sql
  */
-import { withWorkspaceScope } from 'looprag/tenant-isolation';
 import type { MiddlewareHandler } from 'hono';
+import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
 
 import { getPrincipal } from './auth.js';
 

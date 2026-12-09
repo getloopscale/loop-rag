@@ -8,10 +8,10 @@
  * (D1). Detection is FAIL-SOFT: any error (e.g. a malformed PDF that cannot be parsed for
  * a page count) resolves to `false` and never fails the ingest (`rules/error-handling.md`).
  *
- * `pdfPageCount` lives in core (`looprag/loaders`) because `unpdf` is a core-only
+ * `pdfPageCount` lives in core (`looprag-core/loaders`) because `unpdf` is a core-only
  * dependency; the proxy is injectable so this module unit-tests without a real PDF.
  */
-import { pdfPageCount, type PdfProxyLoader } from 'looprag/loaders';
+import { pdfPageCount, type PdfProxyLoader } from 'looprag-core/loaders';
 
 // Empirically calibrated: the real image-only graphrag PDF extracts ~137 chars/page
 // (body not extracted), while every text-layer PDF in the corpus is > 1000 chars/page

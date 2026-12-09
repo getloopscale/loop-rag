@@ -3,7 +3,7 @@
  * `chunkStage` (T1.2) and the orchestrator (T2.1) share a single
  * AsyncIterable→array materialization point.
  *
- * NOT exported from `looprag/pipeline` — internal-only.
+ * NOT exported from `looprag-core/pipeline` — internal-only.
  */
 
 import type { ChunkedFragment } from '../../chunkers/types.js';

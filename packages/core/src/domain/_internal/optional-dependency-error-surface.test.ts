@@ -8,7 +8,7 @@
  * ADR exists to remove.
  *
  * Each barrel that can THROW it must also EXPORT it, so a consumer of
- * `looprag/embedders` never has to import from `/llm-providers` to catch
+ * `looprag-core/embedders` never has to import from `/llm-providers` to catch
  * the error `/embedders` raised. This mirrors `EmbedderError`, already exported
  * from the embedders barrel.
  */

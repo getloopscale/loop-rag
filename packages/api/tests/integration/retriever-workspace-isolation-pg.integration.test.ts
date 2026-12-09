@@ -14,8 +14,8 @@
 import { createId } from '@paralleldrive/cuid2';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { createStubEmbedder } from 'looprag/embedders';
-import { createKeywordRetriever, createVectorRetriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import { createKeywordRetriever, createVectorRetriever } from 'looprag-core/retrievers';
 
 import { getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';

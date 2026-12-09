@@ -8,7 +8,7 @@
  * against the extracted `pumpAnswerStream` seam with a fake SSE writer — no
  * flaky real-connection abort.
  */
-import type { AnswerDelta, Pipeline } from 'looprag/pipeline';
+import type { AnswerDelta, Pipeline } from 'looprag-core/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
@@ -142,7 +142,7 @@ describe('POST /v1/answers/stream (r4-api-answers-streaming T1.1)', () => {
   });
 
   it('test_stream_midstream_error_emits_error_event', async () => {
-    const { PipelineError } = await import('looprag/pipeline');
+    const { PipelineError } = await import('looprag-core/pipeline');
     const app = makeApp(
       streamingPipeline([{ type: 'delta', text: 'partial' }], new PipelineError('boom', null, {})),
     );

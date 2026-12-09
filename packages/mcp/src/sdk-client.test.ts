@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEOUT_MS, RagClient } from 'looprag-sdk';
+import { DEFAULT_TIMEOUT_MS, RagClient } from 'looprag';
 import { describe, expect, it } from 'vitest';
 
 import { buildSdkClient, MissingConfigError } from './sdk-client.js';

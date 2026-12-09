@@ -17,9 +17,9 @@
  * @see ADR D6 (partial-failure recovery — checkpoints enable skip-completed)
  * @see T2.4 IngestStage type (the stage_name values that land here)
  */
-import { document_checkpoints, type DocumentCheckpointRow } from 'looprag/vectorstore';
 import { and, asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { document_checkpoints, type DocumentCheckpointRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type { IngestStage } from '../ingest/ingest-state-machine.js';

@@ -10,9 +10,9 @@
  *
  * Zero lib change; the decorators depend only on the ports.
  */
-import type { Tokenizer } from 'looprag/chunkers';
-import type { Embedder } from 'looprag/embedders';
-import type { LlmDelta, LlmProvider, LlmResponse, Message } from 'looprag/llm-providers';
+import type { Tokenizer } from 'looprag-core/chunkers';
+import type { Embedder } from 'looprag-core/embedders';
+import type { LlmDelta, LlmProvider, LlmResponse, Message } from 'looprag-core/llm-providers';
 
 export interface EmbedderUsage {
   readonly tokensIn: number;

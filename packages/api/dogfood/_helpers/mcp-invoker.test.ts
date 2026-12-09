@@ -1,4 +1,4 @@
-import type { RagClient } from 'looprag-sdk';
+import type { RagClient } from 'looprag';
 import { describe, expect, it } from 'vitest';
 
 import { createMcpInvoker } from './mcp-invoker.js';

@@ -27,18 +27,18 @@
  *         (all with Retry-After: 5)
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
+import { makeId } from 'looprag-contract/_shared';
+import { type Answer, AnswerSchema } from 'looprag-contract/answer';
+import { RetrievalStrategySchema } from 'looprag-contract/retrieval';
 import {
   type Cache,
   answerCacheKey,
   semanticLookup,
   semanticNamespace,
   semanticStore,
-} from 'looprag/caches';
-import type { Embedder } from 'looprag/embedders';
-import type { Pipeline } from 'looprag/pipeline';
-import { makeId } from 'looprag-contract/_shared';
-import { type Answer, AnswerSchema } from 'looprag-contract/answer';
-import { RetrievalStrategySchema } from 'looprag-contract/retrieval';
+} from 'looprag-core/caches';
+import type { Embedder } from 'looprag-core/embedders';
+import type { Pipeline } from 'looprag-core/pipeline';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';

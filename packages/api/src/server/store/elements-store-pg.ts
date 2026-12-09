@@ -8,8 +8,8 @@
  */
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { elements } from 'looprag/vectorstore';
 import type { Element, ElementLocation } from 'looprag-contract/element';
+import { elements } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import {

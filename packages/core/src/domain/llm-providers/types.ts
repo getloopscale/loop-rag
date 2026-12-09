@@ -1,5 +1,5 @@
 /**
- * Public LlmProvider contract for `looprag/llm-providers`.
+ * Public LlmProvider contract for `looprag-core/llm-providers`.
  *
  * Per plan r1-5-pipeline-orchestrator v1.1:
  *  - D1 / blueprint D2 — `LlmProvider` is a DIP boundary; pipeline factory

@@ -9,7 +9,7 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
 import type { Document, DocumentsRepository } from '../../src/server/store/documents-store.js';
-import type { Embedder } from 'looprag/embedders';
+import type { Embedder } from 'looprag-core/embedders';
 
 /**
  * r4-api-workspace-isolation: chunks routes gate on document ownership, so the

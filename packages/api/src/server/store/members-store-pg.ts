@@ -10,9 +10,9 @@
  * PK-violation 500 (F-auth-4). Tables: `users`, `workspace_users` (composite PK).
  */
 import { createId } from '@paralleldrive/cuid2';
-import { users, workspace_users } from 'looprag/vectorstore';
 import { and, asc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { users, workspace_users } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type { WorkspaceRole } from '../auth/auth-verifier.js';

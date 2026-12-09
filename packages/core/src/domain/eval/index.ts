@@ -1,5 +1,5 @@
 /**
- * Barrel for `looprag/eval` (M2 eval-harness).
+ * Barrel for `looprag-core/eval` (M2 eval-harness).
  *
  * v9-M2 review round (ADR 0009): nine modules were removed here — the v8 verdict
  * computations (`gate-verdict`, `m1-verdict`, `m5-verdict`, `scale-curve`,

@@ -20,7 +20,7 @@ const oDoc = oz.object({
   // M11 ingest-robustness: caller's stable id + monotonic revision counter.
   external_id: oz.string().nullable().optional(),
   version: oz.number().int(),
-  metadata: oz.record(oz.unknown()),
+  metadata: oz.record(oz.string(), oz.unknown()),
   created_at: oz.string(),
 }).passthrough();
 const oErr = oz.object({ error: oz.string() }).passthrough();
@@ -31,12 +31,12 @@ const jsonErr = (description: string) => ({ description, content: { 'application
 export const documentsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/documents/raw', security: SEC, tags: ['documents'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ collection_id: oz.string(), name: oz.string(), content: oz.string(), mode: oz.string().optional(), idempotency_key: oz.string().nullable().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ collection_id: oz.string(), name: oz.string(), content: oz.string(), mode: oz.string().optional(), idempotency_key: oz.string().nullable().optional(), metadata: oz.record(oz.string(), oz.unknown()).optional() }) } } } },
     responses: { 202: jsonDoc('Accepted for async ingest'), 200: jsonDoc('Idempotent cached document'), 422: jsonErr('Validation error'), 413: jsonErr('Content too large'), 503: jsonErr('Queue unavailable') },
   }),
   createRoute({
     method: 'post', path: '/v1/documents/url', security: SEC, tags: ['documents'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ collection_id: oz.string(), name: oz.string(), url: oz.string(), mode: oz.string().optional(), idempotency_key: oz.string().nullable().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ collection_id: oz.string(), name: oz.string(), url: oz.string(), mode: oz.string().optional(), idempotency_key: oz.string().nullable().optional(), metadata: oz.record(oz.string(), oz.unknown()).optional() }) } } } },
     responses: { 202: jsonDoc('Accepted for async ingest'), 200: jsonDoc('Idempotent cached document'), 422: jsonErr('Validation error / unsafe URL'), 503: jsonErr('Queue unavailable') },
   }),
   createRoute({
@@ -56,7 +56,7 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'patch', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.string(), oz.unknown()).optional() }) } } } },
     responses: { 200: jsonDoc('Updated document'), 404: jsonErr('Not found'), 422: jsonErr('Validation error') },
   }),
   createRoute({

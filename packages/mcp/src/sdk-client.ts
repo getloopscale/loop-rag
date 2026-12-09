@@ -1,4 +1,4 @@
-import { RagClient } from 'looprag-sdk';
+import { RagClient } from 'looprag';
 
 /**
  * Raised when a mandatory configuration variable is absent. The message names
@@ -17,7 +17,7 @@ export type McpEnv = Readonly<Record<string, string | undefined>>;
 
 /**
  * Composition-root factory (plan T1.2, ADR D2/D3): build the injected
- * `looprag-sdk` client from env. `LOOPRAG_API_KEY` is mandatory (no safe
+ * `looprag` client from env. `LOOPRAG_API_KEY` is mandatory (no safe
  * default); `LOOPRAG_API_URL` is optional — when unset the SDK applies its
  * `DEFAULT_BASE_URL` (plan EC-4).
  */

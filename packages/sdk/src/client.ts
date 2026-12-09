@@ -1,5 +1,5 @@
 /**
- * `RagClient` — the core HTTP client for `looprag-sdk`
+ * `RagClient` — the core HTTP client for `looprag`
  * (plan r4-sdk-typescript T1.1/T1.3, ADRs D2/D3/D4).
  *
  * The transport is an injectable `fetch` seam (DIP — architecture.md § 2), so

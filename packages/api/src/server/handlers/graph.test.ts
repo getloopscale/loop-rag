@@ -10,7 +10,7 @@
  * never existed, so the surviving assertion is simply that they 404.
  */
 import { OpenAPIHono } from '@hono/zod-openapi';
-import type { GraphStore } from 'looprag/pipeline';
+import type { GraphStore } from 'looprag-core/pipeline';
 import { describe, expect, it } from 'vitest';
 
 import type { Principal } from '../auth/auth-verifier.js';

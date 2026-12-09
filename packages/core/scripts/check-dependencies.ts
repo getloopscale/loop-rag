@@ -68,7 +68,7 @@ export class DependencyCheckError extends Error {
 const TEST_FILE = /\.(test|test-d|spec)\.tsx?$/u;
 const EXCLUDED_DIRS = new Set(['__tests__', '__mocks__', 'node_modules', 'dist', 'scripts']);
 
-/** `looprag/contract/connector` -> `looprag`; `lodash/fp` -> `lodash`. */
+/** `looprag-core/contract/connector` -> `looprag-core`; `lodash/fp` -> `lodash`. */
 export function packageNameOf(specifier: string): string {
   const parts = specifier.split('/');
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);

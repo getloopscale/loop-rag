@@ -27,7 +27,6 @@
  * `.d.ts` and `@types/opossum` lags it by two majors, in a repo where `pnpm typecheck`
  * is a hard gate.
  */
-import { type BreakerState, type CircuitBreaker, BreakerOpenError } from 'looprag/resilience';
 import {
   CircuitState,
   SamplingBreaker,
@@ -35,6 +34,7 @@ import {
   handleWhen,
   isBrokenCircuitError,
 } from 'cockatiel';
+import { type BreakerState, type CircuitBreaker, BreakerOpenError } from 'looprag-core/resilience';
 
 import type { ExternalCallRecorder } from './external-call-metrics.js';
 

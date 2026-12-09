@@ -15,12 +15,12 @@
 import { createId } from '@paralleldrive/cuid2';
 import type { Pool } from 'pg';
 
-import { createTxtLoader } from 'looprag/loaders';
-import { createRecursiveCharacterChunker, createTiktokenTokenizer } from 'looprag/chunkers';
-import { createStubEmbedder } from 'looprag/embedders';
-import { createStubLlmProvider } from 'looprag/llm-providers';
-import { createAnswerPipeline } from 'looprag/pipeline';
-import { createVectorRetriever } from 'looprag/retrievers';
+import { createTxtLoader } from 'looprag-core/loaders';
+import { createRecursiveCharacterChunker, createTiktokenTokenizer } from 'looprag-core/chunkers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import { createStubLlmProvider } from 'looprag-core/llm-providers';
+import { createAnswerPipeline } from 'looprag-core/pipeline';
+import { createVectorRetriever } from 'looprag-core/retrievers';
 
 export interface SeededCorpus {
   readonly collection_id: string;

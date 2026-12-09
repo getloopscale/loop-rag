@@ -4,7 +4,7 @@
  * WHY THIS EXISTS (getloopscale/loop-runtime#477 step 6, "no token passthrough"): the MCP host
  * validates the caller's OAuth access token and must then run the tools as the
  * token's tenant WITHOUT forwarding that token. The tools speak the REST API through
- * `looprag-sdk`, so the host runs that API in the same process (`app.fetch`, no
+ * `looprag`, so the host runs that API in the same process (`app.fetch`, no
  * network hop) and authenticates it with a handle minted here, per session:
  *
  *   - 32 random bytes, held only in this process's memory and never persisted — no

@@ -11,9 +11,9 @@
  * sets `self_check=true`; with the deterministic stub LLM provider it fail-softs
  * (the stub won't emit yes/no) — tests inject an explicit stub grader.
  */
-import { createLlmGrader } from 'looprag/graders';
-import type { Grader } from 'looprag/graders';
-import type { LlmProvider } from 'looprag/llm-providers';
+import { createLlmGrader } from 'looprag-core/graders';
+import type { Grader } from 'looprag-core/graders';
+import type { LlmProvider } from 'looprag-core/llm-providers';
 
 export interface SelectGraderOptions {
   /** Explicit Grader injection (test seam). Wins over the default. */

@@ -8,7 +8,7 @@
  * for record ids modified since the `SystemModstamp` cursor; `fetch` queries one record's
  * fields and composes the text. The Salesforce record `Id` is the stable `external_id`.
  */
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import { SourceUnavailableError } from './connector-sync.js';
 

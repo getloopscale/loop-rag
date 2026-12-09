@@ -7,7 +7,7 @@
  * 398 LoC against the 500-line budget in `rules/architecture.md`, and the deadline is
  * a distinct responsibility (bounding one logical call) from answering a question.
  */
-import { withTimeout } from 'looprag/resilience';
+import { withTimeout } from 'looprag-core/resilience';
 
 /**
  * Default absolute deadline for one `POST /v1/answers` call.

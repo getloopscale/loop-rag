@@ -1,6 +1,6 @@
 /** ROADMAP-v4 M5 (T1.2) — Zendesk connector unit tests (hermetic: fake ZendeskClient). */
 import { describe, expect, it, vi } from 'vitest';
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 import { createZendeskConnector, parseZendeskConfig, serializeZendeskConfig, ZendeskApiError, type ZendeskClient } from './zendesk-connector.js';
 
 async function collect(s: AsyncIterable<SourceRef>): Promise<SourceRef[]> { const o: SourceRef[] = []; for await (const x of s) o.push(x); return o; }

@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) **stdio server** that exposes the LoopScaleRag RAG journeys as tools an LLM host (Claude Code / Claude Desktop) can call — so you can upload documents and ask questions about their content end-to-end.
 
-It is a thin adapter over the zero-dependency [`looprag-sdk`](../sdk) → the LoopScaleRag REST API. Two third-party runtime dependencies: the official [`@modelcontextprotocol/sdk`](https://www.npmjs.com/package/@modelcontextprotocol/sdk), and [`jose`](https://www.npmjs.com/package/jose) for validating OAuth access tokens on the streamable-HTTP transport.
+It is a thin adapter over the zero-dependency [`looprag`](../sdk) → the LoopScaleRag REST API. Two third-party runtime dependencies: the official [`@modelcontextprotocol/sdk`](https://www.npmjs.com/package/@modelcontextprotocol/sdk), and [`jose`](https://www.npmjs.com/package/jose) for validating OAuth access tokens on the streamable-HTTP transport.
 
 ## Tools
 

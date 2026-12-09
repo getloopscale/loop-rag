@@ -26,7 +26,7 @@ import type { AddressInfo } from 'node:net';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import type { RagClient } from 'looprag-sdk';
+import type { RagClient } from 'looprag';
 
 import {
   protectedResourceMetadata,

@@ -23,7 +23,7 @@
  *   LOOPRAG_PG_URI                    required — the request role (`rag_app`), as for the API
  *   plus the provider variables the API server reads (embeddings, answer model, storage).
  */
-import { tenantScopedPool } from 'looprag/tenant-isolation';
+import { tenantScopedPool } from 'looprag-core/tenant-isolation';
 import {
   assertTransportSecurity,
   CliError,

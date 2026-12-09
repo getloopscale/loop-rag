@@ -1,4 +1,4 @@
-import type { Citation, RetrievalResponse } from 'looprag-sdk';
+import type { Citation, RetrievalResponse } from 'looprag';
 
 /**
  * Structural view of the SDK `Answer` (the `answers.create` return shape). Kept
