@@ -7,13 +7,15 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.94] - 2026-12-08
+
 ### Added
 - `looprag-contract`, an MIT package with the Zod schemas and types of the REST API, under the subpaths `looprag-contract/answer`, `/chunk`, `/collection`, `/connector`, `/document`, `/element`, `/retrieval`, `/webhook` and `/_shared`. (#285)
 
 ### Changed
 - `looprag-sdk` and `looprag-mcp` are MIT licensed, and `looprag-sdk` depends on `looprag-contract` instead of `looprag`, so installing the SDK no longer pulls in the server. (#285)
 - The LoopScale proprietary license replaces the Apache-2.0 license, and the package manifests declare it. Versions already published keep the license they shipped with. (#277)
-- **BREAKING**: every environment variable is `LOOPRAG_*` now (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the prefix used before the rename is no longer read. The compose defaults for database, user and volumes are `looprag`, and the crawler identifies itself as `LoopRagBot`. A deployment has to rename its variables before it upgrades.
+- **BREAKING**: the server reads its settings only under the `LOOPRAG_` prefix (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the MCP server reads `LOOPRAG_API_URL` and `LOOPRAG_API_KEY`. The earlier prefix, `THEORAG_` in the `@usetheo/rag` packages, is no longer read. To upgrade, rename each variable by its prefix before deploying the new version: `THEORAG_PG_URI` becomes `LOOPRAG_PG_URI`, `THEORAG_API_KEY` becomes `LOOPRAG_API_KEY`, and so on; an env file can be renamed with `sed -i 's/^THEORAG_/LOOPRAG_/' .env`. The `docker-compose.yaml` defaults for the database name, user and password are now `looprag`; a Compose deployment that relied on the earlier defaults sets `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` to its existing values. The web crawler sends the user agent `LoopRagBot`, so a site that allowed the crawler by user agent has to allow the new one. (#266)
 
 ### Removed
 - `looprag`, the server package, is private and no longer published to npm; the server ships only as the container image. Its `looprag/contract/*` subpaths moved to `looprag-contract/*`. (#285)
@@ -27,7 +29,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - `GET /v1/version` reports the version, commit and build time of the image instead of `dev`; a develop build reports `develop-<sha>`. (#271)
 - The workspace of a request is set per transaction and no longer on the session, so a pooler in transaction mode cannot run a statement under another workspace. Behind PgBouncer with two server connections, 47 of 200 interleaved requests read rows of the other workspace before this change. A statement sent outside a transaction now runs in one of its own, and a tenant-scoped connection refuses cursors, streams and callback-style queries outside an explicit transaction (#269).
 - **A collection or workspace with up to 10,000 chunks always gets its true nearest chunks (#267).** The vector retriever filtered and ordered in one statement, and when PostgreSQL served the order from the HNSW index, a small scope in a table shared with larger ones could get fewer chunks than it held, or none. The retriever now counts the scope first and, up to that size, ranks every chunk of it exactly. Larger scopes still go through the index. Each retrieval runs one more statement, a bounded count on `chunks`.
-- `docker-compose.deploy.yml` pulls `ghcr.io/getloopscale/looprag:develop`, the image the publish workflow pushes. It named `ghcr.io/getloopscale/loop-rag`, which is the repository and not an image, so a host following the file never found one.
+- `docker-compose.deploy.yml` pulls `ghcr.io/getloopscale/looprag:develop`, the image the publish workflow pushes. It named `ghcr.io/getloopscale/loop-rag`, which is the repository and not an image, so a host following the file never found one. (#265)
 
 ### Security
 
