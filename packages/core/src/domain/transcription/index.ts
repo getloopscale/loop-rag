@@ -1,5 +1,5 @@
 /**
- * `looprag/transcription` barrel (ROADMAP-v2 M1) — the TranscriptionProvider
+ * `looprag-core/transcription` barrel (ROADMAP-v2 M1) — the TranscriptionProvider
  * port + its stub and OpenAI Whisper implementations.
  */
 

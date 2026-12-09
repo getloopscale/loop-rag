@@ -1,6 +1,6 @@
 /**
  * Postgres-backed AnalyticsSink (M5). Writes/reads the `query_events` table
- * (`looprag/vectorstore`). `record` is FAIL-SOFT — it swallows every error
+ * (`looprag-core/vectorstore`). `record` is FAIL-SOFT — it swallows every error
  * (logs a warning) so an analytics write can never break the hot retrieval/answer
  * path (blueprint ADR D2). `aggregate` computes live windowed aggregates via SQL
  * (no rollup table — ADR D3); empty windows coerce to zeros (EC-3).
@@ -9,9 +9,9 @@
  * AND `LOOPRAG_ANALYTICS !== 'off'`.
  */
 import { createId } from '@paralleldrive/cuid2';
-import { ingest_events, query_events } from 'looprag/vectorstore';
 import { and, eq, gte, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { ingest_events, query_events } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type { Logger } from '../shared/logger.js';

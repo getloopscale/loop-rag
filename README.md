@@ -382,12 +382,12 @@ on every outbound fetch. `/v1/healthz` and `/v1/openapi.json` are auth-exempt.
 
 ## TypeScript SDK
 
-`looprag-sdk` is a hand-written client for the `/v1` API. Resource namespaces mirror the REST
+`looprag` is a hand-written client for the `/v1` API. Resource namespaces mirror the REST
 surface, errors map to a typed hierarchy, list endpoints auto-paginate, and `answers.stream()` is
 an `AsyncIterable` you can `for await` over.
 
 ```ts
-import { RagClient } from 'looprag-sdk';
+import { RagClient } from 'looprag';
 
 const loopscale = new RagClient({ apiKey: process.env.LOOPRAG_API_KEY, baseURL: 'http://localhost:8787' });
 
@@ -446,12 +446,12 @@ touching the rest.
 
 ```ts
 import { Pool } from 'pg';
-import { createUnpdfLoader } from 'looprag/loaders';
-import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'looprag/chunkers';
-import { createOpenAIEmbedder } from 'looprag/embedders';
-import { createVectorRetriever } from 'looprag/retrievers';
-import { createOpenAILlmProvider } from 'looprag/llm-providers';
-import { createAnswerPipeline } from 'looprag/pipeline';
+import { createUnpdfLoader } from 'looprag-core/loaders';
+import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'looprag-core/chunkers';
+import { createOpenAIEmbedder } from 'looprag-core/embedders';
+import { createVectorRetriever } from 'looprag-core/retrievers';
+import { createOpenAILlmProvider } from 'looprag-core/llm-providers';
+import { createAnswerPipeline } from 'looprag-core/pipeline';
 
 const pool = new Pool({ connectionString: process.env.LOOPRAG_PG_URI });
 const tokenizer = createTiktokenTokenizer();
@@ -570,7 +570,7 @@ packages/
 │       ├── server.ts          HTTP entrypoint (port 8787)
 │       └── worker.ts          async ingest worker (pg-boss)
 │
-├── sdk/   looprag-sdk  — typed client (no third-party runtime deps)
+├── sdk/   looprag  — typed client (no third-party runtime deps)
 └── mcp/   looprag-mcp  — MCP stdio server (9 tools)
 ```
 
@@ -588,8 +588,8 @@ Quality features earn their latency and cost only if they measurably help. The e
 `recall@k`, `MRR`, `nDCG@k` (graded), and LLM-graded `faithfulness`.
 
 ```bash
-pnpm --filter looprag eval                          # deterministic stub — the PR gate, free
-LOOPRAG_EVAL_EMBEDDER=openai pnpm --filter looprag eval   # real embedder — costs API calls
+pnpm --filter looprag-core eval                          # deterministic stub — the PR gate, free
+LOOPRAG_EVAL_EMBEDDER=openai pnpm --filter looprag-core eval   # real embedder — costs API calls
 ```
 
 **Measured on nfcorpus (BEIR), 2026-07-29** — 3,633 documents, 323 queries,
@@ -630,7 +630,7 @@ Measured on `workspace` @ `ec13616a`:
 |---|---|
 | `looprag` (core) | 1,065 passing · 5 skipped — 136 files |
 | `looprag-api` | 1,605 passing · 3 todo — 150 files |
-| `looprag-sdk` | 83 passing — 15 files |
+| `looprag` | 83 passing — 15 files |
 | `looprag-mcp` | 81 passing — 11 files |
 | **Total** | **2,834 passing · 0 failing** across 417 test files |
 

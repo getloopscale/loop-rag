@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { RagClient } from 'looprag-sdk';
+import type { RagClient } from 'looprag';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createServer } from '../../src/server.js';

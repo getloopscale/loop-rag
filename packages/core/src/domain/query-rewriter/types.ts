@@ -1,5 +1,5 @@
 /**
- * QueryRewriter port for `looprag/query-rewriter` (M1 crag-corrective).
+ * QueryRewriter port for `looprag-core/query-rewriter` (M1 crag-corrective).
  *
  * The CRAG `transform_query` step: reformulate a question to retrieve better
  * chunks when the first retrieval was judged irrelevant. DIP boundary — the

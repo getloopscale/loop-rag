@@ -28,10 +28,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createStubEmbedder } from 'looprag/embedders';
-import { EmbedderError } from 'looprag/embedders';
-import { RetrieverError, SUPPORTED_OPERATORS } from 'looprag/retrievers';
-import type { Retriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import { EmbedderError } from 'looprag-core/embedders';
+import { RetrieverError, SUPPORTED_OPERATORS } from 'looprag-core/retrievers';
+import type { Retriever } from 'looprag-core/retrievers';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
 

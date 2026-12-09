@@ -12,7 +12,7 @@
  *    (`buildRetrieveSql_output_matches_vector_retriever_emitted_sql`).
  *
  *  - Helper is `_internal/` per architecture convention — NOT exported
- *    from `looprag/retrievers` (YAGNI; zero external consumer).
+ *    from `looprag-core/retrievers` (YAGNI; zero external consumer).
  *    Promotable to public when R2.1 hybrid retriever needs it.
  *
  *  - Placeholders are caller-owned. The caller threads a `ParamBuilder`

@@ -1,5 +1,5 @@
 /**
- * Public embedder contract for `looprag/embedders`.
+ * Public embedder contract for `looprag-core/embedders`.
  *
  * Per plan r1-3-embedders v1.1 ADRs:
  *  - D1 (single `Embedder` interface + 2 MVP factory functions; local DEFERRED)

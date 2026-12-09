@@ -1,6 +1,6 @@
-import type { Tokenizer } from 'looprag/chunkers';
-import type { Embedder } from 'looprag/embedders';
-import type { LlmDelta, LlmProvider, Message } from 'looprag/llm-providers';
+import type { Tokenizer } from 'looprag-core/chunkers';
+import type { Embedder } from 'looprag-core/embedders';
+import type { LlmDelta, LlmProvider, Message } from 'looprag-core/llm-providers';
 import { describe, expect, it } from 'vitest';
 
 import { meteringEmbedder, meteringLlmProvider } from './metering.js';

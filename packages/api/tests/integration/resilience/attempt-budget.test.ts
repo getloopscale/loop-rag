@@ -31,9 +31,9 @@
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { createStubEmbedder } from 'looprag/embedders';
-import { createOpenAILlmProvider, type OpenAIChatClient } from 'looprag/llm-providers';
-import { createVectorRetriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import { createOpenAILlmProvider, type OpenAIChatClient } from 'looprag-core/llm-providers';
+import { createVectorRetriever } from 'looprag-core/retrievers';
 
 import { CONNECTOR_SYNC_SEND_OPTIONS } from '../../../src/server/queue/queue.js';
 import { createBreakerRegistry } from '../../../src/server/resilience/breaker-registry.js';

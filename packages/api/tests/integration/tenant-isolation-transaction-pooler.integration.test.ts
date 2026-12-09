@@ -11,7 +11,7 @@
  * The pooler is real (see `_helpers/transaction-pooler.ts`) and holds two server
  * connections, so the requests below cannot each get one.
  */
-import { tenantScopedPool, withWorkspaceScope } from 'looprag/tenant-isolation';
+import { tenantScopedPool, withWorkspaceScope } from 'looprag-core/tenant-isolation';
 import pg from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 

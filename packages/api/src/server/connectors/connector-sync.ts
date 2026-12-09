@@ -15,7 +15,7 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/connector-foundation-blueprint.md D3
  */
-import type { Connector } from 'looprag/connectors';
+import type { Connector } from 'looprag-core/connectors';
 import type PgBoss from 'pg-boss';
 
 import {

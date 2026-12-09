@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('looprag/llm-providers', () => ({
+vi.mock('looprag-core/llm-providers', () => ({
   createAnthropicLlmProvider: vi.fn(() => ({ tag: 'anthropic', generate: vi.fn() })),
   createOpenAILlmProvider: vi.fn(() => ({ tag: 'openai', generate: vi.fn() })),
   createStubLlmProvider: vi.fn(() => ({ tag: 'stub', generate: vi.fn() })),

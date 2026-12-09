@@ -42,7 +42,7 @@ const summarySchema = oz
       .object({
         collection_id: oz.string(),
         corpus: oz.object({ documents: oz.number(), chunks: oz.number(), size_bytes: oz.number() }),
-        communities: oz.object({ total: oz.number(), max_level: oz.number(), per_level: oz.record(oz.number()) }),
+        communities: oz.object({ total: oz.number(), max_level: oz.number(), per_level: oz.record(oz.string(), oz.number()) }),
         extraction: oz.object({ tokens: oz.number() }).openapi({ description: 'LLM extraction token cost persisted per collection (SUM of graph extraction-cache tokens).' }),
       })
       .optional()
@@ -52,6 +52,7 @@ const summarySchema = oz
       .object({
         window: oz.object({ since: oz.string() }),
         by_tier: oz.record(
+          oz.string(),
           oz.object({
             count: oz.number(),
             avg_latency_ms: oz.number(),

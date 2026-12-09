@@ -1,5 +1,5 @@
 /**
- * Public barrel for `looprag/pipeline`.
+ * Public barrel for `looprag-core/pipeline`.
  *
  * Per plan r1-5-pipeline-orchestrator v1.1 T3.5 + ADR D1. Ships R1.5
  * end-to-end RAG orchestrator factory + interface + supporting types

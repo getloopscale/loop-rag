@@ -89,7 +89,7 @@ function notFound(c: Context, id: string): Response {
 const oCollection = oz.object({
   id: oz.string(),
   name: oz.string().nullable(),
-  metadata: oz.record(oz.unknown()),
+  metadata: oz.record(oz.string(), oz.unknown()),
   created_at: oz.string(),
 }).passthrough();
 const oErr = oz.object({ error: oz.string() }).passthrough();
@@ -97,7 +97,7 @@ const SEC = [{ bearerAuth: [] }];
 const collectionsRouteDefs = [
   createRoute({
     method: 'post', path: '/v1/collections', security: SEC, tags: ['collections'],
-    request: { body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    request: { body: { content: { 'application/json': { schema: oz.object({ name: oz.string().optional(), metadata: oz.record(oz.string(), oz.unknown()).optional() }) } } } },
     responses: {
       201: { description: 'Collection created', content: { 'application/json': { schema: oCollection } } },
       422: { description: 'Validation error', content: { 'application/json': { schema: oErr } } },
@@ -118,7 +118,7 @@ const collectionsRouteDefs = [
   }),
   createRoute({
     method: 'patch', path: '/v1/collections/{id}', security: SEC, tags: ['collections'],
-    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().nullable().optional(), metadata: oz.record(oz.unknown()).optional() }) } } } },
+    request: { params: oz.object({ id: oz.string() }), body: { content: { 'application/json': { schema: oz.object({ name: oz.string().nullable().optional(), metadata: oz.record(oz.string(), oz.unknown()).optional() }) } } } },
     responses: {
       200: { description: 'Updated collection', content: { 'application/json': { schema: oCollection } } },
       404: { description: 'Not found', content: { 'application/json': { schema: oErr } } },

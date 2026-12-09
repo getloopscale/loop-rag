@@ -1,5 +1,5 @@
 /**
- * ROADMAP-dogfood DF2 (T1.1) — SDK parity: drive the injected looprag-sdk `RagClient`
+ * ROADMAP-dogfood DF2 (T1.1) — SDK parity: drive the injected looprag `RagClient`
  * end-to-end (NO raw fetch) across its deterministic resources, proving the typed client
  * works against the real server — collections CRUD, api_keys, members.
  * Covers SDK: collections.{create,retrieve,update,list,delete}, apiKeys.{create,list,del},

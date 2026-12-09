@@ -17,7 +17,7 @@ import type {
   DiscoverResult,
   SourceContent,
   SourceRef,
-} from 'looprag/connectors';
+} from 'looprag-core/connectors';
 
 import type { NotionClient } from './notion-client.js';
 

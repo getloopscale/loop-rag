@@ -4,9 +4,9 @@ import {
   createOpenAILlmProvider,
   createStubLlmProvider,
   LlmProviderError,
-} from 'looprag/llm-providers';
+} from 'looprag-core/llm-providers';
 
-describe('looprag/llm-providers subpath barrel (R1.5 T1.4)', () => {
+describe('looprag-core/llm-providers subpath barrel (R1.5 T1.4)', () => {
   it('smoke_subpath_resolves_5_named_exports', () => {
     expect(typeof createStubLlmProvider).toBe('function');
     expect(typeof createOpenAILlmProvider).toBe('function');

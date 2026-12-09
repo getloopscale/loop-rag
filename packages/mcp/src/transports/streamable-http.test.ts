@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { RagClient } from 'looprag-sdk';
+import type { RagClient } from 'looprag';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { startOAuthFixture, TEST_RESOURCE, type OAuthFixture } from '../../tests/support/oauth-fixture.js';

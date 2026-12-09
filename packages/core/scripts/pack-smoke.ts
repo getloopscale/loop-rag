@@ -151,7 +151,7 @@ if (!CONNECTOR_PROVIDERS.includes(p)) throw new Error('contract deep subpath los
 `;
 
 const SDK_CONSUMER = `
-import { RagClient, type RetrievalParams } from 'looprag-sdk';
+import { RagClient, type RetrievalParams } from 'looprag';
 const c = new RagClient({ apiKey: 'sk-x' });
 if (c === undefined) throw new Error('sdk entry did not construct');
 export type _P = RetrievalParams;
@@ -176,14 +176,14 @@ export function scenarios(): Scenario[] {
         "import { RetrieveParamsSchema } from 'looprag-contract/retrieval';" +
         " if (RetrieveParamsSchema.safeParse({}).success) throw new Error('retrieve params accepted an empty body');",
     },
-    // looprag-sdk — ships compiled dist, so plain Node works.
+    // looprag — ships compiled dist, so plain Node works.
     // Tier 1 is a TYPECHECK, not a Node import. After EC-1 the SDK's emitted JS names
     // no core specifier at all, so its runtime graph would resolve even with the
     // dependency undeclared — the declaration is load-bearing for TYPES (E5: 10 x
     // TS2307). A `node -e` tier 1 here would leave the gate unable to catch E5, which
     // is exactly what the first falsifiability run proved.
     {
-      pkg: 'looprag-sdk',
+      pkg: 'looprag',
       tier: 1,
       harness: 'tsc',
       deep: false,
@@ -191,13 +191,13 @@ export function scenarios(): Scenario[] {
       code: SDK_CONSUMER,
     },
     {
-      pkg: 'looprag-sdk',
+      pkg: 'looprag',
       tier: 2,
       harness: 'node',
       deep: true,
       timeoutMs: 60_000,
       code:
-        "import { CONNECTOR_PROVIDERS } from 'looprag-sdk';" +
+        "import { CONNECTOR_PROVIDERS } from 'looprag';" +
         " if (!CONNECTOR_PROVIDERS.includes('jira')) throw new Error('sdk registry incomplete');",
     },
     // looprag-mcp — NEVER the entry module (EC-3): it boots a stdio server on import.
@@ -317,7 +317,7 @@ export function packSmoke(log: (line: string) => void = (l) => process.stdout.wr
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ name: 'pack-smoke-consumer', private: true, type: 'module' }));
   run('npm', ['install', '--no-save', '--no-package-lock', ...tarballs], scratch, 300_000);
 
-  for (const pkgDir of ['looprag-contract', 'looprag-sdk', 'looprag-mcp']) {
+  for (const pkgDir of ['looprag-contract', 'looprag', 'looprag-mcp']) {
     assertNoWorkspaceSpecifier(join(scratch, 'node_modules', pkgDir, 'package.json'));
   }
 

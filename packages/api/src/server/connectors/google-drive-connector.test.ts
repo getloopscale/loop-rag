@@ -12,7 +12,7 @@ import {
   type DriveFile,
 } from './google-drive-connector.js';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 function fakeClient(over: Partial<DriveClient> = {}): DriveClient {
   return {

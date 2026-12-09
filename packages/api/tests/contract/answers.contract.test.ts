@@ -27,7 +27,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Pipeline } from 'looprag/pipeline';
+import type { Pipeline } from 'looprag-core/pipeline';
 import type { Answer } from 'looprag-contract/answer';
 
 import { createApp } from '../../src/server/app.js';
@@ -219,7 +219,7 @@ describe('POST /v1/answers (R4.1.5 T2.1)', () => {
 
   it('9) 503 llm_unavailable + Retry-After on LlmProviderError', async () => {
     // Import inside test to avoid top-level side-effects in test config.
-    const { LlmProviderError } = await import('looprag/llm-providers');
+    const { LlmProviderError } = await import('looprag-core/llm-providers');
     const throwing = makeThrowingPipeline(
       new LlmProviderError('OpenAI rate limit (429)', null, { provider: 'openai' }),
     );
@@ -237,7 +237,7 @@ describe('POST /v1/answers (R4.1.5 T2.1)', () => {
   });
 
   it('10) 422 answer_failed on PipelineError', async () => {
-    const { PipelineError } = await import('looprag/pipeline');
+    const { PipelineError } = await import('looprag-core/pipeline');
     const throwing = makeThrowingPipeline(
       new PipelineError('chunker produced zero fragments'),
     );
@@ -279,7 +279,7 @@ describe('POST /v1/answers (R4.1.5 T2.1)', () => {
   // contract level.
 
   it('12) F-tests-1 — 503 embedder_unavailable + Retry-After on EmbedderError', async () => {
-    const { EmbedderError } = await import('looprag/embedders');
+    const { EmbedderError } = await import('looprag-core/embedders');
     const throwing = makeThrowingPipeline(
       new EmbedderError('OpenAI rate limit (429)', null, { provider: 'openai' }),
     );
@@ -297,7 +297,7 @@ describe('POST /v1/answers (R4.1.5 T2.1)', () => {
   });
 
   it('13) F-tests-1 — 503 retrieval_infra_error + Retry-After on dim-mismatch RetrieverError', async () => {
-    const { RetrieverError } = await import('looprag/retrievers');
+    const { RetrieverError } = await import('looprag-core/retrievers');
     const throwing = makeThrowingPipeline(
       new RetrieverError('embedder dimensions do not match schema', null, {
         expected: 1536,
@@ -317,7 +317,7 @@ describe('POST /v1/answers (R4.1.5 T2.1)', () => {
   });
 
   it('14) F-tests-1 — 422 retrieval_failed on client-shaped RetrieverError', async () => {
-    const { RetrieverError } = await import('looprag/retrievers');
+    const { RetrieverError } = await import('looprag-core/retrievers');
     const throwing = makeThrowingPipeline(
       new RetrieverError('filter node must be an object'),
     );

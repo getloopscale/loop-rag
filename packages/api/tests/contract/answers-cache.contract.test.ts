@@ -3,9 +3,9 @@
  * request is a cache HIT (pipeline runs once); an epoch bump INVALIDATES the
  * cached answer (next request is a miss); and a no-op cache disables caching.
  */
-import { createMemoryCache, createNoopCache } from 'looprag/caches';
+import { createMemoryCache, createNoopCache } from 'looprag-core/caches';
 import type { Answer } from 'looprag-contract/answer';
-import type { Pipeline } from 'looprag/pipeline';
+import type { Pipeline } from 'looprag-core/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';

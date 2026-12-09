@@ -1,5 +1,5 @@
 /**
- * Public barrel for `looprag/embedders`.
+ * Public barrel for `looprag-core/embedders`.
  *
  * Per plan r1-3-embedders v1.1 T4.1. Ships R1.3 MVP: stub embedder
  * (deterministic, no external dep) + OpenAI embedder (direct openai-node

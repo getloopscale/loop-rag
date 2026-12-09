@@ -3,7 +3,7 @@
  *
  * Groups the request-bound workspace scope and the pool wrapper that pushes it
  * down to PostgreSQL, so the API layer can import them without reaching into
- * `infrastructure/`. Exposed as the `looprag/tenant-isolation` subpath.
+ * `infrastructure/`. Exposed as the `looprag-core/tenant-isolation` subpath.
  *
  * @see migrations/0027_rls_fail_closed.sql — the policies these satisfy
  */

@@ -1,6 +1,6 @@
 import type { RetrievalStrategy, RetrieveParams } from 'looprag-contract/retrieval';
-import type { Embedder } from 'looprag/embedders';
-import type { Retriever } from 'looprag/retrievers';
+import type { Embedder } from 'looprag-core/embedders';
+import type { Retriever } from 'looprag-core/retrievers';
 import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 

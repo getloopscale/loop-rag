@@ -3,10 +3,10 @@
  * retrieval is a cache HIT (retriever runs once), an epoch bump invalidates,
  * and a no-op cache disables caching.
  */
-import { createMemoryCache, createNoopCache } from 'looprag/caches';
+import { createMemoryCache, createNoopCache } from 'looprag-core/caches';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
-import type { Retriever } from 'looprag/retrievers';
+import type { Retriever } from 'looprag-core/retrievers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';

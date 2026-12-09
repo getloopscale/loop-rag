@@ -11,9 +11,9 @@
  * Tables consumed: `api_keys` (8 columns, FK to workspaces + users).
  */
 import { createId } from '@paralleldrive/cuid2';
-import { api_keys, workspaces } from 'looprag/vectorstore';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { api_keys, workspaces } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import { hashApiKey } from '../auth/api-key-verifier.js';

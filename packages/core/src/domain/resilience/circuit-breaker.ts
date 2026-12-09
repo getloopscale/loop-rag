@@ -5,7 +5,7 @@
  * There is deliberately NO implementation here and ZERO third-party imports: the
  * concrete breaker is `cockatiel`, and it lives in the private `looprag-api`.
  * `looprag` is published, so a runtime dependency added here would be a cost
- * imposed on every consumer of the library — and `pnpm --filter looprag test:deps`
+ * imposed on every consumer of the library — and `pnpm --filter looprag-core test:deps`
  * would fail, since it resolves every bare import of shipped source against the
  * manifest. If `cockatiel` is ever replaced, `packages/api/src/server/resilience/` is
  * the entire blast radius.

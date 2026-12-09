@@ -26,7 +26,7 @@
  *    at query time — typed domain-error wrapping is the consumer's job, not
  *    this helper's.
  *
- *  - Public API: ParamBuilder is now re-exported from `looprag/retrievers`
+ *  - Public API: ParamBuilder is now re-exported from `looprag-core/retrievers`
  *    so external consumers of composeFilter can construct a shared builder.
  */
 

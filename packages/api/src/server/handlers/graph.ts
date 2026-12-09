@@ -16,7 +16,7 @@
  * `limit` is bounded in the store so a large graph stays renderable (top-N by degree).
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
-import type { GraphStore } from 'looprag/pipeline';
+import type { GraphStore } from 'looprag-core/pipeline';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import type { CollectionsRepository } from '../store/collections-store.js';

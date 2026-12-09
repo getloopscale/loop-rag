@@ -8,8 +8,8 @@
  *
  * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
-import { createStubEmbedder } from 'looprag/embedders';
-import type { LlmProvider, LlmDelta, Message } from 'looprag/llm-providers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import type { LlmProvider, LlmDelta, Message } from 'looprag-core/llm-providers';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { createTestApp as createApp } from './_helpers/auth.js';

@@ -1,5 +1,5 @@
 /**
- * Public retriever contract for `looprag/retrievers`.
+ * Public retriever contract for `looprag-core/retrievers`.
  *
  * Per plan r1-4-retrievers v1.1 ADRs:
  *  - D1 (single `Retriever` interface + factory functions; mirror

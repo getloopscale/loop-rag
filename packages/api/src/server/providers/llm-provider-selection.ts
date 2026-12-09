@@ -20,9 +20,9 @@ import {
   createAnthropicLlmProvider,
   createOpenAILlmProvider,
   createStubLlmProvider,
-} from 'looprag/llm-providers';
-import type { LlmProvider } from 'looprag/llm-providers';
-import type { BreakerRegistry } from 'looprag/resilience';
+} from 'looprag-core/llm-providers';
+import type { LlmProvider } from 'looprag-core/llm-providers';
+import type { BreakerRegistry } from 'looprag-core/resilience';
 
 export interface SelectLlmProviderOptions {
   /** Explicit LlmProvider injection (test seam). Wins over env-based pick. */

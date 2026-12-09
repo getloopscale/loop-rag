@@ -4,7 +4,7 @@
  *
  * R1.4 T0.3 (R1.3 review F-arch-6 + F-wire-1): file promoted from
  * `_internal/` to the public layer. These constants are part of the
- * `looprag/embedders` advanced surface — consumers may validate
+ * `looprag-core/embedders` advanced surface — consumers may validate
  * dimensions or pick a model at runtime without reaching into _internal/.
  *
  * R1.4 EC-7 (SHOULD TEST absorbed): `MODEL_TO_TOKENIZER` satisfies clause

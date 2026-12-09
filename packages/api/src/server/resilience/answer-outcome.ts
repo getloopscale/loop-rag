@@ -5,9 +5,9 @@
  * budget in `rules/architecture.md`, and "which failures count as PROVIDER failures" is
  * a decision worth testing on its own rather than only through an HTTP round trip.
  */
-import { EmbedderError } from 'looprag/embedders';
-import { LlmProviderError } from 'looprag/llm-providers';
-import { explainExternalFailure } from 'looprag/resilience';
+import { EmbedderError } from 'looprag-core/embedders';
+import { LlmProviderError } from 'looprag-core/llm-providers';
+import { explainExternalFailure } from 'looprag-core/resilience';
 
 import type { ExternalCallOutcome } from './external-call-metrics.js';
 

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 import { AtlassianApiError } from './atlassian-error.js';
 import { type ConfluenceClient, type ConfluencePage } from './confluence-client.js';

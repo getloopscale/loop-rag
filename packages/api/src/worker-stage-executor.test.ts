@@ -24,7 +24,7 @@
 import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Embedder } from 'looprag/embedders';
+import type { Embedder } from 'looprag-core/embedders';
 
 import { buildDefaultStageExecutor } from './worker-stage-executor.js';
 import type { DrainLogger } from './server/queue/graceful-drain.js';

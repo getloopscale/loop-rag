@@ -20,7 +20,7 @@ import type {
   DiscoverResult,
   SourceContent,
   SourceRef,
-} from 'looprag/connectors';
+} from 'looprag-core/connectors';
 
 import { SlackApiError, type SlackClient } from './slack-client.js';
 

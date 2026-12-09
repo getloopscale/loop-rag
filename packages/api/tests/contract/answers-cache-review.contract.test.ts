@@ -4,11 +4,11 @@
  * → miss, EC-4 saved_latency clamp), H5 (semantic on/off path), and the M5
  * cache_hit/saved_latency_ms emission.
  */
-import type { Cache } from 'looprag/caches';
-import { createMemoryCache } from 'looprag/caches';
+import type { Cache } from 'looprag-core/caches';
+import { createMemoryCache } from 'looprag-core/caches';
 import type { Answer } from 'looprag-contract/answer';
-import type { Embedder } from 'looprag/embedders';
-import type { Pipeline } from 'looprag/pipeline';
+import type { Embedder } from 'looprag-core/embedders';
+import type { Pipeline } from 'looprag-core/pipeline';
 import type { AnalyticsSink, QueryEvent } from '../../src/server/store/analytics-sink.js';
 import { emptyIngestMetering, emptyScaleObservability } from '../../src/server/store/analytics-sink.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

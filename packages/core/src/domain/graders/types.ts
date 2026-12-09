@@ -1,5 +1,5 @@
 /**
- * Grader port for `looprag/graders` (M0 self-rag-self-check, ADR D1).
+ * Grader port for `looprag-core/graders` (M0 self-rag-self-check, ADR D1).
  *
  * A `Grader` returns a binary verdict for a critique question. M0 ships the
  * groundedness check (Self-RAG ISSUP): is the generated answer supported by the

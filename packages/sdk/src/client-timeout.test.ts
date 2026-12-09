@@ -1,5 +1,5 @@
 /**
- * v9-M3 T0.3 — `looprag-sdk` default request timeout.
+ * v9-M3 T0.3 — `looprag` default request timeout.
  *
  * Plan: .claude/knowledge-base/plans/v9-m3-external-call-resilience-plan.md § T0.3
  *

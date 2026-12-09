@@ -12,9 +12,9 @@
  *   - `isInfraRetrieverError` — classifier for RetrieverError variants that
  *                                map to 503 vs 422 per ADR D3 (rc.13 + r4.1.5)
  */
-import type { RetrieverError } from 'looprag/retrievers';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { RetrieverError } from 'looprag-core/retrievers';
 
 export function jsonErr(
   c: Context,
@@ -33,7 +33,7 @@ export function jsonErr(
  * Distinguish infra-fault RetrieverError variants (operator-fixable → 503 +
  * Retry-After) from client-shape RetrieverError variants (caller-fixable → 422).
  *
- * Infra messages from `looprag/retrievers`:
+ * Infra messages from `looprag-core/retrievers`:
  *  - "embedder dimensions do not match schema" — deploy/config issue
  *  - "row failed ScoredChunkSchema validation" — lib/db contract drift
  *

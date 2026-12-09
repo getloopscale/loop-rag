@@ -14,8 +14,8 @@
  * @see loopmem/packages/api/src/server/handlers/admin-keys.ts
  */
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { withWorkspaceScope } from 'looprag/tenant-isolation';
 import type { Context } from 'hono';
+import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
 
 import { BOOTSTRAP_SUBJECT } from '../auth/auth-verifier.js';
 import type { Principal } from '../auth/auth-verifier.js';

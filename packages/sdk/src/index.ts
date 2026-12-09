@@ -1,5 +1,5 @@
 /**
- * `looprag-sdk` — typed TypeScript client for the LoopScaleRag REST API.
+ * `looprag` — typed TypeScript client for the LoopScaleRag REST API.
  * Public entrypoint (plan r4-sdk-typescript).
  */
 import type { ConnectorProvider } from 'looprag-contract/connector';

@@ -6,7 +6,7 @@
  * protocol. Additive/backward-compatible (ADR D2): existing scenarios destructure only
  * `{ baseUrl, fetch }` and ignore the extra fields.
  */
-import { RagClient } from 'looprag-sdk';
+import { RagClient } from 'looprag';
 
 import { createMcpInvoker, type McpInvoker } from './mcp-invoker.js';
 

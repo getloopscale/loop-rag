@@ -7,9 +7,9 @@
  * admin surface; retrievals/answers are `rag:read` (verb-by-semantics); the
  * previously-ungated webhook_endpoints now enforce per-verb.
  */
-import { createStubEmbedder } from 'looprag/embedders';
-import type { Pipeline } from 'looprag/pipeline';
-import type { Retriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import type { Pipeline } from 'looprag-core/pipeline';
+import type { Retriever } from 'looprag-core/retrievers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';

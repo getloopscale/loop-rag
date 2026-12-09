@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 import { createSalesforceConnector, parseSalesforceConfig, serializeSalesforceConfig, SalesforceApiError, type SalesforceClient } from './salesforce-connector.js';
 

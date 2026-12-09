@@ -1,6 +1,6 @@
 /**
  * Postgres-backed documents store. Implements `DocumentsRepository`
- * (T3.1) against the `documents` table defined in `looprag/vectorstore`
+ * (T3.1) against the `documents` table defined in `looprag-core/vectorstore`
  * (schema R0.2 + T1.2 additions). DIP wiring: injected by `createApp({pool})`
  * when a `pg.Pool` is present; falls back to in-memory sibling otherwise.
  *
@@ -25,9 +25,9 @@
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
 import { createId } from '@paralleldrive/cuid2';
-import { documents, type DocumentRow } from 'looprag/vectorstore';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { documents, type DocumentRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';

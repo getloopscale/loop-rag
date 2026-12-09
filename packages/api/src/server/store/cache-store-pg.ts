@@ -15,7 +15,7 @@
  * layer (T4.2) re-validates the value shape on a hit, so this impl returns the
  * raw parsed `value` and never throws on a hit (EC-2).
  */
-import type { Cache } from 'looprag/caches';
+import type { Cache } from 'looprag-core/caches';
 import type { Pool } from 'pg';
 
 import type { Logger } from '../shared/logger.js';

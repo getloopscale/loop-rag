@@ -5,7 +5,8 @@
  * Per ADR D1: conversion happens at the handler level so the worker
  * receives raw text via the existing source_type='raw' path.
  */
-import type { DoclingConvert, Loader } from 'looprag/loaders';
+import type { VideoMode } from 'looprag-contract/document';
+import type { DoclingConvert, Loader } from 'looprag-core/loaders';
 import {
   createAudioLoader,
   createCsvLoader,
@@ -18,8 +19,7 @@ import {
   createTxtLoader,
   createUnpdfLoader,
   createVideoLoader,
-} from 'looprag/loaders';
-import type { VideoMode } from 'looprag-contract/document';
+} from 'looprag-core/loaders';
 
 /**
  * ROADMAP-v3 M4 — the optional docling `hi_res` PDF backend. Returns a `convert` ONLY when

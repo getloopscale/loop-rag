@@ -10,8 +10,8 @@
  * Pure selection, no side-effects. The Tavily adapter uses native `fetch`
  * (zero new deps, ADR D2).
  */
-import { createTavilyWebSearch } from 'looprag/web-search';
-import type { WebSearch, WebSearchLogger } from 'looprag/web-search';
+import { createTavilyWebSearch } from 'looprag-core/web-search';
+import type { WebSearch, WebSearchLogger } from 'looprag-core/web-search';
 
 import type { Logger } from '../shared/logger.js';
 

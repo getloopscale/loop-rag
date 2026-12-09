@@ -1,12 +1,11 @@
 /**
  * r4-api-documents-file-upload T1.1 — file-to-text unit tests.
  */
+import { FrameExtractionError } from 'looprag-core/frame-sampling';
+import { createAudioLoader, createVideoLoader } from 'looprag-core/loaders';
+import type { Loader, LoadedChunk } from 'looprag-core/loaders';
+import { TranscriptionError } from 'looprag-core/transcription';
 import { describe, expect, it } from 'vitest';
-
-import { createAudioLoader, createVideoLoader } from 'looprag/loaders';
-import type { Loader, LoadedChunk } from 'looprag/loaders';
-import { TranscriptionError } from 'looprag/transcription';
-import { FrameExtractionError } from 'looprag/frame-sampling';
 
 import {
   FileParseError,

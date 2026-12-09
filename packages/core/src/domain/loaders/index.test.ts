@@ -8,7 +8,7 @@ import {
   createUnpdfLoader,
 } from './index.js';
 
-describe('looprag/loaders barrel (T3.1)', () => {
+describe('looprag-core/loaders barrel (T3.1)', () => {
   it('exports all four factories as callables', () => {
     expect(typeof createTxtLoader).toBe('function');
     expect(typeof createUnpdfLoader).toBe('function');

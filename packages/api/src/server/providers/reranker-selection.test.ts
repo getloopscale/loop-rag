@@ -1,4 +1,4 @@
-import type { Reranker } from 'looprag/rerankers';
+import type { Reranker } from 'looprag-core/rerankers';
 import { describe, expect, it } from 'vitest';
 
 import { selectReranker } from './reranker-selection.js';

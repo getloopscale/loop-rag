@@ -13,7 +13,7 @@
  */
 import { basename } from 'node:path';
 
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import { FileParseError } from '../ingest/file-to-text.js';
 

@@ -1,6 +1,6 @@
 # looprag-contract
 
-Zod schemas and TypeScript types for the LoopScaleRag REST API (`/v1`). The server validates requests with these schemas, and `looprag-sdk` and `looprag-mcp` type their calls with them, so all three agree on the wire format.
+Zod schemas and TypeScript types for the LoopScaleRag REST API (`/v1`). The server validates requests with these schemas, and `looprag` and `looprag-mcp` type their calls with them, so all three agree on the wire format.
 
 ```bash
 npm install looprag-contract
@@ -14,7 +14,7 @@ const params: RetrieveParams = RetrieveParamsSchema.parse({ query: 'refund polic
 
 Each resource has its own subpath: `_shared`, `answer`, `chunk`, `collection`, `connector`, `document`, `element`, `retrieval` and `webhook`. The package root re-exports all of them.
 
-Most applications want [`looprag-sdk`](https://www.npmjs.com/package/looprag-sdk), the typed client, which depends on this package.
+Most applications want [`looprag`](https://www.npmjs.com/package/looprag), the typed client, which depends on this package.
 
 ## License
 

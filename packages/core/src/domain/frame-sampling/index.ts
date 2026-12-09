@@ -1,5 +1,5 @@
 /**
- * `looprag/frame-sampling` barrel (ROADMAP-v2 M2) — the FrameSampler port +
+ * `looprag-core/frame-sampling` barrel (ROADMAP-v2 M2) — the FrameSampler port +
  * its stub and system-ffmpeg implementations.
  */
 

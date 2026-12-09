@@ -1,5 +1,5 @@
 /**
- * Public barrel for `looprag/chunkers`.
+ * Public barrel for `looprag-core/chunkers`.
  *
  * Per plan r1-2-chunkers v1.1 ADR D1 + Recommendation 11.
  *
@@ -9,7 +9,7 @@
  *     createTiktokenTokenizer,
  *     createRecursiveCharacterChunker,
  *     createHeadingAwareChunker,
- *   } from 'looprag/chunkers';
+ *   } from 'looprag-core/chunkers';
  */
 
 export { createTiktokenTokenizer } from './tiktoken-tokenizer.js';

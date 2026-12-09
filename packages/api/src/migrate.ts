@@ -11,7 +11,7 @@
  * `LOOPRAG_PG_URI` where one role does everything, as in local development), and runs,
  * under one advisory lock:
  *
- *   1. the SQL migrations, tracked and each in its own transaction (`looprag/migrator`);
+ *   1. the SQL migrations, tracked and each in its own transaction (`looprag-core/migrator`);
  *   2. pg-boss's own schema and the application queues — the request role holds no DDL,
  *      so it can use the queues but could never create them;
  *   3. the grants for `rag_app` and `rag_worker`, reconciled on every run.
@@ -25,7 +25,7 @@ import {
   migrateSchema,
   reconcileRoleGrants,
   withMigrationLock,
-} from 'looprag/migrator';
+} from 'looprag-core/migrator';
 import pg from 'pg';
 import PgBoss from 'pg-boss';
 

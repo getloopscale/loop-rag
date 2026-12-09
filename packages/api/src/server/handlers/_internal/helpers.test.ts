@@ -2,7 +2,7 @@
  * #104 T0.1 — reingestMetadata clears the server-authoritative `ocr_gap` so a re-ingest
  * (raw / url / file) never keeps a stale scanned-PDF flag; the ingest re-derives it.
  */
-import { BreakerOpenError } from 'looprag/resilience';
+import { BreakerOpenError } from 'looprag-core/resilience';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 

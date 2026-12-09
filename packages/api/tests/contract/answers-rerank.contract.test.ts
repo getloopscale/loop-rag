@@ -6,7 +6,7 @@
  * reranking.integration.test.ts (real pipeline + reordering reranker).
  */
 import type { Answer } from 'looprag-contract/answer';
-import type { AnswerOptions, Pipeline } from 'looprag/pipeline';
+import type { AnswerOptions, Pipeline } from 'looprag-core/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
@@ -93,7 +93,7 @@ describe('rerank threading on /v1/answers (+ stream) (r4-api-reranking T1.2)', (
   });
 
   it('test_answers_reranker_error_maps_503', async () => {
-    const { RerankerError } = await import('looprag/rerankers');
+    const { RerankerError } = await import('looprag-core/rerankers');
     const pipeline = {
       ingest: vi.fn(),
       query: vi.fn(),
@@ -114,7 +114,7 @@ describe('rerank threading on /v1/answers (+ stream) (r4-api-reranking T1.2)', (
   });
 
   it('test_answers_stream_reranker_error_emits_rerank_infra_error_event', async () => {
-    const { RerankerError } = await import('looprag/rerankers');
+    const { RerankerError } = await import('looprag-core/rerankers');
     const pipeline = {
       ingest: vi.fn(),
       query: vi.fn(),

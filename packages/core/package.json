@@ -1,5 +1,5 @@
 {
-  "name": "looprag",
+  "name": "looprag-core",
   "private": true,
   "version": "0.0.0-rc.0",
   "description": "RAG (Retrieval-Augmented Generation) engine for the LoopScale ecosystem. Pre-release.",
@@ -137,7 +137,7 @@
     "tiktoken": "^1.0.22",
     "unified": "^11.0.0",
     "unpdf": "~1.6.2",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",

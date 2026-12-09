@@ -13,7 +13,7 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/atlassian-connector-blueprint.md § 4-5
  */
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import { adfToText } from './adf-to-text.js';
 import { parseSince } from './atlassian-cursor.js';

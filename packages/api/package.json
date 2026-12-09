@@ -30,7 +30,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1079.0",
     "@hono/node-server": "^1.13.0",
-    "@hono/zod-openapi": "^0.18.0",
+    "@hono/zod-openapi": "1.6.3",
     "@opentelemetry/api": "^1.9.1",
     "@paralleldrive/cuid2": "^2.3.1",
     "@types/hast": "^3.0.4",
@@ -40,10 +40,10 @@
     "googleapis": "^173.0.0",
     "hono": "^4.12.31",
     "ipaddr.js": "1.9.1",
-    "looprag": "workspace:*",
+    "looprag-core": "workspace:*",
     "looprag-contract": "workspace:*",
     "looprag-mcp": "workspace:*",
-    "looprag-sdk": "workspace:*",
+    "looprag": "workspace:*",
     "pg": "^8.13.0",
     "pg-boss": "^10.4.2",
     "rehype-parse": "^9.0.1",
@@ -53,7 +53,7 @@
     "undici": "^8.12.2",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",

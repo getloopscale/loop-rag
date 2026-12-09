@@ -1,5 +1,5 @@
 /**
- * Public frame-sampling contract for `looprag/frame-sampling` (ROADMAP-v2 M2).
+ * Public frame-sampling contract for `looprag-core/frame-sampling` (ROADMAP-v2 M2).
  *
  * Mirrors the `TranscriptionProvider` port (ADR D3): a single `FrameSampler`
  * interface + factory functions (fake + system-ffmpeg), a typed

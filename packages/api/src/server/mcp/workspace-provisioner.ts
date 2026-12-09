@@ -10,7 +10,7 @@
  * scope, so migration 0027's `workspaces_self_isolation` policy admits exactly this row
  * and nothing else — the request role never gains a cross-workspace write.
  */
-import { withWorkspaceScope } from 'looprag/tenant-isolation';
+import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
 import type { Pool } from 'pg';
 
 /** With no pool (ephemeral mode) the in-memory stores need no parent row. */

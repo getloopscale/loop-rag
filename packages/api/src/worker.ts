@@ -40,10 +40,10 @@
  * @see T3.2 PostgresDocumentsRepository
  * @see T3.3 PostgresCheckpointsRepository
  */
-import type { Connector } from 'looprag/connectors';
-import { createGraphStore } from 'looprag/pipeline';
-import type { StoreResult } from 'looprag/pipeline';
 import type { ConnectorProvider } from 'looprag-contract/connector';
+import type { Connector } from 'looprag-core/connectors';
+import { createGraphStore } from 'looprag-core/pipeline';
+import type { StoreResult } from 'looprag-core/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
