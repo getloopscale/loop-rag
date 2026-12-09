@@ -95,6 +95,10 @@ jobs:
   publish:
     # Sem `needs:`, o guard rodaria em paralelo e o publish sairia de qualquer forma.
     needs: guard-release-on-main
+    # npm trusted publishing needs a GitHub OIDC token. The company forge has none and no npm
+    # credential, so there the job could only fail (#301); while delivery runs on the forge, the
+    # packages are published by hand and this job shows as skipped.
+    if: ${{ github.server_url == 'https://github.com' }}
     name: publish ${{ matrix.pkg.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
