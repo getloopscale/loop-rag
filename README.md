@@ -83,7 +83,7 @@ git clone https://github.com/getloopscale/loop-rag.git
 cd looprag
 pnpm install
 
-# 2. Start Postgres + pgvector (ghcr.io/getloopscale/db)
+# 2. Start Postgres + pgvector (ghcr.io/getloopscale/loopdb)
 pnpm compose:up
 
 # 3. Apply the schema as the owner (tracked: safe to re-run, a no-op when current).
