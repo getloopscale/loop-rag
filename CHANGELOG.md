@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.96] - 2026-12-09
+
 ### Changed
 
 - `docker-compose.yaml` pulls the database as `ghcr.io/getloopscale/loopdb:0.169.3` (PostgreSQL 18.7), the name the LoopScale database image is published under; it was `ghcr.io/getloopscale/db:0.140.0`. (#303)
