@@ -15,6 +15,9 @@ const ADVISORY_FLOORS: Readonly<Record<string, string>> = {
   tar: '8.0.2',
   // 1 CRITICAL and 2 HIGH in 7.0.6, fixed in 7.1.0 and 7.1.1 (#281).
   'cross-spawn': '7.1.1',
+  // HIGH GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized constrained collections) below
+  // 4.6.6, with no fix in 3.x; the public packages and the server import it (#297).
+  zod: '4.6.6',
 };
 
 function compareVersions(a: string, b: string): number {
