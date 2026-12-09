@@ -16,7 +16,7 @@
  */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { BreakerOpenError, type BreakerRegistry, type CircuitBreaker } from 'looprag/resilience';
+import { BreakerOpenError, type BreakerRegistry, type CircuitBreaker } from 'looprag-core/resilience';
 
 import type { DrainLogger } from '../../../src/server/queue/graceful-drain.js';
 import { createPostgresCheckpointsRepository } from '../../../src/server/store/checkpoints-store-pg.js';

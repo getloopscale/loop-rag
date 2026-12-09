@@ -22,12 +22,12 @@ import { fileURLToPath } from 'node:url';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { answerCacheKey } from 'looprag/caches';
+import { answerCacheKey } from 'looprag-core/caches';
 import { REMOVED_STRATEGY_MESSAGE, RetrievalStrategySchema } from 'looprag-contract/retrieval';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
-import { createStubEmbedder } from 'looprag/embedders';
-import type { Pipeline } from 'looprag/pipeline';
-import type { Retriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import type { Pipeline } from 'looprag-core/pipeline';
+import type { Retriever } from 'looprag-core/retrievers';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import { createApp } from '../../src/server/app.js';
@@ -545,14 +545,14 @@ describe('T2.1 — graph/global retrievers removed', () => {
   });
 
   it('retrievers_barrel_does_not_export_graph_or_global_factories', async () => {
-    const barrel = (await import('looprag/retrievers')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/retrievers')) as Record<string, unknown>;
     for (const name of ['createGraphRetriever', 'createGlobalRetriever', 'queryAnchors']) {
       expect(barrel[name], name).toBeUndefined();
     }
   });
 
   it('retrievers_barrel_still_exports_the_three_survivors', async () => {
-    const barrel = (await import('looprag/retrievers')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/retrievers')) as Record<string, unknown>;
     for (const name of ['createVectorRetriever', 'createKeywordRetriever', 'createHybridRetriever']) {
       expect(typeof barrel[name], name).toBe('function');
     }
@@ -575,25 +575,25 @@ describe('T2.2 — LLM extractors removed, heuristic extractor kept', () => {
   });
 
   it('heuristic_extractor_is_still_exported_and_callable', async () => {
-    const { createHeuristicExtractor } = await import('looprag/pipeline');
+    const { createHeuristicExtractor } = await import('looprag-core/pipeline');
     const extraction = createHeuristicExtractor().extract('Alice met Bob in Berlin');
     expect(extraction.entities.length).toBeGreaterThan(0);
   });
 
   it('okf_wiki_pages_still_build_from_a_heuristic_extraction', async () => {
     // The live OKF path end to end: heuristic extraction -> wiki page drafts.
-    const { createHeuristicExtractor, buildOkfWikiPages } = await import('looprag/pipeline');
+    const { createHeuristicExtractor, buildOkfWikiPages } = await import('looprag-core/pipeline');
     const extraction = createHeuristicExtractor().extract('Alice met Bob in Berlin');
     expect(buildOkfWikiPages(extraction, { sourceLabel: 'seed-doc' }).length).toBeGreaterThan(0);
   });
 
   it('okf_wiki_pages_handle_an_empty_extraction', async () => {
-    const { buildOkfWikiPages } = await import('looprag/pipeline');
+    const { buildOkfWikiPages } = await import('looprag-core/pipeline');
     expect(buildOkfWikiPages({ entities: [], edges: [] }, { sourceLabel: 'seed-doc' })).toEqual([]);
   });
 
   it('extraction_barrel_no_longer_exports_the_llm_names', async () => {
-    const barrel = (await import('looprag/pipeline')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/pipeline')) as Record<string, unknown>;
     for (const name of ['createLlmGraphExtractor', 'extractionSha', 'DEFAULT_ENTITY_TYPES', 'selectExtractor', 'parseExtraction', 'renderExtractionPrompt']) {
       expect(barrel[name], name).toBeUndefined();
     }
@@ -727,14 +727,14 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
   });
 
   it('pipeline_barrel_still_exports_createGraphStore_and_the_wiki_helpers', async () => {
-    const barrel = (await import('looprag/pipeline')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/pipeline')) as Record<string, unknown>;
     for (const name of ['createGraphStore', 'buildOkfWikiPages', 'parseWikilinks', 'createHeuristicExtractor', 'wikiLinkStage']) {
       expect(barrel[name], name).toBeDefined();
     }
   });
 
   it('pipeline_barrel_no_longer_exports_the_graphrag_names', async () => {
-    const barrel = (await import('looprag/pipeline')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/pipeline')) as Record<string, unknown>;
     for (const name of ['createCommunityStore', 'communitiesStage', 'communityReportsStage', 'extractStage', 'createLlmGraphExtractor', 'extractionSha', 'DEFAULT_ENTITY_TYPES']) {
       expect(barrel[name], name).toBeUndefined();
     }
@@ -771,9 +771,9 @@ describe('T2.4 — stages removed, GraphStore port narrowed', () => {
   // consumers: its only two invocation sites were retriever-selection.ts:150,153, deleted
   // in T1.1. It stayed green only because two unit tests asserted forwarding along a path
   // nothing can reach — coverage of a dead wire reads exactly like coverage of a live one.
-  // It survives on the PUBLISHED `looprag/retrievers` and `/pipeline` subpaths.
+  // It survives on the PUBLISHED `looprag-core/retrievers` and `/pipeline` subpaths.
   it('the_retriever_port_declares_no_fallback_observer', async () => {
-    const barrel = (await import('looprag/retrievers')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/retrievers')) as Record<string, unknown>;
     expect(barrel['RetrieverFallbackObserver']).toBeUndefined();
     const src = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/retrievers/types.ts'), 'utf8');
     expect(src).not.toContain('export type RetrieverFallbackObserver');
@@ -1004,7 +1004,7 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
   // publication HIDES death. GLOBAL_CONFIG / GRAPH_BOUNDED_CONFIG were the sharpest
   // instance: the barrel published the literal value the same milestone turned into a 422.
   it('the_eval_barrel_publishes_no_removed_strategy_literal', async () => {
-    const barrel = (await import('looprag/eval')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/eval')) as Record<string, unknown>;
     for (const sym of ['GLOBAL_CONFIG', 'GRAPH_BOUNDED_CONFIG']) {
       expect(barrel[sym], sym).toBeUndefined();
     }
@@ -1013,7 +1013,7 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
   });
 
   it('the_eval_barrel_publishes_no_consumerless_v8_verdict_symbol', async () => {
-    const barrel = (await import('looprag/eval')) as Record<string, unknown>;
+    const barrel = (await import('looprag-core/eval')) as Record<string, unknown>;
     for (const sym of [
       'computeGateVerdict',
       'computeM1Verdict',

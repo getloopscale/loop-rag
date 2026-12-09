@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 import { SlackApiError, type SlackChannel, type SlackClient, type SlackMessage } from './slack-client.js';
 import { createSlackConnector, renderSlackText } from './slack-connector.js';

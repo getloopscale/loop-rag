@@ -14,11 +14,11 @@
 
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
-import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'looprag/chunkers';
-import { createStubLlmProvider } from 'looprag/llm-providers';
-import { createAnswerPipeline, type PipelineDeps } from 'looprag/pipeline';
-import { createVectorRetriever } from 'looprag/retrievers';
-import { createAudioLoader } from 'looprag/loaders';
+import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'looprag-core/chunkers';
+import { createStubLlmProvider } from 'looprag-core/llm-providers';
+import { createAnswerPipeline, type PipelineDeps } from 'looprag-core/pipeline';
+import { createVectorRetriever } from 'looprag-core/retrievers';
+import { createAudioLoader } from 'looprag-core/loaders';
 
 import { makeId } from 'looprag-contract/_shared';
 import { describeIntegration } from '../_helpers/env.js';

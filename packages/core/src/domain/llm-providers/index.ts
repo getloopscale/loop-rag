@@ -1,5 +1,5 @@
 /**
- * Public barrel for `looprag/llm-providers`.
+ * Public barrel for `looprag-core/llm-providers`.
  *
  * Per plan r1-5-pipeline-orchestrator v1.1 T1.4 + blueprint D2. Ships the
  * `LlmProvider` DIP interface + factories: `createStubLlmProvider`

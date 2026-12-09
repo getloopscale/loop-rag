@@ -1,5 +1,5 @@
 /**
- * Public barrel for `looprag/caches`.
+ * Public barrel for `looprag-core/caches`.
  *
  * Per plan cache-layer (M9) T1.1–T5.1. Ships: the `Cache` port + `CacheError`
  * (DIP seam), the in-memory + no-op backends, the transparent caching

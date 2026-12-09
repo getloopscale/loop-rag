@@ -9,7 +9,7 @@
  * @see T3.1 documents-store.ts (Document type + DocumentsRepository contract)
  * @see T2.4 ingest-state-machine.ts (canTransition + assertTransition source)
  */
-import type { DocumentRow } from 'looprag/vectorstore';
+import type { DocumentRow } from 'looprag-core/vectorstore';
 import { describe, expect, it } from 'vitest';
 
 import { _mapRow } from './documents-store-pg.js';

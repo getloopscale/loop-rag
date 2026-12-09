@@ -14,7 +14,7 @@ import type {
   DiscoverResult,
   SourceContent,
   SourceRef,
-} from 'looprag/connectors';
+} from 'looprag-core/connectors';
 
 /** A Drive file as returned by the API. */
 export interface DriveFile {

@@ -143,7 +143,7 @@ describe('specifier resolution', () => {
   });
 
   it('maps a scoped package to its mangled @types name', () => {
-    expect(packageNameOf('looprag/contract/connector')).toBe('looprag');
+    expect(packageNameOf('looprag-core/contract/connector')).toBe('looprag-core');
     expect(packageNameOf('lodash/fp')).toBe('lodash');
     expect(packageNameOf('openai')).toBe('openai');
   });

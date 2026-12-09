@@ -38,13 +38,13 @@
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
 import { createId } from '@paralleldrive/cuid2';
-import { type Cache, retrievalCacheKey } from 'looprag/caches';
-import type { Reranker } from 'looprag/rerankers';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import {
   MetadataFilterSchema,
   RetrievalStrategySchema,
 } from 'looprag-contract/retrieval';
+import { type Cache, retrievalCacheKey } from 'looprag-core/caches';
+import type { Reranker } from 'looprag-core/rerankers';
 import { z } from 'zod';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';

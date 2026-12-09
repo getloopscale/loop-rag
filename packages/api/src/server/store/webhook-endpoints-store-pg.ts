@@ -23,9 +23,9 @@
 import { randomBytes } from 'node:crypto';
 
 import { createId } from '@paralleldrive/cuid2';
-import { webhook_deliveries, webhook_endpoints } from 'looprag/vectorstore';
 import { and, asc, eq, gt, isNull, lt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { webhook_deliveries, webhook_endpoints } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type {

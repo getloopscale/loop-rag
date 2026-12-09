@@ -1,12 +1,12 @@
 /**
- * Public Pipeline contract for `looprag/pipeline`.
+ * Public Pipeline contract for `looprag-core/pipeline`.
  *
  * Per plan r1-5-pipeline-orchestrator v1.1:
  *  - D1 (blueprint + plan inherited) — ONE `createAnswerPipeline(deps)`
  *    factory returns an object with bound `ingest`, `query`, `answer`
  *    methods. NO r2r-style service+workflow split.
  *  - D2 — LlmProvider is consumed via DIP (`PipelineDeps.llmProvider`)
- *    and lives in dedicated `looprag/llm-providers` subpath.
+ *    and lives in dedicated `looprag-core/llm-providers` subpath.
  *  - Mirrors R1.4 `createVectorRetriever({pool, embedder}): Retriever`
  *    factory precedent.
  */

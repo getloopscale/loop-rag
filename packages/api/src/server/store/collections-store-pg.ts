@@ -2,7 +2,7 @@
  * Slice-mínimo Postgres-backed collections store.
  *
  * Implements `CollectionsRepository` against the `collections` table defined
- * in `looprag/vectorstore` (schema R0.2). DIP wiring: injected by
+ * in `looprag-core/vectorstore` (schema R0.2). DIP wiring: injected by
  * `createApp({pool})` in `packages/api/src/server/app.ts` when a `pg.Pool`
  * is present; otherwise the in-memory sibling is used.
  *
@@ -40,9 +40,9 @@
  * preserves the bidirectional contract.
  */
 import { createId } from '@paralleldrive/cuid2';
-import { collections } from 'looprag/vectorstore';
 import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { collections } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type {

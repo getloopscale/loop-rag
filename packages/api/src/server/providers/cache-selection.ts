@@ -9,7 +9,7 @@
  * The cache is ALWAYS resolved (in-memory default), so callers never see
  * `undefined`. Pure selection, no side-effects.
  */
-import { type Cache, createMemoryCache, createNoopCache } from 'looprag/caches';
+import { type Cache, createMemoryCache, createNoopCache } from 'looprag-core/caches';
 import type { Pool } from 'pg';
 
 import type { Logger } from '../shared/logger.js';

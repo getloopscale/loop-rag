@@ -3,13 +3,13 @@
  * Used by documents.ts + collections.ts + retrievals.ts + answers.ts.
  */
 
-import { EmbedderError } from 'looprag/embedders';
-import { LlmProviderError } from 'looprag/llm-providers';
-import { PipelineError } from 'looprag/pipeline';
-import { RerankerError } from 'looprag/rerankers';
-import { BreakerOpenError } from 'looprag/resilience';
-import { RetrieverError } from 'looprag/retrievers';
 import type { Context } from 'hono';
+import { EmbedderError } from 'looprag-core/embedders';
+import { LlmProviderError } from 'looprag-core/llm-providers';
+import { PipelineError } from 'looprag-core/pipeline';
+import { RerankerError } from 'looprag-core/rerankers';
+import { BreakerOpenError } from 'looprag-core/resilience';
+import { RetrieverError } from 'looprag-core/retrievers';
 import type PgBoss from 'pg-boss';
 import type { ZodType } from 'zod';
 

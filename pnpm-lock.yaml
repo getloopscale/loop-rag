@@ -78,16 +78,16 @@ importers:
         version: 1.9.1
       looprag:
         specifier: workspace:*
-        version: link:../core
+        version: link:../sdk
       looprag-contract:
         specifier: workspace:*
         version: link:../contract
+      looprag-core:
+        specifier: workspace:*
+        version: link:../core
       looprag-mcp:
         specifier: workspace:*
         version: link:../mcp
-      looprag-sdk:
-        specifier: workspace:*
-        version: link:../sdk
       pg:
         specifier: ^8.13.0
         version: 8.21.0
@@ -290,7 +290,7 @@ importers:
       jose:
         specifier: ^6.2.3
         version: 6.2.3
-      looprag-sdk:
+      looprag:
         specifier: workspace:*
         version: link:../sdk
       zod:

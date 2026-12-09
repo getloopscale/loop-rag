@@ -1,5 +1,5 @@
 /**
- * Public reranker contract for `looprag/rerankers`.
+ * Public reranker contract for `looprag-core/rerankers`.
  *
  * Mirrors the Embedder/LlmProvider DIP pattern:
  *  - Interface with `provider` + `model` readonly fields

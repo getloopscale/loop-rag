@@ -10,9 +10,9 @@
  * Pure selection, no side-effects. Invoked only when a request sets
  * `corrective=true`; with the deterministic stub LLM provider corrective fail-softs.
  */
-import type { LlmProvider } from 'looprag/llm-providers';
-import { createLlmQueryRewriter } from 'looprag/query-rewriter';
-import type { QueryRewriter } from 'looprag/query-rewriter';
+import type { LlmProvider } from 'looprag-core/llm-providers';
+import { createLlmQueryRewriter } from 'looprag-core/query-rewriter';
+import type { QueryRewriter } from 'looprag-core/query-rewriter';
 
 export interface SelectQueryRewriterOptions {
   /** Explicit QueryRewriter injection (test seam). Wins over the default. */

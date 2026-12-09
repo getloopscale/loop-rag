@@ -10,7 +10,7 @@ import type {
   NotionSearchResult,
 } from './notion-client.js';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 function fakeClient(over: Partial<NotionClient> = {}): NotionClient {
   return {

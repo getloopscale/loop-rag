@@ -3,7 +3,7 @@
  *
  * Mirrors the `embedder-selection.ts` / `llm-provider-selection.ts` idiom: a pure
  * composition helper that resolves a concrete dependency for `createApp`. Here it
- * builds the three lib retrievers (`looprag/retrievers` — already implemented +
+ * builds the three lib retrievers (`looprag-core/retrievers` — already implemented +
  * tested: vector pgvector cosine, keyword Postgres FTS, hybrid RRF k=60) and returns
  * ONE `Retriever` that routes `.retrieve(params)` to the one named by `params.strategy`.
  *
@@ -19,11 +19,11 @@
  * Every surviving strategy is answered by its own retriever, so the dispatcher no
  * longer special-cases anything and no fallback path exists to observe.
  */
-import type { Embedder } from 'looprag/embedders';
-import { createHybridRetriever, createKeywordRetriever, createVectorRetriever } from 'looprag/retrievers';
-import type { Retriever } from 'looprag/retrievers';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrievalStrategy, RetrieveParams } from 'looprag-contract/retrieval';
+import type { Embedder } from 'looprag-core/embedders';
+import { createHybridRetriever, createKeywordRetriever, createVectorRetriever } from 'looprag-core/retrievers';
+import type { Retriever } from 'looprag-core/retrievers';
 import type { Pool } from 'pg';
 
 /**

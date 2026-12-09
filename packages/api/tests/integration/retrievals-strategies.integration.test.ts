@@ -11,7 +11,7 @@
  *
  * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
-import { createStubEmbedder } from 'looprag/embedders';
+import { createStubEmbedder } from 'looprag-core/embedders';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { createTestApp as createApp } from './_helpers/auth.js';

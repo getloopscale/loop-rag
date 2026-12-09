@@ -5,7 +5,7 @@
  * graph→vector fallback is proven by M22 retriever-selection.test.ts + dogfood s016;
  * here we prove the streaming pump does not corrupt the stream and honors the selector.
  */
-import type { AnswerDelta, AnswerOptions, Pipeline } from 'looprag/pipeline';
+import type { AnswerDelta, AnswerOptions, Pipeline } from 'looprag-core/pipeline';
 import { describe, expect, it, vi } from 'vitest';
 
 import {

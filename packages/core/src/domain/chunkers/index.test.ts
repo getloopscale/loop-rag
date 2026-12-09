@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import * as chunkersBarrel from './index.js';
 
-describe('looprag/chunkers barrel (T4.1)', () => {
+describe('looprag-core/chunkers barrel (T4.1)', () => {
   it('exports the 3 factory functions', () => {
     expect(typeof chunkersBarrel.createTiktokenTokenizer).toBe('function');
     expect(typeof chunkersBarrel.createRecursiveCharacterChunker).toBe(

@@ -9,16 +9,16 @@ import {
   createOpenAIEmbedder,
   createStubEmbedder,
   stubEmbed,
-} from 'looprag/embedders';
+} from 'looprag-core/embedders';
 import type {
   ChunkedEmbedding,
   Embedder,
   OpenAIEmbeddingModel,
   StubEmbedderOptions,
   OpenAIEmbedderOptions,
-} from 'looprag/embedders';
+} from 'looprag-core/embedders';
 
-describe('looprag/embedders subpath barrel (T4.1)', () => {
+describe('looprag-core/embedders subpath barrel (T4.1)', () => {
   it('exposes both factory functions', () => {
     expect(typeof createStubEmbedder).toBe('function');
     expect(typeof createOpenAIEmbedder).toBe('function');

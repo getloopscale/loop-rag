@@ -105,7 +105,7 @@ function render(report: EvalReport): string {
   return lines.join('\n');
 }
 
-// Run when invoked directly (pnpm --filter looprag eval).
+// Run when invoked directly (pnpm --filter looprag-core eval).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   runFixtures()
     .then((report) => {

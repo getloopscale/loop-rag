@@ -34,7 +34,7 @@ import {
   buildLogEntry,
   prependLogEntry,
   buildBundleEntries,
-} from 'looprag/pipeline';
+} from 'looprag-core/pipeline';
 import { create as tarCreate } from 'tar';
 import { z } from 'zod';
 

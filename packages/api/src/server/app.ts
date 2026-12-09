@@ -17,23 +17,23 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { trace, type Tracer } from '@opentelemetry/api';
 import { createId } from '@paralleldrive/cuid2';
-import { type Cache, createCachingEmbedder } from 'looprag/caches';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
+import { type Cache, createCachingEmbedder } from 'looprag-core/caches';
 import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
-} from 'looprag/chunkers';
-import type { Embedder } from 'looprag/embedders';
-import type { Grader } from 'looprag/graders';
-import type { LlmProvider } from 'looprag/llm-providers';
-import { createTxtLoader } from 'looprag/loaders';
-import { createAnswerPipeline, createGraphStore } from 'looprag/pipeline';
-import type { Pipeline } from 'looprag/pipeline';
-import type { QueryRewriter } from 'looprag/query-rewriter';
-import type { Reranker } from 'looprag/rerankers';
-import type { Retriever } from 'looprag/retrievers';
-import type { WebSearch } from 'looprag/web-search';
-import { HTTPException } from 'hono/http-exception';
-import { requestId } from 'hono/request-id';
+} from 'looprag-core/chunkers';
+import type { Embedder } from 'looprag-core/embedders';
+import type { Grader } from 'looprag-core/graders';
+import type { LlmProvider } from 'looprag-core/llm-providers';
+import { createTxtLoader } from 'looprag-core/loaders';
+import { createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
+import type { Pipeline } from 'looprag-core/pipeline';
+import type { QueryRewriter } from 'looprag-core/query-rewriter';
+import type { Reranker } from 'looprag-core/rerankers';
+import type { Retriever } from 'looprag-core/retrievers';
+import type { WebSearch } from 'looprag-core/web-search';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 
@@ -62,8 +62,8 @@ import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
-import { workspaceScope } from './middleware/workspace-scope.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { workspaceScope } from './middleware/workspace-scope.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
 import { resolveCache } from './providers/cache-selection.js';

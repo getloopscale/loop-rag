@@ -10,14 +10,15 @@
  *
  * Rule 9: reuses drizzle + node:crypto; no reinvented lookup.
  */
-import { tenantScopedPool, withWorkspaceScope } from 'looprag/tenant-isolation';
-import { api_keys, workspace_users } from 'looprag/vectorstore';
-import { and, eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import type { Pool } from 'pg';
-
 import { Buffer } from 'node:buffer';
 import { timingSafeEqual } from 'node:crypto';
+
+import { and, eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { tenantScopedPool, withWorkspaceScope } from 'looprag-core/tenant-isolation';
+import { api_keys, workspace_users } from 'looprag-core/vectorstore';
+import type { Pool } from 'pg';
+
 
 import { ApiKeyAuthVerifier, hashApiKey, type ApiKeyLookup } from './api-key-verifier.js';
 import { BOOTSTRAP_SUBJECT, DEFAULT_WORKSPACE_ID, type AuthVerifier, type Principal, type WorkspaceRole } from './auth-verifier.js';

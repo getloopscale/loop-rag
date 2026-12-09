@@ -1,7 +1,7 @@
 {
   "name": "looprag-mcp",
   "version": "0.0.0-rc.0",
-  "description": "MCP (Model Context Protocol) stdio server for LoopScaleRag — exposes the RAG journeys (create_collection, ingest_document, retrieve, ask) as Claude tools over the looprag-sdk.",
+  "description": "MCP (Model Context Protocol) stdio server for LoopScaleRag — exposes the RAG journeys (create_collection, ingest_document, retrieve, ask) as Claude tools over the looprag.",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -39,7 +39,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.31.0",
-    "looprag-sdk": "workspace:*",
+    "looprag": "workspace:*",
     "jose": "^6.2.3",
     "zod": "^4.6.7"
   },

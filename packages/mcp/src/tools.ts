@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { CONNECTOR_PROVIDERS, RagAPIError, type ConnectParams, type RagClient } from 'looprag-sdk';
+import { CONNECTOR_PROVIDERS, RagAPIError, type ConnectParams, type RagClient } from 'looprag';
 import { z } from 'zod';
 
 import { type AnswerLike, formatAnswer, formatRetrieval } from './format.js';
@@ -38,7 +38,7 @@ export type ToolName = (typeof TOOL_NAMES)[number];
  * error: Invalid arguments for tool <name>: <zod issue message>')`.
  *
  * HAND-DUPLICATED from `looprag`'s `REMOVED_STRATEGY_MESSAGE`, deliberately:
- * `looprag-mcp` depends only on `looprag-sdk`, and the SDK is contract-tested
+ * `looprag-mcp` depends only on `looprag`, and the SDK is contract-tested
  * to emit no core specifier into its build (EC-1). Adding core here to import one string
  * would fight that boundary for no runtime benefit. This is the same trade the strategy
  * literal itself already makes across the four contract surfaces, and it carries the same

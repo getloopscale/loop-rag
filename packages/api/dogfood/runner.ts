@@ -18,7 +18,7 @@
  *               EC-5 (DOGFOOD_WRITE_EVIDENCE env, not CLI flag)
  */
 import { serve } from '@hono/node-server';
-import { createTiktokenTokenizer } from 'looprag/chunkers';
+import { createTiktokenTokenizer } from 'looprag-core/chunkers';
 import { globby } from 'globby';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ import { createPostgresDocumentsRepository } from '../src/server/store/documents
 import { createJsonLogger } from '../src/server/shared/logger.js';
 import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
-import { createGraphStore } from 'looprag/pipeline';
+import { createGraphStore } from 'looprag-core/pipeline';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
 import type { McpInvoker } from './_helpers/mcp-invoker.js';

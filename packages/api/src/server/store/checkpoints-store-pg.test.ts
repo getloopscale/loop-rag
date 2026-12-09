@@ -6,7 +6,7 @@
  * @see T1.2 schema (document_checkpoints with unique (doc_id, stage_name))
  * @see ADR D6 partial-failure recovery (checkpoints enable POST /retry skip-completed)
  */
-import type { DocumentCheckpointRow } from 'looprag/vectorstore';
+import type { DocumentCheckpointRow } from 'looprag-core/vectorstore';
 import { describe, expect, it } from 'vitest';
 
 import {

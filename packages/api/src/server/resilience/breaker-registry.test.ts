@@ -14,7 +14,7 @@
  * is in-process (ADR D6): the Redis-backed reference cannot use them, so its tests sleep
  * for real against shrunken constants with a hand-tuned race margin.
  */
-import { BreakerOpenError } from 'looprag/resilience';
+import { BreakerOpenError } from 'looprag-core/resilience';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBreakerRegistry } from './breaker-registry.js';

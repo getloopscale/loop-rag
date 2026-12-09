@@ -11,7 +11,7 @@ import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import type { Connector, SourceContent, SourceRef } from 'looprag/connectors';
+import type { Connector, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import type * as BreakerRegistryModule from './server/resilience/breaker-registry.js';
 import type { ExternalCallRecorder } from './server/resilience/external-call-metrics.js';

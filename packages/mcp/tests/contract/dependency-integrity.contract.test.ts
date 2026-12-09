@@ -14,7 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CONNECTOR_PROVIDERS } from 'looprag-sdk';
+import { CONNECTOR_PROVIDERS } from 'looprag';
 import { describe, expect, it } from 'vitest';
 
 import { registerTools } from '../../src/tools.js';
@@ -128,22 +128,22 @@ describe('package topology — mcp keeps `mcp -> sdk` as its only edge (T1.1)', 
     return out;
   }
 
-  it('imports looprag nowhere in its source', () => {
+  it('imports the server core looprag-core nowhere in its source', () => {
     // Routing the single core import through the SDK keeps MCP's dependency graph at
     // one edge — the topology ROADMAP-v9 § M0 Top risks explicitly asks us to preserve.
     const offenders = sourceFiles(join(MCP_ROOT, 'src')).filter((file) =>
-      /from\s+['"]looprag(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
+      /from\s+['"]looprag-core(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
     );
 
     expect(offenders).toEqual([]);
   });
 
-  it('declares looprag in no manifest block', () => {
+  it('declares the server core looprag-core in no manifest block', () => {
     // Leaving the declaration behind would keep the `mcp -> core` edge alive on paper.
     const m = JSON.parse(readFileSync(join(MCP_ROOT, 'package.json'), 'utf8')) as Manifest;
 
     for (const block of [m.dependencies, m.devDependencies, m.peerDependencies, m.optionalDependencies]) {
-      expect(block?.['looprag']).toBeUndefined();
+      expect(block?.['looprag-core']).toBeUndefined();
     }
   });
 });
@@ -204,7 +204,7 @@ describe('cross-surface registry parity — enum, SDK re-export, MCP tool schema
   });
 
   it('exposes the same providers in the MCP connect tool schema as in the SDK registry', () => {
-    // MCP consumes the enum through looprag-sdk (the topology T1.1 established),
+    // MCP consumes the enum through looprag (the topology T1.1 established),
     // so this is the assertion that the schema a client actually sees is complete.
     const fromSchema = providersInConnectToolSchema();
     const fromSdk = [...CONNECTOR_PROVIDERS].sort();

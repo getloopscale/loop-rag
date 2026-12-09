@@ -17,10 +17,10 @@
 
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
-import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'looprag/chunkers';
-import { createStubLlmProvider } from 'looprag/llm-providers';
-import { createAnswerPipeline, type PipelineDeps } from 'looprag/pipeline';
-import { createVectorRetriever, createKeywordRetriever } from 'looprag/retrievers';
+import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'looprag-core/chunkers';
+import { createStubLlmProvider } from 'looprag-core/llm-providers';
+import { createAnswerPipeline, type PipelineDeps } from 'looprag-core/pipeline';
+import { createVectorRetriever, createKeywordRetriever } from 'looprag-core/retrievers';
 import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
 import { makeId } from 'looprag-contract/_shared';

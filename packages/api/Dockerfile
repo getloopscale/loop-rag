@@ -23,7 +23,7 @@ WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
 # The MCP server role (src/mcp.ts, getloopscale/loop-runtime#477) also needs looprag-mcp and
-# looprag-sdk, which — unlike core — are consumed from their compiled dist/.
+# looprag, which — unlike core — are consumed from their compiled dist/.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
 COPY packages/contract/package.json ./packages/contract/package.json
 COPY packages/core/package.json ./packages/core/package.json
@@ -37,7 +37,7 @@ COPY packages/core ./packages/core
 COPY packages/sdk ./packages/sdk
 COPY packages/mcp ./packages/mcp
 COPY packages/api ./packages/api
-RUN pnpm --filter looprag-sdk run build && pnpm --filter looprag-mcp run build
+RUN pnpm --filter looprag run build && pnpm --filter looprag-mcp run build
 
 FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runtime
 WORKDIR /app

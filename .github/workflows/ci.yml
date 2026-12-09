@@ -100,9 +100,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Build BEFORE typecheck: `looprag-mcp` consumes `looprag-sdk`'s
+      # Build BEFORE typecheck: `looprag-mcp` consumes `looprag`'s
       # published `.d.ts` from its `dist/`, so a clean checkout has nothing to
-      # resolve `looprag-sdk` against and `tsc` emits 12x TS2307. Invisible
+      # resolve `looprag` against and `tsc` emits 12x TS2307. Invisible
       # until 2026-07-26 because `pnpm -r` aborted on the `packages/api` heap
       # OOM before ever reaching `packages/mcp`; fixing the heap exposed it.
       # Reproduced locally by removing `packages/sdk/dist` (12 TS2307, exact match).

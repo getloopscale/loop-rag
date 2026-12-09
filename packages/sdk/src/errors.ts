@@ -1,5 +1,5 @@
 /**
- * Error hierarchy for `looprag-sdk` (plan r4-sdk-typescript T1.2, ADR D3).
+ * Error hierarchy for `looprag` (plan r4-sdk-typescript T1.2, ADR D3).
  *
  * Mirrors openai-node's status→class tree, aligned to the API's emitted statuses
  * (rc.31 global error handler: 23505→409, 23503→422, 40001/40P01→503+Retry-After).

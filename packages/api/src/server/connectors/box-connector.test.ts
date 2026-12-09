@@ -1,6 +1,6 @@
 /** ROADMAP-v4 M4 (T1.2) — Box connector unit tests (hermetic: fake BoxClient). */
 import { describe, expect, it, vi } from 'vitest';
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 import { createBoxConnector, type BoxClient } from './box-connector.js';
 
 async function collect(s: AsyncIterable<SourceRef>): Promise<SourceRef[]> { const o: SourceRef[] = []; for await (const x of s) o.push(x); return o; }

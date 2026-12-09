@@ -7,7 +7,7 @@
  */
 import type { Answer } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
-import type { AnswerOptions, Pipeline } from 'looprag/pipeline';
+import type { AnswerOptions, Pipeline } from 'looprag-core/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';

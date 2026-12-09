@@ -13,13 +13,13 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/web-crawler-connector-blueprint.md § 1
  */
+import type { Root, RootContent } from 'hast';
 import type {
   Connector,
   DiscoverResult,
   SourceContent,
   SourceRef,
-} from 'looprag/connectors';
-import type { Root, RootContent } from 'hast';
+} from 'looprag-core/connectors';
 import rehypeParse from 'rehype-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';

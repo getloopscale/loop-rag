@@ -3,7 +3,7 @@
  * `'global'` (ADR 0009), keeps the vector default, and the answer cache key still
  * discriminates by the three surviving strategies.
  */
-import { answerCacheKey } from 'looprag/caches';
+import { answerCacheKey } from 'looprag-core/caches';
 import { REMOVED_STRATEGY_MESSAGE } from 'looprag-contract/retrieval';
 import { describe, expect, it } from 'vitest';
 

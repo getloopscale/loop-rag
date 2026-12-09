@@ -1,5 +1,5 @@
 /**
- * WebSearch port for `looprag/web-search` (M3 crag-web-fallback, ADR D1).
+ * WebSearch port for `looprag-core/web-search` (M3 crag-web-fallback, ADR D1).
  *
  * The CRAG corpus-miss branch: when a rewrite + re-retrieve still returns zero
  * chunks (the corpus genuinely has nothing), optionally fall back to a web

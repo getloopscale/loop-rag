@@ -4,9 +4,9 @@
  * encrypted by the caller (the store never sees plaintext).
  */
 import { createId } from '@paralleldrive/cuid2';
-import { connections, type ConnectionRow } from 'looprag/vectorstore';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { connections, type ConnectionRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type { ConnectionStatus } from '../connectors/oauth-token-service.js';

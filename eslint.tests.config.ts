@@ -38,7 +38,7 @@ export default tseslint.config(
         paths: [{
           name: 'js-yaml',
           message:
-            "Import { parseYamlSafely } from 'looprag' core's domain/yaml/safe-yaml.js instead. " +
+            "Import { parseYamlSafely } from looprag-core's domain/yaml/safe-yaml.js instead. " +
             'Only that facade may import js-yaml (issue #128, ADR D3/D4). Tests are NOT exempt: ' +
             'a test-directory carve-out is precisely how this class of guardrail fails.',
         }],

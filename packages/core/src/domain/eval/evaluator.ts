@@ -1,5 +1,5 @@
 /**
- * Evaluator for `looprag/eval` (M2 eval-harness, ADR D6).
+ * Evaluator for `looprag-core/eval` (M2 eval-harness, ADR D6).
  *
  * `runEvaluation` scores each `EvalConfig` over a gold-labeled `EvalDataset`,
  * reporting retrieval recall@k / MRR (deterministic) and — when the config has

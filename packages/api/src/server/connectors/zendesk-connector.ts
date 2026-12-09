@@ -8,7 +8,7 @@
  * `fetch` gets one article and composes its title + HTML body → text (via `fileToText`). The
  * `article:{id}` is the stable `external_id`. Deletions are a documented follow-up (as S3).
  */
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import { fileToText, FileParseError } from '../ingest/file-to-text.js';
 

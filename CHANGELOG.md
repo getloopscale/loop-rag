@@ -9,7 +9,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Changed
 
-- `looprag-contract`, `looprag-sdk` and `looprag-mcp` depend on zod 4 (`^4.6.7`), and the server moves to zod 4 and `@hono/zod-openapi` 1.6.3. A consumer that builds its own schemas on top of the exported contract schemas needs zod 4 as well; the guide is https://zod.dev/v4/changelog. The shape of a validation error is unchanged (`422` with `details.formErrors` and `details.fieldErrors`), but its messages use the zod 4 wording, for example `Invalid input: expected string, received number`. (#297)
+- The SDK is published as `looprag` (it was `looprag-sdk`, never published). The private server core that held the bare name is now `looprag-core`, so `looprag-mcp` depends on `looprag` and the core stays out of every public dependency tree.
+- `looprag-contract`, `looprag` and `looprag-mcp` depend on zod 4 (`^4.6.7`), and the server moves to zod 4 and `@hono/zod-openapi` 1.6.3. A consumer that builds its own schemas on top of the exported contract schemas needs zod 4 as well; the guide is https://zod.dev/v4/changelog. The shape of a validation error is unchanged (`422` with `details.formErrors` and `details.fieldErrors`), but its messages use the zod 4 wording, for example `Invalid input: expected string, received number`. (#297)
 
 ### Security
 

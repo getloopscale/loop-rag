@@ -1,6 +1,6 @@
 name: publish-npm
 
-# Three public packages, all MIT: looprag-contract (the wire contract), looprag-sdk and
+# Three public packages, all MIT: looprag-contract (the wire contract), looprag and
 # looprag-mcp. The server (`looprag`, packages/core) is private and ships only as the container
 # image; it never goes to npm (#285). The matrix publishes one package at a time, contract first,
 # because each manifest names the version of the one before it.
@@ -111,7 +111,7 @@ jobs:
           # `require` = paths that MUST be in the tarball. The contract's `publishConfig` swaps its
           # workspace `exports` (src/*.ts) for the compiled dist/ at pack time.
           - { name: 'looprag-contract', dir: packages/contract, require: 'dist/index.js,dist/index.d.ts,dist/connector/index.js,LICENSE' }
-          - { name: 'looprag-sdk',      dir: packages/sdk,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
+          - { name: 'looprag',          dir: packages/sdk,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
           - { name: 'looprag-mcp',      dir: packages/mcp,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -246,8 +246,8 @@ jobs:
       # EMPACOTA UMA VEZ, COM `pnpm`, E VERIFICA O ARTEFATO QUE SERÁ PUBLICADO.
       #
       # `pnpm pack`, NÃO `npm pack` — e esta é a diferença que decide se o pacote é instalável.
-      # `looprag-sdk` depende de `looprag-contract` por `workspace:*`, e `looprag-mcp` de
-      # `looprag-sdk` pelo mesmo protocolo. Medido em 2026-07-28:
+      # `looprag` depende de `looprag-contract` por `workspace:*`, e `looprag-mcp` de
+      # `looprag` pelo mesmo protocolo. Medido em 2026-07-28:
       #
       #   npm pack  → tarball com  "looprag": "workspace:*"   ❌ ninguém consegue instalar
       #   pnpm pack → tarball com  "looprag": "0.0.0-rc.0"    ✅
@@ -354,7 +354,7 @@ jobs:
         # `prepublishOnly` roda ao empacotar a partir de um DIRETÓRIO; publicar um tarball já
         # construído não o dispara. Verificado nos dois sentidos: `pnpm publish --dry-run
         # --no-git-checks` no diretório → bloqueado; `npm pack` + `npm publish <tarball>
-        # --dry-run` → `+ looprag-sdk@0.0.0-rc.0`, tag next, acesso público.
+        # --dry-run` → `+ looprag@0.0.0-rc.0`, tag next, acesso público.
         #
         # E o guard NÃO é contornado: o `pnpm -r build` e os quality gates acima já rodaram, que é
         # exatamente o que ele existe para garantir. O que ele barra é o publish de laptop.

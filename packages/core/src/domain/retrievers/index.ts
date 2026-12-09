@@ -1,5 +1,5 @@
 /**
- * Public barrel for `looprag/retrievers`.
+ * Public barrel for `looprag-core/retrievers`.
  *
  * Per plan r1-4-retrievers v1.1 T3.1. Ships R1.4 MVP: vector retriever
  * (cosine `<=>` over R0.2 HNSW + PRE-FILTER metadata via the Mongo →

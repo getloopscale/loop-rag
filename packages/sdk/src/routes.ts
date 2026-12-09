@@ -1,5 +1,5 @@
 /**
- * Route manifest for `looprag-sdk` (plan r4-sdk-typescript T2.2, ADR D1).
+ * Route manifest for `looprag` (plan r4-sdk-typescript T2.2, ADR D1).
  *
  * Single source of truth listing every `/v1` route the SDK implements, paired
  * with the resource method that covers it. The T4.1 contract test reconciles

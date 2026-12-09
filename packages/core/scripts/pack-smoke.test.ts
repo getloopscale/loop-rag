@@ -60,9 +60,9 @@ describe('tarball discovery', () => {
   });
 
   it('ignores progress noise and returns the last .tgz line', () => {
-    const stdout = 'Progress: resolved 1\nsomething else\n/repo/packages/sdk/looprag-sdk-1.0.0.tgz\n';
+    const stdout = 'Progress: resolved 1\nsomething else\n/repo/packages/sdk/looprag-1.0.0.tgz\n';
 
-    expect(parseTarballPath(stdout)).toBe('/repo/packages/sdk/looprag-sdk-1.0.0.tgz');
+    expect(parseTarballPath(stdout)).toBe('/repo/packages/sdk/looprag-1.0.0.tgz');
   });
 
   it('throws when pnpm pack emitted no tarball', () => {
@@ -85,14 +85,14 @@ describe('workspace-protocol guard (E2 masking regression)', () => {
     // `npm pack` leaves "workspace:*" in place and `npm install` then dies with
     // EUNSUPPORTEDPROTOCOL BEFORE any import is attempted — masking BND-1 behind a
     // tooling error. `pnpm pack` rewrites it; this guard proves the rewrite happened.
-    const path = manifestDir({ name: 'looprag-sdk', dependencies: { 'looprag': 'workspace:*' } });
+    const path = manifestDir({ name: 'looprag', dependencies: { 'looprag-contract': 'workspace:*' } });
 
     expect(() => assertNoWorkspaceSpecifier(path)).toThrowError(PackSmokeError);
-    expect(() => assertNoWorkspaceSpecifier(path)).toThrowError(/dependencies\.looprag/u);
+    expect(() => assertNoWorkspaceSpecifier(path)).toThrowError(/dependencies\.looprag-contract/u);
   });
 
   it('passes on a manifest whose specifier was rewritten to a concrete version', () => {
-    const path = manifestDir({ name: 'looprag-sdk', dependencies: { 'looprag': '0.0.0-rc.0' } });
+    const path = manifestDir({ name: 'looprag', dependencies: { 'looprag-contract': '0.0.0-rc.0' } });
 
     expect(() => assertNoWorkspaceSpecifier(path)).not.toThrow();
   });
@@ -103,7 +103,7 @@ describe('scenario table', () => {
 
   it('covers two tiers for each of the three publishable packages', () => {
     expect(table).toHaveLength(6);
-    for (const pkg of ['looprag-contract', 'looprag-sdk', 'looprag-mcp']) {
+    for (const pkg of ['looprag-contract', 'looprag', 'looprag-mcp']) {
       const tiers = table.filter((s) => s.pkg === pkg).map((s) => s.tier).sort();
       expect(tiers).toEqual([1, 2]);
     }
@@ -149,14 +149,14 @@ describe('failure handling', () => {
 
   it('includes the failing command and the captured stderr in the report', () => {
     const failures = [
-      { pkg: 'looprag-sdk', tier: 2 as const, command: 'node -e "import …"', stderr: 'ERR_MODULE_NOT_FOUND' },
+      { pkg: 'looprag', tier: 2 as const, command: 'node -e "import …"', stderr: 'ERR_MODULE_NOT_FOUND' },
     ];
 
     const rendered = renderFailures(failures);
 
     expect(rendered).toContain('node -e "import …"');
     expect(rendered).toContain('ERR_MODULE_NOT_FOUND');
-    expect(rendered).toContain('looprag-sdk');
+    expect(rendered).toContain('looprag');
   });
 
   it('fails loudly when zero packages were discovered', () => {

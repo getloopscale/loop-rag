@@ -6,9 +6,9 @@
  * because the unique index `chunks_document_id_index(document_id, index)`
  * guarantees ordering + uniqueness per document.
  */
-import { chunks, embeddings } from 'looprag/vectorstore';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { chunks, embeddings } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import type {

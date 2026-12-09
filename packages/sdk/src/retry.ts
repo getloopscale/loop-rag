@@ -1,5 +1,5 @@
 /**
- * Retry policy for `looprag-sdk` (plan r4-sdk-typescript T1.4, ADR D4).
+ * Retry policy for `looprag` (plan r4-sdk-typescript T1.4, ADR D4).
  *
  * Retries 429/5xx/connection errors with exponential backoff + jitter, honoring
  * `Retry-After`. `sleep` and `random` are injectable so tests are deterministic

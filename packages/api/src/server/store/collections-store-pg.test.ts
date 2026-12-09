@@ -11,7 +11,7 @@
  * helpers' exact-match reversal contract; the integration suite
  * proves the helpers wire correctly into actual Drizzle queries.
  */
-import type { collections } from 'looprag/vectorstore';
+import type { collections } from 'looprag-core/vectorstore';
 import { describe, expect, it } from 'vitest';
 
 import { _mapRow, _synthesizeName } from './collections-store-pg.js';

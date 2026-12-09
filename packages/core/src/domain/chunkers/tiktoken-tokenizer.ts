@@ -11,7 +11,7 @@
  * needs a future honest update.
  *
  * **Consumer bundler hazard (EC-9 / DOCUMENT):** downstream consumers
- * bundling `looprag/chunkers` for Vite need `vite-plugin-wasm` +
+ * bundling `looprag-core/chunkers` for Vite need `vite-plugin-wasm` +
  * `vite-plugin-top-level-await`; Next.js needs `experiments.asyncWebAssembly`
  * in `next.config.js`. See https://github.com/dqbd/tiktoken#bundler-setup.
  * Node 20+ server consumers work out-of-the-box.

@@ -1,5 +1,5 @@
 /**
- * Public chunker contract for `looprag/chunkers`.
+ * Public chunker contract for `looprag-core/chunkers`.
  *
  * Per plan r1-2-chunkers v1.1 ADRs:
  *  - D1 (single `Chunker<TIn>` interface + 2 factory functions)

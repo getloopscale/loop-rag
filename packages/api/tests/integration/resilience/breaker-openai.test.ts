@@ -31,10 +31,10 @@
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { createStubEmbedder } from 'looprag/embedders';
-import { createOpenAILlmProvider, type OpenAIChatClient } from 'looprag/llm-providers';
-import { BreakerOpenError } from 'looprag/resilience';
-import { createVectorRetriever } from 'looprag/retrievers';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import { createOpenAILlmProvider, type OpenAIChatClient } from 'looprag-core/llm-providers';
+import { BreakerOpenError } from 'looprag-core/resilience';
+import { createVectorRetriever } from 'looprag-core/retrievers';
 
 import { createBreakerRegistry } from '../../../src/server/resilience/breaker-registry.js';
 import { createExternalCallRecorder } from '../../../src/server/resilience/external-call-metrics.js';

@@ -10,7 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createServer } from 'looprag-mcp/server';
-import type { RagClient } from 'looprag-sdk';
+import type { RagClient } from 'looprag';
 
 export interface McpInvoker {
   /** Perform a real MCP tool call over the in-memory transport. */

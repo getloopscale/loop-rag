@@ -29,10 +29,10 @@
  * Per plan ADR D6 the helper is ≤ 30 LoC pure selection — no logging,
  * no side-effects. Callers add observability at their own layer.
  */
-import { createCohereEmbedder, createOpenAIEmbedder, createStubEmbedder } from 'looprag/embedders';
-import type { Embedder } from 'looprag/embedders';
-import type { BreakerRegistry } from 'looprag/resilience';
 import { DEFAULT_EMBEDDING_DIM } from 'looprag-contract/_shared';
+import { createCohereEmbedder, createOpenAIEmbedder, createStubEmbedder } from 'looprag-core/embedders';
+import type { Embedder } from 'looprag-core/embedders';
+import type { BreakerRegistry } from 'looprag-core/resilience';
 
 export interface SelectEmbedderOptions {
   /** Explicit embedder injection (test seam). Wins over env-based pick. */

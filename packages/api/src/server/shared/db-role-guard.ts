@@ -17,7 +17,7 @@
  * a silent data loss. This reads the catalog (`rolsuper`, `rolbypassrls`, membership); it
  * does not prove each policy is right — the RLS integration tests do that.
  */
-import { REQUEST_ROLE, WORKER_ROLE } from 'looprag/migrator';
+import { REQUEST_ROLE, WORKER_ROLE } from 'looprag-core/migrator';
 import type { Pool } from 'pg';
 
 /** A boot refusal: the connection's role contradicts the process's isolation contract. */

@@ -5,10 +5,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createStubEmbedder } from 'looprag/embedders';
-import type { Pipeline } from 'looprag/pipeline';
+import { createStubEmbedder } from 'looprag-core/embedders';
+import type { Pipeline } from 'looprag-core/pipeline';
 import type { Answer } from 'looprag-contract/answer';
-import type { Retriever } from 'looprag/retrievers';
+import type { Retriever } from 'looprag-core/retrievers';
 
 import { createApp } from '../../src/server/app.js';
 import { pumpAnswerStream, type AnswerStreamRequest, type SSEWriter } from '../../src/server/handlers/answers-stream.js';

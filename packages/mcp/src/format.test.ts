@@ -1,4 +1,4 @@
-import type { Citation, RetrievalResponse, ScoredChunk } from 'looprag-sdk';
+import type { Citation, RetrievalResponse, ScoredChunk } from 'looprag';
 import { describe, expect, it } from 'vitest';
 
 import { type AnswerLike, formatAnswer, formatRetrieval } from './format.js';

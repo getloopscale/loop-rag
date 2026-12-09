@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { QueryRewriter } from 'looprag/query-rewriter';
-import type { LlmProvider, LlmResponse } from 'looprag/llm-providers';
+import type { QueryRewriter } from 'looprag-core/query-rewriter';
+import type { LlmProvider, LlmResponse } from 'looprag-core/llm-providers';
 
 import { selectQueryRewriter } from './query-rewriter-selection.js';
 

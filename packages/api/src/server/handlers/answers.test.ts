@@ -12,9 +12,9 @@
  * `withLazyClientSignal` below.
  */
 import type { Answer } from 'looprag-contract/answer';
-import { LlmProviderError } from 'looprag/llm-providers';
-import { PipelineError } from 'looprag/pipeline';
-import type { Pipeline } from 'looprag/pipeline';
+import { LlmProviderError } from 'looprag-core/llm-providers';
+import { PipelineError } from 'looprag-core/pipeline';
+import type { Pipeline } from 'looprag-core/pipeline';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../app.js';

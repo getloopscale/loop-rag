@@ -1,5 +1,5 @@
 /**
- * Regression baseline diff for `looprag/eval` (eval-harness-live-wiring, ADR D2).
+ * Regression baseline diff for `looprag-core/eval` (eval-harness-live-wiring, ADR D2).
  *
  * Pure + deterministic: NO file I/O (the runner owns read/write). Compares a
  * current `EvalReport` to a prior one per config+metric; a metric that dropped

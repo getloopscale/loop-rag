@@ -14,12 +14,12 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Embedder } from 'looprag-core/embedders';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { parseLimit } from '../shared/parse-limit.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
-import type { Embedder } from 'looprag/embedders';
 
 const ChunkResponseSchema = z.object({
   id: z.string(),

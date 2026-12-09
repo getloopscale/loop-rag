@@ -4,11 +4,11 @@
  * Plan: knowledge-base/plans/r4-api-answers-plan.md v1.2 § T4.1
  * Mirrors the contract pattern used by selectEmbedder (rc.13).
  */
-import { BreakerOpenError, UNKNOWN_WORKSPACE } from 'looprag/resilience';
-import type { BreakerRegistry, CircuitBreaker } from 'looprag/resilience';
+import { BreakerOpenError, UNKNOWN_WORKSPACE } from 'looprag-core/resilience';
+import type { BreakerRegistry, CircuitBreaker } from 'looprag-core/resilience';
 import { describe, expect, it } from 'vitest';
 
-import { createStubLlmProvider } from 'looprag/llm-providers';
+import { createStubLlmProvider } from 'looprag-core/llm-providers';
 
 import { selectLlmProvider } from './llm-provider-selection.js';
 

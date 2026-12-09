@@ -19,7 +19,7 @@ import {
   tenantScopedPool,
   withWorkspaceScope,
   WorkspaceScopeError,
-} from 'looprag/tenant-isolation';
+} from 'looprag-core/tenant-isolation';
 import pg from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 

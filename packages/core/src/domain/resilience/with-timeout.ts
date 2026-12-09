@@ -15,7 +15,7 @@
  * review round — and the record says which was true when.
  *
  * Why not `AbortSignal.any([caller, AbortSignal.timeout(ms)])`, which is stdlib (rung 2)
- * and IS what `looprag-sdk` uses: `AbortSignal.timeout` cannot be cancelled. Its
+ * and IS what `looprag` uses: `AbortSignal.timeout` cannot be cancelled. Its
  * timer is unref'd, so it never holds the event loop open — that is why the SDK can use
  * it freely — but the closure is retained until it fires. On a server bounding a
  * multi-minute call at request concurrency, that is `RPS × timeoutMs` live timers at

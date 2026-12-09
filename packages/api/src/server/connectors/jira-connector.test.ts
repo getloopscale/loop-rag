@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 import { AtlassianApiError } from './atlassian-error.js';
 import { type JiraClient, type JiraIssueRef, type JiraIssueContent } from './jira-client.js';

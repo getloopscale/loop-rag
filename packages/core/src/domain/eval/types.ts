@@ -1,5 +1,5 @@
 /**
- * Evaluation harness types for `looprag/eval` (M2 eval-harness).
+ * Evaluation harness types for `looprag-core/eval` (M2 eval-harness).
  *
  * Pure-domain measurement surface: an `EvalConfig` injects a `retrieve` (and
  * optional `answer`) fn; `runEvaluation` scores each config over a gold-labeled

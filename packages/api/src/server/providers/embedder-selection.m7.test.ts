@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('looprag/embedders', () => ({
+vi.mock('looprag-core/embedders', () => ({
   createCohereEmbedder: vi.fn(() => ({ tag: 'cohere', provider: 'cohere', model: 'x', embed: vi.fn(), embedBatch: vi.fn() })),
   createOpenAIEmbedder: vi.fn(() => ({ tag: 'openai', provider: 'openai', model: 'x', embed: vi.fn(), embedBatch: vi.fn() })),
   createStubEmbedder: vi.fn(() => ({ tag: 'stub', provider: 'stub', model: 'stub', embed: vi.fn(), embedBatch: vi.fn() })),

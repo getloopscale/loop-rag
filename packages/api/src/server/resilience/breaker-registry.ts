@@ -44,8 +44,8 @@
  * replica forms its own opinion, and a restart forgets — is recorded in the plan's
  * Drawbacks with the metric that would detect it.
  */
-import type { BreakerRegistry as BreakerRegistryPort, CircuitBreaker } from 'looprag/resilience';
-import { classifyExternalFailure } from 'looprag/resilience';
+import type { BreakerRegistry as BreakerRegistryPort, CircuitBreaker } from 'looprag-core/resilience';
+import { classifyExternalFailure } from 'looprag-core/resilience';
 
 import { createCockatielBreaker } from './cockatiel-breaker.js';
 import type { ExternalCallRecorder } from './external-call-metrics.js';
@@ -60,7 +60,7 @@ import type { ExternalCallRecorder } from './external-call-metrics.js';
  * literal — the core provider to resolve the key, this registry to bound it — and two
  * copies would drift into two circuits that never meet.
  */
-export { UNKNOWN_WORKSPACE } from 'looprag/resilience';
+export { UNKNOWN_WORKSPACE } from 'looprag-core/resilience';
 
 export interface BreakerRegistry extends BreakerRegistryPort {
   /** The SAME instance for the same key — state is shared, which is the whole point. */

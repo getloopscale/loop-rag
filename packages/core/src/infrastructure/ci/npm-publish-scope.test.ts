@@ -20,7 +20,7 @@ import { parseYamlSafely } from '../../domain/yaml/safe-yaml.js';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../..');
 const PUBLISH_NPM = join(REPO_ROOT, '.github/workflows/publish-npm.yml');
-const PUBLIC_PACKAGES = ['looprag-contract', 'looprag-sdk', 'looprag-mcp'];
+const PUBLIC_PACKAGES = ['looprag-contract', 'looprag', 'looprag-mcp'];
 
 interface Manifest {
   readonly name: string;
@@ -54,7 +54,7 @@ function publishJob(): PublishWorkflow['jobs']['publish'] {
 
 describe('npm publish scope', () => {
   it('keeps the server package private', () => {
-    const server = workspaceManifests().find((m) => m.name === 'looprag');
+    const server = workspaceManifests().find((m) => m.name === 'looprag-core');
     expect(server?.private).toBe(true);
   });
 
@@ -66,7 +66,7 @@ describe('npm publish scope', () => {
 
   it('gives no publishable package a dependency on the server package', () => {
     for (const m of workspaceManifests().filter((x) => x.private !== true)) {
-      expect(m.dependencies?.['looprag'], m.name).toBeUndefined();
+      expect(m.dependencies?.['looprag-core'], m.name).toBeUndefined();
     }
   });
 

@@ -8,7 +8,7 @@
  * header lines + body; an HTML body is converted to text via the existing `fileToText`
  * (the text/html loader), matching how every other connector normalizes content.
  */
-import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag/connectors';
+import type { Connector, DiscoverResult, SourceContent, SourceRef } from 'looprag-core/connectors';
 
 import { fileToText } from '../ingest/file-to-text.js';
 

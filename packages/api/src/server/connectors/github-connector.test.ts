@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SourceRef } from 'looprag/connectors';
+import type { SourceRef } from 'looprag-core/connectors';
 
 import { createGithubConnector, parseGithubConfig, serializeGithubConfig, GithubApiError, type GithubClient } from './github-connector.js';
 

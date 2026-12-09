@@ -7,14 +7,14 @@ import {
   ParamBuilder,
   composeFilter,
   createVectorRetriever,
-} from 'looprag/retrievers';
+} from 'looprag-core/retrievers';
 import type {
   ComposedFilter,
   Retriever,
   VectorRetrieverOptions,
-} from 'looprag/retrievers';
+} from 'looprag-core/retrievers';
 
-describe('looprag/retrievers subpath barrel (T3.1)', () => {
+describe('looprag-core/retrievers subpath barrel (T3.1)', () => {
   it('exposes the factory function', () => {
     expect(typeof createVectorRetriever).toBe('function');
   });

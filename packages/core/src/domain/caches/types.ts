@@ -1,5 +1,5 @@
 /**
- * Public cache contract for `looprag/caches`.
+ * Public cache contract for `looprag-core/caches`.
  *
  * Per plan cache-layer (M9) ADR D1: a minimal 3-method async `Cache` port
  * (DIP) with a workspace-scoped `ns` namespace, mirroring the shape of

@@ -1,5 +1,5 @@
 /**
- * SDK-facing types for `looprag-sdk`. Shapes mirror the LIVE `packages/api`
+ * SDK-facing types for `looprag`. Shapes mirror the LIVE `packages/api`
  * HTTP handlers (NOT the core library/pipeline contracts — those differ from the
  * wire format). Core contract types that DO match the wire are re-exported via
  * `import type` (erased at build → zero runtime deps).

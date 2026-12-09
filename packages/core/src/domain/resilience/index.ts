@@ -1,5 +1,5 @@
 /**
- * `looprag/resilience` — the domain-owned resilience substrate (v9-M3).
+ * `looprag-core/resilience` — the domain-owned resilience substrate (v9-M3).
  *
  * Everything here is PURE and imports NOTHING outside this directory. That constraint
  * is load-bearing in two directions:
@@ -7,7 +7,7 @@
  *     implementation stays in the private `looprag-api` (`architecture.md § 2` —
  *     the domain declares the contract, the adapter satisfies it);
  *   - the published `looprag` manifest gains no runtime dependency, so
- *     `pnpm --filter looprag test:deps` stays green.
+ *     `pnpm --filter looprag-core test:deps` stays green.
  */
 export {
   classifyExternalFailure,

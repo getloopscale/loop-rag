@@ -1,5 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { RagClient } from 'looprag-sdk';
+import type { RagClient } from 'looprag';
 import { describe, expect, it } from 'vitest';
 
 import { createServer, SERVER_NAME } from './server.js';

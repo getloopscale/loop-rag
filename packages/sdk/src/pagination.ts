@@ -1,5 +1,5 @@
 /**
- * Cursor auto-pagination for `looprag-sdk` (plan r4-sdk-typescript T2.1, ADR D6).
+ * Cursor auto-pagination for `looprag` (plan r4-sdk-typescript T2.1, ADR D6).
  *
  * `CursorPage<T>` implements `AsyncIterable<T>`: `for await (const x of page)`
  * yields every item across pages, auto-fetching the next via `next_cursor` until

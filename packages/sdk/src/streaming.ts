@@ -1,5 +1,5 @@
 /**
- * SSE streaming for `looprag-sdk` (plan r4-sdk-typescript T3.1, ADR D5).
+ * SSE streaming for `looprag` (plan r4-sdk-typescript T3.1, ADR D5).
  *
  * Parses the API's `event: delta|citations|done|error` framing (rc.33
  * `/v1/answers/stream`) into a typed `AsyncIterable<AnswerDelta>`. Terminates on

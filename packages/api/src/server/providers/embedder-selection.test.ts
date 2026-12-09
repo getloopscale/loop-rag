@@ -7,8 +7,8 @@
  * breaker is installed, tested and inert on the ingest path — and every unit test in
  * `openai-embedder.test.ts` / `cohere-embedder.test.ts` would still be green.
  */
-import { BreakerOpenError, UNKNOWN_WORKSPACE } from 'looprag/resilience';
-import type { BreakerRegistry, CircuitBreaker } from 'looprag/resilience';
+import { BreakerOpenError, UNKNOWN_WORKSPACE } from 'looprag-core/resilience';
+import type { BreakerRegistry, CircuitBreaker } from 'looprag-core/resilience';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { selectEmbedder } from './embedder-selection.js';
