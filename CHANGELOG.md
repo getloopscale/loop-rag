@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.95] - 2026-12-09
+
 ### Changed
 
 - The SDK is published as `looprag` (it was `looprag-sdk`, never published). The private server core that held the bare name is now `looprag-core`, so `looprag-mcp` depends on `looprag` and the core stays out of every public dependency tree.
