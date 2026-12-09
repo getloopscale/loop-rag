@@ -27,7 +27,7 @@ describe('schema validation errors', () => {
     expect(body.error).toBe('validation_error');
     expect(body.details.formErrors).toEqual([]);
     expect(Object.keys(body.details.fieldErrors)).toEqual(['name']);
-    expect(body.details.fieldErrors.name?.length).toBe(1);
-    expect(typeof body.details.fieldErrors.name?.[0]).toBe('string');
+    expect(body.details.fieldErrors['name']?.length).toBe(1);
+    expect(typeof body.details.fieldErrors['name']?.[0]).toBe('string');
   });
 });
