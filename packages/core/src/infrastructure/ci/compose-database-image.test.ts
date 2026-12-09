@@ -22,7 +22,7 @@ interface Compose {
 
 describe("docker-compose.yaml database image", () => {
   const compose = parseYamlSafely(readFileSync(COMPOSE, "utf8")) as Compose;
-  const image = compose.services.pgvector?.image ?? "";
+  const image = compose.services['pgvector']?.image ?? "";
 
   it("pulls the database image under its published name, loopdb, at a pinned version", () => {
     expect(image).toMatch(/^ghcr\.io\/getloopscale\/loopdb:\d+\.\d+\.\d+$/);
