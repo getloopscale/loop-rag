@@ -2,7 +2,6 @@ import {
   createRecursiveCharacterChunker,
   createTiktokenTokenizer,
 } from 'looprag/chunkers';
-import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
 /**
  * Composition root helper — wires real lib stage closures (R1.1 loader +
  * R1.2 chunker + R1.3 embedder + R1.4 storage) into a single
@@ -34,6 +33,7 @@ import {
   type ParsedDoc,
 } from 'looprag/pipeline';
 import { withTimeout, type BreakerRegistry } from 'looprag/resilience';
+import { DEFAULT_EMBEDDING_DIM } from 'looprag-contract/_shared';
 import type { Pool } from 'pg';
 
 import type { IngestStage } from './server/ingest/ingest-state-machine.js';

@@ -51,18 +51,18 @@ describe('scratch-directory isolation — THE gate', () => {
 });
 
 describe('tarball discovery', () => {
-  it('takes the emitted filename from pnpm pack stdout for a scoped package', () => {
-    // Scoped names are mangled (looprag -> getloopscale-rag-0.0.0-rc.0.tgz), so
-    // reconstructing `name-version.tgz` produces a path that does not exist.
-    const stdout = '/repo/packages/core/getloopscale-rag-0.0.0-rc.0.tgz\n';
+  it('takes the emitted filename from pnpm pack stdout for a package', () => {
+    // The tarball is named after the package (looprag -> looprag-0.0.0-rc.0.tgz). The script
+    // reads the path pnpm prints, whatever the name turns out to be.
+    const stdout = '/repo/packages/core/looprag-0.0.0-rc.0.tgz\n';
 
-    expect(parseTarballPath(stdout)).toBe('/repo/packages/core/getloopscale-rag-0.0.0-rc.0.tgz');
+    expect(parseTarballPath(stdout)).toBe('/repo/packages/core/looprag-0.0.0-rc.0.tgz');
   });
 
   it('ignores progress noise and returns the last .tgz line', () => {
-    const stdout = 'Progress: resolved 1\nsomething else\n/repo/packages/sdk/getloopscale-rag-sdk-1.0.0.tgz\n';
+    const stdout = 'Progress: resolved 1\nsomething else\n/repo/packages/sdk/looprag-sdk-1.0.0.tgz\n';
 
-    expect(parseTarballPath(stdout)).toBe('/repo/packages/sdk/getloopscale-rag-sdk-1.0.0.tgz');
+    expect(parseTarballPath(stdout)).toBe('/repo/packages/sdk/looprag-sdk-1.0.0.tgz');
   });
 
   it('throws when pnpm pack emitted no tarball', () => {
@@ -88,7 +88,7 @@ describe('workspace-protocol guard (E2 masking regression)', () => {
     const path = manifestDir({ name: 'looprag-sdk', dependencies: { 'looprag': 'workspace:*' } });
 
     expect(() => assertNoWorkspaceSpecifier(path)).toThrowError(PackSmokeError);
-    expect(() => assertNoWorkspaceSpecifier(path)).toThrowError(/loopscale\/rag/u);
+    expect(() => assertNoWorkspaceSpecifier(path)).toThrowError(/dependencies\.looprag/u);
   });
 
   it('passes on a manifest whose specifier was rewritten to a concrete version', () => {
@@ -103,7 +103,7 @@ describe('scenario table', () => {
 
   it('covers two tiers for each of the three publishable packages', () => {
     expect(table).toHaveLength(6);
-    for (const pkg of ['looprag', 'looprag-sdk', 'looprag-mcp']) {
+    for (const pkg of ['looprag-contract', 'looprag-sdk', 'looprag-mcp']) {
       const tiers = table.filter((s) => s.pkg === pkg).map((s) => s.tier).sort();
       expect(tiers).toEqual([1, 2]);
     }
@@ -114,16 +114,6 @@ describe('scenario table', () => {
     for (const s of table.filter((x) => x.tier === 2)) expect(s.deep).toBe(true);
   });
 
-  it('runs the core scenarios under a TypeScript harness, never bare node (EC-4)', () => {
-    // looprag ships .ts source and its exports `default` conditions target .ts
-    // files, which Node refuses to load from node_modules. A bare `node -e "import
-    // 'looprag'"` is unsatisfiable BY DESIGN and would make the gate permanently
-    // red for a non-defect.
-    for (const s of table.filter((x) => x.pkg === 'looprag')) {
-      expect(['tsc', 'tsx']).toContain(s.harness);
-    }
-  });
-
   it('never imports the MCP entry module (EC-3)', () => {
     // packages/mcp/src/index.ts calls main() at import and holds stdin open via
     // StdioServerTransport; importing it would hang the harness until the job timeout,
@@ -132,7 +122,7 @@ describe('scenario table', () => {
     // The invariant is 'never IMPORT the entry module'. A quoted occurrence in a
     // value comparison (SERVER_NAME !== 'looprag-mcp') is harmless — an earlier,
     // looser regex flagged exactly that, which is a false positive, not a defect.
-    for (const s of mcp) expect(s.code ?? '').not.toMatch(/from\s+['"]loopscale\/rag-mcp['"]/u);
+    for (const s of mcp) expect(s.code ?? '').not.toMatch(/from\s+['"]looprag-mcp['"]/u);
     expect(mcp.find((s) => s.tier === 1)?.code).toContain('looprag-mcp/server');
     expect(mcp.find((s) => s.tier === 2)?.harness).toBe('spawn');
   });

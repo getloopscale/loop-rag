@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createLlmGrader } from '../../../src/domain/graders/llm-grader.js';
 import { createAnthropicLlmProvider } from '../../../src/domain/llm-providers/anthropic-llm-provider.js';
-import type { ScoredChunk } from '../../../src/contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 const chunk = (text: string): ScoredChunk => ({
   // `content_type` e obrigatorio em `ScoredChunk` e este fixture o omitia — o typecheck

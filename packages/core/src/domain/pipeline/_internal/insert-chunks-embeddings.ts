@@ -18,9 +18,9 @@
  *      mid-stage (concurrent DELETE handler atomic transition)
  */
 
+import { makeId } from 'looprag-contract/_shared';
 import type { PoolClient } from 'pg';
 
-import { makeId } from '../../../contract/_shared/id.js';
 import type { ChunkedFragment } from '../../chunkers/types.js';
 
 export async function insertChunksAndEmbeddings(

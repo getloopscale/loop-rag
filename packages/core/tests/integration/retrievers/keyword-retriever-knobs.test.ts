@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 
 import { createKeywordRetriever } from '../../../src/domain/retrievers/keyword-retriever.js';
 import { RetrieverError } from '../../../src/domain/retrievers/types.js';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
 /** Stub pool — should never be queried when the guard fires. */
 function fakePool(): Pool {

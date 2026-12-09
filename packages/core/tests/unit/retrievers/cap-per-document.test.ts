@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { capChunksPerDocument } from '../../../src/domain/retrievers/_internal/cap-per-document.js';
-import type { ScoredChunk } from '../../../src/contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 /** Minimal ScoredChunk factory for the pure-cap unit (M10 T1.1). */
 function chunk(id: string, documentId: string, score: number): ScoredChunk {

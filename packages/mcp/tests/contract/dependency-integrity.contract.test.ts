@@ -132,7 +132,7 @@ describe('package topology — mcp keeps `mcp -> sdk` as its only edge (T1.1)', 
     // Routing the single core import through the SDK keeps MCP's dependency graph at
     // one edge — the topology ROADMAP-v9 § M0 Top risks explicitly asks us to preserve.
     const offenders = sourceFiles(join(MCP_ROOT, 'src')).filter((file) =>
-      /from\s+['"]loopscale\/rag(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
+      /from\s+['"]looprag(\/[^'"]*)?['"]/u.test(readFileSync(file, 'utf8')),
     );
 
     expect(offenders).toEqual([]);
@@ -189,7 +189,7 @@ describe('cross-surface registry parity — enum, SDK re-export, MCP tool schema
    * itself, since the schema is built from that very array.
    */
   function providersInCoreEnum(): string[] {
-    const file = join(REPO_ROOT, 'packages/core/src/contract/connector/connect-params.ts');
+    const file = join(REPO_ROOT, 'packages/contract/src/connector/connect-params.ts');
     const text = readFileSync(file, 'utf8');
     const block = text.slice(text.indexOf('export const CONNECTOR_PROVIDERS'), text.indexOf('] as const;'));
     return [...block.matchAll(/^\s*'([a-z0-9-]+)',/gmu)].map((m) => m[1] ?? '').sort();
@@ -293,7 +293,7 @@ describe('publishing from a developer machine is blocked by default (T3.2 / ADR 
 });
 
 describe('the optional-dependency decision is recorded, not just executed (T4.1)', () => {
-  const ADR = join(REPO_ROOT, '.claude/knowledge-base/adrs/0007-contrato-de-optional-dependencies.md');
+  const ADR = join(REPO_ROOT, 'docs/adrs/0007-contrato-de-optional-dependencies.md');
   const DRAFT = join(REPO_ROOT, 'system-design-output/adr/0012-contrato-de-optional-dependencies.md');
 
   it('publishes ADR 0007 with the frontmatter its siblings use', () => {

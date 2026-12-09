@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Pool, QueryResult, QueryResultRow } from 'pg';
 
-import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/domain/retrievers/vector-retriever.js';
+import {
+  createVectorRetriever,
+  EMBEDDINGS_DIM,
+  EXACT_SCOPE_MAX_CHUNKS,
+} from '../../../src/domain/retrievers/vector-retriever.js';
 import { RetrieverError } from '../../../src/domain/retrievers/types.js';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import type { Embedder } from '../../../src/domain/embedders/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
@@ -30,6 +34,13 @@ type FakePoolHandler = (sql: string, params: unknown[]) => unknown[];
 
 function fakePool(handler: FakePoolHandler): Pool {
   const query = vi.fn(async (sql: string, params: unknown[]) => {
+      // The retriever first asks how large the scope is. These tests are about the
+      // statement that goes through the index, so the probe answers a scope above the
+      // bound of the exact ranking and the handler sees only the retrieval.
+      if (sql.includes('AS scope_chunks')) {
+        const probe = [{ scope_chunks: String(EXACT_SCOPE_MAX_CHUNKS + 1) }];
+        return { rows: probe, rowCount: 1, command: 'SELECT', oid: 0, fields: [] } satisfies QueryResult<QueryResultRow>;
+      }
       // `satisfies QueryResult<QueryResultRow>` exige linhas tipadas; o handler do fake
       // devolve `unknown[]`. O cast e do DUBLE de teste, nao da producao (#139).
       const rows = handler(sql, params) as QueryResultRow[];

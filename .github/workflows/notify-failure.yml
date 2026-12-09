@@ -6,8 +6,8 @@
 # possivel. No loopmem isso conviveu com 390 runs falhos na janela e taxa de re-run de
 # 0,77% — qualquer acknowledgement dependeu de um humano escolher olhar.
 #
-# O caso concreto e recente aqui: o `dev-version-drift.yml` DETECTA drift do dev host e nao
-# avisa ninguem — falha o run e escreve no summary. Sem este workflow, o sinal nao existe.
+# A workflow that only fails its own run and writes a summary tells no one; without this
+# workflow, that signal does not exist.
 #
 # POR QUE ISSUE E NAO WEBHOOK: issue nao exige integracao externa, nao guarda segredo, e deixa
 # rastro no proprio repositorio — que e onde a correcao vai acontecer. Slack/PagerDuty sao
@@ -16,9 +16,8 @@
 #
 # `workflow_run`, assim como `schedule`, e avaliado apenas na definicao que existe na default
 # branch — enquanto este arquivo estiver so em `workspace`/`develop`, ele NAO roda e nao avisa
-# nada. Nao e teoria: foi exatamente o defeito que o `/review` deste ciclo encontrou no
-# `dev-version-drift.yml`, classificado como HIGH, porque dois documentos ja afirmavam que
-# aquele gate estava cobrindo algo enquanto ele estava inerte.
+# nada. A scheduled workflow had exactly this defect: two documents said it was covering
+# something while it was inert.
 #
 # Ate a promocao chegar em `main`, considere esta cobertura INEXISTENTE.
 name: notify-failure
@@ -27,7 +26,7 @@ on:
   workflow_run:
     # Os workflows cuja falha alguem precisa VER. `actionlint` fica de fora de proposito: ele
     # falha no PR, onde ja e visivel, e nao roda desacompanhado.
-    workflows: ["CI", "Integration (Postgres)", "Security SAST", "publish", "publish-npm", "dev version drift"]
+    workflows: ["CI", "Integration (Postgres)", "Security SAST", "publish", "publish-npm"]
     types: [completed]
 
 permissions:
@@ -45,7 +44,10 @@ jobs:
     # `workflow_run` dispara em TODA conclusao, inclusive sucesso e cancelamento. Cancelamento e
     # comportamento normal do `concurrency` (o PR cancela o push do mesmo commit) — abrir issue
     # nisso seria fabricar ruido.
-    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    # GitHub only (#291). The script files the issue with the GitHub search and issues APIs; the
+    # company forge answers the search with 404, its workflow_run payload has no name, and the
+    # issue would land in the mirror instead of the GitHub tracker.
+    if: ${{ github.server_url == 'https://github.com' && github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

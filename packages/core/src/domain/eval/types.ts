@@ -6,7 +6,8 @@
  * `EvalDataset` and reports recall@k / MRR / faithfulness per config (DIP — the
  * retriever/answerer/grader are injected, so CI runs deterministic stubs).
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
 import type { Grader } from '../graders/types.js';
 
 /** One gold-labeled evaluation case. */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import { createStubGrader } from '../../graders/stub-grader.js';
 import { createStubQueryRewriter } from '../../query-rewriter/index.js';
 import { createStubWebSearch } from '../../web-search/index.js';

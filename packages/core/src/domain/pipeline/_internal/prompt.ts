@@ -14,7 +14,8 @@
  *    in answer.ts (T3.4).
  */
 
-import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
 import type { Message } from '../../llm-providers/types.js';
 
 import { formatChunksForPrompt, type FormattedChunks } from './citations.js';

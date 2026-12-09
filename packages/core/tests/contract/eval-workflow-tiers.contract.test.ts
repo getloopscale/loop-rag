@@ -72,6 +72,6 @@ describe('separação de tiers do eval.yml (M10 T4.1, ADR D5)', () => {
 
     // Sem isto, o golden set versionado poderia apodrecer sem ninguém notar até a próxima
     // medição — e a próxima medição é justamente quando não se quer descobrir isso.
-    expect(det).toMatch(/pnpm --filter loopscale\/rag test/u);
+    expect(det).toMatch(/pnpm --filter looprag test/u);
   });
 });

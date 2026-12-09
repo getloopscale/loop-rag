@@ -32,8 +32,8 @@ import { createStubEmbedder } from 'looprag/embedders';
 import { EmbedderError } from 'looprag/embedders';
 import { RetrieverError, SUPPORTED_OPERATORS } from 'looprag/retrievers';
 import type { Retriever } from 'looprag/retrievers';
-import type { ScoredChunk } from 'looprag/contract/chunk';
-import type { RetrieveParams } from 'looprag/contract/retrieval';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryCollectionsRepository } from '../../src/server/store/collections-store.js';

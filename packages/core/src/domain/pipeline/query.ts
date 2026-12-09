@@ -7,7 +7,7 @@
  * input validation and error layering.
  */
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import { PipelineError } from './types.js';
 import type { PipelineDeps, QueryOptions } from './types.js';

@@ -3,7 +3,7 @@ import type {
   Collection,
   CreateCollectionParams,
   UpdateCollectionParams,
-} from 'looprag/contract/collection';
+} from 'looprag-contract/collection';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';

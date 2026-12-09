@@ -11,11 +11,12 @@
  *    factory precedent.
  */
 
+
+import type { Answer, Confidence } from 'looprag-contract/answer';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
 
-import type { Answer, Confidence } from '../../contract/answer/answer.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Chunker } from '../chunkers/types.js';
 import type { Embedder } from '../embedders/types.js';
 import type { Grader } from '../graders/types.js';

@@ -5,7 +5,7 @@
  * EC-4 idempotency (ON CONFLICT (document_id,index) DO NOTHING), and cascade
  * delete when the parent document is removed. Skips when LOOPRAG_PG_URI absent.
  */
-import type { Element } from 'looprag/contract/element';
+import type { Element } from 'looprag-contract/element';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { createPostgresElementsRepository } from '../../src/server/store/elements-store-pg.js';

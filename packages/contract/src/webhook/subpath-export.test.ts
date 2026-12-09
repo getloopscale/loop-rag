@@ -1,5 +1,5 @@
 /**
- * R4.1.6 T0.1 — regression-pin test for the `looprag/contract/webhook`
+ * R4.1.6 T0.1 — regression-pin test for the `looprag-contract/webhook`
  * subpath export.
  *
  * Plan: knowledge-base/plans/r4-api-webhooks-plan.md v1.1 (SHA 9724c040...)
@@ -28,9 +28,9 @@ import {
   WebhookUrlSchema,
   type WebhookEndpoint,
   type WebhookPayload,
-} from 'looprag/contract/webhook';
+} from 'looprag-contract/webhook';
 
-describe('looprag/contract/webhook subpath (R4.1.6 T0.1)', () => {
+describe('looprag-contract/webhook subpath (R4.1.6 T0.1)', () => {
   it('exports WebhookEndpointSchema as a Zod schema', () => {
     expect(WebhookEndpointSchema).toBeDefined();
     expect(typeof WebhookEndpointSchema.parse).toBe('function');

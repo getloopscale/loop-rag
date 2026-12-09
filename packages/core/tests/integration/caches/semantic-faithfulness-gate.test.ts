@@ -19,7 +19,7 @@ import type { EvalConfig, EvalDataset } from '../../../src/domain/eval/types.js'
 import type { Grader } from '../../../src/domain/graders/types.js';
 import { createMemoryCache } from '../../../src/domain/caches/memory-cache.js';
 import { semanticLookup, semanticNamespace, semanticStore } from '../../../src/domain/caches/semantic-cache.js';
-import type { ScoredChunk } from '../../../src/contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import { describe, expect, it } from 'vitest';
 
 const DELTA = 0;

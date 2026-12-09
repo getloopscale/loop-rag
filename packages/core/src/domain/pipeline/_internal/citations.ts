@@ -20,8 +20,8 @@
  *    verbatim → full Goal SMART gate (c) determinism.
  */
 
-import type { Citation } from '../../../contract/answer/citation.js';
-import type { ScoredChunk } from '../../../contract/chunk/scored-chunk.js';
+import type { Citation } from 'looprag-contract/answer';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 export interface FormattedChunks {
   /** Prompt-ready text — each chunk on its own line, prefixed with

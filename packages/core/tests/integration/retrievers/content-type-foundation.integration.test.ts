@@ -21,9 +21,9 @@ import { createTiktokenTokenizer, createRecursiveCharacterChunker } from 'loopra
 import { createStubLlmProvider } from 'looprag/llm-providers';
 import { createAnswerPipeline, type PipelineDeps } from 'looprag/pipeline';
 import { createVectorRetriever, createKeywordRetriever } from 'looprag/retrievers';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
-import { makeId } from '../../../src/contract/_shared/id.js';
+import { makeId } from 'looprag-contract/_shared';
 import { createOcrLoader } from '../../../src/domain/loaders/ocr-loader.js';
 import { describeIntegration } from '../_helpers/env.js';
 import { ensureHnswIndex, getPool, setupCleanDb } from '../_helpers/db.js';

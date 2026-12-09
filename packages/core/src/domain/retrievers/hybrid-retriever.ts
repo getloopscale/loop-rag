@@ -5,10 +5,11 @@
  * with k=60 (standard constant). Chunks found by only one strategy
  * get half-RRF: 1/(k + rank).
  */
+
+import type { ScoredChunk } from 'looprag-contract/chunk';
+import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
-import type { RetrieveParams } from '../../contract/retrieval/retrieve-params.js';
 import type { Embedder } from '../embedders/types.js';
 import { BreakerOpenError } from '../resilience/circuit-breaker.js';
 

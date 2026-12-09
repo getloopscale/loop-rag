@@ -9,7 +9,7 @@
  * R2.2 resolves question #5 (reranker provider/model/interface).
  */
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 export interface RerankOptions {
   /** Max results to return after reranking. Defaults to input length. */

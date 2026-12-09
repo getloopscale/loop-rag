@@ -7,7 +7,7 @@
  * as an injected map; the returned dispatcher routes by `ElementFormat` and
  * fails loud on an unknown format (Unbreakable Rule 8).
  */
-import type { Element } from '../../contract/element/index.js';
+import type { Element } from 'looprag-contract/element';
 
 /** Supported source formats the extractor dispatch can route to (ADR D6). */
 export type ElementFormat = 'markdown' | 'html' | 'text' | 'pdf';

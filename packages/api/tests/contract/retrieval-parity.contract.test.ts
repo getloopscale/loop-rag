@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RetrieveParamsSchema } from 'looprag/contract/retrieval';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
 import { RetrievalRequestSchema } from '../../src/server/handlers/retrievals.js';
 import { AnswerRequestSchema } from '../../src/server/handlers/answers.js';

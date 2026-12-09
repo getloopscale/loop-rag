@@ -3,7 +3,7 @@
  * verdict with no I/O, so the pipeline self-check is testable without an LLM.
  * Honors the real grader contract: empty chunks → not grounded.
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { Grader } from './types.js';
 

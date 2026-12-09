@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createStubGrader } from '../graders/stub-grader.js';
 import { runEvaluation } from './evaluator.js';
 import type { EvalConfig, EvalDataset } from './types.js';
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 function chunk(id: string, document_id = `doc_${id}`): ScoredChunk {
   return {

@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CONNECTOR_PROVIDERS, ConnectParamsSchema } from 'looprag/contract/connector';
+import { CONNECTOR_PROVIDERS, ConnectParamsSchema } from 'looprag-contract/connector';
 import { describe, expect, it } from 'vitest';
 
 const API_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');

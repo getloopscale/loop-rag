@@ -11,7 +11,7 @@
  * every store with `ws-a` (the wrong tenant) and asserts nothing comes back — and
  * with `ws-b` (the right tenant) and asserts the rows do come back.
  */
-import type { Element } from 'looprag/contract/element';
+import type { Element } from 'looprag-contract/element';
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { createPostgresChunksRepository } from '../../src/server/store/chunks-store-pg.js';

@@ -3,7 +3,7 @@
  * and `'global'` (ADR 0009). Inverts the M22 T0.3 assertions: those two values used
  * to be accepted and then silently answered by vector.
  */
-import { REMOVED_STRATEGY_MESSAGE } from 'looprag/contract/retrieval';
+import { REMOVED_STRATEGY_MESSAGE } from 'looprag-contract/retrieval';
 import { describe, expect, it } from 'vitest';
 
 import { RetrievalRequestSchema, retrievalsRouteDefs } from './retrievals.js';

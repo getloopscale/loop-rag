@@ -5,7 +5,7 @@
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { Embedder } from '../embedders/types.js';
 import { BreakerOpenError } from '../resilience/circuit-breaker.js';
 

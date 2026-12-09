@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createStubEmbedder } from 'looprag/embedders';
 import type { Pipeline } from 'looprag/pipeline';
-import type { Answer } from 'looprag/contract/answer';
+import type { Answer } from 'looprag-contract/answer';
 import type { Retriever } from 'looprag/retrievers';
 
 import { createApp } from '../../src/server/app.js';

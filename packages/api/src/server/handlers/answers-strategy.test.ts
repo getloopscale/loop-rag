@@ -4,7 +4,7 @@
  * discriminates by the three surviving strategies.
  */
 import { answerCacheKey } from 'looprag/caches';
-import { REMOVED_STRATEGY_MESSAGE } from 'looprag/contract/retrieval';
+import { REMOVED_STRATEGY_MESSAGE } from 'looprag-contract/retrieval';
 import { describe, expect, it } from 'vitest';
 
 import { AnswerRequestSchema, answersRouteDefs } from './answers.js';

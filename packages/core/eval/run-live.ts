@@ -15,7 +15,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { RetrieveParamsSchema } from '../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
+
 import { compareToBaseline, parseBaseline, runEvaluation } from '../src/domain/eval/index.js';
 import type { EvalConfig, EvalDataset, EvalReport, MetricThresholds } from '../src/domain/eval/index.js';
 import type { Retriever } from '../src/domain/retrievers/index.js';

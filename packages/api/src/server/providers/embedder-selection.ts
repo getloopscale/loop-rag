@@ -1,4 +1,3 @@
-import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
 /**
  * R4.1.4 /review F-xval-2 + F-dom-dp-4 absorption — shared embedder
  * selection helper used by both `createApp` (HTTP retrieval path) AND
@@ -33,6 +32,7 @@ import { DEFAULT_EMBEDDING_DIM } from 'looprag/contract/_shared';
 import { createCohereEmbedder, createOpenAIEmbedder, createStubEmbedder } from 'looprag/embedders';
 import type { Embedder } from 'looprag/embedders';
 import type { BreakerRegistry } from 'looprag/resilience';
+import { DEFAULT_EMBEDDING_DIM } from 'looprag-contract/_shared';
 
 export interface SelectEmbedderOptions {
   /** Explicit embedder injection (test seam). Wins over env-based pick. */

@@ -11,8 +11,8 @@
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { makeId } from '../../../src/contract/_shared/id.js';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { makeId } from 'looprag-contract/_shared';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import { createKeywordRetriever, createVectorRetriever } from '../../../src/domain/retrievers/index.js';
 import { makeEmbeddingRow } from '../_helpers/factories.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';

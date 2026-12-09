@@ -43,14 +43,11 @@ describe('RagClient construction (T1.1)', () => {
     expect(c.fetch).toBe(globalThis.fetch);
   });
 
-  it('test_package_runtime_dependency_surface_is_exactly_the_core_contract_package', () => {
-    // Was `toEqual({})`. Milestone v9-M0 (ADR D2) deliberately ends the zero-dependency
-    // property: the SDK's published .d.ts reference 8 `looprag/contract/*` subpaths,
-    // measured as 10 x TS2307 in a real consumer (E5), so the declaration is mandatory
-    // for the package to be typecheckable at all. The anti-creep intent of the original
-    // assertion is preserved — and tightened — by pinning the exact expected surface
-    // rather than merely bounding its size.
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['looprag']);
+  it('test_package_runtime_dependency_surface_is_exactly_the_contract_package', () => {
+    // The published .d.ts type-import the `looprag-contract` subpaths, so the SDK needs that
+    // package at install time and nothing else. It used to depend on `looprag`, the server
+    // package, which put the proprietary server source in every SDK install (#285).
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['looprag-contract']);
   });
 });
 

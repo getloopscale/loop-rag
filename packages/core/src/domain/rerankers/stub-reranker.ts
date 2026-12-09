@@ -2,7 +2,7 @@
  * Stub reranker — passthrough for CI/test. Returns chunks in original order
  * with `rerank_score` = `score` (identity mapping).
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { Reranker, RerankOptions } from './types.js';
 

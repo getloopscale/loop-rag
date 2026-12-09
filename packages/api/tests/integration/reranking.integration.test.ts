@@ -7,7 +7,7 @@
  *
  * Gated by LOOPRAG_PG_URI (describeIntegration skips otherwise).
  */
-import type { ScoredChunk } from 'looprag/contract/chunk';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import { createStubEmbedder } from 'looprag/embedders';
 import type { LlmProvider, LlmDelta, Message } from 'looprag/llm-providers';
 import type { Reranker } from 'looprag/rerankers';

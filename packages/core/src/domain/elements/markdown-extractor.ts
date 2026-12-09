@@ -10,13 +10,13 @@
  * Note (EC-7): only top-level nodes are emitted — nested structure (a heading
  * inside a blockquote) is not separately extracted (MVP, KISS).
  */
+import { makeId } from 'looprag-contract/_shared';
+import type { Element, ElementLocation } from 'looprag-contract/element';
 import type { Node, Root, RootContent } from 'mdast';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
-import { makeId } from '../../contract/_shared/index.js';
-import type { Element, ElementLocation } from '../../contract/element/index.js';
 
 import type { ElementExtractor, ElementExtractorInput } from './extractor.js';
 

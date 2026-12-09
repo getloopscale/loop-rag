@@ -8,7 +8,7 @@
  * `kind` + nullable `text` + `location` + an `extra` bag for per-kind fields
  * (level/language/rows/has_header/caption). `recordToElement` rebuilds the union.
  */
-import type { Element, ElementLocation } from 'looprag/contract/element';
+import type { Element, ElementLocation } from 'looprag-contract/element';
 
 /** Flattened storage shape for the `elements` table. */
 export interface ElementRecord {

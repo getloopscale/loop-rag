@@ -16,13 +16,13 @@
  * migration is in backlog slice `r4-api-openapi-public`).
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import {
   CreateWebhookEndpointParamsSchema,
   UpdateWebhookEndpointParamsSchema,
   WebhookEndpointReadSchema,
   WebhookEndpointSchema,
-} from 'looprag/contract/webhook';
-import type { Context } from 'hono';
+} from 'looprag-contract/webhook';
 
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';

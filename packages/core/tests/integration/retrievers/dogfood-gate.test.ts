@@ -27,7 +27,7 @@ import { createVectorRetriever, EMBEDDINGS_DIM } from '../../../src/domain/retri
 import { createStubEmbedder } from '../../../src/domain/embedders/stub-embedder.js';
 import { createOpenAIEmbedder } from '../../../src/domain/embedders/index.js';
 import type { Embedder } from '../../../src/domain/embedders/index.js';
-import { RetrieveParamsSchema } from '../../../src/contract/retrieval/retrieve-params.js';
+import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 import {

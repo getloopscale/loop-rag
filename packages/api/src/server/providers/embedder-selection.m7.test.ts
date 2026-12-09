@@ -9,7 +9,7 @@ vi.mock('looprag/embedders', () => ({
   createOpenAIEmbedder: vi.fn(() => ({ tag: 'openai', provider: 'openai', model: 'x', embed: vi.fn(), embedBatch: vi.fn() })),
   createStubEmbedder: vi.fn(() => ({ tag: 'stub', provider: 'stub', model: 'stub', embed: vi.fn(), embedBatch: vi.fn() })),
 }));
-vi.mock('looprag/contract/_shared', () => ({ DEFAULT_EMBEDDING_DIM: 1536 }));
+vi.mock('looprag-contract/_shared', () => ({ DEFAULT_EMBEDDING_DIM: 1536 }));
 
 import { selectEmbedder } from './embedder-selection.js';
 

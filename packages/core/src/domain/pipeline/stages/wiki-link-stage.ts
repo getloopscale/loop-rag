@@ -40,6 +40,16 @@ interface DocRow {
   readonly metadata: Record<string, unknown> | null;
 }
 
+/**
+ * The page the console writes to keep an empty wiki folder visible (`<folder>/.keep`). It is a
+ * marker, not a page, so it never becomes a graph node.
+ */
+const FOLDER_MARKER = '.keep';
+
+function isFolderMarker(name: string): boolean {
+  return name === FOLDER_MARKER || name.endsWith(`/${FOLDER_MARKER}`);
+}
+
 /** Feed the page + its wikilinks into the graph store. See module doc. */
 export async function wikiLinkStage(
   deps: WikiLinkStageDeps,
@@ -50,7 +60,7 @@ export async function wikiLinkStage(
     [target.doc_id],
   );
   const doc = docRes.rows[0];
-  if (doc === undefined) return { node_count: 0, edge_count: 0 };
+  if (doc === undefined || isFolderMarker(doc.name)) return { node_count: 0, edge_count: 0 };
 
   const pageSlug = slugifyWikiName(doc.name);
   if (pageSlug === '') return { node_count: 0, edge_count: 0 };

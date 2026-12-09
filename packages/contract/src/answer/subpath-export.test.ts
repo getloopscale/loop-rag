@@ -1,5 +1,5 @@
 /**
- * R4.1.5 T1.1 — regression-pin test for the `looprag/contract/answer`
+ * R4.1.5 T1.1 — regression-pin test for the `looprag-contract/answer`
  * subpath export.
  *
  * Plan: knowledge-base/plans/r4-api-answers-plan.md v1.2 (SHA 5eb54183...)
@@ -26,9 +26,9 @@ import {
   type Answer,
   type AnswerStatus,
   type Citation,
-} from 'looprag/contract/answer';
+} from 'looprag-contract/answer';
 
-describe('looprag/contract/answer subpath (R4.1.5 T1.1)', () => {
+describe('looprag-contract/answer subpath (R4.1.5 T1.1)', () => {
   it('exports AnswerSchema as a Zod schema', () => {
     expect(AnswerSchema).toBeDefined();
     expect(typeof AnswerSchema.parse).toBe('function');

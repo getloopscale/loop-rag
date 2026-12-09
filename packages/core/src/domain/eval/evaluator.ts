@@ -13,7 +13,7 @@
  * fixtures incur no LLM cost; a real cost-delta belongs to live-mode wiring
  * (deferred, see the eval-harness plan Drawbacks).
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import { hitRateAtK, mean, meanFaithfulness, mrr, ndcgAtK, precisionAtK, recallAtK } from './metrics.js';
 import type {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ElementSchema } from '../../../src/contract/element/element.js';
-import { makeId } from '../../../src/contract/_shared/id.js';
+import { ElementSchema } from 'looprag-contract/element';
+import { makeId } from 'looprag-contract/_shared';
 
 /**
  * Element integration tests focus on shape round-trip via Zod. The actual

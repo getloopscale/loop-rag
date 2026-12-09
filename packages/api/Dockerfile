@@ -25,12 +25,14 @@ RUN corepack enable
 # The MCP server role (src/mcp.ts, getloopscale/loop-runtime#477) also needs looprag-mcp and
 # looprag-sdk, which — unlike core — are consumed from their compiled dist/.
 COPY pnpm-workspace.yaml pnpm-lock.yaml package.json ./
+COPY packages/contract/package.json ./packages/contract/package.json
 COPY packages/core/package.json ./packages/core/package.json
 COPY packages/sdk/package.json ./packages/sdk/package.json
 COPY packages/mcp/package.json ./packages/mcp/package.json
 COPY packages/api/package.json ./packages/api/package.json
 RUN pnpm install --frozen-lockfile
-# Source (core and api run via tsx — no dist build; sdk and mcp are compiled here).
+# Source (contract, core and api run via tsx — no dist build; sdk and mcp are compiled here).
+COPY packages/contract ./packages/contract
 COPY packages/core ./packages/core
 COPY packages/sdk ./packages/sdk
 COPY packages/mcp ./packages/mcp
@@ -44,9 +46,6 @@ ENV NODE_ENV=production
 # `engines: node >=22.19.0` — on Node 20 it throws `webidl.util.markAsUncloneable is not a
 # function` at import and the worker crash-loops. CI already tests on Node 22; the image
 # must match, or green tests ship a dead container.
-# Patch OS packages (libssl3/libcrypto3 et al.) to clear fixable CVEs the Trivy gate
-# blocks on — the base image lags the alpine security repo between base-image bumps.
-RUN apk upgrade --no-cache
 # The app uses pnpm (via corepack), NEVER npm. Drop the npm CLI that ships in the base
 # image — its vendored deps (tar/sigstore/cross-spawn/glob/minimatch) carry the bulk of
 # the fixable HIGH CVEs the Trivy gate blocks on, and nothing in this image invokes npm.
@@ -54,6 +53,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 RUN corepack enable
 COPY --from=builder /app/pnpm-workspace.yaml /app/pnpm-lock.yaml ./
 COPY --from=builder /app/package.json ./
+COPY --from=builder /app/packages/contract ./packages/contract
 COPY --from=builder /app/packages/core ./packages/core
 COPY --from=builder /app/packages/sdk ./packages/sdk
 COPY --from=builder /app/packages/mcp ./packages/mcp
@@ -72,8 +72,29 @@ RUN corepack disable && rm -rf /usr/local/lib/node_modules/corepack \
       /usr/local/bin/corepack /usr/local/bin/pnpm /usr/local/bin/pnpx \
       /root/.cache/node/corepack
 EXPOSE 8787
+# Provenance for GET /v1/version (packages/api/src/server/handlers/version.ts), passed by
+# .github/workflows/publish.yml. Without it every image answers `dev` and loop-console's status
+# page cannot say which build runs. Local builds keep the sentinels.
+ARG LOOPRAG_VERSION=dev
+ARG LOOPRAG_GIT_SHA=unknown
+ARG LOOPRAG_BUILD_TIME=unknown
+ENV LOOPRAG_VERSION=${LOOPRAG_VERSION} \
+    LOOPRAG_GIT_SHA=${LOOPRAG_GIT_SHA} \
+    LOOPRAG_BUILD_TIME=${LOOPRAG_BUILD_TIME}
+# Patch the Alpine packages (openssl, busybox and the rest) to clear the fixable CVEs the Trivy
+# gate blocks on: the base image lags the Alpine security repository between digest bumps.
+# OS_PATCH_RUN changes on every publish (.github/workflows/publish.yml passes the run id), so
+# this layer never comes from the build cache. Without it BuildKit reused the layer of an older
+# build and shipped packages Alpine had already fixed (#290). It sits last so the pnpm layers
+# above stay cached. Local builds keep the default and may reuse the layer.
+ARG OS_PATCH_RUN=local
+RUN echo "patching OS packages for run ${OS_PATCH_RUN}" && apk upgrade --no-cache
 # Security audit #7 (CWE-250): drop root. node:20-alpine ships a non-root `node` user;
 # 8787 is a non-privileged port.
+# The shared build workflow leaves these to the Dockerfile (getloopscale/loop-runtime#385).
+LABEL org.opencontainers.image.title="looprag" \
+      org.opencontainers.image.description="Document ingestion and cited answers API" \
+      org.opencontainers.image.licenses="LicenseRef-Proprietary"
 USER node
 # Security audit #8 (CKV_DOCKER_2): liveness probe so orchestrators can detect a wedged
 # process instead of routing to a dead container.

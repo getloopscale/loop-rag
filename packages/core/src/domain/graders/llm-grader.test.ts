@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { LlmProvider, LlmResponse, Message } from '../llm-providers/types.js';
 
 import { GraderError } from './types.js';

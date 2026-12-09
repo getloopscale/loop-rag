@@ -3,7 +3,7 @@ import type {
   CreateWebhookEndpointParams,
   UpdateWebhookEndpointParams,
   WebhookEndpoint,
-} from 'looprag/contract/webhook';
+} from 'looprag-contract/webhook';
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';

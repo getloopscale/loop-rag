@@ -1,4 +1,4 @@
-import { makeId } from '../../../src/contract/_shared/id.js';
+import { makeId } from 'looprag-contract/_shared';
 import { stubEmbed, STUB_DIM } from './stub-embedder.js';
 
 const isoNow = (): string => new Date().toISOString();

@@ -9,7 +9,8 @@
  * Prompt adopted verbatim from the discovery blueprint § T3-b
  * (.claude/knowledge-base/references/langgraph/examples/rag/langgraph_self_rag.ipynb).
  */
-import type { ScoredChunk } from '../../contract/chunk/scored-chunk.js';
+import type { ScoredChunk } from 'looprag-contract/chunk';
+
 import type { GenerateOptions, LlmProvider, Message } from '../llm-providers/types.js';
 
 import { GraderError, type GradeOptions, type Grader } from './types.js';
