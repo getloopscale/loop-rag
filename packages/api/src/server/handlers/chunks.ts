@@ -27,7 +27,7 @@ const ChunkResponseSchema = z.object({
   collection_id: z.string(),
   index: z.number().int(),
   text: z.string(),
-  metadata: z.record(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()),
   token_count: z.number().int().nullable(),
   page_number: z.number().int().nullable(),
   section_title: z.string().nullable(),
