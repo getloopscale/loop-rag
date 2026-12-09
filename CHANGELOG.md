@@ -7,7 +7,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
-## [0.0.0-rc.95] - 2026-12-09
+## [0.0.0-rc.95] - 2026-12-08
 
 ### Changed
 
