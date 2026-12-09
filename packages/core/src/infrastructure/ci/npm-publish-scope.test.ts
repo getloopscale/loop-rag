@@ -31,7 +31,9 @@ interface Manifest {
 
 interface PublishWorkflow {
   readonly jobs: {
+    readonly 'guard-release-on-main': { readonly if?: string };
     readonly publish: {
+      readonly if?: string;
       readonly strategy: {
         readonly 'max-parallel'?: number;
         readonly matrix: { readonly pkg: readonly { readonly name: string; readonly dir: string }[] };
@@ -81,5 +83,15 @@ describe('npm publish scope', () => {
     const gate = names.indexOf('Require workspace dependencies on the registry');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(names.indexOf('Publish'));
+  });
+
+  it('publishes only on github.com, where npm trusted publishing can work (#301)', () => {
+    // Trusted publishing trades a GitHub OIDC token for the right to publish. The company forge
+    // has no such token and no npm credential, so on a forge tag the job failed with E404 on the
+    // PUT (runs 2326 and 2379). The guard job stays unconditional; only the job that publishes
+    // is gated, and on the forge it shows as skipped instead of red.
+    const workflow = parseYamlSafely(readFileSync(PUBLISH_NPM, 'utf8')) as PublishWorkflow;
+    expect(workflow.jobs.publish.if).toBe("${{ github.server_url == 'https://github.com' }}");
+    expect(workflow.jobs['guard-release-on-main'].if).toBeUndefined();
   });
 });
