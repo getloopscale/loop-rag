@@ -32,56 +32,17 @@ import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
-import { JOB_NAMES, ensureQueues, resolveQueue } from './server/queue/queue.js';
+import { ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { createJsonLogger } from './server/shared/logger.js';
-import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
-import { createWebhookDeliveryHandler } from './server/webhooks/webhook-delivery-worker.js';
-import { startReconciler, type ReconcilerHandle } from './server/webhooks/webhook-reconciler.js';
-import { createHttpWebhookSender, realClock } from './server/webhooks/webhook-sender.js';
-import { signWebhookBody, verifyWebhookSignature } from './server/webhooks/webhook-signing.js';
+import { redactUri } from './server/shared/redact-uri.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
 
-/**
- * v9-M1 EC-12 — replace the userinfo of any postgres URI with `***` before it reaches a
- * log sink. A dependency's own bootstrap error can embed the connection configuration,
- * and this entrypoint deliberately makes stdout a durable, scraped sink — which would
- * turn a transient stderr trace nobody ingests into a password in the log store.
- */
-/**
- * Credential shapes a connection string can take. Table-driven because the v9-M1
- * /review defeated a single-pattern version 6 times out of 10: it assumed the
- * userinfo held no `@`, stopped at whitespace, and knew only the URI form — so an
- * unencoded `@`, a space in the password, `?password=`, a libpq DSN and a
- * `PGPASSWORD=` prefix all reached the sink intact.
- *
- * EC-12 makes this load-bearing: this milestone routes boot failures through the
- * DURABLE structured logger, so a leak here is a password in the log store, not a
- * transient stderr line nobody ingests.
- */
-const CREDENTIAL_PATTERNS: readonly (readonly [RegExp, string])[] = [
-  // URI userinfo. Anchored on the HOST DELIMITER, not on greed: everything between the
-  // scheme and the LAST `@` that is still followed by a host is userinfo, so an
-  // unencoded `@`, `/` or space inside the password cannot terminate the match early —
-  // while `[^\r\n]` plus the host lookahead keep it from spanning newlines or swallowing
-  // the hostname when a later `@` appears elsewhere on the line (re-review M-7: the
-  // previous `[^/]*@` ate `hostA` out of a two-URI stack frame and collapsed traces).
-  // `[\w+.-]+` covers `postgresql+psycopg2://` and friends.
-  [/([\w+.-]+:\/\/)[^\r\n]*?@(?=[\w.[][^\s@]*(?:[\s/:)\]]|$))/gi, '$1***@'],
-  // `?password=` / `&password=` query parameter.
-  [/([?&]password=)[^&\s]+/gi, '$1***'],
-  // libpq DSN keyword form: `password=secret` outside a URI. No idempotence guard —
-  // `(?!\*\*\*)` was itself a bypass, leaving any value that merely STARTS with `***`
-  // untouched (re-review M-6). Re-redacting an already-redacted value is harmless.
-  [/(\bpassword=)[^\s&]+/gi, '$1***'],
-  // `PGPASSWORD=secret` as an env assignment.
-  [/(\bPGPASSWORD=)[^\s]+/gi, '$1***'],
-];
-
-export const redactUri = (text: string): string =>
-  CREDENTIAL_PATTERNS.reduce((acc, [pattern, replacement]) => acc.replace(pattern, replacement), text);
+// The redaction lives in its own module so `queue.ts` can share it (#202). Re-exported
+// because `mcp.ts`, `migrate.ts` and the tests import it from here.
+export { redactUri };
 
 /** Emitted once at boot when the ephemeral opt-in is honored (ADR 0008 D4). */
 const EPHEMERAL_BANNER =
@@ -121,7 +82,7 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
     return undefined;
   }
   const builder = deps.buildPool ?? ((config) => new Pool(config));
-  return builder({
+  const pool = builder({
     connectionString: pgUri,
     // F-dom-4 absorbed: fail fast on misconfigured URIs (default is
     // unlimited which lets a wrong-port URI hang the first request
@@ -140,6 +101,14 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
     maxLifetimeSeconds: 3_600,
     application_name: 'looprag-api',
   });
+  // #202: node-postgres re-emits the error of an IDLE client on the Pool when its connection
+  // dies outside a query (Postgres restart, failover, pg_terminate_backend). With no listener
+  // that emit throws, and the process dies of an uncaught exception. The pool drops the dead
+  // client on its own and the next checkout opens a fresh one, so logging is all that is left.
+  pool.on('error', (err) => {
+    deps.warn(`[looprag-api] idle client error: ${redactUri(String(err))}`);
+  });
+  return pool;
 }
 
 /* eslint-disable no-console */
@@ -210,11 +179,6 @@ async function bootServer(): Promise<void> {
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
 
-  // r6-api-webhook-outbox: the reconciler handle, set when both a queue and a
-  // pool exist. Stopped FIRST in graceful drain so no re-enqueue races a
-  // stopping queue.
-  let reconciler: ReconcilerHandle | undefined;
-
   // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
   // arriving during pg-boss schema bootstrap calls queue.send on an
   // uninitialised Boss and throws 500. Sequencing the start ensures the
@@ -230,39 +194,9 @@ async function bootServer(): Promise<void> {
     // is preserved: ensureQueues creates the DLQ too.
     await ensureQueues(queue);
 
-    if (pool !== undefined) {
-      const webhookRepo = createPostgresWebhookEndpointsRepository(pool);
-      const sender = createHttpWebhookSender({ fetch: globalThis.fetch });
-      const deliveryHandler = createWebhookDeliveryHandler({
-        repo: webhookRepo,
-        sender,
-        signer: { signWebhookBody, verifyWebhookSignature },
-        clock: realClock,
-      });
-      await queue.work(
-        JOB_NAMES.WEBHOOK_DELIVERY,
-        // F#16: includeMetadata exposes job.retryCount so the delivery worker
-        // records an accurate attempt_count in the audit log on each retry.
-        { pollingIntervalSeconds: 2, includeMetadata: true },
-        deliveryHandler,
-      );
-
-      // r6-api-webhook-outbox: start the orphan-recovery reconciler. Closes the
-      // H1 crash window — re-enqueues webhook_deliveries rows whose original
-      // send never landed. Interval + orphan-age are env-tunable.
-      const reconcileMs = Number(process.env['LOOPRAG_WEBHOOK_RECONCILE_MS'] ?? 30_000);
-      const orphanAgeMs = Number(process.env['LOOPRAG_WEBHOOK_ORPHAN_AGE_MS'] ?? 60_000);
-      reconciler = startReconciler(
-        {
-          repo: webhookRepo,
-          queue,
-          batchLimit: 100,
-          orphanAgeMs,
-          logger: console,
-        },
-        reconcileMs,
-      );
-    }
+    // #243: webhook delivery and the orphan reconciler run in the worker. They span every
+    // workspace, and this process only holds the workspace-scoped pool, where each of their
+    // queries failed with WorkspaceScopeError outside a request.
   }
 
   const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
@@ -287,15 +221,6 @@ async function bootServer(): Promise<void> {
         });
       }),
   ];
-  // r6-api-webhook-outbox: stop the reconciler BEFORE queue.stop so it cannot
-  // enqueue against a stopping queue.
-  if (reconciler !== undefined) {
-    const stop = reconciler.stop;
-    drainables.push(() => {
-      stop();
-      return Promise.resolve();
-    });
-  }
   if (queue !== undefined) {
     drainables.push(async () => {
       try {

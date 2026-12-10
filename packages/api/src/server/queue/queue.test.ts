@@ -31,7 +31,7 @@ describe('resolveQueue (lib/queue.ts env→Boss)', () => {
 
   it('builds a Boss with connectionString when LOOPRAG_PG_URI is set', () => {
     const warn = vi.fn<(msg: string) => void>();
-    const fakeBoss = { __marker: 'fake-boss' } as unknown as PgBoss;
+    const fakeBoss = { __marker: 'fake-boss', on: vi.fn() } as unknown as PgBoss;
     const buildQueue = vi.fn<(config: PgBoss.ConstructorOptions) => PgBoss>(
       () => fakeBoss,
     );
@@ -114,5 +114,29 @@ describe('R4.1.6 T0.2 — WEBHOOK_DELIVERY send-options + DLQ name (EC-1 absorbe
       Pick<PgBoss.SendOptions, 'retryLimit' | 'retryDelay' | 'retryBackoff' | 'expireInSeconds' | 'deadLetter'>
     > = WEBHOOK_DELIVERY_SEND_OPTIONS;
     expect(_typecheck.retryLimit).toBe(5);
+  });
+});
+
+describe('resolveQueue survives a pg-boss pool error (#202)', () => {
+  // pg-boss builds a second pg.Pool inside the process and re-emits that pool's errors on
+  // the PgBoss instance. With no 'error' listener on the instance, the same Postgres
+  // restart that #202 describes for the API pool crashes the process through this one.
+  // The real PgBoss is built here; its constructor opens no connection.
+  const URI = 'postgresql://user:pass@host:5432/db';
+
+  it('does not throw when the queue emits an error, and logs it with the credential redacted', () => {
+    const warn = vi.fn<(msg: string) => void>();
+    const queue = resolveQueue({ env: { LOOPRAG_PG_URI: URI }, warn });
+    expect(queue).toBeDefined();
+    if (queue === undefined) return;
+    const terminated = new Error(`terminating connection due to administrator command (${URI})`);
+
+    expect(() => queue.emit('error', terminated)).not.toThrow();
+
+    expect(warn).toHaveBeenCalledOnce();
+    const logged = warn.mock.calls[0]?.[0] ?? '';
+    expect(logged).toMatch(/queue connection error/);
+    expect(logged).toMatch(/terminating connection/);
+    expect(logged).not.toContain(':pass@');
   });
 });
