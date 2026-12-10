@@ -47,7 +47,7 @@ describe('resolvePool (server.ts env→Pool)', () => {
 
   it('builds a Pool with F-dom-4 tuning when LOOPRAG_PG_URI is set', () => {
     const warn = vi.fn<(msg: string) => void>();
-    const fakePool = { __marker: 'fake' } as unknown as Pool;
+    const fakePool = { __marker: 'fake', on: vi.fn() } as unknown as Pool;
     const buildPool = vi.fn<(config: PoolConfig) => Pool>(() => fakePool);
 
     const result = resolvePool({
@@ -166,7 +166,7 @@ describe('resolvePool consumes the validated URI (review H-2)', () => {
       warn: () => undefined,
       buildPool: (config) => {
         seen = config;
-        return {} as Pool;
+        return { on: vi.fn() } as unknown as Pool;
       },
     });
 
@@ -181,7 +181,7 @@ describe('resolvePool consumes the validated URI (review H-2)', () => {
       warn: () => undefined,
       buildPool: (config) => {
         seen = config;
-        return {} as Pool;
+        return { on: vi.fn() } as unknown as Pool;
       },
     });
 
@@ -215,5 +215,33 @@ describe('redactUri — shapes the table-driven version still let through (re-re
     const out = redactUri(trace);
     expect(out.split('\n')).toHaveLength(3);
     expect(out).toContain('frameOne');
+  });
+});
+
+describe('resolvePool survives an idle client error (#202)', () => {
+  // node-postgres re-emits an idle client's connection error on the Pool. An EventEmitter
+  // with no 'error' listener throws it, which in production is an uncaught exception: a
+  // Postgres restart or failover would take the process down. The real Pool is built here
+  // (the default builder), so the listener under test is the one production gets.
+  const URI = 'postgresql://user:pass@host:5432/db';
+
+  it('does not throw when the pool emits an error, and logs it with the credential redacted', async () => {
+    const warn = vi.fn<(msg: string) => void>();
+    const pool = resolvePool({ env: { LOOPRAG_PG_URI: URI }, warn });
+    expect(pool).toBeDefined();
+    if (pool === undefined) return;
+    try {
+      const terminated = new Error(`terminating connection due to administrator command (${URI})`);
+
+      expect(() => pool.emit('error', terminated)).not.toThrow();
+
+      expect(warn).toHaveBeenCalledOnce();
+      const logged = warn.mock.calls[0]?.[0] ?? '';
+      expect(logged).toMatch(/idle client error/);
+      expect(logged).toMatch(/terminating connection/);
+      expect(logged).not.toContain(':pass@');
+    } finally {
+      await pool.end();
+    }
   });
 });

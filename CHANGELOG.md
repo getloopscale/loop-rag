@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A Postgres restart, failover or terminated connection no longer crashes the API, worker or MCP process. The connection pool and the pg-boss queue now log the error of an idle connection instead of raising it as an uncaught exception. (#202)
+
 ## [0.0.0-rc.96] - 2026-12-09
 
 ### Changed
