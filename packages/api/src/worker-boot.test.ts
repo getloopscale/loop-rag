@@ -105,6 +105,7 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
       import('./server/store/checkpoints-store-pg.js'),
       import('./server/store/collections-store-pg.js'),
       import('./server/store/documents-store-pg.js'),
+      import('./server/webhooks/webhook-background.js'),
       import('./worker-stage-executor.js'),
     ]);
   }, 180_000);
@@ -258,16 +259,41 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     // exit MUST NOT have fired
     expect(exit).not.toHaveBeenCalled();
-    // queue.start once; queue.work TWICE — the ingest consumer + (M16) the
+    // queue.start once; queue.work THREE times — the ingest consumer, (M16) the
     // connector-sync consumer, which now ALWAYS wires (the `web` provider needs
-    // neither a vault nor OAuth env).
+    // neither a vault nor OAuth env), and (#243) the webhook delivery consumer.
     await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce()); // idem #187
-    expect(queue.work).toHaveBeenCalledTimes(2);
+    expect(queue.work).toHaveBeenCalledTimes(3);
     expect(createDocsRepo).toHaveBeenCalledWith(pool);
     expect(createCheckpointsRepo).toHaveBeenCalledWith(pool);
     expect(logFns.info).toHaveBeenCalledWith(
       expect.stringMatching(/awaiting ingest_document jobs/),
     );
+  }, 30_000);
+
+  it('runs webhook delivery and the orphan reconciler on the worker pool (#243)', async () => {
+    // The API process only holds the workspace-scoped pool, where this tenant-spanning work
+    // threw WorkspaceScopeError on every tick. The worker connects as rag_worker, the role
+    // the cross-workspace policies grant, so this is where it has to run.
+    const queue = makeFakeQueue();
+    const pool = makeFakePool();
+    const loadModules = vi.fn(async () => ({
+      resolveQueue: () => queue,
+      resolvePool: () => pool,
+      createPostgresDocumentsRepository: vi.fn(() => ({}) as never),
+      createPostgresCheckpointsRepository: vi.fn(() => ({}) as never),
+    }));
+
+    await bootWorker({
+      env: { LOOPRAG_PG_URI: 'postgres://stub' },
+      logFns: makeLogFns(),
+      exit: makeExitSpy(),
+      loadModules,
+    });
+
+    await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce());
+    const consumed = vi.mocked(queue.work).mock.calls.map((call) => call[0]);
+    expect(consumed).toContain('webhook_delivery');
   }, 30_000);
 
   // M14 T4.2 — the provider dispatch + per-provider token service (pure helpers).

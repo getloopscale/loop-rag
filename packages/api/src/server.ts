@@ -32,16 +32,11 @@ import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
-import { JOB_NAMES, ensureQueues, resolveQueue } from './server/queue/queue.js';
+import { ensureQueues, resolveQueue } from './server/queue/queue.js';
 import { DatabaseRoleRefusal, assertRequestRoleContained } from './server/shared/db-role-guard.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { createJsonLogger } from './server/shared/logger.js';
 import { redactUri } from './server/shared/redact-uri.js';
-import { createPostgresWebhookEndpointsRepository } from './server/store/webhook-endpoints-store-pg.js';
-import { createWebhookDeliveryHandler } from './server/webhooks/webhook-delivery-worker.js';
-import { startReconciler, type ReconcilerHandle } from './server/webhooks/webhook-reconciler.js';
-import { createHttpWebhookSender, realClock } from './server/webhooks/webhook-sender.js';
-import { signWebhookBody, verifyWebhookSignature } from './server/webhooks/webhook-signing.js';
 
 const SHUTDOWN_DEADLINE_MS = 30_000;
 
@@ -184,11 +179,6 @@ async function bootServer(): Promise<void> {
   if (queue !== undefined) opts.queue = queue;
   const app = createApp(opts);
 
-  // r6-api-webhook-outbox: the reconciler handle, set when both a queue and a
-  // pool exist. Stopped FIRST in graceful drain so no re-enqueue races a
-  // stopping queue.
-  let reconciler: ReconcilerHandle | undefined;
-
   // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
   // arriving during pg-boss schema bootstrap calls queue.send on an
   // uninitialised Boss and throws 500. Sequencing the start ensures the
@@ -204,39 +194,9 @@ async function bootServer(): Promise<void> {
     // is preserved: ensureQueues creates the DLQ too.
     await ensureQueues(queue);
 
-    if (pool !== undefined) {
-      const webhookRepo = createPostgresWebhookEndpointsRepository(pool);
-      const sender = createHttpWebhookSender({ fetch: globalThis.fetch });
-      const deliveryHandler = createWebhookDeliveryHandler({
-        repo: webhookRepo,
-        sender,
-        signer: { signWebhookBody, verifyWebhookSignature },
-        clock: realClock,
-      });
-      await queue.work(
-        JOB_NAMES.WEBHOOK_DELIVERY,
-        // F#16: includeMetadata exposes job.retryCount so the delivery worker
-        // records an accurate attempt_count in the audit log on each retry.
-        { pollingIntervalSeconds: 2, includeMetadata: true },
-        deliveryHandler,
-      );
-
-      // r6-api-webhook-outbox: start the orphan-recovery reconciler. Closes the
-      // H1 crash window — re-enqueues webhook_deliveries rows whose original
-      // send never landed. Interval + orphan-age are env-tunable.
-      const reconcileMs = Number(process.env['LOOPRAG_WEBHOOK_RECONCILE_MS'] ?? 30_000);
-      const orphanAgeMs = Number(process.env['LOOPRAG_WEBHOOK_ORPHAN_AGE_MS'] ?? 60_000);
-      reconciler = startReconciler(
-        {
-          repo: webhookRepo,
-          queue,
-          batchLimit: 100,
-          orphanAgeMs,
-          logger: console,
-        },
-        reconcileMs,
-      );
-    }
+    // #243: webhook delivery and the orphan reconciler run in the worker. They span every
+    // workspace, and this process only holds the workspace-scoped pool, where each of their
+    // queries failed with WorkspaceScopeError outside a request.
   }
 
   const server = serve({ fetch: app.fetch, port }, ({ port: actualPort }) => {
@@ -261,15 +221,6 @@ async function bootServer(): Promise<void> {
         });
       }),
   ];
-  // r6-api-webhook-outbox: stop the reconciler BEFORE queue.stop so it cannot
-  // enqueue against a stopping queue.
-  if (reconciler !== undefined) {
-    const stop = reconciler.stop;
-    drainables.push(() => {
-      stop();
-      return Promise.resolve();
-    });
-  }
   if (queue !== undefined) {
     drainables.push(async () => {
       try {

@@ -109,6 +109,16 @@ describe('server.ts boot-path invariants (v9-M1)', () => {
   it('loads the repo-root .env from the start script so local dev still boots (EC-2)', () => {
     expect(API_PACKAGE_JSON.scripts['start']).toContain('--env-file-if-exists=../../.env');
   });
+
+  it('leaves webhook delivery and the orphan reconciler to the worker (#243)', () => {
+    // Both are tenant-spanning background work. The API only holds the workspace-scoped
+    // pool, so every query they ran here threw WorkspaceScopeError outside a request and
+    // orphaned deliveries were never recovered. The worker runs them as rag_worker, the
+    // role the cross-workspace policies grant (src/worker.ts).
+    expect(SERVER_SOURCE).not.toContain('startReconciler');
+    expect(SERVER_SOURCE).not.toContain('createWebhookDeliveryHandler');
+    expect(SERVER_SOURCE).not.toContain('JOB_NAMES.WEBHOOK_DELIVERY');
+  });
 });
 
 describe('redactUri (EC-12 — credentials never reach the log sink)', () => {

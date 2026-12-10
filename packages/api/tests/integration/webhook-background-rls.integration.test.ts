@@ -1,0 +1,147 @@
+/**
+ * #243: tenant-spanning webhook work has to run as `rag_worker`.
+ *
+ * The orphan reconciler and the delivery consumer serve every workspace at once. In the API
+ * process they were handed the workspace-scoped pool, which refuses any statement outside a
+ * request scope, so every reconcile tick threw and orphaned deliveries were never recovered.
+ * They now run in the worker, on its raw pool, connected as a member of `rag_worker`.
+ *
+ * Every other integration file connects as a superuser, which row level security never
+ * binds, so it could not tell the two apart. This file builds a throwaway database migrated
+ * the way a deployment is (roles first, so the cross-workspace policies exist), and measures
+ * through a NOSUPERUSER NOBYPASSRLS login that only holds `rag_worker` membership.
+ */
+import { tenantScopedPool, WorkspaceScopeError } from 'looprag-core/tenant-isolation';
+import pg from 'pg';
+import PgBoss from 'pg-boss';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+
+import { runMigrate } from '../../src/migrate.js';
+import { JOB_NAMES } from '../../src/server/queue/queue.js';
+import { createPostgresWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store-pg.js';
+import { runReconcileOnce } from '../../src/server/webhooks/webhook-reconciler.js';
+
+import { describeIntegration, requireDbUrl } from './_helpers/env.js';
+
+const LOGIN = 'rag_worker_webhook_test';
+const PASSWORD = 'webhook-rls-test';
+const WORKSPACES = ['ws-webhook-a', 'ws-webhook-b'] as const;
+const SILENT = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
+let admin: pg.Client;
+let database: string;
+let createdWorkerRole = false;
+let workerPool: pg.Pool;
+let scopedPool: pg.Pool;
+let queue: PgBoss;
+
+function uriFor(db: string, credentials?: { user: string; password: string }): string {
+  const url = new URL(requireDbUrl());
+  url.pathname = `/${db}`;
+  if (credentials !== undefined) {
+    url.username = credentials.user;
+    url.password = credentials.password;
+  }
+  return url.toString();
+}
+
+describeIntegration('webhook background work under row level security (#243)', () => {
+  beforeAll(async () => {
+    admin = new pg.Client({ connectionString: requireDbUrl() });
+    await admin.connect();
+
+    // Roles are cluster-wide. Reuse a `rag_worker` that already exists (a dev database
+    // provisioned by dev/postgres-roles.sql) and drop only what this file created.
+    const existing = await admin.query(`SELECT 1 FROM pg_roles WHERE rolname = 'rag_worker'`);
+    if (existing.rowCount === 0) {
+      await admin.query('CREATE ROLE rag_worker NOLOGIN NOSUPERUSER NOBYPASSRLS');
+      createdWorkerRole = true;
+    }
+    await admin.query(`DROP ROLE IF EXISTS ${LOGIN}`);
+    await admin.query(
+      `CREATE ROLE ${LOGIN} LOGIN PASSWORD '${PASSWORD}' NOSUPERUSER NOBYPASSRLS IN ROLE rag_worker`,
+    );
+
+    database = `rag_webhook_rls_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    await admin.query(`CREATE DATABASE ${database}`);
+    await admin.query(`GRANT CONNECT ON DATABASE ${database} TO ${LOGIN}`);
+    // rag_worker exists before the first migrate, so the run creates its policies and grants.
+    await runMigrate({ LOOPRAG_MIGRATE_PG_URI: uriFor(database) }, [], SILENT);
+
+    // Seed as the owner: one endpoint and one orphaned delivery in each workspace, created
+    // long enough ago to count as orphans.
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      for (const ws of WORKSPACES) {
+        await owner.query(`INSERT INTO workspaces (id, name) VALUES ($1, $1)`, [ws]);
+        await owner.query(
+          `INSERT INTO webhook_endpoints (id, workspace_id, name, url, secret, active)
+           VALUES ($1, $2, $1, 'https://example.com/hook', 'whsec_test', true)`,
+          [`ep-${ws}`, ws],
+        );
+        await owner.query(
+          `INSERT INTO webhook_deliveries (id, endpoint_id, event_type, payload, created_at)
+           VALUES ($1, $2, 'collection.created', '{}'::jsonb, now() - interval '10 minutes')`,
+          [`wd-${ws}`, `ep-${ws}`],
+        );
+      }
+    } finally {
+      await owner.end();
+    }
+
+    const workerUri = uriFor(database, { user: LOGIN, password: PASSWORD });
+    workerPool = new pg.Pool({ connectionString: workerUri, max: 4 });
+    scopedPool = tenantScopedPool(new pg.Pool({ connectionString: workerUri, max: 4 }));
+    queue = new PgBoss({ connectionString: workerUri, application_name: 'looprag-api-test' });
+    queue.on('error', () => undefined);
+    await queue.start();
+  }, 120_000);
+
+  afterAll(async () => {
+    await queue?.stop({ graceful: false, wait: true }).catch(() => undefined);
+    await workerPool?.end();
+    await scopedPool?.end();
+    if (database !== undefined) await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await admin.query(`DROP ROLE IF EXISTS ${LOGIN}`);
+    if (createdWorkerRole) await admin.query('DROP ROLE IF EXISTS rag_worker');
+    await admin.end();
+  });
+
+  it('the login is bound by row level security (guards against a vacuous suite)', async () => {
+    const { rows } = await workerPool.query<{ bypass: boolean; superuser: boolean }>(
+      `SELECT rolbypassrls AS bypass, rolsuper AS superuser FROM pg_roles WHERE rolname = current_user`,
+    );
+    expect(rows[0]).toEqual({ bypass: false, superuser: false });
+  });
+
+  it('on the workspace-scoped pool the API held, a reconcile tick fails before reaching Postgres', async () => {
+    const repo = createPostgresWebhookEndpointsRepository(scopedPool);
+
+    await expect(
+      runReconcileOnce({ repo, queue, batchLimit: 10, orphanAgeMs: 60_000, logger: SILENT }),
+    ).rejects.toBeInstanceOf(WorkspaceScopeError);
+  });
+
+  it('as rag_worker on the raw pool, one tick recovers the orphans of every workspace', async () => {
+    const repo = createPostgresWebhookEndpointsRepository(workerPool);
+    await queue.createQueue(JOB_NAMES.WEBHOOK_DELIVERY);
+
+    const result = await runReconcileOnce({ repo, queue, batchLimit: 10, orphanAgeMs: 60_000, logger: SILENT });
+
+    expect(result).toEqual({ claimed: 2, reEnqueued: 2 });
+    const { rows } = await workerPool.query<{ id: string }>(
+      `SELECT id FROM webhook_deliveries WHERE enqueued_at IS NOT NULL ORDER BY id`,
+    );
+    expect(rows.map((r) => r.id)).toEqual(WORKSPACES.map((ws) => `wd-${ws}`));
+  });
+
+  it('as rag_worker, the delivery consumer resolves an endpoint of any workspace', async () => {
+    const repo = createPostgresWebhookEndpointsRepository(workerPool);
+
+    for (const ws of WORKSPACES) {
+      const endpoint = await repo.getInternalById(`ep-${ws}`);
+      expect(endpoint?.workspace_id).toBe(ws);
+    }
+  });
+});
