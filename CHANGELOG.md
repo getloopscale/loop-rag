@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.97] - 2026-12-11
+
 ### Changed
 
 - Webhook delivery and the orphaned delivery reconciler run in the worker process, as `rag_worker`, instead of the API process. A deployment that ran the API without a worker now needs the worker for webhooks to be delivered, as it already did for ingestion. (#243)
