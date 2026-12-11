@@ -6,8 +6,9 @@
 # broken unit test surfaced only after the merge. This tier runs the checks that cannot wait:
 #
 #   changes    which workspace packages the change reaches (pnpm's own filter, see below)
-#   package    per affected package, in parallel: build what it needs, lint, typecheck, unit and
-#              contract suite (the same `lint`, `typecheck` and `test` scripts ci.yml runs)
+#   package    per affected package, in parallel: build, then lint and typecheck in one job and
+#              the unit and contract suite in another (the same `lint`, `typecheck` and `test`
+#              scripts ci.yml runs)
 #   hygiene    scripts/check-publish-hygiene.sh (no host IP or workstation path in the tree)
 #   gitleaks   secrets in the tree
 #   actionlint only when something under .github/ changed
@@ -76,7 +77,7 @@ jobs:
           cat "$GITHUB_OUTPUT"
 
   package:
-    name: "package: ${{ matrix.package }}"
+    name: "package: ${{ matrix.package }} (${{ matrix.check }})"
     needs: changes
     if: ${{ needs.changes.outputs.any == 'true' }}
     runs-on: ubuntu-latest
@@ -87,6 +88,10 @@ jobs:
       fail-fast: false
       matrix:
         package: ${{ fromJSON(needs.changes.outputs.packages) }}
+        # Two jobs per package, so the slowest one bounds the wall clock instead of their sum.
+        # Measured in one job on looprag-api (pr run 48848645469): lint 40 s, typecheck 22 s,
+        # unit and contract suites 103 s after a 20 s build.
+        check: [static, test]
     env:
       PACKAGE: ${{ matrix.package }}
     steps:
@@ -106,22 +111,28 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      # The package and everything it depends on, so cross-package imports resolve to a built
-      # dist/ (the type-aware lint rules and tsc both read it; see the ordering note in ci.yml).
-      - name: Build the package and its dependencies
-        run: pnpm --filter "${PACKAGE}..." run --if-present build
+      # Every package, as ci.yml does, so cross-package imports resolve to a built dist/ (the
+      # type-aware lint rules and tsc both read it; see the ordering note in ci.yml). Not
+      # `--filter "${PACKAGE}..."`: looprag-api, looprag and looprag-mcp depend on each other in
+      # a cycle, and the filtered build ordered looprag-mcp before looprag, whose dist/ it imports
+      # (TS2307, pr run 48848645469). `pnpm -r build` is the order ci.yml has proven.
+      - name: Build
+        run: pnpm -r build
       # Same 4 GB heap as ci.yml (#234): the type-aware lint and the api typecheck pass 2 GB.
       - name: Lint
+        if: ${{ matrix.check == 'static' }}
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter "${PACKAGE}" run lint
       - name: Typecheck
+        if: ${{ matrix.check == 'static' }}
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter "${PACKAGE}" run typecheck
       # The package's `test` script: the unit and contract suites, no database. The Postgres suite
       # (`test:integration`) runs on develop in integration.yml.
       - name: Unit and contract suites
+        if: ${{ matrix.check == 'test' }}
         run: pnpm --filter "${PACKAGE}" run test
 
   hygiene:
