@@ -15,72 +15,65 @@
 # fleet — `conclusion` alone does not.
 name: CI
 
-# GATILHOS: PR para `develop` ou `main`, mais push em `develop`.
+# TRIGGER: `workflow_call` only. publish.yml calls this file as its `gate` job on every push to
+# develop and on v* tags, and the image job `needs` it, so the suite runs once per push and a red
+# result keeps the image from shipping.
 #
-# O PRINCIPIO: todo commit que entra no trunk e verificado — e a definicao de CI. Aqui o trunk e
-# `develop`, entao e ELE que precisa de gate; gate so em `main` protegeria apenas o instante do
-# release, quando o estrago ja esta feito e diluido num diff grande impossivel de bissectar.
+# Until 2026-12-11 this file also ran on its own `push: [develop]`, while publish.yml ran a copy of
+# the `packages` job (build, lint, typecheck, unit and contract suites) in its gate. The same work
+# ran twice on every merge, and the copy sat on the critical path to the image: about 5.5 min of
+# a 9 min develop tier. Pull requests run the affected packages in pr.yml.
 #
-# POR QUE OS DOIS GATILHOS, e nao um: o gate de PR mata o defeito antes de entrar no trunk; o de
-# push (pos-merge) pega o que so existe DEPOIS do merge — dois PRs verdes isoladamente que se
-# quebram juntos (conflito semantico). Sao escopos diferentes, nao redundancia.
+# `workflow_call`, not `workflow_run`: a `workflow_run` trigger is evaluated only on the default
+# branch's definition and runs in its context, a trap that already bit this repo twice
+# (dev-version-drift, notify-failure). A called workflow keeps `github.sha` and fails visibly in
+# the caller's run.
 #
-# `pull_request` SEM `branches:` disparava em PR para qualquer branch; `push: [develop, main]`
-# repetia em `main` um gate que o PR de release ja havia rodado. Ambos alinhados ao loopmem.
+# No `concurrency` here: the caller's group (publish-<ref>, never cancelled) governs the run, and a
+# second group in the callee could cancel the caller's gate.
 on:
-  push:
-    branches: [develop]
-    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
-    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
-    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
-    paths-ignore:
-      # `.github/**` incluido em 2026-07-28 (#165). Medido no loopmem: 1.178
-      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
-      # definicao de workflow e markdown.
-      #
-      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
-      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
-      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
-      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
-      - '.github/**'
-      - '.claude/**'
-      - '**/*.md'
-      - 'docs/**'
-      - 'knowledge-base/**'
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  # Chaveado pela BRANCH, não por `github.ref` (mesma correção que loopmem fez em seu #129).
-  # Um push em `develop` e o PR desse mesmo commit carregam `github.ref` DIFERENTES
-  # (`refs/heads/develop` vs `refs/pull/N/merge`), então caíam em grupos distintos e AMBOS rodavam —
-  # o dobro do trabalho para o mesmo commit.
-  #
-  # Por que isso dói tanto aqui: cada repo tem seu PRÓPRIO processo de runner, mas os cinco rodam no
-  # MESMO host de 2 vCPU / 2 GB. A disputa é por CPU e RAM, não por um slot de fila — medido em
-  # 2026-07-27, os runners de looprag, loopmem, loop-console e loopdb aparecem `busy=true`
-  # simultaneamente. Um run duplicado não atrasa só este repo: rouba CPU dos outros quatro.
-  #
-  # Medido em 2026-07-27: 12 SHAs com run duplicado (par `push` + `pull_request`) nos últimos 60 runs.
-  # `head.ref` (PR) e `ref_name` (push) resolvem ambos para `develop`, então o PR agora cancela o push:
-  # um run por commit, e é o do PR (que testa o merge commit).
-  group: ci-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
-
 jobs:
+  # One job per package and kind of check, in parallel, instead of one job running every
+  # package in series (lint 103 s, typecheck 39 s and the suites 120 s in a row, run 48862623172).
+  # The small packages run their checks and suite in one job; looprag-api, the slowest, gets a
+  # static job and three vitest shards. The union is the same work as before: every package's
+  # build, lint, typecheck, unit and contract suites. Each job builds every package first, because
+  # cross-package imports resolve to dist/ (see Build below).
+  #
+  # The list is fixed here and packages/core/src/infrastructure/ci/ci-workflow.test.ts fails when
+  # a directory under packages/ is missing from it, so a new package cannot skip the gate.
   packages:
-    name: typecheck + unit + build (all packages)
+    name: "${{ matrix.package }} (${{ matrix.check }})"
     runs-on: ubuntu-latest
-    # Medido: execucao mediana de 1,8 min (amostra de 40 runs, issue #143). O teto e' alto porque o typecheck de packages/api tem pico medido de 2,17 GB RSS e roda com --max-old-space-size=4096; 25 min e' folga sobre o observado, nao estimativa do trabalho.
+    # Medido: o typecheck de packages/api tem pico de 2,17 GB RSS e roda com
+    # --max-old-space-size=4096; 25 min e' folga sobre o observado, nao estimativa do trabalho.
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: looprag-api, check: static, static: true, shard: 0, shards: 0 }
+          - { package: looprag-api, check: tests 1/3, static: false, shard: 1, shards: 3 }
+          - { package: looprag-api, check: tests 2/3, static: false, shard: 2, shards: 3 }
+          - { package: looprag-api, check: tests 3/3, static: false, shard: 3, shards: 3 }
+          - { package: looprag, check: static + tests, static: true, shard: 1, shards: 1 }
+          - { package: looprag-contract, check: static + tests, static: true, shard: 1, shards: 1 }
+          - { package: looprag-core, check: static + tests, static: true, shard: 1, shards: 1 }
+          - { package: looprag-mcp, check: static + tests, static: true, shard: 1, shards: 1 }
+    env:
+      PACKAGE: ${{ matrix.package }}
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ matrix.shards }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
+          # Nenhum checkout deste repo empurra nada, entao a credencial persistida e superficie
+          # sem contrapartida.
           persist-credentials: false
 
       - name: Setup pnpm
@@ -91,7 +84,8 @@ jobs:
       - name: Setup Node
         # Must match the runtime image (packages/api/Dockerfile). undici@8 requires
         # node >= 22.19; testing on a different major than we ship is how a dead
-        # worker reached the dev host with a green pipeline.
+        # worker reached the dev host with a green pipeline. The pnpm store is cached, keyed on
+        # pnpm-lock.yaml.
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -100,72 +94,44 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Build BEFORE typecheck: `looprag-mcp` consumes `looprag`'s
-      # published `.d.ts` from its `dist/`, so a clean checkout has nothing to
-      # resolve `looprag` against and `tsc` emits 12x TS2307. Invisible
-      # until 2026-07-26 because `pnpm -r` aborted on the `packages/api` heap
-      # OOM before ever reaching `packages/mcp`; fixing the heap exposed it.
-      # Reproduced locally by removing `packages/sdk/dist` (12 TS2307, exact match).
-      - name: Build (every package that ships a build — includes the MCP binary)
+      # Build BEFORE lint and typecheck: `looprag-mcp` consumes `looprag`'s published `.d.ts`
+      # from its `dist/` (12x TS2307 on a clean checkout without it), and the type-aware
+      # `@typescript-eslint/no-unsafe-*` rules resolve workspace imports to `any` without dist/
+      # (loopmem run 30306550640). Every package, not `--filter "<pkg>..."`: looprag-api, looprag
+      # and looprag-mcp depend on each other in a cycle, and the filtered build ordered
+      # looprag-mcp before looprag (TS2307, pr run 48848645469). Measured: 14 s.
+      - name: Build (every package that ships a build, includes the MCP binary)
         run: pnpm -r build
 
-      # O DEFEITO QUE ISTO FECHA: o script `lint` existia em `package.json` e nos QUATRO pacotes,
-      # e NENHUM workflow o invocava. Nao era esquecimento benigno — ao ser exercitado pela
-      # primeira vez (2026-07-28) ele nem sequer executava: `Cannot find module 'typescript-eslint'`.
-      # A raiz e dona de `eslint.config.ts`, o jiti resolve os imports A PARTIR do arquivo de
-      # config (ou seja, da raiz), e a raiz declarava `devDependencies: {}`. So os pacotes
-      # declaravam. Um gate que nunca rodou nao "estava passando" — estava ausente.
-      #
-      # ORDEM: DEPOIS do Build, e isso e a parte que custa caro descobrir. As regras
-      # `@typescript-eslint/no-unsafe-*` sao TYPE-AWARE; num checkout limpo, sem `dist/`, os
-      # imports entre pacotes do workspace resolvem para `any` e as disparam sozinhas em codigo
-      # intocado. O loopmem mediu exatamente isso (run 30306550640: 14 erros que sumiram ao
-      # mover o Lint para depois do Build). Nao reordene sem reproduzir o experimento dos dois lados.
-      #
-      # Medido em 2026-07-28, verde nos quatro pacotes: sdk 28s, mcp 21s, core 13s, api 29s.
-      # looprag#182 — gate de PUBLICACAO, nao de estilo. Este repo tem LICENSE/NOTICE/SECURITY.md e
-      # esta a caminho de ser publicado; historico publicado e publico RETROATIVAMENTE, entao um IP de
-      # host ou caminho de workstation que entre na arvore nao se desfaz depois. Roda cedo e e barato
-      # (grep sobre `git ls-files`).
-      - name: Higiene de publicacao (sem IP de host nem caminho de workstation)
-        run: bash scripts/check-publish-hygiene.sh
-
-      - name: Lint (every package)
-        # Issue #234. The type-aware config (`parserOptions.project` globbing every package's
-        # tsconfig) makes one package's lint build the workspace's TypeScript programs, and three
-        # packages now exceed the ~2 GB default V8 heap of this ~8 GB runner. Measured locally,
-        # ONE package at a time, with `--max-old-space-size=2048`: sdk and api both exit 134 on
-        # their own (sdk peak RSS 2.42 GB, api 2.27 GB at OOM); at 2560 sdk, api and mcp pass.
-        # So parallelism alone is not the cause, and the heap is raised to the same 4 GB the
-        # Typecheck step uses. `--workspace-concurrency=1` keeps ONE lint resident at a time:
-        # `pnpm -r` defaults to four in parallel, which a larger heap would push past the
-        # runner's physical memory. This exact command, measured locally: exit 0 in 4m14s, peak
-        # RSS 3.06 GB. A mitigation, not a cure — the cure is lowering the peak
-        # (typescript-eslint `projectService` instead of the project glob).
+      # Issue #234: the type-aware config builds the workspace's TypeScript programs, and sdk and
+      # api exceed the ~2 GB default V8 heap (peak RSS 2.42 GB and 2.27 GB). One package per job
+      # keeps one lint resident at a time, which `--workspace-concurrency=1` did before.
+      - name: Lint
+        if: ${{ matrix.static }}
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm -r --workspace-concurrency=1 lint
+        run: pnpm --filter "${PACKAGE}" run lint
 
-      - name: Typecheck (every package)
-        # `packages/api` genuinely needs > 2 GB to typecheck (measured locally:
-        # 2.17 GB peak RSS). The runner's default V8 old-space cap is ~1 GB, so
-        # `tsc --noEmit` died with `FATAL ERROR: Ineffective mark-compacts near
-        # heap limit` / exit 134 at ~984 MB — a red CI on `develop` since
-        # 2026-07-21 that had nothing to do with the code being checked.
-        # 4 GB leaves headroom over the measured peak without starving the
-        # runner.
-        # The 2.17 GB is itself a smell: this config includes tests/**, so tsc
-        # compiles 494 files / 61,664 lines, not the ~20k LoC of src alone.
-        # Splitting the api tsconfig into project references is tracked in
-        # .claude/knowledge-base/backlog.md#build--ci-cost. This env var is a
-        # MITIGATION, not a fix — it raises the ceiling, not lowers the peak.
+      # `packages/api` needs > 2 GB to typecheck (2.17 GB peak RSS): the default cap killed it with
+      # exit 134 on develop from 2026-07-21. A mitigation, not a fix; splitting the api tsconfig
+      # into project references would lower the peak.
+      - name: Typecheck
+        if: ${{ matrix.static }}
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm -r typecheck
+        run: pnpm --filter "${PACKAGE}" run typecheck
 
-      - name: Unit + contract suites (every package — includes looprag-mcp)
-        run: pnpm -r test
-
+      # The package's `test` script: unit and contract suites, no database (integration.yml runs
+      # the Postgres suite). pnpm hands the options after the script name to vitest, so a shard
+      # runs its share of the files; the shards together run the whole suite.
+      - name: Unit + contract suites
+        if: ${{ matrix.shards > 0 }}
+        run: |
+          if [ "${SHARDS}" -gt 1 ]; then
+            pnpm --filter "${PACKAGE}" run test --shard="${SHARD}/${SHARDS}"
+          else
+            pnpm --filter "${PACKAGE}" run test
+          fi
 
   # Standalone so its verdict is legible in the PR checks list rather than buried in a
   # composite step. This is the PRIMARY gate of milestone v9-M0: no other CI step can
@@ -204,6 +170,12 @@ jobs:
 
       - name: Dependency integrity (dev-vs-prod)
         run: pnpm test:deps
+
+      # looprag#182, a publication gate: a host IP or a workstation path that enters the tree
+      # cannot be taken back once the history is public. A grep over `git ls-files`; it moved
+      # here from the packages job when that job became a matrix, so it runs once.
+      - name: Higiene de publicacao (sem IP de host nem caminho de workstation)
+        run: bash scripts/check-publish-hygiene.sh
 
   # The SECONDARY gate of milestone v9-M0 (ADR D1): packs every publishable package with
   # `pnpm pack`, installs the tarballs into a scratch directory OUTSIDE the repository
