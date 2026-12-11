@@ -45,6 +45,24 @@ function uriFor(db: string, credentials?: { user: string; password: string }): s
   return url.toString();
 }
 
+// `Pool.end()` resolves once its clients are asked to close, not once their sessions are gone, and
+// pg-boss closes its pool the same way. A `DROP DATABASE ... WITH (FORCE)` sent right after
+// terminates the sessions still open, and the client that receives that 57P01 has no listener
+// left: an uncaught exception that fails the run although every test passed (integration run
+// 48853743265, twice). Waiting until the server reports no session on the database lets each
+// client finish its own close first; FORCE stays as the backstop.
+async function waitForSessionsToClose(db: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { rows } = await admin.query<{ open: number }>(
+      'SELECT count(*)::int AS open FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+      [db],
+    );
+    if (rows[0]?.open === 0 || Date.now() > deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 describeIntegration('webhook background work under row level security (#243)', () => {
   beforeAll(async () => {
     admin = new pg.Client({ connectionString: requireDbUrl() });
@@ -102,7 +120,10 @@ describeIntegration('webhook background work under row level security (#243)', (
     await queue?.stop({ graceful: false, wait: true }).catch(() => undefined);
     await workerPool?.end();
     await scopedPool?.end();
-    if (database !== undefined) await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    if (database !== undefined) {
+      await waitForSessionsToClose(database);
+      await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    }
     await admin.query(`DROP ROLE IF EXISTS ${LOGIN}`);
     if (createdWorkerRole) await admin.query('DROP ROLE IF EXISTS rag_worker');
     await admin.end();
