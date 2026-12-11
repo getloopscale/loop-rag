@@ -24,6 +24,10 @@
 # barato e defensável. O tier de juiz herda exatamente esses problemas e fica no schedule.
 # ─────────────────────────────────────────────────────────────────────────────────────────
 
+# Named so notify-failure.yml can subscribe to it. Without a name the run shows up as the file
+# path, and the scheduled judge tier failed 19 nights in a row without anyone being told.
+name: eval
+
 on:
   # TIER DETERMINÍSTICO — todo PR. Sem chave, sem banco, sem LLM.
   push:
@@ -47,6 +51,9 @@ jobs:
   # precisaria de service container. O que precisa de pgvector vive no job `judge`.
   deterministic:
     name: eval — tier determinístico (sem chave, sem banco)
+    # Every push to develop already runs this tier on the same code; the nightly run only
+    # needs the judge tier.
+    if: ${{ github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -96,19 +103,19 @@ jobs:
     # gate MORTO por 30 runs seguidos parecendo apenas "vermelho".
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      LOOPRAG_PG_URI: postgres://looprag:looprag@127.0.0.1:5432/looprag
 
     services:
-      pgvector:
-        image: ankane/pgvector:v0.5.1
+      postgres:
+        image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: looprag
-          POSTGRES_PASSWORD: looprag
-          POSTGRES_DB: looprag
-        ports: ['5432:5432']
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432
         options: >-
-          --health-cmd "pg_isready -U looprag"
-          --health-interval 10s
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
           --health-timeout 5s
           --health-retries 10
 
@@ -116,6 +123,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
+
+      - name: Resolve Postgres URI (dynamic host port)
+        run: echo "LOOPRAG_PG_URI=postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/postgres" >> "$GITHUB_ENV"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
@@ -131,8 +141,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build
-        run: pnpm -r build
+      # Same build as integration.yml: only sdk and mcp are consumed from dist.
+      - name: Build the packages consumed from dist (sdk, mcp)
+        run: pnpm --filter looprag --filter looprag-mcp run build
+
+      # eval:live writes into the real schema, so the schema must exist first. Without this
+      # step every scheduled run failed on `relation "workspaces" does not exist`.
+      - name: Apply schema (tracked migrate command)
+        run: pnpm --filter looprag-api run migrate
 
       # Secret ausente rende string vazia, então `env.OPENAI_API_KEY != ''` preserva a
       # intenção: o tier medido PULA honestamente em vez de fabricar um score.

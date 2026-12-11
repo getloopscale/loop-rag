@@ -17,6 +17,8 @@
  */
 import PgBoss from 'pg-boss';
 
+import { redactUri } from '../shared/redact-uri.js';
+
 /**
  * Job-name registry. Frozen at runtime (Object.freeze) AND at compile-time
  * (`as const` narrows entries to string literals). Single entry — webhook
@@ -178,10 +180,18 @@ export function resolveQueue(deps: ResolveQueueDeps): PgBoss | undefined {
     return undefined;
   }
   const builder = deps.buildQueue ?? ((config) => new PgBoss(config));
-  return builder({
+  const queue = builder({
     connectionString: pgUri,
     application_name: 'looprag-api',
   });
+  // #202: pg-boss owns a second pg.Pool and re-emits its errors on the PgBoss instance, so an
+  // idle connection killed by a Postgres restart reaches here. Without a listener the emit
+  // throws and takes the process down, whatever the API pool does. pg-boss reconnects on the
+  // next poll; the event only needs to be recorded.
+  queue.on('error', (err) => {
+    deps.warn(`[looprag-api] queue connection error: ${redactUri(String(err))}`);
+  });
+  return queue;
 }
 
 /**

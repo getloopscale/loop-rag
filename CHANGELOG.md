@@ -7,6 +7,17 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.97] - 2026-12-11
+
+### Changed
+
+- Webhook delivery and the orphaned delivery reconciler run in the worker process, as `rag_worker`, instead of the API process. A deployment that ran the API without a worker now needs the worker for webhooks to be delivered, as it already did for ingestion. (#243)
+
+### Fixed
+
+- Orphaned webhook deliveries are recovered again. The reconciler ran in the API on the workspace-scoped pool and every tick failed with `WorkspaceScopeError`, so a delivery whose job never reached the queue stayed pending forever. (#243)
+- A Postgres restart, failover or terminated connection no longer crashes the API, worker or MCP process. The connection pool and the pg-boss queue now log the error of an idle connection instead of raising it as an uncaught exception. (#202)
+
 ## [0.0.0-rc.96] - 2026-12-09
 
 ### Changed

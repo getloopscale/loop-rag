@@ -232,8 +232,27 @@ jobs:
 
       # Same as the job above: the tracked migrate command (#181, loopscale#474).
       - name: Apply schema (tracked migrate command)
+        id: migrate
         run: pnpm --filter looprag-api run migrate
 
+      # One embedding call names the cause when the provider refuses the key. From 2026-11-16 on,
+      # every nightly run failed with 401 inside four test files, and the only trace was a stack
+      # trace in the middle of the suite log.
+      - name: Check the provider key
+        run: |
+          status=$(curl -sS -o "${RUNNER_TEMP}/provider-check.json" -w '%{http_code}' \
+            https://api.openai.com/v1/embeddings \
+            -H "Authorization: Bearer ${OPENAI_API_KEY}" \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"text-embedding-3-small","input":"ping"}')
+          if [ "${status}" != "200" ]; then
+            code=$(jq -r '.error.code // .error.type // "unknown"' "${RUNNER_TEMP}/provider-check.json")
+            echo "::error::The provider refused OPENAI_API_KEY (HTTP ${status}, ${code}). Rotate the repository secret or restore the account credits."
+            exit 1
+          fi
+
       # `-r`, nao `--filter`: e o ponto inteiro deste job — cobrir o core alem da api.
+      # It still runs when the key check fails: most of the core suite needs no provider.
       - name: Run every integration suite (real Postgres + real provider)
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         run: pnpm -r test:integration

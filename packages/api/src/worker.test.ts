@@ -217,6 +217,42 @@ describe('setupWorker', () => {
   });
 });
 
+describe('setupWorker webhook background work (#243)', () => {
+  it('starts it after the queue and stops the reconciler before queue.stop', async () => {
+    const order: string[] = [];
+    const queue = {
+      start: vi.fn(async () => {
+        order.push('queue.start');
+      }),
+      createQueue: vi.fn(async () => undefined),
+      work: vi.fn(async () => 'sub'),
+      stop: vi.fn(async () => {
+        order.push('queue.stop');
+      }),
+    } as unknown as PgBoss;
+    const pool = { end: vi.fn(async () => undefined) } as unknown as Pool;
+    const startWebhooks = vi.fn(async () => {
+      order.push('webhooks.start');
+      return { stop: () => order.push('reconciler.stop') };
+    });
+    let captured: SetupGracefulDrainOptions | undefined;
+
+    await setupWorker({
+      pool,
+      queue,
+      handler: vi.fn(),
+      logger: makeLogger(),
+      setupDrain: (opts) => {
+        captured = opts;
+      },
+      startWebhooks,
+    });
+    for (const drainable of captured?.drainables ?? []) await drainable();
+
+    expect(order).toEqual(['queue.start', 'webhooks.start', 'reconciler.stop', 'queue.stop']);
+  });
+});
+
 describe('createIngestJobHandler', () => {
   it('aborts when initial doc status is "deleting" (EC-3) — no executeStage, no checkpoint write', async () => {
     const { docsRepo, checkpointsRepo } = makeRepos();

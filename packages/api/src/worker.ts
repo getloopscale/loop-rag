@@ -457,6 +457,12 @@ interface SetupWorkerDeps {
   /** M12 connector-foundation: optional per-connection sync handler. Registered
    * only when the connector env (vault key + Google OAuth app secret) is present. */
   readonly connectorSync?: (payload: { connection_id: string; workspace_id: string }) => Promise<void>;
+  /**
+   * #243: registers the webhook delivery consumer and starts the orphan reconciler, returning
+   * the reconciler's handle. Tenant-spanning work, so it lives here and not in the API, which
+   * only holds the workspace-scoped pool. Called after the queue started.
+   */
+  readonly startWebhooks?: () => Promise<{ readonly stop: () => void }>;
 }
 
 /**
@@ -531,9 +537,19 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // trick (pg-boss v10 stop() resolves Promise<unknown> in some overloads;
   // setupGracefulDrain expects Promise<void>). The new form is semantically
   // equivalent at the same cost and clearer at the call site.
+  const webhooks = deps.startWebhooks === undefined ? undefined : await deps.startWebhooks();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
+      // The reconciler stops first so no re-enqueue races a stopping queue.
+      ...(webhooks === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              webhooks.stop();
+              return Promise.resolve();
+            },
+          ]),
       async () => {
         await deps.queue.stop();
       },
@@ -1116,6 +1132,14 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // ROADMAP-v8 M4: pass the per-job handler factory + the configurable batchSize. The factory makes
   // concurrent extraction usage-sink-safe; batchSize defaults to 1 (sequential — no behavior change).
   const ingestBatchSize = parseBatchSize(deps.env['LOOPRAG_INGEST_BATCH_SIZE']);
+  // #243: webhook delivery and orphan recovery span every workspace, so they run here, on
+  // the raw pool connected as rag_worker, and not in the API process.
+  const { startWebhookBackgroundWork } = await import('./server/webhooks/webhook-background.js');
+  const webhookLogger = {
+    info: (msg: string): void => log.info(msg),
+    warn: (msg: string): void => log.warn(msg),
+    error: (msg: string): void => log.error(msg),
+  };
   await setupWorker({
     pool,
     queue,
@@ -1124,6 +1148,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     batchSize: ingestBatchSize,
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
+    startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
   });
   log.info('[worker] looprag-api worker started; awaiting ingest_document jobs');
 }

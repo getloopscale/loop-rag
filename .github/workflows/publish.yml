@@ -31,6 +31,11 @@ on:
 # imagem nem cunhar token OIDC.
 permissions:
   contents: read
+# One publish per ref at a time, never cancelled: two merges close together could push :develop in parallel.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # GATE DE VERIFICACAO — o job que faltava, e o defeito mais grave que este arquivo tinha.
   #

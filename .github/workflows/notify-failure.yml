@@ -26,7 +26,7 @@ on:
   workflow_run:
     # Os workflows cuja falha alguem precisa VER. `actionlint` fica de fora de proposito: ele
     # falha no PR, onde ja e visivel, e nao roda desacompanhado.
-    workflows: ["CI", "Integration (Postgres)", "Security SAST", "publish", "publish-npm"]
+    workflows: ["CI", "Integration (Postgres)", "eval", "Security SAST", "publish", "publish-npm"]
     types: [completed]
 
 permissions:
@@ -47,7 +47,8 @@ jobs:
     # GitHub only (#291). The script files the issue with the GitHub search and issues APIs; the
     # company forge answers the search with 404, its workflow_run payload has no name, and the
     # issue would land in the mirror instead of the GitHub tracker.
-    if: ${{ github.server_url == 'https://github.com' && github.event.workflow_run.conclusion == 'failure' }}
+    # Pull request runs are left out: the pull request already shows them.
+    if: ${{ github.server_url == 'https://github.com' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
