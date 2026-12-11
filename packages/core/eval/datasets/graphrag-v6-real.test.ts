@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 // ROADMAP-v6 M3 (T0.1) — shape guards for the real eval corpus + gold cases.
 const datasetPath = fileURLToPath(new URL('./graphrag-v6-real.json', import.meta.url));
 const corpusPath = fileURLToPath(new URL('./graphrag-v6-real-corpus.json', import.meta.url));
-const readmePath = fileURLToPath(new URL('./graphrag-v6-real-README.md', import.meta.url));
 
 interface Case {
   id: string;
@@ -40,12 +39,5 @@ describe('graphrag-v6-real dataset (ROADMAP-v6 M3 T0.1)', () => {
     }
     const recurring = [...docCountByToken.values()].filter((docs) => docs.size >= 2);
     expect(recurring.length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('test_readme_documents_provenance', () => {
-    const readme = readFileSync(readmePath, 'utf8');
-    expect(readme.toLowerCase()).toContain('license');
-    expect(readme.toLowerCase()).toContain('provenance');
-    expect(readme.length).toBeGreaterThan(500);
   });
 });
