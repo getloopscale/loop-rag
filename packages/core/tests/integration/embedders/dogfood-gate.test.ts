@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createStubEmbedder } from '../../../src/domain/embedders/stub-embedder.js';
 import { createOpenAIEmbedder } from '../../../src/domain/embedders/openai-embedder.js';
+import { HOSTED_SELF_COSINE_FLOOR } from '../_helpers/hosted-embedding.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORPUS_PATH = join(HERE, 'fixtures', 'corpus.json');
@@ -73,14 +74,26 @@ describe('dogfood gate: stub (T5.1)', () => {
 
 describe('dogfood gate: openai (gated)', () => {
   it.skipIf(!process.env['OPENAI_API_KEY'])(
-    'dogfood gate openai cosine_self_similarity == 1.0 for full corpus',
+    'dogfood gate openai cosine_self_similarity >= hosted floor and nearest to itself for full corpus',
     async () => {
+      // A hosted provider is not bitwise deterministic, so the bound is the hosted floor
+      // (see _helpers/hosted-embedding.ts, #316), and each re-embedding must still be
+      // closer to its own first embedding than to any other corpus entry.
       const e = createOpenAIEmbedder({ model: 'text-embedding-3-small' });
       const corpus = await loadCorpus();
+      const first: number[][] = [];
+      const second: number[][] = [];
       for (const text of corpus) {
-        const v1 = await e.embed(text);
-        const v2 = await e.embed(text);
-        expect(cosine(v1, v2)).toBeCloseTo(1.0, 5);
+        first.push(await e.embed(text));
+        second.push(await e.embed(text));
+      }
+      for (let i = 0; i < corpus.length; i++) {
+        const self = cosine(first[i]!, second[i]!);
+        expect(self, `corpus[${i}]`).toBeGreaterThanOrEqual(HOSTED_SELF_COSINE_FLOOR);
+        for (let j = 0; j < corpus.length; j++) {
+          if (j === i) continue;
+          expect(cosine(first[j]!, second[i]!), `corpus[${i}] vs corpus[${j}]`).toBeLessThan(self);
+        }
       }
       e.dispose?.();
     },

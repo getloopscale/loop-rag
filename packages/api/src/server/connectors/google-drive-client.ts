@@ -1,12 +1,12 @@
 /**
  * M12 connector-foundation (T3.1) — the googleapis-backed `DriveClient`.
  *
- * Wraps `googleapis` Drive v3 (Rule 9 — official client for files.list / export
+ * Wraps `@googleapis/drive` v3 (Rule 9 — official client for files.list / export
  * / changes). Isolated behind the `DriveClient` port so the connector logic
  * stays hermetic-testable. A 429/5xx from Drive is mapped to a typed
  * `DriveApiError` (Unbreakable Rule 8 — never a bare crash).
  */
-import { google } from 'googleapis';
+import { auth as googleAuth, drive as googleDrive } from '@googleapis/drive';
 
 import {
   DriveApiError,
@@ -25,12 +25,14 @@ function toDriveApiError(err: unknown): DriveApiError {
 }
 
 export function createGoogleDriveClient(accessToken: string): DriveClient {
-  // Use googleapis' OWN bundled OAuth2 client so the auth types align with the
-  // `google.drive({auth})` overload (a top-level google-auth-library version can
-  // differ from the one googleapis bundles).
-  const auth = new google.auth.OAuth2();
+  // Use the OAuth2 client bundled with @googleapis/drive so the auth types align with the
+  // `drive({auth})` overload (a top-level google-auth-library version can differ from the
+  // one the client bundles). The per-API package replaces the `googleapis` umbrella, whose
+  // type surface for every Google API made the api TypeScript program 3.6M declaration
+  // lines and the type-aware lint exceed a 2 GB heap (#317).
+  const auth = new googleAuth.OAuth2();
   auth.setCredentials({ access_token: accessToken });
-  const drive = google.drive({ version: 'v3', auth });
+  const drive = googleDrive({ version: 'v3', auth });
 
   async function guarded<T>(fn: () => Promise<T>): Promise<T> {
     try {

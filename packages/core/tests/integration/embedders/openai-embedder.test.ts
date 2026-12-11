@@ -28,6 +28,7 @@ import { createTiktokenTokenizer } from '../../../src/domain/chunkers/tiktoken-t
 import type { Tokenizer } from '../../../src/domain/chunkers/types.js';
 import { recordScenarioPass } from '../../_helpers/dogfood-evidence.js';
 import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
+import { cosine, HOSTED_SELF_COSINE_FLOOR } from '../_helpers/hosted-embedding.js';
 
 /** Stub setTimeout so retry backoffs do not block the test loop. */
 function stubSyncTimers(): void {
@@ -509,21 +510,13 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
 
 describe('createOpenAIEmbedder gated live integration (T3.2)', () => {
   it.skipIf(!process.env['OPENAI_API_KEY'])(
-    'cosine_self_similarity == 1.0 against real OpenAI API',
+    'cosine_self_similarity >= hosted floor against real OpenAI API',
     async () => {
       const e = createOpenAIEmbedder({ model: 'text-embedding-3-small' });
       const v1 = await e.embed('LoopScaleRag determinism probe');
       const v2 = await e.embed('LoopScaleRag determinism probe');
-      let dot = 0;
-      let n1 = 0;
-      let n2 = 0;
-      for (let i = 0; i < v1.length; i++) {
-        dot += v1[i]! * v2[i]!;
-        n1 += v1[i]! * v1[i]!;
-        n2 += v2[i]! * v2[i]!;
-      }
-      const cos = dot / (Math.sqrt(n1) * Math.sqrt(n2));
-      expect(cos).toBeCloseTo(1.0, 5);
+      // Hosted embeddings are not bitwise deterministic (#316); see the floor's derivation.
+      expect(cosine(v1, v2)).toBeGreaterThanOrEqual(HOSTED_SELF_COSINE_FLOOR);
       e.dispose?.();
     },
     60000,
