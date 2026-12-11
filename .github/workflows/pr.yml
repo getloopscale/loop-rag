@@ -8,7 +8,7 @@
 #   changes    which workspace packages the change reaches (pnpm's own filter, see below)
 #   package    per affected package, in parallel: build, then lint and typecheck in one job and
 #              the unit and contract suite in another (the same `lint`, `typecheck` and `test`
-#              scripts ci.yml runs)
+#              scripts ci.yml runs); the looprag-api suite is split in three vitest shards
 #   hygiene    scripts/check-publish-hygiene.sh (no host IP or workstation path in the tree)
 #   gitleaks   secrets in the tree
 #   actionlint only when something under .github/ changed
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      packages: ${{ steps.affected.outputs.packages }}
+      jobs: ${{ steps.affected.outputs.jobs }}
       any: ${{ steps.affected.outputs.any }}
       workflows: ${{ steps.affected.outputs.workflows }}
     steps:
@@ -68,7 +68,17 @@ jobs:
               names = every
           else:
               names = sorted(p["name"] for p in selected)
-          print("packages=" + json.dumps(names))
+          # One static job per package and one test job per shard. looprag-api's suite took
+          # 103 s in one job (pr run 48850137299, 143 s with build and install), the rest of the
+          # tier about 75 s; three shards bring it in line with the others.
+          shards = {"looprag-api": 3}
+          jobs = []
+          for name in names:
+              jobs.append({"package": name, "check": "static", "shard": 1, "shards": 1})
+              total = shards.get(name, 1)
+              for shard in range(1, total + 1):
+                  jobs.append({"package": name, "check": "test", "shard": shard, "shards": total})
+          print("jobs=" + json.dumps(jobs))
           print("any=" + ("true" if names else "false"))
           PY
           workflows=false
@@ -77,7 +87,7 @@ jobs:
           cat "$GITHUB_OUTPUT"
 
   package:
-    name: "package: ${{ matrix.package }} (${{ matrix.check }})"
+    name: "package: ${{ matrix.package }} (${{ matrix.check }} ${{ matrix.shard }}/${{ matrix.shards }})"
     needs: changes
     if: ${{ needs.changes.outputs.any == 'true' }}
     runs-on: ubuntu-latest
@@ -87,13 +97,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.changes.outputs.packages) }}
-        # Two jobs per package, so the slowest one bounds the wall clock instead of their sum.
-        # Measured in one job on looprag-api (pr run 48848645469): lint 40 s, typecheck 22 s,
-        # unit and contract suites 103 s after a 20 s build.
-        check: [static, test]
+        # Two kinds of job per package, so the slowest one bounds the wall clock instead of their
+        # sum. Measured in one job on looprag-api (pr run 48848645469): lint 40 s, typecheck 22 s,
+        # unit and contract suites 103 s after a 20 s build. The list comes from `changes`.
+        include: ${{ fromJSON(needs.changes.outputs.jobs) }}
     env:
       PACKAGE: ${{ matrix.package }}
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ matrix.shards }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -131,9 +142,16 @@ jobs:
         run: pnpm --filter "${PACKAGE}" run typecheck
       # The package's `test` script: the unit and contract suites, no database. The Postgres suite
       # (`test:integration`) runs on develop in integration.yml.
+      # pnpm hands the options after the script name to vitest, so a shard runs its share of the
+      # suite's files. The union of the shards is the whole suite.
       - name: Unit and contract suites
         if: ${{ matrix.check == 'test' }}
-        run: pnpm --filter "${PACKAGE}" run test
+        run: |
+          if [ "${SHARDS}" -gt 1 ]; then
+            pnpm --filter "${PACKAGE}" run test --shard="${SHARD}/${SHARDS}"
+          else
+            pnpm --filter "${PACKAGE}" run test
+          fi
 
   hygiene:
     runs-on: ubuntu-latest
