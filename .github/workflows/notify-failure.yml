@@ -26,8 +26,10 @@ on:
   workflow_run:
     # Os workflows cuja falha alguem precisa VER. `actionlint` fica de fora de proposito: ele
     # falha no PR, onde ja e visivel, e nao roda desacompanhado.
-    workflows: ["CI", "Integration (Postgres)", "Security SAST", "publish", "publish-npm"]
+    workflows: ["CI", "Integration (Postgres)", "eval", "Security SAST", "publish", "publish-npm"]
     types: [completed]
+    # Only the branches that are not already watched through a pull request.
+    branches: [develop, main]
 
 permissions:
   contents: read

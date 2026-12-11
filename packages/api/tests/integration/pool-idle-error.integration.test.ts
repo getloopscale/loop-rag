@@ -65,21 +65,25 @@ describeIntegration('connection loss on an idle client (#202)', () => {
     if (queue === undefined) return;
     await queue.start();
     try {
-      // pg-boss tags its connections with the application_name it was given. Its startup
-      // queries may still be returning, so wait until one of them is back in the pool idle.
-      const idlePids = await vi.waitFor(
+      // Take the pid from a query that ran on the pg-boss pool itself. Matching on
+      // application_name is not enough: the API pool uses the same name, and a backend of the
+      // pool the previous case ended can still be listed as idle. Terminating that one leaves
+      // pg-boss untouched, so no error is ever logged (3 of 15 local runs before this change).
+      const { rows } = await queue.getDb().executeSql('SELECT pg_backend_pid() AS pid', []);
+      const pid = (rows[0] as { pid: number } | undefined)?.pid;
+      expect(pid).toBeTypeOf('number');
+      await vi.waitFor(
         async () => {
-          const { rows } = await admin.query<{ pid: number }>(
-            `SELECT pid FROM pg_stat_activity
-              WHERE application_name = 'looprag-api' AND state = 'idle' AND pid <> pg_backend_pid()`,
+          const { rows: state } = await admin.query<{ state: string }>(
+            'SELECT state FROM pg_stat_activity WHERE pid = $1',
+            [pid],
           );
-          expect(rows.length, 'precondition: pg-boss holds at least one idle connection').toBeGreaterThan(0);
-          return rows.map((r) => r.pid);
+          expect(state[0]?.state, 'precondition: the client went back to the pg-boss pool idle').toBe('idle');
         },
         { timeout: 10_000 },
       );
 
-      await terminate(idlePids);
+      await terminate([pid as number]);
 
       await vi.waitFor(
         () => expect(warn).toHaveBeenCalledWith(expect.stringMatching(/queue connection error/)),
