@@ -1,13 +1,13 @@
 /**
  * ROADMAP-v4 M1 (T1.2) — the googleapis-backed `GmailClient`.
  *
- * Wraps `googleapis` gmail v1 (Rule 9 — the official client knows Gmail's base64url
- * body encoding + history semantics; googleapis is ALREADY installed for Drive, so no
- * new dependency — ADR-1). Isolated behind the `GmailClient` port so the connector logic
+ * Wraps `@googleapis/gmail` v1 (Rule 9 — the official client knows Gmail's base64url
+ * body encoding + history semantics; it shares googleapis-common with the Drive client,
+ * ADR-1). Isolated behind the `GmailClient` port so the connector logic
  * stays hermetic-testable with a fake. A 429/5xx is mapped to a typed `GmailApiError`
  * (Rule 8 — never a bare crash).
  */
-import { google, type gmail_v1 } from 'googleapis';
+import { auth as googleAuth, gmail as googleGmail, type gmail_v1 } from '@googleapis/gmail';
 
 import { GmailApiError, GmailHistoryExpiredError, type GmailClient, type GmailMessageContent } from './gmail-connector.js';
 
@@ -55,9 +55,9 @@ function header(headers: gmail_v1.Schema$MessagePartHeader[] | undefined, name: 
 }
 
 export function createGmailClient(accessToken: string): GmailClient {
-  const auth = new google.auth.OAuth2();
+  const auth = new googleAuth.OAuth2();
   auth.setCredentials({ access_token: accessToken });
-  const gmail = google.gmail({ version: 'v1', auth });
+  const gmail = googleGmail({ version: 'v1', auth });
 
   async function guarded<T>(fn: () => Promise<T>): Promise<T> {
     try {
