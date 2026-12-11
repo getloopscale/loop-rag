@@ -3,6 +3,7 @@
 | Workflow | O que pega |
 |---|---|
 | `actionlint` | workflow com YAML inválido — que **não falha, só não roda** |
+| `pr` | camada de PR: lint, typecheck, unit e build só dos pacotes afetados, gitleaks; check `PR gate` |
 | `ci` | typecheck · unit · build (todos os pacotes) |
 | `integration` | pgvector real + `test:integration` |
 | `security-sast` | semgrep (código) + gitleaks (segredo) |
