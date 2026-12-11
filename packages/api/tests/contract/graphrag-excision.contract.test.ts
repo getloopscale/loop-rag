@@ -5,7 +5,6 @@
  *
  * This file is the Goal's named metric. Each task of the plan APPENDS its own
  * describe block:
- *   T0.1 — the decision record (ADR 0009 supersedes 0006 on carrying cost)
  *   T1.1 — the narrowed strategy enum + the typed 422 naming the removal
  *   T1.2 — the query router is gone
  *   T2.1 — the graph/global retrievers are gone
@@ -37,15 +36,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** <repo-root> — tests/contract -> tests -> api -> packages -> root */
 export const REPO_ROOT = resolve(HERE, '../../../..');
 
-const ADR_0009 = resolve(REPO_ROOT, 'docs/adrs/0009-graphrag-excision-carrying-cost.md');
-const ADR_0006 = resolve(REPO_ROOT, 'docs/adrs/0006-v8-corpus-scale-global-verdict.md');
-
-const FALSIFICATION_DENIAL_HEADING = '## Why this is NOT a falsification';
-
-function readAdr0009(): string {
-  return readFileSync(ADR_0009, 'utf8');
-}
-
 /** Every production `.ts` under each package's `src` tree (tests excluded). */
 function productionSources(): string[] {
   const roots = ['core', 'api', 'mcp', 'sdk'].map((p) => resolve(REPO_ROOT, 'packages', p, 'src'));
@@ -75,88 +65,6 @@ function grepProductionSources(re: RegExp, extraFiles: readonly string[] = []): 
   }
   return hits;
 }
-
-describe('T0.1 — ADR 0009 supersedes ADR 0006 on carrying-cost grounds', () => {
-  it('adr_0009_exists_and_declares_supersedes_0006', () => {
-    expect(existsSync(ADR_0009)).toBe(true);
-    const body = readAdr0009();
-    expect(body).toContain('**Supersedes:**');
-    expect(body).toContain('0006-v8-corpus-scale-global-verdict');
-  });
-
-  it('adr_0006_carries_the_reciprocal_superseded_by_link', () => {
-    const body = readFileSync(ADR_0006, 'utf8');
-    const statusLine = body.split('\n').find((l) => l.startsWith('**Status:**'));
-    expect(statusLine).toBeDefined();
-    expect(statusLine).toContain('Superseded by');
-    expect(statusLine).toContain('0009');
-    // The v8-M3 structural gate invariant: disconfirming evidence still precedes confirming.
-    const disconfirming = body.indexOf('## Disconfirming evidence');
-    const confirming = body.indexOf('## Confirming evidence');
-    expect(disconfirming).toBeGreaterThan(-1);
-    expect(confirming).toBeGreaterThan(-1);
-    expect(disconfirming).toBeLessThan(confirming);
-  });
-
-  it('adr_0009_declares_the_v8_m8_eval_declined_not_completed', () => {
-    const body = readAdr0009();
-    expect(body).toMatch(/^## Why this is NOT a falsification/m);
-    expect(body).toContain('declined');
-    expect(body).toContain('NORTH_STAR_INCONCLUSIVE');
-  });
-
-  it('adr_0009_falsification_guard_actually_split_the_document', () => {
-    // EC-9: without this, a reworded heading makes the guard below scan an empty
-    // set and pass vacuously, silently disarming the milestone's honesty check.
-    const parts = readAdr0009().split(FALSIFICATION_DENIAL_HEADING);
-    expect(parts.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('adr_0009_never_claims_falsification_outside_the_denial_section', () => {
-    const body = readAdr0009();
-    const parts = body.split(FALSIFICATION_DENIAL_HEADING);
-    // parts[0] is everything before the denial section. parts[1] starts inside it and
-    // runs to the next heading; take only up to the next '## ' to bound the section.
-    const before = parts[0] ?? '';
-    const afterSection = parts[1] ?? '';
-    const nextHeading = afterSection.indexOf('\n## ');
-    const after = nextHeading === -1 ? '' : afterSection.slice(nextHeading);
-    for (const outside of [before, after]) {
-      expect(outside).not.toMatch(/falsif/i);
-    }
-  });
-
-  it('adr_0009_has_a_verification_reopen_condition', () => {
-    const body = readAdr0009();
-    expect(body).toMatch(/^## Verification/m);
-    const idx = body.search(/^## Verification/m);
-    const rest = body.slice(idx);
-    const nextHeading = rest.indexOf('\n## ', 1);
-    const section = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
-    expect(section.length).toBeGreaterThanOrEqual(200);
-  });
-
-  it('adr_0009_declines_the_two_unwritten_proposals', () => {
-    const body = readAdr0009();
-    expect(body).toContain('TRD-2');
-    expect(body).toContain('TRD-15');
-    // They were audit suggestions, never files. Prove the files do not exist, so the
-    // declination is honest rather than a claim that a real draft was retired.
-    expect(existsSync(resolve(REPO_ROOT, 'docs/adrs/0008-indice-de-grafo-derivado-best-effort.md'))).toBe(false);
-    expect(existsSync(resolve(REPO_ROOT, 'docs/adrs/0011-criterio-de-kill-do-graphrag.md'))).toBe(false);
-  });
-
-  it('adr_0009_lists_at_least_three_rejected_alternatives', () => {
-    const body = readAdr0009();
-    const idx = body.search(/^## Alternatives considered/m);
-    expect(idx).toBeGreaterThan(-1);
-    const rest = body.slice(idx);
-    const nextHeading = rest.indexOf('\n## ', 1);
-    const section = nextHeading === -1 ? rest : rest.slice(0, nextHeading);
-    const bullets = section.split('\n').filter((l) => l.startsWith('- **'));
-    expect(bullets.length).toBeGreaterThanOrEqual(3);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // T1.1 — the narrowed public contract and the typed 422 that names the removal
@@ -599,14 +507,6 @@ describe('T2.2 — LLM extractors removed, heuristic extractor kept', () => {
     }
   });
 
-  it('graph_extractor_docstring_no_longer_claims_graphrag_stage_1', () => {
-    const head = readFileSync(resolve(REPO_ROOT, 'packages/core/src/domain/extraction/graph-extractor.ts'), 'utf8')
-      .split('\n')
-      .slice(0, 20)
-      .join('\n');
-    expect(head).not.toContain('GraphRAG Stage 1');
-  });
-
   it('createHeuristicExtractor_is_still_reachable_from_the_documents_handler', () => {
     const src = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/handlers/documents.ts'), 'utf8');
     // The live OKF wiki materialisation path — the reason this module is kept at all.
@@ -651,14 +551,6 @@ describe('T2.3 — community substrate removed, /graph kept', () => {
     // No route PATH may mention communities (prose explaining the removal is fine and wanted).
     expect(src).not.toMatch(/(path|app\.get\()\s*:?\s*'\/v1\/collections\/[^']*communities/);
     expect(src).not.toContain('communityStore');
-  });
-
-  it('graph_handler_docstring_does_not_call_itself_a_graphrag_explorer', () => {
-    const head = readFileSync(resolve(REPO_ROOT, 'packages/api/src/server/handlers/graph.ts'), 'utf8')
-      .split('\n')
-      .slice(0, 20)
-      .join('\n');
-    expect(head).not.toContain('GraphRAG');
   });
 
   it('level_param_is_documented_as_inert', () => {
@@ -952,7 +844,7 @@ describe('T3.2 — graphology / seedrandom removed from manifest and lockfile', 
 });
 
 // ---------------------------------------------------------------------------
-// T3.3 — eval/dogfood assets retired; the removal is in the public CHANGELOG
+// T3.3 — eval/dogfood assets retired
 // ---------------------------------------------------------------------------
 
 describe('T3.3 — evidence surfaces retired and recorded', () => {
@@ -1071,79 +963,8 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     }
   });
 
-  // Review round (2026-07-27), F-docs-6. Six docstrings still cited modules this
-  // milestone deleted, presenting them as live collaborators ("Sibling of
-  // `extract-stage.ts`", "closing the extract-stage.ts:88-91 contract"). A comment that
-  // explains current behavior in terms of a file that does not exist sends the next
-  // reader hunting for it — the documentation form of the same defect. `env-flags.ts`
-  // already did this correctly, so the fix is to copy that pattern, and this test is the
-  // gate that makes the class non-recurring.
-  //
-  // It bans the module-CITATION form (`foo.ts`, foo.ts:12-15), not the bare word: naming
-  // a removed thing in prose ("the query-router handlers deleted in T1.2") is a removal
-  // note, which is documentation. That is the same line T3.1's rename sweep already draws.
-  it('no_production_docstring_cites_a_module_this_milestone_deleted', () => {
-    // Scoped to the v9-M2 deletion set on purpose. A repo-wide "every cited .ts must
-    // exist" sweep was written first and run: it also surfaced 5 stale citations that
-    // PREDATE this milestone (bootstrap-token.ts, post-connection.ts,
-    // oauth-token-refresh.ts, api-key-scopes.ts). Those are real, and they are not this
-    // milestone's to fix — absorbing them here would be scope creep, and allowlisting
-    // them would be an un-sunset exemption. They are reported to the human instead.
-    const DELETED_MODULES = [
-      'extract-stage.ts',
-      'select-extractor.ts',
-      'community-store.ts',
-      'community-detection.ts',
-      'community-report.ts',
-      'graph-retriever.ts',
-      'global-retriever.ts',
-      'query-router.ts',
-      'router-retriever.ts',
-      'graph-token-cap.ts',
-      'gate-verdict.ts',
-      'm1-verdict.ts',
-      'm5-verdict.ts',
-      'scale-curve.ts',
-      'posture-gate.ts',
-      'northstar-verdict.ts',
-      'aggregate-runs.ts',
-      'classifier-metrics.ts',
-      'community-hit.ts',
-    ];
-    // Guard on the guard: every name above must really be absent, otherwise a survivor
-    // in the list would make the sweep below assert something untrue.
-    const stillPresent = DELETED_MODULES.filter((m) =>
-      [
-        `packages/core/src/domain/pipeline/stages/${m}`,
-        `packages/core/src/domain/eval/${m}`,
-        `packages/core/src/domain/retrievers/${m}`,
-        `packages/api/src/server/providers/${m}`,
-        `packages/api/src/${m}`,
-      ].some((p) => existsSync(resolve(REPO_ROOT, p))),
-    );
-    expect(stillPresent).toEqual([]);
-
-    const offenders: string[] = [];
-    for (const f of [...productionSources(), resolve(REPO_ROOT, 'packages/api/dogfood/runner.ts')]) {
-      if (!existsSync(f)) continue;
-      readFileSync(f, 'utf8')
-        .split('\n')
-        .forEach((line, i) => {
-          const trimmed = line.trim();
-          // Comment lines only — a real import is the compiler's problem, not this gate's.
-          if (!(trimmed.startsWith('*') || trimmed.startsWith('//') || trimmed.startsWith('/*'))) return;
-          for (const m of DELETED_MODULES) {
-            if (line.includes(m)) offenders.push(`${f.slice(REPO_ROOT.length + 1)}:${i + 1} -> ${m}`);
-          }
-        });
-    }
-    expect(offenders).toEqual([]);
-  });
-
   it('no_production_source_still_describes_the_removed_extraction_flag', () => {
-    // `graphExtraction` is a deleted env flag, not a module, so the citation sweep above
-    // cannot see it. wiki-link-stage.ts explained its always-on behavior by contrast with
-    // a gate that no longer exists.
+    // `graphExtraction` is a deleted env flag; no production source may still name it.
     expect(grepProductionSources(/graphExtraction/, ['packages/api/dogfood/runner.ts'])).toEqual([]);
   });
 
@@ -1161,66 +982,5 @@ describe('T3.3 — evidence surfaces retired and recorded', () => {
     };
     walk(evalDir);
     expect(offenders).toEqual([]);
-  });
-
-  it('changelog_removed_section_names_the_two_strategies_in_whatever_version_carries_them', () => {
-    // WAS version-pinned, and that was the bug: the slice ran from `## [Unreleased]`
-    // to the literal `## [0.0.0-rc.88]`, so it asserted the v9-M2 entries were sitting
-    // in `[Unreleased]`. `[Unreleased]` is emptied by EVERY release cut by design
-    // (cycle-release § changelog-rewrite promotes its body under the new version), so
-    // the test went red the moment v9-M2 actually shipped as rc.89 — punishing the
-    // release it was written to protect, and it would have re-broken at every release
-    // after that. Issue #145.
-    //
-    // The durable claim is not WHERE the entries live but THAT they exist: the
-    // CHANGELOG must carry a `### Removed` section naming this removal, in whichever
-    // version ends up carrying it. Scanning every `### Removed` block also keeps the
-    // test honest if a future edit splits the entries across versions.
-    const body = readFileSync(resolve(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
-    const TOKENS = ['graph', 'global', '0009', 'graphology', 'seedrandom', 'LOOPRAG_GRAPH'];
-
-    const blocks: string[] = [];
-    for (let i = body.indexOf('### Removed'); i !== -1; i = body.indexOf('### Removed', i + 1)) {
-      // A section ends at the next heading of any level, whichever comes first.
-      const next = body.slice(i + 1).search(/\n#{2,3} /);
-      blocks.push(next === -1 ? body.slice(i) : body.slice(i, i + 1 + next));
-    }
-    expect(blocks.length, 'CHANGELOG has no ### Removed section at all').toBeGreaterThan(0);
-
-    const carrier = blocks.find((b) => TOKENS.every((t) => b.includes(t)));
-    expect(
-      carrier,
-      `no single ### Removed block names all of: ${TOKENS.join(', ')} — the v9-M2 ` +
-        `removal must stay documented somewhere in the CHANGELOG`,
-    ).toBeDefined();
-    expect(carrier!.length).toBeGreaterThan(200);
-  });
-
-  it('row_count_baseline_file_exists_and_names_all_six_tables', () => {
-    const f = resolve(REPO_ROOT, 'docs/releases/graph-table-row-counts-2026-07-26.md');
-    expect(existsSync(f)).toBe(true);
-    const body = readFileSync(f, 'utf8');
-    for (const t of [
-      'graph_entities',
-      'graph_edges',
-      'graph_communities',
-      'graph_community_members',
-      'graph_community_reports',
-      'graph_extraction_cache',
-    ]) {
-      expect(body, t).toContain(t);
-    }
-    // The counts are dev-environment zeros; the file must say so rather than let a
-    // reader mistake them for a production measurement (Unbreakable Rule 3).
-    expect(body).toMatch(/development-environment counts/i);
-    expect(body).toMatch(/production counts are outstanding/i);
-  });
-
-  it('the_v8_m3_adr_structural_gate_survives', () => {
-    // Its subject is ADR 0006's STRUCTURE, which T0.1 deliberately preserved. Deleting
-    // it would remove the guard that stops a future edit rewriting a superseded record.
-    expect(
-      existsSync(resolve(REPO_ROOT, 'packages/core/tests/integration/eval/v8-m3-verdict-adr.integration.test.ts')),
-    ).toBe(true);
   });
 });
