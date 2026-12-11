@@ -1,0 +1,179 @@
+# Pull request tier: what a pull request waits for. Target: the `PR gate` check green or red
+# within 3 minutes.
+#
+# Since 2026-08-12 no workflow ran on a pull request here: ci.yml runs on push to develop and the
+# publish `gate` job repeats it before the image is built, so a type error, a lint finding or a
+# broken unit test surfaced only after the merge. This tier runs the checks that cannot wait:
+#
+#   changes    which workspace packages the change reaches (pnpm's own filter, see below)
+#   package    per affected package, in parallel: build what it needs, lint, typecheck, unit and
+#              contract suite (the same `lint`, `typecheck` and `test` scripts ci.yml runs)
+#   hygiene    scripts/check-publish-hygiene.sh (no host IP or workstation path in the tree)
+#   gitleaks   secrets in the tree
+#   actionlint only when something under .github/ changed
+#
+# What stays on develop: ci.yml over every package plus the dependency-integrity and packaging
+# smoke jobs, integration.yml (pgvector), security-sast.yml (semgrep, gitleaks), the publish gate
+# and the Trivy scan. Nothing left the pipeline; it runs where its cost is paid once.
+#
+# `PR gate` is the single check to read: it fails when any job failed or was cancelled.
+name: pr
+on:
+  pull_request:
+    # workspace too: Dependabot opens its pull requests against workspace (dependabot.yml), and
+    # without this branch they would get no check at all.
+    branches: [develop, workspace]
+permissions:
+  contents: read
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      packages: ${{ steps.affected.outputs.packages }}
+      any: ${{ steps.affected.outputs.any }}
+      workflows: ${{ steps.affected.outputs.workflows }}
+    steps:
+      # The merge commit and its first parent, the tip of the base branch: enough for the diff.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0
+        with:
+          version: 10.34.4
+      # `...[HEAD^1]` is pnpm's affected selection: the packages with a changed file plus every
+      # package that depends on them. It needs no install. Markdown never selects a package. A
+      # change outside packages/ (lockfile, root package.json, eslint config, scripts, .github)
+      # selects the workspace root, and then every package runs.
+      - id: affected
+        run: |
+          set -euo pipefail
+          git diff --name-only HEAD^1 HEAD
+          pnpm list -r --depth -1 --json \
+            --filter "...[HEAD^1]" --changed-files-ignore-pattern="**/*.md" \
+            > "$RUNNER_TEMP/selected.json"
+          pnpm list -r --depth -1 --json --filter "./packages/*" > "$RUNNER_TEMP/all.json"
+          python3 - "$RUNNER_TEMP/selected.json" "$RUNNER_TEMP/all.json" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          selected = json.load(open(sys.argv[1]))
+          every = sorted(p["name"] for p in json.load(open(sys.argv[2])))
+          root = os.getcwd()
+          if any(os.path.samefile(p["path"], root) for p in selected):
+              names = every
+          else:
+              names = sorted(p["name"] for p in selected)
+          print("packages=" + json.dumps(names))
+          print("any=" + ("true" if names else "false"))
+          PY
+          workflows=false
+          if git diff --name-only HEAD^1 HEAD | grep -q '^\.github/'; then workflows=true; fi
+          echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  package:
+    name: "package: ${{ matrix.package }}"
+    needs: changes
+    if: ${{ needs.changes.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    # ci.yml's packages job measured a 1.8 min median over every package; one package is less.
+    # The ceiling bounds a hang.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.changes.outputs.packages) }}
+    env:
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Setup pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v4.4.0
+        with:
+          version: 10.34.4
+      # Node 22 matches the runtime image (packages/api/Dockerfile), as in ci.yml. The pnpm store
+      # is cached by setup-node, keyed on pnpm-lock.yaml.
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # The package and everything it depends on, so cross-package imports resolve to a built
+      # dist/ (the type-aware lint rules and tsc both read it; see the ordering note in ci.yml).
+      - name: Build the package and its dependencies
+        run: pnpm --filter "${PACKAGE}..." run --if-present build
+      # Same 4 GB heap as ci.yml (#234): the type-aware lint and the api typecheck pass 2 GB.
+      - name: Lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm --filter "${PACKAGE}" run lint
+      - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm --filter "${PACKAGE}" run typecheck
+      # The package's `test` script: the unit and contract suites, no database. The Postgres suite
+      # (`test:integration`) runs on develop in integration.yml.
+      - name: Unit and contract suites
+        run: pnpm --filter "${PACKAGE}" run test
+
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Publication hygiene (no host IP or workstation path)
+        run: bash scripts/check-publish-hygiene.sh
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/gitleaks
+
+  actionlint:
+    needs: changes
+    if: ${{ needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      # Same image digest as actionlint.yml, which keeps running on push to develop and main.
+      - name: actionlint (workflows + shellcheck of run blocks)
+        run: |
+          docker run --rm -v "$PWD:/repo" --workdir /repo \
+            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -color
+
+  gate:
+    name: PR gate
+    needs: [changes, package, hygiene, gitleaks, actionlint]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A skipped job is fine: it did not apply to the change. A failed or cancelled one is not.
+      - name: Every job passed or did not apply
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          if [ "$FAILED" = "true" ]; then
+            echo "::error::a pull request job failed or was cancelled"
+            exit 1
+          fi
