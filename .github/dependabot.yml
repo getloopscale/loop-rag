@@ -12,12 +12,14 @@
 # O cooldown NAO se aplica a avisos de seguranca: `security-updates` do Dependabot ignoram a
 # quarentena, entao um CVE conhecido continua chegando imediatamente. Sem essa distincao, a
 # medida atrasaria justamente as correcoes que mais importam.
-# Every ecosystem sends one grouped pull request per week instead of one per dependency.
+# Every ecosystem sends one grouped pull request per week instead of one per dependency, against
+# workspace, where every change starts (workspace -> develop -> main).
 version: 2
 updates:
   # As actions ja estao 100% fixadas por SHA; sem atualizador isso e convencao que envelhece.
   - package-ecosystem: github-actions
     directory: /
+    target-branch: workspace
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     commit-message: { prefix: "chore(ci)" }
@@ -29,6 +31,7 @@ updates:
   # Bases do runtime. Fixadas por digest desde 2026-07-28.
   - package-ecosystem: docker
     directory: /packages/api
+    target-branch: workspace
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
     commit-message: { prefix: "chore(docker)" }
@@ -46,6 +49,7 @@ updates:
   # Dependencias do workspace. `versioning-strategy: increase` para que o lockfile acompanhe.
   - package-ecosystem: npm
     directory: /
+    target-branch: workspace
     schedule: { interval: weekly }
     open-pull-requests-limit: 10
     versioning-strategy: increase
