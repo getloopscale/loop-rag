@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A table cell of an Office document holding `\|` keeps its column in the chunk. The table loader escaped `|` but not `\`, so `a\|b` became `a\\|b`, whose pipe split the cell in two and shifted every later column of the row. (#322)
+
 ## [0.0.0-rc.97] - 2026-12-11
 
 ### Changed
