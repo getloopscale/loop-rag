@@ -31,7 +31,20 @@ const BLOCK_NODES = new Set(['paragraph', 'heading', 'listItem', 'blockquote', '
 export function adfToText(value: AdfNode | string | null | undefined): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value; // legacy rendered string — passthrough
-  return walk(value).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return stripTrailingBlanks(walk(value)).replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Drop the spaces and tabs that end each line. A `/[ \t]+\n/g` replace did the same but
+ * backtracked quadratically on a long blank run with no newline after it (#321). */
+function stripTrailingBlanks(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      let end = line.length;
+      while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--;
+      return line.slice(0, end);
+    })
+    .join('\n');
 }
 
 function walk(node: AdfNode): string {

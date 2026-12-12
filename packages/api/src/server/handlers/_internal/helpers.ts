@@ -81,6 +81,10 @@ export const MAX_RAW_CONTENT_BYTES = Number(
   process.env['DOCUMENTS_MAX_RAW_CONTENT_BYTES'] ?? 10_485_760,
 );
 
+/** Longest email address the API accepts (RFC 5321 path limit). Checked before any
+ * email regex runs, so caller input never reaches a pattern unbounded (#321). */
+export const MAX_EMAIL_LENGTH = 254;
+
 // ---------- DRY helpers (T1.3 CC reduction) ----------
 
 /**

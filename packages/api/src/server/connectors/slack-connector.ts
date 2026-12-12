@@ -61,7 +61,9 @@ async function* fromArray<T>(items: readonly T[]): AsyncIterable<T> {
  * are not re-parsed.
  */
 export function renderSlackText(raw: string): string {
-  const stripped = raw.replace(/<([^>]*)>/g, (_m, inner: string) => {
+  // `[^<>]` and not `[^>]`: a token never contains `<` (Slack sends a literal one as `&lt;`), and
+  // letting the class cross it made a run of unclosed `<` backtrack quadratically (#321).
+  const stripped = raw.replace(/<([^<>]*)>/g, (_m, inner: string) => {
     if (inner.startsWith('!')) {
       // special commands: <!here>, <!channel>, <!everyone>, <!subteam^S1|@team>
       const body = inner.slice(1);
