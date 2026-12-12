@@ -121,4 +121,24 @@ describe('adfToText', () => {
     expect(adfToText({ type: 'doc', content: [] })).toBe('');
     expect(adfToText({ type: 'text' })).toBe(''); // text node with no text
   });
+
+  // #321 — a text run of spaces with no newline after it made the trailing-blank cleanup
+  // backtrack quadratically: 50k spaces took 3.7 s on content from a third-party Jira/Confluence.
+  it('strips trailing blanks in linear time on a long run of spaces', () => {
+    const doc: AdfNode = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${' '.repeat(50_000)}x` }] }] };
+    const started = performance.now();
+    expect(adfToText(doc)).toBe(`${' '.repeat(50_000)}x`.trim());
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('still strips spaces and tabs before each line break', () => {
+    const doc: AdfNode = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'a \t ' }, { type: 'hardBreak' }, { type: 'text', text: 'b\t' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'c  ' }] },
+      ],
+    };
+    expect(adfToText(doc)).toBe('a\nb\nc');
+  });
 });
