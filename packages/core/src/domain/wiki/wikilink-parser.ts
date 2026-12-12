@@ -25,10 +25,13 @@ export function slugifyWikiName(nameOrTarget: string): string {
     .replace(/^-+|-+$/g, ''); // trim leading/trailing dashes
 }
 
+// The character classes below also exclude the bracket that opens the construct (`[` in a
+// target or label, `(` in a link target). When they could cross it, a run of unclosed
+// brackets backtracked quadratically on page content (#321): every start scanned to the end.
 // `[[target]]` or `[[target|label]]` — the target is the first segment (Obsidian order).
-const WIKILINK_RE = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
+const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
 // `[label](target)` and `![alt](target)` — group 1 marks images, group 2 is the target.
-const MD_LINK_RE = /(!?)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const MD_LINK_RE = /(!?)\[[^[\]]*\]\(([^()\s]+)(?:\s+"[^"]*")?\)/g;
 
 /**
  * Parse the outbound wiki-page targets from a markdown body — deduped, in first-seen

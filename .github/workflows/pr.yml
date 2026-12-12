@@ -1,9 +1,9 @@
 # Pull request tier: what a pull request waits for. Target: the `PR gate` check green or red
 # within 3 minutes.
 #
-# Since 2026-08-12 no workflow ran on a pull request here: ci.yml runs on push to develop and the
-# publish `gate` job repeats it before the image is built, so a type error, a lint finding or a
-# broken unit test surfaced only after the merge. This tier runs the checks that cannot wait:
+# Since 2026-08-12 no workflow ran on a pull request here: the suite ran only after the merge (today
+# ci.yml, called by publish.yml as the gate of the image), so a type error, a lint finding or a
+# broken unit test surfaced only on develop. This tier runs the checks that cannot wait:
 #
 #   changes    which workspace packages the change reaches (pnpm's own filter, see below)
 #   package    per affected package, in parallel: build, then lint and typecheck in one job and
@@ -14,7 +14,7 @@
 #   actionlint only when something under .github/ changed
 #
 # What stays on develop: ci.yml over every package plus the dependency-integrity and packaging
-# smoke jobs, integration.yml (pgvector), security-sast.yml (semgrep, gitleaks), the publish gate
+# smoke jobs (the publish gate), integration.yml (pgvector), security-sast.yml (semgrep, gitleaks)
 # and the Trivy scan. Nothing left the pipeline; it runs where its cost is paid once.
 #
 # `PR gate` is the single check to read: it fails when any job failed or was cancelled.

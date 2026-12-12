@@ -69,6 +69,22 @@ describe('/v1/members — role-gated management', () => {
     expect(badRole.status).toBe(422);
   });
 
+  // #321 — 'a@' + 50k dots + newline took 4.1 s on the old email check, on the event loop
+  // every tenant shares. The ceiling is far above the fixed time and far below the old one.
+  it('422 quickly on a long hostile email', async () => {
+    const started = performance.now();
+    const res = await app.request('/v1/members', jsonReq(admin.headers, 'POST', { email: `a@${'.'.repeat(50_000)}\n`, role: 'member' }));
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(res.status).toBe(422);
+  });
+
+  it('422 on an email longer than 254 characters, 201 at 254', async () => {
+    const tooLong = `${'a'.repeat(64)}@${'b'.repeat(185)}.test`; // 255 chars
+    expect((await app.request('/v1/members', jsonReq(admin.headers, 'POST', { email: tooLong, role: 'member' }))).status).toBe(422);
+    const atLimit = `${'a'.repeat(64)}@${'b'.repeat(184)}.test`; // 254 chars
+    expect((await app.request('/v1/members', jsonReq(admin.headers, 'POST', { email: atLimit, role: 'member' }))).status).toBe(201);
+  });
+
   it('adding an existing member → 409', async () => {
     await repo.addByEmail(WS, 'dup@x.test', 'member');
     const res = await app.request('/v1/members', jsonReq(admin.headers, 'POST', { email: 'dup@x.test', role: 'admin' }));

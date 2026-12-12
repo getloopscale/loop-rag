@@ -31,3 +31,25 @@ describe('parseWikilinks', () => {
     expect(parseWikilinks('plain text, no links here')).toEqual([]);
   });
 });
+
+// #321 — runs of brackets with no closing pair made the link patterns backtrack
+// quadratically on wiki pages, which are tenant content: 50k took 3.8 s.
+describe('parseWikilinks on hostile markdown', () => {
+  const ceilingMs = 1_000;
+  for (const [name, md] of [
+    ['open wikilinks', '[['.repeat(25_000)],
+    ['open labels', '[[a|'.repeat(12_500)],
+    ['open markdown links', '['.repeat(50_000)],
+    ['unclosed link targets', '[](a'.repeat(12_500)],
+  ] as const) {
+    it(`returns quickly on ${name}`, () => {
+      const started = performance.now();
+      parseWikilinks(md);
+      expect(performance.now() - started).toBeLessThan(ceilingMs);
+    });
+  }
+
+  it('still finds links next to stray brackets', () => {
+    expect(parseWikilinks('[[ [[customers]] and [x [Orders](orders.md)')).toEqual(['customers', 'orders']);
+  });
+});

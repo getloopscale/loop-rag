@@ -18,7 +18,11 @@ export default tseslint.config(
     },
     languageOptions: {
       parserOptions: {
-        project: ['./packages/*/tsconfig.contract.json', './packages/*/tsconfig.json'],
+        // The project service picks the tsconfig nearest to each linted file, so a package's
+        // lint builds only its own program. The previous `project` glob made every package's
+        // lint build the programs of the whole workspace (2.4 GB peak for packages/contract,
+        // heap OOM in publish-npm, #317).
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
