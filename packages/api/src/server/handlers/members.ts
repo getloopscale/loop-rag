@@ -19,12 +19,14 @@ import { getPrincipal, requireRole } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { MembersRepository } from '../store/members-store.js';
 
-import { readJsonBody } from './_internal/helpers.js';
+import { MAX_EMAIL_LENGTH, readJsonBody } from './_internal/helpers.js';
 
 const ROLES: readonly WorkspaceRole[] = ['owner', 'admin', 'member'];
 // Pragmatic email shape check — full RFC 5322 is overkill (KISS); the auth
-// model never sends mail, so this only guards obviously-malformed input.
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// model never sends mail, so this only guards obviously-malformed input. Domain
+// labels exclude the dot that separates them: when `[^@\s]+\.` could also eat
+// dots, 'a@' plus a run of dots backtracked quadratically (#321).
+const EMAIL_RE = /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/;
 
 function isRole(v: unknown): v is WorkspaceRole {
   return typeof v === 'string' && (ROLES as readonly string[]).includes(v);
@@ -69,7 +71,7 @@ export function registerMembersRoutes(app: OpenAPIHono, repository: MembersRepos
     const body = await readJsonBody<Record<string, unknown>>(c);
     const email = body['email'];
     const role = body['role'];
-    if (typeof email !== 'string' || !EMAIL_RE.test(email)) {
+    if (typeof email !== 'string' || email.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(email)) {
       return jsonErr(c, 422, { error: 'invalid_member_params', message: "'email' must be a valid email" });
     }
     if (!isRole(role)) {

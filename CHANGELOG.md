@@ -7,6 +7,19 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- The API refuses a request body larger than `LOOPRAG_MAX_REQUEST_BODY_BYTES` with `413 {"error":"request_body_too_large"}`, before authentication and before any handler reads it. The default is twice `DOCUMENTS_MAX_RAW_CONTENT_BYTES` (20 MiB with the 10 MiB default), which leaves room for the largest document upload or raw-content ingest. Before this there was no limit. (#321)
+
+### Fixed
+
+- A table cell of an Office document holding `\|` keeps its column in the chunk. The table loader escaped `|` but not `\`, so `a\|b` became `a\\|b`, whose pipe split the cell in two and shifted every later column of the row. (#322)
+
+### Security
+
+- `POST /v1/connectors/zendesk/connect` and `POST /v1/members` no longer stall the API on a crafted email. Both email checks backtracked quadratically: 50,000 `@` took 5.8 seconds on the Zendesk route, and `a@` followed by 50,000 dots took 4.1 seconds on the members route, on the event loop every workspace shares. An address longer than 254 characters is now refused with `422 invalid_email` before any pattern runs, and both patterns run in linear time. An address with a second `@` (Zendesk) or an empty domain label such as `a@b..c` (members) is now refused too. (#321)
+- Connector sync and wiki ingestion no longer stall on content built to slow the text parsers down. A Jira issue with a long run of spaces, a Slack message with a long run of unclosed `<`, and a wiki page with long runs of unclosed `[[` or `[` each took seconds at 50,000 characters; all three parsers now run in linear time. A Slack token now ends at the `>` nearest to its `<`, so a stray `<` before a mention no longer swallows the text between them. (#321)
+
 ## [0.0.0-rc.97] - 2026-12-11
 
 ### Changed

@@ -63,9 +63,11 @@ export function isEmittableTable(grid: TableGrid): boolean {
   return width >= 2 && grid.rows.length >= 2;
 }
 
-/** Escape a cell for inline markdown: `|` → `\|`, collapse newlines to spaces. */
+/** Escape a cell for inline markdown: `\` → `\\` first, then `|` → `\|`, and collapse
+ * newlines to spaces. Escaping only the pipe turned `a\|b` into `a\\|b`, whose pipe is bare
+ * again and splits the cell (#322). */
 function escapeCell(value: string): string {
-  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
 /**

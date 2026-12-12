@@ -209,3 +209,17 @@ describe('SlackConnector', () => {
     expect(refs.map((r) => r.externalId).sort()).toEqual(['C1:1.0', 'C1:2.0']);
   });
 });
+
+// #321 — an unclosed run of '<' made the mention/link grammar backtrack quadratically:
+// 50k took 3.3 s on message text that comes from the tenant's Slack workspace.
+describe('renderSlackText on hostile text', () => {
+  it('returns quickly on a long run of unclosed angle brackets', () => {
+    const started = performance.now();
+    expect(renderSlackText('<'.repeat(50_000))).toBe('<'.repeat(50_000));
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('renders the token closest to its closing bracket', () => {
+    expect(renderSlackText('a < b <@U1> <https://x.test|docs>')).toBe('a < b @U1 docs');
+  });
+});

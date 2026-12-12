@@ -63,6 +63,7 @@ import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
+import { requestBodyLimit } from './middleware/request-body-limit.js';
 import { workspaceScope } from './middleware/workspace-scope.js';
 import { mapPgError } from './persistence/pg-error-http.js';
 import { resolveAnalyticsSink } from './providers/analytics-selection.js';
@@ -323,6 +324,8 @@ export interface CreateAppOptions {
   readonly membersRepository?: MembersRepository;
   /** r4-api-rate-limiting: override RPM for rate-limit middleware. */
   readonly rateLimitRpm?: number | undefined;
+  /** #321 — request body limit in bytes. Defaults to `MAX_REQUEST_BODY_BYTES`. */
+  readonly maxRequestBodyBytes?: number | undefined;
 }
 
 function resolveChunksRepository(options: CreateAppOptions): ChunksRepository {
@@ -524,6 +527,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   const logger: Logger = options.logger ?? createJsonLogger();
   app.use('*', requestId());
   app.use('*', observability({ logger, tracer }));
+  // #321 — before auth and every handler, so no route buffers an unbounded body.
+  app.use('*', requestBodyLimit(options.maxRequestBodyBytes));
 
   registerHealthzRoute(app);
   registerVersionRoute(app);

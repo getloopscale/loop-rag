@@ -741,6 +741,22 @@ describe('connectors routes (M12 T4.3)', () => {
       expect(res.status).toBe(422);
       expect(((await res.json()) as { error: string }).error).toBe('invalid_email');
     });
+    // #321 — 50k '@' then a newline took 5.8 s on the old email check; the event loop is shared
+    // by every tenant. The ceiling is far above the fixed time and far below the old one.
+    it('test_zendesk_connect_rejects_long_hostile_email_quickly', async () => {
+      const app = createApp({ queue: makeFakeQueue() });
+      const started = performance.now();
+      const res = await zc(app, { collection_id: 'c', subdomain: 'acme', email: `${'@'.repeat(50_000)}\n`, api_token: 't' });
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_email');
+    });
+    it('test_zendesk_connect_rejects_email_longer_than_254_chars', async () => {
+      const email = `${'a'.repeat(64)}@${'b'.repeat(185)}.test`; // 255 chars
+      const res = await zc(createApp({ queue: makeFakeQueue() }), { collection_id: 'c', subdomain: 'acme', email, api_token: 't' });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_email');
+    });
     it('test_zendesk_connect_requires_write_scope', async () => {
       const principals: Record<string, Principal> = { 'k-read': { workspaceId: 'default', userId: 'u', role: 'member', scopes: ['rag:read'] } };
       const verifier: AuthVerifier = { resolvePrincipal: (t) => Promise.resolve(principals[t] ?? null), verify: (t) => Promise.resolve(t in principals) };

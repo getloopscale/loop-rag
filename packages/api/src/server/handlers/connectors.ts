@@ -26,7 +26,7 @@ import { CONNECTOR_SYNC_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { ConnectionsRepository, Connection } from '../store/connections-store.js';
 
-import { readJsonBody } from './_internal/helpers.js';
+import { MAX_EMAIL_LENGTH, readJsonBody } from './_internal/helpers.js';
 
 export interface ConnectorsRoutesDeps {
   readonly connectionsRepo: ConnectionsRepository;
@@ -180,8 +180,10 @@ export function registerConnectorsRoutes(app: OpenAPIHono, deps: ConnectorsRoute
     }
     // The email is interpolated into the Basic-auth string `{email}/token:{apiToken}`; a `/` or `:`
     // in it would corrupt the credential (review HIGH-1) — require a basic `x@y` shape without them.
-    const EMAIL = /^[^\s/:]+@[^\s/:]+$/;
-    if (typeof body.email !== 'string' || !EMAIL.test(body.email)) {
+    // Neither side may hold an `@`: when they could, a run of `@` backtracked quadratically on the
+    // shared event loop (#321). The length check runs first and bounds the regex as well.
+    const EMAIL = /^[^\s/:@]+@[^\s/:@]+$/;
+    if (typeof body.email !== 'string' || body.email.length > MAX_EMAIL_LENGTH || !EMAIL.test(body.email)) {
       return c.json({ error: 'invalid_email', detail: 'a valid Zendesk account email is required' }, 422);
     }
     if (typeof body.api_token !== 'string' || body.api_token === '') {
