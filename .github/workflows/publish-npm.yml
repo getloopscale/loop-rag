@@ -86,6 +86,8 @@ jobs:
   publish:
     # Without `needs:` the guard would run in parallel and the packages would be staged anyway.
     needs: guard-release-on-main
+    # npm trusted publishing needs a GitHub OIDC token, which the company forge never had (#301).
+    if: ${{ github.server_url == 'https://github.com' }}
     name: stage the npm packages
     # GitHub-hosted on purpose: npm trusted publishing does not accept self-hosted runners.
     runs-on: ubuntu-latest
