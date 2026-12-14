@@ -1,45 +1,36 @@
 name: publish-npm
 
-# Three public packages, all MIT: looprag-contract (the wire contract), looprag and
-# looprag-mcp. The server (`looprag`, packages/core) is private and ships only as the container
-# image; it never goes to npm (#285). The matrix publishes one package at a time, contract first,
-# because each manifest names the version of the one before it.
+# Stages the three public MIT packages on npm: looprag-contract (the wire contract), looprag (the
+# SDK, packages/sdk) and looprag-mcp. The server (looprag-core, packages/core) and the API are
+# private and ship only as the container image; they never go to npm (#285). Nothing becomes
+# installable until a maintainer approves each stage with `npm stage approve` and a security key.
 #
-# ⚠️ PRÉ-REQUISITO MANUAL, FORA DESTE REPOSITÓRIO. O publish usa **trusted publishing por OIDC**
-# (sem segredo no caminho), e isso exige registrar o trusted publisher em npmjs.com para
-# `getloopscale/loop-rag` + `.github/workflows/publish-npm.yml`, para CADA um dos três pacotes. Sem o
-# registro não existe token OIDC para trocar e o publish falha na autenticação. O `NPM_TOKEN`
-# que existia nos secrets deste repo foi APAGADO em 2026-07-28, depois que os trusted
-# publishers passaram a funcionar: um token de longa duração com direito de publish é
-# exatamente o que o trusted publishing veio eliminar, e mantê-lo teria precedência sobre o
-# OIDC sem ninguém perceber.
+# Authentication is npm trusted publishing (OIDC). The NPM_TOKEN secret was deleted on
+# 2026-07-28 and none may be added back: the npm CLI prefers a token over OIDC, so a token would
+# silently replace the trusted publisher. Each package has a trusted publisher on npmjs.com that
+# names getloopscale/loop-rag and publish-npm.yml, with no environment, and allows staged
+# publishing.
 #
-# ATÉ O REGISTRO EXISTIR, use `workflow_dispatch` com `dry_run: true` (o default) — ele empacota e
-# valida sem publicar, que é exatamente o que se quer para provar o workflow antes de ligá-lo.
-#
-# VERSÕES E TAGS SÃO DESACOPLADAS, como no loopmem: a tag rastreia o release do produto (a
-# imagem), enquanto cada `package.json` carrega a sua. Este workflow não deriva versão de tag —
-# publica o que o `package.json` declara e PULA quando aquela versão já está no registry.
+# Tags and package versions are decoupled, as in loopmem: a tag tracks the product release (the
+# image) and each package.json carries its own version. This workflow stages the version the
+# manifest declares and skips a package whose version is already on npm.
+
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Empacota e valida, mas NÃO publica"
+        description: "Pack and check every package, but stage nothing"
         type: boolean
         default: true
 
 permissions:
   contents: read
-  # Trusted publishing (OIDC): o npm troca este token de identidade efêmera por autorização de
-  # publish. Sem esta permissão não existe token OIDC para trocar.
-  id-token: write
 
 concurrency:
   group: publish-npm-${{ github.ref }}
-  # `false`, não `true`: cancelar um publish pela metade pode deixar um dos três pacotes no
-  # registry e os outros dois fora — estado que ninguém consegue reproduzir depois.
+  # Never cancelled: a run stopped halfway can stage one package and leave the others out.
   cancel-in-progress: false
 
 jobs:
@@ -93,37 +84,18 @@ jobs:
           fi
 
   publish:
-    # Sem `needs:`, o guard rodaria em paralelo e o publish sairia de qualquer forma.
+    # Without `needs:` the guard would run in parallel and the packages would be staged anyway.
     needs: guard-release-on-main
-    # npm trusted publishing needs a GitHub OIDC token. The company forge has none and no npm
-    # credential, so there the job could only fail (#301); while delivery runs on the forge, the
-    # packages are published by hand and this job shows as skipped.
-    if: ${{ github.server_url == 'https://github.com' }}
-    name: publish ${{ matrix.pkg.name }}
+    name: stage the npm packages
+    # GitHub-hosted on purpose: npm trusted publishing does not accept self-hosted runners.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      # `fail-fast: false`: se o `core` falhar, ainda quero saber se sdk e mcp estão sãos. Com
-      # fail-fast, um defeito num pacote esconde o estado dos outros dois.
-      fail-fast: false
-      # One package at a time, in matrix order. The SDK manifest names a contract version and the
-      # MCP manifest names an SDK version; the "Require workspace dependencies on the registry"
-      # step refuses to publish a package whose dependency is not on npm yet.
-      max-parallel: 1
-      matrix:
-        pkg:
-          # `require` = paths that MUST be in the tarball. The contract's `publishConfig` swaps its
-          # workspace `exports` (src/*.ts) for the compiled dist/ at pack time.
-          - { name: 'looprag-contract', dir: packages/contract, require: 'dist/index.js,dist/index.d.ts,dist/connector/index.js,LICENSE' }
-          - { name: 'looprag',          dir: packages/sdk,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
-          - { name: 'looprag-mcp',      dir: packages/mcp,      require: 'dist/index.js,dist/index.d.ts,LICENSE' }
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing exchanges this OIDC token for a short-lived credential
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
           persist-credentials: false
 
       - name: Setup pnpm
@@ -131,253 +103,123 @@ jobs:
         with:
           version: 10.34.4
 
+      # No `registry-url`: with it, setup-node writes an npmrc whose auth line reads
+      # NODE_AUTH_TOKEN, and npm would look for a token before trying OIDC. No cache either, so
+      # a release job restores nothing a pull request could have written. Node 22 because the
+      # root package.json requires >= 22.19.0 with engine-strict.
       - name: Setup Node
-        # v6.5.0, o MESMO pin do loopmem — e a versão importa aqui, não é zelo. O
-        # `loopmem` fixou exatamente esta SHA no commit que introduziu o OIDC (`cef32ee1`,
-        # "prepara publish no npm por OIDC, eliminando o token de longa duracao"), e o motivo é o
-        # `.npmrc` que esta action escreve: `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}`.
-        # Sem a variável definida — que é o caso aqui, de propósito, porque não guardamos token —
-        # uma versão antiga deixa a linha de auth vazia e o npm tenta autenticar por token em vez
-        # de cair no trusted publishing. O sintoma seria um 401 no publish com o OIDC
-        # corretamente configurado do outro lado, que é dos erros mais caros de diagnosticar.
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          # `22`, e NÃO o `22.14` do loopmem. Copiar aquele pin quebraria este repo: o
-          # `package.json` declara `engines.node >= 22.19.0` e o `.npmrc` tem `engine-strict=true`,
-          # então 22.14 falharia no próprio install. Alinhar o padrão é alinhar a ACTION (que é o
-          # que decide o caminho de auth), não o runtime que cada produto exige.
           node-version: 22
-          cache: pnpm
-          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
 
-      # O Node 22 embarca npm 10.x, e trusted publishing exige >= 11.5.1. Sem este passo o publish
-      # por OIDC simplesmente não é tentado — cai no caminho de token e falha por falta dele.
-      #
-      # `^11.5.1`, NÃO `latest` — o mesmo constraint do loopmem, e a diferença é medida.
-      # A primeira versão deste passo usava `npm@latest` e o run 30380439835 falhou nos três
-      # pacotes ANTES de qualquer passo útil:
-      #
-      #   npm error code EBADENGINE
-      #   npm error Not compatible with your version of node/npm: npm@12.0.1
-      #   npm error notsup Required: {"node":"^22.22.2 || ^24.15.0 || >=26.0.0"}
-      #   npm error notsup Actual:   {"npm":"10.9.4","node":"v22.22.0"}
-      #
-      # `npm@latest` virou npm@12, que exige node >= 22.22.2; o runner traz 22.22.0 — dois patches
-      # a menos. O constraint `^11.5.1` expressa a coisa certa: o MÍNIMO que o trusted publishing
-      # exige, sem flutuar para um major cujo requisito de runtime muda sob os pés. `latest` é uma
-      # dependência sem versão declarada, e este passo é onde isso custa uma release inteira.
-      - name: Garantir npm com suporte a trusted publishing
-        run: |
-          # Versao EXATA, nao faixa. `^11.5.1` ainda flutua dentro do major 11 — no job que tem
-          # `id-token: write` e publica pacote publico, a dependencia de build nao deve mudar
-          # entre dois runs do mesmo commit. Mantido pelo Dependabot.
-          npm install -g npm@11.18.0
-          echo "npm $(npm --version)"
+      # Node 22 ships npm 10. `npm stage publish` needs npm 11.15 or later, and the trusted
+      # publisher on these packages allows only staged publishing. Pinned exactly so two runs of
+      # the same commit use the same npm.
+      - name: Install an npm that supports staged publishing
+        run: npm install --global npm@11.21.3 # zizmor: ignore[adhoc-packages] bootstrapping npm itself; no lockfile covers the package manager
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # O artefato publicado é construído do fonte; um `dist/` velho publicaria código que não
-      # corresponde ao commit da tag.
+      # The staged tarball is built from this commit, never from a stale dist/.
       - name: Build
         run: pnpm -r build
 
-      # Os mesmos gates do CI, antes de publicar. Publicar algo que não passa no próprio gate do
-      # repositório é como um pacote quebrado chega ao registry com o pipeline verde.
-      # `--workspace-concurrency=1` NO TESTE, e só nele. Não é zelo — é mitigação de um flake
-      # MEDIDO, e vale dizer o que ela é e o que não é.
-      #
-      # OBSERVADO em 2026-07-28, três execuções de `pnpm -r test` na mesma árvore:
-      #   run 1 → falhou em `packages/core`
-      #   run 2 → falhou em `packages/api` (cache-logger-wiring.contract.test.ts)
-      #   run 3 → passou inteiro
-      # E o teste da run 2, isolado, passa 3/3. Falha diferente a cada vez, não reproduzível
-      # sob demanda.
-      #
-      # HIPÓTESE, declarada como hipótese: `pnpm -r` roda pacotes em paralelo e cada um sobe seu
-      # próprio pool de workers do vitest — quatro suítes disputando o mesmo runner. Contenção
-      # explica falhas que mudam de lugar; estado compartilhado não explicaria, porque o vitest
-      # isola por arquivo e nenhuma config aqui desliga isso.
-      #
-      # O QUE ISTO NÃO É: uma correção. A causa-raiz segue aberta e registrada em `docs/`. O que
-      # muda é a EXPOSIÇÃO do caminho de release: com `fail-fast: false`, um flake aqui pode
-      # publicar dois dos três pacotes e deixar o terceiro fora — estado que ninguém consegue
-      # reproduzir depois, num registry onde a versão é imutável. Serializar custa alguns minutos
-      # num job que roda por tag; o outro lado da moeda custa uma release partida ao meio.
-      #
-      # Deliberadamente NÃO aplicado no `ci.yml`: lá um flake é ruído, aqui é artefato público.
-      - name: Quality gates before publishing
+      # The same gates as CI, run once for the three packages. Lint runs one package at a time
+      # with the heap CI gives it: run 48867533636 (tag v0.0.0-rc.97) ran out of memory in the
+      # contract lint while the other packages linted beside it. Tests run in series because
+      # parallel suites failed at random places on 2026-07-28 and passed when run alone.
+      - name: Quality gates before staging
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: |
-          pnpm -r lint
+          pnpm -r --workspace-concurrency=1 lint
           pnpm -r typecheck
           pnpm -r --workspace-concurrency=1 test
 
-      - name: Resolve version and check the registry
-        id: version
-        working-directory: ${{ matrix.pkg.dir }}
-        run: |
-          set -euo pipefail
-          NAME=$(node -p "require('./package.json').name")
-          VERSION=$(node -p "require('./package.json').version")
-          echo "name=$NAME"       >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-          # DIST-TAG DERIVADA DA VERSAO — nao deixada no default.
-          #
-          # O DEFEITO QUE ISTO PREVINE: `npm publish` sem `--tag` atribui `latest` mesmo quando a
-          # versao e prerelease. Os tres pacotes deste repo estao hoje em `0.0.0-rc.0`, entao o
-          # default publicaria um release-candidate como `latest` de um pacote INEDITO — todo
-          # `npm install looprag` traria um rc, e desfazer isso depois exige mover a dist-tag
-          # a mao (a versao em si e imutavel; o npm nao permite republicar).
-          #
-          # Regra: qualquer versao com hifen e prerelease por semver (`0.0.0-rc.0`, `1.2.0-beta.1`)
-          # e vai para `next`; o resto vai para `latest`.
-          case "$VERSION" in
-            *-*) TAG=next ;;
-            *)   TAG=latest ;;
-          esac
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "::notice::$NAME@$VERSION sera publicado sob a dist-tag '$TAG'."
-          # `npm view <pkg>@<version> version` sai não-zero quando a versão não existe, que é
-          # exatamente o sinal que se quer — não um erro.
-          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::$NAME@$VERSION já está no npm — nada a publicar."
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::$NAME@$VERSION ainda não está no npm."
-          fi
-
-      # EMPACOTA UMA VEZ, COM `pnpm`, E VERIFICA O ARTEFATO QUE SERÁ PUBLICADO.
+      # One package at a time, in dependency order: the SDK names a contract version and the MCP
+      # package names an SDK version. Approving them in the same order keeps every approved
+      # version installable.
       #
-      # `pnpm pack`, NÃO `npm pack` — e esta é a diferença que decide se o pacote é instalável.
-      # `looprag` depende de `looprag-contract` por `workspace:*`, e `looprag-mcp` de
-      # `looprag` pelo mesmo protocolo. Medido em 2026-07-28:
+      # `pnpm pack` rewrites `workspace:*` into the real version; `npm pack` ships it verbatim and
+      # the consumer install fails with `Unsupported URL Type "workspace:"`. Staging the tarball,
+      # not the directory, also keeps each package's `prepublishOnly` guard against laptop
+      # publishes out of the way. The tarball that is checked is the tarball that is staged.
       #
-      #   npm pack  → tarball com  "looprag": "workspace:*"   ❌ ninguém consegue instalar
-      #   pnpm pack → tarball com  "looprag": "0.0.0-rc.0"    ✅
+      # A prerelease (any version with a hyphen) goes to the `next` dist-tag, so an rc never
+      # becomes `latest`. A version already on npm, or staged by an earlier run of the same tag,
+      # is skipped, so a rerun after a partial failure finishes the job.
       #
-      # `workspace:` é protocolo do pnpm; o npm não o resolve e o `npm install` do consumidor
-      # morre com `Unsupported URL Type "workspace:"`. É por isso que a mensagem do guard
-      # `prepublishOnly` diz **pnpm** pack — não era detalhe de estilo.
-      #
-      # Verificar o MESMO tarball que se publica (em vez de um `--dry-run` separado) fecha a
-      # janela em que os dois divergem — que foi exatamente o defeito acima.
-      - name: Pack (pnpm) + verify the artifact
-        id: pack
-        working-directory: ${{ matrix.pkg.dir }}
+      # No `--provenance`: npm generates provenance only for a public repository, and this one
+      # is private.
+      - name: Stage the packages
         env:
-          REQUIRE: ${{ matrix.pkg.require }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -euo pipefail
-          rm -f ./*.tgz
-          # `--pack-destination .` + `find`: o nome do tarball é derivado de nome+versão do
-          # pacote, então um único `.tgz` existe aqui após o `rm` acima. `find` em vez de `ls`
-          # para não depender do parsing de nomes (SC2012).
-          pnpm pack --pack-destination . >/dev/null
-          TARBALL=$(find . -maxdepth 1 -name '*.tgz' -print -quit)
-          test -n "$TARBALL" || { echo "::error::pnpm pack não produziu tarball"; exit 1; }
-          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
-          echo "tarball: $TARBALL"
-
-          # (a) o protocolo workspace NÃO pode sobreviver ao empacotamento.
-          tar -xzOf "$TARBALL" package/package.json > /tmp/packed.json
-          node -e "
-            const d = JSON.parse(require('fs').readFileSync('/tmp/packed.json','utf8'));
-            const deps = { ...d.dependencies, ...d.peerDependencies };
-            const bad = Object.entries(deps).filter(([, v]) => String(v).startsWith('workspace:'));
-            if (bad.length) {
-              console.error('workspace: protocol vazou para o tarball — ' +
-                bad.map(([k, v]) => k + '@' + v).join(', '));
-              process.exit(1);
-            }
-            console.log('deps resolvidas: ' + (Object.keys(deps).length ? JSON.stringify(deps) : '(nenhuma)'));
-          "
-
-          # (b) o modo de falha clássico de `files[]`: allow-list que omite algo necessário em
-          # runtime. O tarball fica verde e o `npm install` do consumidor quebra.
-          tar -tzf "$TARBALL" | sed 's|^package/||' > /tmp/paths.txt
-          MISSING=0
-          for n in $(echo "$REQUIRE" | tr ',' ' '); do
-            grep -qxF "$n" /tmp/paths.txt || { echo "::error::faltando no tarball: $n"; MISSING=1; }
-          done
-          test "$MISSING" -eq 0
-          echo "arquivos no tarball: $(wc -l < /tmp/paths.txt)"
-
-      - name: Require workspace dependencies on the registry
-        # Same condition as Publish: a dry run publishes nothing, so there is nothing to wait for.
-        if: >-
-          ${{ steps.version.outputs.published == 'false'
-              && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
-        env:
-          TARBALL: ${{ steps.pack.outputs.tarball }}
-        working-directory: ${{ matrix.pkg.dir }}
-        run: |
-          set -euo pipefail
-          # Dependencies that live in this workspace, at the version the tarball pins.
-          tar -xzOf "$TARBALL" package/package.json > /tmp/packed-deps.json
-          node -e "
-            const fs = require('fs');
-            const root = process.env.GITHUB_WORKSPACE + '/packages/';
-            const local = new Set(fs.readdirSync(root).map((d) => JSON.parse(fs.readFileSync(root + d + '/package.json', 'utf8')).name));
-            const deps = JSON.parse(fs.readFileSync('/tmp/packed-deps.json', 'utf8')).dependencies ?? {};
-            for (const [name, version] of Object.entries(deps)) if (local.has(name)) console.log(name + '@' + version);
-          " > /tmp/needed.txt
-          # A version published a moment ago by the previous matrix entry can take a few minutes
-          # to show up; wait for it, but never publish without it.
-          while read -r SPEC; do
-            [ -n "$SPEC" ] || continue
-            for ATTEMPT in $(seq 1 30); do
-              if npm view "$SPEC" version >/dev/null 2>&1; then
-                echo "on the registry: $SPEC"
-                continue 2
-              fi
-              echo "waiting for $SPEC (attempt $ATTEMPT of 30)"
-              sleep 10
+          summary="$RUNNER_TEMP/stage-summary.md"
+          : > "$summary"
+          stage() {
+            local dir="$1" required="$2"
+            local name version tag out tarball output
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            case "$version" in
+              *-*) tag=next ;;
+              *) tag=latest ;;
+            esac
+            if [ -n "$(npm view "$name@$version" version 2>/dev/null || true)" ]; then
+              echo "skip $name@$version is already on npm"
+              echo "| \`$name\` | $version | already published |" >> "$summary"
+              return 0
+            fi
+            out="$RUNNER_TEMP/pack-$name"
+            rm -rf "$out" && mkdir -p "$out"
+            (cd "$dir" && pnpm pack --pack-destination "$out" >/dev/null)
+            tarball=$(find "$out" -name '*.tgz' -print -quit)
+            [ -n "$tarball" ] || { echo "::error::pnpm pack produced no tarball for $name"; exit 1; }
+            tar -tzf "$tarball" | sed 's|^package/||' > "$out/paths.txt"
+            for path in $required; do
+              grep -qxF "$path" "$out/paths.txt" || { echo "::error::$name tarball is missing $path"; exit 1; }
             done
-            echo "::error::$SPEC is not on the registry; publish it before this package."
+            if tar -xzOf "$tarball" package/package.json | grep -q '"workspace:'; then
+              echo "::error::$name tarball still names a workspace: range"; exit 1
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "dry run: would stage $name@$version on '$tag'"
+              echo "| \`$name\` | $version | dry run, not staged |" >> "$summary"
+              return 0
+            fi
+            if output=$(npm stage publish "$tarball" --access public --tag "$tag" 2>&1); then
+              echo "$output" | tail -n 5
+              echo "| \`$name\` | $version | staged on $tag |" >> "$summary"
+              return 0
+            fi
+            echo "$output"
+            if echo "$output" | grep -q 'Cannot publish over previously staged version'; then
+              echo "::warning::$name@$version was already staged by an earlier run"
+              echo "| \`$name\` | $version | already staged |" >> "$summary"
+              return 0
+            fi
+            echo "::error::staging $name@$version failed; the output is above"
             exit 1
-          done < /tmp/needed.txt
-
-      - name: Publish
-        # Três condições, todas necessárias: não é dry-run, a versão ainda não está no registry, e
-        # o gatilho foi uma tag (ou um dispatch explícito). Publicar é irreversível — o npm não
-        # permite republicar a mesma versão depois de despublicada.
-        if: >-
-          ${{ steps.version.outputs.published == 'false'
-              && (github.event_name != 'workflow_dispatch' || inputs.dry_run == false) }}
-        working-directory: ${{ matrix.pkg.dir }}
-        # PACK PRIMEIRO, DEPOIS PUBLICA O TARBALL. Não é estilo — é o único caminho que este
-        # repositório permite.
-        #
-        # O DEFEITO QUE ISTO CORRIGE (medido 2026-07-28): a primeira versão deste passo rodava
-        # `npm publish` a partir do diretório do pacote, e os TRÊS pacotes têm um
-        # `prepublishOnly` que aborta com "Refusing to publish from a working tree" — guard
-        # deliberado, adicionado em `647afc9f` ("block ad-hoc publishing"). O workflow teria
-        # falhado no publish, e só descobriríamos na primeira release de verdade.
-        #
-        # `prepublishOnly` roda ao empacotar a partir de um DIRETÓRIO; publicar um tarball já
-        # construído não o dispara. Verificado nos dois sentidos: `pnpm publish --dry-run
-        # --no-git-checks` no diretório → bloqueado; `npm pack` + `npm publish <tarball>
-        # --dry-run` → `+ looprag@0.0.0-rc.0`, tag next, acesso público.
-        #
-        # E o guard NÃO é contornado: o `pnpm -r build` e os quality gates acima já rodaram, que é
-        # exatamente o que ele existe para garantir. O que ele barra é o publish de laptop.
-        #
-        # `--tag` explícita, derivada da versão (ver o passo `Resolve version`): sem ela um
-        # `0.0.0-rc.0` viraria o `latest` do pacote.
-        run: |
-          set -euo pipefail
-          echo "publicando ${{ steps.pack.outputs.tarball }} sob a dist-tag ${{ steps.version.outputs.tag }}"
-          npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag "${{ steps.version.outputs.tag }}"
-
-      - name: Dry-run summary
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-        run: |
+          }
+          # The second argument lists the paths that must be in each tarball. The contract's publishConfig
+          # swaps its workspace exports (src/*.ts) for the compiled dist/ at pack time.
+          stage packages/contract "dist/index.js dist/index.d.ts dist/connector/index.js LICENSE"
+          stage packages/sdk "dist/index.js dist/index.d.ts LICENSE"
+          stage packages/mcp "dist/index.js dist/index.d.ts LICENSE"
           {
-            printf '## %s — dry run\n\n' "${{ steps.version.outputs.name }}"
-            printf 'versao declarada: %s\n\n' "${{ steps.version.outputs.version }}"
-            printf 'ja no registry: %s\n\n' "${{ steps.version.outputs.published }}"
-            printf 'dist-tag que seria usada: %s\n\n' "${{ steps.version.outputs.tag }}"
-            printf 'Nada foi publicado. Para publicar de verdade, rode com dry_run false\n'
-            printf '(exige o trusted publisher registrado no npmjs.com — ver o topo do arquivo).\n'
+            echo "## Release staged on npm"
+            echo
+            echo "Nothing below is installable until it is approved. Approve in this order:"
+            echo "looprag-contract, looprag, looprag-mcp."
+            echo
+            echo '    npm stage list <package>'
+            echo '    npm stage approve <stage-id>'
+            echo
+            echo "| package | version | result |"
+            echo "| --- | --- | --- |"
+            cat "$summary"
           } >> "$GITHUB_STEP_SUMMARY"
