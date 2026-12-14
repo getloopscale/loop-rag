@@ -13,7 +13,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Connector, SourceContent, SourceRef } from 'looprag-core/connectors';
 
+import type * as AnalyticsSelectionModule from './server/providers/analytics-selection.js';
 import type * as BreakerRegistryModule from './server/resilience/breaker-registry.js';
+import type { AnalyticsSink } from './server/store/analytics-sink.js';
 import type { ExternalCallRecorder } from './server/resilience/external-call-metrics.js';
 import type { OAuthTokenService } from './server/connectors/oauth-token-service.js';
 import {
@@ -45,6 +47,24 @@ vi.mock('./server/resilience/breaker-registry.js', async (importActual) => {
     createBreakerRegistry: (config: Parameters<typeof actual.createBreakerRegistry>[0] = {}) => {
       registrySpy.configs.push(config);
       return actual.createBreakerRegistry(config);
+    },
+  };
+});
+
+/**
+ * Issue #203: capture the analytics sink `bootWorker` resolves, so a test can force a write
+ * failure and check where the fail-soft warning lands. The real selection still runs.
+ */
+const analyticsSpy = vi.hoisted(() => ({ sinks: [] as AnalyticsSink[] }));
+
+vi.mock('./server/providers/analytics-selection.js', async (importActual) => {
+  const actual = await importActual<typeof AnalyticsSelectionModule>();
+  return {
+    ...actual,
+    resolveAnalyticsSink: (opts: Parameters<typeof actual.resolveAnalyticsSink>[0]) => {
+      const sink = actual.resolveAnalyticsSink(opts);
+      analyticsSpy.sinks.push(sink);
+      return sink;
     },
   };
 });
@@ -527,5 +547,42 @@ describe('bootWorker — ingest breaker observability (review F-wire-4)', () => 
       expect.stringContaining('external_call'),
       expect.objectContaining({ provider: 'openai-embeddings', outcome: 'rejected_by_breaker' }),
     );
+  }, 30_000);
+});
+
+describe('bootWorker: analytics sink observability (#203)', () => {
+  it('logs analytics write failures through the worker log sink', async () => {
+    analyticsSpy.sinks.length = 0;
+    const logFns = makeLogFns();
+    // The fake pool has no `query`, so every analytics write fails inside the sink.
+    const pool = makeFakePool();
+    const queue = makeFakeQueue();
+    const loadModules = vi.fn(() =>
+      Promise.resolve({
+        resolveQueue: () => queue,
+        resolvePool: () => pool,
+        createPostgresDocumentsRepository: () => ({}) as never,
+        createPostgresCheckpointsRepository: () => ({}) as never,
+      }),
+    );
+
+    await bootWorker({
+      env: { LOOPRAG_PG_URI: 'postgres://stub' },
+      logFns,
+      exit: makeExitSpy(),
+      loadModules,
+    });
+
+    expect(analyticsSpy.sinks).toHaveLength(1);
+    await analyticsSpy.sinks[0]?.record({
+      workspace_id: 'ws-1',
+      operation: 'retrieval',
+      result_count: 0,
+      empty_retrieval: true,
+      latency_ms: 1,
+    });
+
+    const warned = vi.mocked(logFns.warn).mock.calls.map((call) => String(call[0]));
+    expect(warned.some((line) => line.includes('analytics_write_failed'))).toBe(true);
   }, 30_000);
 });
