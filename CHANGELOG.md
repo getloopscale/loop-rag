@@ -7,6 +7,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The worker now logs a warning when it fails to write or read analytics, as the API process already did. It built the analytics sink without a logger, so the four warnings `analytics_write_failed`, `ingest_analytics_write_failed`, `ingest_analytics_read_failed` and `analytics_scale_read_failed` were dropped in the process that runs batch ingest. (#203)
+
 ## [0.0.0-rc.98] - 2026-12-12
 
 ### Added
