@@ -57,30 +57,30 @@ function jobBlock(workflow: string, name: string): string[] | null {
 
 const workflow = readFileSync(CI_WORKFLOW, 'utf8');
 
-describe('CI declares the dependency-integrity gate as its own job', () => {
-  it('declares a `dependencies` job that runs test:deps', () => {
+describe('CI declares the dependency-integrity gate', () => {
+  it('declares a job that runs test:deps', () => {
     // Arrange
-    const block = jobBlock(workflow, 'dependencies');
+    const block = jobBlock(workflow, 'distribution');
 
     // Assert
     expect(block).not.toBeNull();
     expect(block?.join('\n')).toContain('test:deps');
   });
 
-  it('does not let the dependency job report green on failure', () => {
+  it('does not let the dependency gate report green on failure', () => {
     // A `continue-on-error` gate reports success while broken — the documented
     // smoke-passes-while-broken anti-pattern this milestone exists to close.
-    const block = jobBlock(workflow, 'dependencies');
+    const block = jobBlock(workflow, 'distribution');
 
     expect(block).not.toBeNull(); // an absent job must never satisfy this guard vacuously
     expect(block?.some((l) => l.includes('continue-on-error'))).toBe(false);
   });
 
-  it('runs the dependency job on an approved fleet', () => {
+  it('runs the dependency gate on an approved fleet', () => {
     // A job pinned to a label no runner serves never starts, and a job that never starts
     // reads as not-failed on several GitHub screens. A gate that never runs is worse than
     // no gate, because it gives the feeling of coverage.
-    const block = jobBlock(workflow, 'dependencies') ?? [];
+    const block = jobBlock(workflow, 'distribution') ?? [];
     const runsOn = block.find((l) => l.trim().startsWith('runs-on:'));
 
     expect(runsOn).toBeDefined();
@@ -279,7 +279,7 @@ describe('publishing from a developer machine is blocked by default (T3.2 / ADR 
   });
 
   it('declares a packaging job in CI that is not continue-on-error', () => {
-    const block = jobBlock(workflow, 'packaging');
+    const block = jobBlock(workflow, 'distribution');
 
     expect(block).not.toBeNull();
     expect(block?.join('\n')).toContain('test:pack');
