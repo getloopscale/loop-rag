@@ -38,16 +38,42 @@ permissions:
   contents: read
 
 jobs:
+  # Which packages still have to run. A tag, a manual run, a direct push, a tree that differs from
+  # the one the pull request checked or an unreadable proof runs every package. To force a full run
+  # on develop, dispatch publish.yml. `distribution` has no pull request tier, so it always runs.
+  plan:
+    name: packages left to check
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The pull request run and its proof artifact.
+      actions: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .github/scripts/package_jobs.py publish >> "$GITHUB_OUTPUT"
+
   # Three jobs (2026-12-15): looprag-api's static checks, its suite, and the four small packages
   # with checks and suite in a row. One job per package and three vitest shards (2026-12-11) made
   # eight jobs, and each one spends about 40 s on checkout, install and build before its first
   # check and is billed as whole minutes: with `dependencies` and `packaging`, 17 billed minutes
   # per publish. The union of the work is the same.
   #
-  # The list is fixed here and packages/core/src/infrastructure/ci/ci-workflow.test.ts fails when
-  # a directory under packages/ is missing from it, so a new package cannot skip the gate.
+  # The list comes from `plan`: every package, except the ones the merged pull request already
+  # checked on this same tree. Skipped when nothing is left.
   packages:
     name: ${{ matrix.name }}
+    needs: plan
+    # Only an explicit `false` skips: an empty output runs into the matrix and fails.
+    if: ${{ needs.plan.outputs.any != 'false' }}
     runs-on: ubuntu-latest
     # Medido: o typecheck de packages/api tem pico de 2,17 GB RSS e roda com
     # --max-old-space-size=4096; 25 min e' folga sobre o observado, nao estimativa do trabalho.
@@ -55,13 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: looprag-api (static), packages: looprag-api, static: true, tests: false }
-          - { name: looprag-api (tests), packages: looprag-api, static: false, tests: true }
-          - name: looprag, contract, core and mcp (static + tests)
-            packages: looprag looprag-contract looprag-core looprag-mcp
-            static: true
-            tests: true
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
       PACKAGES: ${{ matrix.packages }}
     steps:
