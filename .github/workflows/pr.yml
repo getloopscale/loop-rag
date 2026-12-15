@@ -22,6 +22,9 @@
 # and the Trivy scan. Nothing left the pipeline; it runs where its cost is paid once.
 #
 # `PR gate` is the single check to read: it fails when any job failed or was cancelled.
+#
+# `proof` then leaves an artifact named after the tree and the packages this run checked. When the
+# merge into develop has that same tree, ci.yml skips those packages (.github/scripts/package_jobs.py).
 name: pr
 on:
   pull_request:
@@ -41,6 +44,7 @@ jobs:
     outputs:
       jobs: ${{ steps.affected.outputs.jobs }}
       any: ${{ steps.affected.outputs.any }}
+      proof: ${{ steps.affected.outputs.proof }}
     steps:
       # The merge commit and its first parent, the tip of the base branch: enough for the diff.
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -62,30 +66,8 @@ jobs:
           pnpm list -r --depth -1 --json \
             --filter "...[HEAD^1]" --changed-files-ignore-pattern="**/*.md" \
             > "$RUNNER_TEMP/selected.json"
-          pnpm list -r --depth -1 --json --filter "./packages/*" > "$RUNNER_TEMP/all.json"
-          python3 - "$RUNNER_TEMP/selected.json" "$RUNNER_TEMP/all.json" <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, sys
-          selected = json.load(open(sys.argv[1]))
-          every = sorted(p["name"] for p in json.load(open(sys.argv[2])))
-          root = os.getcwd()
-          if any(os.path.samefile(p["path"], root) for p in selected):
-              names = every
-          else:
-              names = sorted(p["name"] for p in selected)
-          # looprag-api is the slow one: lint 40 s, typecheck 22 s and 103 s of tests after a 20 s
-          # build (pr run 48848645469), so its checks and its suite are two jobs. The others run
-          # in one.
-          api = "looprag-api"
-          others = [name for name in names if name != api]
-          jobs = []
-          if api in names:
-              jobs.append({"name": f"{api} (static)", "packages": api, "static": True, "tests": False})
-              jobs.append({"name": f"{api} (tests)", "packages": api, "static": False, "tests": True})
-          if others:
-              jobs.append({"name": " + ".join(others), "packages": " ".join(others), "static": True, "tests": True})
-          print("jobs=" + json.dumps(jobs))
-          print("any=" + ("true" if names else "false"))
-          PY
+          TREE=$(git rev-parse 'HEAD^{tree}') .github/scripts/package_jobs.py \
+            pull-request "$RUNNER_TEMP/selected.json" >> "$GITHUB_OUTPUT"
           workflows=false
           if git diff --name-only HEAD^1 HEAD | grep -q '^\.github/'; then workflows=true; fi
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
@@ -174,7 +156,8 @@ jobs:
     name: PR gate
     needs: [checks, package]
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    # One vCPU at a third of the price: this job only reads the results of the others.
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       # A skipped job is fine: it did not apply to the change. A failed or cancelled one is not.
@@ -188,3 +171,27 @@ jobs:
             echo "::error::a pull request job failed or was cancelled"
             exit 1
           fi
+
+  # Its own job, outside `PR gate`: a failed upload must not block the pull request. It does make
+  # the run red, and then develop runs every package.
+  proof:
+    name: record what this run checked
+    needs: [checks, package]
+    # A pull request from a fork records nothing. Every package job has to have run and passed.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && needs.checks.result == 'success' && needs.package.result == 'success' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Write the proof
+        env:
+          PROOF: ${{ needs.checks.outputs.proof }}
+        run: echo "$PROOF" > proof.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ needs.checks.outputs.proof }}
+          path: proof.txt
+          if-no-files-found: error
+          # The proof expires with the artifact.
+          retention-days: 3
+          # A re-run of the same run uploads the same name again.
+          overwrite: true

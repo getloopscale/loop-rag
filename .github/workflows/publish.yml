@@ -57,12 +57,18 @@ jobs:
   # defect only they catch can still ship; said here so the gate does not promise more than it
   # checks.
   gate:
+    permissions:
+      contents: read
+      # ci.yml reads the proof the merged pull request left.
+      actions: read
     uses: ./.github/workflows/ci.yml
 
   image:
     # Sem `needs:`, o gate acima rodaria em paralelo e a imagem sairia de qualquer forma — que e
     # exatamente o defeito que esta issue corrige.
     needs: gate
+    # Said explicitly because `gate` can hold a skipped job: the packages a proof covered.
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     # The elevated scopes live HERE, on the only job that consumes them. They are exactly the
     # reusable's own `permissions:`: GitHub refuses at startup, with no log, a reusable that asks
     # for more than its caller grants (getloopscale/engine#436). `attestations` is for its
