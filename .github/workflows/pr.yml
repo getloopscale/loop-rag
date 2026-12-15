@@ -5,13 +5,17 @@
 # ci.yml, called by publish.yml as the gate of the image), so a type error, a lint finding or a
 # broken unit test surfaced only on develop. This tier runs the checks that cannot wait:
 #
-#   changes    which workspace packages the change reaches (pnpm's own filter, see below)
-#   package    per affected package, in parallel: build, then lint and typecheck in one job and
-#              the unit and contract suite in another (the same `lint`, `typecheck` and `test`
-#              scripts ci.yml runs); the looprag-api suite is split in three vitest shards
-#   hygiene    scripts/check-publish-hygiene.sh (no host IP or workstation path in the tree)
-#   gitleaks   secrets in the tree
-#   actionlint only when something under .github/ changed
+#   checks     secrets in the tree (gitleaks), scripts/check-publish-hygiene.sh (no host IP or
+#              workstation path in the tree), actionlint when something under .github/ changed,
+#              and which workspace packages the change reaches (pnpm's own filter, see below)
+#   package    the affected packages, with the same `lint`, `typecheck` and `test` scripts ci.yml
+#              runs, in up to three jobs: looprag-api's static checks, looprag-api's suite, and
+#              the other packages together
+#
+# Until 2026-12-15 every package had two jobs and looprag-api's suite three shards, next to four
+# jobs for the checks and the gate. Each job is billed as whole minutes and spends about 40 s on
+# checkout, install and build before its first check: the 18 runs since 2026-12-11 were billed
+# 297 minutes for 159 minutes of work.
 #
 # What stays on develop: ci.yml over every package plus the dependency-integrity and packaging
 # smoke jobs (the publish gate), integration.yml (pgvector), security-sast.yml (semgrep, gitleaks)
@@ -30,13 +34,13 @@ concurrency:
   group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  changes:
+  checks:
+    name: "checks: gitleaks + hygiene + actionlint"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       jobs: ${{ steps.affected.outputs.jobs }}
       any: ${{ steps.affected.outputs.any }}
-      workflows: ${{ steps.affected.outputs.workflows }}
     steps:
       # The merge commit and its first parent, the tip of the base branch: enough for the diff.
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -68,16 +72,17 @@ jobs:
               names = every
           else:
               names = sorted(p["name"] for p in selected)
-          # One static job per package and one test job per shard. looprag-api's suite took
-          # 103 s in one job (pr run 48850137299, 143 s with build and install), the rest of the
-          # tier about 75 s; three shards bring it in line with the others.
-          shards = {"looprag-api": 3}
+          # looprag-api is the slow one: lint 40 s, typecheck 22 s and 103 s of tests after a 20 s
+          # build (pr run 48848645469), so its checks and its suite are two jobs. The others run
+          # in one.
+          api = "looprag-api"
+          others = [name for name in names if name != api]
           jobs = []
-          for name in names:
-              jobs.append({"package": name, "check": "static", "shard": 1, "shards": 1})
-              total = shards.get(name, 1)
-              for shard in range(1, total + 1):
-                  jobs.append({"package": name, "check": "test", "shard": shard, "shards": total})
+          if api in names:
+              jobs.append({"name": f"{api} (static)", "packages": api, "static": True, "tests": False})
+              jobs.append({"name": f"{api} (tests)", "packages": api, "static": False, "tests": True})
+          if others:
+              jobs.append({"name": " + ".join(others), "packages": " ".join(others), "static": True, "tests": True})
           print("jobs=" + json.dumps(jobs))
           print("any=" + ("true" if names else "false"))
           PY
@@ -86,25 +91,37 @@ jobs:
           echo "workflows=$workflows" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
+      # The checks of the tree run after the selection and whatever its result, so one run
+      # reports every failure.
+      - name: gitleaks
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/gitleaks
+      # looprag#182, as in ci.yml: what enters the history cannot be taken back.
+      - name: Publication hygiene (no host IP or workstation path)
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-publish-hygiene.sh
+      # Same image digest as actionlint.yml, which keeps running on push to develop and main.
+      - name: actionlint (workflows + shellcheck of run blocks)
+        if: ${{ !cancelled() && steps.affected.outputs.workflows == 'true' }}
+        run: |
+          docker run --rm -v "$PWD:/repo" --workdir /repo \
+            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -color
+
   package:
-    name: "package: ${{ matrix.package }} (${{ matrix.check }} ${{ matrix.shard }}/${{ matrix.shards }})"
-    needs: changes
-    if: ${{ needs.changes.outputs.any == 'true' }}
+    name: "package: ${{ matrix.name }}"
+    needs: checks
+    # `!cancelled()`: a secret or a lint finding in `checks` does not hide what the packages report.
+    if: ${{ !cancelled() && needs.checks.outputs.any == 'true' }}
     runs-on: ubuntu-latest
-    # ci.yml's packages job measured a 1.8 min median over every package; one package is less.
-    # The ceiling bounds a hang.
+    # The slowest job takes about three minutes. The ceiling bounds a hang.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # Two kinds of job per package, so the slowest one bounds the wall clock instead of their
-        # sum. Measured in one job on looprag-api (pr run 48848645469): lint 40 s, typecheck 22 s,
-        # unit and contract suites 103 s after a 20 s build. The list comes from `changes`.
-        include: ${{ fromJSON(needs.changes.outputs.jobs) }}
+        include: ${{ fromJSON(needs.checks.outputs.jobs) }}
     env:
-      PACKAGE: ${{ matrix.package }}
-      SHARD: ${{ matrix.shard }}
-      SHARDS: ${{ matrix.shards }}
+      PACKAGES: ${{ matrix.packages }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -124,73 +141,38 @@ jobs:
         run: pnpm install --frozen-lockfile
       # Every package, as ci.yml does, so cross-package imports resolve to a built dist/ (the
       # type-aware lint rules and tsc both read it; see the ordering note in ci.yml). Not
-      # `--filter "${PACKAGE}..."`: looprag-api, looprag and looprag-mcp depend on each other in
+      # `--filter "<package>..."`: looprag-api, looprag and looprag-mcp depend on each other in
       # a cycle, and the filtered build ordered looprag-mcp before looprag, whose dist/ it imports
       # (TS2307, pr run 48848645469). `pnpm -r build` is the order ci.yml has proven.
       - name: Build
+        id: build
         run: pnpm -r build
       # Same 4 GB heap as ci.yml (#234): the type-aware lint and the api typecheck pass 2 GB.
       - name: Lint
-        if: ${{ matrix.check == 'static' }}
+        if: ${{ matrix.static }}
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm --filter "${PACKAGE}" run lint
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          scripts/run-in-packages.sh lint "${packages[@]}"
       - name: Typecheck
-        if: ${{ matrix.check == 'static' }}
+        if: ${{ !cancelled() && matrix.static && steps.build.outcome == 'success' }}
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm --filter "${PACKAGE}" run typecheck
+        run: |
+          read -ra packages <<< "$PACKAGES"
+          scripts/run-in-packages.sh typecheck "${packages[@]}"
       # The package's `test` script: the unit and contract suites, no database. The Postgres suite
       # (`test:integration`) runs on develop in integration.yml.
-      # pnpm hands the options after the script name to vitest, so a shard runs its share of the
-      # suite's files. The union of the shards is the whole suite.
       - name: Unit and contract suites
-        if: ${{ matrix.check == 'test' }}
+        if: ${{ !cancelled() && matrix.tests && steps.build.outcome == 'success' }}
         run: |
-          if [ "${SHARDS}" -gt 1 ]; then
-            pnpm --filter "${PACKAGE}" run test --shard="${SHARD}/${SHARDS}"
-          else
-            pnpm --filter "${PACKAGE}" run test
-          fi
-
-  hygiene:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - name: Publication hygiene (no host IP or workstation path)
-        run: bash scripts/check-publish-hygiene.sh
-
-  gitleaks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/gitleaks
-
-  actionlint:
-    needs: changes
-    if: ${{ needs.changes.outputs.workflows == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-      # Same image digest as actionlint.yml, which keeps running on push to develop and main.
-      - name: actionlint (workflows + shellcheck of run blocks)
-        run: |
-          docker run --rm -v "$PWD:/repo" --workdir /repo \
-            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
-            -color
+          read -ra packages <<< "$PACKAGES"
+          scripts/run-in-packages.sh test "${packages[@]}"
 
   gate:
     name: PR gate
-    needs: [changes, package, hygiene, gitleaks, actionlint]
+    needs: [checks, package]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

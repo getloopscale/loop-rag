@@ -1,5 +1,5 @@
 // ci.yml is the gate publish.yml runs before it builds the image, and since 2026-12-11 it lists
-// its packages by hand, one matrix entry per package and kind of check. A list kept by hand drifts:
+// its packages by hand in the matrix. A list kept by hand drifts:
 // a package added under packages/ and left out of the matrix would ship with no lint, typecheck or
 // test at all, and every run would stay green. These tests make that drift fail here.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -16,10 +16,9 @@ const CI = resolve(REPO_ROOT, '.github/workflows/ci.yml');
 const PUBLISH = resolve(REPO_ROOT, '.github/workflows/publish.yml');
 
 interface MatrixEntry {
-  package: string;
+  packages: string;
   static: boolean;
-  shard: number;
-  shards: number;
+  tests: boolean;
 }
 
 interface Workflow {
@@ -35,24 +34,18 @@ const packageNames = (): string[] =>
     .map((dir) => (JSON.parse(readFileSync(resolve(PACKAGES, dir, 'package.json'), 'utf8')) as { name: string }).name)
     .sort();
 
+const namesWhere = (entry: (e: MatrixEntry) => boolean): string[] =>
+  matrix().filter(entry).flatMap((e) => e.packages.split(' ')).sort();
+
 const matrix = (): MatrixEntry[] => workflow(CI).jobs['packages']?.strategy?.matrix?.include ?? [];
 
 describe('ci.yml checks every package', () => {
-  test('every package under packages/ gets lint and typecheck', () => {
-    const checked = new Set(matrix().filter((e) => e.static).map((e) => e.package));
-    expect(packageNames().filter((name) => !checked.has(name))).toEqual([]);
+  test('every package under packages/ gets lint and typecheck, exactly once', () => {
+    expect(namesWhere((e) => e.static)).toEqual(packageNames());
   });
 
-  test('every package runs its whole suite: shards 1..n, each exactly once', () => {
-    for (const name of packageNames()) {
-      const shards = matrix().filter((e) => e.package === name && e.shards > 0);
-      const total = shards[0]?.shards ?? 0;
-      expect(total, `${name} runs no test shard`).toBeGreaterThan(0);
-      expect(shards.every((e) => e.shards === total), `${name} mixes shard counts`).toBe(true);
-      expect(shards.map((e) => e.shard).sort((a, b) => a - b)).toEqual(
-        Array.from({ length: total }, (_, i) => i + 1),
-      );
-    }
+  test('every package under packages/ runs its suite, exactly once', () => {
+    expect(namesWhere((e) => e.tests)).toEqual(packageNames());
   });
 });
 

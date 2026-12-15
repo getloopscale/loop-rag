@@ -3,8 +3,8 @@
 | Workflow | O que pega |
 |---|---|
 | `actionlint` | workflow com YAML inválido — que **não falha, só não roda** |
-| `pr` | pull request tier: build, lint, typecheck and unit tests of the affected packages (looprag-api in three shards), hygiene, gitleaks; one `PR gate` check |
-| `ci` | lint, typecheck, unit and contract suites of every package (one job per package, looprag-api in three shards), dependency integrity, packaging smoke; runs only as the `gate` of `publish` |
+| `pr` | pull request tier: build, lint, typecheck and unit tests of the affected packages (up to three jobs), hygiene, gitleaks, actionlint; one `PR gate` check |
+| `ci` | lint, typecheck, unit and contract suites of every package (three jobs), dependency integrity, packaging smoke; runs only as the `gate` of `publish` |
 | `integration` | pgvector real + `test:integration` |
 | `security-sast` | semgrep (código) + gitleaks (segredo) |
 | `publish` | build · assina · publica · implanta em dev; the image waits for `ci` |
