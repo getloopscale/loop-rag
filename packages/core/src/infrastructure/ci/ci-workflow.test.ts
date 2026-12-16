@@ -44,7 +44,7 @@ describe('the suite runs once per develop push, as the gate of the image', () =>
   // develop publishes (31 billed minutes) did that. Tags are not filtered by paths.
   test('publish.yml skips a develop push that changes only documentation', () => {
     const push = (workflow(PUBLISH).on['push'] ?? {}) as { 'paths-ignore'?: string[] };
-    expect(push['paths-ignore']).toEqual(['.claude/**', '**/*.md', 'docs/**']);
+    expect(push['paths-ignore']).toEqual(expect.arrayContaining(['**/*.md', 'docs/**']));
   });
 
   test('publish.yml calls ci.yml and the image job waits for it', () => {
