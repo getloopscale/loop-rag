@@ -24,6 +24,13 @@ on:
   push:
     branches: [develop]
     tags: ["v*"]
+    # A push that changes only documentation would build the same image again: 3 of the 30
+    # develop publishes up to 2026-12-16, 31 billed minutes. GitHub does not apply path filters
+    # to tags, so a release still publishes. The same list as loop-guardrails and loop-prompt.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
 # Least privilege no NIVEL DO WORKFLOW. `packages: write` e `id-token: write` sao concedidos
 # pelo `jobs.image.permissions` abaixo, ao unico job que os usa. Declarados aqui em cima, todo

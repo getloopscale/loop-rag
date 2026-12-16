@@ -40,6 +40,13 @@ describe('the suite runs once per develop push, as the gate of the image', () =>
     expect(Object.keys(workflow(CI).on)).toEqual(['workflow_call']);
   });
 
+  // A push that changes only Markdown or docs/ builds the same image again: three of the last 30
+  // develop publishes (31 billed minutes) did that. Tags are not filtered by paths.
+  test('publish.yml skips a develop push that changes only documentation', () => {
+    const push = (workflow(PUBLISH).on['push'] ?? {}) as { 'paths-ignore'?: string[] };
+    expect(push['paths-ignore']).toEqual(['.claude/**', '**/*.md', 'docs/**']);
+  });
+
   test('publish.yml calls ci.yml and the image job waits for it', () => {
     const jobs = workflow(PUBLISH).jobs;
     expect(jobs['gate']?.uses).toBe('./.github/workflows/ci.yml');
