@@ -12,6 +12,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - The `looprag` and `looprag-mcp` manifests now name their repository, `getloopscale/loop-rag`. npm trusted publishing checks that field against the workflow that publishes the package, and both manifests lacked it.
 - The worker now logs a warning when it fails to write or read analytics, as the API process already did. It built the analytics sink without a logger, so the four warnings `analytics_write_failed`, `ingest_analytics_write_failed`, `ingest_analytics_read_failed` and `analytics_scale_read_failed` were dropped in the process that runs batch ingest. (#203)
 
+### Security
+
+- The image takes Alpine's fix for CVE-2026-38754 in `busybox` and `ssl_client`, and is built on Node 22.24.0 (`node:22.24.0-alpine3.24`) (#335).
+
 ## [0.0.0-rc.98] - 2026-12-12
 
 ### Added
