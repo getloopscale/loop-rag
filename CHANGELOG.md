@@ -14,6 +14,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+- The API image is rebuilt so it carries busybox 1.37.0-r35, which fixes CVE-2026-124747 (HIGH). The image of 52f5cd6 was built on 2026-12-17 with 1.37.0-r34, before the fix was published; the OS patch layer is rebuilt on every publish (#290), so a new publish is the whole fix. (getloopscale/loop-runtime#748)
 - The image takes Alpine's fix for CVE-2026-38754 in `busybox` and `ssl_client`, and is built on Node 22.24.0 (`node:22.24.0-alpine3.24`) (#335).
 
 ## [0.0.0-rc.98] - 2026-12-12
