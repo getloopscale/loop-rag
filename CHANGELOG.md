@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.99] - 2026-12-23
+
 ### Added
 
 - `POST /v1/wiki/pages` accepts `idempotency_key`, so a client can retry a page creation without making a second page. (#339)
