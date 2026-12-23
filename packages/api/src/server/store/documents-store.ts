@@ -80,6 +80,14 @@ export interface UpdateDocumentInput {
   readonly bump_version?: boolean;
 }
 
+/** The collection does not exist in the workspace of the caller. */
+export class CollectionNotFoundError extends Error {
+  constructor(readonly collectionId: string) {
+    super(`collection ${collectionId} does not exist in this workspace`);
+    this.name = 'CollectionNotFoundError';
+  }
+}
+
 /** The metadata object to store when `input` is applied to a row that holds `stored`. */
 export function nextMetadata(
   stored: Readonly<Record<string, unknown>>,
@@ -155,7 +163,7 @@ export interface DocumentsRepository {
    * D5 idempotency lookup. Returns the existing document when a row in the
    * SAME workspace+collection already has the given sha256_hash. Sentinel `''`
    * is EXCLUDED from matching (mirrors the partial unique idx
-   * `documents_collection_sha256_unique WHERE sha256_hash != ''` from T1.2 —
+   * `documents_collection_sha256_unique WHERE sha256_hash != '' AND source_type <> 'wiki'` —
    * legacy R1.5 ingest path inserts with default '' do NOT trigger dedupe).
    */
   checkContentHash(
@@ -342,6 +350,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
           (d) =>
             d.workspace_id === workspaceId &&
             d.collection_id === collection_id &&
+            d.source_type !== 'wiki' &&
             d.sha256_hash === sha256_hash,
         ),
       );

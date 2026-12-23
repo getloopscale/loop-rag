@@ -131,6 +131,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
     const nameErr = validateDocumentName(c, body.name);
     if (nameErr !== undefined) return nameErr;
+    const idemErr = validateIdempotencyKey(c, body.idempotency_key);
+    if (idemErr !== undefined) return idemErr;
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
@@ -140,8 +142,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
       return c.json({ error: 'content_too_large', detail: 'content exceeds max bytes' }, 413);
     }
-    // M24 — split OKF frontmatter from the body. Hash the FULL body (frontmatter
-    // distinguishes pages, so different okf never false-dedups); store + chunk the
+    // M24 — split OKF frontmatter from the body. Hash the FULL body; store + chunk the
     // frontmatter-STRIPPED body (no YAML pollution in embeddings); okf → doc metadata.
     const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
     const hash = sha256(body.content);
@@ -150,7 +151,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       name: body.name,
       source_type: 'wiki',
       sha256_hash: hash,
-      idempotency_key: null,
+      idempotency_key: body.idempotency_key ?? null,
       external_id: null,
       size_bytes: Buffer.byteLength(body.content, 'utf8'),
       metadata: { raw_content: strippedContent, ingest_mode: 'fast', okf },
@@ -217,9 +218,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
     const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.min(body.limit, 100) : 20;
     const ws = getPrincipal(c).workspaceId;
+    if (deps.collectionsRepo !== undefined && (await deps.collectionsRepo.get(ws, body.collection_id)) === undefined) {
+      return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
     const allDocs = await deps.repository.list(ws, { collection_id: body.collection_id });
     // Idempotency + no feedback loop: EXCLUDE the agent's own auto-drafted pages from the
-    // source, so a re-run reads the SAME source text -> same drafts -> sha256 skip-gate -> no dupes.
+    // source, so a re-run reads the SAME source text -> same drafts -> same idempotency keys -> no dupes.
     const docs = allDocs.filter((d) => {
       const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
       const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
@@ -245,17 +249,20 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     let drafted = 0;
     for (const draft of drafts) {
       const { okf, content: stripped } = parseOkfFrontmatter(draft.content);
+      const draftHash = sha256(draft.content);
       const input: CreateDocumentInput = {
         collection_id: body.collection_id,
         name: draft.name,
         source_type: 'wiki',
-        sha256_hash: sha256(draft.content),
-        idempotency_key: null,
+        sha256_hash: draftHash,
+        // Wiki pages are not matched by content, so the key is what makes a re-run skip a draft
+        // that is already there. Migration 0029 gives the same key to older drafts.
+        idempotency_key: `wiki-agent:${draftHash}`,
         external_id: null,
         size_bytes: Buffer.byteLength(draft.content, 'utf8'),
         metadata: { raw_content: stripped, ingest_mode: 'fast', okf },
       };
-      // Reuse the wiki create funnel (dedup + sha256 skip-gate + enqueue). One page per draft;
+      // Reuse the wiki create funnel (idempotency key + enqueue). One page per draft;
       // the returned Response is intentionally discarded (we summarize the whole run below).
       await createOrReturnCached(
         c,

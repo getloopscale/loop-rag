@@ -17,10 +17,11 @@ import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-erro
 import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
 import { createJsonLogger } from '../shared/logger.js';
 import type { ChunksRepository } from '../store/chunks-store.js';
-import type {
-  CreateDocumentInput,
-  Document,
-  DocumentsRepository,
+import {
+  CollectionNotFoundError,
+  type CreateDocumentInput,
+  type Document,
+  type DocumentsRepository,
 } from '../store/documents-store.js';
 
 const reingestLog = createJsonLogger();
@@ -30,6 +31,7 @@ export const IDEMPOTENCY_IDX_NAME = 'documents_collection_idempotency_unique';
 /** M11 (ADR D2): load-bearing — external_id re-ingest race recovery. */
 export const EXTERNAL_ID_IDX_NAME = 'documents_collection_external_id_unique';
 export const COLLECTION_FK_NAME = 'documents_collection_id_collections_id_fk';
+const WORKSPACE_COLLECTION_FK_NAME = 'documents_workspace_collection_fk';
 
 /** M11 (ADR D3): fire-and-forget emitter for the document.version_created webhook. */
 export type DocumentVersionCreatedEmitter = (args: {
@@ -144,7 +146,11 @@ export async function resolveIngest(
   const { repository } = deps;
 
   // Axis 1: identical content is an idempotent no-op (M11 DOM-02 limitation documented in the plan).
-  const existing = await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
+  // A wiki page is identified by its id, so equal text is not a repeat (#339).
+  const existing =
+    input.source_type === 'wiki'
+      ? undefined
+      : await repository.checkContentHash(workspaceId, input.collection_id, input.sha256_hash);
   if (existing !== undefined) {
     return { kind: 'cached', document: existing, idempotentHeader: 'cached' };
   }
@@ -207,7 +213,11 @@ export async function resolveIngest(
       }
     }
     // FK violation: the collection does not exist.
-    if (isForeignKeyViolation(err, COLLECTION_FK_NAME)) {
+    if (
+      err instanceof CollectionNotFoundError ||
+      isForeignKeyViolation(err, COLLECTION_FK_NAME) ||
+      isForeignKeyViolation(err, WORKSPACE_COLLECTION_FK_NAME)
+    ) {
       return { kind: 'collection_not_found', collectionId: input.collection_id };
     }
     throw err;

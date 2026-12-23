@@ -34,10 +34,10 @@ async function seedTwoWorkspacesWithBData(): Promise<void> {
     "INSERT INTO workspaces (id, name) VALUES ($1, $2), ($3, $4) ON CONFLICT (id) DO NOTHING",
     [WS_A, 'Workspace A', WS_B, 'Workspace B'],
   );
-  await pool.query("INSERT INTO collections (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
-    COLLECTION,
-    'c-bs',
-  ]);
+  await pool.query(
+    "INSERT INTO collections (id, name, workspace_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+    [COLLECTION, 'c-bs', WS_B],
+  );
   // Document owned by WS_B.
   await pool.query(
     "INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type) VALUES ($1, $2, $3, 'pending', 'doc', 'raw')",

@@ -204,6 +204,13 @@
       "when": 1784209204053,
       "tag": "0028_default_collection_per_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798050528396,
+      "tag": "0029_wiki_identity_and_collection_tenancy",
+      "breakpoints": true
     }
   ]
 }

@@ -27,12 +27,13 @@
 import { createId } from '@paralleldrive/cuid2';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { documents, type DocumentRow } from 'looprag-core/vectorstore';
+import { collections, documents, type DocumentRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import {
+  CollectionNotFoundError,
   isExpectedState,
   nextMetadata,
   type CreateDocumentInput,
@@ -95,6 +96,15 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       //     ships; today no caller writes to it).
       // When the wiring slice lands and any of these become hot-path,
       // surface them via CreateDocumentInput at that point.
+      // Checked before the INSERT: a unique violation is raised ahead of the foreign key, and
+      // it would tell the caller that another workspace already holds this text (#341).
+      const owned = await db
+        .select({ id: collections.id })
+        .from(collections)
+        .where(and(eq(collections.id, input.collection_id), eq(collections.workspace_id, workspaceId)))
+        .limit(1);
+      if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
+
       const id = `${ID_PREFIX}${createId()}`;
       const [row] = await db
         .insert(documents)
@@ -302,6 +312,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             eq(documents.workspace_id, workspaceId),
             eq(documents.collection_id, collection_id),
             eq(documents.sha256_hash, sha256_hash),
+            // A wiki page is identified by its id, never by its text (#339).
+            ne(documents.source_type, 'wiki'),
             // F-db-6 absorbed: belt-and-suspenders alongside the early
             // return above. The `ne(...)` documents the contract with the
             // partial unique idx `WHERE sha256_hash != ''` at the SQL
