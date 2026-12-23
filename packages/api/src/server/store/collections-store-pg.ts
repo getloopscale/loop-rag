@@ -8,8 +8,8 @@
  *
  * ## Slice-mínimo HTTP shape vs DB schema (ADR D5)
  *
- * The HTTP contract exposes `{id, name, metadata, created_at}`. The R0.2
- * schema is richer (description, is_default, context_aware,
+ * The HTTP contract exposes `{id, name, description, metadata, created_at}`. The R0.2
+ * schema is richer (is_default, context_aware,
  * metadata_schema, pages_*_limit_*, limit_exceeded_at, updated_at).
  *
  * The collections table has NO `metadata` column — only `metadata_schema`
@@ -22,7 +22,6 @@
  * - SELECT alias: `metadata: row.metadata_schema ?? {}`
  *
  * Extra columns receive safe defaults at INSERT:
- * - `description = null`
  * - `is_default = false` (DB default)
  * - `context_aware = false` (DB default)
  * - `pages_*_limit_* = null`
@@ -75,6 +74,7 @@ export function _mapRow(row: CollectionRow): Collection {
     workspace_id: row.workspace_id,
     // EC-2: exact-match reversal only — `unnamed-foo` legitimate names preserved
     name: row.name === syntheticForId ? null : row.name,
+    description: row.description,
     metadata: (row.metadata_schema as Record<string, unknown> | null) ?? {},
     created_at: row.created_at.toISOString(),
     // M9 — surfaced so the answer/retrieval cache key can include it.
@@ -98,6 +98,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
           // Principal — never from the request body.
           workspace_id: workspaceId,
           name: nameOrSynthetic,
+          description: input.description ?? null,
           metadata_schema: input.metadata ?? null,
         })
         .returning();
@@ -181,6 +182,7 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
           .update(collections)
           .set({
             name: nextName,
+            description: input.description === undefined ? existingRow.description : input.description,
             metadata_schema: nextMetadata,
             updated_at: new Date(),
           })

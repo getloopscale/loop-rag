@@ -64,7 +64,7 @@ function fail(text: string): CallToolResult {
 /**
  * Secret-safe error summary (plan ADR D3 / EC): NEVER echo the raw error
  * message (it may contain request bodies / echoed config). Use only the HTTP
- * status (safe) or the error class name. The full error is logged to STDERR
+ * status, the error code when it has the shape of one, or the error class name. The full error is logged to STDERR
  * (never stdout — EC-1) for the operator.
  */
 function safeMessage(toolName: string, err: unknown): string {
@@ -73,7 +73,8 @@ function safeMessage(toolName: string, err: unknown): string {
   // Status comes ONLY from a typed SDK API error (a number) — never from a
   // data-derived field (review domain LOW-2 / architecture #1).
   if (err instanceof RagAPIError) {
-    return `${toolName} failed: API returned HTTP ${err.status}.`;
+    const code = err.code !== undefined && /^[a-z][a-z0-9_]{0,63}$/.test(err.code) ? ` (${err.code})` : '';
+    return `${toolName} failed: API returned HTTP ${err.status}${code}.`;
   }
   // Allowlist the class name shape so a future data-derived `name` can't leak
   // (review domain LOW-1). Fall back to a generic label otherwise.
