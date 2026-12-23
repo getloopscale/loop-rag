@@ -217,7 +217,7 @@ export async function pinPublicIp(
  * redirects (`redirect:'manual'`) + a per-request timeout. The resolver is injectable
  * for hermetic tests of the pinning callback.
  */
-export function createUndiciRawFetch(deps: { resolve?: HostResolver } = {}): RawFetch {
+export function createUndiciRawFetch(deps: { resolve?: HostResolver; timeoutMs?: number } = {}): RawFetch {
   const resolve = deps.resolve ?? defaultResolve;
   const agent = new Agent({
     connect: {
@@ -246,7 +246,7 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver } = {}): Raw
       path: u.pathname + u.search,
       method: 'GET',
       headers: { 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
     return {
       status: res.statusCode,
