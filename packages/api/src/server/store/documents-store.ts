@@ -17,6 +17,8 @@ import { createId } from '@paralleldrive/cuid2';
 import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
+import { replaceCallerMetadata } from './document-metadata.js';
+
 const ID_PREFIX = 'doc_';
 
 export interface Document {
@@ -68,7 +70,20 @@ export interface UpdateDocumentInput {
   readonly name?: string;
   readonly status?: DocumentStatus;
   readonly source_uri?: string | null;
+  /** Replaces the whole object, server state included. For the ingest paths. */
   readonly metadata?: Record<string, unknown>;
+  /** Replaces only the caller fields of `metadata`; the server state of the locked row stays. */
+  readonly caller_metadata?: Record<string, unknown>;
+}
+
+/** The metadata object to store when `input` is applied to a row that holds `stored`. */
+export function nextMetadata(
+  stored: Readonly<Record<string, unknown>>,
+  input: UpdateDocumentInput,
+): Record<string, unknown> {
+  if (input.metadata !== undefined) return input.metadata;
+  if (input.caller_metadata !== undefined) return replaceCallerMetadata(stored, input.caller_metadata);
+  return { ...stored };
 }
 
 export interface ListDocumentsOptions {
@@ -206,7 +221,7 @@ function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
     name: input.name ?? existing.name,
     status: input.status ?? existing.status,
     source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
-    metadata: input.metadata ?? existing.metadata,
+    metadata: nextMetadata(existing.metadata, input),
     updated_at: new Date().toISOString(),
   };
 }

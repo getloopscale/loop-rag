@@ -46,7 +46,8 @@ import {
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
-import type { CreateDocumentInput, UpdateDocumentInput } from '../store/documents-store.js';
+import { changedReservedKeys } from '../store/document-metadata.js';
+import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
   UrlSafetyError,
@@ -601,17 +602,36 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   app.patch('/v1/documents/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
     const id = c.req.param('id');
-    let body: UpdateDocumentInput;
+    let body: z.infer<typeof PatchDocumentSchema>;
     try {
-      // Zod .strict() rejects unknown fields; output keys match UpdateDocumentInput
-      body = await readJsonBody(c, PatchDocumentSchema) as UpdateDocumentInput;
+      body = await readJsonBody(c, PatchDocumentSchema);
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
-    // #103 — `ocr_gap` is a server-authoritative ingest signal; a PATCH must not set or
-    // clear it (only ingest detection owns it).
-    if (body.metadata !== undefined) delete body.metadata['ocr_gap'];
-    const updated = await deps.repository.update(getPrincipal(c).workspaceId, id, body);
+    const workspaceId = getPrincipal(c).workspaceId;
+    const doc = await deps.repository.get(workspaceId, id);
+    if (doc === undefined) return notFound(c, id);
+
+    const { name, metadata } = body;
+    if (metadata !== undefined) {
+      // #103: `ocr_gap` belongs to ingest detection. A PATCH that sends it is not refused.
+      delete metadata['ocr_gap'];
+      const keys = changedReservedKeys(doc.metadata, metadata);
+      if (keys.length > 0) {
+        return c.json(
+          {
+            error: 'reserved_metadata_key',
+            keys,
+            detail: 'these keys are written by the server; use the ingest endpoints to change the content',
+          },
+          422,
+        );
+      }
+    }
+    const updated = await deps.repository.update(workspaceId, id, {
+      ...(name === undefined ? {} : { name }),
+      ...(metadata === undefined ? {} : { caller_metadata: metadata }),
+    });
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);
   });

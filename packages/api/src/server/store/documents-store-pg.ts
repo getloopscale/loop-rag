@@ -32,14 +32,15 @@ import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
-import type {
-  CreateDocumentInput,
-  Document,
-  DocumentsRepository,
-  ExpectedDocumentState,
-  ListDocumentsOptions,
-  UpdateDocumentInput,
-  UpdateIfUnchangedOutcome,
+import {
+  nextMetadata,
+  type CreateDocumentInput,
+  type Document,
+  type DocumentsRepository,
+  type ExpectedDocumentState,
+  type ListDocumentsOptions,
+  type UpdateDocumentInput,
+  type UpdateIfUnchangedOutcome,
 } from './documents-store.js';
 
 const ID_PREFIX = 'doc_';
@@ -182,7 +183,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             status: input.status ?? (existingRow.status as DocumentStatus),
             source_uri:
               input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
-            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
@@ -234,7 +235,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             status: input.status ?? (existingRow.status as DocumentStatus),
             source_uri:
               input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
-            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
