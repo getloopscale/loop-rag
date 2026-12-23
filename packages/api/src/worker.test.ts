@@ -314,7 +314,7 @@ describe('createIngestJobHandler', () => {
     vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
     vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
       if (input.status !== undefined) status = input.status;
-      if (input.metadata !== undefined && typeof input.metadata['job_id'] === 'string') jobId = input.metadata['job_id'];
+      if (input.job_id !== undefined) jobId = input.job_id;
       return Promise.resolve(cur());
     });
     vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {
@@ -338,7 +338,7 @@ describe('createIngestJobHandler', () => {
     // Pending → processing transition first, stamping the owning job id (#74)
     expect(docsRepo.update).toHaveBeenCalledWith('default', 'doc_abc', {
       status: 'processing',
-      metadata: { job_id: 'job3' },
+      job_id: 'job3',
     });
     // 3 stages executed
     expect(executeStage).toHaveBeenCalledTimes(3);
@@ -383,7 +383,7 @@ describe('createIngestJobHandler', () => {
     vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
     vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
       if (input.status !== undefined) status = input.status;
-      if (input.metadata !== undefined && typeof input.metadata['job_id'] === 'string') jobId = input.metadata['job_id'];
+      if (input.job_id !== undefined) jobId = input.job_id;
       return Promise.resolve(cur());
     });
     vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {
@@ -819,7 +819,7 @@ describe('createIngestJobHandler', () => {
       vi.mocked(docsRepo.get).mockImplementation(() => Promise.resolve(cur()));
       vi.mocked(docsRepo.update).mockImplementation((_ws, _id, input) => {
         if (input.status !== undefined) status = input.status;
-        if (input.metadata !== undefined && typeof input.metadata['job_id'] === 'string') jobId = input.metadata['job_id'];
+        if (input.job_id !== undefined) jobId = input.job_id;
         return Promise.resolve(cur());
       });
       vi.mocked(docsRepo.updateIfUnchanged).mockImplementation((_ws, _id, input, expected) => {

@@ -48,10 +48,10 @@ async function seedChunkUnderWsB(): Promise<void> {
     "INSERT INTO workspaces (id, name) VALUES ($1, $2), ($3, $4) ON CONFLICT (id) DO NOTHING",
     [WS_A, 'Workspace A', WS_B, 'Workspace B'],
   );
-  await pool.query("INSERT INTO collections (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
-    COLLECTION,
-    'c-iso61',
-  ]);
+  await pool.query(
+    "INSERT INTO collections (id, name, workspace_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+    [COLLECTION, 'c-iso61', WS_B],
+  );
   await pool.query(
     "INSERT INTO documents (id, workspace_id, collection_id, status, name, source_type) VALUES ($1, $2, $3, 'ready', 'doc', 'raw')",
     [DOC, WS_B, COLLECTION],

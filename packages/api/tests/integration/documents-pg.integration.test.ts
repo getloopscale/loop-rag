@@ -259,7 +259,7 @@ describeIntegration('Documents HTTP → Postgres (T5.1 integration)', () => {
       "SELECT metadata FROM documents WHERE id = $1",
       [createdBody.id],
     );
-    expect(rows.rows[0]?.metadata).toEqual({ source: 'integration' });
+    expect(rows.rows[0]?.metadata).toMatchObject({ source: 'integration', raw_content: 'p' });
 
     const miss = await app.request('/v1/documents/doc_nope', {
       method: 'PATCH',

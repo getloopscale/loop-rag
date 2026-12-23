@@ -264,10 +264,8 @@ export function createIngestJobHandler(
         // #74: stamp this job's id as the row owner while claiming it. In the
         // normal case `job.id` already equals the enqueue-written `job_id`; the
         // stamp closes the enqueue-window and makes the fence below reliable.
-        await deps.docsRepo.update(workspaceId, docId, {
-          status: 'processing',
-          metadata: { ...initial.metadata, job_id: job.id },
-        });
+        // Only the job id is written: `initial` may already be older than the row (#342).
+        await deps.docsRepo.update(workspaceId, docId, { status: 'processing', job_id: job.id });
         if (deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
             doc_id: docId,

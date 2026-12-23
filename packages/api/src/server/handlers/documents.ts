@@ -46,7 +46,8 @@ import {
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
-import type { CreateDocumentInput, UpdateDocumentInput } from '../store/documents-store.js';
+import { changedReservedKeys } from '../store/document-metadata.js';
+import type { CreateDocumentInput } from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
   UrlSafetyError,
@@ -57,6 +58,7 @@ import {
   MAX_RAW_CONTENT_BYTES,
   parseOffsetPagination,
   readJsonBody,
+  versionEtag,
 } from './_internal/helpers.js';
 import {
   MAX_FETCH_BYTES,
@@ -129,6 +131,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
     const nameErr = validateDocumentName(c, body.name);
     if (nameErr !== undefined) return nameErr;
+    const idemErr = validateIdempotencyKey(c, body.idempotency_key);
+    if (idemErr !== undefined) return idemErr;
     if (typeof body.content !== 'string') {
       return c.json({ error: 'invalid_content', detail: 'content must be a string' }, 422);
     }
@@ -138,8 +142,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (Buffer.byteLength(body.content, 'utf8') > MAX_RAW_CONTENT_BYTES) {
       return c.json({ error: 'content_too_large', detail: 'content exceeds max bytes' }, 413);
     }
-    // M24 — split OKF frontmatter from the body. Hash the FULL body (frontmatter
-    // distinguishes pages, so different okf never false-dedups); store + chunk the
+    // M24 — split OKF frontmatter from the body. Hash the FULL body; store + chunk the
     // frontmatter-STRIPPED body (no YAML pollution in embeddings); okf → doc metadata.
     const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
     const hash = sha256(body.content);
@@ -148,7 +151,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       name: body.name,
       source_type: 'wiki',
       sha256_hash: hash,
-      idempotency_key: null,
+      idempotency_key: body.idempotency_key ?? null,
       external_id: null,
       size_bytes: Buffer.byteLength(body.content, 'utf8'),
       metadata: { raw_content: strippedContent, ingest_mode: 'fast', okf },
@@ -199,7 +202,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const content = typeof rc === 'string' ? rc : '';
     // M24 — surface the parsed OKF frontmatter (type/title/description/tags/timestamp).
     const okf = meta?.['okf'] ?? { type: 'concept' };
-    return c.json({ id: doc.id, name: doc.name, status: doc.status, content, okf }, 200);
+    c.header('ETag', versionEtag(doc.version));
+    return c.json({ id: doc.id, name: doc.name, status: doc.status, version: doc.version, content, okf }, 200);
   });
 
   // Open Wiki — the Wiki Agent OKF PRODUCER (M25, the principal feature). A bounded,
@@ -214,9 +218,12 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     }
     const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.min(body.limit, 100) : 20;
     const ws = getPrincipal(c).workspaceId;
+    if (deps.collectionsRepo !== undefined && (await deps.collectionsRepo.get(ws, body.collection_id)) === undefined) {
+      return c.json({ error: 'collection_not_found', id: body.collection_id }, 404);
+    }
     const allDocs = await deps.repository.list(ws, { collection_id: body.collection_id });
     // Idempotency + no feedback loop: EXCLUDE the agent's own auto-drafted pages from the
-    // source, so a re-run reads the SAME source text -> same drafts -> sha256 skip-gate -> no dupes.
+    // source, so a re-run reads the SAME source text -> same drafts -> same idempotency keys -> no dupes.
     const docs = allDocs.filter((d) => {
       const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
       const o = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : {};
@@ -242,17 +249,20 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     let drafted = 0;
     for (const draft of drafts) {
       const { okf, content: stripped } = parseOkfFrontmatter(draft.content);
+      const draftHash = sha256(draft.content);
       const input: CreateDocumentInput = {
         collection_id: body.collection_id,
         name: draft.name,
         source_type: 'wiki',
-        sha256_hash: sha256(draft.content),
-        idempotency_key: null,
+        sha256_hash: draftHash,
+        // Wiki pages are not matched by content, so the key is what makes a re-run skip a draft
+        // that is already there. Migration 0029 gives the same key to older drafts.
+        idempotency_key: `wiki-agent:${draftHash}`,
         external_id: null,
         size_bytes: Buffer.byteLength(draft.content, 'utf8'),
         metadata: { raw_content: stripped, ingest_mode: 'fast', okf },
       };
-      // Reuse the wiki create funnel (dedup + sha256 skip-gate + enqueue). One page per draft;
+      // Reuse the wiki create funnel (idempotency key + enqueue). One page per draft;
       // the returned Response is intentionally discarded (we summarize the whole run below).
       await createOrReturnCached(
         c,
@@ -601,17 +611,36 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
 
   app.patch('/v1/documents/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
     const id = c.req.param('id');
-    let body: UpdateDocumentInput;
+    let body: z.infer<typeof PatchDocumentSchema>;
     try {
-      // Zod .strict() rejects unknown fields; output keys match UpdateDocumentInput
-      body = await readJsonBody(c, PatchDocumentSchema) as UpdateDocumentInput;
+      body = await readJsonBody(c, PatchDocumentSchema);
     } catch (err) {
       return c.json({ error: 'validation_error', details: (err as { zodErrors?: unknown }).zodErrors }, 422);
     }
-    // #103 — `ocr_gap` is a server-authoritative ingest signal; a PATCH must not set or
-    // clear it (only ingest detection owns it).
-    if (body.metadata !== undefined) delete body.metadata['ocr_gap'];
-    const updated = await deps.repository.update(getPrincipal(c).workspaceId, id, body);
+    const workspaceId = getPrincipal(c).workspaceId;
+    const doc = await deps.repository.get(workspaceId, id);
+    if (doc === undefined) return notFound(c, id);
+
+    const { name, metadata } = body;
+    if (metadata !== undefined) {
+      // #103: `ocr_gap` belongs to ingest detection. A PATCH that sends it is not refused.
+      delete metadata['ocr_gap'];
+      const keys = changedReservedKeys(doc.metadata, metadata);
+      if (keys.length > 0) {
+        return c.json(
+          {
+            error: 'reserved_metadata_key',
+            keys,
+            detail: 'these keys are written by the server; use the ingest endpoints to change the content',
+          },
+          422,
+        );
+      }
+    }
+    const updated = await deps.repository.update(workspaceId, id, {
+      ...(name === undefined ? {} : { name }),
+      ...(metadata === undefined ? {} : { caller_metadata: metadata }),
+    });
     if (updated === undefined) return notFound(c, id);
     return c.json(updated, 200);
   });
