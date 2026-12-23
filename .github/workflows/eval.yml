@@ -154,6 +154,10 @@ jobs:
       # intenção: o tier medido PULA honestamente em vez de fabricar um score.
       - name: eval — tier medido (LLM real)
         if: ${{ env.OPENAI_API_KEY != '' }}
+        # Without this the runner uses the stub embedder, whose vectors are random, and the
+        # nightly run stays green without measuring the search.
+        env:
+          LOOPRAG_EVAL_EMBEDDER: openai
         run: pnpm --filter looprag-core eval:live
 
       - name: eval — sem chave configurada
