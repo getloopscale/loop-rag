@@ -40,7 +40,7 @@ export interface Document {
    * (accepted at the API contract but dropped at this boundary).
    */
   readonly external_id: string | null;
-  /** M11 (ADR D1): monotonic revision counter; 1 on create, +1 per external_id re-ingest with changed content. */
+  /** Monotonic revision counter; 1 on create, +1 each time the content is replaced. */
   readonly version: number;
   readonly metadata: Readonly<Record<string, unknown>>;
   readonly created_at: string;
@@ -74,6 +74,10 @@ export interface UpdateDocumentInput {
   readonly metadata?: Record<string, unknown>;
   /** Replaces only the caller fields of `metadata`; the server state of the locked row stays. */
   readonly caller_metadata?: Record<string, unknown>;
+  /** Records the ingest job that owns the row, leaving the rest of `metadata` as it is. */
+  readonly job_id?: string;
+  /** Set when the write replaces the content: `version` goes up by one. */
+  readonly bump_version?: boolean;
 }
 
 /** The metadata object to store when `input` is applied to a row that holds `stored`. */
@@ -81,9 +85,11 @@ export function nextMetadata(
   stored: Readonly<Record<string, unknown>>,
   input: UpdateDocumentInput,
 ): Record<string, unknown> {
-  if (input.metadata !== undefined) return input.metadata;
-  if (input.caller_metadata !== undefined) return replaceCallerMetadata(stored, input.caller_metadata);
-  return { ...stored };
+  let next: Record<string, unknown> = { ...stored };
+  if (input.metadata !== undefined) next = { ...input.metadata };
+  else if (input.caller_metadata !== undefined) next = replaceCallerMetadata(stored, input.caller_metadata);
+  if (input.job_id !== undefined) next['job_id'] = input.job_id;
+  return next;
 }
 
 export interface ListDocumentsOptions {
@@ -96,10 +102,24 @@ export type UpdateIfUnchangedOutcome =
   | { readonly outcome: 'conflict' }
   | { readonly outcome: 'not_found' };
 
-/** The observed row state a CAS re-ingest is conditioned on (issue #71). */
+/** The observed row state a conditional write depends on (issue #71). An absent field is not compared. */
 export interface ExpectedDocumentState {
-  readonly status: DocumentStatus;
-  readonly jobId: string | null;
+  readonly status?: DocumentStatus;
+  readonly jobId?: string | null;
+  readonly version?: number;
+}
+
+/** Whether a stored row is still in the state the caller observed. */
+export function isExpectedState(
+  row: Pick<Document, 'status' | 'version' | 'metadata'>,
+  expected: ExpectedDocumentState,
+): boolean {
+  const jobId = typeof row.metadata['job_id'] === 'string' ? row.metadata['job_id'] : null;
+  return (
+    (expected.status === undefined || row.status === expected.status) &&
+    (expected.jobId === undefined || jobId === expected.jobId) &&
+    (expected.version === undefined || row.version === expected.version)
+  );
 }
 
 /**
@@ -119,7 +139,7 @@ export interface DocumentsRepository {
   ): Promise<Document | undefined>;
   /**
    * Issue #71 — optimistic compare-and-set for the re-ingest path. Writes ONLY
-   * when the row still matches the observed `(status, job_id)`; a concurrent
+   * when the row still matches the observed state (`expected`); a concurrent
    * change is reported as `conflict` instead of clobbering (lost update). The
    * pg impl uses `SELECT … FOR UPDATE` so two racing callers strictly serialize
    * (exactly one `updated`, the rest `conflict`).
@@ -222,6 +242,7 @@ function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
     status: input.status ?? existing.status,
     source_uri: input.source_uri === undefined ? existing.source_uri : input.source_uri,
     metadata: nextMetadata(existing.metadata, input),
+    version: input.bump_version === true ? existing.version + 1 : existing.version,
     updated_at: new Date().toISOString(),
   };
 }
@@ -298,8 +319,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
     updateIfUnchanged(workspaceId, id, input, expected) {
       const existing = owned(workspaceId, id);
       if (existing === undefined) return Promise.resolve({ outcome: 'not_found' });
-      const curJobId = typeof existing.metadata['job_id'] === 'string' ? existing.metadata['job_id'] : null;
-      if (existing.status !== expected.status || curJobId !== expected.jobId) {
+      if (!isExpectedState(existing, expected)) {
         return Promise.resolve({ outcome: 'conflict' });
       }
       // #74: transition validation (parity with PG) AFTER the CAS predicate — an

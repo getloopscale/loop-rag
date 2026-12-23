@@ -7,8 +7,17 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- `GET /v1/wiki/pages/:id` returns `version` and an `ETag`, and `PUT /v1/wiki/pages/:id` accepts `If-Match`. An edit made from an older version gets `412 version_mismatch` with the current version. A PUT without the header behaves as before. (#340)
+
+### Changed
+
+- `version` of a document goes up on every content replacement, through `PUT /v1/documents/:id/raw`, `/url`, `/file` and `PUT /v1/wiki/pages/:id`. Before, only a re-ingest by `external_id` raised it. (#340)
+
 ### Fixed
 
+- An edit saved while an older request or the worker was still recording its ingest job is no longer overwritten by the older text. Only the job id is written now, and only while the document is still at the version that was enqueued. (#342)
 - `PATCH /v1/documents/:id` no longer erases the text of a document. The text and the ingestion state are stored inside `metadata`, and a PATCH replaced the whole object, so changing one field emptied a wiki page and could leave a document in `processing` forever. The caller fields are still replaced as before. A request that tries to change a key the server writes gets `422 reserved_metadata_key`. (#338)
 - The `looprag` and `looprag-mcp` manifests now name their repository, `getloopscale/loop-rag`. npm trusted publishing checks that field against the workflow that publishes the package, and both manifests lacked it.
 - The worker now logs a warning when it fails to write or read analytics, as the API process already did. It built the analytics sink without a logger, so the four warnings `analytics_write_failed`, `ingest_analytics_write_failed`, `ingest_analytics_read_failed` and `analytics_scale_read_failed` were dropped in the process that runs batch ingest. (#203)

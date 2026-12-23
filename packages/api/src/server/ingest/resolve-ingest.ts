@@ -55,12 +55,18 @@ export interface ResolveIngestDeps {
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
 }
 
-/** Enqueue the async ingest job + stamp the job id (system-actor path). */
+/**
+ * Enqueue the async ingest job and record its id on the row.
+ *
+ * The id is written only while the row is still the version that was enqueued and no job has
+ * taken it since. A newer edit enqueues its own job, and the worker records the id itself when it
+ * claims a row, so losing this write is safe; overwriting either of them is not (#342).
+ */
 export async function enqueueIngestJob(
   workspaceId: string,
   queue: PgBoss,
   repository: DocumentsRepository,
-  doc: { id: string; metadata: Readonly<Record<string, unknown>> },
+  doc: Pick<Document, 'id' | 'version' | 'metadata'>,
 ): Promise<void> {
   const jobId = await queue.send(
     JOB_NAMES.INGEST_DOCUMENT,
@@ -68,9 +74,13 @@ export async function enqueueIngestJob(
     INGEST_SEND_OPTIONS,
   );
   if (typeof jobId === 'string' && jobId !== '') {
-    await repository.update(workspaceId, doc.id, {
-      metadata: { ...doc.metadata, job_id: jobId },
-    });
+    const observed = doc.metadata['job_id'];
+    await repository.updateIfUnchanged(
+      workspaceId,
+      doc.id,
+      { job_id: jobId },
+      { version: doc.version, jobId: typeof observed === 'string' ? observed : null },
+    );
   }
 }
 

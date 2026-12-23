@@ -33,6 +33,7 @@ import type { Pool } from 'pg';
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import {
+  isExpectedState,
   nextMetadata,
   type CreateDocumentInput,
   type Document,
@@ -184,6 +185,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             source_uri:
               input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
             metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
+            version: input.bump_version === true ? existingRow.version + 1 : existingRow.version,
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
@@ -201,7 +203,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // Optimistic compare-and-set (issue #71): the SAME SELECT FOR UPDATE that
       // serializes `update` also serializes two racing re-ingests here — the
       // second caller blocks until the first commits, then observes the mutated
-      // (status, job_id) and returns `conflict` instead of clobbering. The write
+      // state and returns `conflict` instead of clobbering. The write
       // never spans the multi-second URL fetch: the caller fetches FIRST, then
       // calls this with the state it observed pre-fetch.
       return db.transaction(async (tx) => {
@@ -214,9 +216,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         const existingRow = existing[0];
         if (existingRow === undefined) return { outcome: 'not_found' };
 
-        const meta = existingRow.metadata as Record<string, unknown> | null;
-        const curJobId = typeof meta?.['job_id'] === 'string' ? meta['job_id'] : null;
-        if ((existingRow.status as DocumentStatus) !== expected.status || curJobId !== expected.jobId) {
+        if (!isExpectedState(_mapRow(existingRow), expected)) {
           return { outcome: 'conflict' };
         }
 
@@ -236,6 +236,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             source_uri:
               input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
             metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
+            version: input.bump_version === true ? existingRow.version + 1 : existingRow.version,
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))

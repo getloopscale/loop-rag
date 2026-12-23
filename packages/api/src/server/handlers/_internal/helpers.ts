@@ -197,6 +197,35 @@ export function mapDomainErrorToResponse(
 // Shared by every re-ingest path (PUT /raw, /url, /file) so all three enforce
 // the same CAS + reset semantics (DRY — Rule 12).
 
+/** The ETag of a document whose content is at `version`. */
+export function versionEtag(version: number): string {
+  return `"${version}"`;
+}
+
+/**
+ * The version an `If-Match` header asks for. `undefined` when there is no header or it is `*`.
+ * A proxy that compresses responses may turn the ETag into a weak one, so `W/"3"` is accepted.
+ */
+export function parseIfMatch(header: string | undefined): number | 'invalid' | undefined {
+  if (header === undefined || header.trim() === '*') return undefined;
+  const match = /^(?:W\/)?"(\d{1,9})"$/.exec(header.trim());
+  return match === null ? 'invalid' : Number(match[1]);
+}
+
+/** The edit started from a version that is no longer the current one. */
+export function versionMismatch(c: Context, id: string, currentVersion: number): Response {
+  c.header('ETag', versionEtag(currentVersion));
+  return c.json(
+    {
+      error: 'version_mismatch',
+      id,
+      current_version: currentVersion,
+      detail: 'the page changed after it was read; read it again and merge the edit',
+    },
+    412,
+  );
+}
+
 /**
  * Issue #71: the re-ingest optimistic-concurrency loser. Returned when the store
  * CAS reports `conflict` — a concurrent re-ingest already mutated the document's

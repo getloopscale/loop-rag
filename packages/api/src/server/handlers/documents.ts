@@ -58,6 +58,7 @@ import {
   MAX_RAW_CONTENT_BYTES,
   parseOffsetPagination,
   readJsonBody,
+  versionEtag,
 } from './_internal/helpers.js';
 import {
   MAX_FETCH_BYTES,
@@ -200,7 +201,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const content = typeof rc === 'string' ? rc : '';
     // M24 — surface the parsed OKF frontmatter (type/title/description/tags/timestamp).
     const okf = meta?.['okf'] ?? { type: 'concept' };
-    return c.json({ id: doc.id, name: doc.name, status: doc.status, content, okf }, 200);
+    c.header('ETag', versionEtag(doc.version));
+    return c.json({ id: doc.id, name: doc.name, status: doc.status, version: doc.version, content, okf }, 200);
   });
 
   // Open Wiki — the Wiki Agent OKF PRODUCER (M25, the principal feature). A bounded,
