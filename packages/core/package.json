@@ -157,7 +157,7 @@
     "@huggingface/transformers": "^4.3.2",
     "cohere-ai": "^8.0.0",
     "officeparser": "^8.0.0",
-    "papaparse": "^5.5.4",
+    "papaparse": "^5.7.2",
     "tesseract.js": "^7.0.0"
   },
   "repository": {

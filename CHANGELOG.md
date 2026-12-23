@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.99] - 2026-12-23
+
 ### Added
 
 - `POST /v1/wiki/pages` accepts `idempotency_key`, so a client can retry a page creation without making a second page. (#339)
@@ -27,6 +29,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ### Security
 
+- CSV and HTML files written to stall the parser can no longer block ingestion: `papaparse` 5.7.2 fixes CVE-2026-127056 and `parse5` 8.1.1 fixes CVE-2026-133245. The image scan refused to publish with the older versions. `hono` 4.13.27 and `@hono/node-server` 2.1.13 also take their published security fixes. (#367)
 - A workspace can no longer store documents in a collection of another workspace. The request gets `404 collection_not_found`, whether or not the text already exists there, and a composite foreign key makes PostgreSQL refuse the row. Migration 0029 stops and lists the ids when such rows already exist; move or delete them and run it again. (#341)
 - The API image is rebuilt so it carries busybox 1.37.0-r35, which fixes CVE-2026-124747 (HIGH). The image of 52f5cd6 was built on 2026-12-17 with 1.37.0-r34, before the fix was published; the OS patch layer is rebuilt on every publish (#290), so a new publish is the whole fix. (getloopscale/loop-runtime#748)
 - The image takes Alpine's fix for CVE-2026-38754 in `busybox` and `ssl_client`, and is built on Node 22.24.0 (`node:22.24.0-alpine3.24`) (#335).
