@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   customType,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -12,6 +13,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { toSql as pgvectorToSql } from 'pgvector';
@@ -147,6 +149,8 @@ export const collections = pgTable(
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    /** Target of the composite foreign keys that keep a child row in its collection's workspace. */
+    workspaceIdUnique: unique('collections_workspace_id_id_unique').on(table.workspace_id, table.id),
     /**
      * EC-8: at most one default collection PER WORKSPACE. Partial unique index.
      *
@@ -246,14 +250,26 @@ export const documents = pgTable(
      * Partial filter `WHERE sha256_hash != ''` excludes the sentinel default
      * so R1.5 legacy ingest path does not collide; T4.2 always supplies real
      * hex digest so EC-2 race recovery semantics are preserved.
+     * Wiki pages are left out: a page is identified by its id, and two pages may
+     * start from the same template (#339).
      */
     sha256Unique: uniqueIndex('documents_collection_sha256_unique')
       .on(table.collection_id, table.sha256_hash)
-      .where(sql`sha256_hash != ''`),
+      .where(sql`sha256_hash != '' AND source_type <> 'wiki'`),
     /** R4.1.3 T1.2: Idempotency-Key partial unique idx per ADR D4 (mirror external_id pattern). */
     idempotencyKeyUnique: uniqueIndex('documents_collection_idempotency_unique')
       .on(table.collection_id, table.idempotency_key)
       .where(sql`idempotency_key IS NOT NULL`),
+    /**
+     * The collection must belong to the workspace of the document. The key on
+     * `collection_id` alone accepts a collection of any tenant, because foreign
+     * key checks do not go through row level security (#341).
+     */
+    workspaceCollectionFk: foreignKey({
+      name: 'documents_workspace_collection_fk',
+      columns: [table.workspace_id, table.collection_id],
+      foreignColumns: [collections.workspace_id, collections.id],
+    }).onDelete('cascade'),
   }),
 );
 
@@ -808,7 +824,14 @@ export const connections = pgTable('connections', {
   cursor: text('cursor'),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  /** Same rule as `documents_workspace_collection_fk`. */
+  workspaceCollectionFk: foreignKey({
+    name: 'connections_workspace_collection_fk',
+    columns: [table.workspace_id, table.collection_id],
+    foreignColumns: [collections.workspace_id, collections.id],
+  }).onDelete('cascade'),
+}));
 
 export type CollectionRow = typeof collections.$inferSelect;
 export type CacheEntryRow = typeof cache_entries.$inferSelect;

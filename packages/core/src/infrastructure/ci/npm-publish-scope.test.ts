@@ -6,9 +6,9 @@
  * every SDK install would have pulled it in. The public surface is three MIT packages: the wire
  * contract, the SDK and the MCP server. The server ships only as a container image.
  *
- * The matrix runs one package at a time, contract first: the SDK manifest names a contract
- * version and the MCP manifest names an SDK version, so publishing out of order leaves a
- * package on the registry that nobody can install.
+ * The publish job stages one package at a time, contract first: the SDK manifest names a
+ * contract version and the MCP manifest names an SDK version, so staging out of order leaves a
+ * package on the registry that nobody can install once it is approved.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,16 +29,21 @@ interface Manifest {
   readonly dependencies?: Record<string, string>;
 }
 
+interface Step {
+  readonly name?: string;
+  readonly uses?: string;
+  readonly run?: string;
+  readonly with?: Record<string, unknown>;
+}
+
 interface PublishWorkflow {
+  readonly permissions?: Record<string, string>;
   readonly jobs: {
     readonly 'guard-release-on-main': { readonly if?: string };
     readonly publish: {
       readonly if?: string;
-      readonly strategy: {
-        readonly 'max-parallel'?: number;
-        readonly matrix: { readonly pkg: readonly { readonly name: string; readonly dir: string }[] };
-      };
-      readonly steps: readonly { readonly name?: string }[];
+      readonly permissions?: Record<string, string>;
+      readonly steps: readonly Step[];
     };
   };
 }
@@ -72,17 +77,45 @@ describe('npm publish scope', () => {
     }
   });
 
-  it('publishes the contract, then the SDK, then the MCP server, one at a time', () => {
-    const job = publishJob();
-    expect(job.strategy.matrix.pkg.map((p) => p.name)).toEqual(PUBLIC_PACKAGES);
-    expect(job.strategy['max-parallel']).toBe(1);
+  // The commands the publish job runs, without shell comments.
+  function publishCommands(): string {
+    return publishJob()
+      .steps.map((step) => step.run ?? '')
+      .join('\n')
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n');
+  }
+
+  function manifestName(dir: string): string {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, dir, 'package.json'), 'utf8')) as Manifest;
+    return manifest.name;
+  }
+
+  it('stages the contract, then the SDK, then the MCP server, one at a time', () => {
+    const staged = [...publishCommands().matchAll(/^\s*stage (packages\/[\w-]+) /gm)].map((m) => m[1] ?? '');
+    expect(staged.map(manifestName)).toEqual(PUBLIC_PACKAGES);
   });
 
-  it('refuses to publish a package whose workspace dependencies are not on the registry yet', () => {
-    const names = publishJob().steps.map((s) => s.name ?? '');
-    const gate = names.indexOf('Require workspace dependencies on the registry');
-    expect(gate).toBeGreaterThan(-1);
-    expect(gate).toBeLessThan(names.indexOf('Publish'));
+  it('stages through `npm stage publish` and never runs `npm publish`', () => {
+    // The trusted publishers on the three packages allow only staged publishing: each version
+    // waits on npm until a maintainer approves it with a security key.
+    const commands = publishCommands();
+    expect(commands).toMatch(/npm stage publish "\$tarball"/);
+    expect(commands).not.toMatch(/npm publish\s/);
+    expect(commands).toMatch(/npm install --global npm@11\.(1[5-9]|[2-9]\d)\.\d+/);
+  });
+
+  it('authenticates through OIDC on the publish job only, never through a token', () => {
+    // With `registry-url`, setup-node writes an npmrc whose auth line reads NODE_AUTH_TOKEN, and
+    // the npm CLI prefers a token over OIDC.
+    const workflow = parseYamlSafely(readFileSync(PUBLISH_NPM, 'utf8')) as PublishWorkflow;
+    expect(workflow.permissions?.['id-token']).toBeUndefined();
+    expect(workflow.jobs.publish.permissions?.['id-token']).toBe('write');
+    for (const step of workflow.jobs.publish.steps) {
+      expect(step.with?.['registry-url'], step.name ?? step.uses).toBeUndefined();
+    }
+    expect(publishCommands()).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN/);
   });
 
   it('publishes only on github.com, where npm trusted publishing can work (#301)', () => {

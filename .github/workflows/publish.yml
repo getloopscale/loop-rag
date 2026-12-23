@@ -24,6 +24,13 @@ on:
   push:
     branches: [develop]
     tags: ["v*"]
+    # A push that changes only documentation would build the same image again: 3 of the 30
+    # develop publishes up to 2026-12-16, 31 billed minutes. GitHub does not apply path filters
+    # to tags, so a release still publishes. The same list as loop-guardrails and loop-prompt.
+    paths-ignore:
+      - '.claude/**'
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
 # Least privilege no NIVEL DO WORKFLOW. `packages: write` e `id-token: write` sao concedidos
 # pelo `jobs.image.permissions` abaixo, ao unico job que os usa. Declarados aqui em cima, todo
@@ -57,12 +64,18 @@ jobs:
   # defect only they catch can still ship; said here so the gate does not promise more than it
   # checks.
   gate:
+    permissions:
+      contents: read
+      # ci.yml reads the proof the merged pull request left.
+      actions: read
     uses: ./.github/workflows/ci.yml
 
   image:
     # Sem `needs:`, o gate acima rodaria em paralelo e a imagem sairia de qualquer forma — que e
     # exatamente o defeito que esta issue corrige.
     needs: gate
+    # Said explicitly because `gate` can hold a skipped job: the packages a proof covered.
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     # The elevated scopes live HERE, on the only job that consumes them. They are exactly the
     # reusable's own `permissions:`: GitHub refuses at startup, with no log, a reusable that asks
     # for more than its caller grants (getloopscale/engine#436). `attestations` is for its

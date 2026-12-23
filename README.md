@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/banner.svg" alt="LoopRag — the RAG engine for TypeScript" width="840" />
+<img src="./assets/banner.svg" alt="LoopKnowledge: the RAG engine for TypeScript" width="840" />
 
 **Drop documents in. Get cited answers out.**
 
@@ -8,9 +8,9 @@ Ingest anything — text, PDF, Office, spreadsheets, images, audio, video — th
 with citations back to the exact source chunk. One TypeScript SDK, one REST API, one MCP server.
 Runs on **your** Postgres, **your** LLM key. No proprietary vector database.
 
-[![License](https://img.shields.io/badge/license-proprietary-7C3AED?style=flat-square)](./LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org) [![Postgres](https://img.shields.io/badge/Postgres-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector) [![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
+[![License](https://img.shields.io/badge/license-proprietary-C4E34F?style=flat-square)](./LICENSE) [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org) [![Postgres](https://img.shields.io/badge/Postgres-pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector) [![Status](https://img.shields.io/badge/status-pre--release-orange?style=flat-square)](#status)
 
-[![Tests](https://img.shields.io/badge/tests-2%2C834%20passing-brightgreen?style=flat-square)](#testing) [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api) [![MCP](https://img.shields.io/badge/MCP-9%20tools-FF6B35?style=flat-square)](#mcp-server) [![Connectors](https://img.shields.io/badge/connectors-12-7C3AED?style=flat-square)](#connectors)
+[![Tests](https://img.shields.io/badge/tests-2%2C834%20passing-brightgreen?style=flat-square)](#testing) [![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539?style=flat-square&logo=openapiinitiative&logoColor=white)](#rest-api) [![MCP](https://img.shields.io/badge/MCP-9%20tools-FF6B35?style=flat-square)](#mcp-server) [![Connectors](https://img.shields.io/badge/connectors-12-C4E34F?style=flat-square)](#connectors)
 
 **Part of [LoopScale](https://getloopscale.com) — the open platform for AI agents.** [Learn more →](https://getloopscale.com)
 

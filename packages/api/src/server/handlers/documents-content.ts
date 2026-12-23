@@ -215,8 +215,8 @@ export function registerDocumentsContentRoutes(
       id,
       // ROADMAP-v2 M0 — re-derive modality from the re-uploaded file's MIME so a
       // file re-ingest re-tags chunks (image↔text) instead of keeping the stale value.
-      { status: 'pending', metadata: nextMetadata },
-      { status: doc.status, jobId: observedJobId(doc.metadata) },
+      { status: 'pending', bump_version: true, metadata: nextMetadata },
+      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
     );
     if (outcome.outcome === 'not_found') return c.json({ error: 'document_not_found', id }, 404);
     if (outcome.outcome === 'conflict') return documentConflict(c, id);

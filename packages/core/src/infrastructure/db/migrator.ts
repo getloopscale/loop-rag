@@ -63,12 +63,25 @@ export interface MigrateResult {
   readonly alreadyApplied: number;
 }
 
+/**
+ * What PostgreSQL said. drizzle wraps it in an error whose message is the whole SQL statement,
+ * which would hide the reason from whoever reads the log.
+ */
+function rootMessage(error: unknown): string {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error && current.cause instanceof Error; depth += 1) {
+    current = current.cause;
+  }
+  if (!(current instanceof Error)) return String(current);
+  const hint = 'hint' in current && typeof current.hint === 'string' ? ` ${current.hint}` : '';
+  return `${current.message}${hint}`;
+}
+
 /** A migration failed. Its transaction rolled back; every earlier migration stays recorded. */
 export class MigrationFailedError extends Error {
   readonly migration: string;
   constructor(migration: string, cause: unknown) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
-    super(`migration ${migration} failed and was rolled back: ${detail}`, { cause });
+    super(`migration ${migration} failed and was rolled back: ${rootMessage(cause)}`, { cause });
     this.name = 'MigrationFailedError';
     this.migration = migration;
   }

@@ -7,6 +7,33 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.99] - 2026-12-23
+
+### Added
+
+- `POST /v1/wiki/pages` accepts `idempotency_key`, so a client can retry a page creation without making a second page. (#339)
+- `GET /v1/wiki/pages/:id` returns `version` and an `ETag`, and `PUT /v1/wiki/pages/:id` accepts `If-Match`. An edit made from an older version gets `412 version_mismatch` with the current version. A PUT without the header behaves as before. (#340)
+
+### Changed
+
+- `version` of a document goes up on every content replacement, through `PUT /v1/documents/:id/raw`, `/url`, `/file` and `PUT /v1/wiki/pages/:id`. Before, only a re-ingest by `external_id` raised it. (#340)
+
+### Fixed
+
+- A failed migration reports the PostgreSQL message and hint. Before, the log showed only the SQL statement. (#341)
+- `POST /v1/wiki/pages` creates a page for every request. Two pages with the same text, for example from one template, used to share one document: the second request got the first page back. An upload with the text of a page now creates its own document too. (#339)
+- An edit saved while an older request or the worker was still recording its ingest job is no longer overwritten by the older text. Only the job id is written now, and only while the document is still at the version that was enqueued. (#342)
+- `PATCH /v1/documents/:id` no longer erases the text of a document. The text and the ingestion state are stored inside `metadata`, and a PATCH replaced the whole object, so changing one field emptied a wiki page and could leave a document in `processing` forever. The caller fields are still replaced as before. A request that tries to change a key the server writes gets `422 reserved_metadata_key`. (#338)
+- The `looprag` and `looprag-mcp` manifests now name their repository, `getloopscale/loop-rag`. npm trusted publishing checks that field against the workflow that publishes the package, and both manifests lacked it.
+- The worker now logs a warning when it fails to write or read analytics, as the API process already did. It built the analytics sink without a logger, so the four warnings `analytics_write_failed`, `ingest_analytics_write_failed`, `ingest_analytics_read_failed` and `analytics_scale_read_failed` were dropped in the process that runs batch ingest. (#203)
+
+### Security
+
+- CSV and HTML files written to stall the parser can no longer block ingestion: `papaparse` 5.7.2 fixes CVE-2026-127056 and `parse5` 8.1.1 fixes CVE-2026-133245. The image scan refused to publish with the older versions. `hono` 4.13.27 and `@hono/node-server` 2.1.13 also take their published security fixes. (#367)
+- A workspace can no longer store documents in a collection of another workspace. The request gets `404 collection_not_found`, whether or not the text already exists there, and a composite foreign key makes PostgreSQL refuse the row. Migration 0029 stops and lists the ids when such rows already exist; move or delete them and run it again. (#341)
+- The API image is rebuilt so it carries busybox 1.37.0-r35, which fixes CVE-2026-124747 (HIGH). The image of 52f5cd6 was built on 2026-12-17 with 1.37.0-r34, before the fix was published; the OS patch layer is rebuilt on every publish (#290), so a new publish is the whole fix. (getloopscale/loop-runtime#748)
+- The image takes Alpine's fix for CVE-2026-38754 in `busybox` and `ssl_client`, and is built on Node 22.24.0 (`node:22.24.0-alpine3.24`) (#335).
+
 ## [0.0.0-rc.98] - 2026-12-12
 
 ### Added
@@ -58,7 +85,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Changed
 - `looprag-sdk` and `looprag-mcp` are MIT licensed, and `looprag-sdk` depends on `looprag-contract` instead of `looprag`, so installing the SDK no longer pulls in the server. (#285)
 - The LoopScale proprietary license replaces the Apache-2.0 license, and the package manifests declare it. Versions already published keep the license they shipped with. (#277)
-- **BREAKING**: the server reads its settings only under the `LOOPRAG_` prefix (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the MCP server reads `LOOPRAG_API_URL` and `LOOPRAG_API_KEY`. The earlier prefix, `THEORAG_`, is no longer read. To upgrade, rename each variable by its prefix before deploying the new version: `THEORAG_PG_URI` becomes `LOOPRAG_PG_URI`, `THEORAG_API_KEY` becomes `LOOPRAG_API_KEY`, and so on; an env file can be renamed with `sed -i 's/^THEORAG_/LOOPRAG_/' .env`. The `docker-compose.yaml` defaults for the database name, user and password are now `looprag`; a Compose deployment that relied on the earlier defaults sets `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` to its existing values. The web crawler sends the user agent `LoopRagBot`, so a site that allowed the crawler by user agent has to allow the new one. (#266)
+- **BREAKING**: the server reads its settings only under the `LOOPRAG_` prefix (`LOOPRAG_PG_URI`, `LOOPRAG_MIGRATE_PG_URI`, `LOOPRAG_API_KEY`, `LOOPRAG_REQUIRE_CREDENTIAL`, `LOOPRAG_ADMIN_BOOTSTRAP_TOKEN` and the rest), and the MCP server reads `LOOPRAG_API_URL` and `LOOPRAG_API_KEY`. The earlier prefix is no longer read. To upgrade, give each variable the `LOOPRAG_` prefix before deploying the new version, keeping the rest of its name (the database URI becomes `LOOPRAG_PG_URI`, the API key `LOOPRAG_API_KEY`, and so on). The `docker-compose.yaml` defaults for the database name, user and password are now `looprag`; a Compose deployment that relied on the earlier defaults sets `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` to its existing values. The web crawler sends the user agent `LoopRagBot`, so a site that allowed the crawler by user agent has to allow the new one. (#266)
 
 ### Removed
 - `looprag`, the server package, is private and no longer published to npm; the server ships only as the container image. Its `looprag/contract/*` subpaths moved to `looprag-contract/*`. (#285)

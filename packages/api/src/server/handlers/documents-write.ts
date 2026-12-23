@@ -30,9 +30,12 @@ import {
   documentDeleting,
   enqueueFreshIngestJob,
   observedJobId,
+  parseIfMatch,
   readJsonBody,
   reingestMetadata,
   tryCancelActiveJob,
+  versionEtag,
+  versionMismatch,
 } from './_internal/helpers.js';
 import {
   MAX_FETCH_BYTES,
@@ -231,8 +234,8 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       // ROADMAP-v2 M0 — reset modality: a raw (text) re-ingest of a doc previously
       // uploaded as another modality must re-tag chunks as `text` (override the stale
       // metadata.content_type), not keep the old `image`.
-      { status: 'pending', metadata: reingestMetadata(doc.metadata, { raw_content: body.content, content_type: 'text' }) },
-      { status: doc.status, jobId: observedJobId(doc.metadata) },
+      { status: 'pending', bump_version: true, metadata: reingestMetadata(doc.metadata, { raw_content: body.content, content_type: 'text' }) },
+      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
     if (outcome.outcome === 'conflict') return documentConflict(c, id);
@@ -306,8 +309,8 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       getPrincipal(c).workspaceId,
       id,
       // ROADMAP-v2 M0 — url re-ingest is text; reset modality to `text` (override any stale value).
-      { status: 'pending', source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: 'text' }) },
-      { status: doc.status, jobId: observedJobId(doc.metadata) },
+      { status: 'pending', bump_version: true, source_uri: safeUrl.toString(), metadata: reingestMetadata(doc.metadata, { raw_content: content, content_type: 'text' }) },
+      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
     if (outcome.outcome === 'conflict') return documentConflict(c, id);
@@ -340,6 +343,17 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     }
     if (doc.status === 'deleting') return documentDeleting(c, id);
 
+    // An edit says which version it started from. Without the header the last write wins, which
+    // is what clients older than this check expect.
+    const ifMatch = parseIfMatch(c.req.header('if-match'));
+    if (ifMatch === 'invalid') {
+      return c.json(
+        { error: 'invalid_if_match', detail: 'If-Match must be the ETag of the page, for example "3", or *' },
+        400,
+      );
+    }
+    if (typeof ifMatch === 'number' && ifMatch !== doc.version) return versionMismatch(c, id, doc.version);
+
     const body = await readJsonBody<{ name?: string; content?: string }>(c);
     if (typeof body.content !== 'string' || body.content.trim().length === 0) {
       return c.json({ error: 'invalid_content', detail: 'content must be a non-empty string' }, 422);
@@ -358,6 +372,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       id,
       {
         status: 'pending',
+        bump_version: true,
         name: nextName,
         metadata: reingestMetadata(doc.metadata, {
           raw_content: strippedContent,
@@ -365,10 +380,16 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
           okf,
         }),
       },
-      { status: doc.status, jobId: observedJobId(doc.metadata) },
+      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
     );
     if (outcome.outcome === 'not_found') return notFound(c, id);
-    if (outcome.outcome === 'conflict') return documentConflict(c, id);
+    if (outcome.outcome === 'conflict') {
+      const current = await deps.repository.get(getPrincipal(c).workspaceId, id);
+      if (current === undefined) return notFound(c, id);
+      return typeof ifMatch === 'number' && current.version !== ifMatch
+        ? versionMismatch(c, id, current.version)
+        : documentConflict(c, id);
+    }
 
     await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
     if (deps.chunksRepository !== undefined) {
@@ -384,6 +405,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
       'text',
     );
     const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    c.header('ETag', versionEtag(outcome.document.version));
     return c.json(updated, 202);
   });
 }

@@ -18,7 +18,7 @@
 # where `apk` does not exist and corepack is no longer bundled, so every build died at
 # the first RUN. .github/dependabot.yml keeps the digest fresh inside the 22 line and
 # refuses a semver-major bump for `node`.
-FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS builder
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS builder
 WORKDIR /app
 RUN corepack enable
 # Manifests first (layer cache); looprag = packages/core, consumed by the api.
@@ -39,7 +39,7 @@ COPY packages/mcp ./packages/mcp
 COPY packages/api ./packages/api
 RUN pnpm --filter looprag run build && pnpm --filter looprag-mcp run build
 
-FROM node:22.23.3-alpine3.24@sha256:0a7108bf6c7bf5de370ffb1a3ed6be93d405b43ff159f681a8d18c0e2bc2e402 AS runtime
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # Node 22: `undici@8` (the SSRF-pinned Agent in connectors/web-page-fetcher) declares

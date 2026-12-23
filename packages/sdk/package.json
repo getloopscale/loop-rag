@@ -4,6 +4,11 @@
   "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written; depends only on looprag-contract for its published type contracts.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/getloopscale/loop-rag.git",
+    "directory": "packages/sdk"
+  },
   "engines": {
     "node": ">=20.6.0"
   },

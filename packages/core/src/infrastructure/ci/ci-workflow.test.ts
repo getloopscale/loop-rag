@@ -1,8 +1,6 @@
-// ci.yml is the gate publish.yml runs before it builds the image, and since 2026-12-11 it lists
-// its packages by hand, one matrix entry per package and kind of check. A list kept by hand drifts:
-// a package added under packages/ and left out of the matrix would ship with no lint, typecheck or
-// test at all, and every run would stay green. These tests make that drift fail here.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+// ci.yml is the gate publish.yml runs before it builds the image. Which packages it checks comes
+// from .github/scripts/package_jobs.py, tested in package-jobs.test.ts.
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,48 +9,29 @@ import { describe, expect, test } from 'vitest';
 import { parseYamlSafely } from '../../domain/yaml/safe-yaml.js';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../..');
-const PACKAGES = resolve(REPO_ROOT, 'packages');
 const CI = resolve(REPO_ROOT, '.github/workflows/ci.yml');
 const PUBLISH = resolve(REPO_ROOT, '.github/workflows/publish.yml');
 
-interface MatrixEntry {
-  package: string;
-  static: boolean;
-  shard: number;
-  shards: number;
-}
-
 interface Workflow {
   on: Record<string, unknown>;
-  jobs: Record<string, { uses?: string; needs?: string | string[]; strategy?: { matrix?: { include?: MatrixEntry[] } } }>;
+  jobs: Record<string, { uses?: string; needs?: string | string[]; if?: string; strategy?: { matrix?: { include?: string } } }>;
 }
 
 const workflow = (path: string): Workflow => parseYamlSafely(readFileSync(path, 'utf8')) as Workflow;
 
-const packageNames = (): string[] =>
-  readdirSync(PACKAGES)
-    .filter((dir) => existsSync(resolve(PACKAGES, dir, 'package.json')))
-    .map((dir) => (JSON.parse(readFileSync(resolve(PACKAGES, dir, 'package.json'), 'utf8')) as { name: string }).name)
-    .sort();
-
-const matrix = (): MatrixEntry[] => workflow(CI).jobs['packages']?.strategy?.matrix?.include ?? [];
-
-describe('ci.yml checks every package', () => {
-  test('every package under packages/ gets lint and typecheck', () => {
-    const checked = new Set(matrix().filter((e) => e.static).map((e) => e.package));
-    expect(packageNames().filter((name) => !checked.has(name))).toEqual([]);
+describe('ci.yml checks the packages the plan lists', () => {
+  test('the matrix is the output of the plan, and only an explicit `false` skips it', () => {
+    const packages = workflow(CI).jobs['packages'];
+    expect(packages?.needs).toBe('plan');
+    expect(packages?.strategy?.matrix?.include).toBe('${{ fromJSON(needs.plan.outputs.jobs) }}');
+    expect(packages?.if).toBe("${{ needs.plan.outputs.any != 'false' }}");
   });
 
-  test('every package runs its whole suite: shards 1..n, each exactly once', () => {
-    for (const name of packageNames()) {
-      const shards = matrix().filter((e) => e.package === name && e.shards > 0);
-      const total = shards[0]?.shards ?? 0;
-      expect(total, `${name} runs no test shard`).toBeGreaterThan(0);
-      expect(shards.every((e) => e.shards === total), `${name} mixes shard counts`).toBe(true);
-      expect(shards.map((e) => e.shard).sort((a, b) => a - b)).toEqual(
-        Array.from({ length: total }, (_, i) => i + 1),
-      );
-    }
+  test('the dependency and packaging gate runs whatever was proven', () => {
+    const distribution = workflow(CI).jobs['distribution'];
+    expect(distribution).toBeDefined();
+    expect(distribution?.if).toBeUndefined();
+    expect(distribution?.needs).toBeUndefined();
   });
 });
 
@@ -61,10 +40,18 @@ describe('the suite runs once per develop push, as the gate of the image', () =>
     expect(Object.keys(workflow(CI).on)).toEqual(['workflow_call']);
   });
 
+  // A push that changes only Markdown or docs/ builds the same image again: three of the last 30
+  // develop publishes (31 billed minutes) did that. Tags are not filtered by paths.
+  test('publish.yml skips a develop push that changes only documentation', () => {
+    const push = (workflow(PUBLISH).on['push'] ?? {}) as { 'paths-ignore'?: string[] };
+    expect(push['paths-ignore']).toEqual(expect.arrayContaining(['**/*.md', 'docs/**']));
+  });
+
   test('publish.yml calls ci.yml and the image job waits for it', () => {
     const jobs = workflow(PUBLISH).jobs;
     expect(jobs['gate']?.uses).toBe('./.github/workflows/ci.yml');
     const needs = jobs['image']?.needs;
     expect(Array.isArray(needs) ? needs : [needs]).toContain('gate');
+    expect(jobs['image']?.if).toBe("${{ !cancelled() && needs.gate.result == 'success' }}");
   });
 });

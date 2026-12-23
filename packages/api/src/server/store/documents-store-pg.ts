@@ -27,19 +27,22 @@
 import { createId } from '@paralleldrive/cuid2';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { documents, type DocumentRow } from 'looprag-core/vectorstore';
+import { collections, documents, type DocumentRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
-import type {
-  CreateDocumentInput,
-  Document,
-  DocumentsRepository,
-  ExpectedDocumentState,
-  ListDocumentsOptions,
-  UpdateDocumentInput,
-  UpdateIfUnchangedOutcome,
+import {
+  CollectionNotFoundError,
+  isExpectedState,
+  nextMetadata,
+  type CreateDocumentInput,
+  type Document,
+  type DocumentsRepository,
+  type ExpectedDocumentState,
+  type ListDocumentsOptions,
+  type UpdateDocumentInput,
+  type UpdateIfUnchangedOutcome,
 } from './documents-store.js';
 
 const ID_PREFIX = 'doc_';
@@ -93,6 +96,15 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       //     ships; today no caller writes to it).
       // When the wiring slice lands and any of these become hot-path,
       // surface them via CreateDocumentInput at that point.
+      // Checked before the INSERT: a unique violation is raised ahead of the foreign key, and
+      // it would tell the caller that another workspace already holds this text (#341).
+      const owned = await db
+        .select({ id: collections.id })
+        .from(collections)
+        .where(and(eq(collections.id, input.collection_id), eq(collections.workspace_id, workspaceId)))
+        .limit(1);
+      if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
+
       const id = `${ID_PREFIX}${createId()}`;
       const [row] = await db
         .insert(documents)
@@ -182,7 +194,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             status: input.status ?? (existingRow.status as DocumentStatus),
             source_uri:
               input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
-            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
+            version: input.bump_version === true ? existingRow.version + 1 : existingRow.version,
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
@@ -200,7 +213,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // Optimistic compare-and-set (issue #71): the SAME SELECT FOR UPDATE that
       // serializes `update` also serializes two racing re-ingests here — the
       // second caller blocks until the first commits, then observes the mutated
-      // (status, job_id) and returns `conflict` instead of clobbering. The write
+      // state and returns `conflict` instead of clobbering. The write
       // never spans the multi-second URL fetch: the caller fetches FIRST, then
       // calls this with the state it observed pre-fetch.
       return db.transaction(async (tx) => {
@@ -213,9 +226,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         const existingRow = existing[0];
         if (existingRow === undefined) return { outcome: 'not_found' };
 
-        const meta = existingRow.metadata as Record<string, unknown> | null;
-        const curJobId = typeof meta?.['job_id'] === 'string' ? meta['job_id'] : null;
-        if ((existingRow.status as DocumentStatus) !== expected.status || curJobId !== expected.jobId) {
+        if (!isExpectedState(_mapRow(existingRow), expected)) {
           return { outcome: 'conflict' };
         }
 
@@ -234,7 +245,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             status: input.status ?? (existingRow.status as DocumentStatus),
             source_uri:
               input.source_uri === undefined ? existingRow.source_uri : input.source_uri,
-            metadata: input.metadata ?? (existingRow.metadata as Record<string, unknown>),
+            metadata: nextMetadata(existingRow.metadata as Record<string, unknown>, input),
+            version: input.bump_version === true ? existingRow.version + 1 : existingRow.version,
             updated_at: new Date(),
           })
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
@@ -300,6 +312,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
             eq(documents.workspace_id, workspaceId),
             eq(documents.collection_id, collection_id),
             eq(documents.sha256_hash, sha256_hash),
+            // A wiki page is identified by its id, never by its text (#339).
+            ne(documents.source_type, 'wiki'),
             // F-db-6 absorbed: belt-and-suspenders alongside the early
             // return above. The `ne(...)` documents the contract with the
             // partial unique idx `WHERE sha256_hash != ''` at the SQL
