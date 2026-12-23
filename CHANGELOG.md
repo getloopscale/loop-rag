@@ -11,6 +11,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 - `pnpm --filter looprag-core eval:live` exits with an error when a search metric drops, and no longer writes the lower scores over the baseline. `LOOPRAG_EVAL_UPDATE_BASELINE=1` accepts new scores. (#358)
 - The nightly evaluation measures the search with OpenAI embeddings. It ran with the stub embedder, whose vectors carry no meaning, and stayed green without measuring anything. (#358)
+- The hidden page that keeps an empty wiki folder visible is no longer split into passages, so a search does not return it and an answer does not cite it. Markers stored by an older version still have theirs. (#381)
 
 ## [0.0.0-rc.99] - 2026-12-23
 

@@ -54,7 +54,8 @@ function makeDoc(
   overrides: Partial<{
     id: string;
     collection_id: string;
-    source_type: 'raw' | 'url';
+    source_type: 'raw' | 'url' | 'wiki';
+    name: string;
     metadata: Record<string, unknown>;
     source_uri: string | null;
   }> = {},
@@ -64,7 +65,7 @@ function makeDoc(
     workspace_id: 'default',
     collection_id: overrides.collection_id ?? 'col_test',
     status: 'processing',
-    name: 'unit.txt',
+    name: overrides.name ?? 'unit.txt',
     source_type: overrides.source_type ?? 'raw',
     source_uri: overrides.source_uri ?? 'inline://test',
     sha256_hash: 'sha-unit',
@@ -493,5 +494,33 @@ describe('worker-stage-executor — injectable embedder (r4-api-dogfood-live-fou
     buildDefaultStageExecutor({ pool: fakePool(), env: {}, logger });
     const logged = logger.info.mock.calls.find((c) => (c[0] as { model?: string }).model === 'stub');
     expect(logged).toBeDefined();
+  });
+});
+
+describe('worker-stage-executor: the page that keeps an empty wiki folder visible', () => {
+  const embedBatch = vi.fn(() => Promise.resolve([] as number[][]));
+  const executor = buildDefaultStageExecutor({
+    pool: fakePool(),
+    env: {},
+    logger: silentLogger(),
+    embedder: { provider: 'spy', model: 'spy', embedBatch } as unknown as Embedder,
+  });
+
+  it.each(['.keep', 'api/.keep'])('gives %s no passages and computes no embedding', async (name) => {
+    const doc = makeDoc({ source_type: 'wiki', name, metadata: { raw_content: 'Folder marker for api' } });
+    const parsed = await executor('parsing', doc, {}, undefined);
+    expect((parsed.ctx.chunked as { fragments: unknown[] }).fragments).toEqual([]);
+    const embedded = await executor('embedding', doc, parsed.ctx, undefined);
+    expect((embedded.ctx.embedded as { vectors: unknown[] }).vectors).toEqual([]);
+    expect(embedBatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a file with the same name', 'raw' as const, 'api/.keep'],
+    ['a page whose name only ends alike', 'wiki' as const, 'housekeeping.keep'],
+  ])('keeps the passages of %s', async (_case, source_type, name) => {
+    const doc = makeDoc({ source_type, name, metadata: { raw_content: 'Real text.' } });
+    const parsed = await executor('parsing', doc, {}, undefined);
+    expect((parsed.ctx.chunked as { fragments: unknown[] }).fragments).toHaveLength(1);
   });
 });

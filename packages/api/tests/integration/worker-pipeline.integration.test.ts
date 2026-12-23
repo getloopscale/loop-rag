@@ -125,6 +125,32 @@ describeIntegration('worker pipeline integration (T5.1 happy-path + EC-3 pre-han
     expect(Number(embedCount.rows[0]?.count ?? 0)).toBeGreaterThan(0);
   });
 
+  it('makes the marker of an empty wiki folder ready, with no passages', async () => {
+    const pool = await getPool();
+    await seedCollection('col_marker');
+    await pool.query(
+      `INSERT INTO documents (id, collection_id, status, current_step, name, source_type, source_uri, size_bytes, page_count, chunk_count, metadata, errors, sha256_hash, idempotency_key)
+       VALUES ('doc_marker', 'col_marker', 'pending', 'ingest', 'api/.keep', 'wiki', NULL, 0, NULL, 0, $1, ARRAY[]::text[], 'sha-marker', NULL)`,
+      [JSON.stringify({ raw_content: 'Folder marker for api' })],
+    );
+    const handler = createIngestJobHandler({
+      docsRepo: createPostgresDocumentsRepository(pool),
+      checkpointsRepo: createPostgresCheckpointsRepository(pool),
+      executeStage: buildDefaultStageExecutor({
+        pool,
+        env: { ...process.env, OPENAI_API_KEY: undefined } as NodeJS.ProcessEnv,
+        logger: silentLogger(),
+      }),
+      logger: silentLogger(),
+    });
+    await handler({ id: 'job_marker', data: { doc_id: 'doc_marker', workspace_id: 'default' } });
+
+    const row = await pool.query<{ status: string; passages: string }>(
+      `SELECT status, (SELECT count(*) FROM chunks WHERE document_id = d.id) AS passages FROM documents d WHERE id = 'doc_marker'`,
+    );
+    expect(row.rows[0]).toEqual({ status: 'ready', passages: '0' });
+  });
+
   // ROADMAP-v2 M0 (wiring proof) — the REAL production worker (buildDefaultStageExecutor,
   // TXT loader) tags chunks with the document's modality when the upload persisted
   // metadata.content_type (as the multipart handler now does for an image upload).
