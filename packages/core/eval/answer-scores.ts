@@ -62,14 +62,15 @@ export interface AnswerReport {
 type Metric = Exclude<keyof AnswerScores, 'counts'>;
 
 /**
- * How far a score may drop before the run fails. The search and the refusals gave the same scores in
- * every run of the same code. The right answers and the supported claims moved by up to two
- * questions and by up to 16 points, because the model does not repeat itself.
+ * How far a score may drop before the run fails. The model does not repeat itself: between runs of
+ * the same code that asked each question once, the right answers moved by up to 7 points and the
+ * supported claims by up to 18. Asking three times narrows that. The search and the refusals of
+ * questions with no answer did not move.
  */
 const TOLERATED_DROP: Readonly<Record<Metric, number>> = {
   recall_at_k: 0.05,
   mrr: 0.05,
-  answered_correctly: 0.15,
+  answered_correctly: 0.1,
   claims_supported: 0.2,
   refused_without_answer: 0.1,
 };

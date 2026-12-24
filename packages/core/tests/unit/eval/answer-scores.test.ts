@@ -123,7 +123,7 @@ describe('findRegressions', () => {
   });
 
   it('tolerates a drop as large as the tolerance, and any gain', () => {
-    expect(findRegressions(report(0.7), report(0.9))).toEqual([]);
+    expect(findRegressions(report(0.8), report(0.9))).toEqual([]);
     expect(findRegressions(report(1), report(0.1))).toEqual([]);
   });
 

@@ -44,6 +44,9 @@ const TOP_K = 5;
 /** From this grade on, of 1 to 5, the prompt of the judge calls an answer correct. */
 const CORRECT_FROM = 4;
 
+/** How many times each question is asked, because one answer of the model says little. */
+const ATTEMPTS = 3;
+
 const WORKSPACE_ID = 'ws_eval_answers';
 
 export interface AnswerSet {
@@ -212,17 +215,19 @@ export function renderReport(
   ];
 
   const wrong = Object.entries(cases).flatMap(([language, list]) =>
-    list
-      .filter((c) => (c.documents.length === 0 ? !c.refused : c.correct !== true) || c.claims.some((x) => !x.supported))
-      .map((c) => {
-        const unsupported = c.claims.filter((x) => !x.supported).length;
-        const why = [
-          c.documents.length === 0 && !c.refused ? 'answered without a source' : '',
-          c.correct === false ? (c.refused ? 'wrongly refused' : 'not correct') : '',
-          unsupported > 0 ? `${unsupported} unsupported claim(s)` : '',
-        ].filter(Boolean);
-        return `- ${language}, ${c.id}: ${why.join(', ')}. ${JSON.stringify(c.answer)}`;
-      }),
+    [...new Set(list.map((c) => c.id))].flatMap((id) => {
+      const attempts = list.filter((c) => c.id === id);
+      const problems: readonly (readonly [string, readonly AnswerCase[]])[] = [
+        ['answered without a source', attempts.filter((c) => c.documents.length === 0 && !c.refused)],
+        ['wrongly refused', attempts.filter((c) => c.documents.length > 0 && c.refused)],
+        ['not correct', attempts.filter((c) => c.correct === false && !c.refused)],
+        ['with an unsupported claim', attempts.filter((c) => c.claims.some((x) => !x.supported))],
+      ];
+      const found = problems.filter(([, seen]) => seen.length > 0);
+      if (found.length === 0) return [];
+      const why = found.map(([name, seen]) => `${name} ${seen.length} of ${attempts.length}`).join(', ');
+      return [`- ${language}, ${id}: ${why}. ${JSON.stringify(found[0]![1][0]!.answer)}`];
+    }),
   );
   if (wrong.length > 0) lines.push('', '### To look at', '', ...wrong);
   return `${lines.join('\n')}\n`;
@@ -260,7 +265,10 @@ async function main(): Promise<void> {
     };
     const [agreement, ...answered] = await Promise.all([
       judgeLabelledClaims(judge, labels),
-      ...sets.map(async (set) => [set.language, await askQuestions(deps, set)] as const),
+      ...sets.map(async (set) => {
+        const attempts = Array.from({ length: ATTEMPTS }, () => askQuestions(deps, set));
+        return [set.language, (await Promise.all(attempts)).flat()] as const;
+      }),
     ]);
     const cases = Object.fromEntries(answered);
     const report: AnswerReport = {
