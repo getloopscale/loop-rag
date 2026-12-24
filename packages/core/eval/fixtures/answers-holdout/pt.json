@@ -1,0 +1,235 @@
+{
+  "language": "pt",
+  "documents": [
+    {
+      "id": "tickets",
+      "title": "Ingressos",
+      "text": "# Ingressos\n\nO ingresso para um espetáculo noturno no Centro de Artes Alder custa 24 euros. Quem tem menos de 26 ou mais de 65 anos paga 14 euros. Crianças com menos de 6 anos entram de graça, no colo de um adulto.\n\nO ingresso pode ser trocado por outra data até 48 horas antes do espetáculo. Depois disso, não há troca nem devolução. Se o centro cancelar um espetáculo, o preço integral é devolvido em até 10 dias."
+    },
+    {
+      "id": "courses",
+      "title": "Cursos",
+      "text": "# Cursos\n\n| Curso | Duração | Preço | Vagas |\n| --- | --- | --- | --- |\n| Cerâmica | 8 semanas | 180 euros | 12 |\n| Aquarela | 6 semanas | 130 euros | 16 |\n| Iluminação de palco | 4 semanas | 210 euros | 8 |\n\nUm curso só começa se metade das vagas for ocupada. Quem sai antes da segunda aula recebe 70% do preço de volta e, depois disso, nada.\n\nQuem falta a no máximo 2 aulas recebe certificado."
+    },
+    {
+      "id": "rental",
+      "title": "Aluguel de salas",
+      "text": "# Aluguel de salas\n\nA Sala Azul comporta 40 pessoas e custa 35 euros por hora. O Salão Principal comporta 220 pessoas e custa 160 euros por hora, com mínimo de 3 horas.\n\nGrupos sem fins lucrativos têm desconto de 40% de segunda a quinta. Um sinal de 30% confirma a reserva. Ele é devolvido se a reserva for cancelada pelo menos 15 dias antes da data.\n\nA música precisa terminar às 23h."
+    },
+    {
+      "id": "hours",
+      "title": "Horário de funcionamento",
+      "text": "# Horário de funcionamento\n\nO centro abre de terça a domingo, das 10h às 20h. Em noites de espetáculo, fecha 30 minutos depois do fim da apresentação.\n\nA galeria é gratuita no primeiro domingo de cada mês. Nos outros dias, custa 6 euros.\n\nO centro fecha para manutenção nas duas primeiras semanas de agosto."
+    },
+    {
+      "id": "access",
+      "title": "Acessibilidade",
+      "text": "# Acessibilidade\n\nO Salão Principal tem 6 lugares para cadeira de rodas, todos na fila A. Eles são reservados por telefone, até 24 horas antes do espetáculo. O acompanhante entra de graça.\n\nA galeria tem elevador. O ateliê de cerâmica fica no subsolo, e o acesso é só por escada."
+    },
+    {
+      "id": "volunteers",
+      "title": "Voluntários",
+      "text": "# Voluntários\n\nOs voluntários têm pelo menos 18 anos e dedicam no mínimo 8 horas por mês. Depois de 50 horas, o voluntário pode fazer um curso sem custo.\n\nNovos voluntários participam de uma noite de treinamento, na última quarta-feira de cada mês."
+    },
+    {
+      "id": "loans",
+      "title": "Empréstimo de equipamentos",
+      "text": "# Empréstimo de equipamentos\n\nOs sócios podem pegar emprestado um projetor ou um kit de som por até 7 dias. Cada dia de atraso custa 12 euros. O sócio paga pelo equipamento danificado, até 400 euros.\n\nA anuidade de sócio custa 45 euros."
+    }
+  ],
+  "questions": [
+    {
+      "id": "exchange-late",
+      "question": "O espetáculo é amanhã à noite. Posso trocar meu ingresso por outra data?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "Não. A troca só é possível até 48 horas antes do espetáculo."
+    },
+    {
+      "id": "family-price",
+      "question": "Quanto pagam dois adultos de 40 anos e uma criança de 4 num espetáculo noturno?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "48 euros. A criança entra de graça."
+    },
+    {
+      "id": "cancelled-show",
+      "question": "O centro cancelou o espetáculo. Recebo meu dinheiro de volta?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "Sim, o preço integral em até 10 dias."
+    },
+    {
+      "id": "student-price",
+      "question": "Tenho 25 anos. Quanto pago num espetáculo noturno?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "14 euros."
+    },
+    {
+      "id": "pottery-five",
+      "question": "Cinco pessoas se inscreveram em cerâmica. O curso vai começar?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "Não. São 12 vagas e é preciso ocupar metade, 6 alunos."
+    },
+    {
+      "id": "leave-watercolour",
+      "question": "Saí do curso de aquarela depois da primeira aula. Quanto recebo de volta?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "91 euros, 70% de 130."
+    },
+    {
+      "id": "missed-three",
+      "question": "Faltei a três aulas de cerâmica. Recebo o certificado?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "Não. É permitido faltar a no máximo 2 aulas."
+    },
+    {
+      "id": "longest-course",
+      "question": "Qual é o curso mais longo?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "Cerâmica, com 8 semanas."
+    },
+    {
+      "id": "hall-two-hours",
+      "question": "Preciso do Salão Principal por duas horas. Qual é o preço?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "480 euros, porque o mínimo é de 3 horas a 160 euros."
+    },
+    {
+      "id": "charity-saturday",
+      "question": "Nossa ONG quer a Sala Azul num sábado. Temos o desconto?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "Não. O desconto vale só de segunda a quinta."
+    },
+    {
+      "id": "room-for-sixty",
+      "question": "Que sala devo alugar para 60 pessoas?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "O Salão Principal. A Sala Azul comporta só 40."
+    },
+    {
+      "id": "deposit-week",
+      "question": "Cancelei minha reserva uma semana antes da data. Recebo o sinal de volta?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "Não. Ele só é devolvido em cancelamentos com pelo menos 15 dias de antecedência."
+    },
+    {
+      "id": "monday-visit",
+      "question": "Posso visitar o centro numa segunda-feira?",
+      "documents": [
+        "hours"
+      ],
+      "answer": "Não. Ele abre de terça a domingo."
+    },
+    {
+      "id": "august-visit",
+      "question": "O centro abre no dia 10 de agosto?",
+      "documents": [
+        "hours"
+      ],
+      "answer": "Não. Ele fecha nas duas primeiras semanas de agosto."
+    },
+    {
+      "id": "wheelchair-pottery",
+      "question": "Uso cadeira de rodas. Posso fazer o curso de cerâmica?",
+      "documents": [
+        "access",
+        "courses"
+      ],
+      "answer": "O ateliê fica no subsolo, com acesso só por escada, então não é acessível."
+    },
+    {
+      "id": "volunteer-course",
+      "question": "Um voluntário dedica 10 horas por mês. Depois de quantos meses pode fazer um curso de graça?",
+      "documents": [
+        "volunteers"
+      ],
+      "answer": "5 meses, porque são necessárias 50 horas."
+    },
+    {
+      "id": "volunteer-seventeen",
+      "question": "Minha filha de 17 anos pode ser voluntária?",
+      "documents": [
+        "volunteers"
+      ],
+      "answer": "Não. A idade mínima é 18 anos."
+    },
+    {
+      "id": "late-projector",
+      "question": "Devolvi o projetor depois de 10 dias. Quanto pago?",
+      "documents": [
+        "loans"
+      ],
+      "answer": "36 euros: 3 dias de atraso a 12 euros."
+    },
+    {
+      "id": "parking",
+      "question": "Quanto custa o estacionamento?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "teacher-name",
+      "question": "Quem dá o curso de aquarela?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "group-ticket",
+      "question": "Há desconto para grupos de 20 pessoas nos espetáculos?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "hall-piano",
+      "question": "O Salão Principal tem piano?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "sign-language",
+      "question": "Há espetáculos com intérprete de língua de sinais?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "loan-camera",
+      "question": "Os sócios podem pegar uma câmera emprestada?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "instalments",
+      "question": "Posso parcelar o pagamento de um curso?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "food-hall",
+      "question": "Posso levar minha própria comida para um evento na Sala Azul?",
+      "documents": [],
+      "answer": null
+    }
+  ]
+}

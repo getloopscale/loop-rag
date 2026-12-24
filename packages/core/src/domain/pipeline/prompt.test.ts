@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
-import { buildMessages } from './_internal/prompt.js';
+import { ANSWER_PROMPT_ID, buildMessages } from './_internal/prompt.js';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
 function makeChunk(id: string, text: string): ScoredChunk {
@@ -56,5 +58,12 @@ describe('buildMessages (R1.5 T2.2)', () => {
     expect(sys).toMatch(/\[[a-z0-9]{7}\]/i);
     expect(sys.toLowerCase()).toContain('marker');
     expect(sys.toLowerCase()).toContain('cannot answer');
+  });
+
+  it('identifies the prompt by its own text', () => {
+    const sys = buildMessages('q', []).messages[0]?.content ?? '';
+    const idOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12);
+
+    expect(ANSWER_PROMPT_ID).toBe(idOf(sys));
   });
 });

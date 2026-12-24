@@ -28,7 +28,7 @@ import type { Embedder } from 'looprag-core/embedders';
 import type { Grader } from 'looprag-core/graders';
 import type { LlmProvider } from 'looprag-core/llm-providers';
 import { createTxtLoader } from 'looprag-core/loaders';
-import { createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
+import { ANSWER_PROMPT_ID, createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
 import type { Pipeline } from 'looprag-core/pipeline';
 import type { QueryRewriter } from 'looprag-core/query-rewriter';
 import type { Reranker } from 'looprag-core/rerankers';
@@ -726,12 +726,11 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M9 semantic cache (ADR D3) — OFF by default. When LOOPRAG_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
   const semanticCacheEnabled = process.env['LOOPRAG_SEMANTIC_CACHE'] === 'on';
-  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer-prompt
-  // version. Switching the provider (M7) or bumping the prompt version changes
+  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer prompt.
+  // Switching the provider (M7) or changing the text of the prompt changes
   // the tag → no stale-model answer is served for an unchanged corpus.
-  const ANSWER_PROMPT_VERSION = 'v1';
   const answerLlmProvider = process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai';
-  const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_VERSION}`;
+  const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_ID}`;
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a
