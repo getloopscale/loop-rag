@@ -45,10 +45,11 @@ export function createLiveConfig(
    * looks like "bad retriever", not "polluted index", which is the worst kind of error.
    */
   filter?: Readonly<Record<string, unknown>>,
+  strategy: 'vector' | 'hybrid' = 'vector',
 ): EvalConfig {
   return {
     name,
-    retrieve: (question) => retriever.retrieve(RetrieveParamsSchema.parse({ query: question, top_k: k, ...(filter ? { filter } : {}) })),
+    retrieve: (question) => retriever.retrieve(RetrieveParamsSchema.parse({ query: question, top_k: k, strategy, ...(filter ? { filter } : {}) })),
   };
 }
 
@@ -61,9 +62,13 @@ export function runLiveEvaluation(
   retriever: RetrieveFn,
   dataset: EvalDataset,
   filter?: Readonly<Record<string, unknown>>,
+  /** Measured next to `retriever`, over the same questions. */
+  hybrid?: RetrieveFn,
 ): Promise<EvalReport> {
   const k = dataset.k ?? 5;
-  return runEvaluation(dataset, [createLiveConfig(retriever, k, 'vector_live', filter)], { matchOn: 'document_id' });
+  const configs = [createLiveConfig(retriever, k, 'vector_live', filter)];
+  if (hybrid !== undefined) configs.push(createLiveConfig(hybrid, k, 'hybrid_live', filter, 'hybrid'));
+  return runEvaluation(dataset, configs, { matchOn: 'document_id' });
 }
 
 /**
@@ -128,7 +133,7 @@ async function main(): Promise<void> {
   }
   // Deferred here to keep the module import side-effect-free (unit/integration import the core only).
   const { Pool } = await import('pg');
-  const { createVectorRetriever } = await import('../src/domain/retrievers/index.js');
+  const { createHybridRetriever, createVectorRetriever } = await import('../src/domain/retrievers/index.js');
   
   // M10 T3.1: the SELF-CONTAINED golden set replaces the old corpus, whose gold IDs were
   // all `<...>` templates and therefore measured nothing (#183).
@@ -209,7 +214,7 @@ async function main(): Promise<void> {
         ),
       })),
     };
-    const report = await runLiveEvaluation(retriever, dataset, { dataset: DATASET_ID });
+    const report = await runLiveEvaluation(retriever, dataset, { dataset: DATASET_ID }, createHybridRetriever({ pool, embedder }));
 
     const update = process.env['LOOPRAG_EVAL_UPDATE_BASELINE'] === '1';
     const outcome = settleBaseline(baselinePath, report, { update });

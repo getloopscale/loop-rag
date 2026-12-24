@@ -42,6 +42,15 @@ on:
         description: Skip the search measurement
         type: boolean
         default: false
+      search_only:
+        description: Skip the answers
+        type: boolean
+        default: false
+      search_dataset:
+        description: Questions of the search measurement
+        type: choice
+        options: [v1, nfcorpus]
+        default: v1
       judge_only:
         description: Measure only the judge, against the labelled claims
         type: boolean
@@ -214,11 +223,14 @@ jobs:
         # nightly run stays green without measuring the search.
         env:
           LOOPRAG_EVAL_EMBEDDER: openai
-        run: pnpm --filter looprag-core eval:live
+          LOOPRAG_EVAL_DATASET: ${{ inputs.search_dataset || 'v1' }}
+        run: |
+          if [ "$LOOPRAG_EVAL_DATASET" = nfcorpus ]; then bash packages/core/eval/fetch-nfcorpus.sh; fi
+          pnpm --filter looprag-core eval:live
 
       # Runs even when the search regressed: the two failures are different news.
       - name: eval, answers in English and Portuguese
-        if: ${{ !cancelled() && env.OPENAI_API_KEY != '' }}
+        if: ${{ !cancelled() && env.OPENAI_API_KEY != '' && !inputs.search_only }}
         env:
           LOOPRAG_EVAL_OUTPUT_DIR: ${{ runner.temp }}/answers
           LOOPRAG_EVAL_ANSWER_SET: ${{ inputs.answer_set }}
