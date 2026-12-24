@@ -7,7 +7,7 @@
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
-import { createUndiciRawFetch } from '../connectors/web-page-fetcher.js';
+import { createUndiciRawFetch } from '../connectors/pinned-raw-fetch.js';
 
 // ---------- DnsResolver ----------
 
