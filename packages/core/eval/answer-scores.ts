@@ -172,13 +172,13 @@ export function findRegressions(current: AnswerReport, baseline: AnswerReport): 
   });
 }
 
-/** The same claims read by the judge and by a person. */
+/** The same claims read by the judge and by a second reader, whose verdict is the reference. */
 export interface Agreement {
   readonly labelled: number;
   readonly agreed: number;
-  /** The judge accepted a claim that the person rejected. */
+  /** The judge accepted a claim that the reader rejected. */
   readonly judge_too_lenient: number;
-  /** The judge rejected a claim that the person accepted. */
+  /** The judge rejected a claim that the reader accepted. */
   readonly judge_too_strict: number;
   /**
    * Cohen's kappa: the agreement beyond what chance gives. `null` when it has no value, which is
@@ -187,9 +187,9 @@ export interface Agreement {
   readonly kappa: number | null;
 }
 
-export function compareWithPerson(pairs: readonly { readonly judge: boolean; readonly person: boolean }[]): Agreement {
-  const count = (judge: boolean, person: boolean): number =>
-    pairs.filter((p) => p.judge === judge && p.person === person).length;
+export function compareWithReader(pairs: readonly { readonly judge: boolean; readonly reader: boolean }[]): Agreement {
+  const count = (judge: boolean, reader: boolean): number =>
+    pairs.filter((p) => p.judge === judge && p.reader === reader).length;
   const n = pairs.length;
   const yes = count(true, true);
   const no = count(false, false);

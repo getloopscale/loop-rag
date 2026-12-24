@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   claimsOf,
-  compareWithPerson,
+  compareWithReader,
   findRegressions,
   isRefusal,
   scoreAnswers,
@@ -144,12 +144,12 @@ describe('findRegressions', () => {
   });
 });
 
-describe('compareWithPerson', () => {
-  const pairs = (judge: boolean, person: boolean, n: number) => Array.from({ length: n }, () => ({ judge, person }));
+describe('compareWithReader', () => {
+  const pairs = (judge: boolean, reader: boolean, n: number) => Array.from({ length: n }, () => ({ judge, reader }));
 
   it('reports the agreement beyond chance and the direction of the mistakes', () => {
     // The worked example of the kappa article in Wikipedia: 20, 5, 10 and 15 of 50 give 0.4.
-    const result = compareWithPerson([
+    const result = compareWithReader([
       ...pairs(true, true, 20),
       ...pairs(true, false, 5),
       ...pairs(false, true, 10),
@@ -161,7 +161,7 @@ describe('compareWithPerson', () => {
   });
 
   it('gives no kappa when it has no value', () => {
-    expect(compareWithPerson([]).kappa).toBeNull();
-    expect(compareWithPerson(pairs(true, true, 4)).kappa).toBeNull();
+    expect(compareWithReader([]).kappa).toBeNull();
+    expect(compareWithReader(pairs(true, true, 4)).kappa).toBeNull();
   });
 });
