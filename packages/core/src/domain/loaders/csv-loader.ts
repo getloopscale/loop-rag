@@ -11,6 +11,12 @@ import type { ParseResult } from 'papaparse';
 import { LoaderError } from './types.js';
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 
+/** The longest name of a column that a row repeats. The first row keeps the whole name. */
+const MAX_NAME = 100;
+/** How much the repeated names may add for each character of the file. After that, rows have no names. */
+const MAX_NAMES_PER_CHARACTER = 5;
+const MIN_ROOM_FOR_NAMES = 1_000_000;
+
 const cell = (value: string | undefined): string => (value ?? '').trim();
 
 /** One row as `name: Ana | city: Recife`. An empty cell is left out, a cell with no column has no name. */
@@ -35,7 +41,14 @@ export function createCsvLoader(): Loader<Buffer> {
         });
       }
       const [columns = [], ...rows] = parsed.data.filter((row) => row.some((c) => cell(c) !== ''));
-      const text = [columns.map(cell).join(' | '), ...rows.map((row) => renderRow(row, columns))].join('\n');
+      const names = columns.map((name) => cell(name).slice(0, MAX_NAME));
+      const namesPerRow = names.reduce((sum, name) => sum + name.length + 2, 0);
+      // Without a limit a file of 500 KB with long names used up the memory of the process.
+      const namedRows = (csv.length * MAX_NAMES_PER_CHARACTER + MIN_ROOM_FOR_NAMES) / Math.max(1, namesPerRow);
+      const text = [
+        columns.map(cell).join(' | '),
+        ...rows.map((row, i) => renderRow(row, i < namedRows ? names : [])),
+      ].join('\n');
       if (text.trim().length === 0) return;
       yield {
         text,

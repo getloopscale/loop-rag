@@ -51,6 +51,25 @@ describe('htmlToMarkdown', () => {
     expect(htmlToMarkdown(html).length).toBeLessThan(3_000_000);
   });
 
+  // Each of these repeats text or work at every level or cell. The words are kept, without the structure.
+  it.each([
+    ['quotations', '<blockquote>'.repeat(290) + '<p>word</p>'.repeat(3_000)],
+    ['lists', '<ul><li>'.repeat(145) + '<p>word</p>'.repeat(10_000)],
+    ['cells that span columns', `<table><tr><th>word</th></tr>${'<tr><td colspan=100>v</td></tr>'.repeat(20_000)}</table>`],
+    ['short rows under a wide one', `<table><tr>${'<th>word</th>'.repeat(100)}</tr>${'<tr><td>v'.repeat(50_000)}</table>`],
+  ])('does not let %s make a small file huge', (_name, html) => {
+    const text = htmlToMarkdown(html);
+    expect(text.length).toBeLessThan(html.length * 8 + 1_000_000);
+    expect(text).toContain('word');
+  });
+
+  it('is not stopped by a cell with a long run of spaces', () => {
+    const html = `<table><tr><th>a</th></tr><tr><td><pre>x${' '.repeat(200_000)}y</pre></td></tr></table>`;
+    const start = performance.now();
+    expect(htmlToMarkdown(html)).toContain('y');
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it('reads a table that only places things on the page as text', () => {
     const html =
       '<table><tr><td><table role="presentation"><tr><td><p>Olá, Ana.</p><p>Seu pedido saiu.</p></td></tr></table></td></tr></table>';

@@ -20,7 +20,27 @@ const MAX_COLUMNS = 100;
 /** How much text the cells that span rows may repeat, so that a small file cannot become a huge one. */
 const MAX_REPEATED = 1_000_000;
 
+/**
+ * How much the conversion may do for each character of the HTML. A page of a site spends a fraction of
+ * it. Quotations inside quotations, or a table with one wide row, can ask for hundreds of times more.
+ */
+const WORK_PER_CHARACTER = 8;
+const MIN_WORK = 1_000_000;
+
+class TooMuchWork extends Error {}
+
+/** Counts the elements looked at and the characters written, at every level that writes them again. */
+class Budget {
+  constructor(private left: number) {}
+
+  spend(amount: number): void {
+    this.left -= amount;
+    if (this.left < 0) throw new TooMuchWork();
+  }
+}
+
 interface Context {
+  readonly budget: Budget;
   readonly depth: number;
   /** Leaves out what is around the subject of a web page. */
   readonly page: boolean;
@@ -36,6 +56,8 @@ class Writer {
   private readonly parts: string[] = [];
   private lineBreaks = 0;
   private space = false;
+
+  constructor(private readonly budget: Budget) {}
 
   text(value: string): void {
     const words = value.replace(/\s+/g, ' ');
@@ -63,6 +85,7 @@ class Writer {
   }
 
   private put(value: string): void {
+    this.budget.spend(value.length + 1);
     if (this.size > 0) {
       if (this.lineBreaks > 0) this.parts.push('\n'.repeat(this.lineBreaks));
       else if (this.space) this.parts.push(' ');
@@ -79,11 +102,12 @@ const isElement = (node: Nodes, ...names: string[]): node is Element =>
   node.type === 'element' && names.includes(node.tagName);
 
 /** The first element that passes, no deeper than what is read as structure. */
-function find(node: Nodes, test: (el: Element) => boolean, depth = 0): Element | undefined {
+function find(node: Nodes, test: (el: Element) => boolean, budget?: Budget, depth = 0): Element | undefined {
   if (depth > MAX_DEPTH) return undefined;
   for (const child of childrenOf(node)) {
+    budget?.spend(1);
     if (child.type !== 'element') continue;
-    const found = test(child) ? child : find(child, test, depth + 1);
+    const found = test(child) ? child : find(child, test, budget, depth + 1);
     if (found) return found;
   }
   return undefined;
@@ -106,18 +130,18 @@ function flatText(node: Nodes, separator: string): string {
 const under = (text: string, first: string, rest: string): string =>
   text.split('\n').map((line, i) => (i === 0 ? first + line : `${rest}${line}`.trimEnd())).join('\n');
 
-function isLeftOut(el: Element, { page, main }: Context): boolean {
+function isLeftOut(el: Element, { page, main, budget }: Context): boolean {
   if (NO_TEXT.has(el.tagName)) return true;
   if (!page) return false;
   if (el.properties['hidden'] === true) return true;
   if (!AROUND_THE_TEXT.has(el.tagName) && el.properties['role'] !== 'navigation') return false;
   // Inside the main part, a header or an aside is content.
   if (main && (el.tagName === 'header' || el.tagName === 'aside')) return false;
-  return find(el, (inner) => inner.tagName === 'h1') === undefined;
+  return find(el, (inner) => inner.tagName === 'h1', budget) === undefined;
 }
 
 function render(node: Nodes, context: Context): string {
-  const writer = new Writer();
+  const writer = new Writer(context.budget);
   writeChildren(node, writer, context);
   return writer.toString();
 }
@@ -134,7 +158,7 @@ function writeList(list: Element, writer: Writer, context: Context): void {
   for (const child of list.children) {
     // A list straight inside another one belongs to the item before it.
     const isList = isElement(child, 'ul', 'ol');
-    const item = new Writer();
+    const item = new Writer(context.budget);
     const inside = { ...context, depth: context.depth + 1, inItem: true };
     if (isElement(child, 'li')) writeChildren(child, item, inside);
     else write(child, item, inside);
@@ -155,11 +179,11 @@ function rowsOf(table: Element): Element[][] {
 }
 
 /** A table that places things on the page, as in e-mails, and has no rows of data. */
-function isLayoutTable(table: Element, rows: readonly Element[][]): boolean {
+function isLayoutTable(table: Element, rows: readonly Element[][], budget: Budget): boolean {
   const role = table.properties['role'];
   if (role === 'presentation' || role === 'none') return true;
   if (rows.some((row) => row.some((cell) => cell.tagName === 'th'))) return false;
-  if (find(table, (el) => el.tagName === 'table')) return true;
+  if (find(table, (el) => el.tagName === 'table', budget)) return true;
   return rows.filter((row) => row.length > 1).length < 2;
 }
 
@@ -169,13 +193,15 @@ function span(cell: Element, name: 'colSpan' | 'rowSpan'): number {
 }
 
 function writeTable(table: Element, rows: readonly Element[][], writer: Writer, context: Context): void {
-  const caption = find(table, (el) => el.tagName === 'caption');
+  const { budget } = context;
+  const caption = find(table, (el) => el.tagName === 'caption', budget);
   if (caption) write(caption, writer, context);
   // A cell that spans rows is written in each of them, so that a row makes sense on its own.
   const spanning = new Map<number, { text: string; rows: number }>();
   let repeated = 0;
   const addFromAbove = (cells: string[]): void => {
     for (let above = spanning.get(cells.length); above; above = spanning.get(cells.length)) {
+      budget.spend(1);
       above.rows -= 1;
       if (above.rows === 0) spanning.delete(cells.length);
       repeated += above.text.length;
@@ -186,11 +212,15 @@ function writeTable(table: Element, rows: readonly Element[][], writer: Writer, 
     const cells: string[] = [];
     for (const cell of row) {
       addFromAbove(cells);
-      const text = render(cell, context).replace(/\s*\n\s*/g, ' ').replaceAll('|', '\\|');
+      // Split and not matched: a pattern for the spaces around a line takes minutes on a long run of them.
+      const lines = render(cell, context).split('\n').map((line) => line.trim());
+      const text = lines.filter((line) => line !== '').join(' ').replaceAll('|', '\\|');
       const below = span(cell, 'rowSpan') - 1;
       if (below > 0 && cells.length < MAX_COLUMNS) spanning.set(cells.length, { text, rows: below });
       cells.push(text);
-      for (let i = Math.min(span(cell, 'colSpan'), MAX_COLUMNS); i > 1; i--) cells.push('');
+      const across = Math.min(span(cell, 'colSpan'), MAX_COLUMNS);
+      budget.spend(across);
+      for (let i = across; i > 1; i--) cells.push('');
     }
     addFromAbove(cells);
     return cells;
@@ -198,6 +228,7 @@ function writeTable(table: Element, rows: readonly Element[][], writer: Writer, 
   const [header, ...body] = lines.filter((cells) => cells.some((text) => text !== ''));
   if (header === undefined) return;
   const width = Math.min(MAX_COLUMNS, [header, ...body].reduce((most, cells) => Math.max(most, cells.length), 0));
+  budget.spend((body.length + 2) * width * 3);
   const toLine = (cells: readonly string[]): string =>
     `| ${[...cells, ...Array<string>(Math.max(0, width - cells.length)).fill('')].join(' | ')} |`;
   writer.block([toLine(header), toLine(Array<string>(width).fill('---')), ...body.map(toLine)].join('\n'));
@@ -268,7 +299,7 @@ function write(node: Nodes, writer: Writer, context: Context): void {
     }
     case 'table': {
       const rows = rowsOf(node);
-      if (!isLayoutTable(node, rows)) {
+      if (!isLayoutTable(node, rows, context.budget)) {
         writeTable(node, rows, writer, context);
         return;
       }
@@ -287,18 +318,25 @@ function write(node: Nodes, writer: Writer, context: Context): void {
  * With `page`, the HTML is a page of a site and its menus, sidebars and footers are left out. A file
  * that someone uploaded keeps them, because there they may be part of the document.
  *
+ * An HTML made to need far more work than its size keeps its words and loses its structure, so it
+ * cannot stop the process or fill its memory.
+ *
  * It is written here because `rehype-remark` took five times as long on a file of 5 MB, and this runs
  * in the process that answers the API.
  */
 export function htmlToMarkdown(html: string, options: { page?: boolean } = {}): string {
   const root = unified().use(rehypeParse).parse(html);
-  const whole: Context = { depth: 0, page: false, main: false, inItem: false };
+  const budget = new Budget(html.length * WORK_PER_CHARACTER + MIN_WORK);
+  const whole: Context = { budget, depth: 0, page: false, main: false, inItem: false };
+  const main = options.page === true ? find(root, (el) => el.tagName === 'main' || el.properties['role'] === 'main') : undefined;
   let text = '';
-  if (options.page === true) {
-    const main = find(root, (el) => el.tagName === 'main' || el.properties['role'] === 'main');
-    text = render(main ?? root, { ...whole, page: true, main: main !== undefined });
+  try {
+    if (options.page === true) text = render(main ?? root, { ...whole, page: true, main: main !== undefined });
+    text ||= render(root, whole);
+  } catch (err) {
+    if (!(err instanceof TooMuchWork)) throw err;
+    text = flatText(main ?? root, ' ').replace(/\s+/g, ' ').trim();
   }
-  text ||= render(root, whole);
   if (find(root, (el) => el.tagName === 'h1')) return text;
   // An icon drawn in the page also has a `title`, so only the one of the document is read.
   const head = find(root, (el) => el.tagName === 'head');

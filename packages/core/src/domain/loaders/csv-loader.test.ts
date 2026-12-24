@@ -52,6 +52,23 @@ describe('createCsvLoader', () => {
     for (const text of texts) expect(text).toMatch(/nome: Cliente \d+ \| cidade: Recife/);
   });
 
+  it('does not let long names make a small file huge', async () => {
+    const csv = [`${'a'.repeat(5_000)},${'b'.repeat(5_000)}`, ...Array<string>(2_000).fill('x,y')].join('\n');
+    const text = await loadText(Buffer.from(csv));
+    expect(text.length).toBeLessThan(1_000_000);
+    expect(text).toContain('a'.repeat(5_000)); // the first row keeps the whole name
+  });
+
+  it('stops repeating the names when they would outgrow the file many times', async () => {
+    const names = Array.from({ length: 50 }, (_, i) => `${i}${'n'.repeat(90)}`).join(',');
+    const rows = Array<string>(5_000).fill(Array<string>(50).fill('v').join(','));
+    const csv = [names, ...rows].join('\n');
+    const text = await loadText(Buffer.from(csv));
+    expect(text.length).toBeLessThan(csv.length * 10 + 1_000_000);
+    expect(text.split('\n')).toHaveLength(5_001);
+    expect(text.endsWith('v | v')).toBe(true);
+  });
+
   it('keeps the first row when it is the only one', async () => {
     expect(await loadText(Buffer.from('Alice,Paris'))).toBe('Alice | Paris');
   });
