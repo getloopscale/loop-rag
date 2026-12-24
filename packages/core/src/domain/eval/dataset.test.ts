@@ -1,13 +1,13 @@
 /**
- * M10 T1.1 — testes do contrato do golden set.
+ * M10 T1.1: tests of the golden set contract.
  *
- * O teste central aqui é `test_dataset_rejeita_gold_em_template`: ele é o **teste de
- * regressão da #183**. Sem ele, nada impede que alguém volte a commitar um golden set
- * com `<replace-with-doc-id>` e o eval volte a rodar sem medir — que é exatamente como
- * o defeito chegou até aqui, atravessando um milestone marcado `[x]`.
+ * The central test here is `test_dataset_rejects_template_gold`: it is the **regression
+ * test of #183**. Without it, nothing stops someone from committing a golden set
+ * with `<replace-with-doc-id>` again and the eval running without measuring again, which is exactly how
+ * the defect got here, crossing a milestone marked `[x]`.
  *
- * Sem mock: são funções puras sobre estruturas em memória. Mesma disciplina do
- * `test_metrics.py` do llama-index, que o blueprint (Q1) confirmou ser mock-free.
+ * No mocks: these are pure functions over in-memory structures. Same discipline as the
+ * `test_metrics.py` of llama-index, which the blueprint (Q1) confirmed to be mock-free.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -18,7 +18,7 @@ import {
   type EvalGoldenSet,
 } from './dataset.js';
 
-/** Golden set mínimo e VÁLIDO — a base que cada teste degrada de um jeito. */
+/** Minimal and VALID golden set: the base each test degrades in one way. */
 function makeSet(over: Partial<EvalGoldenSet> = {}): EvalGoldenSet {
   return {
     corpus: {
@@ -31,57 +31,57 @@ function makeSet(over: Partial<EvalGoldenSet> = {}): EvalGoldenSet {
     ],
     qrels: {
       'q-1': { 'doc-1': 1 },
-      // caso negativo declarado EXPLICITAMENTE, não por omissão
+      // negative case declared EXPLICITLY, not by omission
       'q-2': {},
     },
     ...over,
   };
 }
 
-describe('contrato do golden set (M10 T1.1)', () => {
-  it('test_aceita_golden_set_valido', () => {
+describe('golden set contract (M10 T1.1)', () => {
+  it('test_accepts_valid_golden_set', () => {
     const set = makeSet();
 
     expect(validateGoldenSet(set)).toBe(set);
   });
 
-  it('test_dataset_rejeita_gold_em_template', () => {
-    // Regressão da #183: exatamente a forma que existe hoje em
-    // `packages/core/eval/fixtures/labeled-corpus.json` (2 de 2 gold IDs).
+  it('test_dataset_rejects_template_gold', () => {
+    // Regression of #183: exactly the form that exists today in
+    // `packages/core/eval/fixtures/labeled-corpus.json` (2 of 2 gold IDs).
     const set = makeSet({ qrels: { 'q-1': { '<replace-with-doc-id>': 1 }, 'q-2': {} } });
 
     expect(() => validateGoldenSet(set)).toThrow(EvalDatasetError);
-    // A mensagem precisa NOMEAR o defeito — um erro tipado com texto genérico obriga
-    // quem o recebe a ir ler o código para saber o que fazer (`rules/error-handling.md § 2`).
+    // The message must NAME the defect: a typed error with generic text forces
+    // whoever gets it to go read the code to know what to do (`rules/error-handling.md § 2`).
     expect(() => validateGoldenSet(set)).toThrow(/template/u);
   });
 
-  it('test_rejeita_qrel_apontando_doc_fora_do_corpus', () => {
+  it('test_rejects_qrel_pointing_to_doc_outside_corpus', () => {
     const set = makeSet({ qrels: { 'q-1': { 'doc-inexistente': 1 }, 'q-2': {} } });
 
     expect(() => validateGoldenSet(set)).toThrow(EvalDatasetError);
     expect(() => validateGoldenSet(set)).toThrow(/doc-inexistente/u);
   });
 
-  it('test_rejeita_query_sem_entrada_em_qrels', () => {
-    // Ausência da chave é ambígua entre "esqueci de rotular" e "não tem resposta".
-    // O contrato exige o objeto vazio para o segundo caso.
+  it('test_rejects_query_without_qrels_entry', () => {
+    // A missing key is ambiguous between "I forgot to label it" and "it has no answer".
+    // The contract requires the empty object for the second case.
     const set = makeSet({ qrels: { 'q-1': { 'doc-1': 1 } } });
 
     expect(() => validateGoldenSet(set)).toThrow(EvalDatasetError);
     expect(() => validateGoldenSet(set)).toThrow(/q-2/u);
   });
 
-  it('test_caso_negativo_declarado_com_objeto_vazio_e_aceito_e_contado', () => {
+  it('test_negative_case_declared_with_empty_object_is_accepted_and_counted', () => {
     const set = makeSet();
 
     expect(() => validateGoldenSet(set)).not.toThrow();
-    // O caso negativo é resultado ESPERADO, não falha (EC-6). Contá-lo separadamente é o
-    // que permite distinguir "recuperou nada porque não há o que recuperar" de "errou".
+    // The negative case is an EXPECTED result, not a failure (EC-6). Counting it separately is what
+    // allows telling "retrieved nothing because there is nothing to retrieve" from "got it wrong".
     expect(countNoHitQueries(set)).toBe(1);
   });
 
-  it('test_golden_set_sem_caso_negativo_conta_zero', () => {
+  it('test_golden_set_without_negative_case_counts_zero', () => {
     const set = makeSet({
       queries: [{ id: 'q-1', question: 'O que é uma coleção?' }],
       qrels: { 'q-1': { 'doc-1': 1 } },

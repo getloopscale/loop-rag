@@ -1,33 +1,33 @@
 # Workflows — looprag
 
-| Workflow | O que pega |
+| Workflow | What it catches |
 |---|---|
-| `actionlint` | workflow com YAML inválido — que **não falha, só não roda** |
+| `actionlint` | workflow with invalid YAML, which **does not fail, it just does not run** |
 | `pr` | pull request tier: build, lint, typecheck and unit tests of the affected packages (up to three jobs), hygiene, gitleaks, actionlint; one `PR gate` check |
 | `ci` | lint, typecheck, unit and contract suites of every package (three jobs), dependency integrity, packaging smoke; runs only as the `gate` of `publish` |
-| `integration` | pgvector real + `test:integration` |
-| `security-sast` | semgrep (código) + gitleaks (segredo) |
-| `publish` | build · assina · publica · implanta em dev; the image waits for `ci` |
+| `integration` | real pgvector + `test:integration` |
+| `security-sast` | semgrep (code) + gitleaks (secrets) |
+| `publish` | build · sign · publish · deploy to dev; the image waits for `ci` |
 
-## Ausência declarada: `eval`
+## Declared absence: `eval`
 
-O CM3 do `ROADMAP_CICD.md` prometia um `eval` **real** aqui — e com razão: ao
-contrário do `loopmcp`, o `looprag` **é** produto de IA, com saída
-probabilística, então um gate de avaliação não seria no-op.
+CM3 of `ROADMAP_CICD.md` promised a **real** `eval` here, and rightly so: unlike
+`loopmcp`, `looprag` **is** an AI product, with probabilistic output, so an
+evaluation gate would not be a no-op.
 
-**Ele não foi entregue.** Registrar isso é a regra que o próprio CM0 fixou:
+**It was not delivered.** Recording that is the rule CM0 itself set:
 
-> A barra deixa de ser "7 workflows" e passa a ser "os 7 **aplicáveis**, com toda
-> omissão **declarada por escrito**".
+> The bar stops being "7 workflows" and becomes "the 7 **applicable** ones, with every
+> omission **declared in writing**".
 
-Um workflow ausente e não declarado é pior que ausente: quem lê a lista supõe
-cobertura que não existe. O `loopstore` honrou essa regra com três ausências
-declaradas; este arquivo fecha a mesma lacuna aqui.
+A workflow that is absent and undeclared is worse than absent: whoever reads the list assumes
+coverage that does not exist. `loopstore` honoured that rule with three declared
+absences; this file closes the same gap here.
 
-**O que falta, concretamente:** um conjunto de perguntas com respostas esperadas,
-um limiar de qualidade acordado, e a decisão de rodar contra provider real (custo
-por run) ou fixture gravada (barato, mas mede menos). Nenhuma dessas três coisas
-foi decidida — e é por isso que o gate não existe, não por esquecimento.
+**What is missing, concretely:** a set of questions with expected answers,
+an agreed quality threshold, and the decision to run against a real provider (cost
+per run) or a recorded fixture (cheap, but measures less). None of those three things
+has been decided, and that is why the gate does not exist, not because it was forgotten.
 
-**Gatilho:** antes de qualquer claim de qualidade de resposta do RAG, ou na
-primeira mudança que toque a cadeia de recuperação/geração.
+**Trigger:** before any claim about the quality of RAG answers, or on the
+first change that touches the retrieval/generation chain.

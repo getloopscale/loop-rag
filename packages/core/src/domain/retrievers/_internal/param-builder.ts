@@ -19,7 +19,7 @@
  *    bind returns `$1`. Caller responsibility to thread the SAME builder
  *    instance through composeFilter + any subsequent binds.
  *
- *  - EC-8 absorbed: `bind` accepts `value: unknown` per Inquebrável Rule 11
+ *  - EC-8 absorbed: `bind` accepts `value: unknown` per Unbreakable Rule 11
  *    (YAGNI). `RetrieveParamsSchema.parse()` upstream guarantees no
  *    `undefined` in filter values; ParamBuilder does NOT revalidate. A
  *    caller bypassing Zod and binding `undefined` lets the pg driver raise

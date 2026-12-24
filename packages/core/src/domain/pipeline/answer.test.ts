@@ -131,7 +131,7 @@ describe('answerImpl (R1.5 T3.4)', () => {
     expect((capturedOpts as { signal?: AbortSignal } | undefined)?.signal).toBe(controller.signal);
   });
 
-  it('answer_validates_against_AnswerSchema_eager_Inquebravel_Rule_1', async () => {
+  it('answer_validates_against_AnswerSchema_eager_Unbreakable_Rule_1', async () => {
     // Pass an LLM that returns a value that would still produce a schema-
     // compliant Answer; the test ensures the parse() boundary is exercised
     // (covered transitively by the success path).

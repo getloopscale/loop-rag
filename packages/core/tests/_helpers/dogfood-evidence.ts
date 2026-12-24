@@ -6,7 +6,7 @@
  * `computeAggregate`, `resetEvidence`, and `readCurrentEvidence`. After the
  * race-fix in R1.4.x commit `3596ac5` (the vitest aggregator was demoted to
  * a structural anchor), those three exports had zero callers. Deleted as
- * dead code per /review F-5 + F-6 + Inquebrável Rule 9 (Não Reinvente).
+ * dead code per /review F-5 + F-6 + Unbreakable Rule 9 (Don't Reinvent).
  *
  * Architecture (post-cleanup):
  *  - Each source test calls `recordScenarioPass(title)` at the END of its

@@ -1,33 +1,33 @@
-# Secret-scan config. Modelado no `.gitleaks.toml` do loopmem, cuja motivação foi um
-# incidente real (#126 — duas chaves `loopscale_live_` verdadeiras chegaram ao histórico).
+# Secret-scan config. Modeled on loopmem's `.gitleaks.toml`, whose motivation was a
+# real incident (#126: two true `loopscale_live_` keys reached the history).
 #
-# DUAS DECISÕES QUE PARECEM FROUXAS E NÃO SÃO:
+# TWO DECISIONS THAT LOOK LAX AND ARE NOT:
 #
-# 1. ESCANEIA A ÁRVORE, NÃO O HISTÓRICO. Reescrever histórico é proibido (Regra 4), então
-#    flagrar um segredo que já está em commits antigos produz um alarme que NINGUÉM pode
-#    resolver — ele tocaria a cada run, para sempre, até virar ruído ignorado. A mitigação
-#    correta para um segredo exposto é ROTAÇÃO, que neutraliza a chave sem tocar no histórico.
-#    O gate previne RECORRÊNCIA: uma chave nova hardcoded na árvore reprova o CI.
+# 1. IT SCANS THE TREE, NOT THE HISTORY. Rewriting history is forbidden (Rule 4), so
+#    flagging a secret that is already in old commits produces an alarm that NOBODY can
+#    resolve: it would ring on every run, forever, until it became ignored noise. The correct
+#    mitigation for an exposed secret is ROTATION, which neutralizes the key without touching history.
+#    The gate prevents RECURRENCE: a new key hardcoded in the tree fails CI.
 #
-# 2. RULESET ALVO, NÃO O GENÉRICO. Rodando o ruleset padrão neste repo em 2026-07-28: 13
-#    achados, TODOS em fixtures de teste, `PRD.md`, blueprints e logs de agente — zero em
-#    código de produção. Exemplos: `sk_test_abcdef0123456789` (sequência óbvia num teste de
-#    verificador de chave) e cabeçalhos `curl -H "Authorization: ..."` em documentação.
-#    Um gate que grita 13 vezes sobre nada treina o time a ignorá-lo; o próximo achado real
-#    passa junto com os falsos. Precisão importa mais que abrangência num gate de bloqueio.
+# 2. TARGETED RULESET, NOT THE GENERIC ONE. Running the default ruleset on this repo on 2026-07-28: 13
+#    findings, ALL in test fixtures, `PRD.md`, blueprints and agent logs, zero in
+#    production code. Examples: `sk_test_abcdef0123456789` (an obvious sequence in a
+#    key verifier test) and `curl -H "Authorization: ..."` headers in documentation.
+#    A gate that shouts 13 times about nothing trains the team to ignore it; the next real finding
+#    goes through along with the false ones. Precision matters more than breadth in a blocking gate.
 title = "looprag secret scan"
 
 [[rules]]
 id = "loopscale-live-api-key"
-description = "Chave loopscale_live_ hardcoded (a real é hex longo; fixture usa template literal)"
-# Uma chave real é `loopscale_live_` + segredo hex longo. Fixtures constroem chaves por template
-# (`loopscale_live_${randomUUID()}`), então o caractere após o prefixo é `$` — este regex nunca
-# casa com elas; só um segredo genuinamente hardcoded o dispara.
+description = "Hardcoded loopscale_live_ key (a real one is long hex; fixtures use a template literal)"
+# A real key is `loopscale_live_` + a long hex secret. Fixtures build keys by template
+# (`loopscale_live_${randomUUID()}`), so the character after the prefix is `$`: this regex never
+# matches them; only a genuinely hardcoded secret fires it.
 regex = '''loopscale_live_[a-f0-9]{20,}'''
 keywords = ["loopscale_live_"]
 
 [rules.allowlist]
-description = "Fixtures geram chaves SINTÉTICAS por template — não são segredos hardcoded."
+description = "Fixtures generate SYNTHETIC keys by template. They are not hardcoded secrets."
 paths = [
   '''.*\.(test|spec)\.ts$''',
   '''.*/__tests__/.*''',
@@ -36,27 +36,27 @@ paths = [
 
 [[rules]]
 id = "rag-live-api-key"
-description = "Chave rag_live_ hardcoded — o formato de credencial deste produto"
+description = "Hardcoded rag_live_ key, the credential format of this product"
 regex = '''rag_live_[a-f0-9]{20,}'''
 keywords = ["rag_live_"]
 
 [rules.allowlist]
-description = "Fixtures geram chaves SINTÉTICAS por template."
+description = "Fixtures generate SYNTHETIC keys by template."
 paths = [
   '''.*\.(test|spec)\.ts$''',
   '''.*/__tests__/.*''',
   '''.*/tests/.*''',
 ]
 
-# Zona de estudo de terceiros e artefatos de agente: código que não é nosso e logs que não
-# entram em imagem alguma. Escaneá-los afoga o sinal real (medido: 6 dos 13 achados vinham daí).
+# Third-party study area and agent artifacts: code that is not ours and logs that do not
+# go into any image. Scanning them drowns the real signal (measured: 6 of the 13 findings came from there).
 [allowlist]
-description = "Fora do escopo do gate"
+description = "Out of the scope of the gate"
 paths = [
   '''knowledge-base/.*''',
   '''\.claude/agents/.*''',
-  # Dependências de terceiros. Sem esta exclusão o scan varre 584 MB (medido) em vez da
-  # nossa árvore — lento e cheio de achados que não podemos corrigir nem versionamos.
+  # Third-party dependencies. Without this exclusion the scan sweeps 584 MB (measured) instead of
+  # our tree: slow and full of findings we can neither fix nor version.
   '''node_modules/.*''',
   '''.*/node_modules/.*''',
   '''(^|/)dist/.*''',

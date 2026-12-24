@@ -3,7 +3,7 @@
  *
  * Mirrors the DIP discipline of `@getloopscale/loop-mem`'s
  * `src/server/app.ts:createApp` — options carry future-injection slots
- * (auth, tracer, readiness) without binding the slice mínimo to any of
+ * (auth, tracer, readiness) without binding the minimal slice to any of
  * them. R4.1.2 adds an optional `pool` slot: when present, collections
  * persist to Postgres via PostgresCollectionsRepository; when absent,
  * the in-memory fallback preserves the rc.9 dev-without-DB story.
@@ -298,15 +298,15 @@ export interface CreateAppOptions {
   /** M12: 32-byte AES key (hex/base64) for the credential vault; falls back to env `CONNECTOR_VAULT_KEY`. */
   readonly connectorVaultKey?: string;
   /**
-   * Fonte do ambiente. Default `process.env`; injetavel para que um chamador possa
-   * declarar "sem chave de vault" passando `{}` em vez de MUTAR uma global.
+   * Source of the environment. Default `process.env`; injectable so that a caller can
+   * declare "no vault key" by passing `{}` instead of MUTATING a global.
    *
-   * Por que existe (#144): `connectorVaultKey ?? process.env[...]` torna "explicitamente
-   * nenhuma" indistinguivel de "nao informada", entao a unica forma de exercitar o
-   * caminho fail-closed era `delete process.env['CONNECTOR_VAULT_KEY']` — estado global
-   * do processo, que `testing.md § 6` nomeia como anti-padrao e que era a unica fonte
-   * plausivel de nao-determinismo num arquivo cujos testes usam pool falso. `worker.ts`
-   * ja recebia `deps.env` por este mesmo motivo; o servidor ficou para tras.
+   * Why it exists (#144): `connectorVaultKey ?? process.env[...]` makes "explicitly
+   * none" indistinguishable from "not given", so the only way to exercise the
+   * fail-closed path was `delete process.env['CONNECTOR_VAULT_KEY']`, which is global
+   * process state, named an anti-pattern by `testing.md § 6`, and the only plausible
+   * source of non-determinism in a file whose tests use a fake pool. `worker.ts`
+   * already received `deps.env` for this same reason; the server had been left behind.
    */
   readonly env?: NodeJS.ProcessEnv;
   /** R4.1.7 T2.2 test seam — override chunks repository. */

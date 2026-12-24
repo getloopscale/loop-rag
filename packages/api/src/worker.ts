@@ -591,8 +591,8 @@ export interface BootWorkerDeps {
     warn: (msg: string, ...args: unknown[]) => void;
     error: (msg: string, ...args: unknown[]) => void;
   };
-  /** ADR 0008 D3: NAO termina o processo. O default seta `process.exitCode`; o Node sai
-   * sozinho quando o event loop esvazia, e a saida bufferizada num pipe sobrevive. */
+  /** ADR 0008 D3: does NOT terminate the process. The default sets `process.exitCode`; Node exits
+   * on its own when the event loop drains, and output buffered in a pipe survives. */
   readonly exit?: (code: number) => void;
   readonly loadModules?: () => Promise<{
     resolveQueue: (deps: {
@@ -772,23 +772,23 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     warn: (msg, ...args) => console.warn(msg, ...args),
     error: (msg, ...args) => console.error(msg, ...args),
   };
-  // ADR 0008 D3, pelo nome: "`process.exitCode` e nunca `process.exit(1)`: quando stdout e
-  // um pipe — Docker, Kubernetes, CI — as escritas do Node sao assincronas e
-  // `process.exit()` descarta a saida bufferizada". O server ja fora corrigido; o worker
-  // ficou para tras e sua mensagem de recusa era descartada exatamente onde mais importa.
+  // ADR 0008 D3, by name: "`process.exitCode` and never `process.exit(1)`: when stdout is
+  // a pipe (Docker, Kubernetes, CI), Node writes are asynchronous and
+  // `process.exit()` discards the buffered output". The server had already been fixed; the worker
+  // was left behind and its refusal message was discarded exactly where it matters most.
   const exit = deps.exit ?? ((code: number): void => {
     process.exitCode = code;
   });
 
-  // GATE DE FORMA (#134, ADR 0008 D2) — ANTES de carregar modulo algum.
+  // SHAPE GATE (#134, ADR 0008 D2): BEFORE loading any module.
   //
-  // O gate que existia abaixo (`pool === undefined || queue === undefined`) cobre APENAS o
-  // caso ausente: `resolvePool`/`resolveQueue` devolvem `undefined` so quando a variavel esta
-  // vazia, e nenhum dos dois valida o prefixo. Um valor malformado (`mysql://x`) passava, e o
-  // `pg` caia nos defaults de libpq — conectando limpo a um banco FANTASMA em localhost.
+  // The gate that existed below (`pool === undefined || queue === undefined`) covers ONLY the
+  // absent case: `resolvePool`/`resolveQueue` return `undefined` only when the variable is
+  // empty, and neither validates the prefix. A malformed value (`mysql://x`) got through, and
+  // `pg` fell back to the libpq defaults, connecting cleanly to a PHANTOM database on localhost.
   //
-  // A validacao existe desde o v9-M1 e foi aplicada so ao entrypoint HTTP. Este e o segundo
-  // processo de vida longa, e ele nao a chamava.
+  // The validation has existed since v9-M1 and was applied only to the HTTP entrypoint. This is the
+  // second long-lived process, and it did not call it.
   try {
     validateBootEnvironment(deps.env);
   } catch (err) {
@@ -870,7 +870,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
   // T4.1: LOOPRAG_ALLOW_PLACEHOLDER_WORKER env gate REMOVED. With real
   // executeStage wired below (T3.1 + lib stage closures from T1.1-T1.4),
   // the gate's safety function is fulfilled by the implementation.
-  // Continuing to require the env would violate Inquebrável Rule 3.
+  // Continuing to require the env would violate Unbreakable Rule 3.
 
   const docsRepo = modules.createPostgresDocumentsRepository(pool);
   const checkpointsRepo = modules.createPostgresCheckpointsRepository(pool);
@@ -1175,8 +1175,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
 if (import.meta.url === `file://${process.argv[1] ?? ''}`) {
   void bootWorker({ env: process.env }).catch((err) => {
     console.error('[worker] fatal boot error:', err);
-      // ADR 0008 D3: exitCode, nao exit(). Este e o caminho de erro FATAL — justamente
-      // onde a mensagem acima e mais valiosa e onde exit() a descartaria num pipe.
+      // ADR 0008 D3: exitCode, not exit(). This is the FATAL error path, precisely
+      // where the message above is most valuable and where exit() would discard it in a pipe.
       process.exitCode = 1;
   });
 }

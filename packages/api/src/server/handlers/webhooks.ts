@@ -12,7 +12,7 @@
  * - GET /v1/webhook_deliveries — paginated audit log (optional `?endpoint_id`)
  *
  * Mirrors rc.10 collections + rc.13/rc.14 error-classification pattern.
- * Per ROADMAP § Princípios: plain `app.post/get/delete` (the `/openapi.json`
+ * Per ROADMAP § Principles: plain `app.post/get/delete` (the `/openapi.json`
  * migration is in backlog slice `r4-api-openapi-public`).
  */
 import { createRoute, z as oz, type OpenAPIHono } from '@hono/zod-openapi';

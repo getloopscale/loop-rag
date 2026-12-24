@@ -1,23 +1,23 @@
 /**
- * M10 T1.2 (segunda metade) — ingestão do corpus do golden set.
+ * M10 T1.2 (second half): ingestion of the golden set corpus.
  *
- * ── O que esta função troca ─────────────────────────────────────────────────────────
- * Antes: o eval só rodava numa máquina onde alguém já tinha ingerido os documentos certos,
- * e essa condição não estava registrada em lugar nenhum (#183). Depois: o corpus vem do
- * arquivo versionado e o próprio harness o coloca no banco — o padrão do `BeirEvaluator`,
- * que constrói os `Document` a partir de `corpus.items()` antes de recuperar qualquer coisa.
+ * ── What this function replaces ─────────────────────────────────────────────────────
+ * Before: the eval only ran on a machine where someone had already ingested the right documents,
+ * and that condition was not recorded anywhere (#183). After: the corpus comes from the
+ * versioned file and the harness itself puts it in the database: the `BeirEvaluator` pattern,
+ * which builds the `Document`s from `corpus.items()` before retrieving anything.
  *
- * ── Idempotência por CONSTRUÇÃO, não por promessa (EC-3) ────────────────────────────
- * Todo id é derivado do id do corpus (`evalDocumentId`) e todo INSERT usa
- * `ON CONFLICT DO NOTHING`. Rodar duas vezes converge; não duplica. Se o id fosse gerado
- * na ingestão, a segunda execução duplicaria o corpus e o `recall@k` subiria — um número
- * errado com cara de certo, que é o pior resultado possível para um harness.
+ * ── Idempotency by CONSTRUCTION, not by promise (EC-3) ──────────────────────────────
+ * Every id is derived from the corpus id (`evalDocumentId`) and every INSERT uses
+ * `ON CONFLICT DO NOTHING`. Running twice converges; it does not duplicate. If the id were generated
+ * at ingest, the second run would duplicate the corpus and `recall@k` would go up: a wrong
+ * number that looks right, which is the worst possible result for a harness.
  *
- * ── Isolamento das outras lanes (EC-3) ──────────────────────────────────────────────
- * Tudo vive numa coleção de id fixo. O commit `db4adcd3` desta semana corrigiu lanes de
- * integração que se destruíam por compartilhar o mesmo Postgres; o eval passa a ser um
- * terceiro escritor nas mesmas tabelas, e sem namespace próprio ou ele atropela as lanes,
- * ou elas atropelam o baseline.
+ * ── Isolation from the other lanes (EC-3) ───────────────────────────────────────────
+ * Everything lives in a collection with a fixed id. Commit `db4adcd3` this week fixed integration
+ * lanes that destroyed each other by sharing the same Postgres; the eval becomes a
+ * third writer on the same tables, and without its own namespace either it tramples the lanes,
+ * or they trample the baseline.
  */
 import { createHash } from 'node:crypto';
 
@@ -31,50 +31,50 @@ import { withWorkspaceScope } from '../src/infrastructure/db/workspace-scope.js'
 import { evalDocumentId } from './dataset-loader.js';
 
 /**
- * A coleção de um golden set. **Uma por dataset** — não uma para todos.
+ * The collection of a golden set. **One per dataset**, not one for all.
  *
- * ── Por que por dataset (defeito MEDIDO, não previsto) ──────────────────────────────
- * A primeira versão usava um id fixo para todo eval. Ao rodar o nfcorpus (3633 documentos)
- * depois do golden set `v1` (45), as 24 perguntas do `v1` passaram a competir contra 3633
- * documentos irrelevantes, e o `recall@k` caiu de **0,146 para 0**.
+ * ── Why per dataset (a MEASURED defect, not a predicted one) ────────────────────────
+ * The first version used a fixed id for every eval. When nfcorpus (3633 documents) ran
+ * after the `v1` golden set (45), the 24 questions of `v1` started competing against 3633
+ * irrelevant documents, and `recall@k` dropped from **0.146 to 0**.
  *
- * O EC-3 do plano isolou o eval das outras LANES de integração; não previu que os datasets
- * se contaminassem entre si. O defeito só podia aparecer quando um segundo dataset
- * existisse — e é do pior tipo, porque produz um número plausível: `0` parece "recuperador
- * ruim", não "índice poluído".
+ * EC-3 of the plan isolated the eval from the other integration LANES; it did not foresee that datasets
+ * would contaminate each other. The defect could only show up once a second dataset
+ * existed, and it is the worst kind, because it produces a plausible number: `0` looks like "bad
+ * retriever", not "polluted index".
  */
 export function evalCollectionId(datasetId: string): string {
   return `col_eval_${datasetId}`;
 }
 
 /**
- * O WORKSPACE do harness, pelo mesmo motivo que a coleção tem id fixo.
+ * The WORKSPACE of the harness, for the same reason the collection has a fixed id.
  *
- * O cabeçalho acima já explica por que o eval não pode dividir espaço com as
- * lanes de integração: elas se atropelam. Faltava a metade de baixo — as tabelas
- * são escopadas por `workspace_id` desde a migration 0027, e o harness não
- * escrevia a coluna. As linhas caíam no `DEFAULT 'default'`, que é o balde de
- * todo mundo; sob uma conexão sujeita à policy, o `WITH CHECK` recusaria a
- * escrita e o harness simplesmente não rodaria.
+ * The header above already explains why the eval cannot share space with the
+ * integration lanes: they trample each other. The bottom half was missing: the tables
+ * have been scoped by `workspace_id` since migration 0027, and the harness did not
+ * write the column. The rows fell into `DEFAULT 'default'`, which is everyone's
+ * bucket; under a connection subject to the policy, `WITH CHECK` would refuse the
+ * write and the harness simply would not run.
  *
- * Um workspace por dataset, derivado do id, na mesma disciplina do
- * `evalCollectionId`: dois datasets não se contaminam, e nada do eval encosta
- * no que um inquilino real gravou.
+ * One workspace per dataset, derived from the id, with the same discipline as
+ * `evalCollectionId`: two datasets do not contaminate each other, and nothing of the eval touches
+ * what a real tenant wrote.
  */
 export function evalWorkspaceId(datasetId: string): string {
   return `ws_eval_${datasetId}`;
 }
 
 export interface IngestCorpusOptions {
-  /** Identifica o golden set; entra no id do documento. */
+  /** Identifies the golden set; goes into the document id. */
   readonly datasetId: string;
   /**
-   * Produz os vetores de N textos. Injetado — o domínio não escolhe embedder (DIP).
+   * Produces the vectors of N texts. Injected: the domain does not choose an embedder (DIP).
    *
-   * **Em lote, não um a um.** Com 3.633 documentos do nfcorpus, uma chamada por documento
-   * seriam 3.633 round-trips contra o provider: minutos de latência de rede e um custo
-   * dominado por overhead de requisição, não por token. A API de embeddings existe em
-   * versão batch justamente por isso.
+   * **In batches, not one at a time.** With 3,633 documents in nfcorpus, one call per document
+   * would be 3,633 round-trips to the provider: minutes of network latency and a cost
+   * dominated by request overhead, not by tokens. The embeddings API has a
+   * batch version precisely for this.
    */
   readonly embedBatch: (texts: readonly string[]) => Promise<readonly (readonly number[])[]>;
   readonly provider?: string;
@@ -84,11 +84,11 @@ export interface IngestCorpusOptions {
 export interface IngestCorpusResult {
   readonly documents: number;
   readonly chunks: number;
-  /** Quantos já existiam — a prova observável de que a segunda execução não duplicou. */
+  /** How many already existed: the observable proof that the second run did not duplicate. */
   readonly skipped: number;
 }
 
-/** Um documento do corpus vira UM chunk: o corpus já vem em unidades recuperáveis. */
+/** A corpus document becomes ONE chunk: the corpus already comes in retrievable units. */
 export async function ingestCorpus(
   pool: Pool,
   corpus: EvalCorpus,
@@ -99,20 +99,20 @@ export async function ingestCorpus(
   const collectionId = evalCollectionId(opts.datasetId);
   const workspaceId = evalWorkspaceId(opts.datasetId);
 
-  // A linha do workspace vem antes de tudo: `collections.workspace_id` tem FK
-  // para ela. Escrita no pool CRU de propósito — `workspaces` é a tabela-self,
-  // escopada pelo próprio `id`, e criá-la é justamente o ato que ainda não tem
-  // contexto para carregar.
+  // The workspace row comes before everything: `collections.workspace_id` has an FK
+  // to it. Written on the RAW pool on purpose: `workspaces` is the self table,
+  // scoped by its own `id`, and creating it is precisely the act that has no
+  // context to carry yet.
   await pool.query(
     `INSERT INTO workspaces (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
     [workspaceId, `eval-${opts.datasetId}`],
   );
 
-  // Daqui em diante, TODA statement carrega o contexto. Duas coisas de uma vez:
-  // as escritas passam no `WITH CHECK` da 0027, e as leituras do harness
-  // enxergam o que ele acabou de gravar quando a conexão deixar de ser
-  // superusuário. Escrever a coluna sem aplicar o contexto consertaria só a
-  // metade que grava.
+  // From here on, EVERY statement carries the context. Two things at once:
+  // the writes pass the `WITH CHECK` of 0027, and the harness reads
+  // see what it just wrote when the connection stops being a
+  // superuser. Writing the column without applying the context would fix only the
+  // half that writes.
   const scoped = tenantScopedPool(pool);
   return withWorkspaceScope(workspaceId, () =>
     ingestIntoWorkspace(scoped, corpus, opts, { collectionId, workspaceId, provider, model }),
@@ -137,26 +137,26 @@ async function ingestIntoWorkspace(
   await pool.query(
     `INSERT INTO collections (id, workspace_id, name, description, is_default)
      VALUES ($1, $2, $3, $4, false) ON CONFLICT (id) DO NOTHING`,
-    [collectionId, workspaceId, `eval-${opts.datasetId}`, `Corpus do golden set '${opts.datasetId}'`],
+    [collectionId, workspaceId, `eval-${opts.datasetId}`, `Corpus of golden set '${opts.datasetId}'`],
   );
 
   let documents = 0;
   let chunks = 0;
   let skipped = 0;
 
-  // Tamanho do lote. 96 é conservador o bastante para caber no limite de payload de
-  // qualquer provider e grande o bastante para o overhead de requisição sumir.
+  // Batch size. 96 is conservative enough to fit the payload limit of
+  // any provider and large enough for the request overhead to vanish.
   const BATCH = 96;
   const docs = Object.values(corpus);
 
   for (let i = 0; i < docs.length; i += BATCH) {
-    const lote = docs.slice(i, i + BATCH);
+    const batch = docs.slice(i, i + BATCH);
 
-    // Descobre PRIMEIRO quais deste lote são novos, para não gastar embedding com
-    // documento que já está no banco — a idempotência tem de valer para o custo também,
-    // não só para a contagem de linhas.
+    // Find out FIRST which of this batch are new, so as not to spend embedding on
+    // a document already in the database: idempotency has to hold for cost too,
+    // not only for the row count.
     const novos: { doc: (typeof docs)[number]; docId: string; chunkId: string }[] = [];
-    for (const doc of lote) {
+    for (const doc of batch) {
       const docId = evalDocumentId(opts.datasetId, doc.id);
       const chunkId = `chk_${createHash('sha256').update(docId).digest('hex').slice(0, 24)}`;
       const inserted = await pool.query(
@@ -202,23 +202,23 @@ async function ingestIntoWorkspace(
 }
 
 /**
- * Remove o corpus de um golden set. Existe para o teste poder recomeçar do zero sem
- * truncar tabelas — truncar é justamente o que quebrou as lanes no `db4adcd3`.
+ * Removes the corpus of a golden set. It exists so the test can start over from zero without
+ * truncating tables: truncating is exactly what broke the lanes in `db4adcd3`.
  */
 export async function purgeEvalCorpus(pool: Pool, datasetId: string): Promise<void> {
-  // O DELETE é escopado pelo workspace do harness, e não só pelo prefixo do id.
-  // Sob a policy, um DELETE sem contexto casa ZERO linhas e COMMITA: a limpeza
-  // "passa", o corpus fica, e a próxima ingestão mede sobre dado velho. Esse é o
-  // mesmo silêncio que a coluna de escopo existe para eliminar, do lado da leitura.
+  // The DELETE is scoped by the harness workspace, and not only by the id prefix.
+  // Under the policy, a DELETE without context matches ZERO rows and COMMITS: the cleanup
+  // "passes", the corpus stays, and the next ingestion measures on old data. That is the
+  // same silence the scope column exists to eliminate, on the read side.
   const workspaceId = evalWorkspaceId(datasetId);
   await withWorkspaceScope(workspaceId, async () => {
     const scoped = tenantScopedPool(pool);
     await scoped.query(`DELETE FROM documents WHERE id LIKE $1`, [`eval:${datasetId}:%`]);
-    // A COLEÇÃO TAMBÉM SAI, e isto não é zelo. Deixá-la para trás faz o
-    // `ON CONFLICT (id) DO NOTHING` da próxima ingestão PRESERVAR a linha antiga,
-    // e um teste que afirme algo sobre a coleção passa então sobre estado de uma
-    // execução anterior. Medido: com a coluna de workspace revertida de propósito,
-    // o teste novo continuou verde — porque a linha certa ainda estava lá.
+    // THE COLLECTION GOES TOO, and this is not over-caution. Leaving it behind makes the
+    // `ON CONFLICT (id) DO NOTHING` of the next ingestion PRESERVE the old row,
+    // and a test that asserts something about the collection then passes on the state of a
+    // previous run. Measured: with the workspace column reverted on purpose,
+    // the new test stayed green, because the right row was still there.
     await scoped.query(`DELETE FROM collections WHERE id = $1`, [evalCollectionId(datasetId)]);
   });
 }

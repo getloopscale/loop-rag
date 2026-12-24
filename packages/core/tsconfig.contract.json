@@ -1,9 +1,9 @@
-// `tests/**` INCLUIDO em 2026-07-28 (#139). Antes, 56 arquivos de teste sob `tests/` nunca
-// entravam no programa de typecheck — o `include` cobria so `src/**`, `scripts/**` e
-// `eval/**`. Ao inclui-los apareceram 531 erros em 24 arquivos, e os 31 nao-mecanicos eram
-// DRIFT real entre dubles de teste e o contrato de producao (dubles de `Embedder` sem
-// `provider`/`model`, fixtures de chunk sem `content_type`, opcoes de retry que a fabrica
-// nunca aceitou). Teste que nao e typechecked mente sem que ninguem veja.
+// `tests/**` INCLUDED on 2026-07-28 (#139). Before, 56 test files under `tests/` never
+// entered the typecheck program: `include` covered only `src/**`, `scripts/**` and
+// `eval/**`. Including them surfaced 531 errors in 24 files, and the 31 non-mechanical ones were
+// real DRIFT between test doubles and the production contract (`Embedder` doubles without
+// `provider`/`model`, chunk fixtures without `content_type`, retry options the factory
+// never accepted). A test that is not typechecked lies without anyone seeing.
 {
   "compilerOptions": {
     "target": "es2022",

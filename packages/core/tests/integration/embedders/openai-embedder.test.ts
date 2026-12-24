@@ -271,7 +271,7 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
     const client = fakeClient(async () => {
       throw abortErr;
     });
-    const e = createOpenAIEmbedder({ client })  // opcoes de retry REMOVIDAS: nao existem em OpenAIEmbedderOptions (#139);
+    const e = createOpenAIEmbedder({ client })  // retry options REMOVED: they do not exist in OpenAIEmbedderOptions (#139);
     await expect(e.embed('x')).rejects.toBe(abortErr);
     expect(spyOf(client)).toHaveBeenCalledTimes(1);
   });
@@ -401,7 +401,7 @@ describe('createOpenAIEmbedder embed + batch + truncation (T3.2)', () => {
 
   it('T0.2 wraps_raw_tokenizer_error_in_embedder_error', async () => {
     // R1.4.x T0.2 (EC-7): raw `Error` thrown by tokenizer must be wrapped in
-    // EmbedderError with `cause` preserved. Path A chosen per Inquebrável
+    // EmbedderError with `cause` preserved. Path A chosen per Unbreakable
     // Rule 8 — caller gets typed domain error consistently across all
     // failure modes of the embedder.
     const client = fakeClient(async () => ({ data: [] }));

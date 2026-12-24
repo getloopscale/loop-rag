@@ -49,7 +49,7 @@ describe('R1.2 chunker types (T1.1)', () => {
     expect(opts.sourceUri).toBe('file:///tmp/x.md');
   });
 
-  it('ChunkerError preserves cause and structured context (Inquebrável Rule 8)', () => {
+  it('ChunkerError preserves cause and structured context (Unbreakable Rule 8)', () => {
     const root = new Error('underlying');
     const err = new ChunkerError('something broke', root, { reason: 'test' });
     expect(err.name).toBe('ChunkerError');

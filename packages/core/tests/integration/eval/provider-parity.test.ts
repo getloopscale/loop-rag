@@ -13,9 +13,9 @@ import { createAnthropicLlmProvider } from '../../../src/domain/llm-providers/an
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
 const chunk = (text: string): ScoredChunk => ({
-  // `content_type` e obrigatorio em `ScoredChunk` e este fixture o omitia — o typecheck
-  // nunca viu porque `tests/**` estava fora do programa (#139). `'text'` e o unico valor
-  // que a producao emite hoje (16 ocorrencias em src/), entao e o default fiel.
+  // `content_type` is required in `ScoredChunk` and this fixture omitted it. The typecheck
+  // never saw it because `tests/**` was outside the program (#139). `'text'` is the only value
+  // production emits today (16 occurrences in src/), so it is the faithful default.
   content_type: 'text',
   id: 'c1',
   text,

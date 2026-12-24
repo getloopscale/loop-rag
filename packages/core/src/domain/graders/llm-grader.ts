@@ -90,12 +90,12 @@ function generateOptsFrom(opts: GradeOptions): GenerateOptions {
 
 
 /**
- * M10 T2.1 — prompt de *answer relevancy* (resposta-vs-pergunta).
+ * M10 T2.1: *answer relevancy* prompt (answer vs question).
  *
- * Segue a forma dos prompts que já existem aqui: instrução + diretiva de saída de uma
- * palavra. O `llama-index` usa um formato `[RESULT] <int>` neste avaliador; adotamos o
- * binário porque é o que o `parseBinary` deste arquivo já sabe ler — trazer um segundo
- * formato de saída significaria um segundo parser, e dois parsers divergem.
+ * Follows the form of the prompts that already exist here: instruction + one-word output
+ * directive. `llama-index` uses a `[RESULT] <int>` format in this evaluator; we adopt the
+ * binary one because that is what the `parseBinary` of this file already reads: bringing a second
+ * output format would mean a second parser, and two parsers diverge.
  */
 const ANSWER_RELEVANCE_PROMPT =
   "You are grading whether a RESPONSE is relevant to the QUESTION that was asked. " +
@@ -105,11 +105,11 @@ const ANSWER_RELEVANCE_PROMPT =
   "Respond with only the single word 'yes' or 'no'.";
 
 /**
- * M10 T2.1 — prompt de *correctness*, escala 1–5 com âncoras.
+ * M10 T2.1: *correctness* prompt, scale 1 to 5 with anchors.
  *
- * As âncoras são o que torna a escala reproduzível entre execuções: sem elas, "3" quer
- * dizer coisas diferentes a cada chamada. Copiadas em espírito de `correctness.py:35-41`
- * do llama-index, reescritas aqui.
+ * The anchors are what make the scale reproducible between runs: without them, "3" means
+ * different things on each call. Copied in spirit from `correctness.py:35-41`
+ * of llama-index, rewritten here.
  */
 const CORRECTNESS_PROMPT =
   "You are grading a RESPONSE against a REFERENCE answer for the given QUESTION. " +
@@ -119,9 +119,9 @@ const CORRECTNESS_PROMPT =
   "Respond with only the single digit.";
 
 /**
- * Extrai a nota 1–5. Devolve `null` quando não há dígito na faixa — e `null` vira
- * `GraderError` no chamador, nunca `0` ou `NaN`: uma nota inventada é pior que uma falha,
- * porque entra silenciosamente na média (`rules/error-handling.md § 2`).
+ * Extracts the 1 to 5 score. Returns `null` when there is no digit in range, and `null` becomes a
+ * `GraderError` in the caller, never `0` or `NaN`: a made-up score is worse than a failure,
+ * because it silently enters the mean (`rules/error-handling.md § 2`).
  */
 function parseScore1to5(text: string): number | null {
   const m = /\b([1-5])\b/.exec(text);
@@ -199,8 +199,8 @@ export function createLlmGrader(llmProvider: LlmProvider, { groundednessModel }:
       answer: string,
       opts: GradeOptions = {},
     ): Promise<boolean> {
-      // Resposta vazia não pode ser relevante — e não vale uma chamada de LLM.
-      // Mesma economia que `gradeRelevance` faz para recuperação vazia.
+      // An empty answer cannot be relevant, and is not worth an LLM call.
+      // Same saving `gradeRelevance` makes for empty retrieval.
       if (answer.trim() === '') return false;
 
       const messages: Message[] = [
@@ -233,8 +233,8 @@ export function createLlmGrader(llmProvider: LlmProvider, { groundednessModel }:
       const result = await llmProvider.generate(messages, generateOptsFrom(opts));
       const score = parseScore1to5(result.text);
       if (score === null) {
-        // Nunca devolver 0 nem NaN: uma nota inventada entra silenciosamente na média e
-        // corrompe o agregado sem deixar rastro. Falhar alto é o contrato (Regra 8).
+        // Never return 0 or NaN: a made-up score silently enters the mean and
+        // corrupts the aggregate without leaving a trace. Failing loudly is the contract (Rule 8).
         throw new GraderError(
           `ungradeable correctness reply: ${result.text.slice(0, 80)}`,
         );

@@ -6,7 +6,7 @@
  * ── Why this file exists at all ──────────────────────────────────────────────────────
  * T2.1 shipped the breaker with 24 passing tests and ZERO production callers. Every one
  * of those tests would still be green with `cockatiel` installed and completely inert.
- * The milestone's DoD is "não basta existir a classe": until an actual LLM call travels
+ * The milestone's DoD is "it is not enough for the class to exist": until an actual LLM call travels
  * through the circuit, M3 has built a breaker and not used one.
  *
  * So everything below drives real HTTP through the REAL `POST /v1/answers` handler, the

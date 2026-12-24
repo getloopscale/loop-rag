@@ -23,7 +23,7 @@ function getText(node: RootContent): string {
  *
  * Per plan r1-1-loaders v1.1 ADR D3 + Recommendation R7 — same section-walk
  * pattern as the markdown loader, plus hard exclusion of `<script>`,
- * `<style>`, `<noscript>`, and `<template>` subtrees (Inquebrável Rule 8 —
+ * `<style>`, `<noscript>`, and `<template>` subtrees (Unbreakable Rule 8:
  * we never let executable / styling content leak into chunks).
  *
  * Note (EC-10 / DOCUMENT): `{ fragment: false }` is the default and assumes

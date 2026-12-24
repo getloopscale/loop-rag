@@ -31,7 +31,7 @@ The thin path was built. It was never operated. Four roadmaps after the substrat
   (ADR 0006 § Disconfirming #4) — a coin flip.
 
 ROADMAP-v9 is a remediation roadmap: it pays measured debt rather than adding capability. Its
-§ "Por que v9, por que agora" item 5 names this defect precisely — two of five public retrieval
+§ "Why v9, why now" item 5 names this defect precisely: two of five public retrieval
 strategies are a silent no-op. M2 is the subtraction.
 
 ## Decision
@@ -146,7 +146,7 @@ Rule 3) and would corrupt the audit trail that ADR 0006 exists to protect.
 - **The six graph tables are NOT dropped.** `graph_entities` and `graph_edges` carry the wiki's rows
   commingled with GraphRAG's, and the wiki owns no tables of its own, so a DROP would silently kill
   the wiki link graph (the failure is swallowed non-fatally at `worker-stage-executor.ts:317-319`).
-  The prerequisite is a wiki-owned store, which `ROADMAP-v9.md § Restrições rígidas` forbids bundling
+  The prerequisite is a wiki-owned store, which `ROADMAP-v9.md § Hard constraints` forbids bundling
   into this milestone. Four tables become permanently unwritten; `graph_extraction_cache` loses its
   writer. Row counts are captured before merge as the deferred slice's baseline.
 - **The wiki stays coupled to a module and to tables named for a deleted feature.** This is a real

@@ -1,42 +1,42 @@
-# CODEOWNERS — mitigação PARCIAL e declarada da ausência de branch protection.
+# CODEOWNERS: PARTIAL and declared mitigation for the absence of branch protection.
 #
-# O QUE ISTO É. Uma expectativa de revisão, registrada e versionada. O GitHub passa a sugerir os
-# donos como revisores num PR que toca estes caminhos.
+# WHAT THIS IS. A review expectation, recorded and versioned. GitHub starts suggesting the
+# owners as reviewers on a PR that touches these paths.
 #
-# O QUE ISTO NÃO É, e a distinção não pode ser perdida: **não é enforcement**. Sem branch
-# protection, "Require review from Code Owners" não existe — o PR pode ser mergeado sem nenhuma
-# aprovação, e nada do lado do servidor impede um push direto em `main`.
+# WHAT THIS IS NOT, and the distinction must not be lost: **it is not enforcement**. Without branch
+# protection, "Require review from Code Owners" does not exist: the PR can be merged with no
+# approval at all, and nothing on the server side stops a direct push to `main`.
 #
-# Medido em 2026-07-28:
+# Measured on 2026-07-28:
 #     GET /repos/getloopscale/loop-rag/branches/main/protection
 #     → HTTP 403 "Upgrade to GitHub Pro or make this repository public to enable this feature"
 #
-# Em repositório privado neste plano o recurso NÃO EXISTE. O desbloqueio natural é a abertura do
-# repositório, que já é objetivo declarado — tornar público habilita branch protection sem custo.
-# Ver #166 para o risco aceito e datado.
+# In a private repository on this plan the feature DOES NOT EXIST. The natural unblock is opening the
+# repository, which is already a declared goal: making it public enables branch protection at no cost.
+# See #166 for the accepted and dated risk.
 #
-# Por que ainda assim vale: a auditoria DevOps do `loopmem` mediu a consequência da ausência
-# total — 128 de 128 PRs em `main` autoradas E mergeadas pela mesma identidade, com ZERO reviews
-# aprovadoras. CODEOWNERS não impede isso, mas torna a expectativa explícita e revisável, em vez
-# de tácita.
+# Why it is still worth it: the `loopmem` DevOps audit measured the consequence of total
+# absence: 128 of 128 PRs into `main` authored AND merged by the same identity, with ZERO
+# approving reviews. CODEOWNERS does not prevent that, but it makes the expectation explicit and
+# reviewable instead of tacit.
 
-# Default — tudo que não casar abaixo.
+# Default: everything that does not match below.
 *                               @getloopscale
 
-# Superfície de entrega. Uma mudança aqui altera o que é construído, assinado e publicado.
+# Delivery surface. A change here alters what is built, signed and published.
 /.github/workflows/             @getloopscale
 /.github/dependabot.yml         @getloopscale
 /packages/api/Dockerfile        @getloopscale
 /docker-compose.deploy.yml      @getloopscale
 
-# Contrato de configuração e postura de segurança.
+# Configuration contract and security posture.
 /.env.example                   @getloopscale
 /.gitleaks.toml                 @getloopscale
 /.trivyignore                   @getloopscale
 /.gitsafety.yml                 @getloopscale
 /.githooks/                     @getloopscale
 
-# Superfície pública dos pacotes publicados no npm.
+# Public surface of the packages published to npm.
 /packages/core/package.json     @getloopscale
 /packages/sdk/package.json      @getloopscale
 /packages/mcp/package.json      @getloopscale

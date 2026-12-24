@@ -7,7 +7,7 @@
  * `expect(providerCall).not.toHaveBeenCalled()` while the circuit is open. The blueprint
  * records that NO reference in the ten-project corpus makes it: they all assert that the
  * call REJECTS, which a breaker that rejects *after* contacting the provider would also
- * satisfy — and that breaker sheds no load at all. "Não basta existir a classe" is not
+ * satisfy: and that breaker sheds no load at all. "It is not enough for the class to exist" is not
  * closed without it.
  *
  * Timing is driven by fake timers throughout. That is only possible because the registry

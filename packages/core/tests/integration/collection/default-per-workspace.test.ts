@@ -1,21 +1,21 @@
 /**
- * A coleção padrão é por INQUILINO, não uma por instalação.
+ * The default collection is per TENANT, not one per installation.
  *
- * `collections_one_default` é um índice único parcial (`WHERE is_default = true`).
- * Até a migration 0028 ele cobria só `(is_default)`, e o predicado admite uma
- * única linha na tabela inteira: o primeiro cliente que marcasse uma coleção
- * como padrão trancava todos os outros para fora da mesma capacidade. Medido
- * antes da correção, com a cadeia completa aplicada:
+ * `collections_one_default` is a partial unique index (`WHERE is_default = true`).
+ * Until migration 0028 it covered only `(is_default)`, and the predicate admits a
+ * single row in the whole table: the first customer to mark a collection
+ * as default locked every other one out of the same capability. Measured
+ * before the fix, with the full chain applied:
  *
  *   Key (is_default)=(t) already exists
  *
- * Não é vazamento — nenhum cliente vê o dado do outro. É acoplamento: o segundo
- * em diante perde uma capacidade por causa do primeiro, e o erro ainda confirma
- * que a chave existe em algum lugar.
+ * It is not a leak: no customer sees another's data. It is coupling: from the second
+ * one on, each loses a capability because of the first, and the error even confirms
+ * that the key exists somewhere.
  *
- * O teste fixa as DUAS metades, porque corrigir só a primeira produziria um
- * índice que não serve para nada: dois inquilinos podem ter a sua padrão, e o
- * mesmo inquilino continua não podendo ter duas.
+ * The test pins BOTH halves, because fixing only the first would produce an
+ * index that is good for nothing: two tenants can each have their default, and the
+ * same tenant still cannot have two.
  *
  * @see packages/core/src/infrastructure/db/migrations/0028_default_collection_per_workspace.sql
  */
@@ -24,7 +24,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
 
-describeIntegration('collections — a padrão é por workspace (0028)', () => {
+describeIntegration('collections: the default is per workspace (0028)', () => {
   setupCleanDb({ beforeEach, afterAll });
 
   const insertDefault = async (id: string, workspace: string): Promise<void> => {
@@ -33,20 +33,20 @@ describeIntegration('collections — a padrão é por workspace (0028)', () => {
       `INSERT INTO workspaces (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`,
       [workspace],
     );
-    // O NOME é derivado do id, não do workspace. Duas coleções do mesmo
-    // inquilino com o mesmo nome colidiriam antes, em `collections_workspace_name`
-    // — e o teste passaria pelo motivo errado, afirmando sobre o índice de nome
-    // enquanto acredita estar afirmando sobre o de padrão.
+    // The NAME is derived from the id, not from the workspace. Two collections of the same
+    // tenant with the same name would collide first, on `collections_workspace_name`,
+    // and the test would pass for the wrong reason, asserting on the name index
+    // while believing it asserts on the default one.
     await pool.query(
       `INSERT INTO collections (id, workspace_id, name, is_default) VALUES ($1, $2, $3, true)`,
-      [id, workspace, `padrao-${id}`],
+      [id, workspace, `default-${id}`],
     );
   };
 
-  it('dois workspaces podem ter, cada um, a sua coleção padrão', async () => {
+  it('two workspaces can each have their own default collection', async () => {
     await insertDefault('col-ws-a', 'ws-default-a');
-    // Antes da 0028 esta segunda linha falhava com 23505, e o motivo era o
-    // primeiro inquilino ter chegado antes.
+    // Before 0028 this second row failed with 23505, and the reason was that the
+    // first tenant had arrived earlier.
     await insertDefault('col-ws-b', 'ws-default-b');
 
     const pool = await getPool();
@@ -56,17 +56,17 @@ describeIntegration('collections — a padrão é por workspace (0028)', () => {
     expect(rows.map((r) => r.workspace_id)).toEqual(['ws-default-a', 'ws-default-b']);
   });
 
-  it('o mesmo workspace continua não podendo ter duas', async () => {
-    // A outra metade: alargar a chave não pode transformar o índice em enfeite.
+  it('the same workspace still cannot have two', async () => {
+    // The other half: widening the key must not turn the index into decoration.
     await insertDefault('col-unica', 'ws-default-c');
 
-    // A asserção é sobre a CONSTRAINT, não sobre a frase: o texto do erro do
-    // Postgres não nomeia o índice (ele vai no campo `constraint`), e casar a
-    // frase aceitaria qualquer outra violação de unicidade como se fosse esta.
-    const erro = await insertDefault('col-segunda', 'ws-default-c').catch(
+    // The assertion is on the CONSTRAINT, not on the sentence: the Postgres error text
+    // does not name the index (it goes in the `constraint` field), and matching the
+    // sentence would accept any other uniqueness violation as if it were this one.
+    const error = await insertDefault('col-second', 'ws-default-c').catch(
       (e: unknown) => e as { code?: string; constraint?: string },
     );
-    expect(erro?.code, 'esperada violação de unicidade').toBe('23505');
-    expect(erro?.constraint).toBe('collections_one_default');
+    expect(error?.code, 'expected a uniqueness violation').toBe('23505');
+    expect(error?.constraint).toBe('collections_one_default');
   });
 });

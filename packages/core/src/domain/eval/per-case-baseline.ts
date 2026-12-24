@@ -1,33 +1,33 @@
 /**
- * M10 T3.2 — comparação de baseline **por exemplo**, não só por agregado.
+ * M10 T3.2: baseline comparison **per example**, not only by aggregate.
  *
- * ── Por que isto existe ─────────────────────────────────────────────────────────────
- * `compareToBaseline` compara médias. Uma média responde **"regrediu?"**; ela não responde
- * **"qual pergunta regrediu?"**. Para uma guarda de regressão, essa é a diferença entre um
- * alarme e um diagnóstico — e um alarme sem diagnóstico é desligado pela primeira pessoa
- * que se irrita com ele.
+ * ── Why this exists ─────────────────────────────────────────────────────────────────
+ * `compareToBaseline` compares means. A mean answers **"did it regress?"**; it does not answer
+ * **"which question regressed?"**. For a regression guard, that is the difference between an
+ * alarm and a diagnosis, and an alarm without a diagnosis is turned off by the first person
+ * who gets annoyed with it.
  *
- * O `hipporag` devolve `(pooled_eval_results, example_eval_results)` nos dois módulos de
- * avaliação (`qa_eval.py:47`, `retrieval_eval.py:74`). É o padrão que este módulo adota.
+ * `hipporag` returns `(pooled_eval_results, example_eval_results)` in both evaluation
+ * modules (`qa_eval.py:47`, `retrieval_eval.py:74`). That is the pattern this module adopts.
  *
- * ── Por que um módulo novo em vez de estender `baseline.ts` ─────────────────────────
- * `compareToBaseline` tem **2 chamadores de produção**; o formato `EvalReport` que ele
- * consome é público. Acrescentar dados por-caso ali mudaria a forma de um tipo em uso.
- * Este módulo opera sobre um artefato próprio e opcional: baselines antigos continuam
- * parseando, e quem não quiser o detalhe não paga por ele.
+ * ── Why a new module instead of extending `baseline.ts` ─────────────────────────────
+ * `compareToBaseline` has **2 production callers**; the `EvalReport` format it
+ * consumes is public. Adding per-case data there would change the shape of a type in use.
+ * This module operates on its own, optional artifact: old baselines keep
+ * parsing, and whoever does not want the detail does not pay for it.
  */
 
-/** Métricas guardadas por caso. Deliberadamente as mesmas do agregado. */
+/** Metrics stored per case. Deliberately the same as the aggregate ones. */
 export interface CaseMetrics {
   readonly recall_at_k: number;
   readonly mrr: number;
   readonly hit_rate_at_k: number;
 }
 
-/** O mapa `caseId → métricas` de uma execução. */
+/** The `caseId → metrics` map of one run. */
 export type PerCaseReport = Readonly<Record<string, CaseMetrics>>;
 
-/** O que mudou num caso entre a baseline e a execução atual. */
+/** What changed in a case between the baseline and the current run. */
 export interface CaseDelta {
   readonly caseId: string;
   readonly metric: keyof CaseMetrics;
@@ -36,32 +36,32 @@ export interface CaseDelta {
   readonly delta: number;
 }
 
-/** O resultado da comparação — regressões, melhorias e o que entrou/saiu do golden set. */
+/** The result of the comparison: regressions, improvements and what entered/left the golden set. */
 export interface PerCaseComparison {
   readonly regressions: readonly CaseDelta[];
   readonly improvements: readonly CaseDelta[];
-  /** Casos que existiam na baseline e não existem mais no dataset atual. */
+  /** Cases that existed in the baseline and no longer exist in the current dataset. */
   readonly removed: readonly string[];
-  /** Casos novos, ausentes da baseline. */
+  /** New cases, absent from the baseline. */
   readonly added: readonly string[];
 }
 
 const METRICS: readonly (keyof CaseMetrics)[] = ['recall_at_k', 'mrr', 'hit_rate_at_k'];
 
 /**
- * Compara duas execuções caso a caso.
+ * Compares two runs case by case.
  *
- * ── A decisão que evita um falso alarme recorrente (EC-5) ───────────────────────────
- * Um caso presente na baseline e **ausente** no dataset atual não é regressão: é remoção.
- * Sem essa distinção, apagar uma pergunta ruim do golden set apareceria como queda de
- * qualidade, e o time aprenderia que "o gate acusa quando a gente melhora o dataset" — o
- * caminho mais curto para desligá-lo.
+ * ── The decision that avoids a recurring false alarm (EC-5) ─────────────────────────
+ * A case present in the baseline and **absent** from the current dataset is not a regression: it is a removal.
+ * Without this distinction, deleting a bad question from the golden set would show up as a quality
+ * drop, and the team would learn that "the gate complains when we improve the dataset": the
+ * shortest path to turning it off.
  *
- * Simetricamente, um caso novo não é melhoria: não havia com o que comparar.
+ * Symmetrically, a new case is not an improvement: there was nothing to compare with.
  *
- * `tolerance` existe porque igualdade exata de ponto flutuante produziria ruído a cada
- * reordenação de empate no ranking; o default 0 mantém o comportamento estrito para quem
- * não quiser tolerância.
+ * `tolerance` exists because exact floating point equality would produce noise at every
+ * reordering of a tie in the ranking; the default 0 keeps the strict behavior for whoever
+ * does not want tolerance.
  */
 export function comparePerCase(
   current: PerCaseReport,
@@ -73,7 +73,7 @@ export function comparePerCase(
 
   for (const [caseId, cur] of Object.entries(current)) {
     const base = baseline[caseId];
-    if (base === undefined) continue; // caso novo — tratado abaixo, nunca como melhoria
+    if (base === undefined) continue; // new case: handled below, never as an improvement
     for (const metric of METRICS) {
       const delta = cur[metric] - base[metric];
       if (delta < -tolerance) {
@@ -93,10 +93,10 @@ export function comparePerCase(
 }
 
 /**
- * Uma linha por regressão, pronta para o relatório.
+ * One line per regression, ready for the report.
  *
- * O formato nomeia o caso primeiro porque é a informação que faltava: quem lê um relatório
- * de regressão quer saber **onde olhar**, não a magnitude média.
+ * The format names the case first because that is the missing information: whoever reads a regression
+ * report wants to know **where to look**, not the average magnitude.
  */
 export function formatRegressions(comparison: PerCaseComparison): readonly string[] {
   return comparison.regressions.map(

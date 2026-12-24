@@ -1,29 +1,29 @@
 /**
- * #195 — nDCG com relevância GRADUADA.
+ * #195: nDCG with GRADED relevance.
  *
- * ── O defeito ────────────────────────────────────────────────────────────────────────
- * `ndcgAtK` usava ganho binário: `dcg += 1 / log2(i+2)`, sempre 1, independente do grau.
- * O nfcorpus (BEIR) é graduado — 11.758 julgamentos de grau 1 e 576 de grau 2 — e o nDCG
- * oficial usa ganho `2^rel − 1` com IDCG ordenado por grau decrescente.
+ * ── The defect ───────────────────────────────────────────────────────────────────────
+ * `ndcgAtK` used binary gain: `dcg += 1 / log2(i+2)`, always 1, regardless of the grade.
+ * nfcorpus (BEIR) is graded (11,758 judgments of grade 1 and 576 of grade 2) and the official
+ * nDCG uses gain `2^rel − 1` with IDCG sorted by decreasing grade.
  *
- * Não era diferença de calibração: eram **definições diferentes**. O número que saía não
- * era comparável com a literatura, e o `nDCG@5 = 0,4143` reportado para o nfcorpus foi
- * citado como se fosse.
+ * It was not a calibration difference: they were **different definitions**. The resulting number was not
+ * comparable with the literature, and the `nDCG@5 = 0.4143` reported for nfcorpus was
+ * cited as if it were.
  *
- * ── A propriedade que a correção NÃO pode quebrar ────────────────────────────────────
- * Com todos os graus iguais a 1, `2^1 − 1 = 1` — o ganho graduado **degenera exatamente**
- * no binário. Isso não é coincidência conveniente: é o que permite a mesma função servir
- * aos dois casos sem um segundo caminho de código, e é por isso que o chamador de produção
- * existente (`evaluator.ts:94`) não muda de comportamento. O primeiro teste abaixo trava
- * essa equivalência.
+ * ── The property the fix MUST NOT break ──────────────────────────────────────────────
+ * With all grades equal to 1, `2^1 − 1 = 1`: the graded gain **degenerates exactly**
+ * into the binary one. This is not a convenient coincidence: it is what lets the same function serve
+ * both cases without a second code path, and it is why the existing production caller
+ * (`evaluator.ts:94`) does not change behavior. The first test below locks
+ * this equivalence.
  */
 import { describe, expect, it } from 'vitest';
 
 import { ndcgAtK } from './metrics.js';
 
-describe('nDCG graduado (#195)', () => {
-  it('test_graus_todos_1_degenera_no_binario', () => {
-    // A garantia de retro-compatibilidade, afirmada como teste e não como comentário.
+describe('graded nDCG (#195)', () => {
+  it('test_all_grades_1_degenerates_into_binary', () => {
+    // The backward compatibility guarantee, stated as a test and not as a comment.
     const retrieved = ['a', 'b', 'c'];
     const goldArray = ['a', 'c'];
     const goldMap = new Map([
@@ -34,50 +34,50 @@ describe('nDCG graduado (#195)', () => {
     expect(ndcgAtK(retrieved, goldMap, 3)).toBeCloseTo(ndcgAtK(retrieved, goldArray, 3), 12);
   });
 
-  it('test_documento_de_grau_maior_vale_mais_no_topo', () => {
-    // O ponto inteiro da relevância graduada: colocar o MAIS relevante primeiro deve
-    // pontuar mais que colocar o menos relevante primeiro. Com ganho binário os dois
-    // dariam o mesmo número — que é o defeito.
+  it('test_higher_grade_document_is_worth_more_at_top', () => {
+    // The whole point of graded relevance: putting the MOST relevant one first must
+    // score higher than putting the least relevant one first. With binary gain both
+    // would give the same number, which is the defect.
     const gold = new Map([
-      ['forte', 2],
-      ['fraco', 1],
+      ['strong', 2],
+      ['weak', 1],
     ]);
 
-    const melhor = ndcgAtK(['forte', 'fraco'], gold, 2);
-    const pior = ndcgAtK(['fraco', 'forte'], gold, 2);
+    const better = ndcgAtK(['strong', 'weak'], gold, 2);
+    const worse = ndcgAtK(['weak', 'strong'], gold, 2);
 
-    expect(melhor).toBeGreaterThan(pior);
-    // E a ordem ideal é, por definição, 1.
-    expect(melhor).toBeCloseTo(1, 12);
+    expect(better).toBeGreaterThan(worse);
+    // And the ideal order is, by definition, 1.
+    expect(better).toBeCloseTo(1, 12);
   });
 
-  it('test_ganho_segue_2_elevado_a_rel_menos_1', () => {
-    // Um único documento de grau 2 no topo, com k=1: DCG = (2^2−1)/log2(2) = 3.
-    // IDCG idem, então nDCG = 1. O teste que importa é o próximo, que separa os ganhos.
+  it('test_gain_follows_2_to_the_rel_minus_1', () => {
+    // A single document of grade 2 at the top, with k=1: DCG = (2^2−1)/log2(2) = 3.
+    // IDCG the same, so nDCG = 1. The test that matters is the next one, which separates the gains.
     const gold = new Map([['x', 2]]);
 
     expect(ndcgAtK(['x'], gold, 1)).toBeCloseTo(1, 12);
   });
 
-  it('test_idcg_ordena_por_grau_decrescente', () => {
-    // Recuperamos só o de grau 1, em primeiro lugar. O ideal seria o de grau 2 primeiro.
+  it('test_idcg_sorts_by_decreasing_grade', () => {
+    // We retrieve only the grade 1 one, in first place. The ideal would be the grade 2 one first.
     //   DCG  = (2^1−1)/log2(2) = 1
     //   IDCG = (2^2−1)/log2(2) + (2^1−1)/log2(3) = 3 + 0.6309 = 3.6309
     //   nDCG = 1 / 3.6309 = 0.2754
-    // Se o IDCG NÃO ordenasse por grau, daria outro número — é essa a asserção.
+    // If IDCG did NOT sort by grade, it would give another number: that is the assertion.
     const gold = new Map([
-      ['forte', 2],
-      ['fraco', 1],
+      ['strong', 2],
+      ['weak', 1],
     ]);
 
-    const esperado = 1 / (3 + 1 / Math.log2(3));
+    const expected = 1 / (3 + 1 / Math.log2(3));
 
-    expect(ndcgAtK(['fraco'], gold, 2)).toBeCloseTo(esperado, 12);
+    expect(ndcgAtK(['weak'], gold, 2)).toBeCloseTo(expected, 12);
   });
 
-  it('test_grau_zero_nao_conta_como_relevante', () => {
-    // Caso negativo: grau 0 é o jeito canônico de dizer "julgado e NÃO relevante" nos
-    // datasets de IR. Tratá-lo como relevante inflaria toda métrica.
+  it('test_grade_zero_does_not_count_as_relevant', () => {
+    // Negative case: grade 0 is the canonical way of saying "judged and NOT relevant" in IR
+    // datasets. Treating it as relevant would inflate every metric.
     const gold = new Map([
       ['a', 0],
       ['b', 1],
@@ -87,13 +87,13 @@ describe('nDCG graduado (#195)', () => {
     expect(ndcgAtK(['b'], gold, 2)).toBeCloseTo(1, 12);
   });
 
-  it('test_gold_vazio_devolve_zero', () => {
+  it('test_empty_gold_returns_zero', () => {
     expect(ndcgAtK(['a'], new Map(), 5)).toBe(0);
   });
 
-  it('test_duplicata_recuperada_conta_uma_vez', () => {
-    // Preserva a semântica de conjunto que o binário já tinha: sem isso o DCG poderia
-    // ultrapassar o IDCG e o nDCG passar de 1.
+  it('test_retrieved_duplicate_counts_once', () => {
+    // Preserves the set semantics the binary version already had: without it DCG could
+    // exceed IDCG and nDCG go above 1.
     const gold = new Map([['a', 2]]);
 
     expect(ndcgAtK(['a', 'a', 'a'], gold, 3)).toBeLessThanOrEqual(1);

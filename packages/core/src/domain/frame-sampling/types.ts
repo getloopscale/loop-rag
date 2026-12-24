@@ -3,7 +3,7 @@
  *
  * Mirrors the `TranscriptionProvider` port (ADR D3): a single `FrameSampler`
  * interface + factory functions (fake + system-ffmpeg), a typed
- * `FrameExtractionError` (Inquebrável Rule 8). A sampler converts video bytes
+ * `FrameExtractionError` (Unbreakable Rule 8). A sampler converts video bytes
  * into an array of frame image buffers (PNG); the video loader OCRs each frame
  * (reusing the M0 recognize seam) into the visual track.
  */

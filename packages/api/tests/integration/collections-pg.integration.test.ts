@@ -258,7 +258,7 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
   });
 
   // 8b
-  it('DELETE /v1/collections/:id returns 404 on second delete (slice-mínimo non-idempotent at HTTP layer)', async () => {
+  it('DELETE /v1/collections/:id returns 404 on second delete (minimal slice, non-idempotent at HTTP layer)', async () => {
     const pool = await getPool();
     const app = createApp({ pool });
 
@@ -347,24 +347,24 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
 });
 
 /**
- * REGRESSÃO 2026-07-28 — paginação instável quando `created_at` empata.
+ * REGRESSION 2026-07-28: unstable pagination when `created_at` ties.
  *
- * `collections-store-pg.ts` ordenava por `desc(created_at)` SEM desempate. Duas linhas com
- * o mesmo instante não têm ordem definida no Postgres: o plano pode devolvê-las em qualquer
- * sequência, e a sequência pode MUDAR entre duas queries idênticas. Com LIMIT/OFFSET isso
- * deixa de ser cosmético — o mesmo item pode aparecer na página 1 e na 2, e outro pode não
- * aparecer em nenhuma. O cliente pagina uma lista e perde registros, sem erro algum.
+ * `collections-store-pg.ts` ordered by `desc(created_at)` with NO tie-break. Two rows with
+ * the same instant have no defined order in Postgres: the plan can return them in any
+ * sequence, and the sequence can CHANGE between two identical queries. With LIMIT/OFFSET this
+ * stops being cosmetic: the same item can appear on page 1 and on page 2, and another may
+ * appear on none. The client pages through a list and loses records, with no error at all.
  *
- * Ficou latente porque em um runner lento cada INSERT caía num milissegundo diferente. A
- * troca de frota (Blacksmith, ~4x mais rápida) passou a criar as linhas no MESMO tick e o
- * `collections.contract.test.ts` começou a falhar de forma intermitente — sintoma, não causa.
+ * It stayed latent because on a slow runner each INSERT landed in a different millisecond. The
+ * change of runner fleet (Blacksmith, ~4x faster) started creating the rows on the SAME tick and
+ * `collections.contract.test.ts` started failing intermittently: a symptom, not the cause.
  *
- * Este teste força o empate explicitamente, então não depende da velocidade da máquina.
+ * This test forces the tie explicitly, so it does not depend on the speed of the machine.
  */
-describeIntegration('paginação é estável com created_at idêntico', () => {
+describeIntegration('pagination is stable with identical created_at', () => {
   setupCleanDb({ beforeEach, afterAll });
 
-  it('não duplica nem perde item entre páginas quando created_at empata', async () => {
+  it('does not duplicate or lose an item across pages when created_at ties', async () => {
     const pool = await getPool();
     const app = createApp({ pool });
     const ids: string[] = [];
@@ -377,7 +377,7 @@ describeIntegration('paginação é estável com created_at idêntico', () => {
       ids.push(((await res.json()) as CollectionBody).id);
     }
 
-    // O empate é imposto no banco — não se torce para o relógio colidir sozinho.
+    // The tie is imposed in the database: no hoping for the clock to collide on its own.
     await pool.query(`UPDATE collections SET created_at = '2026-07-28T00:00:00Z'`);
 
     const page = async (offset: number): Promise<string[]> => {
@@ -386,9 +386,9 @@ describeIntegration('paginação é estável com created_at idêntico', () => {
     };
 
     const seen = [...(await page(0)), ...(await page(2))];
-    expect(new Set(seen).size, 'um id apareceu em duas páginas — paginação instável').toBe(
+    expect(new Set(seen).size, 'an id appeared on two pages: unstable pagination').toBe(
       seen.length,
     );
-    expect([...seen].sort(), 'algum id sumiu entre as páginas').toEqual([...ids].sort());
+    expect([...seen].sort(), 'an id went missing between pages').toEqual([...ids].sort());
   });
 });

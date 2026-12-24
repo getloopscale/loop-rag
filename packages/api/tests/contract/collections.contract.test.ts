@@ -30,7 +30,7 @@ async function postCollection(app: ReturnType<typeof createApp>, body: object = 
   return (await res.json()) as CollectionBody;
 }
 
-describe('POST /v1/collections — R4.1 slice mínimo contract', () => {
+describe('POST /v1/collections: R4.1 minimal-slice contract', () => {
   it('returns 201 with body { id: col_<cuid2>, name: null, created_at: ISO }', async () => {
     const app = createApp();
 

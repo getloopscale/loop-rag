@@ -25,11 +25,11 @@ export interface EvalCase {
   /** M19: optional query-class label. Absent → the case buckets under `all` in by_stratum. */
   readonly stratum?: EvalStratum;
   /**
-   * #195 — graus de relevância por id, quando o dataset é graduado (BEIR usa 1 e 2).
+   * #195: relevance grades per id, when the dataset is graded (BEIR uses 1 and 2).
    *
-   * OPCIONAL por necessidade: campo obrigatório quebraria todo `EvalCase` já escrito, e há
-   * muitos. Ausente ⇒ o nDCG usa `gold_chunk_ids` com grau 1, que é o comportamento
-   * anterior — as demais métricas nunca usaram grau e seguem indiferentes.
+   * OPTIONAL by necessity: a required field would break every `EvalCase` already written, and there are
+   * many. Absent ⇒ nDCG uses `gold_chunk_ids` with grade 1, which is the previous
+   * behavior. The other metrics never used grades and remain indifferent.
    */
   readonly gold_grades?: ReadonlyMap<string, number>;
 }

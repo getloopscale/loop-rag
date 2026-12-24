@@ -7,26 +7,26 @@
 # excluded (it is other projects' code, not ours).
 name: Security SAST
 
-# GATILHOS: PR para `develop` ou `main` + push em `develop`. Ver o racional completo em `ci.yml`.
+# TRIGGERS: PR to `develop` or `main` + push to `develop`. See the full rationale in `ci.yml`.
 #
-# `push: [develop]` e NAO `[develop, main]`: `main` so avanca pelo merge do PR de release, e esse
-# PR ja disparou este gate pelo `pull_request`. Rodar de novo no push que o carrega e o mesmo
-# trabalho duas vezes sobre o mesmo conteudo.
+# `push: [develop]` and NOT `[develop, main]`: `main` only advances through the merge of the release PR,
+# and that PR already fired this gate via `pull_request`. Running again on the push that carries it is
+# the same work twice over the same content.
 on:
   push:
     branches: [develop]
-    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
-    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
-    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
+    # A documentation-only commit exercises no code and should not take the queue of the single
+    # executor runner shared by five repositories. Measured on 2026-07-27: 17 of the last 40 commits
+    # of this repo (42%) touch only .md / docs/ / knowledge-base/ / .claude/. Same pattern as loopmem.
     paths-ignore:
-      # `.github/**` incluido em 2026-07-28 (#165). Medido no loopmem: 1.178
-      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
-      # definicao de workflow e markdown.
+      # `.github/**` included on 2026-07-28 (#165). Measured in loopmem: 1,178
+      # runner-seconds (28.7% of push->develop) spent on commits that only changed
+      # workflow definitions and markdown.
       #
-      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
-      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
-      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
-      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
+      # CAVEAT THAT MUST NOT BE LOST: this means this gate does NOT validate changes to the
+      # workflows themselves. What covers that hole is `actionlint.yml`, which
+      # deliberately does NOT have this exclusion: it costs ~20 s and is the only gate whose
+      # object of audit is the workflows. Do not add `.github/**` there.
       - '.github/**'
       - '.claude/**'
       - '**/*.md'
@@ -36,14 +36,14 @@ on:
 permissions:
   contents: read
 
-# O DEFEITO QUE ISTO CORRIGE: este era o unico workflow do repo SEM `concurrency`. Os irmaos
-# (`ci.yml`, `integration.yml`) ja tinham a correcao do #129 do loopmem; o SAST ficou de fora.
-# Um push em `develop` e o PR do MESMO commit carregam `github.ref` diferentes
-# (`refs/heads/develop` vs `refs/pull/N/merge`), caem em grupos distintos e AMBOS rodam — semgrep
-# em container, ~3 min, duas vezes por commit, numa frota cobrada por minuto.
+# THE DEFECT THIS FIXES: this was the only workflow in the repo WITHOUT `concurrency`. The siblings
+# (`ci.yml`, `integration.yml`) already had the fix from loopmem's #129; SAST was left out.
+# A push to `develop` and the PR of the SAME commit carry different `github.ref` values
+# (`refs/heads/develop` vs `refs/pull/N/merge`), fall into different groups and BOTH run: semgrep
+# in a container, ~3 min, twice per commit, on a fleet billed by the minute.
 #
-# Chaveado pela BRANCH: `head.ref` (PR) e `ref_name` (push) resolvem ambos para `develop`, entao o
-# PR cancela o push e sobra um run por commit — o do PR, que testa o merge commit.
+# Keyed by BRANCH: `head.ref` (PR) and `ref_name` (push) both resolve to `develop`, so the
+# PR cancels the push and one run per commit is left: the PR's, which tests the merge commit.
 concurrency:
   group: sast-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
@@ -54,15 +54,15 @@ jobs:
     # GitHub-hosted `ubuntu-latest` (see ci.yml § RUNNER). A stale comment about WHICH fleet
     # serves a job is worse than none: check `runner_name` on a finished run.
     runs-on: ubuntu-latest
-    # Medido: max 3,1 min (semgrep em container). A folga cobre o pull da imagem num runner frio.
+    # Measured: 3.1 min max (semgrep in a container). The slack covers the image pull on a cold runner.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
+          # `persist-credentials: false`: by default checkout writes the token into the workspace
+          # `.git/config`, and EVERY later step of this job runs code from the
+          # repository with it within reach. No checkout in this repo pushes anything, so the
+          # persisted credential is surface with nothing in return.
           persist-credentials: false
       - name: Run semgrep
         # semgrep runs in a `docker run` (NOT a job-level `container:`). A container
@@ -72,13 +72,13 @@ jobs:
         # the checkout runs on the host (runner-owned) and only the scan runs in the
         # container, mounting the workspace so no root-owned files are left behind.
         run: |
-          # Imagem fixada por DIGEST. Sem tag nem digest, resolve para `:latest` — mutavel — e o
-          # gate de SAST passa a verificar coisa diferente a cada run, com o codigo-fonte montado
-          # dentro do container. O actionlint deste mesmo repo ja era fixado; a disciplina nao
-          # pode valer para um scanner e falhar no outro.
-          # `:ro` — o semgrep SCANEIA, nao escreve. Montar o workspace RW da a um scanner de
-          # terceiro (fixado por digest, mas ainda assim terceiro) permissao de escrita sobre o
-          # codigo que ele esta auditando, dentro do job que tem o checkout.
+          # Image pinned by DIGEST. With no tag or digest it resolves to `:latest`, which is mutable,
+          # and the SAST gate starts checking something different on every run, with the source code
+          # mounted inside the container. The actionlint in this same repo was already pinned; the
+          # discipline cannot apply to one scanner and fail on the other.
+          # `:ro`: semgrep SCANS, it does not write. Mounting the workspace RW gives a third-party
+          # scanner (pinned by digest, but third-party all the same) write permission over the
+          # code it is auditing, inside the job that holds the checkout.
           docker run --rm -v "$PWD:/src:ro" \
             semgrep/semgrep@sha256:b68f9b68483955b85042dac7b4533757779625a02dcf91e470da4c2df1b430be \
             semgrep scan \
@@ -92,16 +92,16 @@ jobs:
               --exclude '**/*.test.ts' \
               /src
 
-      - name: gitleaks (segredos na árvore)
-        # BINÁRIO, não a action: `gitleaks/gitleaks-action` cobra licença para repositórios de
-        # ORGANIZAÇÃO — medido no loopmcp run 30331027030 logo após a transferência
-        # ("[getloopscale] is an organization. License key is required."). O scanner é MIT; a
-        # restrição é do invólucro. Versão pinada para que uma release não quebre o gate.
+      - name: gitleaks (secrets in the tree)
+        # BINARY, not the action: `gitleaks/gitleaks-action` charges a license for ORGANIZATION
+        # repositories, measured in loopmcp run 30331027030 right after the transfer
+        # ("[getloopscale] is an organization. License key is required."). The scanner is MIT; the
+        # restriction belongs to the wrapper. Version pinned so a release does not break the gate.
         #
-        # `--no-git` varre a ÁRVORE, não o histórico. Deliberado: reescrever histórico é
-        # proibido (Regra 4), então flagrar um segredo já commitado produz um alarme que
-        # ninguém pode resolver — ele tocaria a cada run até virar ruído ignorado. A mitigação
-        # de um segredo exposto é ROTAÇÃO. Este gate previne RECORRÊNCIA.
+        # `--no-git` scans the TREE, not the history. Deliberate: rewriting history is
+        # forbidden (Rule 4), so flagging an already committed secret produces an alarm that
+        # nobody can resolve: it would ring on every run until it became ignored noise. The mitigation
+        # for an exposed secret is ROTATION. This gate prevents RECURRENCE.
         run: |
           VERSION=8.24.3
           curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" \

@@ -127,7 +127,7 @@ export async function answerImpl(
       updated_at: createdAt,
     };
     // Belt-and-suspenders: validate against R0.1 schema at the boundary
-    // (defense-in-depth per Inquebrável Rule 8 + EC-9 trace_id format
+    // (defense-in-depth per Unbreakable Rule 8 + EC-9 trace_id format
     // belt-and-suspenders).
     return AnswerSchema.parse(answer);
   } catch (e) {

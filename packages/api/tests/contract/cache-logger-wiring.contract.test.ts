@@ -50,18 +50,18 @@ describe('cache logger wiring on the API path (review follow-up to F-dom-1)', ()
     vi.restoreAllMocks();
   });
 
-  // `createApp` é importado ESTATICAMENTE no topo, não por `await import()` aqui dentro.
+  // `createApp` is imported STATICALLY at the top, not through `await import()` in here.
   //
-  // O import dinâmico custava ~3 s (transform do grafo de `app.ts`) DENTRO do relógio de 5 s
-  // do `testTimeout`, então o teste falhava por tempo — não por asserção — sempre que a
-  // máquina estava carregada. Medido: 2 falhas em 3 execuções isoladas, e falha na lane
-  // cheia. Um teste que expira ora sim ora não é indistinguível de um defeito real, e o
-  // custo disso é o time aprender a re-rodar até passar.
+  // The dynamic import cost ~3 s (transforming the `app.ts` graph) INSIDE the 5 s clock
+  // of `testTimeout`, so the test failed on time, not on an assertion, whenever the
+  // machine was loaded. Measured: 2 failures in 3 isolated runs, and a failure on the full
+  // lane. A test that expires some runs and not others is indistinguishable from a real defect, and the
+  // cost of that is the team learning to re-run until it passes.
   //
-  // Estático é seguro aqui porque o Vitest içа as chamadas `vi.mock` para acima de todos os
-  // imports do arquivo: o spy de `cache-selection` continua valendo. E não há
-  // `vi.resetModules()` nem segundo caso que precise de um grafo novo — a razão usual para
-  // importar dentro do teste não se aplica.
+  // Static is safe here because Vitest hoists the `vi.mock` calls above all the
+  // imports of the file: the `cache-selection` spy still applies. And there is no
+  // `vi.resetModules()` or second case that needs a fresh graph, so the usual reason to
+  // import inside the test does not apply.
   it('test_resolve_cache_receives_a_logger_when_the_caller_supplies_none', () => {
     // No `logger` key — exactly the shape `server.ts:172` passes in production.
     createApp({ ephemeral: true });

@@ -83,7 +83,7 @@ export interface ChunkedEmbedding {
   meta: ChunkedEmbeddingMeta;
 }
 
-/** Domain error raised by embedders for fail-fast scenarios (Inquebrável Rule 8).
+/** Domain error raised by embedders for fail-fast scenarios (Unbreakable Rule 8).
  *
  * Mirrors `LoaderError` + `ChunkerError` shape — message + cause + structured
  * context — so downstream observers can reconstruct what happened without
