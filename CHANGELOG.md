@@ -7,6 +7,8 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.100] - 2026-12-24
+
 ### Added
 
 - A collection has a `description`, of up to 2048 characters, in `POST /v1/collections`, `PATCH /v1/collections/:id` and every answer that returns a collection. (#383)
