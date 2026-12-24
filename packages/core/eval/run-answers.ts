@@ -181,6 +181,10 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
             supported: await grader.gradeGroundedness(claim.text, claim.passages, { question: q.question }),
           });
         }
+        // The same input as `self_check` in the pipeline.
+        const started = performance.now();
+        const grounded = refused ? null : await grader.gradeGroundedness(answer, retrieved, { question: q.question });
+        const check_ms = refused ? null : Math.round(performance.now() - started);
         cases.push({
           id: q.id,
           question: q.question,
@@ -192,6 +196,8 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
             q.answer === null
               ? null
               : !refused && (await gradeCorrectness(q.question, answer, q.answer)) >= CORRECT_FROM,
+          grounded,
+          check_ms,
           claims,
         });
       }
@@ -235,11 +241,11 @@ export function renderReport(
   const lines = [
     '## Answers',
     '',
-    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source | Correct answers the check accepts | Wrong answers the check accepts |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...Object.entries(report.languages).map(([language, s]) => {
       const c = s.counts;
-      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} |`;
+      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} | ${ratio(c.correct_grounded, c.correct)} | ${ratio(c.wrong_grounded, c.wrong)} |`;
     }),
     '',
     '### Judge against a second reader',
@@ -260,6 +266,7 @@ export function renderReport(
         ['answered without a source', attempts.filter((c) => c.documents.length === 0 && !c.refused)],
         ['wrongly refused', attempts.filter((c) => c.documents.length > 0 && c.refused)],
         ['not correct', attempts.filter((c) => c.correct === false && !c.refused)],
+        ['correct and rejected by the check', attempts.filter((c) => c.correct === true && c.grounded === false)],
         ['with an unsupported claim', attempts.filter((c) => c.claims.some((x) => !x.supported))],
       ];
       const found = problems.filter(([, seen]) => seen.length > 0);

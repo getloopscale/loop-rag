@@ -83,6 +83,8 @@ const answered = (over: Partial<AnswerCase>): AnswerCase => ({
   answer: 'a',
   refused: false,
   correct: true,
+  grounded: true,
+  check_ms: 1,
   claims: [{ text: 'a', passages: ['p'], supported: true }],
   ...over,
 });
@@ -92,8 +94,8 @@ describe('scoreAnswers', () => {
     const scores = scoreAnswers(
       [
         answered({}),
-        answered({ retrieved: ['other', 'leave'], refused: true, correct: false, claims: [] }),
-        answered({ documents: [], refused: true, correct: null, claims: [] }),
+        answered({ retrieved: ['other', 'leave'], refused: true, correct: false, grounded: null, claims: [] }),
+        answered({ documents: [], refused: true, correct: null, grounded: null, claims: [] }),
         answered({ documents: [], correct: null, claims: [{ text: 'made up', passages: [], supported: false }] }),
       ],
       5,
@@ -116,8 +118,28 @@ describe('scoreAnswers', () => {
         uncited: 1,
         answers: 2,
         answers_without_source: 1,
+        correct_grounded: 1,
+        wrong: 1,
+        wrong_grounded: 1,
       },
     });
+  });
+});
+
+describe('the check of the whole answer', () => {
+  it('is right when it accepts a correct answer and rejects a wrong one', () => {
+    const { counts } = scoreAnswers(
+      [
+        answered({ grounded: true }),
+        answered({ grounded: false }),
+        answered({ correct: false, grounded: false }),
+        answered({ correct: false, grounded: true }),
+        answered({ documents: [], correct: null, grounded: false }),
+        answered({ refused: true, correct: false, grounded: null }),
+      ],
+      5,
+    );
+    expect(counts).toMatchObject({ correct: 2, correct_grounded: 1, wrong: 3, wrong_grounded: 1 });
   });
 });
 

@@ -28,6 +28,10 @@ export interface AnswerCase {
   readonly refused: boolean;
   /** Whether the judge found the answer correct; `null` when no document answers the question. */
   readonly correct: boolean | null;
+  /** What `self_check` says of the whole answer and every passage. `null` for a refusal. */
+  readonly grounded: boolean | null;
+  /** How long that check took, in milliseconds. */
+  readonly check_ms: number | null;
   readonly claims: readonly { readonly text: string; readonly passages: readonly string[]; readonly supported: boolean }[];
 }
 
@@ -54,6 +58,11 @@ export interface AnswerScores {
     readonly answers: number;
     /** Answers with no citation at all, whose reader has nothing to check them against. */
     readonly answers_without_source: number;
+    /** Correct answers that `self_check` finds grounded. The others would show a low confidence. */
+    readonly correct_grounded: number;
+    /** Answers that are not correct, or that no document supports, and how many of them it finds grounded. */
+    readonly wrong: number;
+    readonly wrong_grounded: number;
   };
 }
 
@@ -137,6 +146,7 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
   const withoutAnswer = cases.filter((c) => c.documents.length === 0);
   const claims = cases.flatMap((c) => c.claims);
   const answers = cases.filter((c) => !c.refused);
+  const wrong = answers.filter((c) => c.correct !== true);
   const counts = {
     with_answer: withAnswer.length,
     correct: withAnswer.filter((c) => c.correct === true).length,
@@ -148,6 +158,9 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
     uncited: claims.filter((c) => c.passages.length === 0).length,
     answers: answers.length,
     answers_without_source: answers.filter((c) => c.claims.every((x) => x.passages.length === 0)).length,
+    correct_grounded: withAnswer.filter((c) => c.correct === true && c.grounded === true).length,
+    wrong: wrong.length,
+    wrong_grounded: wrong.filter((c) => c.grounded === true).length,
   };
   return {
     recall_at_k: mean(withAnswer.map((c) => recallAtK(c.retrieved, c.documents, k))),
