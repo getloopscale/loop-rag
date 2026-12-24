@@ -4,39 +4,45 @@
     "en": {
       "recall_at_k": 1,
       "mrr": 1,
-      "answered_correctly": 0.9777777777777777,
-      "claims_supported": 0.5535714285714286,
-      "refused_without_answer": 0.9555555555555556,
-      "counts": {
-        "with_answer": 90,
-        "correct": 88,
-        "wrongly_refused": 0,
-        "without_answer": 45,
-        "refused": 43,
-        "claims": 168,
-        "supported": 93,
-        "uncited": 62,
-        "answers": 92,
-        "answers_without_source": 2
-      }
-    },
-    "pt": {
-      "recall_at_k": 1,
-      "mrr": 0.9833333333333333,
       "answered_correctly": 0.9555555555555556,
-      "claims_supported": 0.5757575757575758,
-      "refused_without_answer": 0.9777777777777777,
+      "claims_supported": 0.5625,
+      "refused_without_answer": 0.9555555555555556,
       "counts": {
         "with_answer": 90,
         "correct": 86,
         "wrongly_refused": 0,
         "without_answer": 45,
-        "refused": 44,
-        "claims": 165,
-        "supported": 95,
-        "uncited": 52,
-        "answers": 91,
-        "answers_without_source": 0
+        "refused": 43,
+        "claims": 176,
+        "supported": 99,
+        "uncited": 57,
+        "answers": 92,
+        "answers_without_source": 2,
+        "correct_grounded": 86,
+        "wrong": 6,
+        "wrong_grounded": 2
+      }
+    },
+    "pt": {
+      "recall_at_k": 1,
+      "mrr": 0.9833333333333333,
+      "answered_correctly": 0.9666666666666667,
+      "claims_supported": 0.5705521472392638,
+      "refused_without_answer": 1,
+      "counts": {
+        "with_answer": 90,
+        "correct": 87,
+        "wrongly_refused": 0,
+        "without_answer": 45,
+        "refused": 45,
+        "claims": 163,
+        "supported": 93,
+        "uncited": 53,
+        "answers": 90,
+        "answers_without_source": 0,
+        "correct_grounded": 86,
+        "wrong": 3,
+        "wrong_grounded": 3
       }
     }
   }
