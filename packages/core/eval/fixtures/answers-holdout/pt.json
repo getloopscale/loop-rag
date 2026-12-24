@@ -44,7 +44,7 @@
     {
       "id": "late-arrival",
       "title": "Chegar atrasado",
-      "text": "# Chegar atrasado\n\nAs portas do Salão Principal fecham quando o espetáculo começa. O balcão tem entrada própria, que fica aberta até o intervalo.\n\nO bar serve bebidas antes do espetáculo e no intervalo."
+      "text": "# Chegar atrasado\n\nAs portas do Salão Principal fecham quando o espetáculo começa. A galeria superior do salão tem entrada própria, que fica aberta até o intervalo.\n\nO bar serve bebidas antes do espetáculo e no intervalo."
     },
     {
       "id": "scores",
@@ -219,7 +219,7 @@
     {
       "id": "late-fifteen",
       "question": "Vou chegar 15 minutos depois do início do espetáculo no Salão Principal. Ainda consigo entrar?",
-      "answer": "Sim, pela entrada do balcão, que fica aberta até o intervalo.",
+      "answer": "Sim, pela entrada da galeria superior, que fica aberta até o intervalo.",
       "documents": [
         "late-arrival"
       ]
