@@ -75,6 +75,7 @@ export async function answerImpl(
       // completion above resolved a per-workspace one, so one noisy tenant could open the
       // shared circuit and deny grading to every other — ADR D2's counter-example.
       const gradeOpts = {
+        question,
         ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
         ...(opts.workspaceId !== undefined ? { workspaceId: opts.workspaceId } : {}),
       };

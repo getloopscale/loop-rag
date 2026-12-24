@@ -25,7 +25,7 @@ import type { Pool } from 'pg';
 
 import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '../src/domain/chunkers/index.js';
 import type { Embedder } from '../src/domain/embedders/index.js';
-import { createLlmGrader } from '../src/domain/graders/index.js';
+import { createLlmGrader, OPENAI_GROUNDEDNESS_MODEL } from '../src/domain/graders/index.js';
 import type { LlmProvider } from '../src/domain/llm-providers/index.js';
 import { createTxtLoader } from '../src/domain/loaders/index.js';
 import { createAnswerPipeline } from '../src/domain/pipeline/index.js';
@@ -100,6 +100,11 @@ export function checkAnswerSet(set: AnswerSet): AnswerSet {
   return set;
 }
 
+/** The model that checks the claims: the one of the product, or one to try. */
+export function judgeModel(): string {
+  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_GROUNDEDNESS_MODEL;
+}
+
 export interface AnswerEvalDeps {
   readonly pool: Pool;
   readonly embedder: Embedder;
@@ -123,7 +128,7 @@ const asPassages = (texts: readonly string[]): ScoredChunk[] => texts.map((text)
 
 /** Store the documents of one language, ask its questions and judge the answers. */
 export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promise<AnswerCase[]> {
-  const grader = createLlmGrader(deps.judge);
+  const grader = createLlmGrader(deps.judge, { groundednessModel: judgeModel() });
   const gradeCorrectness = grader.gradeCorrectness?.bind(grader);
   if (gradeCorrectness === undefined) throw new Error('the judge cannot grade the correctness of an answer');
 
@@ -173,9 +178,13 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
           claims.push({
             text: claim.text,
             passages: claim.passages.map((p) => p.text),
-            supported: await grader.gradeGroundedness(claim.text, claim.passages),
+            supported: await grader.gradeGroundedness(claim.text, claim.passages, { question: q.question }),
           });
         }
+        // The same input as `self_check` in the pipeline.
+        const started = performance.now();
+        const grounded = refused ? null : await grader.gradeGroundedness(answer, retrieved, { question: q.question });
+        const check_ms = refused ? null : Math.round(performance.now() - started);
         cases.push({
           id: q.id,
           question: q.question,
@@ -187,6 +196,8 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
             q.answer === null
               ? null
               : !refused && (await gradeCorrectness(q.question, answer, q.answer)) >= CORRECT_FROM,
+          grounded,
+          check_ms,
           claims,
         });
       }
@@ -200,18 +211,21 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
 
 /** Ask the judge about the labelled claims, and compare the two verdicts. */
 export async function judgeLabelledClaims(judge: LlmProvider, labels: readonly ReferenceLabel[]): Promise<LabelledAgreement> {
-  const grader = createLlmGrader(judge);
+  const grader = createLlmGrader(judge, { groundednessModel: judgeModel() });
   const pairs: { judge: boolean; reader: boolean }[] = [];
   const readers = new Set<string>();
   const disagreements: { label: ReferenceLabel; judge: boolean }[] = [];
-  for (const label of labels) {
-    if (label.supported === null) continue;
+  const read = labels.filter((label) => label.supported !== null);
+  for (const label of read) {
     if (!label.labelled_by) throw new Error(`the label ${label.language}/${label.id} does not say who gave it`);
     readers.add(label.labelled_by);
-    const verdict = await grader.gradeGroundedness(label.claim, asPassages(label.passages));
-    pairs.push({ judge: verdict, reader: label.supported });
-    if (verdict !== label.supported) disagreements.push({ label, judge: verdict });
   }
+  const verdicts = await Promise.all(read.map((label) => grader.gradeGroundedness(label.claim, asPassages(label.passages), { question: label.question })));
+  read.forEach((label, i) => {
+    const verdict = verdicts[i]!;
+    pairs.push({ judge: verdict, reader: label.supported === true });
+    if (verdict !== label.supported) disagreements.push({ label, judge: verdict });
+  });
   return { ...compareWithReader(pairs), labelled_by: [...readers].sort(), disagreements };
 }
 
@@ -227,11 +241,11 @@ export function renderReport(
   const lines = [
     '## Answers',
     '',
-    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source | Correct answers the check accepts | Wrong answers the check accepts |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...Object.entries(report.languages).map(([language, s]) => {
       const c = s.counts;
-      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} |`;
+      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} | ${ratio(c.correct_grounded, c.correct)} | ${ratio(c.wrong_grounded, c.wrong)} |`;
     }),
     '',
     '### Judge against a second reader',
@@ -252,6 +266,7 @@ export function renderReport(
         ['answered without a source', attempts.filter((c) => c.documents.length === 0 && !c.refused)],
         ['wrongly refused', attempts.filter((c) => c.documents.length > 0 && c.refused)],
         ['not correct', attempts.filter((c) => c.correct === false && !c.refused)],
+        ['correct and rejected by the check', attempts.filter((c) => c.correct === true && c.grounded === false)],
         ['with an unsupported claim', attempts.filter((c) => c.claims.some((x) => !x.supported))],
       ];
       const found = problems.filter(([, seen]) => seen.length > 0);
@@ -287,10 +302,10 @@ async function main(): Promise<void> {
   const { createOpenAILlmProvider } = await import('../src/domain/llm-providers/index.js');
   const { withLlmTimeout } = await import('./with-llm-timeout.js');
 
-  const judgeModel = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
+  const triedJudge = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
   const pool = new pg.Pool({ connectionString: pgUri });
   try {
-    const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(judgeModel ? { model: judgeModel } : {}) }), 60_000);
+    const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(triedJudge ? { model: triedJudge } : {}) }), 60_000);
     const answers = withLlmTimeout(
       createOpenAILlmProvider({ apiKey, ...(answerModel ? { model: answerModel } : {}) }),
       60_000,

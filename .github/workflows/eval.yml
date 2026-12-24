@@ -42,6 +42,13 @@ on:
         description: Skip the search measurement
         type: boolean
         default: false
+      judge_only:
+        description: Measure only the judge, against the labelled claims
+        type: boolean
+        default: false
+      judge_model:
+        description: Model of the judge, to try one (empty for the default of the product)
+        type: string
       answer_set:
         description: Questions to ask
         type: choice
@@ -63,6 +70,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  judge-only:
+    name: eval, the judge against the labelled claims
+    if: ${{ inputs.judge_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LOOPRAG_EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        with:
+          version: 10.34.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compare the judge with the labels
+        run: |
+          set -o pipefail
+          pnpm --silent --filter looprag-core eval:judge | tee -a "$GITHUB_STEP_SUMMARY"
+
   # TIER DETERMINÍSTICO — gate de PR. NÃO toca Postgres (EC-9 do edge-case review):
   # "sem chave" não é o mesmo que "sem custo", e um job que exercitasse recuperação real
   # precisaria de service container. O que precisa de pgvector vive no job `judge`.
@@ -70,7 +109,7 @@ jobs:
     name: eval — tier determinístico (sem chave, sem banco)
     # Every push to develop already runs this tier on the same code; the nightly run only
     # needs the judge tier.
-    if: ${{ github.event_name != 'schedule' && !inputs.answers_only }}
+    if: ${{ github.event_name != 'schedule' && !inputs.answers_only && !inputs.judge_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -109,7 +148,7 @@ jobs:
   # se alguém acrescentar um gatilho de PR depois, o job continua fora do caminho crítico.
   judge:
     name: eval — tier de juiz (LLM real, agendado)
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.judge_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -183,6 +222,7 @@ jobs:
         env:
           LOOPRAG_EVAL_OUTPUT_DIR: ${{ runner.temp }}/answers
           LOOPRAG_EVAL_ANSWER_SET: ${{ inputs.answer_set }}
+          LOOPRAG_EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           LOOPRAG_EVAL_ANSWER_MODEL: ${{ inputs.answer_model }}
           LOOPRAG_EVAL_SYSTEM_PROMPT: ${{ inputs.system_prompt }}
         run: pnpm --filter looprag-core eval:answers

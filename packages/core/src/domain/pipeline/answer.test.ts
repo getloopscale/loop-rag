@@ -203,6 +203,21 @@ describe('answerImpl self-check (M0 self-rag-self-check)', () => {
     expect(calls().length).toBe(1); // no regen
   });
 
+  it('gives the question to the grader, for the first answer and the second (#400)', async () => {
+    const { llm } = makeSeqLlm(['first', 'second']);
+    const questions: unknown[] = [];
+    const grader = {
+      gradeGroundedness: (_answer: string, _chunks: unknown, opts: { question?: string }) => {
+        questions.push(opts.question);
+        return Promise.resolve(false);
+      },
+    };
+    await answerImpl(depsWithGrader(makeRetriever([makeChunk('1234567', 'fact')]), llm, grader), 'When am I paid?', {
+      self_check: true,
+    });
+    expect(questions).toEqual(['When am I paid?', 'When am I paid?']);
+  });
+
   it('test_self_check_ungrounded_then_grounded_sets_medium', async () => {
     const chunk = makeChunk('1234567', 'fact');
     const { llm, calls } = makeSeqLlm(['first ungrounded', 'regen grounded [1234567]']);

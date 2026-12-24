@@ -24,3 +24,8 @@ questions of `fixtures/answers-v1` in English and Portuguese. The tolerated drop
 reader other than the judge, named in `labelled_by`. Today that reader is a model and not a person.
 Some claims are answers of the product and others were changed on purpose to be wrong. A `supported`
 of `null` means that nobody has read the claim yet. The report compares these labels with the judge.
+
+`pnpm --filter looprag-core eval:judge` compares only the judge with the labels, three times, and
+needs no database. It also reads `fixtures/answers-holdout/reference-labels.json`, whose claims were
+all written for this check. Change the judge by its mistakes in `answers-v1`, and use the other sample
+only to see whether the change holds there.
