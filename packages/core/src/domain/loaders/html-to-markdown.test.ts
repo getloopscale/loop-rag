@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createHtmlMarkdownLoader, htmlToMarkdown } from './html-to-markdown.js';
+import { createHtmlMarkdownLoader, htmlToMarkdown, linksInHtml } from './html-to-markdown.js';
 import { LoaderError } from './types.js';
 
 describe('htmlToMarkdown', () => {
@@ -68,6 +68,22 @@ describe('htmlToMarkdown', () => {
     const reply = '<p>Some words that a person wrote in this reply.</p>'.repeat(100);
     const html = `<blockquote>${reply}`.repeat(30);
     expect(htmlToMarkdown(html).split('\n').at(-1)).toMatch(/^(> ){30}Some words/);
+  });
+
+  it('keeps a closed section that the search of the browser can open', () => {
+    const html = '<p hidden>never shown</p><p hidden="until-found">closed</p><p>open</p>';
+    expect(htmlToMarkdown(html, { page: true })).toBe('closed\n\nopen');
+  });
+
+  it('lists the addresses of the links in the order of the page', () => {
+    const html = '<a href="/one">1</a><div><p><a href="two?a=1&amp;b=2"><b>2</b></a></p></div><a>none</a><a href="">empty</a><a href="/three">3</a>';
+    expect(linksInHtml(html)).toEqual(['/one', 'two?a=1&b=2', '/three']);
+  });
+
+  it('lists the links of a page with many lines in little time', () => {
+    const start = performance.now();
+    expect(linksInHtml(`${'<p>word</p>\n'.repeat(100_000)}<a href="/next">next</a>`)).toEqual(['/next']);
+    expect(performance.now() - start).toBeLessThan(3_000);
   });
 
   it('reads many lines in little time', () => {

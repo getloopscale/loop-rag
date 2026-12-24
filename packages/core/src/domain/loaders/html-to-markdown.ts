@@ -163,7 +163,8 @@ const under = (text: string, first: string, rest: string): string =>
 function isLeftOut(el: Element, { page, main, budget }: Context): boolean {
   if (NO_TEXT.has(el.tagName)) return true;
   if (!page) return false;
-  if (attribute(el, 'hidden') !== undefined) return true;
+  // A section `until-found` is closed, and the search of the browser opens it.
+  if ((attribute(el, 'hidden') ?? 'until-found').toLowerCase() !== 'until-found') return true;
   if (!AROUND_THE_TEXT.has(el.tagName) && attribute(el, 'role') !== 'navigation') return false;
   // Inside the main part, a header or an aside is content.
   if (main && (el.tagName === 'header' || el.tagName === 'aside')) return false;
@@ -373,6 +374,18 @@ export function htmlToMarkdown(html: string, options: { page?: boolean } = {}): 
   const title = head && find(head, (el) => el.tagName === 'title');
   const heading = title ? flatText(title, '').replace(/\s+/g, ' ').trim() : '';
   return [heading === '' ? '' : `# ${heading}`, text].filter((part) => part !== '').join('\n\n');
+}
+
+/** The addresses of the links of a page, as written and in its order. */
+export function linksInHtml(html: string): string[] {
+  const links: string[] = [];
+  const left: Nodes[] = [parseHtml(html)];
+  for (let node = left.pop(); node !== undefined; node = left.pop()) {
+    const href = isElement(node, 'a') ? attribute(node, 'href') : undefined;
+    if (href !== undefined && href !== '') links.push(href);
+    for (const child of [...childrenOf(node)].reverse()) left.push(child);
+  }
+  return links;
 }
 
 /** HTML loader that keeps the structure, as one chunk of Markdown. */

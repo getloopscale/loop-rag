@@ -63,6 +63,28 @@ describe('WebCrawlerConnector', () => {
     expect(await conn.fetch(seed!)).toMatchObject({ text: '# Férias\n\n30 dias.' });
   });
 
+  it('skips a page in a compression it cannot read and goes on with the others', async () => {
+    const site = fakeSite({
+      'https://example.com/': '<a href="/zstd">1</a><a href="/good">2</a>',
+      'https://example.com/zstd': Object.assign(new Error('unsupported content-encoding: zstd'), { code: 'UNSUPPORTED_ENCODING' }),
+      'https://example.com/good': '<p>ok</p>',
+    });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
+    const refs = await collect((await conn.discover()).sources);
+    expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/', 'https://example.com/good']);
+  });
+
+  it('follows the links of a page with many lines in little time', async () => {
+    const site = fakeSite({
+      'https://example.com/': `${'<p>word</p>\n'.repeat(100_000)}<a href="/good">2</a>`,
+      'https://example.com/good': '<p>ok</p>',
+    });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
+    const start = performance.now();
+    expect(await collect((await conn.discover()).sources)).toHaveLength(2);
+    expect(performance.now() - start).toBeLessThan(3_000);
+  });
+
   it('skips a page it cannot read and goes on with the others', async () => {
     const onSkip = vi.fn();
     const site = fakeSite({
