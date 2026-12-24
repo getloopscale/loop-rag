@@ -1,0 +1,288 @@
+{
+  "language": "en",
+  "documents": [
+    {
+      "id": "leave",
+      "title": "Leave policy",
+      "text": "# Leave policy\n\nEvery full-time employee of Norvell Instruments has 26 working days of paid leave per calendar year. Part-time employees receive a share that follows their contracted hours.\n\nUp to 5 unused days move to the next year. They must be taken before 31 March, and after that date they are lost.\n\n## Asking for leave\n\nRequests go through the Harbor portal. A request for more than 10 days in a row needs 6 weeks of notice and the approval of the department head. Shorter requests need 5 working days of notice and the approval of the direct manager.\n\n## Sick leave\n\nAn employee who is ill tells the manager before 9:30 on the first day. A medical certificate is needed from the third day of absence on."
+    },
+    {
+      "id": "parental",
+      "title": "Parental leave",
+      "text": "# Parental leave\n\nNorvell gives 20 weeks of parental leave on full salary to each parent, whether the child arrives by birth or by adoption. The leave can be split into two blocks and must end before the child's first birthday.\n\nThe employee tells People Operations at least 10 weeks before the expected date. In the first 4 weeks after the return, the employee may work 60% of the hours on full salary."
+    },
+    {
+      "id": "expenses",
+      "title": "Travel and expenses",
+      "text": "# Travel and expenses\n\nNorvell pays the real cost of travel, up to the limits below.\n\n| Item | Limit |\n| --- | --- |\n| Hotel in Lisbon | 140 euros per night |\n| Hotel in Zurich | 230 euros per night |\n| Meals | 48 euros per day |\n| Own car | 0.38 euros per kilometre |\n\nFlights are booked in economy class. Flights longer than 7 hours may be booked in premium economy.\n\nExpense reports are sent within 30 days of the end of the trip. A receipt is needed for each item above 15 euros. Approved reports are paid on the 10th day of the following month."
+    },
+    {
+      "id": "remote",
+      "title": "Remote work",
+      "text": "# Remote work\n\nTeams meet in the office on Tuesdays and Thursdays. On the other days each person chooses where to work.\n\nWorking from another country is allowed for up to 30 days per year, inside the European Union only. The request goes to People Operations 3 weeks before the trip, because of social security rules.\n\nNew employees receive 600 euros for desk, chair and screen. The amount is paid once, with the second salary."
+    },
+    {
+      "id": "security",
+      "title": "Access and passwords",
+      "text": "# Access and passwords\n\nEvery account uses the company password manager, Keyhold, and a hardware key as the second factor. Codes by text message are not accepted.\n\nA lost hardware key is reported to the security desk within 1 hour, at extension 4410. The desk blocks the key and delivers a new one on the next working day.\n\nAccess rights are reviewed every 90 days by the owner of each system. Rights that nobody confirms are removed 7 days later."
+    },
+    {
+      "id": "incidents",
+      "title": "Incident response",
+      "text": "# Incident response\n\nIncidents have three levels.\n\n- Level 1: customers cannot measure or cannot see their data. The on-call engineer answers within 15 minutes, at any hour.\n- Level 2: a function is slow or partly broken. The answer comes within 2 hours, between 7:00 and 22:00.\n- Level 3: a small defect with a workaround. The answer comes on the next working day.\n\nFor level 1, the incident lead posts an update on the status page every 30 minutes until the end. A written review is published within 5 working days of the end of each level 1 incident."
+    },
+    {
+      "id": "backup",
+      "title": "Backups",
+      "text": "# Backups\n\nThe customer database is copied in full every night at 02:00 UTC and its log every 10 minutes. In the worst case, 10 minutes of data are lost.\n\nCopies are kept for 35 days in Frankfurt and encrypted. A second copy goes to Stockholm every Sunday and is kept for 12 months.\n\nA restore is rehearsed on the first Monday of each quarter. The last rehearsal took 47 minutes."
+    },
+    {
+      "id": "tl40",
+      "title": "TL-40 sensor data sheet",
+      "text": "# TL-40 temperature sensor\n\nThe TL-40 measures from -40 to 125 degrees Celsius with an accuracy of 0.2 degrees between 0 and 70 degrees. Outside that range the accuracy is 0.5 degrees.\n\nIt runs on one CR2477 battery, which lasts about 4 years at one reading every 10 minutes. The case has protection grade IP67.\n\nThe sensor stores 20,000 readings when it has no connection and sends them when the connection returns. The radio reaches 300 metres in the open and about 40 metres inside a building."
+    },
+    {
+      "id": "tl60",
+      "title": "TL-60 sensor data sheet",
+      "text": "# TL-60 temperature and humidity sensor\n\nThe TL-60 measures temperature from -20 to 85 degrees Celsius with an accuracy of 0.3 degrees, and relative humidity from 0 to 100% with an accuracy of 2 points.\n\nIt is powered by USB-C and has an internal battery for 72 hours without power. The case has protection grade IP54, so it must not be used outdoors.\n\nThe sensor stores 50,000 readings when it has no connection."
+    },
+    {
+      "id": "warranty",
+      "title": "Warranty and returns",
+      "text": "# Warranty and returns\n\nSensors have a warranty of 3 years from the delivery date. Gateways have a warranty of 2 years. The warranty does not cover batteries or damage caused by opening the case.\n\nA customer may return an unused product within 45 days of delivery and receives the full price back. The customer pays for the shipping of the return, unless the product arrived with a defect.\n\nA sensor under warranty is replaced within 8 working days after it arrives at the Porto service centre."
+    },
+    {
+      "id": "calibration",
+      "title": "Calibration service",
+      "text": "# Calibration service\n\nNorvell recommends a calibration every 12 months. The laboratory in Porto calibrates each sensor at three points and issues a certificate with the measured deviation.\n\nThe service costs 65 euros per sensor. Orders of 20 sensors or more have a discount of 15%.\n\nThe laboratory needs 6 working days. A customer who cannot stop the measurement receives a loan sensor at no cost."
+    },
+    {
+      "id": "api",
+      "title": "Readings API",
+      "text": "# Readings API\n\nThe API returns the readings of each sensor as JSON. Each key may send 120 requests per minute. Above that limit the API answers with status 429 and the header `Retry-After`.\n\nA request returns at most 1,000 readings. The field `next_cursor` gives the start of the next page.\n\nKeys are created in the Harbor console under Settings, Access. A key expires after 180 days. The former version, v1, stops on 30 June 2027."
+    }
+  ],
+  "questions": [
+    {
+      "id": "leave-carry-over",
+      "question": "How many unused leave days can I take into next year?",
+      "documents": [
+        "leave"
+      ],
+      "answer": "Up to 5 days, and they must be taken before 31 March."
+    },
+    {
+      "id": "leave-long-request",
+      "question": "I want three weeks off in a row. How early do I have to ask, and who approves it?",
+      "documents": [
+        "leave"
+      ],
+      "answer": "6 weeks in advance, approved by the department head."
+    },
+    {
+      "id": "sick-certificate",
+      "question": "When do I need a doctor's note if I am ill?",
+      "documents": [
+        "leave"
+      ],
+      "answer": "From the third day of absence."
+    },
+    {
+      "id": "parental-adoption",
+      "question": "Do adoptive parents get the same leave as birth parents?",
+      "documents": [
+        "parental"
+      ],
+      "answer": "Yes. Each parent gets 20 weeks on full salary, by birth or adoption."
+    },
+    {
+      "id": "hotel-zurich",
+      "question": "What is the hotel limit in Zurich?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "230 euros per night."
+    },
+    {
+      "id": "long-flight",
+      "question": "Can I fly premium economy on a nine-hour flight?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "Yes. Flights longer than 7 hours may be booked in premium economy."
+    },
+    {
+      "id": "abroad-days",
+      "question": "For how long can I work from another country?",
+      "documents": [
+        "remote"
+      ],
+      "answer": "Up to 30 days per year, inside the European Union only."
+    },
+    {
+      "id": "desk-money",
+      "question": "When is the money for desk and chair paid?",
+      "documents": [
+        "remote"
+      ],
+      "answer": "Once, with the second salary. It is 600 euros."
+    },
+    {
+      "id": "lost-key",
+      "question": "I lost my hardware key. What do I do?",
+      "documents": [
+        "security"
+      ],
+      "answer": "Report it to the security desk within 1 hour, at extension 4410. It is blocked and a new one comes on the next working day."
+    },
+    {
+      "id": "level-one",
+      "question": "How fast must someone answer when customers cannot see their data?",
+      "documents": [
+        "incidents"
+      ],
+      "answer": "Within 15 minutes, at any hour (level 1)."
+    },
+    {
+      "id": "incident-review",
+      "question": "When is the written review of a level 1 incident published?",
+      "documents": [
+        "incidents"
+      ],
+      "answer": "Within 5 working days of the end of the incident."
+    },
+    {
+      "id": "data-loss",
+      "question": "How much customer data can be lost in the worst case?",
+      "documents": [
+        "backup"
+      ],
+      "answer": "10 minutes of data."
+    },
+    {
+      "id": "tl40-battery",
+      "question": "How long does the battery of the TL-40 last?",
+      "documents": [
+        "tl40"
+      ],
+      "answer": "About 4 years at one reading every 10 minutes."
+    },
+    {
+      "id": "offline-compare",
+      "question": "Which sensor stores more readings without a connection, the TL-40 or the TL-60?",
+      "documents": [
+        "tl40",
+        "tl60"
+      ],
+      "answer": "The TL-60, with 50,000 readings against 20,000 of the TL-40."
+    },
+    {
+      "id": "tl60-outdoors",
+      "question": "Can I install the TL-60 outdoors?",
+      "documents": [
+        "tl60"
+      ],
+      "answer": "No. Its case is IP54, so it must not be used outdoors."
+    },
+    {
+      "id": "battery-warranty",
+      "question": "Does the warranty cover the battery?",
+      "documents": [
+        "warranty"
+      ],
+      "answer": "No. Batteries are not covered."
+    },
+    {
+      "id": "return-window",
+      "question": "How many days do I have to return an unused product?",
+      "documents": [
+        "warranty"
+      ],
+      "answer": "45 days after delivery."
+    },
+    {
+      "id": "calibration-price",
+      "question": "How much does it cost to calibrate 20 sensors?",
+      "documents": [
+        "calibration"
+      ],
+      "answer": "65 euros per sensor with a 15% discount: 1,105 euros in total."
+    },
+    {
+      "id": "api-limit",
+      "question": "What happens when a key sends more than 120 requests in a minute?",
+      "documents": [
+        "api"
+      ],
+      "answer": "The API answers with status 429 and the header Retry-After."
+    },
+    {
+      "id": "key-expiry",
+      "question": "After how long does an API key expire?",
+      "documents": [
+        "api"
+      ],
+      "answer": "After 180 days."
+    },
+    {
+      "id": "wedding-leave",
+      "question": "How many days off do I get for my wedding?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "hotel-paris",
+      "question": "What is the hotel limit in Paris?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "internet-bill",
+      "question": "Does the company pay my home internet bill?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "password-length",
+      "question": "What is the minimum length of a password?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "on-call-pay",
+      "question": "How much is the on-call engineer paid per shift?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "backup-provider",
+      "question": "Which cloud provider stores the backups?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "tl40-price",
+      "question": "How much does a TL-40 cost?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "tl60-range",
+      "question": "What is the radio range of the TL-60?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "gateway-calibration",
+      "question": "How often should a gateway be calibrated?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "api-webhooks",
+      "question": "Does the readings API support webhooks?",
+      "documents": [],
+      "answer": null
+    }
+  ]
+}

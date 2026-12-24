@@ -20,9 +20,12 @@ import type { Message } from '../../llm-providers/types.js';
 
 import { formatChunksForPrompt, type FormattedChunks } from './citations.js';
 
+/** The sentence the model is told to reply with when the context has no answer. */
+export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
+
 const SYSTEM_PROMPT = `You are a precise assistant. Answer the user question using ONLY the provided context.
 Each context chunk is prefixed with a marker like [abc1234]. When you reference information from a chunk, include the corresponding [marker] verbatim in your response.
-If the context does not contain the answer, reply exactly: "I cannot answer based on the provided context."`;
+If the context does not contain the answer, reply exactly: "${REFUSAL_ANSWER}"`;
 
 export interface BuildMessagesResult {
   messages: Message[];
