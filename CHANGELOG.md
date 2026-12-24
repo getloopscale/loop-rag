@@ -21,6 +21,10 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. (#361)
 - An answer states the rule it relies on before the conclusion, so it is longer than before when the question describes a case. (#387)
 
+### Removed
+
+- The types and schemas to create and update a collection no longer have `context_aware`, `metadata_schema` and the page limits. The API always refused them with `422`. They have `metadata`, and the update has `name`, which the API accepts. (#383)
+
 ### Fixed
 
 - An uploaded Markdown file is stored as it was written, with its headings, lists and tables. It became flat text, with the items of a list joined into one word. (#361)

@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createApp } from 'looprag-api/app';
+import { CreateCollectionParamsSchema, UpdateCollectionParamsSchema } from 'looprag-contract';
 
 import { EXEMPT_PATHS, ROUTES } from '../../src/routes.js';
 
@@ -54,5 +55,20 @@ describe('SDK ⟷ OpenAPI contract (T4.1)', () => {
     const specSet = new Set(specRoutes(spec));
     const stale = ROUTES.map((r) => routeKey(r.method, r.path)).filter((r) => !specSet.has(r));
     expect(stale, `SDK manifest has routes absent from the spec: ${stale.join(', ')}`).toEqual([]);
+  });
+
+  it('the server accepts every field the types of create and update offer for a collection', async () => {
+    const app = createApp({});
+    const values: Record<string, unknown> = { name: 'docs', description: 'About us', metadata: { team: 'a' } };
+    const send = (method: string, path: string, shape: object) => {
+      const body = Object.fromEntries(Object.keys(shape).map((field) => [field, values[field] ?? null]));
+      return app.request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    };
+    const created = await send('POST', '/v1/collections', CreateCollectionParamsSchema.shape);
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const updated = await send('PATCH', `/v1/collections/${id}`, UpdateCollectionParamsSchema.shape);
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject(values);
   });
 });
