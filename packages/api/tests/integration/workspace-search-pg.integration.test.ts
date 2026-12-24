@@ -93,6 +93,20 @@ describeIntegration('POST /v1/search', () => {
     expect((await search({ query: 'plan', limit: 3 })).has_more).toBe(false);
   });
 
+  it('finds every document when one of them has the word in thousands of passages', async () => {
+    const pool = await getPool();
+    await addDocument({ id: 'long', collection: 'c', name: 'manual.md' });
+    await pool.query(
+      `INSERT INTO chunks (id, document_id, collection_id, workspace_id, index, text)
+       SELECT 'long_' || i, 'long', 'c', 'default', i, 'refund' FROM generate_series(1, 2500) i`,
+    );
+    for (const id of ['a', 'b', 'd']) await addDocument({ id, collection: 'c', name: `${id}.md`, text: ['a refund'] });
+
+    const found = await search({ query: 'refund' });
+    expect(ids(found).sort()).toEqual(['a', 'b', 'd', 'long']);
+    expect((await search({ query: 'refund', limit: 3 })).has_more).toBe(true);
+  });
+
   it('leaves out other workspaces and the markers of empty folders', async () => {
     await (await getPool()).query(`INSERT INTO workspaces (id, name) VALUES ($1, $1) ON CONFLICT DO NOTHING`, [OTHER_WORKSPACE]);
     await addDocument({ id: 'theirs', collection: 'col_theirs', name: 'secret.md', text: ['secret'], workspace: OTHER_WORKSPACE });
