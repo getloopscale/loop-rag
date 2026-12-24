@@ -35,6 +35,31 @@
       "id": "loans",
       "title": "Equipment loans",
       "text": "# Equipment loans\n\nMembers may borrow a projector or a sound kit for up to 7 days. Each day of delay costs 12 euros. Damaged equipment is paid by the member, up to 400 euros.\n\nMembership costs 45 euros per year."
+    },
+    {
+      "id": "recordings",
+      "title": "Recordings",
+      "text": "# Recordings\n\nShows are recorded with three cameras. A recording stays online for 30 days after the show, for ticket holders. Another copy goes to the archive room, where anyone can watch it by appointment for 5 years.\n\nThe archive room opens on Thursdays."
+    },
+    {
+      "id": "late-arrival",
+      "title": "Arriving late",
+      "text": "# Arriving late\n\nThe doors of the Main Hall close when the show starts. The balcony has its own entrance, which stays open until the interval.\n\nThe bar serves drinks before the show and in the interval."
+    },
+    {
+      "id": "scores",
+      "title": "Music scores",
+      "text": "# Music scores\n\nThe library lends music scores for 14 days, up to 3 at a time. Each day of delay costs 1 euro. Teachers may keep them for 60 days.\n\nRare scores are read in the library only."
+    },
+    {
+      "id": "box-office",
+      "title": "Box office",
+      "text": "# Box office\n\nThe box office takes cards only. It opens 2 hours before each show. The café counter also sells tickets on show nights, and takes cash."
+    },
+    {
+      "id": "courtyard",
+      "title": "Courtyard",
+      "text": "# Courtyard\n\nDogs on a lead are welcome in the courtyard all year. The fountain works from April to October. On market days, the second Saturday of each month, no animals are admitted."
     }
   ],
   "questions": [
@@ -182,6 +207,46 @@
         "loans"
       ],
       "answer": "36 euros: 3 days of delay at 12 euros."
+    },
+    {
+      "id": "last-year-show",
+      "question": "Can I still watch the recording of a show from last year?",
+      "answer": "Yes, in the archive room, by appointment. The copy there is kept for 5 years. Online it stays only 30 days.",
+      "documents": [
+        "recordings"
+      ]
+    },
+    {
+      "id": "late-fifteen",
+      "question": "I will arrive 15 minutes after the start of the show in the Main Hall. Can I still get in?",
+      "answer": "Yes, by the entrance of the balcony, which stays open until the interval.",
+      "documents": [
+        "late-arrival"
+      ]
+    },
+    {
+      "id": "teacher-month",
+      "question": "I teach music at a school. Can I keep a score for a month?",
+      "answer": "Yes. Teachers may keep scores for 60 days.",
+      "documents": [
+        "scores"
+      ]
+    },
+    {
+      "id": "cash-tonight",
+      "question": "I only have cash. Can I buy a ticket for the show tonight?",
+      "answer": "Yes, at the café counter, which sells tickets on show nights and takes cash. The box office takes cards only.",
+      "documents": [
+        "box-office"
+      ]
+    },
+    {
+      "id": "dog-market",
+      "question": "Can I bring my dog to the courtyard on a market day?",
+      "answer": "No. On market days no animals are admitted.",
+      "documents": [
+        "courtyard"
+      ]
     },
     {
       "id": "parking",
