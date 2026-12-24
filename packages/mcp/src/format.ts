@@ -1,4 +1,4 @@
-import type { Citation, RetrievalResponse } from 'looprag';
+import type { Citation, RetrievalResponse, ScoredChunk } from 'looprag';
 
 /**
  * Structural view of the SDK `Answer` (the `answers.create` return shape). Kept
@@ -8,11 +8,17 @@ import type { Citation, RetrievalResponse } from 'looprag';
 export interface AnswerLike {
   readonly answer: string | null;
   readonly citations: readonly Citation[];
+  /** The passages the search found, cited or not. A citation has only the id of its passage. */
+  readonly retrieved_chunks?: readonly ScoredChunk[] | undefined;
   readonly confidence?: 'high' | 'medium' | 'low' | undefined;
 }
 
-/** One citation rendered as `[n] document <id> (chunk <id>)` (r2r shorthand pattern). */
-function citationLine(c: Citation, n: number): string {
+/** One citation: the name of the document and the cited text, or only the ids when the answer has no text. */
+function citationLine(c: Citation, n: number, passages: readonly ScoredChunk[]): string {
+  const passage = passages.find((p) => p.id === c.chunk_id);
+  if (passage !== undefined) {
+    return `[${n}] ${passage.document_name} (document ${c.document_id}, chunk ${c.chunk_id})\n    ${excerpt(passage.text)}`;
+  }
   const src = c.source !== undefined ? ` — ${c.source}` : '';
   return `[${n}] document ${c.document_id} (chunk ${c.chunk_id})${src}`;
 }
@@ -29,7 +35,7 @@ export function formatAnswer(answer: AnswerLike): string {
   if (answer.citations.length > 0) {
     parts.push('');
     parts.push('Sources:');
-    answer.citations.forEach((c, i) => parts.push(citationLine(c, i + 1)));
+    answer.citations.forEach((c, i) => parts.push(citationLine(c, i + 1, answer.retrieved_chunks ?? [])));
   }
 
   if (answer.confidence !== undefined) {

@@ -56,6 +56,48 @@ describe('WebCrawlerConnector', () => {
     expect(nextCursor).toBe(''); // full bounded sweep
   });
 
+  it('gives each page as Markdown, without the menu', async () => {
+    const site = fakeSite({ 'https://example.com/': '<nav><a href="/a">Menu</a></nav><h1>Férias</h1><p>30 dias.</p>' });
+    const conn = createWebCrawlerConnector(cfg({ maxPages: 1 }), { fetcher: site, robotsFor: async () => allowAllRobots });
+    const [seed] = await collect((await conn.discover()).sources);
+    expect(await conn.fetch(seed!)).toMatchObject({ text: '# Férias\n\n30 dias.' });
+  });
+
+  it('skips a page in a compression it cannot read and goes on with the others', async () => {
+    const site = fakeSite({
+      'https://example.com/': '<a href="/zstd">1</a><a href="/good">2</a>',
+      'https://example.com/zstd': Object.assign(new Error('unsupported content-encoding: zstd'), { code: 'UNSUPPORTED_ENCODING' }),
+      'https://example.com/good': '<p>ok</p>',
+    });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
+    const refs = await collect((await conn.discover()).sources);
+    expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/', 'https://example.com/good']);
+  });
+
+  it('follows the links of a page with many lines in little time', async () => {
+    const site = fakeSite({
+      'https://example.com/': `${'<p>word</p>\n'.repeat(100_000)}<a href="/good">2</a>`,
+      'https://example.com/good': '<p>ok</p>',
+    });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots });
+    const start = performance.now();
+    expect(await collect((await conn.discover()).sources)).toHaveLength(2);
+    expect(performance.now() - start).toBeLessThan(3_000);
+  });
+
+  it('skips a page it cannot read and goes on with the others', async () => {
+    const onSkip = vi.fn();
+    const site = fakeSite({
+      'https://example.com/': '<a href="/broken">1</a><a href="/good">2</a>',
+      'https://example.com/broken': '<div>'.repeat(100_000),
+      'https://example.com/good': '<p>ok</p>',
+    });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots, onSkip });
+    const refs = await collect((await conn.discover()).sources);
+    expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/', 'https://example.com/good']);
+    expect(onSkip).toHaveBeenCalledWith({ reason: 'page_unreadable', url: 'https://example.com/broken' });
+  });
+
   it('test_bfs_respects_max_depth', async () => {
     const site = fakeSite({
       'https://example.com/': '<a href="/d1">1</a>',

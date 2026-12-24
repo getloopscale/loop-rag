@@ -17,6 +17,7 @@ export interface Collection {
   /** r4-api-workspace-isolation — owning workspace (tenant boundary). */
   readonly workspace_id: string;
   readonly name: string | null;
+  readonly description: string | null;
   readonly metadata: Readonly<Record<string, unknown>>;
   readonly created_at: string;
   /** M9 caching layer — monotonic cache invalidation epoch (default 0). Part
@@ -26,11 +27,13 @@ export interface Collection {
 
 export interface CreateCollectionInput {
   readonly name?: string | null;
+  readonly description?: string | null;
   readonly metadata?: Record<string, unknown>;
 }
 
 export interface UpdateCollectionInput {
   readonly name?: string | null;
+  readonly description?: string | null;
   readonly metadata?: Record<string, unknown>;
 }
 
@@ -98,6 +101,7 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
         id: `${ID_PREFIX}${createId()}`,
         workspace_id: workspaceId,
         name: typeof input.name === 'string' ? input.name : null,
+        description: input.description ?? null,
         metadata: input.metadata ?? {},
         created_at: new Date().toISOString(),
         cache_epoch: 0,
@@ -138,6 +142,7 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       const updated: Collection = {
         ...existing,
         name: input.name === undefined ? existing.name : input.name,
+        description: input.description === undefined ? existing.description : input.description,
         metadata: input.metadata === undefined ? existing.metadata : input.metadata,
       };
       store.set(id, updated);

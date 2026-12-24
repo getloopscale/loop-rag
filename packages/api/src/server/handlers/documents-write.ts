@@ -48,7 +48,7 @@ import {
   resolveIngestMode,
   type DocumentsRoutesDeps,
 } from './documents-ingest-shared.js';
-import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
+import { emptyUrlResponse, fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 
 /** Parse and validate multipart file upload body (CC extraction from POST /documents). */
 export async function parseMultipartUpload(
@@ -298,7 +298,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
     }
     // #104: url re-ingest is text-only — reject a binary document (PDF) before the CAS
     // instead of silently re-ingesting garbage. Typed 422 → multipart path (ocr_gap).
-    const binaryReject = rejectBinaryUrlContent(c, content);
+    const binaryReject = rejectBinaryUrlContent(c, content) ?? emptyUrlResponse(c, content);
     if (binaryReject !== undefined) return binaryReject;
 
     // Issue #71 + #70: the CAS runs ONLY after the fetch succeeds — a failed

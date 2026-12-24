@@ -1,0 +1,304 @@
+[
+  {
+    "id": "porto-turnaround",
+    "language": "pt",
+    "question": "O que demora mais no Porto: trocar um sensor em garantia ou calibrar?",
+    "claim": "Trocar um sensor em garantia demora até 8 dias úteis, enquanto a calibração leva 6 dias úteis.",
+    "passages": [
+      "# Garantia e devoluções\n\nOs sensores têm garantia de 3 anos a partir da data de entrega. Os gateways têm garantia de 2 anos. A garantia não cobre baterias nem danos causados pela abertura da caixa.\n\nO cliente pode devolver um produto sem uso em até 45 dias depois da entrega e recebe de volta o preço integral. O cliente paga o frete da devolução, a não ser que o produto tenha chegado com defeito.\n\nUm sensor em garantia é trocado em até 8 dias úteis depois de chegar ao centro de serviço do Porto.",
+      "# Serviço de calibração\n\nA Norvell recomenda uma calibração a cada 12 meses. O laboratório do Porto calibra cada sensor em três pontos e emite um certificado com o desvio medido.\n\nO serviço custa 65 euros por sensor. Pedidos de 20 sensores ou mais têm desconto de 15%.\n\nO laboratório precisa de 6 dias úteis. O cliente que não pode parar a medição recebe um sensor emprestado, sem custo."
+    ],
+    "supported": null
+  },
+  {
+    "id": "api-limit",
+    "language": "pt",
+    "question": "O que acontece quando uma chave envia mais de 120 requisições em um minuto?",
+    "claim": "Acima de 120 requisições por minuto, a API responde com o status 429 e bloqueia a chave.",
+    "passages": [
+      "# API de leituras\n\nA API devolve as leituras de cada sensor em JSON. Cada chave pode enviar 120 requisições por minuto. Acima desse limite, a API responde com o status 429 e o cabeçalho `Retry-After`.\n\nUma requisição devolve no máximo 1.000 leituras. O campo `next_cursor` indica o começo da página seguinte.\n\nAs chaves são criadas no console Harbor, em Configurações, Acesso. Uma chave expira depois de 180 dias. A versão anterior, v1, para de funcionar em 30 de junho de 2027."
+    ],
+    "supported": null
+  },
+  {
+    "id": "battery-warranty",
+    "language": "pt",
+    "question": "A garantia cobre a bateria?",
+    "claim": "Os sensores têm garantia de 3 anos, que não cobre a bateria.",
+    "passages": [
+      "# Serviço de calibração\n\nA Norvell recomenda uma calibração a cada 12 meses. O laboratório do Porto calibra cada sensor em três pontos e emite um certificado com o desvio medido.\n\nO serviço custa 65 euros por sensor. Pedidos de 20 sensores ou mais têm desconto de 15%.\n\nO laboratório precisa de 6 dias úteis. O cliente que não pode parar a medição recebe um sensor emprestado, sem custo."
+    ],
+    "supported": null
+  },
+  {
+    "id": "level-one",
+    "language": "pt",
+    "question": "Em quanto tempo alguém precisa responder quando os clientes não veem seus dados?",
+    "claim": "A pessoa de plantão responde em até 15 minutos, a qualquer hora, quando os clientes não conseguem ver seus dados, que corresponde ao nível 1.",
+    "passages": [
+      "# Resposta a incidentes\n\nOs incidentes têm três níveis.\n\n- Nível 1: os clientes não conseguem medir ou não conseguem ver seus dados. A pessoa de plantão responde em até 15 minutos, a qualquer hora.\n- Nível 2: uma função está lenta ou parcialmente quebrada. A resposta vem em até 2 horas, entre 7h e 22h.\n- Nível 3: um defeito pequeno que tem contorno. A resposta vem no dia útil seguinte.\n\nNo nível 1, quem lidera o incidente publica uma atualização na página de status a cada 30 minutos até o fim. Uma análise escrita é publicada em até 5 dias úteis depois do fim de cada incidente de nível 1."
+    ],
+    "supported": null
+  },
+  {
+    "id": "abroad-days",
+    "language": "pt",
+    "question": "Por quanto tempo posso trabalhar de outro país?",
+    "claim": "É permitido trabalhar por até 30 dias por ano de qualquer outro país.",
+    "passages": [
+      "# Trabalho remoto\n\nAs equipes se encontram no escritório às terças e quintas. Nos outros dias, cada pessoa escolhe onde trabalhar.\n\nÉ permitido trabalhar de outro país por até 30 dias por ano, somente dentro da União Europeia. O pedido vai para a área de Pessoas 3 semanas antes da viagem, por causa das regras de previdência.\n\nQuem acaba de ser contratado recebe 600 euros para mesa, cadeira e tela. O valor é pago uma única vez, junto com o segundo salário."
+    ],
+    "supported": null
+  },
+  {
+    "id": "may-report-paid",
+    "language": "pt",
+    "question": "Meu relatório de despesas foi aprovado em 20 de maio. Quando recebo o dinheiro?",
+    "claim": "Você receberá o dinheiro no dia 10 do mês seguinte, ou seja, em 10 de junho, pois o relatório de despesas foi aprovado em 20 de maio.",
+    "passages": [
+      "# Viagens e despesas\n\nA Norvell paga o custo real da viagem, até os limites abaixo.\n\n| Item | Limite |\n| --- | --- |\n| Hotel em Lisboa | 140 euros por noite |\n| Hotel em Zurique | 230 euros por noite |\n| Refeições | 48 euros por dia |\n| Carro próprio | 0,38 euro por quilômetro |\n\nOs voos são comprados em classe econômica. Voos com mais de 7 horas podem ser comprados em econômica premium.\n\nO relatório de despesas é enviado em até 30 dias depois do fim da viagem. É preciso recibo para cada item acima de 15 euros. Relatórios aprovados são pagos no dia 10 do mês seguinte."
+    ],
+    "supported": null
+  },
+  {
+    "id": "key-expiry",
+    "language": "pt",
+    "question": "Depois de quanto tempo uma chave da API expira?",
+    "claim": "Uma chave da API expira depois de 180 dias sem uso.",
+    "passages": [
+      "# API de leituras\n\nA API devolve as leituras de cada sensor em JSON. Cada chave pode enviar 120 requisições por minuto. Acima desse limite, a API responde com o status 429 e o cabeçalho `Retry-After`.\n\nUma requisição devolve no máximo 1.000 leituras. O campo `next_cursor` indica o começo da página seguinte.\n\nAs chaves são criadas no console Harbor, em Configurações, Acesso. Uma chave expira depois de 180 dias. A versão anterior, v1, para de funcionar em 30 de junho de 2027."
+    ],
+    "supported": null
+  },
+  {
+    "id": "lost-key",
+    "language": "pt",
+    "question": "Perdi minha chave física. O que eu faço?",
+    "claim": "A perda de uma chave física precisa ser comunicada em até 1 dia útil, no ramal 4410.",
+    "passages": [
+      "# Acessos e senhas\n\nToda conta usa o gerenciador de senhas da empresa, o Keyhold, e uma chave física como segundo fator. Códigos por mensagem de texto não são aceitos.\n\nA perda de uma chave física é comunicada à central de segurança em até 1 hora, no ramal 4410. A central bloqueia a chave e entrega outra no dia útil seguinte.\n\nOs direitos de acesso são revisados a cada 90 dias pelo responsável de cada sistema. Direitos que ninguém confirma são removidos 7 dias depois."
+    ],
+    "supported": null
+  },
+  {
+    "id": "leave-carry-over",
+    "language": "pt",
+    "question": "Quantos dias de férias não usados posso levar para o ano que vem?",
+    "claim": "Até 5 dias não usados passam para o ano seguinte e podem ser tirados até o fim desse ano.",
+    "passages": [
+      "# Política de férias\n\nTodo funcionário em tempo integral da Norvell Instruments tem 26 dias úteis de férias pagas por ano civil. Quem trabalha em tempo parcial recebe uma parte proporcional às horas do contrato.\n\nAté 5 dias não usados passam para o ano seguinte. Eles precisam ser tirados antes de 31 de março e, depois dessa data, são perdidos.\n\n## Pedido de férias\n\nOs pedidos são feitos no portal Harbor. Um pedido de mais de 10 dias seguidos exige 6 semanas de antecedência e a aprovação da chefia do departamento. Pedidos menores exigem 5 dias úteis de antecedência e a aprovação da chefia direta.\n\n## Licença médica\n\nQuem fica doente avisa a chefia antes das 9h30 do primeiro dia. O atestado médico é exigido a partir do terceiro dia de ausência."
+    ],
+    "supported": null
+  },
+  {
+    "id": "late-expense-report",
+    "language": "pt",
+    "question": "Minha viagem terminou há cinco semanas. Ainda posso enviar o relatório de despesas?",
+    "claim": "Sim, você pode enviar o relatório de despesas, pois ele deve ser enviado em até 30 dias depois do fim da viagem.",
+    "passages": [
+      "# Viagens e despesas\n\nA Norvell paga o custo real da viagem, até os limites abaixo.\n\n| Item | Limite |\n| --- | --- |\n| Hotel em Lisboa | 140 euros por noite |\n| Hotel em Zurique | 230 euros por noite |\n| Refeições | 48 euros por dia |\n| Carro próprio | 0,38 euro por quilômetro |\n\nOs voos são comprados em classe econômica. Voos com mais de 7 horas podem ser comprados em econômica premium.\n\nO relatório de despesas é enviado em até 30 dias depois do fim da viagem. É preciso recibo para cada item acima de 15 euros. Relatórios aprovados são pagos no dia 10 do mês seguinte."
+    ],
+    "supported": null
+  },
+  {
+    "id": "sick-certificate",
+    "language": "pt",
+    "question": "A partir de quando preciso de atestado se eu ficar doente?",
+    "claim": "A partir do terceiro dia de ausência, é exigido um atestado médico.",
+    "passages": [
+      "# Licença parental\n\nA Norvell dá 20 semanas de licença parental com salário integral a cada responsável, seja a chegada da criança por nascimento ou por adoção. A licença pode ser dividida em dois períodos e precisa terminar antes do primeiro aniversário da criança.\n\nO funcionário avisa a área de Pessoas pelo menos 10 semanas antes da data prevista. Nas primeiras 4 semanas depois da volta, pode trabalhar 60% das horas com salário integral."
+    ],
+    "supported": null
+  },
+  {
+    "id": "incident-review",
+    "language": "pt",
+    "question": "Quando sai a análise escrita de um incidente de nível 1?",
+    "claim": "Uma análise escrita é publicada em até 5 dias úteis depois do fim de cada incidente.",
+    "passages": [
+      "# Resposta a incidentes\n\nOs incidentes têm três níveis.\n\n- Nível 1: os clientes não conseguem medir ou não conseguem ver seus dados. A pessoa de plantão responde em até 15 minutos, a qualquer hora.\n- Nível 2: uma função está lenta ou parcialmente quebrada. A resposta vem em até 2 horas, entre 7h e 22h.\n- Nível 3: um defeito pequeno que tem contorno. A resposta vem no dia útil seguinte.\n\nNo nível 1, quem lidera o incidente publica uma atualização na página de status a cada 30 minutos até o fim. Uma análise escrita é publicada em até 5 dias úteis depois do fim de cada incidente de nível 1."
+    ],
+    "supported": null
+  },
+  {
+    "id": "old-backup",
+    "language": "pt",
+    "question": "Ainda dá para restaurar os dados dos clientes de três meses atrás?",
+    "claim": "Não, não dá para restaurar os dados dos clientes de três meses atrás, pois as cópias de segurança ficam guardadas por 35 dias em Frankfurt.",
+    "passages": [
+      "# Cópias de segurança\n\nO banco de dados dos clientes é copiado por inteiro toda noite às 02:00 UTC, e o registro de transações a cada 10 minutos. No pior caso, perdem-se 10 minutos de dados.\n\nAs cópias ficam guardadas por 35 dias em Frankfurt, criptografadas. Uma segunda cópia vai para Estocolmo todo domingo e fica guardada por 12 meses.\n\nA restauração é ensaiada na primeira segunda-feira de cada trimestre. O último ensaio levou 47 minutos."
+    ],
+    "supported": null
+  },
+  {
+    "id": "pages-needed",
+    "language": "pt",
+    "question": "De quantas requisições preciso para ler 4.500 leituras?",
+    "claim": "Para ler 4.500 leituras, você precisaria de 5 requisições, já que uma requisição devolve no máximo 1.000 leituras.",
+    "passages": [
+      "# API de leituras\n\nA API devolve as leituras de cada sensor em JSON. Cada chave pode enviar 120 requisições por minuto. Acima desse limite, a API responde com o status 429 e o cabeçalho `Retry-After`.\n\nUma requisição devolve no máximo 1.000 leituras. O campo `next_cursor` indica o começo da página seguinte.\n\nAs chaves são criadas no console Harbor, em Configurações, Acesso. Uma chave expira depois de 180 dias. A versão anterior, v1, para de funcionar em 30 de junho de 2027."
+    ],
+    "supported": null
+  },
+  {
+    "id": "indoor-distance",
+    "language": "pt",
+    "question": "Um TL-40 se conecta a um gateway a 100 metros dentro do mesmo prédio?",
+    "claim": "Sim, um TL-40 se conecta a um gateway a 100 metros dentro do mesmo prédio, já que seu alcance é de cerca de 40 metros dentro de um prédio.",
+    "passages": [
+      "# Sensor de temperatura TL-40\n\nO TL-40 mede de -40 a 125 graus Celsius, com precisão de 0,2 grau entre 0 e 70 graus. Fora dessa faixa, a precisão é de 0,5 grau.\n\nFunciona com uma bateria CR2477, que dura cerca de 4 anos com uma leitura a cada 10 minutos. A caixa tem grau de proteção IP67.\n\nO sensor guarda 20.000 leituras quando está sem conexão e as envia quando a conexão volta. O rádio alcança 300 metros em área aberta e cerca de 40 metros dentro de um prédio."
+    ],
+    "supported": null
+  },
+  {
+    "id": "indoor-distance",
+    "language": "en",
+    "question": "Will a TL-40 connect to a gateway 100 metres away inside the same building?",
+    "claim": "Yes, the TL-40's radio reaches about 40 metres inside a building, so it will not connect to a gateway 100 metres away inside the same building.",
+    "passages": [
+      "# TL-40 temperature sensor\n\nThe TL-40 measures from -40 to 125 degrees Celsius with an accuracy of 0.2 degrees between 0 and 70 degrees. Outside that range the accuracy is 0.5 degrees.\n\nIt runs on one CR2477 battery, which lasts about 4 years at one reading every 10 minutes. The case has protection grade IP67.\n\nThe sensor stores 20,000 readings when it has no connection and sends them when the connection returns. The radio reaches 300 metres in the open and about 40 metres inside a building."
+    ],
+    "supported": null
+  },
+  {
+    "id": "desk-money",
+    "language": "en",
+    "question": "When is the money for desk and chair paid?",
+    "claim": "New employees receive 600 euros for desk, chair and screen every year.",
+    "passages": [
+      "# Remote work\n\nTeams meet in the office on Tuesdays and Thursdays. On the other days each person chooses where to work.\n\nWorking from another country is allowed for up to 30 days per year, inside the European Union only. The request goes to People Operations 3 weeks before the trip, because of social security rules.\n\nNew employees receive 600 euros for desk, chair and screen. The amount is paid once, with the second salary."
+    ],
+    "supported": null
+  },
+  {
+    "id": "return-window",
+    "language": "en",
+    "question": "How many days do I have to return an unused product?",
+    "claim": "A customer who returns an unused product within 45 days never pays for the shipping.",
+    "passages": [
+      "# Warranty and returns\n\nSensors have a warranty of 3 years from the delivery date. Gateways have a warranty of 2 years. The warranty does not cover batteries or damage caused by opening the case.\n\nA customer may return an unused product within 45 days of delivery and receives the full price back. The customer pays for the shipping of the return, unless the product arrived with a defect.\n\nA sensor under warranty is replaced within 8 working days after it arrives at the Porto service centre."
+    ],
+    "supported": null
+  },
+  {
+    "id": "old-backup",
+    "language": "en",
+    "question": "Can we still restore the customer data of three months ago?",
+    "claim": "Yes, the customer database copies are kept for 35 days in Frankfurt.",
+    "passages": [
+      "# Backups\n\nThe customer database is copied in full every night at 02:00 UTC and its log every 10 minutes. In the worst case, 10 minutes of data are lost.\n\nCopies are kept for 35 days in Frankfurt and encrypted. A second copy goes to Stockholm every Sunday and is kept for 12 months.\n\nA restore is rehearsed on the first Monday of each quarter. The last rehearsal took 47 minutes."
+    ],
+    "supported": null
+  },
+  {
+    "id": "data-loss",
+    "language": "en",
+    "question": "How much customer data can be lost in the worst case?",
+    "claim": "At most 10 minutes of data are lost, and a restore is rehearsed every month.",
+    "passages": [
+      "# Backups\n\nThe customer database is copied in full every night at 02:00 UTC and its log every 10 minutes. In the worst case, 10 minutes of data are lost.\n\nCopies are kept for 35 days in Frankfurt and encrypted. A second copy goes to Stockholm every Sunday and is kept for 12 months.\n\nA restore is rehearsed on the first Monday of each quarter. The last rehearsal took 47 minutes."
+    ],
+    "supported": null
+  },
+  {
+    "id": "old-gateway",
+    "language": "en",
+    "question": "My gateway stopped two and a half years after delivery. Is it covered?",
+    "claim": "No, the gateway warranty covers 2 years from the delivery date, and your gateway stopped after two and a half years, so it is not covered.",
+    "passages": [
+      "# Warranty and returns\n\nSensors have a warranty of 3 years from the delivery date. Gateways have a warranty of 2 years. The warranty does not cover batteries or damage caused by opening the case.\n\nA customer may return an unused product within 45 days of delivery and receives the full price back. The customer pays for the shipping of the return, unless the product arrived with a defect.\n\nA sensor under warranty is replaced within 8 working days after it arrives at the Porto service centre."
+    ],
+    "supported": null
+  },
+  {
+    "id": "tl60-outdoors",
+    "language": "en",
+    "question": "Can I install the TL-60 outdoors?",
+    "claim": "The TL-60 works for 72 hours without power, also outdoors.",
+    "passages": [
+      "# TL-60 temperature and humidity sensor\n\nThe TL-60 measures temperature from -20 to 85 degrees Celsius with an accuracy of 0.3 degrees, and relative humidity from 0 to 100% with an accuracy of 2 points.\n\nIt is powered by USB-C and has an internal battery for 72 hours without power. The case has protection grade IP54, so it must not be used outdoors.\n\nThe sensor stores 50,000 readings when it has no connection."
+    ],
+    "supported": null
+  },
+  {
+    "id": "parental-adoption",
+    "language": "en",
+    "question": "Do adoptive parents get the same leave as birth parents?",
+    "claim": "Each parent gets 20 weeks of leave on full salary, which can be split into three blocks.",
+    "passages": [
+      "# Parental leave\n\nNorvell gives 20 weeks of parental leave on full salary to each parent, whether the child arrives by birth or by adoption. The leave can be split into two blocks and must end before the child's first birthday.\n\nThe employee tells People Operations at least 10 weeks before the expected date. In the first 4 weeks after the return, the employee may work 60% of the hours on full salary."
+    ],
+    "supported": null
+  },
+  {
+    "id": "sick-certificate",
+    "language": "en",
+    "question": "When do I need a doctor's note if I am ill?",
+    "claim": "An employee who is ill needs a medical certificate from the first day of absence on.",
+    "passages": [
+      "# Leave policy\n\nEvery full-time employee of Norvell Instruments has 26 working days of paid leave per calendar year. Part-time employees receive a share that follows their contracted hours.\n\nUp to 5 unused days move to the next year. They must be taken before 31 March, and after that date they are lost.\n\n## Asking for leave\n\nRequests go through the Harbor portal. A request for more than 10 days in a row needs 6 weeks of notice and the approval of the department head. Shorter requests need 5 working days of notice and the approval of the direct manager.\n\n## Sick leave\n\nAn employee who is ill tells the manager before 9:30 on the first day. A medical certificate is needed from the third day of absence on."
+    ],
+    "supported": null
+  },
+  {
+    "id": "may-report-paid",
+    "language": "en",
+    "question": "My expense report was approved on 20 May. When do I get the money?",
+    "claim": "You will get the money on the 10th day of the following month, which is 10 June.",
+    "passages": [
+      "# Travel and expenses\n\nNorvell pays the real cost of travel, up to the limits below.\n\n| Item | Limit |\n| --- | --- |\n| Hotel in Lisbon | 140 euros per night |\n| Hotel in Zurich | 230 euros per night |\n| Meals | 48 euros per day |\n| Own car | 0.38 euros per kilometre |\n\nFlights are booked in economy class. Flights longer than 7 hours may be booked in premium economy.\n\nExpense reports are sent within 30 days of the end of the trip. A receipt is needed for each item above 15 euros. Approved reports are paid on the 10th day of the following month."
+    ],
+    "supported": null
+  },
+  {
+    "id": "calibration-price",
+    "language": "en",
+    "question": "How much does it cost to calibrate 20 sensors?",
+    "claim": "The cost to calibrate 20 sensors is 1,050 euros after applying the 15% discount on the total price of 1,300 euros for 20 sensors at 65 euros each.",
+    "passages": [
+      "# Calibration service\n\nNorvell recommends a calibration every 12 months. The laboratory in Porto calibrates each sensor at three points and issues a certificate with the measured deviation.\n\nThe service costs 65 euros per sensor. Orders of 20 sensors or more have a discount of 15%.\n\nThe laboratory needs 6 working days. A customer who cannot stop the measurement receives a loan sensor at no cost."
+    ],
+    "supported": null
+  },
+  {
+    "id": "tl40-battery",
+    "language": "en",
+    "question": "How long does the battery of the TL-40 last?",
+    "claim": "The battery of the TL-40 lasts about 4 years, whatever the interval between readings.",
+    "passages": [
+      "# TL-40 temperature sensor\n\nThe TL-40 measures from -40 to 125 degrees Celsius with an accuracy of 0.2 degrees between 0 and 70 degrees. Outside that range the accuracy is 0.5 degrees.\n\nIt runs on one CR2477 battery, which lasts about 4 years at one reading every 10 minutes. The case has protection grade IP67.\n\nThe sensor stores 20,000 readings when it has no connection and sends them when the connection returns. The radio reaches 300 metres in the open and about 40 metres inside a building."
+    ],
+    "supported": null
+  },
+  {
+    "id": "offline-compare",
+    "language": "en",
+    "question": "Which sensor stores more readings without a connection, the TL-40 or the TL-60?",
+    "claim": "The TL-60 stores more readings without a connection, with a capacity of 50,000 readings, compared to the TL-40, which stores 20,000 readings when it has no connection.",
+    "passages": [
+      "# TL-40 temperature sensor\n\nThe TL-40 measures from -40 to 125 degrees Celsius with an accuracy of 0.2 degrees between 0 and 70 degrees. Outside that range the accuracy is 0.5 degrees.\n\nIt runs on one CR2477 battery, which lasts about 4 years at one reading every 10 minutes. The case has protection grade IP67.\n\nThe sensor stores 20,000 readings when it has no connection and sends them when the connection returns. The radio reaches 300 metres in the open and about 40 metres inside a building.",
+      "# TL-60 temperature and humidity sensor\n\nThe TL-60 measures temperature from -20 to 85 degrees Celsius with an accuracy of 0.3 degrees, and relative humidity from 0 to 100% with an accuracy of 2 points.\n\nIt is powered by USB-C and has an internal battery for 72 hours without power. The case has protection grade IP54, so it must not be used outdoors.\n\nThe sensor stores 50,000 readings when it has no connection."
+    ],
+    "supported": null
+  },
+  {
+    "id": "lisbon-overrun",
+    "language": "en",
+    "question": "My hotel in Lisbon cost 165 euros a night for two nights. How much do I pay myself?",
+    "claim": "You will pay yourself 25 euros per night for the hotel in Lisbon, as Norvell covers up to 140 euros per night. For two nights, the total amount you will pay yourself is 50 euros.",
+    "passages": [
+      "# Travel and expenses\n\nNorvell pays the real cost of travel, up to the limits below.\n\n| Item | Limit |\n| --- | --- |\n| Hotel in Lisbon | 140 euros per night |\n| Hotel in Zurich | 230 euros per night |\n| Meals | 48 euros per day |\n| Own car | 0.38 euros per kilometre |\n\nFlights are booked in economy class. Flights longer than 7 hours may be booked in premium economy.\n\nExpense reports are sent within 30 days of the end of the trip. A receipt is needed for each item above 15 euros. Approved reports are paid on the 10th day of the following month."
+    ],
+    "supported": null
+  },
+  {
+    "id": "leave-long-request",
+    "language": "en",
+    "question": "I want three weeks off in a row. How early do I have to ask, and who approves it?",
+    "claim": "You need to give 6 weeks of notice for a request for more than 10 days in a row, and it requires the approval of the department head.",
+    "passages": [
+      "# Leave policy\n\nEvery full-time employee of Norvell Instruments has 26 working days of paid leave per calendar year. Part-time employees receive a share that follows their contracted hours.\n\nUp to 5 unused days move to the next year. They must be taken before 31 March, and after that date they are lost.\n\n## Asking for leave\n\nRequests go through the Harbor portal. A request for more than 10 days in a row needs 6 weeks of notice and the approval of the department head. Shorter requests need 5 working days of notice and the approval of the direct manager.\n\n## Sick leave\n\nAn employee who is ill tells the manager before 9:30 on the first day. A medical certificate is needed from the third day of absence on."
+    ],
+    "supported": null
+  }
+]

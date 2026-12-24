@@ -86,6 +86,12 @@ describe('anti-escalation (M12 T4.1)', () => {
     expect(res.status).toBe(403);
   });
 
+  it('only rag:platform-admin mints a key that acts for a user', async () => {
+    const scopes = ['rag:read', 'rag:act-for-user'];
+    expect((await post(K_ADMIN, { name: 'x', scopes })).status).toBe(403);
+    expect((await post(K_PLATFORM, { name: 'x', scopes })).status).toBe(201);
+  });
+
   it('rag:platform-admin CAN mint both (foreign workspace + platform-admin scope) → 201', async () => {
     const res = await post(K_PLATFORM, { name: 'x', workspace_id: 'other-tenant', scopes: ['rag:platform-admin'] });
     expect(res.status).toBe(201);

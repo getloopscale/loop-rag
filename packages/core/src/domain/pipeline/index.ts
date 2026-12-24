@@ -69,6 +69,7 @@ export type {
   AnswerOptions,
 } from './types.js';
 export { PipelineError } from './types.js';
+export { ANSWER_PROMPT_ID } from './_internal/prompt.js';
 
 // r4-api-worker-pipeline-wiring v1.1 — public exports for the 4
 // per-stage closures (T1.1-T1.4). Consumed by:
@@ -83,7 +84,7 @@ export { embedStage } from './stages/embed-stage.js';
 export type { EmbedStageDeps, EmbedStageOptions } from './stages/embed-stage.js';
 export { storeStage } from './stages/store-stage.js';
 export type { StoreStageDeps, StoreStageTarget } from './stages/store-stage.js';
-export { wikiLinkStage } from './stages/wiki-link-stage.js';
+export { isFolderMarker, wikiLinkStage } from './stages/wiki-link-stage.js';
 export type { WikiLinkStageDeps, WikiLinkResult } from './stages/wiki-link-stage.js';
 export { parseOkfFrontmatter } from '../wiki/okf-frontmatter.js';
 export type { OkfFrontmatter, ParsedOkf } from '../wiki/okf-frontmatter.js';

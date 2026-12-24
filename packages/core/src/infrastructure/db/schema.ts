@@ -662,6 +662,25 @@ export const webhook_deliveries = pgTable('webhook_deliveries', {
 ]);
 
 /**
+ * How many requests each caller made in its current minute, one row per caller and kind of
+ * request, so that every API process counts in the same place (#351). `caller` is a hash: the
+ * table holds no credential and no user id. The workspace has no foreign key because the count
+ * must not depend on what else exists.
+ */
+export const rate_limit_counts = pgTable(
+  'rate_limit_counts',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    caller: text('caller').notNull(),
+    // 'request' | 'model_call'
+    kind: text('kind').notNull(),
+    window_start: timestamp('window_start', { withTimezone: true }).notNull(),
+    count: integer('count').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workspace_id, table.caller, table.kind] })],
+);
+
+/**
  * query_events — M5 privacy-first RAG query analytics (aggregate, NO raw query
  * text). One row per retrieval/answer request. The privacy invariant is
  * STRUCTURAL: there is deliberately NO column that can hold the user's query or

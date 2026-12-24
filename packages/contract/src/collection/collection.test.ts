@@ -32,34 +32,19 @@ describe('CreateCollectionParamsSchema', () => {
   it('requires only name', () => {
     expect(CreateCollectionParamsSchema.safeParse({ name: 'docs' }).success).toBe(true);
   });
-  it('context_aware is optional (omitted → undefined; #95: not forced onto clients)', () => {
-    // #95: the server's strict POST /v1/collections rejects an unexpected `context_aware`,
-    // so the contract no longer forces clients to send it — omitting it yields undefined.
-    expect(CreateCollectionParamsSchema.parse({ name: 'docs' }).context_aware).toBeUndefined();
-    // An explicit value still round-trips.
-    expect(CreateCollectionParamsSchema.parse({ name: 'docs', context_aware: true }).context_aware).toBe(true);
-  });
-  it('accepts limits', () => {
-    expect(
-      CreateCollectionParamsSchema.safeParse({
-        name: 'docs',
-        pages_hosted_limit_monthly: 1000,
-        pages_processed_limit_max: 5000,
-      }).success,
-    ).toBe(true);
+  it.each(['context_aware', 'metadata_schema', 'pages_hosted_limit_monthly'])('refuses %s, which the server refuses', (field) => {
+    expect(CreateCollectionParamsSchema.safeParse({ name: 'docs', [field]: null }).success).toBe(false);
   });
 });
 
-describe('UpdateCollectionParamsSchema (strict mode)', () => {
-  it('accepts known fields', () => {
+describe('UpdateCollectionParamsSchema', () => {
+  it('accepts a new name, description and metadata', () => {
     expect(
-      UpdateCollectionParamsSchema.safeParse({ description: 'new desc' }).success,
+      UpdateCollectionParamsSchema.safeParse({ name: 'new-name', description: null, metadata: { team: 'a' } }).success,
     ).toBe(true);
   });
-  it('rejects unknown keys (strict)', () => {
-    expect(
-      UpdateCollectionParamsSchema.safeParse({ name: 'cannot-rename' }).success,
-    ).toBe(false);
+  it('refuses other fields', () => {
+    expect(UpdateCollectionParamsSchema.safeParse({ context_aware: true }).success).toBe(false);
   });
 });
 

@@ -9,6 +9,7 @@
  * (`POST /v1/documents/url`, `PUT /v1/documents/:id/url`) share.
  */
 import type { Context } from 'hono';
+import { htmlToMarkdown, LoaderError } from 'looprag-core/loaders';
 
 import { createJsonLogger } from '../shared/logger.js';
 import {
@@ -41,7 +42,29 @@ export class UrlFetchError extends Error {
 }
 
 /** The DNS-pinned fetch primitive; injectable so `fetchPinned` is unit-testable without network. */
-type PinnedFetch = (pinned: PinnedUrl, init: RequestInit | undefined, resolver: DnsResolver | undefined) => Promise<Response>;
+type PinnedFetch = (pinned: PinnedUrl, resolver: DnsResolver | undefined) => Promise<Response>;
+
+/** Reads the body and stops at the limit: a small compressed body can hold a huge text. */
+async function readText(res: Response, maxBytes: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = (res.body as ReadableStream<Uint8Array> | null)?.getReader();
+  for (let part = await reader?.read(); part?.value !== undefined; part = await reader?.read()) {
+    size += part.value.byteLength;
+    if (size > maxBytes) {
+      await reader?.cancel();
+      throw new UrlFetchError('too_large', undefined, `content exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(part.value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** An address with no text gives nothing to search. Said before anything is written. */
+export function emptyUrlResponse(c: Context, content: string): Response | undefined {
+  if (content.trim() !== '') return undefined;
+  return c.json({ error: 'empty_content', detail: 'the address has no text' }, 422);
+}
 
 export async function fetchPinned(
   pinned: PinnedUrl,
@@ -51,17 +74,25 @@ export async function fetchPinned(
 ): Promise<string> {
   // audit #1: pass the handler's resolver so redirect re-validation uses the
   // same DNS view as the initial assertPublicUrlPinned check.
-  const res = await fetchImpl(pinned, undefined, dnsResolver);
-  if (!res.ok) throw new UrlFetchError('upstream_status', res.status, `upstream returned ${res.status}`);
+  const res = await fetchImpl(pinned, dnsResolver);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new UrlFetchError('upstream_status', res.status, `upstream returned ${res.status}`);
+  }
   const contentLength = res.headers.get('content-length');
   if (contentLength !== null && Number(contentLength) > maxBytes) {
+    await res.body?.cancel();
     throw new UrlFetchError('too_large', undefined, `body exceeds ${maxBytes} bytes`);
   }
-  const text = await res.text();
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-    throw new UrlFetchError('too_large', undefined, `content exceeds ${maxBytes} bytes`);
+  const text = await readText(res, maxBytes);
+  const isHtml = /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(res.headers.get('content-type') ?? '');
+  if (!isHtml) return text;
+  try {
+    return htmlToMarkdown(text, { page: true });
+  } catch (err) {
+    if (err instanceof LoaderError) throw new UrlFetchError('too_large', undefined, err.message);
+    throw err;
   }
-  return text;
 }
 
 /**

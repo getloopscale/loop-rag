@@ -7,6 +7,9 @@
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
+import { createUndiciRawFetch } from '../connectors/pinned-raw-fetch.js';
+import { isPublicIp } from '../connectors/ssrf-guard.js';
+
 // ---------- DnsResolver ----------
 
 export interface DnsResolver {
@@ -16,52 +19,6 @@ export interface DnsResolver {
 
 const DEFAULT_RESOLVER: DnsResolver = { resolve4, resolve6 };
 const ALLOWED_SCHEMES: ReadonlySet<string> = new Set(['http:', 'https:']);
-
-// ---------- private IP range helpers ----------
-
-/**
- * IPv4 private/reserved range checkers keyed by first octet.
- * Lookup table eliminates the if-chain (CC=22 → CC~3).
- */
-const IPV4_PRIVATE_CHECKS: ReadonlyMap<number, (b: number) => boolean> = new Map<number, (b: number) => boolean>([
-  [0, () => true],                                   // 0.0.0.0/8 reserved
-  [10, () => true],                                  // 10.0.0.0/8 RFC 1918
-  [100, (b: number) => b >= 64 && b <= 127],         // 100.64.0.0/10 CGN RFC 6598
-  [127, () => true],                                 // 127.0.0.0/8 loopback
-  [169, (b: number) => b === 254],                   // 169.254.0.0/16 link-local
-  [172, (b: number) => b >= 16 && b <= 31],          // 172.16.0.0/12 RFC 1918
-  [192, (b: number) => b === 168 || b === 0],        // 192.168.0.0/16 + 192.0.0.0/24
-  [198, (b: number) => b === 18 || b === 19],        // 198.18.0.0/15 RFC 2544
-]);
-
-function isPrivateIpv4(ip: string): boolean {
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((p) => Number.isNaN(p))) return false;
-  const [a, b] = parts as [number, number, number, number];
-  if (a >= 224) return true; // multicast + reserved
-  const check = IPV4_PRIVATE_CHECKS.get(a);
-  return check !== undefined && check(b);
-}
-
-/** IPv6 private/reserved ranges (loopback, mapped-v4, NAT64, 6to4, ULA, multicast, link-local). */
-function isPrivateIpv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === '::1') return true;
-  if (lower.startsWith('::ffff:')) return true;
-  if (lower.startsWith('64:ff9b:')) return true;
-  if (/^2002:/.test(lower)) return true;
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
-  if (lower.startsWith('ff')) return true;
-  if (/^fe[89ab]/.test(lower)) return true;
-  return false;
-}
-
-function isPrivateIp(ip: string): boolean {
-  const version = isIP(ip);
-  if (version === 4) return isPrivateIpv4(ip);
-  if (version === 6) return isPrivateIpv6(ip);
-  return false;
-}
 
 // ---------- URL validation helpers ----------
 
@@ -93,7 +50,7 @@ async function resolveAndAssertPublic(
   }
   const allIps = [...v4, ...v6];
   for (const ip of allIps) {
-    if (isPrivateIp(ip)) {
+    if (!isPublicIp(ip)) {
       throw new UrlSafetyError('resolved_to_private', `${host} -> ${ip}`);
     }
   }
@@ -109,7 +66,7 @@ export async function assertPublicUrl(
   const url = parseAndValidateUrl(rawUrl);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (isIP(host) !== 0) {
-    if (isPrivateIp(host)) throw new UrlSafetyError('private_ip', host);
+    if (!isPublicIp(host)) throw new UrlSafetyError('private_ip', host);
     return url;
   }
   await resolveAndAssertPublic(host, resolver);
@@ -129,7 +86,7 @@ export async function assertPublicUrlPinned(
   const url = parseAndValidateUrl(rawUrl);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (isIP(host) !== 0) {
-    if (isPrivateIp(host)) throw new UrlSafetyError('private_ip', host);
+    if (!isPublicIp(host)) throw new UrlSafetyError('private_ip', host);
     return { url, pinnedIp: undefined };
   }
   const allIps = await resolveAndAssertPublic(host, resolver);
@@ -142,23 +99,32 @@ export async function assertPublicUrlPinned(
  */
 const MAX_REDIRECTS = 5;
 
-/** One pinned request with redirect following DISABLED (audit #1). */
-async function pinnedFetchOnce(pinned: PinnedUrl, init?: RequestInit): Promise<Response> {
-  const reqInit: RequestInit = { ...init, redirect: 'manual' };
-  if (pinned.pinnedIp === undefined) {
-    return fetch(pinned.url.toString(), reqInit);
-  }
-  const pinnedUrl = new URL(pinned.url.toString());
-  const originalHost = pinnedUrl.hostname;
-  pinnedUrl.hostname = pinned.pinnedIp;
-  return fetch(pinnedUrl.toString(), {
-    ...reqInit,
-    headers: {
-      ...(init?.headers as Record<string, string> | undefined),
-      Host: originalHost,
-    },
+/** Large documents on slow servers need longer than a page of the web crawler. */
+const REQUEST_TIMEOUT_MS = 60_000;
+
+/** Statuses that a `Response` accepts only without a body. */
+const NO_BODY: ReadonlySet<number> = new Set([204, 205, 304]);
+
+/** One request to the address that was checked. It does not follow a redirect. */
+export type PinnedRequest = (pinned: PinnedUrl) => Promise<Response>;
+
+/**
+ * The URL keeps its host, and only the connection goes to the pinned address. TLS asks for the
+ * host name and checks the certificate against it, so the address cannot take its place in the URL.
+ */
+const pinnedRequest: PinnedRequest = async ({ url, pinnedIp }) => {
+  const request = createUndiciRawFetch({
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    ...(pinnedIp !== undefined ? { resolve: () => Promise.resolve([{ address: pinnedIp }]) } : {}),
   });
-}
+  const { status, headers, body } = await request(url.toString());
+  const kept = ['content-length', 'content-type', 'location'].flatMap((name): [string, string][] => {
+    const value = headers.get(name);
+    return value === null ? [] : [[name, value]];
+  });
+  if (NO_BODY.has(status)) await body?.cancel();
+  return new Response(NO_BODY.has(status) ? null : (body as ReadableStream<Uint8Array> | null), { status, headers: kept });
+};
 
 /**
  * Fetch a URL using a pre-resolved IP to prevent DNS rebinding.
@@ -172,15 +138,16 @@ async function pinnedFetchOnce(pinned: PinnedUrl, init?: RequestInit): Promise<R
  */
 export async function fetchWithPinnedDns(
   pinned: PinnedUrl,
-  init?: RequestInit,
   resolver: DnsResolver = DEFAULT_RESOLVER,
+  send: PinnedRequest = pinnedRequest,
 ): Promise<Response> {
   let current = pinned;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const res = await pinnedFetchOnce(current, init);
+    const res = await send(current);
     if (res.status < 300 || res.status >= 400) return res;
     const location = res.headers.get('location');
     if (location === null || location === '') return res;
+    await res.body?.cancel();
     // Re-validate the redirect target — throws UrlSafetyError when private.
     const nextUrl = new URL(location, current.url);
     current = await assertPublicUrlPinned(nextUrl.toString(), resolver);

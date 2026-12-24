@@ -42,11 +42,11 @@ interface DocRow {
 
 /**
  * The page the console writes to keep an empty wiki folder visible (`<folder>/.keep`). It is a
- * marker, not a page, so it never becomes a graph node.
+ * marker, not a page, so it never becomes a graph node or a passage.
  */
 const FOLDER_MARKER = '.keep';
 
-function isFolderMarker(name: string): boolean {
+export function isFolderMarker(name: string): boolean {
   return name === FOLDER_MARKER || name.endsWith(`/${FOLDER_MARKER}`);
 }
 

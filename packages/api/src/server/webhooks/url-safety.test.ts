@@ -5,7 +5,11 @@
  * @see EC-1 (SSRF risk on unvalidated fetch(body.url))
  * @see OWASP A10 (Server-Side Request Forgery)
  */
-import { describe, expect, it } from 'vitest';
+import { createServer as createHttpServer, type Server } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assertPublicUrl,
@@ -13,7 +17,7 @@ import {
   fetchWithPinnedDns,
   UrlSafetyError,
 } from './url-safety.js';
-import type { DnsResolver, PinnedUrl } from './url-safety.js';
+import type { DnsResolver, PinnedRequest, PinnedUrl } from './url-safety.js';
 
 /** Fake resolver — returns whatever the test injects. */
 function fakeResolver(v4: string[], v6: string[] = []): DnsResolver {
@@ -110,6 +114,14 @@ describe('assertPublicUrl', () => {
     );
   });
 
+  it.each(['::', '::1', '::7f00:1', 'fe80::1', 'fec0::1', 'fc00::1', '64:ff9b::7f00:1', '2002:7f00:1::'])(
+    'rejects the IPv6 address %s, which is not of the public network',
+    async (ip) => {
+      await expect(assertPublicUrl(`http://[${ip}]/`)).rejects.toMatchObject({ reason: 'private_ip' });
+      await expect(assertPublicUrl('https://example.com/', fakeResolver([], [ip]))).rejects.toMatchObject({ reason: 'resolved_to_private' });
+    },
+  );
+
   // F-dom-2 HIGH: CGN range (100.64.0.0/10)
   it('F-dom-2: rejects CGN RFC 6598 (100.64-127.x.x)', async () => {
     await expect(assertPublicUrl('http://100.64.0.1/')).rejects.toBeInstanceOf(
@@ -161,53 +173,62 @@ describe('assertPublicUrlPinned (T1.8 — DNS pinning)', () => {
   });
 });
 
-describe('fetchWithPinnedDns (T1.8 — DNS-pinned fetch)', () => {
-  it('replaces hostname with pinnedIp and sets Host header', async () => {
-    let capturedUrl = '';
-    let capturedHost = '';
+// The guard refuses loopback, where the servers of these tests listen.
+const guard = vi.hoisted(() => ({ localIsPublic: false }));
+vi.mock('../connectors/ssrf-guard.js', async (original) => {
+  const real = await original<{ isPublicIp: (ip: string) => boolean }>();
+  return { ...real, isPublicIp: (ip: string) => guard.localIsPublic || real.isPublicIp(ip) };
+});
 
-    // Mock global fetch to capture the request
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
-      capturedUrl =
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      capturedHost = (init?.headers as Record<string, string>)?.['Host'] ?? '';
-      return new Response('ok', { status: 200 });
-    };
+async function listen(server: Server): Promise<number> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
+}
 
+describe('fetchWithPinnedDns connects to the checked address and keeps the host name', () => {
+  beforeEach(() => void (guard.localIsPublic = true));
+  afterEach(() => void (guard.localIsPublic = false));
+
+  it('sends the host name to an http server at the pinned address', async () => {
+    const server = createHttpServer((req, res) => res.end(`${req.headers.host} ${req.url}`));
+    const port = await listen(server);
     try {
-      const pinned: PinnedUrl = {
-        url: new URL('https://example.com/path'),
-        pinnedIp: '93.184.216.34',
-      };
-      const res = await fetchWithPinnedDns(pinned);
+      const url = new URL(`http://docs.example.test:${port}/path?q=1`);
+      const res = await fetchWithPinnedDns({ url, pinnedIp: '127.0.0.1' });
       expect(res.status).toBe(200);
-      expect(capturedUrl).toContain('93.184.216.34');
-      expect(capturedHost).toBe('example.com');
+      expect(await new Response(res.body as ReadableStream).text()).toBe(`docs.example.test:${port} /path?q=1`);
     } finally {
-      globalThis.fetch = originalFetch;
+      server.close();
     }
   });
 
-  it('uses original URL for IP-literal (pinnedIp undefined)', async () => {
-    let capturedUrl = '';
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input: string | URL | Request) => {
-      capturedUrl =
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      return new Response('ok', { status: 200 });
-    };
-
+  it('asks a TLS server for the host name, not for the address (#382)', async () => {
+    const asked: string[] = [];
+    // The server has no certificate, so the handshake fails after it reads the name.
+    const server = createHttpsServer({
+      SNICallback: (name, done) => {
+        asked.push(name);
+        done(new Error('no certificate'));
+      },
+    });
+    const port = await listen(server);
     try {
-      const pinned: PinnedUrl = {
-        url: new URL('https://93.184.216.34/path'),
-        pinnedIp: undefined,
-      };
-      const res = await fetchWithPinnedDns(pinned);
-      expect(res.status).toBe(200);
-      expect(capturedUrl).toContain('93.184.216.34');
+      const url = new URL(`https://docs.example.test:${port}/`);
+      await expect(fetchWithPinnedDns({ url, pinnedIp: '127.0.0.1' })).rejects.toThrow();
+      expect(asked).toEqual(['docs.example.test']);
     } finally {
-      globalThis.fetch = originalFetch;
+      server.close();
+    }
+  });
+
+  it('reaches an address given as a literal', async () => {
+    const server = createHttpServer((_req, res) => res.end('ok'));
+    const port = await listen(server);
+    try {
+      const res = await fetchWithPinnedDns({ url: new URL(`http://127.0.0.1:${port}/`), pinnedIp: undefined });
+      expect(res.status).toBe(200);
+    } finally {
+      server.close();
     }
   });
 });
@@ -223,99 +244,69 @@ describe('fetchWithPinnedDns — SSRF redirect guard (audit #1)', () => {
   };
 
   it('rejects a redirect whose Location host resolves to a private IP', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () =>
+    const send: PinnedRequest = async () =>
       new Response(null, { status: 302, headers: { location: 'http://internal.attacker.test/' } });
     const privateResolver: DnsResolver = {
       resolve4: async () => ['169.254.169.254'],
       resolve6: async () => [],
     };
-    try {
-      const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
-      const promise = fetchWithPinnedDns(pinned, undefined, privateResolver);
-      await expect(promise).rejects.toBeInstanceOf(UrlSafetyError);
-      await expect(promise).rejects.toMatchObject({ reason: 'resolved_to_private' });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
+    const promise = fetchWithPinnedDns(pinned, privateResolver, send);
+    await expect(promise).rejects.toBeInstanceOf(UrlSafetyError);
+    await expect(promise).rejects.toMatchObject({ reason: 'resolved_to_private' });
   });
 
   it('rejects a redirect to a private IP literal (169.254.169.254 metadata)', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () =>
+    const send: PinnedRequest = async () =>
       new Response(null, {
         status: 302,
         headers: { location: 'http://169.254.169.254/latest/meta-data/' },
       });
-    try {
-      const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
-      await expect(
-        fetchWithPinnedDns(pinned, undefined, publicResolver),
-      ).rejects.toMatchObject({ reason: 'private_ip' });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
+    await expect(
+      fetchWithPinnedDns(pinned, publicResolver, send),
+    ).rejects.toMatchObject({ reason: 'private_ip' });
   });
 
   it('follows one public→public redirect and returns the final response', async () => {
     let calls = 0;
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => {
+    const send: PinnedRequest = async () => {
       calls += 1;
       if (calls === 1) {
         return new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/final' } });
       }
       return new Response('final', { status: 200 });
     };
-    try {
-      const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
-      const res = await fetchWithPinnedDns(pinned, undefined, publicResolver);
-      expect(res.status).toBe(200);
-      expect(await res.text()).toBe('final');
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
+    const res = await fetchWithPinnedDns(pinned, publicResolver, send);
+    expect(res.status).toBe(200);
+    expect(await new Response(res.body as ReadableStream).text()).toBe('final');
   });
 
   it('rejects a RELATIVE Location that resolves to a private IP literal', async () => {
     // The Location is resolved against the current (original-hostname) URL; a
     // relative redirect must still be re-validated. Here the host is private.
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () =>
+    const send: PinnedRequest = async () =>
       new Response(null, { status: 307, headers: { location: '//169.254.169.254/meta' } });
-    try {
-      const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
-      await expect(
-        fetchWithPinnedDns(pinned, undefined, publicResolver),
-      ).rejects.toMatchObject({ reason: 'private_ip' });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
+    await expect(
+      fetchWithPinnedDns(pinned, publicResolver, send),
+    ).rejects.toMatchObject({ reason: 'private_ip' });
   });
 
   it('rejects after exceeding the redirect hop limit', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () =>
+    const send: PinnedRequest = async () =>
       new Response(null, { status: 302, headers: { location: 'https://loop.example.com/next' } });
-    try {
-      const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
-      await expect(
-        fetchWithPinnedDns(pinned, undefined, publicResolver),
-      ).rejects.toMatchObject({ reason: 'too_many_redirects' });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
+    await expect(
+      fetchWithPinnedDns(pinned, publicResolver, send),
+    ).rejects.toMatchObject({ reason: 'too_many_redirects' });
   });
 
   it('returns a 3xx without a Location header unchanged', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => new Response(null, { status: 304 });
-    try {
-      const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
-      const res = await fetchWithPinnedDns(pinned, undefined, publicResolver);
-      expect(res.status).toBe(304);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    const send: PinnedRequest = async () => new Response(null, { status: 304 });
+    const pinned: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: '93.184.216.34' };
+    const res = await fetchWithPinnedDns(pinned, publicResolver, send);
+    expect(res.status).toBe(304);
   });
 });

@@ -73,7 +73,7 @@ import {
   type DocumentsRoutesDeps,
   type IngestMode,
 } from './documents-ingest-shared.js';
-import { fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
+import { emptyUrlResponse, fetchDocumentContent, UrlFetchError, urlFetchErrorResponse } from './documents-url-fetch.js';
 import { registerMultipartUploadRoute, registerReingestRoutes } from './documents-write.js';
 import { documentsRouteDefs } from './documents.routes.js';
 
@@ -557,7 +557,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // #104: url ingest is text-only — a binary document (PDF) fetched here would
     // decode to garbage and silently false-succeed. Fail-fast with a typed 422 that
     // points the caller at the multipart path (which runs ocr_gap detection).
-    const binaryReject = rejectBinaryUrlContent(c, content);
+    const binaryReject = rejectBinaryUrlContent(c, content) ?? emptyUrlResponse(c, content);
     if (binaryReject !== undefined) return binaryReject;
     const hash = sha256(content);
     // F#2 (code review 2026-06-13): persist the already-fetched content as

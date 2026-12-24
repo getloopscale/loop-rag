@@ -37,12 +37,29 @@ on:
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
+    inputs:
+      answers_only:
+        description: Skip the search measurement
+        type: boolean
+        default: false
+      answer_set:
+        description: Questions to ask
+        type: choice
+        options: [answers-v1, answers-holdout]
+        default: answers-v1
+      answer_model:
+        description: Model that answers, to try one (empty for the default of the product)
+        type: string
+      system_prompt:
+        description: System prompt of the answers, to try one (empty for the one of the product)
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: eval-${{ github.ref }}
+  # Runs started by hand compare one variant with another, so they do not cancel each other.
+  group: eval-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -53,7 +70,7 @@ jobs:
     name: eval — tier determinístico (sem chave, sem banco)
     # Every push to develop already runs this tier on the same code; the nightly run only
     # needs the judge tier.
-    if: ${{ github.event_name != 'schedule' }}
+    if: ${{ github.event_name != 'schedule' && !inputs.answers_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -153,8 +170,34 @@ jobs:
       # Secret ausente rende string vazia, então `env.OPENAI_API_KEY != ''` preserva a
       # intenção: o tier medido PULA honestamente em vez de fabricar um score.
       - name: eval — tier medido (LLM real)
-        if: ${{ env.OPENAI_API_KEY != '' }}
+        if: ${{ env.OPENAI_API_KEY != '' && !inputs.answers_only }}
+        # Without this the runner uses the stub embedder, whose vectors are random, and the
+        # nightly run stays green without measuring the search.
+        env:
+          LOOPRAG_EVAL_EMBEDDER: openai
         run: pnpm --filter looprag-core eval:live
+
+      # Runs even when the search regressed: the two failures are different news.
+      - name: eval, answers in English and Portuguese
+        if: ${{ !cancelled() && env.OPENAI_API_KEY != '' }}
+        env:
+          LOOPRAG_EVAL_OUTPUT_DIR: ${{ runner.temp }}/answers
+          LOOPRAG_EVAL_ANSWER_SET: ${{ inputs.answer_set }}
+          LOOPRAG_EVAL_ANSWER_MODEL: ${{ inputs.answer_model }}
+          LOOPRAG_EVAL_SYSTEM_PROMPT: ${{ inputs.system_prompt }}
+        run: pnpm --filter looprag-core eval:answers
+
+      - name: Publish the answer scores in the run summary
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/answers/report.md" ]; then cat "$RUNNER_TEMP/answers/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Keep the questions, answers and verdicts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: answers
+          path: ${{ runner.temp }}/answers
+          if-no-files-found: ignore
 
       - name: eval — sem chave configurada
         if: ${{ env.OPENAI_API_KEY == '' }}

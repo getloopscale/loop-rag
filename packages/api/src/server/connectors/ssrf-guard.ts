@@ -39,6 +39,11 @@ export const defaultResolve: HostResolver = (host) =>
     });
   });
 
+/** Special ranges that `ipaddr.js` calls unicast: benchmark networks (RFC 2544). */
+const BENCHMARK = ipaddr.IPv4.parseCIDR('198.18.0.0/15');
+/** The only range of IPv6 given out as public addresses. `::` and `fec0::` are outside it. */
+const PUBLIC_IPV6 = ipaddr.IPv6.parseCIDR('2000::/3');
+
 /**
  * True only when `addr` is a globally-routable public unicast IP. Everything else
  * (loopback/private/link-local/ULA/CGNAT/reserved/multicast/unparseable) is denied.
@@ -51,13 +56,11 @@ export function isPublicIp(addr: string): boolean {
   } catch {
     return false; // unparseable → deny
   }
-  if (ip.kind() === 'ipv6') {
-    const v6 = ip as ipaddr.IPv6;
-    if (v6.isIPv4MappedAddress()) {
-      return v6.toIPv4Address().range() === 'unicast';
-    }
+  if (ip instanceof ipaddr.IPv6) {
+    if (!ip.isIPv4MappedAddress()) return ip.match(PUBLIC_IPV6) && ip.range() === 'unicast';
+    ip = ip.toIPv4Address();
   }
-  return ip.range() === 'unicast';
+  return ip.range() === 'unicast' && !ip.match(BENCHMARK);
 }
 
 /** Only `http:` and `https:` may be fetched (blocks `file:`/`gopher:`/`data:`/…). */

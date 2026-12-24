@@ -28,7 +28,7 @@ import type { Embedder } from 'looprag-core/embedders';
 import type { Grader } from 'looprag-core/graders';
 import type { LlmProvider } from 'looprag-core/llm-providers';
 import { createTxtLoader } from 'looprag-core/loaders';
-import { createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
+import { ANSWER_PROMPT_ID, createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
 import type { Pipeline } from 'looprag-core/pipeline';
 import type { QueryRewriter } from 'looprag-core/query-rewriter';
 import type { Reranker } from 'looprag-core/rerankers';
@@ -58,6 +58,7 @@ import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
+import { registerSearchRoutes } from './handlers/search.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
@@ -107,9 +108,11 @@ import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
+import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import { createWorkspaceSearch } from './store/workspace-search.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
 import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
 
@@ -584,9 +587,16 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // (migration 0027). Ordering is the security property — see the middleware.
   app.use('/v1/*', workspaceScope());
 
-  // r4-api-rate-limiting T1.2: per-key rate limiting on /v1/* AFTER auth
-  // (so we have the API key to use as rate-limit key).
-  app.use('/v1/*', rateLimitMiddleware({ rpm: options.rateLimitRpm }));
+  // After auth and the workspace scope: the caller is known, and the count is written under the
+  // same row security as the rest.
+  app.use(
+    '/v1/*',
+    rateLimitMiddleware({
+      rpm: options.rateLimitRpm,
+      counts: options.pool === undefined ? undefined : createPgRateLimitCounts(options.pool),
+      logger,
+    }),
+  );
 
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.
@@ -726,12 +736,11 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // M9 semantic cache (ADR D3) — OFF by default. When LOOPRAG_SEMANTIC_CACHE=on,
   // the answers handler embeds the query + reuses a cosine-similar cached answer.
   const semanticCacheEnabled = process.env['LOOPRAG_SEMANTIC_CACHE'] === 'on';
-  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer-prompt
-  // version. Switching the provider (M7) or bumping the prompt version changes
+  // M9 review DC-HIGH-2: answer-cache key tag = LLM provider + answer prompt.
+  // Switching the provider (M7) or changing the text of the prompt changes
   // the tag → no stale-model answer is served for an unchanged corpus.
-  const ANSWER_PROMPT_VERSION = 'v1';
   const answerLlmProvider = process.env['LOOPRAG_LLM_PROVIDER'] ?? 'openai';
-  const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_VERSION}`;
+  const answerModelTag = `${answerLlmProvider}:${ANSWER_PROMPT_ID}`;
   // v9-M3 T0.2 (ADR D1 + D4) — the absolute request deadline for POST /v1/answers is
   // resolved HERE, at the composition root (`architecture.md § 1`), never inside the
   // handler. Env-overridable so a mis-set ceiling is a config change rather than a
@@ -793,6 +802,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       graphStore: createGraphStore(options.pool),
       collections: collectionsRepo,
     });
+    registerSearchRoutes(app, createWorkspaceSearch(options.pool));
   }
 
   // M1: document content endpoints (after pipeline construction)

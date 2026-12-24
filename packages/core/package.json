@@ -118,6 +118,7 @@
     "db:generate": "drizzle-kit generate",
     "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
+    "eval:answers": "node --import tsx eval/run-answers.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts",
     "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },
@@ -131,6 +132,7 @@
     "looprag-contract": "workspace:*",
     "pg": "^8.13.0",
     "pgvector": "^0.2.1",
+    "parse5": "^8.0.0",
     "rehype-parse": "^9.0.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",

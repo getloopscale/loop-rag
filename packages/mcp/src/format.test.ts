@@ -39,6 +39,18 @@ describe('formatAnswer', () => {
     expect(text.toLowerCase()).toContain('high');
   });
 
+  it('shows the name of the document and the cited text of each source (#384)', () => {
+    const answer = {
+      answer: 'Paris.',
+      citations: [citation('doc-1', 'c1'), citation('doc-2', 'c7')],
+      retrieved_chunks: [chunk(), chunk({ id: 'c9', text: 'not cited' })],
+    };
+    const text = formatAnswer(answer);
+    expect(text).toContain('[1] geo.md (document doc-1, chunk c1)\n    the capital of France is Paris');
+    expect(text).toContain('[2] document doc-2 (chunk c7)');
+    expect(text).not.toContain('not cited');
+  });
+
   it('handles a null answer and empty citations without printing "undefined"', () => {
     // Arrange
     const answer: AnswerLike = { answer: null, citations: [] };

@@ -47,6 +47,13 @@ describe('separação de tiers do eval.yml (M10 T4.1, ADR D5)', () => {
     expect(det).not.toMatch(/pgvector/u);
   });
 
+  it('measures with the real embedder in the scheduled tier', () => {
+    const yml = workflow();
+    const step = yml.slice(yml.indexOf('tier medido (LLM real)'), yml.indexOf('sem chave configurada'));
+
+    expect(step).toMatch(/LOOPRAG_EVAL_EMBEDDER: openai/u);
+  });
+
   it('test_job_de_juiz_nao_dispara_em_pull_request', () => {
     const yml = workflow();
     const judge = yml.slice(yml.indexOf('  judge:'));
