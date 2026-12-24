@@ -1,5 +1,6 @@
 /**
  * Finds documents of a workspace by name and by the words of their text, over every collection.
+ * A passage has to have every word, in English, Portuguese or Spanish (migration 0032).
  * It calls no model, so it can run while a person types.
  */
 import type { Pool } from 'pg';
@@ -47,16 +48,18 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
         [workspaceId, words.map(containing), limit + 1],
       );
       const written = await pool.query<FoundDocument>(
-        `WITH matched AS (
+        `WITH asked AS MATERIALIZED (
+           SELECT looprag_search_query($2, true) AS query
+         ), matched AS (
            SELECT c.id, row_number() OVER (PARTITION BY c.document_id ORDER BY c.index) AS place
              FROM chunks c
-            WHERE c.workspace_id = $1 AND c.text_search @@ websearch_to_tsquery('english', $2)
+            WHERE c.workspace_id = $1 AND c.text_search @@ (SELECT query FROM asked)
               AND NOT c.document_id = ANY ($3::text[])
             ORDER BY place
             LIMIT ${MAX_COMPARED}
          ), best AS (
            SELECT DISTINCT ON (c.document_id) c.document_id, c.id, c.text,
-                  ts_rank(c.text_search, websearch_to_tsquery('english', $2)) AS score
+                  ts_rank(c.text_search, (SELECT query FROM asked)) AS score
              FROM matched JOIN chunks c ON c.id = matched.id
             WHERE c.workspace_id = $1
             ORDER BY c.document_id, score DESC, c.index

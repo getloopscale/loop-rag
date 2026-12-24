@@ -225,6 +225,13 @@
       "when": 1798081357902,
       "tag": "0031_folder_marker_passages",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798144668281,
+      "tag": "0032_search_in_three_languages",
+      "breakpoints": true
     }
   ]
 }

@@ -27,7 +27,9 @@ export interface HybridRetrieverOptions {
 
 export function createHybridRetriever(opts: HybridRetrieverOptions): Retriever {
   const vectorRetriever = createVectorRetriever(opts);
-  const keywordRetriever = createKeywordRetriever({ pool: opts.pool });
+  // The fusion reads positions, not scores: a passage with one word of the question would weigh as much
+  // as one with all of them. With any word accepted, nDCG@10 in English fell below the vector search (#359).
+  const keywordRetriever = createKeywordRetriever({ pool: opts.pool, everyWord: true });
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {

@@ -1,13 +1,11 @@
 /**
  * R2.1 — Keyword retriever via Postgres FTS (tsvector + ts_rank).
  *
- * Per ADR D1 (amended — code review #16): uses
- * `websearch_to_tsquery('english', query)` for matching and
- * `ts_rank(text_search, query)` for scoring. `websearch_to_tsquery` is safe
- * for raw user input — unlike `to_tsquery`, it never raises on multi-word or
- * malformed queries, so no exception-fallback is needed.
+ * `looprag_search_query` and `looprag_search_words` (migration 0032) read the question with the
+ * rules of English, Portuguese and Spanish. They are safe for raw user input: they never raise.
  *
- * Requires migration 0002_add_text_search.sql (tsvector generated column + GIN index).
+ * A passage is found by any word of the question. The ones with more of its words come first, and
+ * `ts_rank` breaks the tie. Asking for every word found nothing for most questions (#359).
  */
 
 import { ScoredChunkSchema } from 'looprag-contract/chunk';
@@ -23,6 +21,8 @@ import type { Retriever } from './types.js';
 
 export interface KeywordRetrieverOptions {
   pool: Pool;
+  /** Return only the passages that have every word of the question. Default: any word is enough. */
+  everyWord?: boolean;
 }
 
 interface RawKeywordRow {
@@ -39,7 +39,7 @@ interface RawKeywordRow {
 }
 
 export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever {
-  const { pool } = opts;
+  const { pool, everyWord = false } = opts;
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
@@ -69,29 +69,25 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
         params.workspaceId !== undefined ? builder.bind(params.workspaceId) : undefined;
       const limitPh = builder.bind(params.top_k);
 
-      // Code review #16: `to_tsquery` RAISES a Postgres syntax error on any
-      // multi-word or operator-bearing user input (e.g. "vector database",
-      // "foo & ("). The previous COALESCE(to_tsquery, plainto_tsquery) fallback
-      // could never catch it because COALESCE only handles NULL, not exceptions
-      // — so user-controlled queries crashed the retriever. `websearch_to_tsquery`
-      // is purpose-built for raw user input: it parses web-search syntax
-      // (quoted phrases, OR, -negation) and NEVER raises on malformed input.
-      const tsQueryExpr = `websearch_to_tsquery('english', ${queryPh})`;
-
-      const conditions = ['c.text_search @@ ' + tsQueryExpr];
+      const conditions: string[] = [];
       if (filterRes.where !== '') conditions.push(filterRes.where);
       if (collPh !== undefined) conditions.push(`c.collection_id = ${collPh}`);
       if (wsPh !== undefined) conditions.push(`c.workspace_id = ${wsPh}`);
 
       const sql = `
+        WITH asked AS MATERIALIZED (
+          SELECT looprag_search_query(${queryPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
+        )
         SELECT
           c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,
           c.document_id, d.name AS document_name, d.metadata AS document_metadata,
-          ts_rank(c.text_search, ${tsQueryExpr}) AS score
-        FROM chunks c
+          ((SELECT count(*) FROM unnest(asked.words) AS word WHERE c.text_search @@ word)
+            + ts_rank(c.text_search, asked.query)) / (cardinality(asked.words) + 1) AS score
+        FROM asked
+        JOIN chunks c ON c.text_search @@ asked.query
         JOIN documents d ON d.id = c.document_id
-        WHERE ${conditions.join(' AND ')}
-        ORDER BY score DESC
+        ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
+        ORDER BY score DESC, c.id
         LIMIT ${limitPh}
       `;
 

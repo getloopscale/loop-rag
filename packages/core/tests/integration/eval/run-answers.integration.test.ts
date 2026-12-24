@@ -55,7 +55,7 @@ describeIntegration('askQuestions', () => {
       : 'I cannot answer based on the provided context.',
   );
   const judge = scripted((system, user) =>
-    system.includes('REFERENCE') ? '5' : user.includes('LLM generation: São 26 dias') ? 'yes' : 'no',
+    system.includes('REFERENCE') ? '5' : user.includes('Answer: São 26 dias') ? 'yes' : 'no',
   );
 
   it('stores the documents, asks each question and judges each claim against what it cites', async () => {
