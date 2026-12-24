@@ -58,6 +58,7 @@ import { registerGraphRoutes } from './handlers/graph.js';
 import { registerHealthzRoute, registerReadyzRoute } from './handlers/healthz.js';
 import { registerMembersRoutes } from './handlers/members.js';
 import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrievals.js';
+import { registerSearchRoutes } from './handlers/search.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
 import { bearerAuth } from './middleware/auth.js';
@@ -110,6 +111,7 @@ import type { MembersRepository } from './store/members-store.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import { createWorkspaceSearch } from './store/workspace-search.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
 import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
 
@@ -792,6 +794,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
       graphStore: createGraphStore(options.pool),
       collections: collectionsRepo,
     });
+    registerSearchRoutes(app, createWorkspaceSearch(options.pool));
   }
 
   // M1: document content endpoints (after pipeline construction)
