@@ -122,6 +122,7 @@ const pinnedRequest: PinnedRequest = async ({ url, pinnedIp }) => {
     const value = headers.get(name);
     return value === null ? [] : [[name, value]];
   });
+  if (NO_BODY.has(status)) await body?.cancel();
   return new Response(NO_BODY.has(status) ? null : (body as ReadableStream<Uint8Array> | null), { status, headers: kept });
 };
 

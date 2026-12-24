@@ -128,6 +128,8 @@ async function readCapped(
       if (done || value === undefined) break;
       received += value.byteLength;
       if (received > maxBytes) {
+        reader.releaseLock();
+        await body.cancel();
         throw new PageTooLargeError(url, maxBytes);
       }
       chunks.push(value);

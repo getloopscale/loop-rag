@@ -36,6 +36,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - The nightly evaluation measures the search with OpenAI embeddings. It ran with the stub embedder, whose vectors carry no meaning, and stayed green without measuring anything. (#358)
 - The hidden page that keeps an empty wiki folder visible is no longer split into passages, so a search does not return it and an answer does not cite it. The migration `0031_folder_marker_passages` drops the passages of the markers stored before. (#381)
 - `POST /v1/documents/url` and `PUT /v1/documents/:id/url` accept `https://` addresses again. The request asked the server for its IP address and not for its name, so TLS failed and the answer was `502 url_fetch_failed`. (#382)
+- A redirect with a body no longer ends the process. It could happen with an address added by `POST /v1/documents/url` or found by the website source. (#382)
 - An address with no text answers `422 empty_content` and changes nothing. The document was created and then failed, and an update had already dropped its passages. (#382)
 
 ### Security

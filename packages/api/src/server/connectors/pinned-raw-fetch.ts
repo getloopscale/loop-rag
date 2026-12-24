@@ -3,7 +3,7 @@
  * crawler and by ingestion from a URL. It has no `robots-parser`: the types of that package do
  * not resolve in the packages that compile this file through the API.
  */
-import { pipeline, Readable, type Transform } from 'node:stream';
+import { pipeline, type Readable, type Transform } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 import { Agent } from 'undici';
@@ -21,13 +21,45 @@ const DECODERS: ReadonlyMap<string, () => Transform> = new Map<string, () => Tra
   ['br', createBrotliDecompress],
 ]);
 
+/** A server answered with a compression this cannot read. The crawler skips a page by its `code`. */
+class UnsupportedEncodingError extends Error {
+  readonly code = 'UNSUPPORTED_ENCODING';
+  constructor(encoding: string) {
+    super(`unsupported content-encoding: ${encoding}`);
+    this.name = 'UnsupportedEncodingError';
+  }
+}
+
+/**
+ * The body as a web stream. `Readable.toWeb` throws outside of any promise when the stream is
+ * cancelled while it ends, as in a redirect with a body, and that ends the process.
+ */
+function toWebStream(body: Readable): ReadableStream<Uint8Array> {
+  // Whoever reads the stream gets the error. When nobody reads it, an error needs a listener too.
+  body.on('error', () => undefined);
+  const parts = body[Symbol.asyncIterator]() as AsyncIterator<Uint8Array>;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const part = await parts.next();
+        if (part.done === true) controller.close();
+        else controller.enqueue(new Uint8Array(part.value));
+      },
+      cancel() {
+        body.destroy();
+      },
+    },
+    // Reads only when asked.
+    { highWaterMark: 0 },
+  );
+}
+
 function decoded(body: Readable, encoding: string): Readable {
   if (encoding === '' || encoding === 'identity') return body;
   const decoder = DECODERS.get(encoding)?.();
   if (decoder === undefined) {
-    // Closing a body that nobody read emits an error, and one with no listener would end the process.
     body.on('error', () => undefined).destroy();
-    throw new Error(`unsupported content-encoding: ${encoding}`);
+    throw new UnsupportedEncodingError(encoding);
   }
   // A failure on either side ends the decoder with the error, and whoever reads it gets the error.
   return pipeline(body, decoder, () => undefined);
@@ -114,7 +146,7 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver; timeoutMs?:
           return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
         },
       },
-      body: Readable.toWeb(body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
+      body: toWebStream(body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
     };
   };
 }
