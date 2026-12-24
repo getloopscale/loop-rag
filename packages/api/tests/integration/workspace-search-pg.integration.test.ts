@@ -109,7 +109,7 @@ describeIntegration('POST /v1/search', () => {
     expect(await recorded()).toBe(before);
   });
 
-  it.each([{}, { query: '   ' }, { query: 'a'.repeat(257) }, { query: 'a', limit: 51 }, { query: 'a', collection_id: 'c' }])(
+  it.each([{}, { query: '   ' }, { query: 'a'.repeat(257) }, { query: 'a\0b' }, { query: 'a', limit: 51 }, { query: 'a', collection_id: 'c' }])(
     'refuses %j',
     async (body) => {
       const res = await createTestApp({ pool: await getPool() }).request('/v1/search', {

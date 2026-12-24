@@ -24,6 +24,12 @@ export interface WorkspaceSearch {
 /** The page the console writes to keep an empty folder. It is not something to open. */
 const NOT_A_FOLDER_MARKER = String.raw`NOT (d.source_type = 'wiki' AND d.name ~ '(^|/)\.keep$')`;
 
+/**
+ * Passages compared for each search. Words that most of a workspace has match too many to compare all
+ * while a person types, so the best is chosen among this many.
+ */
+const MAX_COMPARED = 2_000;
+
 /** `%`, `_` and `\` are typed as they are, and are not patterns. */
 const containing = (word: string): string => `%${word.replace(/[\\%_]/g, String.raw`\$&`)}%`;
 
@@ -41,12 +47,15 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
         [workspaceId, words.map(containing), limit + 1],
       );
       const written = await pool.query<FoundDocument>(
-        `WITH best AS (
-           SELECT DISTINCT ON (c.document_id)
-                  c.document_id, c.id, c.text, ts_rank(c.text_search, q) AS score
+        `WITH matched AS MATERIALIZED (
+           SELECT c.document_id, c.id, c.text, c.index, c.text_search, q
              FROM chunks c, websearch_to_tsquery('english', $2) q
             WHERE c.workspace_id = $1 AND c.text_search @@ q AND NOT c.document_id = ANY ($3::text[])
-            ORDER BY c.document_id, score DESC, c.index
+            LIMIT ${MAX_COMPARED}
+         ), best AS (
+           SELECT DISTINCT ON (document_id) document_id, id, text, ts_rank(text_search, q) AS score
+             FROM matched
+            ORDER BY document_id, score DESC, index
          )
          SELECT d.id, d.name, d.collection_id, d.source_type,
                 json_build_object('id', best.id, 'text', best.text) AS passage

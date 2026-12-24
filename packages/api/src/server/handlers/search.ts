@@ -12,7 +12,8 @@ import { readJsonBody } from './_internal/helpers.js';
 
 const SearchRequestSchema = z
   .object({
-    query: z.string().trim().min(1).max(256),
+    // Postgres refuses the NUL character in a text.
+    query: z.string().trim().min(1).max(256).regex(/^[^\0]*$/),
     limit: z.number().int().min(1).max(50).default(12),
   })
   .strict();
