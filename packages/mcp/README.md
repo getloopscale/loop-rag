@@ -31,22 +31,14 @@ The server reads two environment variables (env only — never passed as tool ar
 
 ## Quickstart
 
-```bash
-# Build the server
-pnpm --filter looprag-mcp build
-
-# Copy the example config and fill in your key
-cp .mcp.json.example .mcp.json   # then edit env.LOOPRAG_API_KEY
-```
-
-`.mcp.json` (Claude Code / Desktop):
+`.mcp.json` (Claude Code / Desktop), with Node 20.6 or later:
 
 ```json
 {
   "mcpServers": {
     "looprag": {
-      "command": "node",
-      "args": ["packages/mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "looprag-mcp"],
       "env": {
         "LOOPRAG_API_URL": "http://localhost:8787",
         "LOOPRAG_API_KEY": "your-key"
