@@ -13,18 +13,13 @@
  *
  * @see .claude/knowledge-base/discoveries/blueprints/web-crawler-connector-blueprint.md § 1
  */
-import type { Root, RootContent } from 'hast';
 import type {
   Connector,
   DiscoverResult,
   SourceContent,
   SourceRef,
 } from 'looprag-core/connectors';
-import { htmlToMarkdown } from 'looprag-core/loaders';
-import rehypeParse from 'rehype-parse';
-import { unified } from 'unified';
-import { visit } from 'unist-util-visit';
-
+import { htmlToMarkdown, linksInHtml } from 'looprag-core/loaders';
 
 import { SourceUnavailableError } from './connector-sync.js';
 import { SsrfBlockedError } from './ssrf-guard.js';
@@ -115,24 +110,6 @@ export function normalizeUrl(raw: string, base?: string): string {
   return u.href;
 }
 
-/** Extract in-document anchor hrefs from HTML (reuses the rehype/hast parse). */
-function extractLinks(html: string): string[] {
-  let tree: Root;
-  try {
-    tree = unified().use(rehypeParse, { fragment: false }).parse(html);
-  } catch {
-    return []; // an unparseable page yields no links (its text still ingests)
-  }
-  const hrefs: string[] = [];
-  visit(tree, 'element', (node: RootContent) => {
-    if (node.type === 'element' && node.tagName === 'a') {
-      const href = node.properties?.['href'];
-      if (typeof href === 'string' && href !== '') hrefs.push(href);
-    }
-  });
-  return hrefs;
-}
-
 function titleOf(html: string, fallbackUrl: string): string {
   const m = /<title>([^<]*)<\/title>/i.exec(html);
   const t = m?.[1]?.trim();
@@ -206,7 +183,7 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
 
       // Enqueue same-host, in-budget, not-yet-visited links (marked at enqueue).
       if (depth + 1 <= config.maxDepth) {
-        for (const href of extractLinks(page.body)) {
+        for (const href of linksInHtml(page.body)) {
           if (visited.size >= config.maxPages) break;
           let norm: string;
           try {

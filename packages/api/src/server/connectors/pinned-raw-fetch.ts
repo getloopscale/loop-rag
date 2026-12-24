@@ -3,7 +3,8 @@
  * crawler and by ingestion from a URL. It has no `robots-parser`: the types of that package do
  * not resolve in the packages that compile this file through the API.
  */
-import { Readable } from 'node:stream';
+import { pipeline, type Readable, type Transform } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 import { Agent } from 'undici';
 
@@ -11,6 +12,58 @@ import { defaultResolve, isPublicIp, SsrfBlockedError, type HostResolver } from 
 
 export const USER_AGENT = 'LoopRagBot/1.0 (+https://getloopscale.com/bot)';
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** `request` of undici does not undo a compression, and some servers compress without being asked. */
+const DECODERS: ReadonlyMap<string, () => Transform> = new Map<string, () => Transform>([
+  ['gzip', createGunzip],
+  ['x-gzip', createGunzip],
+  ['deflate', createInflate],
+  ['br', createBrotliDecompress],
+]);
+
+/** A server answered with a compression this cannot read. The crawler skips a page by its `code`. */
+class UnsupportedEncodingError extends Error {
+  readonly code = 'UNSUPPORTED_ENCODING';
+  constructor(encoding: string) {
+    super(`unsupported content-encoding: ${encoding}`);
+    this.name = 'UnsupportedEncodingError';
+  }
+}
+
+/**
+ * The body as a web stream. `Readable.toWeb` throws outside of any promise when the stream is
+ * cancelled while it ends, as in a redirect with a body, and that ends the process.
+ */
+function toWebStream(body: Readable): ReadableStream<Uint8Array> {
+  // Whoever reads the stream gets the error. When nobody reads it, an error needs a listener too.
+  body.on('error', () => undefined);
+  const parts = body[Symbol.asyncIterator]() as AsyncIterator<Uint8Array>;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const part = await parts.next();
+        if (part.done === true) controller.close();
+        else controller.enqueue(new Uint8Array(part.value));
+      },
+      cancel() {
+        body.destroy();
+      },
+    },
+    // Reads only when asked.
+    { highWaterMark: 0 },
+  );
+}
+
+function decoded(body: Readable, encoding: string): Readable {
+  if (encoding === '' || encoding === 'identity') return body;
+  const decoder = DECODERS.get(encoding)?.();
+  if (decoder === undefined) {
+    body.on('error', () => undefined).destroy();
+    throw new UnsupportedEncodingError(encoding);
+  }
+  // A failure on either side ends the decoder with the error, and whoever reads it gets the error.
+  return pipeline(body, decoder, () => undefined);
+}
 
 /** A minimal fetch-like transport (native fetch in prod; a fake in tests). */
 export type RawFetch = (url: string) => Promise<{
@@ -81,9 +134,10 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver; timeoutMs?:
       origin: u.origin,
       path: u.pathname + u.search,
       method: 'GET',
-      headers: { 'user-agent': USER_AGENT },
+      headers: { 'user-agent': USER_AGENT, 'accept-encoding': 'identity' },
       signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
+    const body = decoded(res.body, String(res.headers['content-encoding'] ?? '').trim().toLowerCase());
     return {
       status: res.statusCode,
       headers: {
@@ -92,7 +146,7 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver; timeoutMs?:
           return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
         },
       },
-      body: Readable.toWeb(res.body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
+      body: toWebStream(body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
     };
   };
 }

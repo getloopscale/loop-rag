@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createHtmlMarkdownLoader, htmlToMarkdown } from './html-to-markdown.js';
+import { createHtmlMarkdownLoader, htmlToMarkdown, linksInHtml } from './html-to-markdown.js';
+import { LoaderError } from './types.js';
 
 describe('htmlToMarkdown', () => {
   it('keeps headings, lists and paragraphs apart', () => {
@@ -49,6 +50,61 @@ describe('htmlToMarkdown', () => {
     const cells = `<td rowspan="60000">${'x'.repeat(1000)}</td>`.repeat(20);
     const html = `<table><tr>${cells}</tr>${'<tr><td>a</td></tr>'.repeat(5000)}</table>`;
     expect(htmlToMarkdown(html).length).toBeLessThan(3_000_000);
+  });
+
+  // Each of these repeats text or work at every level or cell. The words are kept, without the structure.
+  it.each([
+    ['quotations', '<blockquote>'.repeat(290) + '<p>word</p>'.repeat(3_000)],
+    ['lists', '<ul><li>'.repeat(145) + '<p>word</p>'.repeat(10_000)],
+    ['cells that span columns', `<table><tr><th>word</th></tr>${'<tr><td colspan=100>v</td></tr>'.repeat(80_000)}</table>`],
+    ['short rows under a wide one', `<table><tr>${'<th>word</th>'.repeat(100)}</tr>${'<tr><td>v'.repeat(60_000)}</table>`],
+  ])('does not let %s make a small file huge', (_name, html) => {
+    const text = htmlToMarkdown(html);
+    expect(text.length).toBeLessThan(html.length);
+    expect(text).toContain('word');
+  });
+
+  it('keeps the quotation marks of a long thread of e-mail', () => {
+    const reply = '<p>Some words that a person wrote in this reply.</p>'.repeat(100);
+    const html = `<blockquote>${reply}`.repeat(30);
+    expect(htmlToMarkdown(html).split('\n').at(-1)).toMatch(/^(> ){30}Some words/);
+  });
+
+  it('keeps a closed section that the search of the browser can open', () => {
+    const html = '<p hidden>never shown</p><p hidden="until-found">closed</p><p>open</p>';
+    expect(htmlToMarkdown(html, { page: true })).toBe('closed\n\nopen');
+  });
+
+  it('lists the addresses of the links in the order of the page', () => {
+    const html = '<a href="/one">1</a><div><p><a href="two?a=1&amp;b=2"><b>2</b></a></p></div><a>none</a><a href="">empty</a><a href="/three">3</a>';
+    expect(linksInHtml(html)).toEqual(['/one', 'two?a=1&b=2', '/three']);
+  });
+
+  it('lists the links of a page with many lines in little time', () => {
+    const start = performance.now();
+    expect(linksInHtml(`${'<p>word</p>\n'.repeat(100_000)}<a href="/next">next</a>`)).toEqual(['/next']);
+    expect(performance.now() - start).toBeLessThan(3_000);
+  });
+
+  it('reads many lines in little time', () => {
+    const start = performance.now();
+    expect(htmlToMarkdown(`<pre>a${'\n'.repeat(1_000_000)}b</pre>`)).toContain('b');
+    expect(htmlToMarkdown('<p>word</p>\n'.repeat(100_000))).toContain('word');
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
+  it.each([
+    ['elements', '<b><i><p>'.repeat(200_000)],
+    ['open elements', '<div>'.repeat(20_000)],
+  ])('refuses a file with too many %s before it fills the memory', (_name, html) => {
+    expect(() => htmlToMarkdown(html)).toThrow(LoaderError);
+  });
+
+  it('is not stopped by a cell with a long run of spaces', () => {
+    const html = `<table><tr><th>a</th></tr><tr><td><pre>x${' '.repeat(200_000)}y</pre></td></tr></table>`;
+    const start = performance.now();
+    expect(htmlToMarkdown(html)).toContain('y');
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 
   it('reads a table that only places things on the page as text', () => {

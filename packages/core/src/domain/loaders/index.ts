@@ -1,4 +1,4 @@
-export { createHtmlMarkdownLoader, htmlToMarkdown } from './html-to-markdown.js';
+export { createHtmlMarkdownLoader, htmlToMarkdown, linksInHtml } from './html-to-markdown.js';
 export { createRehypeHtmlLoader } from './rehype-html-loader.js';
 export { createRemarkMdLoader } from './remark-md-loader.js';
 export { createTxtLoader } from './txt-loader.js';

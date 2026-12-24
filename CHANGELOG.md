@@ -18,7 +18,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Changed
 
 - The limit of requests per minute is 300 for each caller, and 60 for the requests that call a model, counted apart. It was 60 for both together. A deployment that sets `LOOPRAG_RATE_LIMIT_RPM` keeps its number. The count is in Postgres, so several API processes share it, and it needs the migration `0030_rate_limit_counts`. (#351)
-- Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. (#361)
+- Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. A row repeats at most 100 characters of a name, and the names of one file add at most 20 million characters. (#361)
 - An answer states the rule it relies on before the conclusion, so it is longer than before when the question describes a case. (#387)
 
 ### Removed
@@ -28,7 +28,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 - An uploaded Markdown file is stored as it was written, with its headings, lists and tables. It became flat text, with the items of a list joined into one word. (#361)
-- HTML is stored as Markdown, from an upload, an address or a source. Headings, lists, tables and code keep their marks. A page fetched by address was stored with its tags and scripts, and pages from an address or a website source now leave out menus, sidebars and footers. Documents already stored change when they are sent again, and pages of a source on its next sync. (#361)
+- HTML is stored as Markdown, from an upload, an address or a source. Headings, lists, tables and code keep their marks. A page fetched by address was stored with its tags and scripts, and pages from an address or a website source now leave out menus, sidebars and footers. Documents already stored change when they are sent again, and pages of a source on its next sync. An HTML that would need far more work than its size keeps its words without the structure, so it cannot stop the API. One with more than a million elements is refused. (#361)
 - `create_collection` of the MCP server and `collections.create` of the SDK accept a `description`. The API answered `422`. (#383)
 - A question that needs a rule of the documents applied to a case is answered. "My trip ended five weeks ago, can I still send the report?" was often refused, or answered wrong, with the 30-day rule among the passages found. (#387)
 - An answer with a calculation cites the passage its numbers come from. (#388)
@@ -36,6 +36,14 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - The nightly evaluation measures the search with OpenAI embeddings. It ran with the stub embedder, whose vectors carry no meaning, and stayed green without measuring anything. (#358)
 - The hidden page that keeps an empty wiki folder visible is no longer split into passages, so a search does not return it and an answer does not cite it. The migration `0031_folder_marker_passages` drops the passages of the markers stored before. (#381)
 - `POST /v1/documents/url` and `PUT /v1/documents/:id/url` accept `https://` addresses again. The request asked the server for its IP address and not for its name, so TLS failed and the answer was `502 url_fetch_failed`. (#382)
+- A redirect with a body no longer ends the process. It could happen with an address added by `POST /v1/documents/url` or found by the website source. (#382)
+- The website source finds the links of a page with many lines in less than a second. A page of 4.8 MB held the worker for 47 seconds. (#361)
+- An address with no text answers `422 empty_content` and changes nothing. The document was created and then failed, and an update had already dropped its passages. (#382)
+
+### Security
+
+- An address of the pod itself, such as `http://[::]/`, is refused by `POST /v1/documents/url`, `PUT /v1/documents/:id/url`, the webhooks and the website source. The three used two lists of private addresses, and both had gaps. (#382)
+- A body read from an address stops at the size limit, also when the server does not say its size or compresses it. It was read whole into memory first. (#382)
 
 ## [0.0.0-rc.99] - 2026-12-23
 

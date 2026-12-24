@@ -294,6 +294,7 @@ spec at `GET /v1/openapi.json`. **70 routes** under `/v1`, plus `/v1/healthz` an
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/v1/retrievals` | Search: `vector` / `keyword` / `hybrid` + metadata filters |
+| `POST` | `/v1/search` | Documents of every collection by name and words, with no model call |
 | `POST` | `/v1/answers` | Full RAG — retrieve + generate, with citations |
 | `POST` | `/v1/answers/stream` | Same, streamed token-by-token over SSE |
 

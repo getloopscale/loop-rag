@@ -583,6 +583,24 @@ describe('URL ingest — fetch failure returns a typed error, not 500 (issue #68
     expect(((await res.json()) as { id?: string }).id).toMatch(/^doc_/);
   });
 
+  it('refuses an address with no text, and leaves the document as it was', async () => {
+    const repo = createInMemoryDocumentsRepository();
+    const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'url', sha256_hash: 'h' });
+    const before = await repo.get('default', doc.id);
+    const { app } = await appWith(() => Promise.resolve(' \n'), repo);
+    for (const [path, method] of [['/v1/documents/url', 'POST'], [`/v1/documents/${doc.id}/url`, 'PUT']] as const) {
+      const res = await app.request(path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...(method === 'POST' ? { collection_id: 'col_x', name: 'e.txt' } : {}), url: 'https://example.com/empty' }),
+      });
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toBe('empty_content');
+    }
+    expect(await repo.get('default', doc.id)).toEqual(before);
+    expect(await repo.list('default')).toHaveLength(1);
+  });
+
   it('PUT /v1/documents/:id/url → 502 url_fetch_failed when the fetch rejects (NOT 500)', async () => {
     const repo = createInMemoryDocumentsRepository();
     const doc = await repo.create('default', { collection_id: 'col_x', name: 'd.txt', source_type: 'url', sha256_hash: 'h' });

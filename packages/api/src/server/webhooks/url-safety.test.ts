@@ -9,7 +9,7 @@ import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   assertPublicUrl,
@@ -114,6 +114,14 @@ describe('assertPublicUrl', () => {
     );
   });
 
+  it.each(['::', '::1', '::7f00:1', 'fe80::1', 'fec0::1', 'fc00::1', '64:ff9b::7f00:1', '2002:7f00:1::'])(
+    'rejects the IPv6 address %s, which is not of the public network',
+    async (ip) => {
+      await expect(assertPublicUrl(`http://[${ip}]/`)).rejects.toMatchObject({ reason: 'private_ip' });
+      await expect(assertPublicUrl('https://example.com/', fakeResolver([], [ip]))).rejects.toMatchObject({ reason: 'resolved_to_private' });
+    },
+  );
+
   // F-dom-2 HIGH: CGN range (100.64.0.0/10)
   it('F-dom-2: rejects CGN RFC 6598 (100.64-127.x.x)', async () => {
     await expect(assertPublicUrl('http://100.64.0.1/')).rejects.toBeInstanceOf(
@@ -166,10 +174,11 @@ describe('assertPublicUrlPinned (T1.8 — DNS pinning)', () => {
 });
 
 // The guard refuses loopback, where the servers of these tests listen.
-vi.mock('../connectors/ssrf-guard.js', async (original) => ({
-  ...(await original<object>()),
-  isPublicIp: () => true,
-}));
+const guard = vi.hoisted(() => ({ localIsPublic: false }));
+vi.mock('../connectors/ssrf-guard.js', async (original) => {
+  const real = await original<{ isPublicIp: (ip: string) => boolean }>();
+  return { ...real, isPublicIp: (ip: string) => guard.localIsPublic || real.isPublicIp(ip) };
+});
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -177,6 +186,9 @@ async function listen(server: Server): Promise<number> {
 }
 
 describe('fetchWithPinnedDns connects to the checked address and keeps the host name', () => {
+  beforeEach(() => void (guard.localIsPublic = true));
+  afterEach(() => void (guard.localIsPublic = false));
+
   it('sends the host name to an http server at the pinned address', async () => {
     const server = createHttpServer((req, res) => res.end(`${req.headers.host} ${req.url}`));
     const port = await listen(server);
