@@ -19,7 +19,7 @@ import { withWorkspaceScope } from 'looprag-core/tenant-isolation';
 
 import { BOOTSTRAP_SUBJECT } from '../auth/auth-verifier.js';
 import type { Principal } from '../auth/auth-verifier.js';
-import { scopeSatisfies } from '../auth/scope-hierarchy.js';
+import { ACT_FOR_USER_SCOPE, scopeSatisfies } from '../auth/scope-hierarchy.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { jsonErr } from '../shared/handler-errors.js';
 import type { ApiKeysRepository } from '../store/api-keys-store.js';
@@ -38,6 +38,7 @@ const VALID_SCOPES = new Set<string>([
   'rag:delete',
   'rag:admin',
   PLATFORM_ADMIN,
+  ACT_FOR_USER_SCOPE,
 ]);
 
 /**
@@ -64,7 +65,7 @@ function validateScopes(raw: unknown): { scopes: string[] } | { invalid: string 
 /**
  * The single authoritative anti-escalation gate (B1/Arch-M2 — one definition,
  * used by BOTH the direct mint and rotate): crossing tenants OR minting
- * `rag:platform-admin` requires the caller to hold `rag:platform-admin`. Returns
+ * `rag:platform-admin` or `rag:act-for-user` requires the caller to hold `rag:platform-admin`. Returns
  * a reason string when forbidden, else null.
  */
 function mintForbiddenReason(
@@ -76,8 +77,9 @@ function mintForbiddenReason(
   if (targetWs !== principal.workspaceId && !hasPlatform) {
     return 'minting/managing a foreign workspace requires rag:platform-admin';
   }
-  if (scopes.includes(PLATFORM_ADMIN) && !hasPlatform) {
-    return 'minting rag:platform-admin requires holding rag:platform-admin';
+  const reserved = [PLATFORM_ADMIN, ACT_FOR_USER_SCOPE].find((scope) => scopes.includes(scope));
+  if (reserved !== undefined && !hasPlatform) {
+    return `minting ${reserved} requires holding rag:platform-admin`;
   }
   return null;
 }

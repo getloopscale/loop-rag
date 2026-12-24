@@ -108,6 +108,7 @@ import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
+import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
@@ -586,9 +587,16 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // (migration 0027). Ordering is the security property — see the middleware.
   app.use('/v1/*', workspaceScope());
 
-  // r4-api-rate-limiting T1.2: per-key rate limiting on /v1/* AFTER auth
-  // (so we have the API key to use as rate-limit key).
-  app.use('/v1/*', rateLimitMiddleware({ rpm: options.rateLimitRpm }));
+  // After auth and the workspace scope: the caller is known, and the count is written under the
+  // same row security as the rest.
+  app.use(
+    '/v1/*',
+    rateLimitMiddleware({
+      rpm: options.rateLimitRpm,
+      counts: options.pool === undefined ? undefined : createPgRateLimitCounts(options.pool),
+      logger,
+    }),
+  );
 
   // R4.1.6 T5.1: pass webhookDeps when queue is present so collection handlers
   // emit collection.created / collection.updated / collection.deleted events.

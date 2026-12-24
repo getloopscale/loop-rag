@@ -102,9 +102,11 @@ describeIntegration('POST /v1/search', () => {
   });
 
   it('is not counted as a retrieval', async () => {
+    const pool = await getPool();
+    const recorded = async () => (await pool.query(`SELECT 1 FROM query_events`)).rowCount;
+    const before = await recorded();
     await search({ query: 'plan' });
-    const events = await (await getPool()).query(`SELECT 1 FROM query_events`);
-    expect(events.rowCount).toBe(0);
+    expect(await recorded()).toBe(before);
   });
 
   it.each([{}, { query: '   ' }, { query: 'a'.repeat(257) }, { query: 'a', limit: 51 }, { query: 'a', collection_id: 'c' }])(

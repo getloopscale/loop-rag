@@ -60,9 +60,33 @@ describe('Rate-limit middleware (r4-api-rate-limiting)', () => {
     expect(res.status).not.toBe(429);
   });
 
-  it('sub-goal 5: default RPM (60) allows many requests without hitting limit', async () => {
-    const defaultApp = createApp({}); // uses default RPM from env or 60
-    // 10 requests should never hit 60 RPM
+  it('reaching the limit of model calls leaves the reads open, and the other way round', async () => {
+    const post = (app: ReturnType<typeof makeApp>, path: string) =>
+      app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+
+    const asked = makeApp();
+    for (const path of ['/v1/answers', '/v1/answers/stream', '/v1/retrievals']) {
+      expect((await post(asked, path)).status).not.toBe(429);
+    }
+    expect((await post(asked, '/v1/answers')).status).toBe(429);
+    expect((await asked.request('/v1/collections')).status).toBe(200);
+
+    const browsed = makeApp();
+    for (let i = 0; i < LOW_RPM; i++) await browsed.request('/v1/collections');
+    expect((await browsed.request('/v1/collections')).status).toBe(429);
+    expect((await post(browsed, '/v1/answers')).status).not.toBe(429);
+  });
+
+  it('a team that opens fifteen screens in a minute is not refused by default', async () => {
+    const app = createApp({});
+    const seen = new Set<number>();
+    for (let i = 0; i < 15 * 8; i++) seen.add((await app.request('/v1/collections')).status);
+    expect([...seen]).toEqual([200]);
+  });
+
+  it('sub-goal 5: the default limit allows many requests without hitting limit', async () => {
+    const defaultApp = createApp({}); // from the env or the built in default
+    // 10 requests never reach it
     for (let i = 0; i < 10; i++) {
       const res = await defaultApp.request('/v1/collections');
       expect(res.status).toBe(200);
