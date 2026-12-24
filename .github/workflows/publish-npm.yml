@@ -1,27 +1,29 @@
 name: publish-npm
 
-# Stages the three public MIT packages on npm: looprag-contract (the wire contract), looprag (the
+# Publishes the three public MIT packages on npm: looprag-contract (the wire contract), looprag (the
 # SDK, packages/sdk) and looprag-mcp. The server (looprag-core, packages/core) and the API are
-# private and ship only as the container image; they never go to npm (#285). Nothing becomes
-# installable until a maintainer approves each stage with `npm stage approve` and a security key.
+# private and ship only as the container image; they never go to npm (#285).
+#
+# A push to main publishes each package whose manifest has a version npm does not have yet, and
+# skips the others. No person approves it. npm never accepts the same version twice, so a mistake
+# is corrected with a new version.
 #
 # Authentication is npm trusted publishing (OIDC). The NPM_TOKEN secret was deleted on
 # 2026-07-28 and none may be added back: the npm CLI prefers a token over OIDC, so a token would
-# silently replace the trusted publisher. Each package has a trusted publisher on npmjs.com that
-# names getloopscale/loop-rag and publish-npm.yml, with no environment, and allows staged
-# publishing.
+# silently replace the trusted publisher. The trusted publisher of each package names
+# getloopscale/loop-rag, publish-npm.yml and the GitHub environment `npm`, which admits only main:
+#   npm trust github <package> --repo getloopscale/loop-rag --file publish-npm.yml --env npm --allow-publish
 #
 # Tags and package versions are decoupled, as in loopmem: a tag tracks the product release (the
-# image) and each package.json carries its own version. This workflow stages the version the
-# manifest declares and skips a package whose version is already on npm.
+# image) and each package.json carries its own version.
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Pack and check every package, but stage nothing"
+        description: "Pack and check every package, but publish nothing"
         type: boolean
         default: true
 
@@ -30,65 +32,16 @@ permissions:
 
 concurrency:
   group: publish-npm-${{ github.ref }}
-  # Never cancelled: a run stopped halfway can stage one package and leave the others out.
+  # Never cancelled: a run stopped halfway can publish one package and leave the others out.
   cancel-in-progress: false
 
 jobs:
-  # GUARD DE PROMOCAO — o job que faltava, e a razao dele nao e cerimonia.
-  #
-  # `publish-npm` dispara em `push: tags: ["v*"]`. Sem este gate, uma tag `v*` criada em QUALQUER
-  # commit — inclusive num que nunca passou por `develop` nem por `main` — publica pacote PUBLICO
-  # e IMUTAVEL no npm. Publicar e irreversivel: o npm nao permite republicar uma versao.
-  #
-  # E nada do lado do servidor impede a tag: `GET /branches/main/protection` responde
-  # HTTP 403 "Upgrade to GitHub Pro or make this repository public" — em repo privado neste plano
-  # o recurso NAO EXISTE (ver #166). Enquanto for assim, este job E o controle.
-  #
-  # O que ele verifica: que o commit da tag esta CONTIDO em `main`. `git merge-base --is-ancestor`
-  # responde exatamente isso — nao e heuristica de nome de branch.
-  guard-release-on-main:
-    name: a tag esta contida em main?
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-          # OBRIGATORIO: `merge-base` precisa do grafo e o clone shallow padrao traz so o tip.
-          # Sem isto o guard falharia SEMPRE — modo de falha seguro, mas inutil.
-          fetch-depth: 0
-
-      - name: Verificar promocao
-        env:
-          EVENT: ${{ github.event_name }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" != "push" ]; then
-            echo "::notice::gatilho $EVENT — guard de tag nao se aplica."
-            exit 0
-          fi
-          # fetch-depth: 0 already fetched refs/heads/* into refs/remotes/origin/*.
-          # A second `git fetch` has no credential (persist-credentials: false) and
-          # fails on this private repository, so read the ref the checkout brought.
-          # A missing ref still fails closed.
-          if ! git rev-parse --verify --quiet origin/main >/dev/null; then
-            echo "::error::origin/main is missing from the checkout; refusing to publish."
-            exit 1
-          fi
-          if git merge-base --is-ancestor "$SHA" origin/main; then
-            echo "OK — $SHA esta contido em main."
-          else
-            echo "::error::A tag aponta para um commit que NAO esta em main. Publicacao no npm e irreversivel; promova por main antes de taggear."
-            exit 1
-          fi
-
   publish:
-    # Without `needs:` the guard would run in parallel and the packages would be staged anyway.
-    needs: guard-release-on-main
     # npm trusted publishing needs a GitHub OIDC token, which the company forge never had (#301).
     if: ${{ github.server_url == 'https://github.com' }}
-    name: stage the npm packages
+    name: publish the npm packages
+    # Empty on a dry run, which may start from any branch and publishes nothing.
+    environment: ${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && 'npm' || '' }}
     # GitHub-hosted on purpose: npm trusted publishing does not accept self-hosted runners.
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -115,16 +68,15 @@ jobs:
           node-version: 22
           package-manager-cache: false
 
-      # Node 22 ships npm 10. `npm stage publish` needs npm 11.15 or later, and the trusted
-      # publisher on these packages allows only staged publishing. Pinned exactly so two runs of
-      # the same commit use the same npm.
-      - name: Install an npm that supports staged publishing
+      # Node 22 ships npm 10, and trusted publishing needs npm 11.5.1 or later. Pinned exactly so
+      # two runs of the same commit use the same npm.
+      - name: Install an npm that supports trusted publishing
         run: npm install --global npm@11.21.3 # zizmor: ignore[adhoc-packages] bootstrapping npm itself; no lockfile covers the package manager
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The staged tarball is built from this commit, never from a stale dist/.
+      # The published tarball is built from this commit, never from a stale dist/.
       - name: Build
         run: pnpm -r build
 
@@ -132,7 +84,7 @@ jobs:
       # with the heap CI gives it: run 48867533636 (tag v0.0.0-rc.97) ran out of memory in the
       # contract lint while the other packages linted beside it. Tests run in series because
       # parallel suites failed at random places on 2026-07-28 and passed when run alone.
-      - name: Quality gates before staging
+      - name: Quality gates before publishing
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
@@ -141,30 +93,29 @@ jobs:
           pnpm -r --workspace-concurrency=1 test
 
       # One package at a time, in dependency order: the SDK names a contract version and the MCP
-      # package names an SDK version. Approving them in the same order keeps every approved
-      # version installable.
+      # package names an SDK version, so what is published is always installable.
       #
       # `pnpm pack` rewrites `workspace:*` into the real version; `npm pack` ships it verbatim and
-      # the consumer install fails with `Unsupported URL Type "workspace:"`. Staging the tarball,
-      # not the directory, also keeps each package's `prepublishOnly` guard against laptop
-      # publishes out of the way. The tarball that is checked is the tarball that is staged.
+      # the consumer install fails with `Unsupported URL Type "workspace:"`. Publishing the
+      # tarball, not the directory, also keeps each package's `prepublishOnly` guard against laptop
+      # publishes out of the way. The tarball that is checked is the tarball that is published.
       #
       # A prerelease (any version with a hyphen) goes to the `next` dist-tag, so an rc never
-      # becomes `latest`. A version already on npm, or staged by an earlier run of the same tag,
-      # is skipped, so a rerun after a partial failure finishes the job.
+      # becomes `latest`. A version already on npm is skipped, so a rerun after a partial
+      # failure finishes the job.
       #
       # No `--provenance`: npm generates provenance only for a public repository, and this one
       # is private.
-      - name: Stage the packages
+      - name: Publish the packages
         env:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -euo pipefail
-          summary="$RUNNER_TEMP/stage-summary.md"
+          summary="$RUNNER_TEMP/publish-summary.md"
           : > "$summary"
-          stage() {
+          publish() {
             local dir="$1" required="$2"
-            local name version tag out tarball output
+            local name version tag out tarball
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             case "$version" in
@@ -189,37 +140,20 @@ jobs:
               echo "::error::$name tarball still names a workspace: range"; exit 1
             fi
             if [ "$DRY_RUN" = "true" ]; then
-              echo "dry run: would stage $name@$version on '$tag'"
-              echo "| \`$name\` | $version | dry run, not staged |" >> "$summary"
+              echo "dry run: would publish $name@$version on '$tag'"
+              echo "| \`$name\` | $version | dry run, not published |" >> "$summary"
               return 0
             fi
-            if output=$(npm stage publish "$tarball" --access public --tag "$tag" 2>&1); then
-              echo "$output" | tail -n 5
-              echo "| \`$name\` | $version | staged on $tag |" >> "$summary"
-              return 0
-            fi
-            echo "$output"
-            if echo "$output" | grep -q 'Cannot publish over previously staged version'; then
-              echo "::warning::$name@$version was already staged by an earlier run"
-              echo "| \`$name\` | $version | already staged |" >> "$summary"
-              return 0
-            fi
-            echo "::error::staging $name@$version failed; the output is above"
-            exit 1
+            npm publish "$tarball" --access public --tag "$tag"
+            echo "| \`$name\` | $version | published on $tag |" >> "$summary"
           }
           # The second argument lists the paths that must be in each tarball. The contract's publishConfig
           # swaps its workspace exports (src/*.ts) for the compiled dist/ at pack time.
-          stage packages/contract "dist/index.js dist/index.d.ts dist/connector/index.js LICENSE"
-          stage packages/sdk "dist/index.js dist/index.d.ts LICENSE"
-          stage packages/mcp "dist/index.js dist/index.d.ts LICENSE"
+          publish packages/contract "dist/index.js dist/index.d.ts dist/connector/index.js LICENSE"
+          publish packages/sdk "dist/index.js dist/index.d.ts LICENSE"
+          publish packages/mcp "dist/index.js dist/index.d.ts LICENSE"
           {
-            echo "## Release staged on npm"
-            echo
-            echo "Nothing below is installable until it is approved. Approve in this order:"
-            echo "looprag-contract, looprag, looprag-mcp."
-            echo
-            echo '    npm stage list <package>'
-            echo '    npm stage approve <stage-id>'
+            echo "## Packages on npm"
             echo
             echo "| package | version | result |"
             echo "| --- | --- | --- |"
