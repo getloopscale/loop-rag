@@ -35,6 +35,12 @@ describe('claimsOf', () => {
     ]);
   });
 
+  it('gives markers alone on the last line to the text before them', () => {
+    expect(read('Five days move and a note is needed.\n\n[aaaaaa1] [bbbbbb2]')).toEqual([
+      ['Five days move and a note is needed.', ['aaaaaa1', 'bbbbbb2']],
+    ]);
+  });
+
   it('joins a sentence without a citation to the next one that has it', () => {
     expect(read('Sim. Até 5 dias passam para o outro ano [aaaaaa1].', 'pt')).toEqual([
       ['Sim. Até 5 dias passam para o outro ano.', ['aaaaaa1']],

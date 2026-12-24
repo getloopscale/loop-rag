@@ -92,6 +92,7 @@ export function isRefusal(answer: string): boolean {
 
 const MARKER = String.raw`\[[a-z0-9_]{7,8}\]`;
 const MARKERS_AFTER_STOP = new RegExp(String.raw`([.!?])((?:\s*${MARKER})+)`, 'giu');
+const LINE_OF_MARKERS = new RegExp(String.raw`\s*\n\s*((?:${MARKER}[ \t]*)+)(?=\n|$)`, 'giu');
 const ANY_MARKER = new RegExp(MARKER, 'giu');
 
 /**
@@ -105,7 +106,7 @@ export function claimsOf(answer: string, retrieved: readonly ScoredChunk[], lang
   const sentences = new Intl.Segmenter(language, { granularity: 'sentence' });
   const claims: Claim[] = [];
 
-  for (const line of answer.split('\n')) {
+  for (const line of answer.replace(LINE_OF_MARKERS, ' $1').split('\n')) {
     let pending = '';
     const flush = (): void => {
       const passages = extractCitations(pending, shortIdMap).flatMap((c) => byId.get(c.chunk_id) ?? []);
