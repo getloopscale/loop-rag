@@ -10,6 +10,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 - A collection has a `description`, of up to 2048 characters, in `POST /v1/collections`, `PATCH /v1/collections/:id` and every answer that returns a collection. (#383)
+- `POST /v1/search` finds the documents of a workspace by name and by the words of their text, over every collection, in one request. It calls no model and is not counted as a retrieval in the analytics. It needs Postgres. (getloopscale/loop-console#899)
 - The MCP tool `ask` shows the document name and the cited text of each source, and a refused MCP call shows the error code of the API. (#384)
 
 ### Changed
