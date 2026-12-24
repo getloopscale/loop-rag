@@ -51,8 +51,12 @@ export const refusalFor = (question: string): string => SENTENCE[questionLanguag
 const letters = (text: string): string => text.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
 const SIGNAL = letters(REFUSAL_ANSWER);
 
-/** Whether the model refused. Quotes, spaces and the final period do not matter; any other word does. */
-export const isRefusal = (reply: string): boolean => letters(reply) === SIGNAL;
+/**
+ * Whether the model refused: the reply is the signal, or explains itself and ends with it. In 4,188
+ * measured replies, 69 explained first, and none of them had the right answer. Words after the
+ * signal make it an answer.
+ */
+export const isRefusal = (reply: string): boolean => ` ${letters(reply)}`.endsWith(` ${SIGNAL}`);
 
 /** Whether a reply that is still arriving can end as a refusal, so that nothing of it is shown yet. */
 export const mayBeRefusal = (start: string): boolean => SIGNAL.startsWith(letters(start));

@@ -125,7 +125,7 @@ export async function answerImpl(
       status: 'completed',
       answer: refused ? refusalFor(question) : finalText,
       outcome: refused ? 'no_evidence' : 'answered',
-      citations,
+      citations: refused ? [] : citations,
       retrieved_chunks: chunks,
       ...(confidence !== undefined ? { confidence } : {}),
       ...(usage !== undefined

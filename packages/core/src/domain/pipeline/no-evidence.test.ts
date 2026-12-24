@@ -67,6 +67,19 @@ describe('a question the documents do not answer', () => {
     expect(streamed.done).toMatchObject({ outcome: 'no_evidence' });
   });
 
+  it('is recognized when the model explains itself first', async () => {
+    const pieces = ['The context does not say it [abc1234].', ' ', REFUSAL_ANSWER];
+
+    const whole = await answerImpl(setup(pieces).deps, 'Quantos dias de licença eu tenho?');
+    expect(whole).toMatchObject({ outcome: 'no_evidence', answer: IN_PORTUGUESE, citations: [] });
+
+    // The stream has already shown the explanation, so its text and its citation stay.
+    const streamed = await read(answerStreamImpl(setup(pieces).deps, 'Quantos dias de licença eu tenho?'));
+    expect(streamed.pieces).toEqual(pieces);
+    expect(streamed.citations).toMatchObject({ citations: [{ chunk_id: PASSAGE.id }] });
+    expect(streamed.done).toMatchObject({ outcome: 'no_evidence' });
+  });
+
   it('does not call the model when the search finds nothing', async () => {
     const { deps, llmProvider, grader } = setup(['Made up.'], []);
 

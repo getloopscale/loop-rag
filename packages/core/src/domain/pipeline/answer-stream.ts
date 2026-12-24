@@ -61,7 +61,7 @@ export async function* answerStreamImpl(
     }
   }
   const refused = isRefusal(fullText);
-  if (refused) yield { type: 'delta', text: refusalFor(question) };
+  if (refused && shown === 0) yield { type: 'delta', text: refusalFor(question) };
   else if (shown < fullText.length) yield { type: 'delta', text: fullText.slice(shown) };
 
   // Post-stream: extract citations from accumulated text
