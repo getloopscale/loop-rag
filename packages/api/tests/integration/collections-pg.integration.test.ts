@@ -61,6 +61,16 @@ describeIntegration('PostgresCollectionsRepository — looprag-api integration s
   // instead of inlining beforeEach/afterAll. Removes the dead export.
   setupCleanDb({ beforeEach, afterAll });
 
+  it('keeps the description on create, on an update of the name, and clears it with null', async () => {
+    const app = createApp({ pool: await getPool() });
+    const { id } = await postCollection(app, { name: 'docs', description: 'How we work' });
+    const patch = async (body: object): Promise<unknown> =>
+      (await app.request(`/v1/collections/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+
+    expect(await patch({ name: 'handbook' })).toMatchObject({ name: 'handbook', description: 'How we work' });
+    expect(await patch({ description: null })).toMatchObject({ name: 'handbook', description: null });
+  });
+
   // 1
   it('POST without body returns 201 with id:col_<cuid2>, name:null, default metadata, ISO created_at', async () => {
     const pool = await getPool();

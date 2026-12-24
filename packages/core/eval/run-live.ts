@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
 import { compareToBaseline, parseBaseline, runEvaluation } from '../src/domain/eval/index.js';
-import type { EvalConfig, EvalDataset, EvalReport, MetricThresholds } from '../src/domain/eval/index.js';
+import type { EvalConfig, EvalDataset, EvalReport, MetricThresholds, Regression } from '../src/domain/eval/index.js';
 import type { Retriever } from '../src/domain/retrievers/index.js';
 
 /** Minimal retriever port the live config needs (structural — Retriever satisfies it). */
@@ -78,6 +78,39 @@ export function readBaseline(path: string): EvalReport | null {
 /** Persist a report as the new baseline (pretty JSON — it is committed reproducibility evidence). */
 export function writeBaseline(path: string, report: EvalReport): void {
   writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+}
+
+/** What a run did with the baseline. `passed` is what the process exit code reports. */
+export interface BaselineOutcome {
+  readonly passed: boolean;
+  readonly regressions: readonly Regression[];
+  readonly written: boolean;
+}
+
+/**
+ * Compare a run with the baseline and decide if the run passes.
+ *
+ * The baseline is written only when there is none, or when the caller asks for it. Writing it on
+ * every run turned a drop into the next reference, so the same drop was reported once and never
+ * again. Scores measured at different `k` are not comparable, and comparing them is refused.
+ */
+export function settleBaseline(
+  path: string,
+  report: EvalReport,
+  options: { readonly update: boolean },
+): BaselineOutcome {
+  const prior = readBaseline(path);
+  if (prior === null || options.update) {
+    writeBaseline(path, report);
+    return { passed: true, regressions: [], written: true };
+  }
+  if (prior.k !== report.k) {
+    throw new Error(
+      `the baseline was measured at k=${prior.k} and this run at k=${report.k}: set LOOPRAG_EVAL_K=${prior.k}, or accept the new scores with LOOPRAG_EVAL_UPDATE_BASELINE=1`,
+    );
+  }
+  const regressions = compareToBaseline(report, prior, DEFAULT_THRESHOLDS);
+  return { passed: regressions.length === 0, regressions, written: false };
 }
 
 /**
@@ -153,10 +186,11 @@ async function main(): Promise<void> {
     );
 
     const retriever = createVectorRetriever({ pool, embedder });
-    // #195 — `k` configuravel, default 10. Os numeros publicados de BEIR sao @10; medir
+    // #195 — `k` configuravel, default 10 no primeiro baseline. Os numeros publicados de BEIR sao @10; medir
     // @5 e compara-los com a literatura seria comparacao injusta a nosso favor, porque
     // cortar mais cedo favorece o nDCG quando os acertos estao no topo.
-    const K = Number(process.env['LOOPRAG_EVAL_K'] ?? '10');
+    // Without the variable, a run uses the `k` of its baseline, so the two are comparable.
+    const K = Number(process.env['LOOPRAG_EVAL_K'] ?? readBaseline(baselinePath)?.k ?? '10');
     const dataset = {
       k: K,
       cases: golden.queries.map((q) => ({
@@ -177,14 +211,13 @@ async function main(): Promise<void> {
     };
     const report = await runLiveEvaluation(retriever, dataset, { dataset: DATASET_ID });
 
-    const prior = readBaseline(baselinePath);
-    const regressions = prior ? compareToBaseline(report, prior, DEFAULT_THRESHOLDS) : [];
-    writeBaseline(baselinePath, report);
+    const update = process.env['LOOPRAG_EVAL_UPDATE_BASELINE'] === '1';
+    const outcome = settleBaseline(baselinePath, report, { update });
 
-    process.stdout.write(`${JSON.stringify({ report, regressions, baseline_written: baselinePath }, null, 2)}\n`);
-    if (regressions.length > 0) {
-      // Surfaced, not (yet) a hard gate (Unresolved Question) — but visible + non-zero exit for CI signal.
-      process.stderr.write(`eval regression(s) detected: ${regressions.length}\n`);
+    process.stdout.write(`${JSON.stringify({ report, ...outcome, baseline: baselinePath }, null, 2)}\n`);
+    if (!outcome.passed) {
+      process.stderr.write(`eval regression(s) detected: ${outcome.regressions.length}\n`);
+      process.exitCode = 1;
     }
   } finally {
     await pool.end();

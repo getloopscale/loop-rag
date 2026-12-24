@@ -41,7 +41,7 @@ export class UrlFetchError extends Error {
 }
 
 /** The DNS-pinned fetch primitive; injectable so `fetchPinned` is unit-testable without network. */
-type PinnedFetch = (pinned: PinnedUrl, init: RequestInit | undefined, resolver: DnsResolver | undefined) => Promise<Response>;
+type PinnedFetch = (pinned: PinnedUrl, resolver: DnsResolver | undefined) => Promise<Response>;
 
 export async function fetchPinned(
   pinned: PinnedUrl,
@@ -51,7 +51,7 @@ export async function fetchPinned(
 ): Promise<string> {
   // audit #1: pass the handler's resolver so redirect re-validation uses the
   // same DNS view as the initial assertPublicUrlPinned check.
-  const res = await fetchImpl(pinned, undefined, dnsResolver);
+  const res = await fetchImpl(pinned, dnsResolver);
   if (!res.ok) throw new UrlFetchError('upstream_status', res.status, `upstream returned ${res.status}`);
   const contentLength = res.headers.get('content-length');
   if (contentLength !== null && Number(contentLength) > maxBytes) {

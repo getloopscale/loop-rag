@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { RagClient } from 'looprag';
+import { RagAPIError, type RagClient } from 'looprag';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -169,15 +169,20 @@ describe('registerTools', () => {
     expect(calls['documents.createFromUrl']).toBeUndefined();
   });
 
-  it('create_collection forwards the optional description to the SDK', async () => {
+  it('says the error code of the API, and never what the server wrote beside it (#384)', async () => {
     const { server, tools } = makeFakeServer();
-    const { client, calls } = makeFakeClient();
-    registerTools(server, client);
-    await tools.get('create_collection')!({ name: 'docs', description: 'my docs' });
-    expect((calls['collections.create'] as unknown[])[0]).toMatchObject({
-      name: 'docs',
-      description: 'my docs',
+    const refused = (code: string) => () =>
+      Promise.reject(new RagAPIError(422, { error: code, message: 'token sk-secret was refused' }, undefined));
+    const { client } = makeFakeClient({
+      retrievals: { create: refused('collection_not_found') },
+      connectors: { connect: refused('token sk-secret was refused') },
     });
+    registerTools(server, client);
+
+    const known = await tools.get('retrieve')!({ collection_id: 'col_x', query: 'q' });
+    expect(known).toMatchObject({ isError: true, content: [{ text: 'retrieve failed: API returned HTTP 422 (collection_not_found).' }] });
+    const odd = await tools.get('connect_source')!({ provider: 'notion', collection_id: 'col_1', token: 'sk-secret' });
+    expect(odd).toMatchObject({ isError: true, content: [{ text: 'connect_source failed: API returned HTTP 422.' }] });
   });
 
   it('ingest_document forwards the optional name to the SDK payload', async () => {

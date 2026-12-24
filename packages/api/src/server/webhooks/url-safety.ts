@@ -7,6 +7,8 @@
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { isIP } from 'node:net';
 
+import { createUndiciRawFetch } from '../connectors/pinned-raw-fetch.js';
+
 // ---------- DnsResolver ----------
 
 export interface DnsResolver {
@@ -142,23 +144,31 @@ export async function assertPublicUrlPinned(
  */
 const MAX_REDIRECTS = 5;
 
-/** One pinned request with redirect following DISABLED (audit #1). */
-async function pinnedFetchOnce(pinned: PinnedUrl, init?: RequestInit): Promise<Response> {
-  const reqInit: RequestInit = { ...init, redirect: 'manual' };
-  if (pinned.pinnedIp === undefined) {
-    return fetch(pinned.url.toString(), reqInit);
-  }
-  const pinnedUrl = new URL(pinned.url.toString());
-  const originalHost = pinnedUrl.hostname;
-  pinnedUrl.hostname = pinned.pinnedIp;
-  return fetch(pinnedUrl.toString(), {
-    ...reqInit,
-    headers: {
-      ...(init?.headers as Record<string, string> | undefined),
-      Host: originalHost,
-    },
+/** Large documents on slow servers need longer than a page of the web crawler. */
+const REQUEST_TIMEOUT_MS = 60_000;
+
+/** Statuses that a `Response` accepts only without a body. */
+const NO_BODY: ReadonlySet<number> = new Set([204, 205, 304]);
+
+/** One request to the address that was checked. It does not follow a redirect. */
+export type PinnedRequest = (pinned: PinnedUrl) => Promise<Response>;
+
+/**
+ * The URL keeps its host, and only the connection goes to the pinned address. TLS asks for the
+ * host name and checks the certificate against it, so the address cannot take its place in the URL.
+ */
+const pinnedRequest: PinnedRequest = async ({ url, pinnedIp }) => {
+  const request = createUndiciRawFetch({
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    ...(pinnedIp !== undefined ? { resolve: () => Promise.resolve([{ address: pinnedIp }]) } : {}),
   });
-}
+  const { status, headers, body } = await request(url.toString());
+  const kept = ['content-length', 'content-type', 'location'].flatMap((name): [string, string][] => {
+    const value = headers.get(name);
+    return value === null ? [] : [[name, value]];
+  });
+  return new Response(NO_BODY.has(status) ? null : (body as ReadableStream<Uint8Array> | null), { status, headers: kept });
+};
 
 /**
  * Fetch a URL using a pre-resolved IP to prevent DNS rebinding.
@@ -172,15 +182,16 @@ async function pinnedFetchOnce(pinned: PinnedUrl, init?: RequestInit): Promise<R
  */
 export async function fetchWithPinnedDns(
   pinned: PinnedUrl,
-  init?: RequestInit,
   resolver: DnsResolver = DEFAULT_RESOLVER,
+  send: PinnedRequest = pinnedRequest,
 ): Promise<Response> {
   let current = pinned;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const res = await pinnedFetchOnce(current, init);
+    const res = await send(current);
     if (res.status < 300 || res.status >= 400) return res;
     const location = res.headers.get('location');
     if (location === null || location === '') return res;
+    await res.body?.cancel();
     // Re-validate the redirect target — throws UrlSafetyError when private.
     const nextUrl = new URL(location, current.url);
     current = await assertPublicUrlPinned(nextUrl.toString(), resolver);

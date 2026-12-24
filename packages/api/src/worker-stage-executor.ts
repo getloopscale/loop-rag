@@ -27,6 +27,7 @@ import {
   chunkStage,
   embedStage,
   storeStage,
+  isFolderMarker,
   wikiLinkStage,
   type WikiLinkStageDeps,
   type ChunkedDoc,
@@ -263,7 +264,11 @@ export function buildDefaultStageExecutor(
             sourceUri,
           },
         );
-        const chunked: ChunkedDoc = await chunkStage({ chunker }, parsed);
+        // The marker of an empty folder becomes `ready` with no passages, so no search finds it (#381).
+        const marker = doc.source_type === 'wiki' && isFolderMarker(doc.name);
+        const chunked: ChunkedDoc = marker
+          ? { fragments: [], sourceUri: parsed.sourceUri }
+          : await chunkStage({ chunker }, parsed);
         // F-dom-pipe-NEW-1 absorbed (re-review HIGH): defense-in-depth
         // zero-fragment guard. The handler validates empty body.content
         // at the boundary (handlers/documents.ts), but the chunker
@@ -274,7 +279,7 @@ export function buildDefaultStageExecutor(
         // fake-ready failure mode (status='ready' with 0 chunks/0
         // embeddings) that plan Risk 7 exists to eliminate. The catch
         // block in worker.ts transitions to 'failed' honestly.
-        if (chunked.fragments.length === 0) {
+        if (chunked.fragments.length === 0 && !marker) {
           throw new Error(
             `[worker] parsing produced zero fragments for doc=${doc.id} ` +
               `(input may be empty or whitespace-only); refusing to ` +
@@ -291,6 +296,15 @@ export function buildDefaultStageExecutor(
           throw new Error(
             `[worker] embedding stage requires ctx.chunked (run parsing first)`,
           );
+        }
+        if ((ctx.chunked as ChunkedDoc).fragments.length === 0) {
+          const embedded: EmbeddedDoc = {
+            fragments: [],
+            vectors: [],
+            provider: embedder.provider,
+            model: embedder.model,
+          };
+          return { outputRef: `embedded:${doc.id}:0`, ctx: { ...ctx, embedded } };
         }
         // v9-M3 review F-conc-3 — the ONE stage that makes a metered external call is
         // the ONE stage that can park behind a half-open probe, so it is the one that

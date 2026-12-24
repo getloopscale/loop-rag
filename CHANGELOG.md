@@ -7,6 +7,20 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- A collection has a `description`, of up to 2048 characters, in `POST /v1/collections`, `PATCH /v1/collections/:id` and every answer that returns a collection. (#383)
+- The MCP tool `ask` shows the document name and the cited text of each source, and a refused MCP call shows the error code of the API. (#384)
+
+### Fixed
+
+- `create_collection` of the MCP server and `collections.create` of the SDK accept a `description`. The API answered `422`. (#383)
+
+- `pnpm --filter looprag-core eval:live` exits with an error when a search metric drops, and no longer writes the lower scores over the baseline. `LOOPRAG_EVAL_UPDATE_BASELINE=1` accepts new scores. (#358)
+- The nightly evaluation measures the search with OpenAI embeddings. It ran with the stub embedder, whose vectors carry no meaning, and stayed green without measuring anything. (#358)
+- The hidden page that keeps an empty wiki folder visible is no longer split into passages, so a search does not return it and an answer does not cite it. Markers stored by an older version still have theirs. (#381)
+- `POST /v1/documents/url` and `PUT /v1/documents/:id/url` accept `https://` addresses again. The request asked the server for its IP address and not for its name, so TLS failed and the answer was `502 url_fetch_failed`. (#382)
+
 ## [0.0.0-rc.99] - 2026-12-23
 
 ### Added
