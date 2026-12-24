@@ -32,7 +32,7 @@ export const GROUNDEDNESS_SYSTEM_PROMPT = [
   '',
   'The answer is supported when everything it states is in the facts or follows from them by simple reasoning or arithmetic. Different wording, another language and a shorter text are fine.',
   '',
-  "End with one last line: 'Verdict: yes' if the answer is supported, or 'Verdict: no' if it is not.",
+  "End with one last line: 'Verdict: yes' if the answer is supported, or 'Verdict: no' if it is not. Write this line in English, whatever the language of the answer.",
 ].join('\n');
 
 /** Verbatim CRAG relevance grader prompt (blueprint § T3-a) + an output directive. */
@@ -58,12 +58,16 @@ function parseBinary(text: string): boolean | null {
 }
 
 /**
- * Parse the verdict of a reply that reasons first: the last `Verdict:` line. Words of the
- * reasoning never count, so a reply cut before its verdict has none. A model that skips the
- * format may still answer a lone "yes", or start with "no".
+ * Parse the verdict of a reply that reasons first: the last `Verdict:`, or a last line such as
+ * `Veredicto: no`, because a model that reasons in another language may translate the label.
+ * Words of the reasoning never count, so a reply cut before its verdict has none. A model that
+ * skips the format may still answer a lone "yes", or start with "no".
  */
 function parseVerdict(text: string): boolean | null {
-  const m = [...text.matchAll(/\bverdict\W*(yes|no)\b/gi)].at(-1) ?? /^\W*(yes(?=\W*$)|no\b)/i.exec(text);
+  const m =
+    [...text.matchAll(/\bverdict\W*(yes|no)\b/gi)].at(-1) ??
+    /(?:^|\n)\W*\p{L}+\W*:\W*(yes|no)\W*$/iu.exec(text) ??
+    /^\W*(yes(?=\W*$)|no\b)/i.exec(text);
   if (!m) return null;
   return m[1]!.toLowerCase() === 'yes';
 }

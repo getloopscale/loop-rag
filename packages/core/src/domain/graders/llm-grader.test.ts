@@ -105,6 +105,13 @@ describe('createLlmGrader (M0, ADR D1)', () => {
     expect(await createLlmGrader(rejected.provider).gradeGroundedness('x', [chunk('y')])).toBe(false);
   });
 
+  it('reads the verdict when the model translates its label (#400)', async () => {
+    const rejected = fakeLlm('A regra vale só para o nível 1.\nVeredicto: no');
+    expect(await createLlmGrader(rejected.provider).gradeGroundedness('x', [chunk('y')])).toBe(false);
+    const accepted = fakeLlm('A conta está certa.\n**Veredito: yes**\n');
+    expect(await createLlmGrader(accepted.provider).gradeGroundedness('x', [chunk('y')])).toBe(true);
+  });
+
   it('gives no verdict when the reasoning was cut before it (#400)', async () => {
     const { provider } = fakeLlm('The answer starts with yes, and the facts say');
     await expect(createLlmGrader(provider).gradeGroundedness('x', [chunk('y')])).rejects.toBeInstanceOf(GraderError);
