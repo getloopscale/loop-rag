@@ -22,6 +22,15 @@ export interface GradeOptions {
   workspaceId?: string;
 }
 
+/** Options of the groundedness check. */
+export interface GroundednessOptions extends GradeOptions {
+  /**
+   * What the person asked. An answer may rely on facts of the question, such as a date, and
+   * without it the grader rejects them as unsupported.
+   */
+  question?: string;
+}
+
 export interface Grader {
   /**
    * Binary groundedness verdict: is `answer` supported by `chunks`?
@@ -30,7 +39,7 @@ export interface Grader {
   gradeGroundedness(
     answer: string,
     chunks: readonly ScoredChunk[],
-    opts?: GradeOptions,
+    opts?: GroundednessOptions,
   ): Promise<boolean>;
 
   /**

@@ -173,7 +173,7 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
           claims.push({
             text: claim.text,
             passages: claim.passages.map((p) => p.text),
-            supported: await grader.gradeGroundedness(claim.text, claim.passages),
+            supported: await grader.gradeGroundedness(claim.text, claim.passages, { question: q.question }),
           });
         }
         cases.push({
@@ -209,7 +209,7 @@ export async function judgeLabelledClaims(judge: LlmProvider, labels: readonly R
     if (!label.labelled_by) throw new Error(`the label ${label.language}/${label.id} does not say who gave it`);
     readers.add(label.labelled_by);
   }
-  const verdicts = await Promise.all(read.map((label) => grader.gradeGroundedness(label.claim, asPassages(label.passages))));
+  const verdicts = await Promise.all(read.map((label) => grader.gradeGroundedness(label.claim, asPassages(label.passages), { question: label.question })));
   read.forEach((label, i) => {
     const verdict = verdicts[i]!;
     pairs.push({ judge: verdict, reader: label.supported === true });

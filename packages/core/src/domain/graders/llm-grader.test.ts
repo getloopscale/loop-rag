@@ -89,6 +89,27 @@ describe('createLlmGrader (M0, ADR D1)', () => {
     expect(last().signal).toBe(ac.signal);
   });
 
+  it('gives the grader the question, which holds facts the answer relies on (#400)', async () => {
+    const { provider, last } = fakeLlm('Verdict: yes');
+    const g = createLlmGrader(provider);
+    await g.gradeGroundedness('On 10 June.', [chunk('Reports are paid on the 10th day of the following month.')], {
+      question: 'My report was approved on 20 May. When am I paid?',
+    });
+    expect(last().messages[1]?.content).toContain('My report was approved on 20 May. When am I paid?');
+  });
+
+  it('reads the verdict after the reasoning, and not a yes or no inside it (#400)', async () => {
+    const accepted = fakeLlm('No discount applies on Saturday, and the answer says so.\nVerdict: yes');
+    expect(await createLlmGrader(accepted.provider).gradeGroundedness('x', [chunk('y')])).toBe(true);
+    const rejected = fakeLlm('Yes, the price is in the facts. The total is wrong.\n**Verdict:** no');
+    expect(await createLlmGrader(rejected.provider).gradeGroundedness('x', [chunk('y')])).toBe(false);
+  });
+
+  it('gives no verdict when the reasoning was cut before it (#400)', async () => {
+    const { provider } = fakeLlm('The answer starts with yes, and the facts say');
+    await expect(createLlmGrader(provider).gradeGroundedness('x', [chunk('y')])).rejects.toBeInstanceOf(GraderError);
+  });
+
   it('threads the tenant on BOTH grader calls (review F-wire-3)', async () => {
     // The grader shares the LLM provider with the main completion, but resolved the
     // circuit key WITHOUT a tenant — so grading ran on the shared `openai:__unknown__`

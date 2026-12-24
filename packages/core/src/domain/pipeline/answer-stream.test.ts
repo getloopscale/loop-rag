@@ -143,6 +143,13 @@ describe('answerStreamImpl self-check (M0)', () => {
     expect(done.confidence).toBe('high');
   });
 
+  it('gives the question to the grader (#400)', async () => {
+    const gradeGroundedness = vi.fn().mockResolvedValue(true);
+    const deps = makeDeps({ grader: { gradeGroundedness, gradeRelevance: () => Promise.resolve(true) } });
+    await collectDeltas(answerStreamImpl(deps, 'When am I paid?', { self_check: true }));
+    expect(gradeGroundedness.mock.calls[0]?.[2]).toMatchObject({ question: 'When am I paid?' });
+  });
+
   it('test_stream_self_check_ungrounded_done_confidence_low', async () => {
     const deps = makeDeps({ grader: createStubGrader({ grounded: false }) });
     const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));

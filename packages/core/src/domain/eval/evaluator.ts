@@ -109,7 +109,7 @@ async function scoreConfig(
         // therefore no workspace in scope. It resolves the shared `openai:__unknown__`
         // circuit, which is the honest key for traffic that belongs to no tenant. Stated
         // here rather than left silent, so the omission is a decision and not an oversight.
-        const grounded = await deps.grader.gradeGroundedness(answer, chunks);
+        const grounded = await deps.grader.gradeGroundedness(answer, chunks, { question: evalCase.question });
         flat.faithfulnesses.push(grounded);
         bucket.faithfulnesses.push(grounded);
       }

@@ -2,24 +2,38 @@
  * LLM-backed groundedness grader (M0, ADR D1).
  *
  * Reuses the existing `LlmProvider.generate()` (no port expansion, zero new
- * deps): asks the LLM the verbatim Self-RAG groundedness question and parses a
- * binary yes/no from the reply. An ungradeable reply raises `GraderError` (the
- * caller fail-softs per ADR D3).
- *
- * Prompt adopted verbatim from the discovery blueprint § T3-b
- * (.claude/knowledge-base/references/langgraph/examples/rag/langgraph_self_rag.ipynb).
+ * deps) and parses a binary yes/no from the reply. An ungradeable reply raises
+ * `GraderError` (the caller fail-softs per ADR D3).
  */
 import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import type { GenerateOptions, LlmProvider, Message } from '../llm-providers/types.js';
 
-import { GraderError, type GradeOptions, type Grader } from './types.js';
+import { GraderError, type GradeOptions, type Grader, type GroundednessOptions } from './types.js';
 
-/** Verbatim groundedness grader prompt (blueprint § T3-b) + an output directive. */
-export const GROUNDEDNESS_SYSTEM_PROMPT =
-  'You are a grader assessing whether an LLM generation is grounded in / supported by a set of retrieved facts. ' +
-  "Give a binary score 'yes' or 'no'. 'Yes' means that the answer is grounded in / supported by the set of facts. " +
-  "Respond with only the single word 'yes' or 'no'.";
+/**
+ * The grader reasons before the verdict. Asked for one word, it accepted answers with a wrong
+ * conclusion next to a true quote. `eval:judge` measures a change to this text.
+ */
+export const GROUNDEDNESS_SYSTEM_PROMPT = [
+  'You check whether an answer is supported by a set of facts. The facts are the only source about the subject.',
+  'The question, when there is one, tells the situation of the person who asks. Take what it says about that person as true, and nothing else from it.',
+  '',
+  'Work in this order, in a few short lines:',
+  '1. Quote the rule or value in the facts that decides the question, with every condition it has: who, when, how much, in which case.',
+  '2. Apply it to the situation yourself, before you look at the conclusion of the answer. Do each calculation and each comparison of numbers or dates step by step.',
+  '3. Compare your result with the answer: its conclusion (yes or no, the amount, the date) and every other statement in it.',
+  '',
+  'The answer is not supported when any of these is true:',
+  '- its conclusion differs from your result, even if it quotes the right rule;',
+  '- it contradicts itself;',
+  '- it states as general something the facts limit to a case, or leaves out a condition that changes the meaning;',
+  '- it states something that the facts and the question do not say and that does not follow from them.',
+  '',
+  'The answer is supported when everything it states is in the facts or follows from them by simple reasoning or arithmetic. Different wording, another language and a shorter text are fine.',
+  '',
+  "End with one last line: 'Verdict: yes' if the answer is supported, or 'Verdict: no' if it is not.",
+].join('\n');
 
 /** Verbatim CRAG relevance grader prompt (blueprint § T3-a) + an output directive. */
 export const RELEVANCE_SYSTEM_PROMPT =
@@ -40,6 +54,17 @@ function facts(chunks: readonly ScoredChunk[]): string {
 function parseBinary(text: string): boolean | null {
   const m = /^\W*(yes|no)\b/i.exec(text) ?? /\b(yes|no)\b/i.exec(text);
   if (m === null) return null;
+  return m[1]!.toLowerCase() === 'yes';
+}
+
+/**
+ * Parse the verdict of a reply that reasons first: the last `Verdict:` line. Words of the
+ * reasoning never count, so a reply cut before its verdict has none. A model that skips the
+ * format may still answer a lone "yes", or start with "no".
+ */
+function parseVerdict(text: string): boolean | null {
+  const m = [...text.matchAll(/\bverdict\W*(yes|no)\b/gi)].at(-1) ?? /^\W*(yes(?=\W*$)|no\b)/i.exec(text);
+  if (!m) return null;
   return m[1]!.toLowerCase() === 'yes';
 }
 
@@ -104,7 +129,7 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
     async gradeGroundedness(
       answer: string,
       chunks: readonly ScoredChunk[],
-      opts: GradeOptions = {},
+      opts: GroundednessOptions = {},
     ): Promise<boolean> {
       // EC: an answer cannot be grounded in an empty fact set — no LLM call.
       if (chunks.length === 0) return false;
@@ -113,13 +138,16 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
         { role: 'system', content: GROUNDEDNESS_SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `Set of facts:\n\n${facts(chunks)}\n\nLLM generation: ${answer}`,
+          content:
+            `Facts:\n\n${facts(chunks)}\n\n` +
+            (opts.question !== undefined ? `Question: ${opts.question}\n\n` : '') +
+            `Answer: ${answer}`,
         },
       ];
       const result = await llmProvider.generate(messages, generateOptsFrom(opts));
-      const verdict = parseBinary(result.text);
+      const verdict = parseVerdict(result.text);
       if (verdict === null) {
-        throw new GraderError(`ungradeable grader reply: ${result.text.slice(0, 80)}`);
+        throw new GraderError(`ungradeable grader reply: ${result.text.slice(-80)}`);
       }
       return verdict;
     },
