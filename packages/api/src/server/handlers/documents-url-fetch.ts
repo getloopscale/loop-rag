@@ -9,7 +9,7 @@
  * (`POST /v1/documents/url`, `PUT /v1/documents/:id/url`) share.
  */
 import type { Context } from 'hono';
-import { htmlToMarkdown } from 'looprag-core/loaders';
+import { htmlToMarkdown, LoaderError } from 'looprag-core/loaders';
 
 import { createJsonLogger } from '../shared/logger.js';
 import {
@@ -75,14 +75,24 @@ export async function fetchPinned(
   // audit #1: pass the handler's resolver so redirect re-validation uses the
   // same DNS view as the initial assertPublicUrlPinned check.
   const res = await fetchImpl(pinned, dnsResolver);
-  if (!res.ok) throw new UrlFetchError('upstream_status', res.status, `upstream returned ${res.status}`);
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new UrlFetchError('upstream_status', res.status, `upstream returned ${res.status}`);
+  }
   const contentLength = res.headers.get('content-length');
   if (contentLength !== null && Number(contentLength) > maxBytes) {
+    await res.body?.cancel();
     throw new UrlFetchError('too_large', undefined, `body exceeds ${maxBytes} bytes`);
   }
   const text = await readText(res, maxBytes);
   const isHtml = /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(res.headers.get('content-type') ?? '');
-  return isHtml ? htmlToMarkdown(text, { page: true }) : text;
+  if (!isHtml) return text;
+  try {
+    return htmlToMarkdown(text, { page: true });
+  } catch (err) {
+    if (err instanceof LoaderError) throw new UrlFetchError('too_large', undefined, err.message);
+    throw err;
+  }
 }
 
 /**

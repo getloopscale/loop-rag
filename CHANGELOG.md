@@ -18,7 +18,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Changed
 
 - The limit of requests per minute is 300 for each caller, and 60 for the requests that call a model, counted apart. It was 60 for both together. A deployment that sets `LOOPRAG_RATE_LIMIT_RPM` keeps its number. The count is in Postgres, so several API processes share it, and it needs the migration `0030_rate_limit_counts`. (#351)
-- Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. A row repeats at most 100 characters of a name, and a file whose repeated names would outgrow it many times has them only in its first rows. (#361)
+- Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. A row repeats at most 100 characters of a name, and the names of one file add at most 20 million characters. (#361)
 - An answer states the rule it relies on before the conclusion, so it is longer than before when the question describes a case. (#387)
 
 ### Removed
@@ -28,7 +28,7 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Fixed
 
 - An uploaded Markdown file is stored as it was written, with its headings, lists and tables. It became flat text, with the items of a list joined into one word. (#361)
-- HTML is stored as Markdown, from an upload, an address or a source. Headings, lists, tables and code keep their marks. A page fetched by address was stored with its tags and scripts, and pages from an address or a website source now leave out menus, sidebars and footers. Documents already stored change when they are sent again, and pages of a source on its next sync. An HTML that would need far more work than its size keeps its words without the structure, so it cannot stop the API. (#361)
+- HTML is stored as Markdown, from an upload, an address or a source. Headings, lists, tables and code keep their marks. A page fetched by address was stored with its tags and scripts, and pages from an address or a website source now leave out menus, sidebars and footers. Documents already stored change when they are sent again, and pages of a source on its next sync. An HTML that would need far more work than its size keeps its words without the structure, so it cannot stop the API. One with more than a million elements is refused. (#361)
 - `create_collection` of the MCP server and `collections.create` of the SDK accept a `description`. The API answered `422`. (#383)
 - A question that needs a rule of the documents applied to a case is answered. "My trip ended five weeks ago, can I still send the report?" was often refused, or answered wrong, with the 30-day rule among the passages found. (#387)
 - An answer with a calculation cites the passage its numbers come from. (#388)

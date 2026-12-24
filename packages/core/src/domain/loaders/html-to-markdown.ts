@@ -1,6 +1,4 @@
-import type { Element, Nodes } from 'hast';
-import rehypeParse from 'rehype-parse';
-import { unified } from 'unified';
+import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes, type TreeAdapter } from 'parse5';
 
 import type { LoadOptions, LoadedChunk, Loader } from './types.js';
 import { LoaderError } from './types.js';
@@ -25,7 +23,7 @@ const MAX_REPEATED = 1_000_000;
  * it. Quotations inside quotations, or a table with one wide row, can ask for hundreds of times more.
  */
 const WORK_PER_CHARACTER = 8;
-const MIN_WORK = 1_000_000;
+const MIN_WORK = 10_000_000;
 
 class TooMuchWork extends Error {}
 
@@ -37,6 +35,36 @@ class Budget {
     this.left -= amount;
     if (this.left < 0) throw new TooMuchWork();
   }
+}
+
+type Nodes = DefaultTreeAdapterTypes.Node;
+type Element = DefaultTreeAdapterTypes.Element;
+
+/** A page of 10 MB has some hundreds of thousands. Each one takes memory, whatever its text. */
+const MAX_NODES = 1_000_000;
+/** The parser looks through the open elements at each tag. Browsers stop at 512. */
+const MAX_OPEN = 5_000;
+
+/**
+ * The tree of the HTML. It uses `parse5` with no wrapper, because the wrappers also keep the position
+ * of each node in the file, and finding it took minutes in a file with many lines.
+ */
+function parseHtml(html: string): Nodes {
+  let nodes = 0;
+  let open = 0;
+  const refuseIf = (tooMany: boolean): void => {
+    if (tooMany) throw new LoaderError('The HTML has too many elements', undefined, { length: html.length });
+  };
+  const treeAdapter: TreeAdapter<DefaultTreeAdapterTypes.DefaultTreeAdapterMap> = {
+    ...defaultTreeAdapter,
+    createElement: (...args) => {
+      refuseIf((nodes += 1) > MAX_NODES);
+      return defaultTreeAdapter.createElement(...args);
+    },
+    onItemPush: () => refuseIf((open += 1) > MAX_OPEN),
+    onItemPop: () => void (open -= 1),
+  };
+  return parse(html, { treeAdapter, scriptingEnabled: false });
 }
 
 interface Context {
@@ -97,16 +125,18 @@ class Writer {
   }
 }
 
-const childrenOf = (node: Nodes): readonly Nodes[] => ('children' in node ? node.children : []);
-const isElement = (node: Nodes, ...names: string[]): node is Element =>
-  node.type === 'element' && names.includes(node.tagName);
+const childrenOf = (node: Nodes): readonly Nodes[] => ('childNodes' in node ? node.childNodes : []);
+const isAnyElement = (node: Nodes): node is Element => 'tagName' in node;
+const isElement = (node: Nodes, ...names: string[]): node is Element => isAnyElement(node) && names.includes(node.tagName);
+const isText = (node: Nodes): node is DefaultTreeAdapterTypes.TextNode => node.nodeName === '#text';
+const attribute = (el: Element, name: string): string | undefined => el.attrs.find((a) => a.name === name)?.value;
 
 /** The first element that passes, no deeper than what is read as structure. */
 function find(node: Nodes, test: (el: Element) => boolean, budget?: Budget, depth = 0): Element | undefined {
   if (depth > MAX_DEPTH) return undefined;
   for (const child of childrenOf(node)) {
     budget?.spend(1);
-    if (child.type !== 'element') continue;
+    if (!isAnyElement(child)) continue;
     const found = test(child) ? child : find(child, test, budget, depth + 1);
     if (found) return found;
   }
@@ -118,9 +148,9 @@ function flatText(node: Nodes, separator: string): string {
   const out: string[] = [];
   const stack: Nodes[] = [node];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-    if (next.type === 'text') out.push(next.value);
-    if (next.type === 'element' && next.tagName === 'br') out.push('\n');
-    if (next.type === 'element' && NO_TEXT.has(next.tagName)) continue;
+    if (isText(next)) out.push(next.value);
+    if (isElement(next, 'br')) out.push('\n');
+    if (isAnyElement(next) && NO_TEXT.has(next.tagName)) continue;
     for (const child of [...childrenOf(next)].reverse()) stack.push(child);
   }
   return out.join(separator);
@@ -133,8 +163,8 @@ const under = (text: string, first: string, rest: string): string =>
 function isLeftOut(el: Element, { page, main, budget }: Context): boolean {
   if (NO_TEXT.has(el.tagName)) return true;
   if (!page) return false;
-  if (el.properties['hidden'] === true) return true;
-  if (!AROUND_THE_TEXT.has(el.tagName) && el.properties['role'] !== 'navigation') return false;
+  if (attribute(el, 'hidden') !== undefined) return true;
+  if (!AROUND_THE_TEXT.has(el.tagName) && attribute(el, 'role') !== 'navigation') return false;
   // Inside the main part, a header or an aside is content.
   if (main && (el.tagName === 'header' || el.tagName === 'aside')) return false;
   return find(el, (inner) => inner.tagName === 'h1', budget) === undefined;
@@ -152,10 +182,10 @@ function writeChildren(node: Nodes, writer: Writer, context: Context): void {
 }
 
 function writeList(list: Element, writer: Writer, context: Context): void {
-  const start = Number(list.properties['start'] ?? 1);
+  const start = Number(attribute(list, 'start') ?? 1);
   let number = list.tagName === 'ol' && Number.isInteger(start) ? start : undefined;
   writer.break(context.inItem ? 1 : 2);
-  for (const child of list.children) {
+  for (const child of list.childNodes) {
     // A list straight inside another one belongs to the item before it.
     const isList = isElement(child, 'ul', 'ol');
     const item = new Writer(context.budget);
@@ -172,23 +202,23 @@ function writeList(list: Element, writer: Writer, context: Context): void {
 
 /** The rows of a table, and not those of a table inside it. */
 function rowsOf(table: Element): Element[][] {
-  const sections = table.children.flatMap((c) => (isElement(c, 'thead', 'tbody', 'tfoot') ? c.children : [c]));
+  const sections = table.childNodes.flatMap((c) => (isElement(c, 'thead', 'tbody', 'tfoot') ? c.childNodes : [c]));
   return sections
     .filter((row): row is Element => isElement(row, 'tr'))
-    .map((row) => row.children.filter((c): c is Element => isElement(c, 'td', 'th')));
+    .map((row) => row.childNodes.filter((c): c is Element => isElement(c, 'td', 'th')));
 }
 
 /** A table that places things on the page, as in e-mails, and has no rows of data. */
 function isLayoutTable(table: Element, rows: readonly Element[][], budget: Budget): boolean {
-  const role = table.properties['role'];
+  const role = attribute(table, 'role');
   if (role === 'presentation' || role === 'none') return true;
   if (rows.some((row) => row.some((cell) => cell.tagName === 'th'))) return false;
   if (find(table, (el) => el.tagName === 'table', budget)) return true;
   return rows.filter((row) => row.length > 1).length < 2;
 }
 
-function span(cell: Element, name: 'colSpan' | 'rowSpan'): number {
-  const value = Number(cell.properties[name] ?? 1);
+function span(cell: Element, name: 'colspan' | 'rowspan'): number {
+  const value = Number(attribute(cell, name) ?? 1);
   return Number.isInteger(value) && value > 0 ? value : 1;
 }
 
@@ -215,10 +245,10 @@ function writeTable(table: Element, rows: readonly Element[][], writer: Writer, 
       // Split and not matched: a pattern for the spaces around a line takes minutes on a long run of them.
       const lines = render(cell, context).split('\n').map((line) => line.trim());
       const text = lines.filter((line) => line !== '').join(' ').replaceAll('|', '\\|');
-      const below = span(cell, 'rowSpan') - 1;
+      const below = span(cell, 'rowspan') - 1;
       if (below > 0 && cells.length < MAX_COLUMNS) spanning.set(cells.length, { text, rows: below });
       cells.push(text);
-      const across = Math.min(span(cell, 'colSpan'), MAX_COLUMNS);
+      const across = Math.min(span(cell, 'colspan'), MAX_COLUMNS);
       budget.spend(across);
       for (let i = across; i > 1; i--) cells.push('');
     }
@@ -237,8 +267,8 @@ function writeTable(table: Element, rows: readonly Element[][], writer: Writer, 
 function writePre(pre: Element, writer: Writer): void {
   const code = flatText(pre, '').replace(/^\n+/, '').trimEnd();
   if (code === '') return;
-  const classes = [pre, find(pre, (el) => el.tagName === 'code')].flatMap((el) => el?.properties['className'] ?? []);
-  const language = classes.map(String).find((name) => name.startsWith('language-'))?.slice('language-'.length) ?? '';
+  const classes = [pre, find(pre, (el) => el.tagName === 'code')].flatMap((el) => (el && attribute(el, 'class')?.split(/\s+/)) ?? []);
+  const language = classes.find((name) => name.startsWith('language-'))?.slice('language-'.length) ?? '';
   const longestRun = (code.match(/`+/g) ?? []).reduce((most, run) => Math.max(most, run.length), 2);
   const fence = '`'.repeat(longestRun + 1);
   writer.block(`${fence}${language}\n${code}\n${fence}`);
@@ -247,15 +277,15 @@ function writePre(pre: Element, writer: Writer): void {
 function writeLink(link: Element, writer: Writer, context: Context): void {
   const before = writer.size;
   writeChildren(link, writer, context);
-  const href = link.properties['href'];
+  const href = attribute(link, 'href');
   // The addresses in a page are mostly its own menus and would bury the text in a passage.
-  if (context.page || writer.size === before || typeof href !== 'string' || !/^(https?|mailto):/i.test(href)) return;
+  if (context.page || writer.size === before || href === undefined || !/^(https?|mailto):/i.test(href)) return;
   if (flatText(link, '').trim() !== href) writer.text(` (${href})`);
 }
 
 function write(node: Nodes, writer: Writer, context: Context): void {
-  if (node.type === 'text') writer.text(node.value);
-  if (node.type !== 'element' || isLeftOut(node, context)) return;
+  if (isText(node)) writer.text(node.value);
+  if (!isAnyElement(node) || isLeftOut(node, context)) return;
   if (context.depth > MAX_DEPTH) {
     writer.text(flatText(node, ' '));
     return;
@@ -293,8 +323,8 @@ function write(node: Nodes, writer: Writer, context: Context): void {
       return;
     case 'img': {
       // The address of an image, or its bytes, are not text. Its description is.
-      const alt = node.properties['alt'];
-      if (typeof alt === 'string') writer.text(alt);
+      const alt = attribute(node, 'alt');
+      if (alt !== undefined) writer.text(alt);
       return;
     }
     case 'table': {
@@ -319,16 +349,16 @@ function write(node: Nodes, writer: Writer, context: Context): void {
  * that someone uploaded keeps them, because there they may be part of the document.
  *
  * An HTML made to need far more work than its size keeps its words and loses its structure, so it
- * cannot stop the process or fill its memory.
+ * cannot stop the process or fill its memory. One with too many elements throws a `LoaderError`.
  *
  * It is written here because `rehype-remark` took five times as long on a file of 5 MB, and this runs
  * in the process that answers the API.
  */
 export function htmlToMarkdown(html: string, options: { page?: boolean } = {}): string {
-  const root = unified().use(rehypeParse).parse(html);
+  const root = parseHtml(html);
   const budget = new Budget(html.length * WORK_PER_CHARACTER + MIN_WORK);
   const whole: Context = { budget, depth: 0, page: false, main: false, inItem: false };
-  const main = options.page === true ? find(root, (el) => el.tagName === 'main' || el.properties['role'] === 'main') : undefined;
+  const main = options.page === true ? find(root, (el) => el.tagName === 'main' || attribute(el, 'role') === 'main') : undefined;
   let text = '';
   try {
     if (options.page === true) text = render(main ?? root, { ...whole, page: true, main: main !== undefined });

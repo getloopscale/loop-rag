@@ -62,6 +62,12 @@ describe('what a fetched page leaves in the document', () => {
     await expect(fetchPage(type, html)).resolves.toBe('# Férias\n\n30 dias.');
   });
 
+  it('is refused as too large when the page has too many elements', async () => {
+    const page = '<b><i><p>'.repeat(200_000);
+    const response = async () => fakeResponse({ contentType: 'text/html', body: page });
+    await expect(fetchPinned(PINNED, 10_000_000, undefined, response)).rejects.toMatchObject({ kind: 'too_large' });
+  });
+
   it('is the same text for anything else', async () => {
     await expect(fetchPage('text/plain', '<b>literal</b>')).resolves.toBe('<b>literal</b>');
   });

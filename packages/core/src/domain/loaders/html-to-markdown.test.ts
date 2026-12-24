@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createHtmlMarkdownLoader, htmlToMarkdown } from './html-to-markdown.js';
+import { LoaderError } from './types.js';
 
 describe('htmlToMarkdown', () => {
   it('keeps headings, lists and paragraphs apart', () => {
@@ -55,12 +56,32 @@ describe('htmlToMarkdown', () => {
   it.each([
     ['quotations', '<blockquote>'.repeat(290) + '<p>word</p>'.repeat(3_000)],
     ['lists', '<ul><li>'.repeat(145) + '<p>word</p>'.repeat(10_000)],
-    ['cells that span columns', `<table><tr><th>word</th></tr>${'<tr><td colspan=100>v</td></tr>'.repeat(20_000)}</table>`],
-    ['short rows under a wide one', `<table><tr>${'<th>word</th>'.repeat(100)}</tr>${'<tr><td>v'.repeat(50_000)}</table>`],
+    ['cells that span columns', `<table><tr><th>word</th></tr>${'<tr><td colspan=100>v</td></tr>'.repeat(80_000)}</table>`],
+    ['short rows under a wide one', `<table><tr>${'<th>word</th>'.repeat(100)}</tr>${'<tr><td>v'.repeat(60_000)}</table>`],
   ])('does not let %s make a small file huge', (_name, html) => {
     const text = htmlToMarkdown(html);
-    expect(text.length).toBeLessThan(html.length * 8 + 1_000_000);
+    expect(text.length).toBeLessThan(html.length);
     expect(text).toContain('word');
+  });
+
+  it('keeps the quotation marks of a long thread of e-mail', () => {
+    const reply = '<p>Some words that a person wrote in this reply.</p>'.repeat(100);
+    const html = `<blockquote>${reply}`.repeat(30);
+    expect(htmlToMarkdown(html).split('\n').at(-1)).toMatch(/^(> ){30}Some words/);
+  });
+
+  it('reads many lines in little time', () => {
+    const start = performance.now();
+    expect(htmlToMarkdown(`<pre>a${'\n'.repeat(1_000_000)}b</pre>`)).toContain('b');
+    expect(htmlToMarkdown('<p>word</p>\n'.repeat(100_000))).toContain('word');
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
+  it.each([
+    ['elements', '<b><i><p>'.repeat(200_000)],
+    ['open elements', '<div>'.repeat(20_000)],
+  ])('refuses a file with too many %s before it fills the memory', (_name, html) => {
+    expect(() => htmlToMarkdown(html)).toThrow(LoaderError);
   });
 
   it('is not stopped by a cell with a long run of spaces', () => {
