@@ -22,7 +22,7 @@ import type {
 const REQUIRED_DEPS = ['pool', 'loader', 'chunker', 'embedder', 'retriever', 'llmProvider'] as const;
 
 export function createAnswerPipeline(deps: PipelineDeps): Pipeline {
-  // Eager validation (Inquebrável Rule 8) — fail-fast at construction
+  // Eager validation (Unbreakable Rule 8): fail-fast at construction
   for (const key of REQUIRED_DEPS) {
     if (!deps[key]) {
       throw new PipelineError(

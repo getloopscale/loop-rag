@@ -56,7 +56,7 @@ export interface VectorRetrieverOptions {
 }
 
 /** Domain error raised by retrievers for fail-fast scenarios
- * (Inquebrável Rule 8). Mirrors `LoaderError` + `ChunkerError` +
+ * (Unbreakable Rule 8). Mirrors `LoaderError` + `ChunkerError` +
  * `EmbedderError` shape — message + cause + structured context — so
  * downstream observers can reconstruct what happened without re-running
  * the retriever.

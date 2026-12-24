@@ -26,30 +26,30 @@ export async function getPool(): Promise<Pool> {
     }
     _verified = true;
   }
-    // O lock de lane e tomado AQUI, na unica porta que todo teste de integracao
-    // atravessa — e nao em `truncateAll`. Motivo medido (#105/#146): tres arquivos
-    // fazem `TRUNCATE` cru sem passar por `truncateAll`, um deles em `workspaces`,
-    // e foi exatamente ele que continuou quebrando `collections` da outra lane
-    // depois que o lock so cobria `truncateAll`. Uma guarda que depende de cada
-    // autor lembrar de chama-la nao e uma guarda — e a mesma falha de meia-guarda
-    // fechada na #131.
+    // The lane lock is taken HERE, at the only door every integration test goes
+    // through, and not in `truncateAll`. Measured reason (#105/#146): three files
+    // run a raw `TRUNCATE` without going through `truncateAll`, one of them on `workspaces`,
+    // and it was exactly that one that kept breaking the other lane's `collections`
+    // after the lock only covered `truncateAll`. A guard that depends on each
+    // author remembering to call it is not a guard. It is the same half-guard failure
+    // closed in #131.
     await acquireLaneLock(_pool);
   return _pool;
 }
 
 /**
- * Lock consultivo que serializa uma LANE de integração inteira contra as outras (#105,
- * #146). `fileParallelism: false` serializa arquivos dentro de uma lane; nada serializa
- * `core` contra `api`, que compartilham este banco. Medido em 2026-07-28, com as duas
- * lanes forçadas simultâneas: 30 falhas em core, 21 em api, 7 delas SQLSTATE 23503 —
- * TRUNCATE de uma lane aterrissando no meio do seed da outra.
+ * Advisory lock that serialises a whole integration LANE against the others (#105,
+ * #146). `fileParallelism: false` serialises files inside a lane; nothing serialises
+ * `core` against `api`, which share this database. Measured on 2026-07-28, with both
+ * lanes forced to run simultaneously: 30 failures in core, 21 in api, 7 of them SQLSTATE
+ * 23503, a TRUNCATE from one lane landing in the middle of the other's seed.
  *
- * O CI passa hoje porque `pnpm -r` ordena por dependência e api depende de core. Isso é
- * proteção ACIDENTAL: some no dia em que essa dependência mudar. A exclusão pertence ao
- * recurso disputado — o banco — e não ao executor de testes.
+ * CI passes today because `pnpm -r` orders by dependency and api depends on core. That is
+ * ACCIDENTAL protection: it vanishes the day that dependency changes. The exclusion belongs
+ * to the contended resource (the database) and not to the test runner.
  *
- * Forma de dois inteiros (não o bigint) porque `pg_locks` expõe `classid`/`objid`
- * diretamente assim, e o teste de contrato precisa poder AFIRMAR que o lock existe.
+ * Two-integer form (not the bigint) because `pg_locks` exposes `classid`/`objid`
+ * directly that way, and the contract test needs to be able to ASSERT that the lock exists.
  */
 export const LANE_LOCK_CLASS = 7203;
 export const LANE_LOCK_OBJ = 1990;
@@ -57,13 +57,13 @@ export const LANE_LOCK_OBJ = 1990;
 let _lockClient: PoolClient | undefined;
 
 /**
- * Toma o lock uma vez por processo e o mantém até `closePool()`. Idempotente.
+ * Takes the lock once per process and holds it until `closePool()`. Idempotent.
  *
- * Bloqueia enquanto a outra lane roda — é o ponto inteiro. Por isso `hookTimeout` nas
- * configs de integração acomoda a espera: um hook que espera acesso exclusivo ao banco
- * está trabalhando, não travado.
+ * Blocks while the other lane runs, which is the whole point. That is why `hookTimeout` in the
+ * integration configs accommodates the wait: a hook waiting for exclusive access to the
+ * database is working, not hung.
  *
- * Locks consultivos são de sessão: se este processo morrer, o servidor libera sozinho.
+ * Advisory locks are session-scoped: if this process dies, the server releases it on its own.
  */
 async function acquireLaneLock(pool: Pool): Promise<void> {
   if (_lockClient !== undefined) return;
@@ -81,9 +81,9 @@ async function releaseLaneLock(): Promise<void> {
   const client = _lockClient;
   if (client === undefined) return;
   _lockClient = undefined;
-  // A conexão volta ao pool VIVA, então a sessão sobrevive e o lock com ela — o unlock
-  // explícito é obrigatório, não zelo. `release(true)` a destruiria como rede de
-  // segurança, mas destruir conexão a cada arquivo desperdiça o pool.
+  // The connection goes back to the pool ALIVE, so the session survives and the lock with it:
+  // the explicit unlock is mandatory, not zeal. `release(true)` would destroy it as a safety
+  // net, but destroying a connection on every file wastes the pool.
   try {
     await client.query('SELECT pg_advisory_unlock($1, $2)', [LANE_LOCK_CLASS, LANE_LOCK_OBJ]);
   } finally {
@@ -92,26 +92,26 @@ async function releaseLaneLock(): Promise<void> {
 }
 
 /**
- * Restaura as linhas que as MIGRACOES estabelecem como invariante do schema, e que
- * `TRUNCATE` apaga junto com os dados de teste (#105/#146, segundo defeito).
+ * Restores the rows that the MIGRATIONS establish as a schema invariant, and that
+ * `TRUNCATE` deletes along with the test data (#105/#146, second defect).
  *
  *   0003_workspace_isolation.sql  workspaces('default')  +  collections.workspace_id
  *                                 DEFAULT 'default' NOT NULL
  *   0004_workspace_members.sql    users('default-owner') +  workspace_users(default,…)
  *
- * `members-pg.integration.test.ts` trunca `workspaces` para testar a logica de membros e
- * re-semeia apenas as SUAS proprias workspaces. A linha 'default' ficava destruida — e
- * como `collections.workspace_id` cai nela por DEFAULT, todo `INSERT INTO collections`
- * sem workspace explicito passava a violar FK. Medido: rodar a lane da api ANTES da de
- * core quebra `schema-introspection` mesmo SEM concorrencia alguma. Nao era corrida; era
- * dano que sobrevive ao lock.
+ * `members-pg.integration.test.ts` truncates `workspaces` to test the membership logic and
+ * re-seeds only ITS OWN workspaces. The 'default' row was left destroyed, and since
+ * `collections.workspace_id` falls into it by DEFAULT, every `INSERT INTO collections`
+ * without an explicit workspace started violating the FK. Measured: running the api lane
+ * BEFORE the core one breaks `schema-introspection` even with NO concurrency at all. It was
+ * not a race; it was damage that outlives the lock.
  *
- * Chamado de `truncateAll` em vez de consertado dentro de `members-pg` de proposito: um
- * conserto local depende de todo autor futuro lembrar de restaurar o que truncou. Aqui a
- * baseline volta sozinha no proximo `beforeEach`, venha o dano de onde vier.
+ * Called from `truncateAll` instead of fixed inside `members-pg` on purpose: a local fix
+ * depends on every future author remembering to restore what they truncated. Here the
+ * baseline comes back on its own at the next `beforeEach`, wherever the damage came from.
  *
- * Idempotente por `ON CONFLICT DO NOTHING` — custo desprezivel, e o preco de nao depender
- * de disciplina.
+ * Idempotent through `ON CONFLICT DO NOTHING`: negligible cost, and the price of not
+ * depending on discipline.
  */
 export async function restoreMigrationBaseline(pool: Pool): Promise<void> {
   await pool.query(

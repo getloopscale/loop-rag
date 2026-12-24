@@ -1,41 +1,41 @@
 #!/usr/bin/env bash
-# check-publish-hygiene.sh — nenhum arquivo VERSIONADO carrega endereco de host nosso nem caminho de
-# workstation (looprag#182).
+# check-publish-hygiene.sh: no VERSIONED file carries an address of a host of ours or a workstation
+# path (looprag#182).
 #
-# POR QUE. Este repo ja tem LICENSE, NOTICE, SECURITY.md e CODE_OF_CONDUCT: esta sendo preparado para
-# publicacao. E historico publicado e publico RETROATIVAMENTE — diferente de quase toda divida
-# tecnica, esta nao se desfaz. O gate roda sobre `git ls-files` (o que sera publicado), nao sobre o
-# diretorio de trabalho, que contem coisas ignoradas de proposito.
+# WHY. This repo already has LICENSE, NOTICE, SECURITY.md and CODE_OF_CONDUCT: it is being prepared for
+# publication. And published history is public RETROACTIVELY: unlike almost every technical
+# debt, this one cannot be undone. The gate runs over `git ls-files` (what will be published), not over the
+# working directory, which holds things ignored on purpose.
 #
-# ## O que ele NAO acusa, e por que isso e o desenho e nao uma brecha
+# ## What it does NOT flag, and why that is the design and not a gap
 #
-# A primeira versao deste script acusou 20 arquivos, quase todos FIXTURES LEGITIMAS: `169.254.169.254`
-# nos testes de SSRF (justamente o endereco de metadata que o guard existe para bloquear),
-# `93.184.216.34` (example.com) nos testes de DNS, `/home/dev/looprag` num teste de caminho sintetico.
-# Um gate que reprova o teste de seguranca por conter o endereco que ele testa e desligado na primeira
-# semana — e leva junto a protecao que deveria dar.
+# The first version of this script flagged 20 files, almost all LEGITIMATE FIXTURES: `169.254.169.254`
+# in the SSRF tests (precisely the metadata address the guard exists to block),
+# `93.184.216.34` (example.com) in the DNS tests, `/home/dev/looprag` in a synthetic path test.
+# A gate that fails the security test for containing the address it tests gets turned off in the first
+# week, and takes with it the protection it should give.
 #
-# Entao o criterio e estreito de proposito:
-#   - IP: apenas GLOBALMENTE ROTEAVEL. Todo endereco privado/reservado/link-local/CGNAT/multicast/
-#     documentacao e, por construcao, constante de teste — nao pode ser um host nosso.
-#   - Caminho: apenas home de usuario REAL. `/home/{runner,node,dev,...}` sao CI ou sinteticos.
+# So the criterion is narrow on purpose:
+#   - IP: only GLOBALLY ROUTABLE. Every private/reserved/link-local/CGNAT/multicast/
+#     documentation address is, by construction, a test constant: it cannot be a host of ours.
+#   - Path: only the home of a REAL user. `/home/{runner,node,dev,...}` are CI or synthetic.
 #
-# Falso negativo aceito e DECLARADO: um host nosso hospedado num IP de faixa de documentacao passaria.
-# Nao existe, e a alternativa (acusar tudo) ja provou custar mais do que protege.
+# False negative accepted and DECLARED: a host of ours on an IP in a documentation range would pass.
+# There is none, and the alternative (flag everything) has already proven to cost more than it protects.
 set -uo pipefail
 
-# Homes sinteticos/CI — nunca sao a workstation de alguem.
+# Synthetic/CI homes: never anyone's workstation.
 SYNTHETIC_HOME='/(home|Users)/(runner|node|dev|user|ubuntu|app|vscode|test)/'
-# example.com: o IP canonico de documentacao usado nos testes de DNS.
+# example.com: the canonical documentation IP used in the DNS tests.
 DOC_IP='93\.184\.216\.34'
-# Faixas que NAO sao globalmente roteaveis (privadas, reservadas, link-local, CGNAT, multicast,
-# documentacao) mais os resolvers publicos usados como constante em teste.
+# Ranges that are NOT globally routable (private, reserved, link-local, CGNAT, multicast,
+# documentation) plus the public resolvers used as constants in tests.
 NON_ROUTABLE='(^|[^0-9.])(10\.|127\.|169\.254\.|192\.168\.|192\.0\.0\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|0\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.|198\.1[89]\.|1\.1\.1\.1|8\.8\.8\.8|255\.255)'
 
 bad=0
 report() {
   if [ "${bad}" -eq 0 ]; then
-    echo "publish-hygiene: arquivos VERSIONADOS com endereco de host ou caminho de workstation:" >&2
+    echo "publish-hygiene: VERSIONED files with a host address or workstation path:" >&2
   fi
   bad=1
   printf '  %s: %s\n' "$1" "$2" >&2
@@ -57,9 +57,9 @@ done < <(git ls-files -z)
 if [ "${bad}" -ne 0 ]; then
   cat >&2 <<'MSG'
 
-Corrija antes de publicar: mova a operacao para fora do repo (runbook, Passo 7), troque o caminho
-absoluto por `~` ou `<workspace>`, ou pare de versionar o artefato.
+Fix before publishing: move the operation out of the repo (runbook, Step 7), replace the absolute
+path with `~` or `<workspace>`, or stop versioning the artifact.
 MSG
   exit 1
 fi
-echo "publish-hygiene: nenhum arquivo versionado carrega endereco de host nosso ou caminho de workstation."
+echo "publish-hygiene: no versioned file carries an address of a host of ours or a workstation path."

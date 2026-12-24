@@ -21,9 +21,9 @@ const ALL_V1_ROUTES: readonly (readonly [string, string])[] = [
   // existing (rc.18)
   ['get', '/v1/healthz'],
   ['get', '/v1/healthz/ready'],
-  // Os nomes canônicos do ecossistema, acrescentados em c30c9362 compartilhando
-  // os MESMOS handlers dos dois acima. Entraram no servidor e no spec, e não
-  // nesta lista — que é o que este teste existe para não deixar acontecer.
+  // The canonical ecosystem names, added in c30c9362 sharing
+  // the SAME handlers as the two above. They went into the server and the spec, and not
+  // into this list, which is what this test exists to prevent.
   ['get', '/v1/health'],
   ['get', '/v1/health/ready'],
   ['get', '/v1/version'],
@@ -168,10 +168,10 @@ describe('GET /v1/openapi.json — complete v1 contract (T6.1)', () => {
     });
   });
 
-  // Os quatro probes são isentos de auth, e os dois nomes canônicos entram aqui
-  // pela mesma razão que os dois antigos: são os MESMOS handlers. Deixá-los de
-  // fora faria este teste exigir bearerAuth num probe que o orquestrador chama
-  // sem credencial — e a suíte pediria para quebrar o readiness.
+  // The four probes are auth-exempt, and the two canonical names are here
+  // for the same reason as the two older ones: they are the SAME handlers. Leaving them
+  // out would make this test require bearerAuth on a probe the orchestrator calls
+  // without a credential, and the suite would be asking to break readiness.
   const AUTH_EXEMPT = new Set([
     '/v1/healthz',
     '/v1/healthz/ready',

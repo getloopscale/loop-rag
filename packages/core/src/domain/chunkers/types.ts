@@ -23,7 +23,7 @@ export interface Tokenizer {
   /** Optional cleanup (WASM heap, native handles). Idempotent.
    *
    * After dispose, `encode` and `decode` MUST throw `ChunkerError`
-   * (Inquebrável Rule 8 — fail-loud over corrupt-silently). */
+   * (Unbreakable Rule 8: fail-loud over corrupt-silently). */
   dispose?(): void;
 }
 
@@ -85,7 +85,7 @@ export interface Chunker<TIn = LoadedChunk> {
   ): AsyncIterable<ChunkedFragment>;
 }
 
-/** Domain error raised by chunkers for fail-fast scenarios (Inquebrável Rule 8).
+/** Domain error raised by chunkers for fail-fast scenarios (Unbreakable Rule 8).
  *
  * Mirrors `LoaderError` shape — message + cause + structured context — so
  * downstream observers can reconstruct what happened without re-running the

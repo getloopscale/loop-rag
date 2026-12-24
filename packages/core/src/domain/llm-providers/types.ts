@@ -84,7 +84,7 @@ export interface LlmProvider {
   dispose?(): void;
 }
 
-/** Domain error raised by providers for fail-fast scenarios (Inquebrável
+/** Domain error raised by providers for fail-fast scenarios (Unbreakable
  * Rule 8). Mirrors `LoaderError` + `ChunkerError` + `EmbedderError` +
  * `RetrieverError` shape across the lib. */
 export class LlmProviderError extends Error {

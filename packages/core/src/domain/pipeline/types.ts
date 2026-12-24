@@ -68,7 +68,7 @@ export interface PipelineDeps {
  * baseline used `'col_default'` sentinel which (a) does not conform to
  * R0.1 IdSchema('col') shape (cuid2 body required) and (b) would FK-fail
  * in production without a pre-seeded row. Fail-fast at the type system
- * per Inquebrável Rule 8.
+ * per Unbreakable Rule 8.
  *
  * **r4-api-worker-pipeline-wiring v1.1 Q7 + ADR D4 (CONTROLLED BREAKING)**:
  * `doc_id` is REQUIRED. Lib stages no longer `INSERT documents` —
@@ -155,7 +155,7 @@ export interface Pipeline {
 
 /** Domain error raised by the pipeline orchestrator. Mirrors the
  * `LoaderError` / `ChunkerError` / `EmbedderError` / `RetrieverError` /
- * `LlmProviderError` shape — Inquebrável Rule 8 (typed errors). */
+ * `LlmProviderError` shape: Unbreakable Rule 8 (typed errors). */
 export class PipelineError extends Error {
   override readonly name = 'PipelineError';
 

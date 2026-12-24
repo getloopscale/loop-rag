@@ -1,27 +1,27 @@
-# eval — gate de regressão de qualidade do RAG. **ATIVO desde 2026-07-29 (M10 T4.1).**
+# eval: quality regression gate for the RAG. **ACTIVE since 2026-07-29 (M10 T4.1).**
 #
 # ─────────────────────────────────────────────────────────────────────────────────────────
-# POR QUE ELE ESTAVA INATIVO ATÉ AGORA, e o que mudou
+# WHY IT WAS INACTIVE UNTIL NOW, and what changed
 #
-# Este arquivo viveu como `eval.yml.reference` porque um `.yml` dentro de `.github/workflows/`
-# é parseado pelo GitHub mesmo inteiramente comentado — e um gate que roda sobre um harness
-# que não mede nada é pior que gate nenhum: ele produz verde sem evidência.
+# This file lived as `eval.yml.reference` because a `.yml` inside `.github/workflows/`
+# is parsed by GitHub even when fully commented out, and a gate that runs over a harness
+# that measures nothing is worse than no gate: it produces green without evidence.
 #
-# O que mudou: o M10 entregou um golden set auto-contido (45 documentos, 24 perguntas, 2 casos
-# negativos) com o gold ID nascendo no próprio arquivo de corpus. Antes, os corpora tinham 2
-# casos com 2 de 2 gold IDs em template `<...>` — o eval rodava e não media nada (#183).
+# What changed: M10 delivered a self-contained golden set (45 documents, 24 questions, 2 negative
+# cases) with the gold ID born in the corpus file itself. Before, the corpora had 2
+# cases with 2 of 2 gold IDs as `<...>` templates: the eval ran and measured nothing (#183).
 #
 # ─────────────────────────────────────────────────────────────────────────────────────────
-# A SEPARAÇÃO DE TIERS, e a honestidade sobre o precedente
+# THE SPLIT INTO TIERS, and honesty about precedent
 #
-# Medição do blueprint do M10: `llama-index` tem **0 de 14** workflows citando eval; `lightrag`,
-# **0 de 8** — enquanto ambos rodam teste nesses mesmos workflows. Ou seja: elas têm CI e
-# excluem eval dele. Gatear PR em eval é decisão NOSSA, sem precedente nas referências, e está
-# registrado como tal na ADR D5 do plano em vez de apresentado como prática emprestada.
+# Measurement from the M10 blueprint: `llama-index` has **0 of 14** workflows mentioning eval;
+# `lightrag`, **0 of 8**, while both run tests in those same workflows. That is: they have CI and
+# leave eval out of it. Gating PRs on eval is OUR decision, without precedent in the references, and
+# is recorded as such in ADR D5 of the plan instead of being presented as a borrowed practice.
 #
-# O que a medição sustenta é a SEPARAÇÃO: o tier determinístico não tem chave nem
-# não-determinismo — os dois motivos plausíveis pelos quais elas o excluíram — então gateá-lo é
-# barato e defensável. O tier de juiz herda exatamente esses problemas e fica no schedule.
+# What the measurement supports is the SPLIT: the deterministic tier has no key and no
+# non-determinism, the two plausible reasons they excluded it, so gating on it is
+# cheap and defensible. The judge tier inherits exactly those problems and stays on the schedule.
 # ─────────────────────────────────────────────────────────────────────────────────────────
 
 # Named so notify-failure.yml can subscribe to it. Without a name the run shows up as the file
@@ -29,11 +29,11 @@
 name: eval
 
 on:
-  # TIER DETERMINÍSTICO — todo PR. Sem chave, sem banco, sem LLM.
+  # DETERMINISTIC TIER: every PR. No key, no database, no LLM.
   push:
     branches: [develop]
     paths-ignore: ['**.md', 'docs/**']
-  # TIER DE JUIZ — agendado, fora do caminho crítico.
+  # JUDGE TIER: scheduled, off the critical path.
   schedule:
     - cron: '17 4 * * *'
   workflow_dispatch:
@@ -102,11 +102,11 @@ jobs:
           set -o pipefail
           pnpm --silent --filter looprag-core eval:judge | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # TIER DETERMINÍSTICO — gate de PR. NÃO toca Postgres (EC-9 do edge-case review):
-  # "sem chave" não é o mesmo que "sem custo", e um job que exercitasse recuperação real
-  # precisaria de service container. O que precisa de pgvector vive no job `judge`.
+  # DETERMINISTIC TIER: PR gate. Does NOT touch Postgres (EC-9 of the edge-case review):
+  # "no key" is not the same as "no cost", and a job that exercised real retrieval
+  # would need a service container. What needs pgvector lives in the `judge` job.
   deterministic:
-    name: eval — tier determinístico (sem chave, sem banco)
+    name: eval, deterministic tier (no key, no database)
     # Every push to develop already runs this tier on the same code; the nightly run only
     # needs the judge tier.
     if: ${{ github.event_name != 'schedule' && !inputs.answers_only && !inputs.judge_only }}
@@ -131,32 +131,32 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # `looprag` exporta TypeScript de `src/`, mas o harness importa o pacote pelos
-      # aliases do workspace; buildar mantém o gate independente do build dos irmãos.
+      # `looprag` exports TypeScript from `src/`, but the harness imports the package through the
+      # workspace aliases; building keeps the gate independent of the sibling builds.
       - name: Build
         run: pnpm -r build
 
-      # O gate que impede o golden set de apodrecer em silêncio: se alguém quebrar o
-      # contrato editando `eval/fixtures/v1/`, falha aqui, no PR, e não no dia da medição.
-      - name: eval — contrato do golden set + métricas
+      # The gate that stops the golden set from rotting in silence: if someone breaks the
+      # contract by editing `eval/fixtures/v1/`, it fails here, in the PR, not on measurement day.
+      - name: eval, golden set contract + metrics
         run: pnpm --filter looprag-core test
 
-      - name: eval — tier sem LLM (fixtures + regressão contra baseline)
+      - name: eval, tier without LLM (fixtures + regression against baseline)
         run: pnpm --filter looprag-core eval
 
-  # TIER DE JUIZ — agendado. O `if:` por `github.event_name` mantém a intenção NO ARQUIVO:
-  # se alguém acrescentar um gatilho de PR depois, o job continua fora do caminho crítico.
+  # JUDGE TIER: scheduled. The `if:` on `github.event_name` keeps the intent IN THE FILE:
+  # if someone adds a PR trigger later, the job stays off the critical path.
   judge:
-    name: eval — tier de juiz (LLM real, agendado)
+    name: eval, judge tier (real LLM, scheduled)
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.judge_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    # A chave TEM de ser elevada a `env` de job, NÃO lida como `secrets.*` num `if:` de step.
-    # O contexto `secrets` não existe em expressões `if:`, e o GitHub rejeita o arquivo no
-    # PARSE ("Unrecognized named-value: 'secrets'"). Isso aparece como startup_failure — run
-    # criado, zero jobs, 0s — e não como erro de step. No loopmem esse defeito manteve um
-    # gate MORTO por 30 runs seguidos parecendo apenas "vermelho".
+    # The key MUST be lifted into the job `env`, NOT read as `secrets.*` in a step `if:`.
+    # The `secrets` context does not exist in `if:` expressions, and GitHub rejects the file at
+    # PARSE time ("Unrecognized named-value: 'secrets'"). That shows up as startup_failure (run
+    # created, zero jobs, 0s) and not as a step error. In loopmem this defect kept a
+    # gate DEAD for 30 runs in a row while looking merely "red".
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
@@ -206,9 +206,9 @@ jobs:
       - name: Apply schema (tracked migrate command)
         run: pnpm --filter looprag-api run migrate
 
-      # Secret ausente rende string vazia, então `env.OPENAI_API_KEY != ''` preserva a
-      # intenção: o tier medido PULA honestamente em vez de fabricar um score.
-      - name: eval — tier medido (LLM real)
+      # A missing secret renders as an empty string, so `env.OPENAI_API_KEY != ''` keeps the
+      # intent: the measured tier honestly SKIPS instead of fabricating a score.
+      - name: eval, measured tier (real LLM)
         if: ${{ env.OPENAI_API_KEY != '' && !inputs.answers_only }}
         # Without this the runner uses the stub embedder, whose vectors are random, and the
         # nightly run stays green without measuring the search.
@@ -239,8 +239,8 @@ jobs:
           path: ${{ runner.temp }}/answers
           if-no-files-found: ignore
 
-      - name: eval — sem chave configurada
+      - name: eval, no key configured
         if: ${{ env.OPENAI_API_KEY == '' }}
         run: |
-          echo "::warning::OPENAI_API_KEY ausente — o tier de juiz nao rodou."
-          echo "Isto NAO e sucesso: nenhuma metrica de juiz foi medida nesta execucao."
+          echo "::warning::OPENAI_API_KEY is missing: the judge tier did not run."
+          echo "This is NOT success: no judge metric was measured in this run."

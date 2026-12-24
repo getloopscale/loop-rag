@@ -17,7 +17,7 @@
  *    recency_bias=true / strategy != 'vector' (NOT IMPLEMENTED;
  *    deferred to R2.1 / R2.2).
  *  - EC-6: ScoredChunkSchema.safeParse + wrap ZodError in RetrieverError
- *    so callers receive typed domain errors (Inquebrável Rule 8).
+ *    so callers receive typed domain errors (Unbreakable Rule 8).
  *  - EC-10: ORDER BY ... ASC, c.id ASC for deterministic tie-breaking.
  */
 
@@ -92,7 +92,7 @@ interface RawRetrievalRow {
 
 /** Build a `Retriever` that runs PRE-FILTER cosine retrieval over an
  * R0.2 pgvector schema. Caller owns the `pg.Pool` lifecycle and supplies
- * the `Embedder` used for query embedding (DI per ADR D1 + Inquebrável
+ * the `Embedder` used for query embedding (DI per ADR D1 + Unbreakable
  * Rule 13.5 DIP). */
 export function createVectorRetriever(opts: VectorRetrieverOptions): Retriever {
   const { pool, embedder } = opts;

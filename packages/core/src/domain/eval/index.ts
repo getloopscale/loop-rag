@@ -30,7 +30,7 @@ export type {
   EvalReport,
 } from './types.js';
 
-// M10 — contrato do golden set auto-contido e comparação por-caso.
+// M10: self-contained golden set contract and per-case comparison.
 export {
   EvalDatasetError,
   countNoHitQueries,

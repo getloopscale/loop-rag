@@ -53,8 +53,8 @@ export function createStubGrader(opts: StubGraderOptions = {}): Grader {
       return Promise.resolve(relevant);
     },
     gradeAnswerRelevance(_question: string, answer: string): Promise<boolean> {
-      // Espelha a economia do grader real: resposta vazia não é relevante, sem consultar
-      // o valor configurado. Um stub que divergisse aqui esconderia o comportamento real.
+      // Mirrors the saving of the real grader: an empty answer is not relevant, without consulting
+      // the configured value. A stub that diverged here would hide the real behavior.
       if (answer.trim() === '') return Promise.resolve(false);
       return Promise.resolve(answerRelevant);
     },

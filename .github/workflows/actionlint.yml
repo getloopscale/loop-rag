@@ -1,20 +1,20 @@
-# Gate de sintaxe/semântica dos próprios workflows.
+# Syntax and semantics gate for the workflows themselves.
 #
-# O DEFEITO QUE ISTO PREVINE, medido no loopdb em 2026-07-27 (getloopscale/db#211): quatro
-# gates — incluindo o de licença, a regra mais inegociável daquele projeto — passaram TRÊS DIAS
-# sem executar um único step. Cada um declarava `paths` e `paths-ignore` no mesmo evento, o que o
-# GitHub rejeita no parse, então os runs morriam em `startup_failure` com zero jobs. Na lista de
-# runs isso aparece só como `failure`, indistinguível de um teste quebrado.
+# THE DEFECT THIS PREVENTS, measured in loopdb on 2026-07-27 (getloopscale/db#211): four
+# gates, including the license one, the most non-negotiable rule of that project, went THREE DAYS
+# without running a single step. Each declared `paths` and `paths-ignore` on the same event, which
+# GitHub rejects at parse time, so the runs died in `startup_failure` with zero jobs. In the run
+# list that shows only as `failure`, indistinguishable from a broken test.
 #
-# Nenhum dos repos do ecossistema valida os próprios workflows. Este repo passa a validar.
+# None of the repos in the ecosystem validates its own workflows. This repo now does.
 #
-# Verificado contra o repro exato do bug antes de instalar o gate:
+# Checked against the exact repro of the bug before installing the gate:
 #
 #   .github/workflows/bug.yml:7:5: both "paths" and "paths-ignore" filters cannot be used for the
 #   same event "push". note: use '!' to negate patterns [events]
 #
-# Regra 9 (não reinvente): actionlint é o linter de-facto de GitHub Actions e já embute shellcheck
-# para os blocos `run:`.
+# Rule 9 (do not reinvent): actionlint is the de facto GitHub Actions linter and already embeds
+# shellcheck for the `run:` blocks.
 name: actionlint
 
 on:
@@ -29,29 +29,29 @@ permissions:
   contents: read
 
 concurrency:
-  # Mesma chave por BRANCH do resto do repo (#129): um push em develop e o PR do mesmo commit
-  # carregam `github.ref` diferentes e cairiam em grupos distintos, rodando os dois.
+  # Same per-BRANCH key as the rest of the repo (#129): a push to develop and the PR of the same commit
+  # carry different `github.ref` values and would fall into different groups, running both.
   group: actionlint-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   actionlint:
-    # Self-hosted — os minutos GitHub-hosted estão bloqueados por billing na org.
+    # Self-hosted: GitHub-hosted minutes are blocked by billing in the org.
     runs-on: ubuntu-latest
-    # O scan leva segundos; a folga é para o pull da imagem num runner frio.
+    # The scan takes seconds; the slack is for the image pull on a cold runner.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
+          # `persist-credentials: false`: by default checkout writes the token into the workspace
+          # `.git/config`, and EVERY later step of this job runs code from the
+          # repository with it within reach. No checkout in this repo pushes anything, so the
+          # persisted credential is surface with nothing in return.
           persist-credentials: false
 
-      - name: actionlint (workflows + shellcheck dos blocos run:)
-        # Imagem fixada por digest — o repo já pina actions por SHA; um `:latest` num gate de
-        # segurança/qualidade é a mesma classe de risco de supply-chain.
+      - name: actionlint (workflows + shellcheck of run blocks)
+        # Image pinned by digest: the repo already pins actions by SHA; a `:latest` in a
+        # security/quality gate is the same class of supply-chain risk.
         run: |
           docker run --rm -v "$PWD:/repo" --workdir /repo \
             rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \

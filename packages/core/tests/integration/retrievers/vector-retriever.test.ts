@@ -41,8 +41,8 @@ function fakePool(handler: FakePoolHandler): Pool {
         const probe = [{ scope_chunks: String(EXACT_SCOPE_MAX_CHUNKS + 1) }];
         return { rows: probe, rowCount: 1, command: 'SELECT', oid: 0, fields: [] } satisfies QueryResult<QueryResultRow>;
       }
-      // `satisfies QueryResult<QueryResultRow>` exige linhas tipadas; o handler do fake
-      // devolve `unknown[]`. O cast e do DUBLE de teste, nao da producao (#139).
+      // `satisfies QueryResult<QueryResultRow>` requires typed rows; the fake's handler
+      // returns `unknown[]`. The cast belongs to the test DOUBLE, not to production (#139).
       const rows = handler(sql, params) as QueryResultRow[];
     return { rows, rowCount: rows.length, command: 'SELECT', oid: 0, fields: [] } satisfies QueryResult<QueryResultRow>;
   });

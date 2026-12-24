@@ -130,60 +130,60 @@ describe('validateBootEnvironment — persistent mode', () => {
   });
 });
 
-// ── #120 — o boot aceitava um Node abaixo do piso declarado ─────────────────────────
+// ── #120: boot accepted a Node below the declared floor ─────────────────────────────
 //
-// O sintoma relatado era `TypeError: webidl.util.markAsUncloneable is not a function`,
-// 8 crashes fatais no worker do droplet, com um boot posterior funcionando. A pista
-// estava na intermitência: a máquina tinha TRÊS Node instalados via nvm (22.12.0,
-// 22.18.0, 22.20.0) e cada boot pegava um. `undici@8.7` constrói o `CacheStorage`
-// global no import e chama uma API interna do webidl que só existe do 22.18 em diante.
+// The reported symptom was `TypeError: webidl.util.markAsUncloneable is not a function`,
+// 8 fatal crashes in the droplet worker, with a later boot that worked. The clue
+// was in the intermittency: the machine had THREE Node versions installed through nvm (22.12.0,
+// 22.18.0, 22.20.0) and each boot picked one. `undici@8.7` builds the global `CacheStorage`
+// on import and calls an internal webidl API that only exists from 22.18 on.
 //
-// `package.json` declara `engines.node: ">=22.19.0"` na raiz E em packages/api. Nada
-// verificava. Um piso declarado e não verificado é uma promessa, não uma garantia — e a
-// forma como ele falha é a pior possível: um TypeError dentro de uma dependência, sem
-// nenhuma menção a versão de runtime, num processo que às vezes sobe.
+// `package.json` declares `engines.node: ">=22.19.0"` at the root AND in packages/api. Nothing
+// checked it. A floor declared and not checked is a promise, not a guarantee, and the
+// way it fails is the worst possible one: a TypeError inside a dependency, with
+// no mention of the runtime version, in a process that sometimes comes up.
 //
-// Não corrige o undici; converte um crash misterioso e intermitente numa recusa que
-// NOMEIA a causa (Regra 8: falhe cedo, falhe claro; mesmo princípio da ADR 0008).
-describe('validateBootEnvironment — piso de versão do Node (#120)', () => {
+// It does not fix undici; it turns a mysterious, intermittent crash into a refusal that
+// NAMES the cause (Rule 8: fail early, fail clearly; same principle as ADR 0008).
+describe('validateBootEnvironment: Node version floor (#120)', () => {
   const OK = { LOOPRAG_PG_URI: 'postgresql://u:p@h:5432/db' };
 
-  it('test_recusa_boot_em_node_abaixo_do_piso_declarado', () => {
+  it('test_refuses_boot_on_node_below_the_declared_floor', () => {
     expect(() => validateBootEnvironment(OK, { nodeVersion: 'v22.12.0' })).toThrow(BootConfigError);
   });
 
-  it('test_a_recusa_nomeia_a_versao_encontrada_e_o_piso', () => {
+  it('test_the_refusal_names_the_found_version_and_the_floor', () => {
     try {
       validateBootEnvironment(OK, { nodeVersion: 'v22.12.0' });
-      expect.unreachable('deveria ter recusado');
+      expect.unreachable('should have refused');
     } catch (err) {
       const msg = (err as Error).message;
-      // Sem isto o operador recebe "unsupported Node" e vai procurar onde, em qual
-      // máquina, contra qual piso. As três informações têm de estar na mensagem.
+      // Without this the operator gets "unsupported Node" and goes looking for where, on which
+      // machine, against which floor. All three pieces of information must be in the message.
       expect(msg).toContain('22.12.0');
       expect(msg).toContain('22.19.0');
       expect(msg.toLowerCase()).toContain('node');
     }
   });
 
-  it('test_aceita_node_no_piso_exato_e_acima', () => {
+  it('test_accepts_node_at_the_exact_floor_and_above', () => {
     expect(validateBootEnvironment(OK, { nodeVersion: 'v22.19.0' }).mode).toBe('persistent');
     expect(validateBootEnvironment(OK, { nodeVersion: 'v22.22.2' }).mode).toBe('persistent');
     expect(validateBootEnvironment(OK, { nodeVersion: 'v24.0.0' }).mode).toBe('persistent');
   });
 
-  it('test_modo_efemero_tambem_respeita_o_piso', () => {
-    // O opt-in efêmero dispensa Postgres, não o runtime: o undici quebra igual.
+  it('test_ephemeral_mode_also_respects_the_floor', () => {
+    // The ephemeral opt-in waives Postgres, not the runtime: undici breaks the same way.
     expect(() =>
       validateBootEnvironment({ LOOPRAG_DANGEROUSLY_ALLOW_EPHEMERAL: 'true' }, { nodeVersion: 'v22.12.0' }),
     ).toThrow(BootConfigError);
   });
 });
 
-// Guarda contra deriva: a constante duplica `engines.node` por necessidade — ler o
-// package.json em runtime a partir do `dist/` empacotado é frágil. Duplicar é aceitável;
-// duplicar SEM travar as duas pontas no mesmo commit é como um piso vira ficção.
-it('test_o_piso_no_codigo_bate_com_engines_node_do_package_json', async () => {
+// Guard against drift: the constant duplicates `engines.node` out of necessity, since reading
+// package.json at runtime from the packaged `dist/` is fragile. Duplicating is acceptable;
+// duplicating WITHOUT locking both ends in the same commit is how a floor becomes fiction.
+it('test_the_floor_in_code_matches_engines_node_in_package_json', async () => {
   const { readFileSync } = await import('node:fs');
   const pkg = JSON.parse(
     readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'),

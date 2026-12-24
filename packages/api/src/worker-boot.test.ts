@@ -78,10 +78,10 @@ function makeLogFns(): NonNullable<BootWorkerDeps['logFns']> {
 }
 
 function makeExitSpy(): NonNullable<BootWorkerDeps['exit']> {
-  // #134 tornou o retorno de `exit` `void` (era `never`, porque o worker chamava
-  // `process.exit`). O cast atraves de `unknown` existia SO para contornar o `never`:
-  // `vi.fn()` nao consegue modelar um retorno que nunca acontece. Com `void` ele
-  // satisfaz o tipo direto — e o lint passou a acusar a assercao como superflua.
+  // #134 made the return of `exit` `void` (it was `never`, because the worker called
+  // `process.exit`). The cast through `unknown` existed ONLY to get around `never`:
+  // `vi.fn()` cannot model a return that never happens. With `void` it
+  // satisfies the type directly, and lint started flagging the assertion as superfluous.
   return vi.fn();
 }
 
@@ -103,18 +103,18 @@ function makeFakeQueue(): PgBoss {
 
 describe('bootWorker (F-arch-12 extracted boot block)', () => {
   /**
-   * AQUECE O CACHE DE MODULOS uma vez, antes dos testes (#187).
+   * WARMS THE MODULE CACHE once, before the tests (#187).
    *
-   * `bootWorker` faz OITO `await import(...)` de modulos REAIS que `loadModules` nao injeta. O custo
-   * e de RESOLUCAO (transpile + carga da arvore de dependencias), pago na primeira vez e amortizado
-   * depois pelo cache ESM — mas na primeira vez, numa lane cheia, ele MEDIDO estourou o `testTimeout`
-   * de 30 s: a execucao que falhou levou 34,3 s. Verde isolada, vermelha sob carga, ~1 em 2 lanes.
+   * `bootWorker` does EIGHT `await import(...)` of REAL modules that `loadModules` does not inject. The cost
+   * is RESOLUTION (transpile + loading the dependency tree), paid the first time and amortised
+   * afterwards by the ESM cache. But the first time, on a full lane, it was MEASURED to blow the 30 s
+   * `testTimeout`: the run that failed took 34.3 s. Green in isolation, red under load, ~1 in 2 lanes.
    *
-   * Pagar esse custo aqui, num hook sem orcamento de teste, REMOVE a variancia em vez de tolera-la.
-   * Elevar o `testTimeout` seria a alternativa obvia e a errada: esconderia a causa e deixaria cada
-   * teste do arquivo carregando um risco que so aparece quando a maquina esta ocupada.
+   * Paying that cost here, in a hook with no test budget, REMOVES the variance instead of tolerating it.
+   * Raising `testTimeout` would be the obvious alternative and the wrong one: it would hide the cause and
+   * leave every test in the file carrying a risk that only shows when the machine is busy.
    *
-   * `void` nos resultados de proposito: nao queremos os modulos, queremos o cache quente.
+   * `void` on the results on purpose: we do not want the modules, we want the warm cache.
    */
   beforeAll(async () => {
     await Promise.all([
@@ -152,12 +152,12 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
     });
 
     expect(exit).toHaveBeenCalledWith(1);
-    // #134: a recusa passou a vir de `validateBootEnvironment` — o MESMO guard que o
-    // entrypoint HTTP usa desde o v9-M1 —, e por isso a prosa mudou: a mensagem
-    // compartilhada tambem explica POR QUE o servico recusa subir sem banco.
+    // #134: the refusal now comes from `validateBootEnvironment` (the SAME guard the
+    // HTTP entrypoint has used since v9-M1), which is why the prose changed: the shared
+    // message also explains WHY the service refuses to start without a database.
     //
-    // A assercao passou a ser sobre o CONTRATO (saiu 1, nomeou a variavel) e nao sobre
-    // a redacao. Prende-la a prosa exata quebraria o teste a cada melhoria de mensagem.
+    // The assertion is now about the CONTRACT (exited 1, named the variable) and not about
+    // the wording. Tying it to the exact prose would break the test on every message improvement.
     expect(logFns.error).toHaveBeenCalledWith(
       expect.stringMatching(/LOOPRAG_PG_URI/),
       expect.objectContaining({ variable: 'LOOPRAG_PG_URI' }),
@@ -203,14 +203,14 @@ describe('bootWorker (F-arch-12 extracted boot block)', () => {
 
     // T4.1 — env gate gone; boot must succeed.
     expect(exit).not.toHaveBeenCalled();
-    // ESPERA PELO EVENTO, nao pelo relogio (#187). `await bootWorker(...)` nao garante que todo
-    // efeito colateral ja aconteceu: o boot faz OITO `await import(...)` de modulos REAIS que
-    // `loadModules` nao injeta (`worker-stage-executor`, `breaker-registry`, ...). Numa lane cheia
-    // essas resolucoes atrasam, e a assercao imediata amostra um instante em que `start` ainda nao
-    // correu — verde isolada, vermelha sob carga, ~1 em 2 lanes. Mesmo remedio dos tres precedentes
-    // (`cache-logger-wiring`, `hnsw-index`, `frame-sampling`): quantificar sobre a CONDICAO.
+    // WAIT FOR THE EVENT, not for the clock (#187). `await bootWorker(...)` does not guarantee that every
+    // side effect has already happened: boot does EIGHT `await import(...)` of REAL modules that
+    // `loadModules` does not inject (`worker-stage-executor`, `breaker-registry`, ...). On a full lane
+    // those resolutions lag, and an immediate assertion samples a moment in which `start` has not
+    // run yet: green in isolation, red under load, ~1 in 2 lanes. Same remedy as the three precedents
+    // (`cache-logger-wiring`, `hnsw-index`, `frame-sampling`): quantify over the CONDITION.
     //
-    // Isto nao mascara defeito: um `start` que nunca corra ainda reprova, ao fim do orcamento.
+    // This does not mask a defect: a `start` that never runs still fails, at the end of the budget.
     await vi.waitFor(() => expect(queue.start).toHaveBeenCalledOnce());
   }, 30_000);
 

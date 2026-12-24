@@ -125,11 +125,11 @@ export function createInMemoryConnectionsRepository(): ConnectionsRepository {
     list(workspaceId) {
       const items = [...store.values()]
         .filter((c) => c.workspace_id === workspaceId)
-        // `.reverse()` ANTES do sort resolve o empate a favor do mais recente. O Map preserva a
-        // ordem de insercao e `Array.sort` e estavel (ES2019+), entao itens com o mesmo
-        // `created_at` mantem a ordem em que chegaram aqui — invertida, ou seja, newest-first.
-        // Sem isso, tres POSTs dentro do mesmo milissegundo (a precisao de `new Date()`) saem
-        // na ordem de criacao, quebrando o contrato #110 justamente quando a maquina e rapida.
+        // `.reverse()` BEFORE the sort settles a tie in favour of the most recent. The Map keeps
+        // insertion order and `Array.sort` is stable (ES2019+), so items with the same
+        // `created_at` keep the order in which they arrived here: reversed, that is, newest-first.
+        // Without it, three POSTs within the same millisecond (the precision of `new Date()`) come out
+        // in creation order, breaking the #110 contract exactly when the machine is fast.
         .reverse()
         .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
       return Promise.resolve(items);

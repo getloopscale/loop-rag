@@ -71,6 +71,6 @@ OPENAI_API_KEY=sk-... \
 - Integration-level Goal evidence (already MET):
   `packages/api/tests/integration/retrievals-pg.integration.test.ts`
 - Sibling scenario template: `../s002-document-ingest-async/expected.md`
-- ROADMAP gate row: `packages/api/ROADMAP.md` § Gates por fatia
+- ROADMAP gate row: `packages/api/ROADMAP.md` § Gates per slice
 - Dogfood-run cycle SoT: `.claude/rules/cycle-dogfood-run.md`
 - WARN-only invariant: `.claude/rules/dogfood-run-golden-rule.md § 4`
