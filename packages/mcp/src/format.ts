@@ -10,6 +10,8 @@ export interface AnswerLike {
   readonly citations: readonly Citation[];
   /** The passages the search found, cited or not. A citation has only the id of its passage. */
   readonly retrieved_chunks?: readonly ScoredChunk[] | undefined;
+  /** `no_evidence`: the documents have no answer to the question. */
+  readonly outcome?: 'answered' | 'no_evidence' | undefined;
   readonly confidence?: 'high' | 'medium' | 'low' | undefined;
 }
 
@@ -25,7 +27,7 @@ function citationLine(c: Citation, n: number, passages: readonly ScoredChunk[]):
 
 /**
  * Format an answer for LLM consumption (plan T2.1, ADR D4 — text result):
- * the answer text, a "Sources:" citation list, and the M0/M1 `confidence`
+ * the answer text, a "Sources:" citation list, the closest passages when the documents have no answer, and the M0/M1 `confidence`
  * verdict when present. Pure; no I/O.
  */
 export function formatAnswer(answer: AnswerLike): string {
@@ -36,6 +38,14 @@ export function formatAnswer(answer: AnswerLike): string {
     parts.push('');
     parts.push('Sources:');
     answer.citations.forEach((c, i) => parts.push(citationLine(c, i + 1, answer.retrieved_chunks ?? [])));
+  }
+
+  if (answer.outcome === 'no_evidence') {
+    parts.push('');
+    parts.push('Outcome: no_evidence. The documents have no answer to this question.');
+    const closest = answer.retrieved_chunks ?? [];
+    if (closest.length > 0) parts.push('Closest passages, which do not answer it:');
+    closest.forEach((p, i) => parts.push(`[${i + 1}] ${p.document_name} (document ${p.document_id}, chunk ${p.id})\n    ${excerpt(p.text)}`));
   }
 
   if (answer.confidence !== undefined) {

@@ -51,6 +51,16 @@ describe('formatAnswer', () => {
     expect(text).not.toContain('not cited');
   });
 
+  it('says when the documents have no answer, and shows the closest passages (#364)', () => {
+    const none = { answer: 'Não consigo responder com base nos documentos.', outcome: 'no_evidence' as const, citations: [] };
+
+    const text = formatAnswer({ ...none, retrieved_chunks: [chunk()] });
+    expect(text).toContain('Outcome: no_evidence');
+    expect(text).toContain('Closest passages, which do not answer it:\n[1] geo.md (document doc-1, chunk c1)\n    the capital of France');
+    expect(formatAnswer({ ...none, retrieved_chunks: [] })).not.toContain('Closest passages');
+    expect(formatAnswer({ ...none, outcome: 'answered', retrieved_chunks: [chunk()] })).not.toContain('Closest passages');
+  });
+
   it('handles a null answer and empty citations without printing "undefined"', () => {
     // Arrange
     const answer: AnswerLike = { answer: null, citations: [] };

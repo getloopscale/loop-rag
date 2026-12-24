@@ -99,7 +99,7 @@ function makeStubPipeline(): Pipeline {
     query: vi.fn(),
     answer: vi.fn(() => Promise.resolve(answer)),
     async *answerStream() {
-      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
     },
   };
 }
@@ -272,7 +272,7 @@ function streamPipeline() {
           },
         ],
       };
-      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '', confidence: 'high' as const };
+      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '', confidence: 'high' as const };
     },
   };
 }

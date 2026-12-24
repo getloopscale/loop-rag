@@ -25,6 +25,7 @@ import type { GenerateOptions, Message } from '../llm-providers/types.js';
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { buildMessages } from './_internal/prompt.js';
+import { isRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
 import type { AnswerOptions, PipelineDeps } from './types.js';
 
@@ -45,6 +46,18 @@ export async function answerImpl(
 
   try {
     const chunks = await correctiveRetrieve(deps, question, opts);
+    if (chunks.length === 0) {
+      return AnswerSchema.parse({
+        id: ansId,
+        status: 'completed',
+        answer: refusalFor(question),
+        outcome: 'no_evidence',
+        retrieved_chunks: [],
+        trace_id: traceId,
+        created_at: createdAt,
+        updated_at: createdAt,
+      } satisfies Partial<Answer>);
+    }
     const { messages, shortIdMap } = buildMessages(question, chunks);
 
     const generateOpts: GenerateOptions = {};
@@ -69,7 +82,7 @@ export async function answerImpl(
     // when ungrounded (with a corrective instruction, EC-1). Fail-soft (ADR D3):
     // a grader/regen failure leaves confidence unset and never fails the answer.
     let confidence: Confidence | undefined;
-    if (opts.self_check === true && deps.grader !== undefined && chunks.length > 0) {
+    if (opts.self_check === true && deps.grader !== undefined && !isRefusal(finalText)) {
       // v9-M3 review F-wire-3: the tenant rides into the critique calls too. Without it
       // the grader/rewriter resolved the shared `openai:__unknown__` circuit while the
       // completion above resolved a per-workspace one, so one noisy tenant could open the
@@ -93,9 +106,9 @@ export async function answerImpl(
           finalText = regen.text;
           usage = regen.usage ?? usage; // M5: prefer the regen's usage when present
           citations = extractCitations(finalText, shortIdMap); // EC-3: re-extract
-          confidence = (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts))
-            ? 'medium'
-            : 'low';
+          if (!isRefusal(finalText)) {
+            confidence = (await deps.grader.gradeGroundedness(finalText, chunks, gradeOpts)) ? 'medium' : 'low';
+          }
         }
       } catch (graderErr) {
         // An aborted request must REJECT, not silently return a confidence-less
@@ -106,10 +119,12 @@ export async function answerImpl(
       }
     }
 
+    const refused = isRefusal(finalText);
     const answer: Answer = {
       id: ansId,
       status: 'completed',
-      answer: finalText,
+      answer: refused ? refusalFor(question) : finalText,
+      outcome: refused ? 'no_evidence' : 'answered',
       citations,
       retrieved_chunks: chunks,
       ...(confidence !== undefined ? { confidence } : {}),

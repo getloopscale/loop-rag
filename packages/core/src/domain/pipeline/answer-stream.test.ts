@@ -74,11 +74,12 @@ describe('answerStreamImpl (R3.3)', () => {
   it('resolves retrieval (with the selected strategy) before the first generated token', async () => {
     const order: string[] = [];
     let capturedStrategy: string | undefined;
+    const found = await makeDeps().retriever.retrieve({} as never);
     const retriever = {
       async retrieve(params: { strategy?: string }) {
         capturedStrategy = params.strategy;
         order.push('retrieve');
-        return [];
+        return found;
       },
     };
     const llmProvider: PipelineDeps['llmProvider'] = {

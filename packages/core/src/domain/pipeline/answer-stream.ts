@@ -3,6 +3,9 @@
  *
  * Composes query → buildMessages → llmProvider.generateStream →
  * yield deltas → extractCitations on accumulated text → yield citations → done.
+ *
+ * The first words are held back while they can still be the refusal of the prompt, because the reader
+ * gets that one in the language of the question.
  */
 import { makeId } from 'looprag-contract/_shared';
 import type { Confidence } from 'looprag-contract/answer';
@@ -12,6 +15,7 @@ import type { GenerateOptions } from '../llm-providers/types.js';
 import { extractCitations } from './_internal/citations.js';
 import { correctiveRetrieve } from './_internal/corrective-retrieve.js';
 import { buildMessages } from './_internal/prompt.js';
+import { isRefusal, mayBeRefusal, refusalFor } from './_internal/refusal.js';
 import { PipelineError } from './types.js';
 import type { AnswerDelta, AnswerOptions, PipelineDeps } from './types.js';
 
@@ -31,6 +35,12 @@ export async function* answerStreamImpl(
   }
 
   const chunks = await correctiveRetrieve(deps, question, opts);
+  if (chunks.length === 0) {
+    yield { type: 'delta', text: refusalFor(question) };
+    yield { type: 'citations', citations: [], retrieved_chunks: [] };
+    yield { type: 'done', id: ansId, trace_id: traceId, created_at: createdAt, outcome: 'no_evidence' };
+    return;
+  }
   const { messages, shortIdMap } = buildMessages(question, chunks);
 
   const generateOpts: GenerateOptions = {};
@@ -40,13 +50,19 @@ export async function* answerStreamImpl(
   if (opts.signal !== undefined) generateOpts.signal = opts.signal;
 
   let fullText = '';
+  let shown = 0;
 
   for await (const delta of deps.llmProvider.generateStream(messages, generateOpts)) {
     if (delta.text !== '') {
       fullText += delta.text;
-      yield { type: 'delta', text: delta.text };
+      if (shown === 0 && mayBeRefusal(fullText)) continue;
+      yield { type: 'delta', text: fullText.slice(shown) };
+      shown = fullText.length;
     }
   }
+  const refused = isRefusal(fullText);
+  if (refused) yield { type: 'delta', text: refusalFor(question) };
+  else if (shown < fullText.length) yield { type: 'delta', text: fullText.slice(shown) };
 
   // Post-stream: extract citations from accumulated text
   const citations = extractCitations(fullText, shortIdMap);
@@ -56,7 +72,7 @@ export async function* answerStreamImpl(
   // it in the `done` delta. No regen in streaming (the stream is already
   // delivered — ADR D2). Fail-soft (ADR D3): a grader error omits confidence.
   let confidence: Confidence | undefined;
-  if (opts.self_check === true && deps.grader !== undefined && chunks.length > 0) {
+  if (opts.self_check === true && deps.grader !== undefined && !refused) {
     // v9-M3 review F-wire-3: the tenant rides into the critique call too. Without it the
     // grader resolved the shared `openai:__unknown__` circuit while the completion above
     // resolved a per-workspace one, so one noisy tenant could open the shared circuit and
@@ -82,6 +98,7 @@ export async function* answerStreamImpl(
     id: ansId,
     trace_id: traceId,
     created_at: createdAt,
+    outcome: refused ? 'no_evidence' : 'answered',
     ...(confidence !== undefined ? { confidence } : {}),
   };
 }

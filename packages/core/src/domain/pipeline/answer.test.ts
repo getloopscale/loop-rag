@@ -108,13 +108,13 @@ describe('answerImpl (R1.5 T3.4)', () => {
     const llmErr = new LlmProviderError('upstream');
     const llm: LlmProvider = { generate: () => Promise.reject(llmErr) };
     await expect(
-      answerImpl(makeDeps(makeRetriever([]), llm), 'q'),
+      answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), llm), 'q'),
     ).rejects.toBe(llmErr);
   });
 
   it('answer_propagates_PipelineError_from_query_unwrapped', async () => {
     await expect(
-      answerImpl(makeDeps(makeRetriever([]), makeLlm('x')), ''),
+      answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), makeLlm('x')), ''),
     ).rejects.toBeInstanceOf(PipelineError);
   });
 
@@ -127,7 +127,7 @@ describe('answerImpl (R1.5 T3.4)', () => {
       },
     };
     const controller = new AbortController();
-    await answerImpl(makeDeps(makeRetriever([]), llm), 'q', { signal: controller.signal });
+    await answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), llm), 'q', { signal: controller.signal });
     expect((capturedOpts as { signal?: AbortSignal } | undefined)?.signal).toBe(controller.signal);
   });
 
@@ -135,7 +135,7 @@ describe('answerImpl (R1.5 T3.4)', () => {
     // Pass an LLM that returns a value that would still produce a schema-
     // compliant Answer; the test ensures the parse() boundary is exercised
     // (covered transitively by the success path).
-    const r = await answerImpl(makeDeps(makeRetriever([]), makeLlm('ok')), 'q');
+    const r = await answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), makeLlm('ok')), 'q');
     expect(r.status).toBe('completed');
     expect(r.answer).toBe('ok');
   });

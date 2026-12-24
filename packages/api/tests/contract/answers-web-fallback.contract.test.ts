@@ -62,7 +62,7 @@ function capturingPipeline(answer: Answer): {
         citations: [],
         retrieved_chunks: answer.retrieved_chunks ?? [],
       };
-      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
     },
   } as unknown as Pipeline;
   return { pipeline, answerOpts, streamOpts };
