@@ -30,6 +30,12 @@ const SCOPE_IMPLIES: Readonly<Record<string, readonly string[]>> = {
 export const RAG_DATA_SCOPES = ['rag:read', 'rag:write', 'rag:delete'] as const;
 
 /**
+ * Lets a credential say, in a header, which person it acts for. It opens no data and grants no
+ * verb. Only `rag:platform-admin` can mint it, because it chooses who a request is counted as.
+ */
+export const ACT_FOR_USER_SCOPE = 'rag:act-for-user';
+
+/**
  * Resolve a stored `api_keys.scopes` JSONB value into a Principal scope set
  * (M10, EC-1). A non-null ARRAY passes through verbatim (no-widen: an M12 limited
  * key keeps exactly its stored set, incl. an explicit empty `[]`); `null` /

@@ -10,11 +10,14 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Added
 
 - A collection has a `description`, of up to 2048 characters, in `POST /v1/collections`, `PATCH /v1/collections/:id` and every answer that returns a collection. (#383)
+- A key with the scope `rag:act-for-user` says in the header `X-LoopScale-User-Id` which person a request is for, and the limit of requests counts that person. Only `rag:platform-admin` can create such a key, and the header of any other key is ignored. (#351)
+- `LOOPRAG_RATE_LIMIT_MODEL_RPM` sets the limit of requests per minute that call a model: answers and retrievals. Without it, `LOOPRAG_RATE_LIMIT_RPM` applies to them too when it is set. (#351)
 - `POST /v1/search` finds the documents of a workspace by name and by the words of their text, over every collection, in one request. It calls no model and is not counted as a retrieval in the analytics. It needs Postgres. (getloopscale/loop-console#899)
 - The MCP tool `ask` shows the document name and the cited text of each source, and a refused MCP call shows the error code of the API. (#384)
 
 ### Changed
 
+- The limit of requests per minute is 300 for each caller, and 60 for the requests that call a model, counted apart. It was 60 for both together. A deployment that sets `LOOPRAG_RATE_LIMIT_RPM` keeps its number. The count is in Postgres, so several API processes share it, and it needs the migration `0030_rate_limit_counts`. (#351)
 - Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. (#361)
 - An answer states the rule it relies on before the conclusion, so it is longer than before when the question describes a case. (#387)
 
