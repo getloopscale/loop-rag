@@ -12,8 +12,14 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - A collection has a `description`, of up to 2048 characters, in `POST /v1/collections`, `PATCH /v1/collections/:id` and every answer that returns a collection. (#383)
 - The MCP tool `ask` shows the document name and the cited text of each source, and a refused MCP call shows the error code of the API. (#384)
 
+### Changed
+
+- Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. (#361)
+
 ### Fixed
 
+- An uploaded Markdown file is stored as it was written, with its headings, lists and tables. It became flat text, with the items of a list joined into one word. (#361)
+- HTML is stored as Markdown, from an upload, an address or a source. Headings, lists, tables and code keep their marks. A page fetched by address was stored with its tags and scripts, and pages from an address or a website source now leave out menus, sidebars and footers. Documents already stored change when they are sent again, and pages of a source on its next sync. (#361)
 - `create_collection` of the MCP server and `collections.create` of the SDK accept a `description`. The API answered `422`. (#383)
 
 - `pnpm --filter looprag-core eval:live` exits with an error when a search metric drops, and no longer writes the lower scores over the baseline. `LOOPRAG_EVAL_UPDATE_BASELINE=1` accepts new scores. (#358)

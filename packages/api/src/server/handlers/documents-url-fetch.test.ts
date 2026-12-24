@@ -15,9 +15,10 @@ const PINNED: PinnedUrl = { url: new URL('https://example.com/doc'), pinnedIp: u
 const SAFE = new URL('https://example.com/doc');
 
 /** Build a minimal fake Response for fetchPinned's injected fetchImpl. */
-function fakeResponse(over: { ok?: boolean; status?: number; contentLength?: string | null; body?: string }): Response {
+function fakeResponse(over: { ok?: boolean; status?: number; contentLength?: string | null; contentType?: string; body?: string }): Response {
   const headers = new Map<string, string>();
   if (over.contentLength !== undefined && over.contentLength !== null) headers.set('content-length', over.contentLength);
+  if (over.contentType !== undefined) headers.set('content-type', over.contentType);
   return {
     ok: over.ok ?? true,
     status: over.status ?? 200,
@@ -49,6 +50,20 @@ describe('UrlFetchError + fetchDocumentContent (issue #68 T1.1)', () => {
       throw new UrlFetchError('too_large', undefined, 'boom');
     });
     await expect(fetchDocumentContent(fetcher, PINNED, SAFE, 1_000)).rejects.toMatchObject({ kind: 'too_large' });
+  });
+});
+
+describe('what a fetched page leaves in the document', () => {
+  const fetchPage = (contentType: string, body: string) =>
+    fetchPinned(PINNED, 1_000, undefined, async () => fakeResponse({ contentType, body }));
+  const html = '<!doctype html><html><head><style>a{}</style></head><body><nav>Menu</nav><h1>Férias</h1><p>30 dias.</p><script>x()</script></body></html>';
+
+  it.each(['text/html; charset=utf-8', 'TEXT/HTML', 'application/xhtml+xml'])('is Markdown for %s', async (type) => {
+    await expect(fetchPage(type, html)).resolves.toBe('# Férias\n\n30 dias.');
+  });
+
+  it('is the same text for anything else', async () => {
+    await expect(fetchPage('text/plain', '<b>literal</b>')).resolves.toBe('<b>literal</b>');
   });
 });
 

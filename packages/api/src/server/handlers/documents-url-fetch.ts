@@ -9,6 +9,7 @@
  * (`POST /v1/documents/url`, `PUT /v1/documents/:id/url`) share.
  */
 import type { Context } from 'hono';
+import { htmlToMarkdown } from 'looprag-core/loaders';
 
 import { createJsonLogger } from '../shared/logger.js';
 import {
@@ -61,7 +62,8 @@ export async function fetchPinned(
   if (Buffer.byteLength(text, 'utf8') > maxBytes) {
     throw new UrlFetchError('too_large', undefined, `content exceeds ${maxBytes} bytes`);
   }
-  return text;
+  const isHtml = /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(res.headers.get('content-type') ?? '');
+  return isHtml ? htmlToMarkdown(text, { page: true }) : text;
 }
 
 /**

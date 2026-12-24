@@ -12,10 +12,9 @@ import {
   createCsvLoader,
   createDoclingConvert,
   createDoclingLoader,
+  createHtmlMarkdownLoader,
   createOcrLoader,
   createOfficeLoader,
-  createRehypeHtmlLoader,
-  createRemarkMdLoader,
   createTxtLoader,
   createUnpdfLoader,
   createVideoLoader,
@@ -54,8 +53,9 @@ type LoaderFactory = (opts?: LoaderFactoryOptions) => AnyLoader;
 
 const MIME_TO_LOADER: Record<string, LoaderFactory> = {
   'text/plain': createTxtLoader,
-  'text/markdown': createRemarkMdLoader,
-  'text/html': createRehypeHtmlLoader,
+  // Markdown is stored as it came: its headings, lists and tables are what a search needs.
+  'text/markdown': createTxtLoader,
+  'text/html': createHtmlMarkdownLoader,
   'application/pdf': createUnpdfLoader,
   // M8 document format breadth — one officeparser loader serves the 3 OOXML mimes.
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': createOfficeLoader, // docx
