@@ -9,6 +9,11 @@
  *
  * `pnpm --filter looprag-core eval:answers` needs `LOOPRAG_PG_URI`, with the schema applied, and
  * `OPENAI_API_KEY`. Every run is paid.
+ *
+ * To try a change before making it, `LOOPRAG_EVAL_SYSTEM_PROMPT` and `LOOPRAG_EVAL_ANSWER_MODEL`
+ * replace the prompt and the model of the answers. Such a run is not compared with the baseline.
+ * `LOOPRAG_EVAL_ANSWER_SET=answers-holdout` asks other questions about other documents: use it to
+ * confirm a change that was chosen with the first set, and do not tune with it.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -93,6 +98,18 @@ export interface AnswerEvalDeps {
   readonly embedder: Embedder;
   readonly llmProvider: LlmProvider;
   readonly judge: LlmProvider;
+}
+
+/** The same model under another system prompt. */
+export function withSystemPrompt(inner: LlmProvider, prompt: string): LlmProvider {
+  return {
+    ...inner,
+    generate: (messages, opts) =>
+      inner.generate(
+        messages.map((m) => (m.role === 'system' ? { ...m, content: prompt } : m)),
+        opts,
+      ),
+  };
 }
 
 const asPassages = (texts: readonly string[]): ScoredChunk[] => texts.map((text) => ({ text }) as ScoredChunk);
@@ -242,11 +259,14 @@ async function main(): Promise<void> {
   const apiKey = process.env['OPENAI_API_KEY'];
   if (!apiKey) throw new Error('OPENAI_API_KEY is not set: this run needs a real model');
 
-  const fixtures = fileURLToPath(new URL('./fixtures/answers-v1', import.meta.url));
-  const baselinePath = fileURLToPath(new URL('./baselines/answers-v1.json', import.meta.url));
+  const setName = process.env['LOOPRAG_EVAL_ANSWER_SET'] || 'answers-v1';
+  const prompt = process.env['LOOPRAG_EVAL_SYSTEM_PROMPT'];
+  const answerModel = process.env['LOOPRAG_EVAL_ANSWER_MODEL'];
+  const fixtures = fileURLToPath(new URL(`./fixtures/${setName}`, import.meta.url));
+  const baselinePath = fileURLToPath(new URL(`./baselines/${setName}.json`, import.meta.url));
   const outputDir = process.env['LOOPRAG_EVAL_OUTPUT_DIR'];
   const sets = ['en', 'pt'].map((name) => checkAnswerSet(readJson<AnswerSet>(join(fixtures, `${name}.json`))));
-  const labels = readJson<PersonLabel[]>(join(fixtures, 'person-labels.json'));
+  const labels = readJson<PersonLabel[]>(fileURLToPath(new URL('./fixtures/answers-v1/person-labels.json', import.meta.url)));
 
   const { default: pg } = await import('pg');
   const { createOpenAIEmbedder } = await import('../src/domain/embedders/index.js');
@@ -257,10 +277,14 @@ async function main(): Promise<void> {
   const pool = new pg.Pool({ connectionString: pgUri });
   try {
     const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(judgeModel ? { model: judgeModel } : {}) }), 60_000);
+    const answers = withLlmTimeout(
+      createOpenAILlmProvider({ apiKey, ...(answerModel ? { model: answerModel } : {}) }),
+      60_000,
+    );
     const deps = {
       pool,
       embedder: createOpenAIEmbedder(),
-      llmProvider: withLlmTimeout(createOpenAILlmProvider({ apiKey }), 60_000),
+      llmProvider: prompt ? withSystemPrompt(answers, prompt) : answers,
       judge,
     };
     const [agreement, ...answered] = await Promise.all([
@@ -285,6 +309,7 @@ async function main(): Promise<void> {
       writeJson(join(outputDir, 'cases.json'), cases);
     }
 
+    if (prompt || answerModel) return;
     if (!existsSync(baselinePath) || process.env['LOOPRAG_EVAL_UPDATE_BASELINE'] === '1') {
       writeJson(baselinePath, report);
       process.stderr.write(`wrote ${baselinePath}: commit it, or the next run has nothing to compare with\n`);

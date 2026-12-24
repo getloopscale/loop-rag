@@ -1,0 +1,235 @@
+{
+  "language": "en",
+  "documents": [
+    {
+      "id": "tickets",
+      "title": "Tickets",
+      "text": "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    },
+    {
+      "id": "courses",
+      "title": "Courses",
+      "text": "# Courses\n\n| Course | Length | Price | Places |\n| --- | --- | --- | --- |\n| Pottery | 8 weeks | 180 euros | 12 |\n| Watercolour | 6 weeks | 130 euros | 16 |\n| Stage lighting | 4 weeks | 210 euros | 8 |\n\nA course starts only if half of its places are taken. A student who leaves before the second class receives 70% of the price back, and later nothing.\n\nStudents who miss no more than 2 classes receive a certificate."
+    },
+    {
+      "id": "rental",
+      "title": "Room rental",
+      "text": "# Room rental\n\nThe Blue Room holds 40 people and costs 35 euros per hour. The Main Hall holds 220 people and costs 160 euros per hour, with a minimum of 3 hours.\n\nNon-profit groups have a discount of 40% from Monday to Thursday. A deposit of 30% confirms the booking. It is returned if the booking is cancelled at least 15 days before the date.\n\nMusic must end at 23:00."
+    },
+    {
+      "id": "hours",
+      "title": "Opening hours",
+      "text": "# Opening hours\n\nThe centre opens from Tuesday to Sunday, from 10:00 to 20:00. On show nights it closes 30 minutes after the end of the show.\n\nThe gallery is free on the first Sunday of each month. On the other days it costs 6 euros.\n\nThe centre closes for maintenance in the first two weeks of August."
+    },
+    {
+      "id": "access",
+      "title": "Accessibility",
+      "text": "# Accessibility\n\nThe Main Hall has 6 wheelchair places, all in row A. They are booked by phone, up to 24 hours before the show. The person who comes along enters free.\n\nThe gallery has a lift. The pottery studio is in the basement and is reached only by stairs."
+    },
+    {
+      "id": "volunteers",
+      "title": "Volunteers",
+      "text": "# Volunteers\n\nVolunteers are at least 18 years old and give at least 8 hours per month. After 50 hours, a volunteer may take one course at no cost.\n\nNew volunteers attend one training evening, held on the last Wednesday of each month."
+    },
+    {
+      "id": "loans",
+      "title": "Equipment loans",
+      "text": "# Equipment loans\n\nMembers may borrow a projector or a sound kit for up to 7 days. Each day of delay costs 12 euros. Damaged equipment is paid by the member, up to 400 euros.\n\nMembership costs 45 euros per year."
+    }
+  ],
+  "questions": [
+    {
+      "id": "exchange-late",
+      "question": "The show is tomorrow night. Can I exchange my ticket for another date?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "No. Tickets can be exchanged until 48 hours before the show."
+    },
+    {
+      "id": "family-price",
+      "question": "How much do two adults of 40 and a child of 4 pay for an evening show?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "48 euros. The child enters free."
+    },
+    {
+      "id": "cancelled-show",
+      "question": "The centre cancelled the show. Do I get my money back?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "Yes, the full price within 10 days."
+    },
+    {
+      "id": "student-price",
+      "question": "I am 25. What do I pay for an evening show?",
+      "documents": [
+        "tickets"
+      ],
+      "answer": "14 euros."
+    },
+    {
+      "id": "pottery-five",
+      "question": "Five people signed up for pottery. Will the course start?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "No. It has 12 places and needs half of them, 6 students."
+    },
+    {
+      "id": "leave-watercolour",
+      "question": "I leave the watercolour course after the first class. How much do I get back?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "91 euros, 70% of 130."
+    },
+    {
+      "id": "missed-three",
+      "question": "I missed three pottery classes. Do I get the certificate?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "No. At most 2 classes may be missed."
+    },
+    {
+      "id": "longest-course",
+      "question": "Which course is the longest?",
+      "documents": [
+        "courses"
+      ],
+      "answer": "Pottery, with 8 weeks."
+    },
+    {
+      "id": "hall-two-hours",
+      "question": "I need the Main Hall for two hours. What is the price?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "480 euros, because the minimum is 3 hours at 160 euros."
+    },
+    {
+      "id": "charity-saturday",
+      "question": "Our charity wants the Blue Room on a Saturday. Do we get the discount?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "No. The discount is from Monday to Thursday only."
+    },
+    {
+      "id": "room-for-sixty",
+      "question": "Which room should I rent for 60 people?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "The Main Hall. The Blue Room holds only 40."
+    },
+    {
+      "id": "deposit-week",
+      "question": "I cancelled my booking one week before the date. Do I get the deposit back?",
+      "documents": [
+        "rental"
+      ],
+      "answer": "No. It is returned only for cancellations at least 15 days before."
+    },
+    {
+      "id": "monday-visit",
+      "question": "Can I visit the centre on a Monday?",
+      "documents": [
+        "hours"
+      ],
+      "answer": "No. It opens from Tuesday to Sunday."
+    },
+    {
+      "id": "august-visit",
+      "question": "Is the centre open on 10 August?",
+      "documents": [
+        "hours"
+      ],
+      "answer": "No. It closes in the first two weeks of August."
+    },
+    {
+      "id": "wheelchair-pottery",
+      "question": "I use a wheelchair. Can I take the pottery course?",
+      "documents": [
+        "access",
+        "courses"
+      ],
+      "answer": "The studio is in the basement and is reached only by stairs, so it is not accessible."
+    },
+    {
+      "id": "volunteer-course",
+      "question": "A volunteer gives 10 hours a month. After how many months can they take a free course?",
+      "documents": [
+        "volunteers"
+      ],
+      "answer": "5 months, because it takes 50 hours."
+    },
+    {
+      "id": "volunteer-seventeen",
+      "question": "Can my daughter of 17 be a volunteer?",
+      "documents": [
+        "volunteers"
+      ],
+      "answer": "No. Volunteers are at least 18."
+    },
+    {
+      "id": "late-projector",
+      "question": "I returned the projector after 10 days. What do I pay?",
+      "documents": [
+        "loans"
+      ],
+      "answer": "36 euros: 3 days of delay at 12 euros."
+    },
+    {
+      "id": "parking",
+      "question": "How much does parking cost?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "teacher-name",
+      "question": "Who teaches the watercolour course?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "group-ticket",
+      "question": "Is there a discount for groups of 20 people at the shows?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "hall-piano",
+      "question": "Does the Main Hall have a piano?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "sign-language",
+      "question": "Are there shows with a sign language interpreter?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "loan-camera",
+      "question": "Can members borrow a camera?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "instalments",
+      "question": "Can I pay for a course in instalments?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "food-hall",
+      "question": "Can I bring my own food to an event in the Blue Room?",
+      "documents": [],
+      "answer": null
+    }
+  ]
+}

@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
-import { askQuestions, checkAnswerSet, judgeLabelledClaims, renderReport, type AnswerSet } from '../../../eval/run-answers.js';
+import { askQuestions, checkAnswerSet, judgeLabelledClaims, renderReport, withSystemPrompt, type AnswerSet } from '../../../eval/run-answers.js';
 import { scoreAnswers } from '../../../eval/answer-scores.js';
 import type { LlmProvider, Message } from '../../../src/domain/llm-providers/index.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
@@ -96,6 +96,17 @@ describeIntegration('askQuestions', () => {
 
     const left = await pool.query(`SELECT (SELECT count(*) FROM documents) + (SELECT count(*) FROM collections) AS n`);
     expect(Number((left.rows as { n: string }[])[0]!.n)).toBe(0);
+  });
+
+  it('replaces the system prompt and leaves the question as it is', async () => {
+    const echo = withSystemPrompt(scripted((system, user) => `${system} | ${user}`), 'Another prompt.');
+
+    const { text } = await echo.generate([
+      { role: 'system', content: 'The prompt of the product.' },
+      { role: 'user', content: 'Question: Q' },
+    ]);
+
+    expect(text).toBe('Another prompt. | Question: Q');
   });
 
   it('refuses a set whose question names an unknown document or has only half of the answer', () => {
