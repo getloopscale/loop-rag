@@ -49,6 +49,8 @@ export interface AnswerScores {
     readonly refused: number;
     readonly claims: number;
     readonly supported: number;
+    /** Claims that cite nothing. They count as not supported. */
+    readonly uncited: number;
   };
 }
 
@@ -136,6 +138,7 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
     refused: withoutAnswer.filter((c) => c.refused).length,
     claims: claims.length,
     supported: claims.filter((c) => c.supported).length,
+    uncited: claims.filter((c) => c.passages.length === 0).length,
   };
   return {
     recall_at_k: mean(withAnswer.map((c) => recallAtK(c.retrieved, c.documents, k))),

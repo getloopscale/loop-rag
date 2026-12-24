@@ -99,7 +99,7 @@ describe('scoreAnswers', () => {
       answered_correctly: 0.5,
       claims_supported: 0.5,
       refused_without_answer: 0.5,
-      counts: { with_answer: 2, correct: 1, wrongly_refused: 1, without_answer: 2, refused: 1, claims: 2, supported: 1 },
+      counts: { with_answer: 2, correct: 1, wrongly_refused: 1, without_answer: 2, refused: 1, claims: 2, supported: 1, uncited: 1 },
     });
   });
 });

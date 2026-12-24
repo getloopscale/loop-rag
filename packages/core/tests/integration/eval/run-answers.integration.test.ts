@@ -83,7 +83,7 @@ describeIntegration('askQuestions', () => {
       { id: 'c', language: 'pt', question: 'q', claim: 'sem leitura', passages: ['26'], supported: null },
     ]);
     const text = renderReport({ k: 5, languages: { pt: scoreAnswers(cases, 5) } }, agreement, { pt: cases });
-    expect(text).toMatch(/\| pt \| 1\.000 \|.*\| 1 of 1 \(100%\) \| 0 of 1 \(0%\) \| 1 of 1 \(100%\) \| 1 of 2 \(50%\) \|/u);
+    expect(text).toMatch(/\| pt \| 1\.000 \|.*\| 1 of 1 \(100%\) \| 0 of 1 \(0%\) \| 1 of 1 \(100%\) \| 1 of 2 \(50%\) \| 0 of 2 \(0%\) \|/u);
     expect(text).toContain('agree on 1 of 2 (50%)');
     expect(text).toContain('rejected 1 that the person accepted');
   });

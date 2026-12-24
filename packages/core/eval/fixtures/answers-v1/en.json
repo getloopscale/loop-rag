@@ -283,6 +283,118 @@
       "question": "Does the readings API support webhooks?",
       "documents": [],
       "answer": null
+    },
+    {
+      "id": "freezer-sensor",
+      "question": "Which sensor works in a freezer at -30 degrees?",
+      "documents": [
+        "tl40",
+        "tl60"
+      ],
+      "answer": "The TL-40, which measures from -40 degrees. The TL-60 only goes down to -20."
+    },
+    {
+      "id": "switzerland",
+      "question": "Can I work from Switzerland for two weeks?",
+      "documents": [
+        "remote"
+      ],
+      "answer": "No. Working from another country is allowed inside the European Union only, and Switzerland is not in it."
+    },
+    {
+      "id": "late-expense-report",
+      "question": "My trip ended five weeks ago. Can I still send the expense report?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "No. It is sent within 30 days of the end of the trip."
+    },
+    {
+      "id": "old-gateway",
+      "question": "My gateway stopped two and a half years after delivery. Is it covered?",
+      "documents": [
+        "warranty"
+      ],
+      "answer": "No. Gateways have a warranty of 2 years."
+    },
+    {
+      "id": "old-backup",
+      "question": "Can we still restore the customer data of three months ago?",
+      "documents": [
+        "backup"
+      ],
+      "answer": "Yes, from the second copy, made on Sundays in Stockholm and kept for 12 months. The copies in Frankfurt last only 35 days."
+    },
+    {
+      "id": "pages-needed",
+      "question": "How many requests do I need to read 4,500 readings?",
+      "documents": [
+        "api"
+      ],
+      "answer": "5, because a request returns at most 1,000 readings."
+    },
+    {
+      "id": "porto-turnaround",
+      "question": "What takes longer in Porto: replacing a sensor under warranty or calibrating it?",
+      "documents": [
+        "warranty",
+        "calibration"
+      ],
+      "answer": "The replacement: 8 working days, against 6 for the calibration."
+    },
+    {
+      "id": "lisbon-overrun",
+      "question": "My hotel in Lisbon cost 165 euros a night for two nights. How much do I pay myself?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "50 euros: 25 above the limit of 140 on each night."
+    },
+    {
+      "id": "may-report-paid",
+      "question": "My expense report was approved on 20 May. When do I get the money?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "On 10 June, the 10th day of the following month."
+    },
+    {
+      "id": "indoor-distance",
+      "question": "Will a TL-40 connect to a gateway 100 metres away inside the same building?",
+      "documents": [
+        "tl40"
+      ],
+      "answer": "Probably not. Inside a building the radio reaches about 40 metres."
+    },
+    {
+      "id": "paid-sick-days",
+      "question": "For how many days is sick leave paid?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "replacement-calibrated",
+      "question": "Does a sensor replaced under warranty come with a calibration certificate?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "receipts-kept",
+      "question": "For how many years does the company keep expense receipts?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "api-price",
+      "question": "How much does access to the readings API cost per month?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "backup-owner",
+      "question": "Who runs the restore rehearsal?",
+      "documents": [],
+      "answer": null
     }
   ]
 }

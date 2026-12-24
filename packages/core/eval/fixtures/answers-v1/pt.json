@@ -283,6 +283,118 @@
       "question": "A API de leituras tem suporte a webhooks?",
       "documents": [],
       "answer": null
+    },
+    {
+      "id": "freezer-sensor",
+      "question": "Qual sensor funciona num freezer a -30 graus?",
+      "documents": [
+        "tl40",
+        "tl60"
+      ],
+      "answer": "O TL-40, que mede a partir de -40 graus. O TL-60 só vai até -20."
+    },
+    {
+      "id": "switzerland",
+      "question": "Posso trabalhar da Suíça por duas semanas?",
+      "documents": [
+        "remote"
+      ],
+      "answer": "Não. Só é permitido trabalhar de outro país dentro da União Europeia, e a Suíça não faz parte dela."
+    },
+    {
+      "id": "late-expense-report",
+      "question": "Minha viagem terminou há cinco semanas. Ainda posso enviar o relatório de despesas?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "Não. O prazo é de 30 dias depois do fim da viagem."
+    },
+    {
+      "id": "old-gateway",
+      "question": "Meu gateway parou dois anos e meio depois da entrega. Tem cobertura?",
+      "documents": [
+        "warranty"
+      ],
+      "answer": "Não. A garantia dos gateways é de 2 anos."
+    },
+    {
+      "id": "old-backup",
+      "question": "Ainda dá para restaurar os dados dos clientes de três meses atrás?",
+      "documents": [
+        "backup"
+      ],
+      "answer": "Sim, pela segunda cópia, feita aos domingos em Estocolmo e guardada por 12 meses. As cópias de Frankfurt duram só 35 dias."
+    },
+    {
+      "id": "pages-needed",
+      "question": "De quantas requisições preciso para ler 4.500 leituras?",
+      "documents": [
+        "api"
+      ],
+      "answer": "5, porque uma requisição devolve no máximo 1.000 leituras."
+    },
+    {
+      "id": "porto-turnaround",
+      "question": "O que demora mais no Porto: trocar um sensor em garantia ou calibrar?",
+      "documents": [
+        "warranty",
+        "calibration"
+      ],
+      "answer": "A troca: 8 dias úteis, contra 6 da calibração."
+    },
+    {
+      "id": "lisbon-overrun",
+      "question": "Meu hotel em Lisboa custou 165 euros por noite, por duas noites. Quanto sai do meu bolso?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "50 euros: 25 acima do limite de 140 em cada noite."
+    },
+    {
+      "id": "may-report-paid",
+      "question": "Meu relatório de despesas foi aprovado em 20 de maio. Quando recebo o dinheiro?",
+      "documents": [
+        "expenses"
+      ],
+      "answer": "Em 10 de junho, o dia 10 do mês seguinte."
+    },
+    {
+      "id": "indoor-distance",
+      "question": "Um TL-40 se conecta a um gateway a 100 metros dentro do mesmo prédio?",
+      "documents": [
+        "tl40"
+      ],
+      "answer": "Provavelmente não. Dentro de um prédio, o rádio alcança cerca de 40 metros."
+    },
+    {
+      "id": "paid-sick-days",
+      "question": "Por quantos dias a licença médica é paga?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "replacement-calibrated",
+      "question": "O sensor trocado em garantia vem com certificado de calibração?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "receipts-kept",
+      "question": "Por quantos anos a empresa guarda os recibos de despesas?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "api-price",
+      "question": "Quanto custa por mês o acesso à API de leituras?",
+      "documents": [],
+      "answer": null
+    },
+    {
+      "id": "backup-owner",
+      "question": "Quem faz o ensaio da restauração?",
+      "documents": [],
+      "answer": null
     }
   ]
 }

@@ -196,11 +196,11 @@ export function renderReport(
   const lines = [
     '## Answers',
     '',
-    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...Object.entries(report.languages).map(([language, s]) => {
       const c = s.counts;
-      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} |`;
+      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} |`;
     }),
     '',
     '### Judge against a person',
