@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { SERVER_VERSION } from '../../src/server.js';
+
 /**
  * Contract: the package manifest declares the MCP SDK + workspace SDK deps,
  * is ESM, ships a bin, and has the standard script set (plan T1.1).
@@ -11,6 +13,7 @@ describe('looprag-mcp package shape', () => {
     readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'),
   ) as {
     name: string;
+    version: string;
     type: string;
     bin?: Record<string, string>;
     dependencies?: Record<string, string>;
@@ -23,6 +26,10 @@ describe('looprag-mcp package shape', () => {
 
   it('depends on the workspace looprag', () => {
     expect(pkg.dependencies?.['looprag']).toBe('workspace:*');
+  });
+
+  it('tells the client the version of the package', () => {
+    expect(SERVER_VERSION).toBe(pkg.version);
   });
 
   it('is an ESM package', () => {

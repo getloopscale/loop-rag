@@ -7,6 +7,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.0.0-rc.101] - 2026-12-24
+
+### Changed
+
+- `looprag-contract`, `looprag` and `looprag-mcp` are at `0.1.0`, the first version on npm with the changes to collections and to the MCP answers of 0.0.0-rc.100. A plain `npm install` gets it. (#383, #384)
+
 ## [0.0.0-rc.100] - 2026-12-24
 
 ### Added

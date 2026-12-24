@@ -6,9 +6,9 @@
  * every SDK install would have pulled it in. The public surface is three MIT packages: the wire
  * contract, the SDK and the MCP server. The server ships only as a container image.
  *
- * The publish job stages one package at a time, contract first: the SDK manifest names a
- * contract version and the MCP manifest names an SDK version, so staging out of order leaves a
- * package on the registry that nobody can install once it is approved.
+ * The publish job sends one package at a time, contract first: the SDK manifest names a contract
+ * version and the MCP manifest names an SDK version, so another order leaves a package on the
+ * registry that nobody can install when a later one fails.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,11 +37,12 @@ interface Step {
 }
 
 interface PublishWorkflow {
+  readonly on: { readonly push?: { readonly branches?: readonly string[]; readonly tags?: readonly string[] } };
   readonly permissions?: Record<string, string>;
   readonly jobs: {
-    readonly 'guard-release-on-main': { readonly if?: string };
     readonly publish: {
       readonly if?: string;
+      readonly environment?: string;
       readonly permissions?: Record<string, string>;
       readonly steps: readonly Step[];
     };
@@ -92,18 +93,27 @@ describe('npm publish scope', () => {
     return manifest.name;
   }
 
-  it('stages the contract, then the SDK, then the MCP server, one at a time', () => {
-    const staged = [...publishCommands().matchAll(/^\s*stage (packages\/[\w-]+) /gm)].map((m) => m[1] ?? '');
-    expect(staged.map(manifestName)).toEqual(PUBLIC_PACKAGES);
+  it('publishes the contract, then the SDK, then the MCP server, one at a time', () => {
+    const published = [...publishCommands().matchAll(/^\s*publish (packages\/[\w-]+) /gm)].map((m) => m[1] ?? '');
+    expect(published.map(manifestName)).toEqual(PUBLIC_PACKAGES);
   });
 
-  it('stages through `npm stage publish` and never runs `npm publish`', () => {
-    // The trusted publishers on the three packages allow only staged publishing: each version
-    // waits on npm until a maintainer approves it with a security key.
+  it('publishes directly, with no stage that waits for a person', () => {
     const commands = publishCommands();
-    expect(commands).toMatch(/npm stage publish "\$tarball"/);
-    expect(commands).not.toMatch(/npm publish\s/);
+    expect(commands).toMatch(/npm publish "\$tarball"/);
+    expect(commands).not.toMatch(/npm stage/);
+    // Trusted publishing needs npm 11.5.1 or later, and Node 22 ships npm 10.
     expect(commands).toMatch(/npm install --global npm@11\.(1[5-9]|[2-9]\d)\.\d+/);
+  });
+
+  it('publishes from main only, through the npm environment', () => {
+    // The trusted publisher of each package names this environment, and the environment admits
+    // only main. A tag is not main, so a workflow started by a tag could never publish.
+    const workflow = parseYamlSafely(readFileSync(PUBLISH_NPM, 'utf8')) as PublishWorkflow;
+    expect(workflow.on.push).toEqual({ branches: ['main'] });
+    expect(workflow.jobs.publish.environment).toBe(
+      "${{ (github.event_name != 'workflow_dispatch' || !inputs.dry_run) && 'npm' || '' }}",
+    );
   });
 
   it('authenticates through OIDC on the publish job only, never through a token', () => {
@@ -120,11 +130,9 @@ describe('npm publish scope', () => {
 
   it('publishes only on github.com, where npm trusted publishing can work (#301)', () => {
     // Trusted publishing trades a GitHub OIDC token for the right to publish. The company forge
-    // has no such token and no npm credential, so on a forge tag the job failed with E404 on the
-    // PUT (runs 2326 and 2379). The guard job stays unconditional; only the job that publishes
-    // is gated, and on the forge it shows as skipped instead of red.
+    // has no such token and no npm credential, so there the job failed with E404 on the PUT
+    // (runs 2326 and 2379). It now shows as skipped instead of red.
     const workflow = parseYamlSafely(readFileSync(PUBLISH_NPM, 'utf8')) as PublishWorkflow;
     expect(workflow.jobs.publish.if).toBe("${{ github.server_url == 'https://github.com' }}");
-    expect(workflow.jobs['guard-release-on-main'].if).toBeUndefined();
   });
 });
