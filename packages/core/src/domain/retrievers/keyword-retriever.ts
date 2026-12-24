@@ -21,6 +21,8 @@ import type { Retriever } from './types.js';
 
 export interface KeywordRetrieverOptions {
   pool: Pool;
+  /** Return only the passages that have every word of the question. Default: any word is enough. */
+  everyWord?: boolean;
 }
 
 interface RawKeywordRow {
@@ -37,7 +39,7 @@ interface RawKeywordRow {
 }
 
 export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever {
-  const { pool } = opts;
+  const { pool, everyWord = false } = opts;
 
   return {
     async retrieve(params: RetrieveParams): Promise<ScoredChunk[]> {
@@ -74,7 +76,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
 
       const sql = `
         WITH asked AS MATERIALIZED (
-          SELECT looprag_search_query(${queryPh}, false) AS query, looprag_search_words(${queryPh}) AS words
+          SELECT looprag_search_query(${queryPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
         )
         SELECT
           c.id, c.text, c.index, c.metadata, c.content_type, c.media_track,

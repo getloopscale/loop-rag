@@ -4,9 +4,10 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import { makeId } from 'looprag-contract/_shared';
 import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 
-import { createKeywordRetriever } from '../../../src/domain/retrievers/index.js';
+import { createHybridRetriever, createKeywordRetriever } from '../../../src/domain/retrievers/index.js';
 import { getPool, setupCleanDb } from '../_helpers/db.js';
 import { describeIntegration } from '../_helpers/env.js';
+import { stubEmbed } from '../_helpers/stub-embedder.js';
 
 const COLLECTION = makeId('col');
 const PASSAGES = [
@@ -75,6 +76,27 @@ describeIntegration('keyword search in three languages', () => {
     expect(await texts('"billing plan"')).toEqual(['The billing plan of the server room']);
     expect(await texts('"plan billing"')).toEqual([]);
     expect(await texts('férias -funcionários')).toEqual(['Política de férias']);
+  });
+
+  it('gives the hybrid search only the passages with every word, in any of the languages', async () => {
+    // The passages have no embedding, so what the hybrid search returns here comes from the words.
+    const hybrid = createHybridRetriever({
+      pool: await getPool(),
+      embedder: {
+        provider: 'stub' as const,
+        model: 'stub',
+        embed: async (text: string) => stubEmbed(text),
+        embedBatch: async (all: string[]) => all.map((text) => stubEmbed(text)),
+      },
+    });
+    const found = async (query: string): Promise<string[]> =>
+      (await hybrid.retrieve(RetrieveParamsSchema.parse({ query, top_k: 9, strategy: 'hybrid', collection: COLLECTION }))).map(
+        (c) => c.text,
+      );
+
+    expect(await found('configurações do servidor')).toEqual(['A configuração do servidor fica em config.yaml.']);
+    expect(await found('politica vacacion')).toEqual(['La política de vacaciones cambia en enero.']);
+    expect(await found('servidor cancelar sensor')).toEqual([]);
   });
 
   it.each(["it's a \\ test' & ( | !", '"', '-', '<->', ':*', "O'Reilly \\'", '!!!', '"" -"" ()'])(
