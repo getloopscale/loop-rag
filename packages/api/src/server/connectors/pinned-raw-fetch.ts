@@ -3,7 +3,8 @@
  * crawler and by ingestion from a URL. It has no `robots-parser`: the types of that package do
  * not resolve in the packages that compile this file through the API.
  */
-import { Readable } from 'node:stream';
+import { pipeline, Readable, type Transform } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 import { Agent } from 'undici';
 
@@ -11,6 +12,26 @@ import { defaultResolve, isPublicIp, SsrfBlockedError, type HostResolver } from 
 
 export const USER_AGENT = 'LoopRagBot/1.0 (+https://getloopscale.com/bot)';
 const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** `request` of undici does not undo a compression, and some servers compress without being asked. */
+const DECODERS: ReadonlyMap<string, () => Transform> = new Map<string, () => Transform>([
+  ['gzip', createGunzip],
+  ['x-gzip', createGunzip],
+  ['deflate', createInflate],
+  ['br', createBrotliDecompress],
+]);
+
+function decoded(body: Readable, encoding: string): Readable {
+  if (encoding === '' || encoding === 'identity') return body;
+  const decoder = DECODERS.get(encoding)?.();
+  if (decoder === undefined) {
+    // Closing a body that nobody read emits an error, and one with no listener would end the process.
+    body.on('error', () => undefined).destroy();
+    throw new Error(`unsupported content-encoding: ${encoding}`);
+  }
+  // A failure on either side ends the decoder with the error, and whoever reads it gets the error.
+  return pipeline(body, decoder, () => undefined);
+}
 
 /** A minimal fetch-like transport (native fetch in prod; a fake in tests). */
 export type RawFetch = (url: string) => Promise<{
@@ -81,9 +102,10 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver; timeoutMs?:
       origin: u.origin,
       path: u.pathname + u.search,
       method: 'GET',
-      headers: { 'user-agent': USER_AGENT },
+      headers: { 'user-agent': USER_AGENT, 'accept-encoding': 'identity' },
       signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
+    const body = decoded(res.body, String(res.headers['content-encoding'] ?? '').trim().toLowerCase());
     return {
       status: res.statusCode,
       headers: {
@@ -92,7 +114,7 @@ export function createUndiciRawFetch(deps: { resolve?: HostResolver; timeoutMs?:
           return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
         },
       },
-      body: Readable.toWeb(res.body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
+      body: Readable.toWeb(body) as unknown as Awaited<ReturnType<RawFetch>>['body'],
     };
   };
 }

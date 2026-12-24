@@ -23,7 +23,7 @@ function fakeResponse(over: { ok?: boolean; status?: number; contentLength?: str
     ok: over.ok ?? true,
     status: over.status ?? 200,
     headers: { get: (k: string) => headers.get(k.toLowerCase()) ?? null },
-    text: async () => over.body ?? '',
+    body: new Response(over.body ?? '').body,
   } as unknown as Response;
 }
 
@@ -68,6 +68,19 @@ describe('what a fetched page leaves in the document', () => {
 });
 
 describe('fetchPinned typed throws (issue #68 T1.1)', () => {
+  it('stops reading a body of undeclared size at the limit', async () => {
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        if (sent > 100) controller.close();
+        else controller.enqueue(new Uint8Array(1_000));
+      },
+    });
+    await expect(fetchPinned(PINNED, 5_000, undefined, async () => new Response(endless))).rejects.toMatchObject({ kind: 'too_large' });
+    expect(sent).toBeLessThan(20);
+  });
+
   it('throws UrlFetchError kind=upstream_status on a non-2xx response', async () => {
     const fetchImpl = vi.fn(async () => fakeResponse({ ok: false, status: 503 }));
     await expect(fetchPinned(PINNED, 1_000, undefined, fetchImpl)).rejects.toMatchObject({

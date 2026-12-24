@@ -44,6 +44,28 @@ export class UrlFetchError extends Error {
 /** The DNS-pinned fetch primitive; injectable so `fetchPinned` is unit-testable without network. */
 type PinnedFetch = (pinned: PinnedUrl, resolver: DnsResolver | undefined) => Promise<Response>;
 
+/** Reads the body and stops at the limit: a small compressed body can hold a huge text. */
+async function readText(res: Response, maxBytes: number): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = (res.body as ReadableStream<Uint8Array> | null)?.getReader();
+  for (let part = await reader?.read(); part?.value !== undefined; part = await reader?.read()) {
+    size += part.value.byteLength;
+    if (size > maxBytes) {
+      await reader?.cancel();
+      throw new UrlFetchError('too_large', undefined, `content exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(part.value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** An address with no text gives nothing to search. Said before anything is written. */
+export function emptyUrlResponse(c: Context, content: string): Response | undefined {
+  if (content.trim() !== '') return undefined;
+  return c.json({ error: 'empty_content', detail: 'the address has no text' }, 422);
+}
+
 export async function fetchPinned(
   pinned: PinnedUrl,
   maxBytes: number,
@@ -58,10 +80,7 @@ export async function fetchPinned(
   if (contentLength !== null && Number(contentLength) > maxBytes) {
     throw new UrlFetchError('too_large', undefined, `body exceeds ${maxBytes} bytes`);
   }
-  const text = await res.text();
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
-    throw new UrlFetchError('too_large', undefined, `content exceeds ${maxBytes} bytes`);
-  }
+  const text = await readText(res, maxBytes);
   const isHtml = /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(res.headers.get('content-type') ?? '');
   return isHtml ? htmlToMarkdown(text, { page: true }) : text;
 }

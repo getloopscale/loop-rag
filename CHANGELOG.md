@@ -36,6 +36,12 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 - The nightly evaluation measures the search with OpenAI embeddings. It ran with the stub embedder, whose vectors carry no meaning, and stayed green without measuring anything. (#358)
 - The hidden page that keeps an empty wiki folder visible is no longer split into passages, so a search does not return it and an answer does not cite it. The migration `0031_folder_marker_passages` drops the passages of the markers stored before. (#381)
 - `POST /v1/documents/url` and `PUT /v1/documents/:id/url` accept `https://` addresses again. The request asked the server for its IP address and not for its name, so TLS failed and the answer was `502 url_fetch_failed`. (#382)
+- An address with no text answers `422 empty_content` and changes nothing. The document was created and then failed, and an update had already dropped its passages. (#382)
+
+### Security
+
+- An address of the pod itself, such as `http://[::]/`, is refused by `POST /v1/documents/url`, `PUT /v1/documents/:id/url`, the webhooks and the website source. The three used two lists of private addresses, and both had gaps. (#382)
+- A body read from an address stops at the size limit, also when the server does not say its size or compresses it. It was read whole into memory first. (#382)
 
 ## [0.0.0-rc.99] - 2026-12-23
 
