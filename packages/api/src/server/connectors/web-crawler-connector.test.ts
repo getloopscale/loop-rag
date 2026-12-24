@@ -56,6 +56,26 @@ describe('WebCrawlerConnector', () => {
     expect(nextCursor).toBe(''); // full bounded sweep
   });
 
+  it('gives each page as Markdown, without the menu', async () => {
+    const site = fakeSite({ 'https://example.com/': '<nav><a href="/a">Menu</a></nav><h1>Férias</h1><p>30 dias.</p>' });
+    const conn = createWebCrawlerConnector(cfg({ maxPages: 1 }), { fetcher: site, robotsFor: async () => allowAllRobots });
+    const [seed] = await collect((await conn.discover()).sources);
+    expect(await conn.fetch(seed!)).toMatchObject({ text: '# Férias\n\n30 dias.' });
+  });
+
+  it('skips a page it cannot read and goes on with the others', async () => {
+    const onSkip = vi.fn();
+    const site = fakeSite({
+      'https://example.com/': '<a href="/broken">1</a><a href="/good">2</a>',
+      'https://example.com/broken': '<div>'.repeat(100_000),
+      'https://example.com/good': '<p>ok</p>',
+    });
+    const conn = createWebCrawlerConnector(cfg(), { fetcher: site, robotsFor: async () => allowAllRobots, onSkip });
+    const refs = await collect((await conn.discover()).sources);
+    expect(refs.map((r) => r.externalId)).toEqual(['https://example.com/', 'https://example.com/good']);
+    expect(onSkip).toHaveBeenCalledWith({ reason: 'page_unreadable', url: 'https://example.com/broken' });
+  });
+
   it('test_bfs_respects_max_depth', async () => {
     const site = fakeSite({
       'https://example.com/': '<a href="/d1">1</a>',

@@ -12,3 +12,14 @@ baseline is refused, because the scores are not comparable.
 
 Files without `-openai` come from the stub embedder, whose vectors carry no meaning. They show that
 the harness works and say nothing about search quality.
+
+## Answers
+
+`answers-v1.json` is the reference for `pnpm --filter looprag-core eval:answers`, which asks the
+questions of `fixtures/answers-v1` in English and Portuguese. The tolerated drop of each score is in
+`answer-scores.ts`. `LOOPRAG_EVAL_UPDATE_BASELINE=1` accepts new scores here too, and
+`LOOPRAG_EVAL_OUTPUT_DIR` names a folder for the report and for every question, answer and verdict.
+
+`fixtures/answers-v1/person-labels.json` holds claims that a person compared with the passages they
+cite. Some are answers of the product and others were changed on purpose to be wrong. A `supported`
+of `null` means that nobody has read the claim yet. The report compares these labels with the judge.

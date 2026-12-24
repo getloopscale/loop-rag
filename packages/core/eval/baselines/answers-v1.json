@@ -1,0 +1,39 @@
+{
+  "k": 5,
+  "languages": {
+    "en": {
+      "recall_at_k": 1,
+      "mrr": 1,
+      "answered_correctly": 0.8222222222222222,
+      "claims_supported": 0.68,
+      "refused_without_answer": 1,
+      "counts": {
+        "with_answer": 90,
+        "correct": 74,
+        "wrongly_refused": 11,
+        "without_answer": 45,
+        "refused": 45,
+        "claims": 100,
+        "supported": 68,
+        "uncited": 28
+      }
+    },
+    "pt": {
+      "recall_at_k": 1,
+      "mrr": 0.9833333333333333,
+      "answered_correctly": 0.8444444444444444,
+      "claims_supported": 0.7171717171717171,
+      "refused_without_answer": 1,
+      "counts": {
+        "with_answer": 90,
+        "correct": 76,
+        "wrongly_refused": 6,
+        "without_answer": 45,
+        "refused": 45,
+        "claims": 99,
+        "supported": 71,
+        "uncited": 21
+      }
+    }
+  }
+}

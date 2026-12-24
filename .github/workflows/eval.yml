@@ -160,6 +160,25 @@ jobs:
           LOOPRAG_EVAL_EMBEDDER: openai
         run: pnpm --filter looprag-core eval:live
 
+      # Runs even when the search regressed: the two failures are different news.
+      - name: eval, answers in English and Portuguese
+        if: ${{ !cancelled() && env.OPENAI_API_KEY != '' }}
+        env:
+          LOOPRAG_EVAL_OUTPUT_DIR: ${{ runner.temp }}/answers
+        run: pnpm --filter looprag-core eval:answers
+
+      - name: Publish the answer scores in the run summary
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/answers/report.md" ]; then cat "$RUNNER_TEMP/answers/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Keep the questions, answers and verdicts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: answers
+          path: ${{ runner.temp }}/answers
+          if-no-files-found: ignore
+
       - name: eval — sem chave configurada
         if: ${{ env.OPENAI_API_KEY == '' }}
         run: |

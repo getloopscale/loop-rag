@@ -20,11 +20,11 @@ import type {
   SourceContent,
   SourceRef,
 } from 'looprag-core/connectors';
+import { htmlToMarkdown } from 'looprag-core/loaders';
 import rehypeParse from 'rehype-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 
-import { fileToText } from '../ingest/file-to-text.js';
 
 import { SourceUnavailableError } from './connector-sync.js';
 import { SsrfBlockedError } from './ssrf-guard.js';
@@ -186,7 +186,15 @@ export function createWebCrawlerConnector(config: WebCrawlConfig, deps: WebCrawl
         continue;
       }
 
-      const text = await fileToText(Buffer.from(page.body, 'utf-8'), 'text/html', url);
+      let text: string;
+      try {
+        text = htmlToMarkdown(page.body, { page: true });
+      } catch (err) {
+        // HTML nested so deep that the parser gives up on it. One such page does not stop the crawl.
+        onSkip({ reason: 'page_unreadable', url });
+        if (isSeed) throw err;
+        continue;
+      }
       pageCache.set(url, text);
       yield {
         externalId: url,

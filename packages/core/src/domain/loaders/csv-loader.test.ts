@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '../chunkers/index.js';
+
 import { createCsvLoader } from './csv-loader.js';
 
 async function loadText(buf: Buffer): Promise<string> {
@@ -15,7 +17,7 @@ describe('createCsvLoader', () => {
     const text = await loadText(Buffer.from(csv));
     expect(text).toContain('Alice');
     expect(text).toContain('Paris');
-    expect(text).toContain('Bob | Berlin');
+    expect(text).toContain('name: Bob | city: Berlin');
   });
 
   it('handles quoted commas and newlines intact', async () => {
@@ -36,7 +38,21 @@ describe('createCsvLoader', () => {
     // the loader must render best-effort, never throw.
     const csv = 'a,b,c\n1,2\n3,4,5,6';
     const text = await loadText(Buffer.from(csv));
-    expect(text).toContain('1 | 2');
-    expect(text).toContain('3 | 4 | 5 | 6');
+    expect(text).toContain('a: 1 | b: 2');
+    expect(text).toContain('a: 3 | b: 4 | c: 5 | 6');
+  });
+
+  it('names the columns in every passage of a long file', async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => `Cliente ${i},Recife`);
+    const loader = createCsvLoader();
+    const chunker = createRecursiveCharacterChunker({ tokenizer: createTiktokenTokenizer() });
+    const texts: string[] = [];
+    for await (const c of chunker.chunk(loader.load(Buffer.from(['nome,cidade', ...rows].join('\n'))))) texts.push(c.text);
+    expect(texts.length).toBeGreaterThan(1);
+    for (const text of texts) expect(text).toMatch(/nome: Cliente \d+ \| cidade: Recife/);
+  });
+
+  it('keeps the first row when it is the only one', async () => {
+    expect(await loadText(Buffer.from('Alice,Paris'))).toBe('Alice | Paris');
   });
 });

@@ -120,6 +120,17 @@ describe('fileToText (r4-api-documents-file-upload T1.1)', () => {
     expect(result).toContain('paragraph text');
   });
 
+  it('keeps a Markdown file as it was written', async () => {
+    const file = '# Prazos\n\n- Prazo: 30 dias\n- Multa: 10%\n\n| Plano | Dias |\n| --- | --- |\n| Pro | 30 |';
+    expect(await fileToText(Buffer.from(file), 'text/markdown', 'prazos.md')).toBe(file);
+  });
+
+  it('converts an HTML file to Markdown', async () => {
+    const html = '<h2>Prazos</h2><table><tr><th>Plano</th></tr><tr><td>Pro</td></tr></table>';
+    const text = await fileToText(Buffer.from(html), 'text/html', 'prazos.html');
+    expect(text).toMatch(/^## Prazos\n\n\| Plano \|\n\| -+ \|\n\| Pro +\|$/);
+  });
+
   it('converts text/html to string', async () => {
     const result = await fileToText(
       Buffer.from('<html><body><p>Hello</p></body></html>'),
