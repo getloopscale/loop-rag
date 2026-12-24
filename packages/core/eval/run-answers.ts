@@ -204,14 +204,17 @@ export async function judgeLabelledClaims(judge: LlmProvider, labels: readonly R
   const pairs: { judge: boolean; reader: boolean }[] = [];
   const readers = new Set<string>();
   const disagreements: { label: ReferenceLabel; judge: boolean }[] = [];
-  for (const label of labels) {
-    if (label.supported === null) continue;
+  const read = labels.filter((label) => label.supported !== null);
+  for (const label of read) {
     if (!label.labelled_by) throw new Error(`the label ${label.language}/${label.id} does not say who gave it`);
     readers.add(label.labelled_by);
-    const verdict = await grader.gradeGroundedness(label.claim, asPassages(label.passages));
-    pairs.push({ judge: verdict, reader: label.supported });
-    if (verdict !== label.supported) disagreements.push({ label, judge: verdict });
   }
+  const verdicts = await Promise.all(read.map((label) => grader.gradeGroundedness(label.claim, asPassages(label.passages))));
+  read.forEach((label, i) => {
+    const verdict = verdicts[i]!;
+    pairs.push({ judge: verdict, reader: label.supported === true });
+    if (verdict !== label.supported) disagreements.push({ label, judge: verdict });
+  });
   return { ...compareWithReader(pairs), labelled_by: [...readers].sort(), disagreements };
 }
 
