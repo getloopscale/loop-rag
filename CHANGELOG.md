@@ -15,13 +15,15 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ### Changed
 
 - Each row of a CSV file is stored with the names of its columns, as in `name: Ana | city: Recife`, so a passage from the middle of a long file still says what each value is. The first row is read as the names. (#361)
+- An answer states the rule it relies on before the conclusion, so it is longer than before when the question describes a case. (#387)
 
 ### Fixed
 
 - An uploaded Markdown file is stored as it was written, with its headings, lists and tables. It became flat text, with the items of a list joined into one word. (#361)
 - HTML is stored as Markdown, from an upload, an address or a source. Headings, lists, tables and code keep their marks. A page fetched by address was stored with its tags and scripts, and pages from an address or a website source now leave out menus, sidebars and footers. Documents already stored change when they are sent again, and pages of a source on its next sync. (#361)
 - `create_collection` of the MCP server and `collections.create` of the SDK accept a `description`. The API answered `422`. (#383)
-
+- A question that needs a rule of the documents applied to a case is answered. "My trip ended five weeks ago, can I still send the report?" was often refused, or answered wrong, with the 30-day rule among the passages found. (#387)
+- An answer with a calculation cites the passage its numbers come from. (#388)
 - `pnpm --filter looprag-core eval:live` exits with an error when a search metric drops, and no longer writes the lower scores over the baseline. `LOOPRAG_EVAL_UPDATE_BASELINE=1` accepts new scores. (#358)
 - The nightly evaluation measures the search with OpenAI embeddings. It ran with the stub embedder, whose vectors carry no meaning, and stayed green without measuring anything. (#358)
 - The hidden page that keeps an empty wiki folder visible is no longer split into passages, so a search does not return it and an answer does not cite it. Markers stored by an older version still have theirs. (#381)

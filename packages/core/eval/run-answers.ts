@@ -120,7 +120,8 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
   const gradeCorrectness = grader.gradeCorrectness?.bind(grader);
   if (gradeCorrectness === undefined) throw new Error('the judge cannot grade the correctness of an answer');
 
-  await deps.pool.query(`INSERT INTO workspaces (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`, [
+  // No `(id)` after ON CONFLICT: attempts that start together also collide on the unique name.
+  await deps.pool.query(`INSERT INTO workspaces (id, name) VALUES ($1, $1) ON CONFLICT DO NOTHING`, [
     WORKSPACE_ID,
   ]);
   const pool = tenantScopedPool(deps.pool);
@@ -216,11 +217,11 @@ export function renderReport(
   const lines = [
     '## Answers',
     '',
-    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...Object.entries(report.languages).map(([language, s]) => {
       const c = s.counts;
-      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} |`;
+      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} |`;
     }),
     '',
     '### Judge against a person',

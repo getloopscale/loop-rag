@@ -83,16 +83,18 @@ describeIntegration('askQuestions', () => {
       { id: 'c', language: 'pt', question: 'q', claim: 'sem leitura', passages: ['26'], supported: null },
     ]);
     const text = renderReport({ k: 5, languages: { pt: scoreAnswers(cases, 5) } }, agreement, { pt: cases });
-    expect(text).toMatch(/\| pt \| 1\.000 \|.*\| 1 of 1 \(100%\) \| 0 of 1 \(0%\) \| 1 of 1 \(100%\) \| 1 of 2 \(50%\) \| 0 of 2 \(0%\) \|/u);
+    expect(text).toMatch(/\| pt \| 1\.000 \|.*\| 1 of 1 \(100%\) \| 0 of 1 \(0%\) \| 1 of 1 \(100%\) \| 1 of 2 \(50%\) \| 0 of 2 \(0%\) \| 0 of 1 \(0%\) \|/u);
     expect(text).toContain('- pt, days: with an unsupported claim 1 of 1. "São 26 dias');
     expect(text).toContain('agree on 1 of 2 (50%)');
     expect(text).toContain('rejected 1 that the person accepted');
   });
 
-  it('leaves nothing in the database', async () => {
+  it('runs several attempts at once and leaves nothing in the database', async () => {
     const pool = await getPool();
 
-    await askQuestions({ pool, embedder, llmProvider: model, judge }, set);
+    await Promise.all(
+      Array.from({ length: 3 }, () => askQuestions({ pool, embedder, llmProvider: model, judge }, set)),
+    );
 
     const left = await pool.query(`SELECT (SELECT count(*) FROM documents) + (SELECT count(*) FROM collections) AS n`);
     expect(Number((left.rows as { n: string }[])[0]!.n)).toBe(0);

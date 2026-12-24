@@ -51,6 +51,9 @@ export interface AnswerScores {
     readonly supported: number;
     /** Claims that cite nothing. They count as not supported. */
     readonly uncited: number;
+    readonly answers: number;
+    /** Answers with no citation at all, whose reader has nothing to check them against. */
+    readonly answers_without_source: number;
   };
 }
 
@@ -133,6 +136,7 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
   const withAnswer = cases.filter((c) => c.documents.length > 0);
   const withoutAnswer = cases.filter((c) => c.documents.length === 0);
   const claims = cases.flatMap((c) => c.claims);
+  const answers = cases.filter((c) => !c.refused);
   const counts = {
     with_answer: withAnswer.length,
     correct: withAnswer.filter((c) => c.correct === true).length,
@@ -142,6 +146,8 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
     claims: claims.length,
     supported: claims.filter((c) => c.supported).length,
     uncited: claims.filter((c) => c.passages.length === 0).length,
+    answers: answers.length,
+    answers_without_source: answers.filter((c) => c.claims.every((x) => x.passages.length === 0)).length,
   };
   return {
     recall_at_k: mean(withAnswer.map((c) => recallAtK(c.retrieved, c.documents, k))),
