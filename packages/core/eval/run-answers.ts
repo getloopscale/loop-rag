@@ -25,7 +25,7 @@ import type { Pool } from 'pg';
 
 import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '../src/domain/chunkers/index.js';
 import type { Embedder } from '../src/domain/embedders/index.js';
-import { createLlmGrader } from '../src/domain/graders/index.js';
+import { createLlmGrader, OPENAI_GROUNDEDNESS_MODEL } from '../src/domain/graders/index.js';
 import type { LlmProvider } from '../src/domain/llm-providers/index.js';
 import { createTxtLoader } from '../src/domain/loaders/index.js';
 import { createAnswerPipeline } from '../src/domain/pipeline/index.js';
@@ -100,6 +100,11 @@ export function checkAnswerSet(set: AnswerSet): AnswerSet {
   return set;
 }
 
+/** The model that checks the claims: the one of the product, or one to try. */
+export function judgeModel(): string {
+  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_GROUNDEDNESS_MODEL;
+}
+
 export interface AnswerEvalDeps {
   readonly pool: Pool;
   readonly embedder: Embedder;
@@ -123,7 +128,7 @@ const asPassages = (texts: readonly string[]): ScoredChunk[] => texts.map((text)
 
 /** Store the documents of one language, ask its questions and judge the answers. */
 export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promise<AnswerCase[]> {
-  const grader = createLlmGrader(deps.judge);
+  const grader = createLlmGrader(deps.judge, { groundednessModel: judgeModel() });
   const gradeCorrectness = grader.gradeCorrectness?.bind(grader);
   if (gradeCorrectness === undefined) throw new Error('the judge cannot grade the correctness of an answer');
 
@@ -200,7 +205,7 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
 
 /** Ask the judge about the labelled claims, and compare the two verdicts. */
 export async function judgeLabelledClaims(judge: LlmProvider, labels: readonly ReferenceLabel[]): Promise<LabelledAgreement> {
-  const grader = createLlmGrader(judge);
+  const grader = createLlmGrader(judge, { groundednessModel: judgeModel() });
   const pairs: { judge: boolean; reader: boolean }[] = [];
   const readers = new Set<string>();
   const disagreements: { label: ReferenceLabel; judge: boolean }[] = [];
@@ -290,10 +295,10 @@ async function main(): Promise<void> {
   const { createOpenAILlmProvider } = await import('../src/domain/llm-providers/index.js');
   const { withLlmTimeout } = await import('./with-llm-timeout.js');
 
-  const judgeModel = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
+  const triedJudge = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
   const pool = new pg.Pool({ connectionString: pgUri });
   try {
-    const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(judgeModel ? { model: judgeModel } : {}) }), 60_000);
+    const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(triedJudge ? { model: triedJudge } : {}) }), 60_000);
     const answers = withLlmTimeout(
       createOpenAILlmProvider({ apiKey, ...(answerModel ? { model: answerModel } : {}) }),
       60_000,

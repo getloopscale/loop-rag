@@ -123,8 +123,19 @@ function parseScore1to5(text: string): number | null {
   return m === null ? null : Number(m[1]);
 }
 
+/**
+ * The OpenAI model of the groundedness check. `gpt-4o-mini`, the default of the provider, still
+ * accepts answers that drop a condition of the rule. `eval:judge` compares models.
+ */
+export const OPENAI_GROUNDEDNESS_MODEL = 'gpt-4.1-mini';
+
+export interface LlmGraderOptions {
+  /** Model of the groundedness check. The default of the provider when omitted. */
+  readonly groundednessModel?: string;
+}
+
 /** Build a groundedness grader backed by an `LlmProvider`. */
-export function createLlmGrader(llmProvider: LlmProvider): Grader {
+export function createLlmGrader(llmProvider: LlmProvider, { groundednessModel }: LlmGraderOptions = {}): Grader {
   return {
     async gradeGroundedness(
       answer: string,
@@ -144,7 +155,10 @@ export function createLlmGrader(llmProvider: LlmProvider): Grader {
             `Answer: ${answer}`,
         },
       ];
-      const result = await llmProvider.generate(messages, generateOptsFrom(opts));
+      const result = await llmProvider.generate(messages, {
+        ...generateOptsFrom(opts),
+        ...(groundednessModel !== undefined ? { model: groundednessModel } : {}),
+      });
       const verdict = parseVerdict(result.text);
       if (verdict === null) {
         throw new GraderError(`ungradeable grader reply: ${result.text.slice(-80)}`);

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createOpenAILlmProvider } from '../src/domain/llm-providers/index.js';
 
-import { judgeLabelledClaims, type ReferenceLabel } from './run-answers.js';
+import { judgeLabelledClaims, judgeModel, type ReferenceLabel } from './run-answers.js';
 import { withLlmTimeout } from './with-llm-timeout.js';
 
 const SETS = ['answers-v1', 'answers-holdout'];
@@ -20,10 +20,9 @@ const ATTEMPTS = 3;
 
 const apiKey = process.env['OPENAI_API_KEY'];
 if (!apiKey) throw new Error('OPENAI_API_KEY is not set: this run needs a real model');
-const model = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
-const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(model ? { model } : {}) }), 60_000);
+const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey }), 60_000);
 
-process.stdout.write(`## Judge against the labels${model ? `, ${model}` : ''}\n`);
+process.stdout.write(`## Judge against the labels, ${judgeModel()}\n`);
 for (const set of SETS) {
   const path = fileURLToPath(new URL(`./fixtures/${set}/reference-labels.json`, import.meta.url));
   const labels = JSON.parse(readFileSync(path, 'utf8')) as ReferenceLabel[];

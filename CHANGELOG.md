@@ -7,6 +7,18 @@ e este projeto adere a [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+### Added
+
+- `LOOPRAG_GRADER_MODEL` sets the model that checks an answer when `self_check` is on. (#400)
+
+### Changed
+
+- With OpenAI, `self_check` uses `gpt-4.1-mini` and writes its reasoning before the verdict, so the check costs more and takes longer than before. The model that answers is the same. (#400)
+
+### Fixed
+
+- `self_check` no longer reports as grounded most of the answers that quote the right rule and conclude something else, and it reads the question, so an answer that relies on a date or a number of the question is not reported as ungrounded for it. (#400)
+
 ## [0.0.0-rc.101] - 2026-12-24
 
 ### Changed
