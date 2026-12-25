@@ -1,6 +1,6 @@
 {
   "name": "looprag",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Typed TypeScript client for the LoopScaleRag REST API (/v1). Hand-written; depends only on looprag-contract for its published type contracts.",
   "type": "module",
   "license": "MIT",
