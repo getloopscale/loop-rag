@@ -112,6 +112,13 @@ describe('createLlmGrader (M0, ADR D1)', () => {
     expect(await createLlmGrader(accepted.provider).gradeGroundedness('x', [chunk('y')])).toBe(true);
   });
 
+  it.each([
+    ['A resposta afirma corretamente o mínimo. Veredito: yes.', true],
+    ['La respuesta omite la condición. Veredicto: no.', false],
+  ])('reads a translated verdict at the end of a sentence: %s (#408)', async (reply, verdict) => {
+    expect(await createLlmGrader(fakeLlm(reply).provider).gradeGroundedness('x', [chunk('y')])).toBe(verdict);
+  });
+
   it('gives no verdict when the reasoning was cut before it (#400)', async () => {
     const { provider } = fakeLlm('The answer starts with yes, and the facts say');
     await expect(createLlmGrader(provider).gradeGroundedness('x', [chunk('y')])).rejects.toBeInstanceOf(GraderError);
