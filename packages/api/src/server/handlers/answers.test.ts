@@ -52,7 +52,7 @@ function makeCapturingPipeline(behaviour: 'resolve' | 'hang'): {
     query: vi.fn(),
     answer,
     async *answerStream() {
-      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
     },
   } as unknown as Pipeline;
   return { pipeline, captured: () => seen, answer };
@@ -345,7 +345,7 @@ describe('POST /v1/answers — external-call outcome recording (v9-M3 T1.2)', ()
     const failing = {
       ingest: vi.fn(), query: vi.fn(),
       answer: vi.fn(async () => { throw err; }),
-      async *answerStream() { yield { type: 'done' as const, id: 'a', trace_id: 't', created_at: '' }; },
+      async *answerStream() { yield { type: 'done' as const, outcome: 'answered' as const, id: 'a', trace_id: 't', created_at: '' }; },
     } as unknown as Pipeline;
     return createApp({
       collectionsRepository: collectionsRepo, pipeline: failing, externalCallRecorder: recorder,

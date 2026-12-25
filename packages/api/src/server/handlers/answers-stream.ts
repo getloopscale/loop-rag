@@ -106,7 +106,9 @@ export const answersStreamRouteDefs = [
     responses: {
       200: {
         description:
-          'SSE stream (text/event-stream). Frames: `event: delta` (0+, incremental text) → ' +
+          'SSE stream (text/event-stream). The `done` frame has `outcome`: `answered`, or `no_evidence` when ' +
+          'the documents have no answer to the question. The text then says so in the language of the ' +
+          'question, and `retrieved_chunks` has the closest passages, if any. Frames: `event: delta` (0+, incremental text) → ' +
           '`event: citations` (1) → `event: done` (1, success terminator). A failure AFTER the ' +
           'stream opens is sent as `event: error` (the HTTP status is already 200, so infra failures ' +
           'are NOT returned as a 5xx for this route) — clients MUST treat a stream that ends without ' +

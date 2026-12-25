@@ -7,9 +7,8 @@
  *    model lock onto the format.
  *  - User content includes formatted context chunks (via T2.1
  *    `formatChunksForPrompt`) + the question.
- *  - When the chunk list is empty, the user content reduces to the bare
- *    question — system prompt's "I cannot answer based on the provided
- *    context." fallback handles this gracefully.
+ *  - It needs at least one chunk: without evidence there is no call to the
+ *    model (see `refusal.ts`).
  *  - Returns `shortIdMap` for downstream `extractCitations` (T2.1) call
  *    in answer.ts (T3.4).
  */
@@ -50,10 +49,7 @@ export function buildMessages(
   chunks: ScoredChunk[],
 ): BuildMessagesResult {
   const formatted = formatChunksForPrompt(chunks);
-  const userContent =
-    chunks.length === 0
-      ? question
-      : `Context:\n${formatted.text}\n\nQuestion: ${question}`;
+  const userContent = `Context:\n${formatted.text}\n\nQuestion: ${question}`;
   return {
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },

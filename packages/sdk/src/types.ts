@@ -101,6 +101,8 @@ export type AnswerDelta =
       readonly id: string;
       readonly trace_id: string;
       readonly created_at: string;
+      /** `no_evidence`: the documents have no answer. Absent when the server is older than this field. */
+      readonly outcome?: 'answered' | 'no_evidence';
       /** M0 self-rag-self-check: present when the request set `self_check: true`. */
       readonly confidence?: 'high' | 'medium' | 'low';
     };

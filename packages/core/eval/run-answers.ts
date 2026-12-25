@@ -36,7 +36,6 @@ import {
   claimsOf,
   compareWithReader,
   findRegressions,
-  isRefusal,
   scoreAnswers,
   type Agreement,
   type AnswerCase,
@@ -171,7 +170,7 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
         const reply = await pipeline.answer(q.question, { top_k: TOP_K, collection, workspaceId: WORKSPACE_ID });
         const answer = reply.answer ?? '';
         const retrieved = reply.retrieved_chunks ?? [];
-        const refused = isRefusal(answer);
+        const refused = reply.outcome === 'no_evidence';
 
         const claims: AnswerCase['claims'][number][] = [];
         for (const claim of refused ? [] : claimsOf(answer, retrieved, set.language)) {

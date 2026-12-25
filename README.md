@@ -515,7 +515,12 @@ curl -X POST http://localhost:8787/v1/answers \
 { "answer": "Refunds are issued within 14 days.", "confidence": "high", "citations": [ ... ] }
 ```
 
-Both default off, so existing callers are byte-identical. Whether they're *worth* their latency and
+When the documents have no answer to the question, `outcome` is `no_evidence` instead of `answered`.
+`answer` then says so in the language of the question (English, Portuguese or Spanish, and English for
+any other), and `retrieved_chunks` has the closest passages. If the search finds nothing, no model is
+called.
+
+`self_check` and `corrective` default to off. Whether they're *worth* their latency and
 token cost is measured, not asserted — see [Evaluation](#evaluation).
 
 ## Open Wiki (OKF)

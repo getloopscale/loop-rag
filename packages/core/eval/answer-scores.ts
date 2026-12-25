@@ -8,7 +8,6 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import { mean, mrr, recallAtK } from '../src/domain/eval/index.js';
 import { extractCitations, formatChunksForPrompt } from '../src/domain/pipeline/_internal/citations.js';
-import { REFUSAL_ANSWER } from '../src/domain/pipeline/_internal/prompt.js';
 
 /** A piece of an answer and the passages it cites. */
 export interface Claim {
@@ -92,16 +91,6 @@ export interface AnswerRegression {
   readonly metric: Metric;
   readonly baseline: number;
   readonly current: number;
-}
-
-const letters = (text: string): string => text.toLowerCase().replace(/[^a-z]+/gu, ' ').trim();
-
-/**
- * Whether the answer is the refusal the prompt asks for. A refusal in other words does not count:
- * whoever reads the API has only this sentence to recognize one.
- */
-export function isRefusal(answer: string): boolean {
-  return letters(answer) === letters(REFUSAL_ANSWER);
 }
 
 const MARKER = String.raw`\[[a-z0-9_]{7,8}\]`;

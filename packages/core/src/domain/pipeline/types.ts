@@ -12,7 +12,7 @@
  */
 
 
-import type { Answer, Confidence } from 'looprag-contract/answer';
+import type { Answer, AnswerOutcome, Confidence } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
@@ -143,7 +143,7 @@ export interface AnswerOptions extends QueryOptions {
 export type AnswerDelta =
   | { type: 'delta'; text: string }
   | { type: 'citations'; citations: Answer['citations']; retrieved_chunks: ScoredChunk[] }
-  | { type: 'done'; id: string; trace_id: string; created_at: string; confidence?: Confidence };
+  | { type: 'done'; id: string; trace_id: string; created_at: string; outcome: AnswerOutcome; confidence?: Confidence };
 
 export interface Pipeline {
   ingest(input: IngestInput): Promise<IngestResult>;

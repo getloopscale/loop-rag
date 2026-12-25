@@ -1,9 +1,11 @@
 export {
   AnswerIdSchema,
   AnswerSchema,
+  AnswerOutcomeSchema,
   AnswerStatusSchema,
   ConfidenceSchema,
   type Answer,
+  type AnswerOutcome,
   type AnswerStatus,
   type Confidence,
 } from './answer.js';

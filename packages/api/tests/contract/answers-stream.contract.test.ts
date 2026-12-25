@@ -24,7 +24,7 @@ const CITATIONS_DELTA: AnswerDelta = {
   citations: [{ document_id: 'doc_0xxxxxxxxxxxxxxxxxxxxxxx', chunk_id: 'chk_0xxxxxxxxxxxxxxxxxxxxxxx' }],
   retrieved_chunks: [],
 };
-const DONE_DELTA: AnswerDelta = { type: 'done', id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+const DONE_DELTA: AnswerDelta = { type: 'done', outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
 
 /** Stub pipeline whose answerStream yields the given deltas (then optionally throws). */
 function streamingPipeline(deltas: AnswerDelta[], throwAfter?: Error): Pipeline {

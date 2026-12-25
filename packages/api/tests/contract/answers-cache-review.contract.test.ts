@@ -35,7 +35,7 @@ function spyPipeline(): { pipeline: Pipeline; answer: ReturnType<typeof vi.fn> }
       query: vi.fn(),
       answer,
       async *answerStream() {
-        yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+        yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
       },
     },
   };

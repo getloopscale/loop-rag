@@ -5,7 +5,6 @@ import {
   claimsOf,
   compareWithReader,
   findRegressions,
-  isRefusal,
   scoreAnswers,
   type AnswerCase,
   type AnswerReport,
@@ -60,18 +59,6 @@ describe('claimsOf', () => {
       ['- 5 days move', ['aaaaaa1']],
       ['- note from day 3', ['bbbbbb2']],
     ]);
-  });
-});
-
-describe('isRefusal', () => {
-  it('accepts the sentence of the prompt whatever its quotes and spaces', () => {
-    expect(isRefusal('I cannot answer based on the provided context.')).toBe(true);
-    expect(isRefusal('"I cannot answer based on the provided context."\n')).toBe(true);
-  });
-
-  it('does not accept a refusal in other words, nor an answer that starts as one', () => {
-    expect(isRefusal('Não há informação sobre isso.')).toBe(false);
-    expect(isRefusal('I cannot answer based on the provided context. But it is usually 5 days.')).toBe(false);
   });
 });
 

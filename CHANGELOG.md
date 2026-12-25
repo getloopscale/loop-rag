@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Answers have an `outcome`: `answered`, or `no_evidence` when the documents have no answer to the question. In `/v1/answers/stream` it comes in the `done` event. The `ask` tool of the MCP server shows it with the closest passages. (#364)
 - `LOOPRAG_GRADER_MODEL` sets the model that checks an answer when `self_check` is on. (#400)
 
 ### Changed
 
+- When the documents have no answer, the text says so in the language of the question: English, Portuguese or Spanish, and English for any other. Read `outcome` instead of comparing the English sentence, which only questions in English still get. `self_check` no longer grades such an answer, so it has no `confidence`. (#364)
+- When the search finds nothing, no model is called. (#364)
 - With OpenAI, `self_check` uses `gpt-4.1-mini` and writes its reasoning before the verdict, so the check costs more and takes longer than before. The model that answers is the same. (#400)
 - The keyword search returns the passages that have any word of the question, and the ones with more of them come first. A passage had to have every word, so most questions found nothing. Words in quotes still have to be together, and `-word` still leaves passages out. The `score` of a keyword result has a new scale, from 0 to 1. The hybrid search still counts only the passages that have every word. (#359)
 - The upgrade computes the search index of every stored passage again and locks the table of passages meanwhile, for about 2 ms per passage on our test machine. (#359)

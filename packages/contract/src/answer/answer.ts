@@ -15,6 +15,13 @@ export const AnswerStatusSchema = z.enum([
 ]);
 export type AnswerStatus = z.infer<typeof AnswerStatusSchema>;
 
+/**
+ * `no_evidence`: the documents have no answer to the question. `answer` then has a sentence that says
+ * so, in the language of the question, and `retrieved_chunks` the closest passages, if any.
+ */
+export const AnswerOutcomeSchema = z.enum(['answered', 'no_evidence']);
+export type AnswerOutcome = z.infer<typeof AnswerOutcomeSchema>;
+
 export const ConfidenceSchema = z.enum(['high', 'medium', 'low']);
 export type Confidence = z.infer<typeof ConfidenceSchema>;
 
@@ -35,6 +42,8 @@ export const AnswerSchema = z.object({
   id: AnswerIdSchema,
   status: AnswerStatusSchema,
   answer: z.string().nullable(),
+  /** Absent in the answers of a server older than this field. */
+  outcome: AnswerOutcomeSchema.optional(),
   citations: z.array(CitationSchema).default([]),
   retrieved_chunks: z.array(ScoredChunkSchema).optional(),
   confidence: ConfidenceSchema.optional(),

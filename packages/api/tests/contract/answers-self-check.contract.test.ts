@@ -37,7 +37,7 @@ function capturingPipeline(): { pipeline: Pipeline; answerOpts: AnswerOptions[];
     async *answerStream(_q: string, opts: AnswerOptions = {}) {
       streamOpts.push(opts);
       yield {
-        type: 'done' as const,
+        type: 'done' as const, outcome: 'answered' as const,
         id: 'ans_x',
         trace_id: 'trc_x',
         created_at: '',

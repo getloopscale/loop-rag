@@ -36,7 +36,7 @@ describe('Pipeline types (R1.5 T3.1)', () => {
       },
       // R3.3: answerStream added to Pipeline interface
       async *answerStream() {
-        yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+        yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
       },
     };
     expect(typeof stub.ingest).toBe('function');
