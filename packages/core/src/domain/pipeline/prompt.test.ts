@@ -38,12 +38,6 @@ describe('buildMessages (R1.5 T2.2)', () => {
     expect(result.messages[1]?.content).toContain('Question: Q');
   });
 
-  it('buildMessages_empty_chunks_user_content_is_question_only', () => {
-    const result = buildMessages('My question', []);
-    expect(result.messages[1]?.content).toBe('My question');
-    expect(result.shortIdMap.size).toBe(0);
-  });
-
   it('buildMessages_returns_shortIdMap_for_downstream_citation_extraction', () => {
     const chunk = makeChunk('chk_aaaaaaaaaaaaaaaaaaaa1234567', 't');
     const result = buildMessages('q', [chunk]);

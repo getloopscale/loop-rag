@@ -1,7 +1,7 @@
 /**
- * `/v1/collections` — R4.1 slice mínimo handlers (POST + GET list + GET by_id + PATCH + DELETE).
+ * `/v1/collections`: R4.1 minimal-slice handlers (POST + GET list + GET by_id + PATCH + DELETE).
  *
- * Body parsing is lax (slice mínimo): missing body / wrong content-type
+ * Body parsing is lax (minimal slice): missing body / wrong content-type
  * falls back to `{}` and still produces a valid Collection on POST/PATCH.
  *
  * 404 handling: GET/PATCH/DELETE by_id return `{ error: 'collection_not_found', id }`

@@ -8,7 +8,6 @@ import type { ScoredChunk } from 'looprag-contract/chunk';
 
 import { mean, mrr, recallAtK } from '../src/domain/eval/index.js';
 import { extractCitations, formatChunksForPrompt } from '../src/domain/pipeline/_internal/citations.js';
-import { REFUSAL_ANSWER } from '../src/domain/pipeline/_internal/prompt.js';
 
 /** A piece of an answer and the passages it cites. */
 export interface Claim {
@@ -28,6 +27,10 @@ export interface AnswerCase {
   readonly refused: boolean;
   /** Whether the judge found the answer correct; `null` when no document answers the question. */
   readonly correct: boolean | null;
+  /** What `self_check` says of the whole answer and every passage. `null` for a refusal. */
+  readonly grounded: boolean | null;
+  /** How long that check took, in milliseconds. */
+  readonly check_ms: number | null;
   readonly claims: readonly { readonly text: string; readonly passages: readonly string[]; readonly supported: boolean }[];
 }
 
@@ -54,6 +57,11 @@ export interface AnswerScores {
     readonly answers: number;
     /** Answers with no citation at all, whose reader has nothing to check them against. */
     readonly answers_without_source: number;
+    /** Correct answers that `self_check` finds grounded. The others would show a low confidence. */
+    readonly correct_grounded: number;
+    /** Answers that are not correct, or that no document supports, and how many of them it finds grounded. */
+    readonly wrong: number;
+    readonly wrong_grounded: number;
   };
 }
 
@@ -83,16 +91,6 @@ export interface AnswerRegression {
   readonly metric: Metric;
   readonly baseline: number;
   readonly current: number;
-}
-
-const letters = (text: string): string => text.toLowerCase().replace(/[^a-z]+/gu, ' ').trim();
-
-/**
- * Whether the answer is the refusal the prompt asks for. A refusal in other words does not count:
- * whoever reads the API has only this sentence to recognize one.
- */
-export function isRefusal(answer: string): boolean {
-  return letters(answer) === letters(REFUSAL_ANSWER);
 }
 
 const MARKER = String.raw`\[[a-z0-9_]{7,8}\]`;
@@ -137,6 +135,7 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
   const withoutAnswer = cases.filter((c) => c.documents.length === 0);
   const claims = cases.flatMap((c) => c.claims);
   const answers = cases.filter((c) => !c.refused);
+  const wrong = answers.filter((c) => c.correct !== true);
   const counts = {
     with_answer: withAnswer.length,
     correct: withAnswer.filter((c) => c.correct === true).length,
@@ -148,6 +147,9 @@ export function scoreAnswers(cases: readonly AnswerCase[], k: number): AnswerSco
     uncited: claims.filter((c) => c.passages.length === 0).length,
     answers: answers.length,
     answers_without_source: answers.filter((c) => c.claims.every((x) => x.passages.length === 0)).length,
+    correct_grounded: withAnswer.filter((c) => c.correct === true && c.grounded === true).length,
+    wrong: wrong.length,
+    wrong_grounded: wrong.filter((c) => c.grounded === true).length,
   };
   return {
     recall_at_k: mean(withAnswer.map((c) => recallAtK(c.retrieved, c.documents, k))),
@@ -172,13 +174,13 @@ export function findRegressions(current: AnswerReport, baseline: AnswerReport): 
   });
 }
 
-/** The same claims read by the judge and by a person. */
+/** The same claims read by the judge and by a second reader, whose verdict is the reference. */
 export interface Agreement {
   readonly labelled: number;
   readonly agreed: number;
-  /** The judge accepted a claim that the person rejected. */
+  /** The judge accepted a claim that the reader rejected. */
   readonly judge_too_lenient: number;
-  /** The judge rejected a claim that the person accepted. */
+  /** The judge rejected a claim that the reader accepted. */
   readonly judge_too_strict: number;
   /**
    * Cohen's kappa: the agreement beyond what chance gives. `null` when it has no value, which is
@@ -187,9 +189,9 @@ export interface Agreement {
   readonly kappa: number | null;
 }
 
-export function compareWithPerson(pairs: readonly { readonly judge: boolean; readonly person: boolean }[]): Agreement {
-  const count = (judge: boolean, person: boolean): number =>
-    pairs.filter((p) => p.judge === judge && p.person === person).length;
+export function compareWithReader(pairs: readonly { readonly judge: boolean; readonly reader: boolean }[]): Agreement {
+  const count = (judge: boolean, reader: boolean): number =>
+    pairs.filter((p) => p.judge === judge && p.reader === reader).length;
   const n = pairs.length;
   const yes = count(true, true);
   const no = count(false, false);

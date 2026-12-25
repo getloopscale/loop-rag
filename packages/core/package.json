@@ -119,6 +119,7 @@
     "publish:check": "pnpm publish --dry-run --no-git-checks",
     "eval:live": "node --import tsx eval/run-live.ts",
     "eval:answers": "node --import tsx eval/run-answers.ts",
+    "eval:judge": "node --import tsx eval/run-judge.ts",
     "scale-bench": "node --import tsx eval/scale-bench.ts",
     "prepublishOnly": "echo 'Refusing to publish from a working tree. Publish via the release workflow: pnpm pack + pnpm publish from the package directory.' && exit 1"
   },

@@ -1,18 +1,18 @@
 /**
- * M10 T1.2 — carregador do golden set.
+ * M10 T1.2: golden set loader.
  *
- * ── Por que ele mora aqui, e não em `src/domain/eval/` ──────────────────────────────
- * Ele lê disco. `rules/architecture.md § 2` mantém o domínio sem conhecimento de I/O, e
- * o contrato + a validação (`src/domain/eval/dataset.ts`) são puros justamente para
- * poderem ser testados sem um único arquivo. Esta é a metade suja, e ela fica na camada
- * de runner — a mesma separação que o `BeirEvaluator` faz: ele carrega e ingere, e injeta
- * o retriever pronto no avaliador.
+ * ── Why it lives here, and not in `src/domain/eval/` ────────────────────────────────
+ * It reads disk. `rules/architecture.md § 2` keeps the domain unaware of I/O, and
+ * the contract + validation (`src/domain/eval/dataset.ts`) are pure precisely so they
+ * can be tested without a single file. This is the dirty half, and it sits in the
+ * runner layer: the same split `BeirEvaluator` makes: it loads and ingests, and injects
+ * the ready retriever into the evaluator.
  *
- * ── O que este módulo resolve (#183) ────────────────────────────────────────────────
- * Enquanto o gold ID vinha de um banco, o eval só rodava numa máquina onde alguém já
- * tinha ingerido os documentos certos — e essa condição nunca esteve registrada em lugar
- * nenhum. Carregando corpus e gold do MESMO diretório versionado, a execução deixa de
- * depender de estado prévio.
+ * ── What this module solves (#183) ──────────────────────────────────────────────────
+ * While the gold ID came from a database, the eval only ran on a machine where someone had
+ * already ingested the right documents, and that condition was never recorded
+ * anywhere. Loading corpus and gold from the SAME versioned directory, the run no longer
+ * depends on prior state.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,7 +26,7 @@ import {
   type EvalQueries,
 } from '../src/domain/eval/dataset.js';
 
-/** Os três arquivos que compõem um golden set em disco. */
+/** The three files that make up a golden set on disk. */
 const FILES = ['corpus.json', 'queries.json', 'qrels.json'] as const;
 
 function readJson(dir: string, file: string): unknown {
@@ -35,26 +35,26 @@ function readJson(dir: string, file: string): unknown {
   try {
     raw = readFileSync(full, 'utf8');
   } catch {
-    // Erro tipado NOMEANDO o arquivo esperado. Um `ENOENT` cru obriga quem o recebe a
-    // adivinhar qual dos três faltou (`rules/error-handling.md § 2`).
+    // Typed error NAMING the expected file. A raw `ENOENT` forces whoever gets it to
+    // guess which of the three was missing (`rules/error-handling.md § 2`).
     throw new EvalDatasetError(
-      `golden set incompleto: '${full}' não pôde ser lido. ` +
-        `Um golden set precisa dos três arquivos: ${FILES.join(', ')}.`,
+      `incomplete golden set: '${full}' could not be read. ` +
+        `A golden set needs all three files: ${FILES.join(', ')}.`,
     );
   }
   try {
     return JSON.parse(raw);
   } catch {
-    throw new EvalDatasetError(`'${full}' não é JSON válido.`);
+    throw new EvalDatasetError(`'${full}' is not valid JSON.`);
   }
 }
 
 /**
- * Carrega e **valida** o golden set de um diretório.
+ * Loads and **validates** the golden set of a directory.
  *
- * A validação não é opcional nem separável: um carregador que devolvesse um set inválido
- * empurraria o defeito para o meio da execução, onde ele vira `recall@k` errado em vez de
- * erro. Falhar aqui é o ponto mais barato possível (`rules/error-handling.md § 1`).
+ * Validation is neither optional nor separable: a loader that returned an invalid set
+ * would push the defect into the middle of the run, where it becomes a wrong `recall@k`
+ * instead of an error. Failing here is the cheapest point possible (`rules/error-handling.md § 1`).
  */
 export function loadGoldenSet(dir: string): EvalGoldenSet {
   const set: EvalGoldenSet = {
@@ -66,25 +66,25 @@ export function loadGoldenSet(dir: string): EvalGoldenSet {
 }
 
 /**
- * O id de documento com que o corpus é ingerido.
+ * The document id the corpus is ingested with.
  *
- * ── Por que determinístico, e por que com prefixo (EC-3) ────────────────────────────
- * **Determinístico** porque é o que torna `ingestCorpus` idempotente por construção, e
- * não por promessa: rodar duas vezes produz as mesmas chaves, e o `ON CONFLICT DO NOTHING`
- * do INSERT resolve o resto. Se o id fosse gerado na ingestão, a segunda execução
- * duplicaria o corpus e o `recall@k` subiria — um número errado com cara de certo, que é
- * o pior resultado possível para um harness.
+ * ── Why deterministic, and why prefixed (EC-3) ──────────────────────────────────────
+ * **Deterministic** because that is what makes `ingestCorpus` idempotent by construction, and
+ * not by promise: running twice produces the same keys, and the `ON CONFLICT DO NOTHING`
+ * of the INSERT handles the rest. If the id were generated at ingest, the second run
+ * would duplicate the corpus and `recall@k` would go up: a wrong number that looks right, which is
+ * the worst possible result for a harness.
  *
- * **Com prefixo `eval:`** porque o commit `db4adcd3` desta semana corrigiu lanes de
- * integração que se destruíam por compartilhar o mesmo Postgres. O eval passa a ser um
- * terceiro escritor nas mesmas tabelas; sem um namespace próprio, ou ele atropela as
- * lanes, ou elas atropelam o baseline.
+ * **With the `eval:` prefix** because commit `db4adcd3` this week fixed integration
+ * lanes that destroyed each other by sharing the same Postgres. The eval becomes a
+ * third writer on the same tables; without a namespace of its own, either it tramples the
+ * lanes, or they trample the baseline.
  */
 export function evalDocumentId(datasetId: string, corpusId: string): string {
   return `eval:${datasetId}:${corpusId}`;
 }
 
-/** O caminho inverso — de volta ao id do corpus, que é o que os qrels usam. */
+/** The reverse path: back to the corpus id, which is what the qrels use. */
 export function corpusIdFromDocumentId(documentId: string): string | undefined {
   const parts = documentId.split(':');
   return parts.length === 3 && parts[0] === 'eval' ? parts[2] : undefined;

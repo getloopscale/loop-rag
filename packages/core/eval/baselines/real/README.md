@@ -1,58 +1,58 @@
-# Baselines com embedder REAL — referência histórica, não gate
+# Baselines with a REAL embedder: historical reference, not a gate
 
-Estes números vêm de execuções com `LOOPRAG_EVAL_EMBEDDER=openai` e **custam chamadas de API
-por execução**. Por isso são referência, e **não** o gate de PR: o gate roda com `stubEmbed`,
-que é determinístico e gratuito.
+These numbers come from runs with `LOOPRAG_EVAL_EMBEDDER=openai` and **cost API calls
+per run**. That is why they are a reference, and **not** the PR gate: the gate runs with `stubEmbed`,
+which is deterministic and free.
 
-## Medido em 2026-07-29 — `text-embedding-3-small`, **nDCG graduado**, **k=10**
+## Measured on 2026-07-29: `text-embedding-3-small`, **graded nDCG**, **k=10**
 
-| Dataset | Documentos | Consultas | nDCG@10 | MRR | hit@10 | precision@10 | recall@10 |
+| Dataset | Documents | Queries | nDCG@10 | MRR | hit@10 | precision@10 | recall@10 |
 |---|---|---|---|---|---|---|---|
-| `nfcorpus` (BEIR) | 3.633 | 323 | **0.3740** | 0.5769 | 0.7523 | 0.2833 | 0.1818 |
+| `nfcorpus` (BEIR) | 3,633 | 323 | **0.3740** | 0.5769 | 0.7523 | 0.2833 | 0.1818 |
 
-## Comparação com a literatura — agora ela é válida (#195 fechada)
+## Comparison with the literature: now it is valid (#195 closed)
 
 | | nDCG@10 |
 |---|---|
-| **Nós** | **0.3740** |
-| BM25 (BEIR, publicado) | ≈ 0,325 |
-| Recuperadores densos (BEIR, faixa publicada) | 0,19 – 0,38 |
+| **Ours** | **0.3740** |
+| BM25 (BEIR, published) | ≈ 0.325 |
+| Dense retrievers (BEIR, published range) | 0.19 to 0.38 |
 
-**A comparação passou a ser legítima porque as duas divergências foram fechadas:**
+**The comparison became legitimate because the two divergences were closed:**
 
-1. **nDCG graduado.** O nosso era binário (ganho sempre 1) enquanto o nfcorpus tem 11.758
-   julgamentos de grau 1 e 576 de grau 2. Agora usa `2^rel − 1` com IDCG ordenado por grau
-   decrescente — a definição do `pytrec_eval`, que é o que o BEIR usa.
-2. **k=10.** Os números publicados são @10; medir @5 e comparar seria injusto a nosso favor,
-   porque cortar mais cedo favorece o nDCG quando os acertos estão no topo.
+1. **Graded nDCG.** Ours was binary (gain always 1) while nfcorpus has 11,758
+   judgments of grade 1 and 576 of grade 2. It now uses `2^rel − 1` with IDCG sorted by decreasing
+   grade: the definition of `pytrec_eval`, which is what BEIR uses.
+2. **k=10.** The published numbers are @10; measuring @5 and comparing would be unfair in our favor,
+   because cutting earlier favors nDCG when the hits are at the top.
 
-**O número CAIU ao ficar honesto:** de `0,4143` (@5, binário) para `0.3740` (@10,
-graduado). As duas correções puxaram para baixo, cada uma removendo uma inflação diferente.
+**The number WENT DOWN on becoming honest:** from `0.4143` (@5, binary) to `0.3740` (@10,
+graded). Both fixes pulled it down, each removing a different inflation.
 
-## O que estes números NÃO dizem
+## What these numbers do NOT say
 
-**Não são um leaderboard.** Uma comparação rigorosa exigiria rodar as duas implementações
-sobre o mesmo `run` file, para descartar divergência em casos de borda — empate de score,
-por exemplo. O que está validado é a **fórmula** (6 asserções aritméticas em
-`tests/contract/ndcg-cross-validation.contract.test.ts`), não a equivalência total de
-implementação.
+**They are not a leaderboard.** A rigorous comparison would require running both implementations
+over the same `run` file, to rule out divergence in edge cases (score ties,
+for example). What is validated is the **formula** (6 arithmetic assertions in
+`tests/contract/ndcg-cross-validation.contract.test.ts`), not full implementation
+equivalence.
 
-**Não medem o produto inteiro.** É recuperação vetorial pura: sem rerank, sem híbrido, sem
-os estágios que o pipeline real aplica.
+**They do not measure the whole product.** It is pure vector retrieval: no rerank, no hybrid, none of
+the stages the real pipeline applies.
 
-## O que estes números SERVEM para
+## What these numbers ARE good for
 
-Detectar regressão nossa. São determinísticos, consistentes entre execuções e reagem a
-mudança real de qualidade — o contraste stub → real (nDCG 0,0126 → 0.3740) é a prova.
-Se o recuperador piorar, o harness acusa.
+Detecting our own regressions. They are deterministic, consistent between runs and react to
+real quality changes: the stub → real contrast (nDCG 0.0126 → 0.3740) is the proof.
+If the retriever gets worse, the harness reports it.
 
-## Reprodução
+## Reproduction
 
 ```bash
 packages/core/eval/fetch-nfcorpus.sh
-export OPENAI_API_KEY=...        # nunca commitado
+export OPENAI_API_KEY=...        # never committed
 LOOPRAG_EVAL_EMBEDDER=openai LOOPRAG_EVAL_DATASET=nfcorpus \
   pnpm --filter looprag eval:live
 ```
 
-`LOOPRAG_EVAL_K` ajusta o corte (default 10).
+`LOOPRAG_EVAL_K` adjusts the cutoff (default 10).

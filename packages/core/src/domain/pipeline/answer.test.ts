@@ -108,13 +108,13 @@ describe('answerImpl (R1.5 T3.4)', () => {
     const llmErr = new LlmProviderError('upstream');
     const llm: LlmProvider = { generate: () => Promise.reject(llmErr) };
     await expect(
-      answerImpl(makeDeps(makeRetriever([]), llm), 'q'),
+      answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), llm), 'q'),
     ).rejects.toBe(llmErr);
   });
 
   it('answer_propagates_PipelineError_from_query_unwrapped', async () => {
     await expect(
-      answerImpl(makeDeps(makeRetriever([]), makeLlm('x')), ''),
+      answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), makeLlm('x')), ''),
     ).rejects.toBeInstanceOf(PipelineError);
   });
 
@@ -127,15 +127,15 @@ describe('answerImpl (R1.5 T3.4)', () => {
       },
     };
     const controller = new AbortController();
-    await answerImpl(makeDeps(makeRetriever([]), llm), 'q', { signal: controller.signal });
+    await answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), llm), 'q', { signal: controller.signal });
     expect((capturedOpts as { signal?: AbortSignal } | undefined)?.signal).toBe(controller.signal);
   });
 
-  it('answer_validates_against_AnswerSchema_eager_Inquebravel_Rule_1', async () => {
+  it('answer_validates_against_AnswerSchema_eager_Unbreakable_Rule_1', async () => {
     // Pass an LLM that returns a value that would still produce a schema-
     // compliant Answer; the test ensures the parse() boundary is exercised
     // (covered transitively by the success path).
-    const r = await answerImpl(makeDeps(makeRetriever([]), makeLlm('ok')), 'q');
+    const r = await answerImpl(makeDeps(makeRetriever([makeChunk('1234567', 'fact')]), makeLlm('ok')), 'q');
     expect(r.status).toBe('completed');
     expect(r.answer).toBe('ok');
   });
@@ -201,6 +201,21 @@ describe('answerImpl self-check (M0 self-rag-self-check)', () => {
     });
     expect(r.confidence).toBe('high');
     expect(calls().length).toBe(1); // no regen
+  });
+
+  it('gives the question to the grader, for the first answer and the second (#400)', async () => {
+    const { llm } = makeSeqLlm(['first', 'second']);
+    const questions: unknown[] = [];
+    const grader = {
+      gradeGroundedness: (_answer: string, _chunks: unknown, opts: { question?: string }) => {
+        questions.push(opts.question);
+        return Promise.resolve(false);
+      },
+    };
+    await answerImpl(depsWithGrader(makeRetriever([makeChunk('1234567', 'fact')]), llm, grader), 'When am I paid?', {
+      self_check: true,
+    });
+    expect(questions).toEqual(['When am I paid?', 'When am I paid?']);
   });
 
   it('test_self_check_ungrounded_then_grounded_sets_medium', async () => {

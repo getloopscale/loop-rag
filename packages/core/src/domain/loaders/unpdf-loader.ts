@@ -58,7 +58,7 @@ async function defaultRecognize(image: Buffer): Promise<string> {
  * - Empty input (0 bytes) raises a LoaderError; this is a real fail-fast path
  *   because a 0-byte buffer is never a valid PDF.
  * - Encrypted / corrupted PDFs: `unpdf` throws, we rewrap in LoaderError with
- *   `cause` preserved (Inquebrável Rule 8).
+ *   `cause` preserved (Unbreakable Rule 8).
  */
 export function createUnpdfLoader(options: UnpdfLoaderOptions = {}): Loader<Buffer> {
   const extractImages = options.extractImages ?? extractPdfImages;

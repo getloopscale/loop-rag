@@ -20,10 +20,15 @@ export interface SelectGraderOptions {
   readonly explicit?: Grader;
   /** The LlmProvider the default grader reuses. Required when no explicit grader. */
   readonly llmProvider?: LlmProvider;
+  /** Env source. Defaults to `process.env` when omitted. */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 export function selectGrader(opts: SelectGraderOptions = {}): Grader | undefined {
   if (opts.explicit !== undefined) return opts.explicit;
-  if (opts.llmProvider !== undefined) return createLlmGrader(opts.llmProvider);
-  return undefined;
+  if (opts.llmProvider === undefined) return undefined;
+  const env = opts.env ?? process.env;
+  // `||`: a chart renders an unset value as an empty string.
+  const groundednessModel = env['LOOPRAG_GRADER_MODEL'] || undefined;
+  return createLlmGrader(opts.llmProvider, groundednessModel ? { groundednessModel } : {});
 }

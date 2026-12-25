@@ -3,9 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   claimsOf,
-  compareWithPerson,
+  compareWithReader,
   findRegressions,
-  isRefusal,
   scoreAnswers,
   type AnswerCase,
   type AnswerReport,
@@ -63,18 +62,6 @@ describe('claimsOf', () => {
   });
 });
 
-describe('isRefusal', () => {
-  it('accepts the sentence of the prompt whatever its quotes and spaces', () => {
-    expect(isRefusal('I cannot answer based on the provided context.')).toBe(true);
-    expect(isRefusal('"I cannot answer based on the provided context."\n')).toBe(true);
-  });
-
-  it('does not accept a refusal in other words, nor an answer that starts as one', () => {
-    expect(isRefusal('Não há informação sobre isso.')).toBe(false);
-    expect(isRefusal('I cannot answer based on the provided context. But it is usually 5 days.')).toBe(false);
-  });
-});
-
 const answered = (over: Partial<AnswerCase>): AnswerCase => ({
   id: 'q',
   question: 'q?',
@@ -83,6 +70,8 @@ const answered = (over: Partial<AnswerCase>): AnswerCase => ({
   answer: 'a',
   refused: false,
   correct: true,
+  grounded: true,
+  check_ms: 1,
   claims: [{ text: 'a', passages: ['p'], supported: true }],
   ...over,
 });
@@ -92,8 +81,8 @@ describe('scoreAnswers', () => {
     const scores = scoreAnswers(
       [
         answered({}),
-        answered({ retrieved: ['other', 'leave'], refused: true, correct: false, claims: [] }),
-        answered({ documents: [], refused: true, correct: null, claims: [] }),
+        answered({ retrieved: ['other', 'leave'], refused: true, correct: false, grounded: null, claims: [] }),
+        answered({ documents: [], refused: true, correct: null, grounded: null, claims: [] }),
         answered({ documents: [], correct: null, claims: [{ text: 'made up', passages: [], supported: false }] }),
       ],
       5,
@@ -116,8 +105,28 @@ describe('scoreAnswers', () => {
         uncited: 1,
         answers: 2,
         answers_without_source: 1,
+        correct_grounded: 1,
+        wrong: 1,
+        wrong_grounded: 1,
       },
     });
+  });
+});
+
+describe('the check of the whole answer', () => {
+  it('is right when it accepts a correct answer and rejects a wrong one', () => {
+    const { counts } = scoreAnswers(
+      [
+        answered({ grounded: true }),
+        answered({ grounded: false }),
+        answered({ correct: false, grounded: false }),
+        answered({ correct: false, grounded: true }),
+        answered({ documents: [], correct: null, grounded: false }),
+        answered({ refused: true, correct: false, grounded: null }),
+      ],
+      5,
+    );
+    expect(counts).toMatchObject({ correct: 2, correct_grounded: 1, wrong: 3, wrong_grounded: 1 });
   });
 });
 
@@ -144,12 +153,12 @@ describe('findRegressions', () => {
   });
 });
 
-describe('compareWithPerson', () => {
-  const pairs = (judge: boolean, person: boolean, n: number) => Array.from({ length: n }, () => ({ judge, person }));
+describe('compareWithReader', () => {
+  const pairs = (judge: boolean, reader: boolean, n: number) => Array.from({ length: n }, () => ({ judge, reader }));
 
   it('reports the agreement beyond chance and the direction of the mistakes', () => {
     // The worked example of the kappa article in Wikipedia: 20, 5, 10 and 15 of 50 give 0.4.
-    const result = compareWithPerson([
+    const result = compareWithReader([
       ...pairs(true, true, 20),
       ...pairs(true, false, 5),
       ...pairs(false, true, 10),
@@ -161,7 +170,7 @@ describe('compareWithPerson', () => {
   });
 
   it('gives no kappa when it has no value', () => {
-    expect(compareWithPerson([]).kappa).toBeNull();
-    expect(compareWithPerson(pairs(true, true, 4)).kappa).toBeNull();
+    expect(compareWithReader([]).kappa).toBeNull();
+    expect(compareWithReader(pairs(true, true, 4)).kappa).toBeNull();
   });
 });

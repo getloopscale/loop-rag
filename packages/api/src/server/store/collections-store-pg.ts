@@ -1,19 +1,19 @@
 /**
- * Slice-mínimo Postgres-backed collections store.
+ * Minimal-slice Postgres-backed collections store.
  *
  * Implements `CollectionsRepository` against the `collections` table defined
  * in `looprag-core/vectorstore` (schema R0.2). DIP wiring: injected by
  * `createApp({pool})` in `packages/api/src/server/app.ts` when a `pg.Pool`
  * is present; otherwise the in-memory sibling is used.
  *
- * ## Slice-mínimo HTTP shape vs DB schema (ADR D5)
+ * ## Minimal-slice HTTP shape vs DB schema (ADR D5)
  *
  * The HTTP contract exposes `{id, name, description, metadata, created_at}`. The R0.2
  * schema is richer (is_default, context_aware,
  * metadata_schema, pages_*_limit_*, limit_exceeded_at, updated_at).
  *
  * The collections table has NO `metadata` column — only `metadata_schema`
- * (jsonb, NULLABLE). The slice-mínimo `metadata` field aliases to that
+ * (jsonb, NULLABLE). The minimal-slice `metadata` field aliases to that
  * column pragmatically until a future slice either adds a real `metadata`
  * column to the schema or removes `metadata` from the HTTP contract.
  *
@@ -30,7 +30,7 @@
  *
  * ## Synthetic name (ADR D9 + EC-2)
  *
- * The schema requires `name NOT NULL UNIQUE`. The slice-mínimo HTTP API
+ * The schema requires `name NOT NULL UNIQUE`. The minimal-slice HTTP API
  * accepts `name: null` and unbounded duplicates (cuid2 IDs are unique).
  * To reconcile, on INSERT we synthesize `unnamed-${id.slice(-8)}` when
  * `input.name == null`. On SELECT, `_mapRow` reverses the synthesis with
@@ -124,11 +124,11 @@ export function createPostgresCollectionsRepository(pool: Pool): CollectionsRepo
       // does not load every collection into memory on each list, and a freshly-created
       // collection is always on page 1.
       //
-      // O desempate por `id` NAO e cosmetico. Duas linhas com o mesmo `created_at` nao tem
-      // ordem definida no Postgres, e a ordem pode MUDAR entre duas queries identicas. Com
-      // LIMIT/OFFSET isso faz o mesmo item aparecer em duas paginas enquanto outro nao
-      // aparece em nenhuma — o cliente pagina a lista e perde registros, sem erro algum.
-      // `id` e unico, entao a ordem total passa a ser deterministica.
+      // The `id` tie-break is NOT cosmetic. Two rows with the same `created_at` have no
+      // defined order in Postgres, and the order can CHANGE between two identical queries. With
+      // LIMIT/OFFSET this makes the same item appear on two pages while another appears
+      // on none: the client pages through the list and loses records, with no error at all.
+      // `id` is unique, so the total order becomes deterministic.
       const base = db
         .select()
         .from(collections)

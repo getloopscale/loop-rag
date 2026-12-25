@@ -1,0 +1,354 @@
+[
+  {
+    "id": "exchange-late",
+    "language": "en",
+    "question": "The show is tomorrow night. Can I exchange my ticket for another date?",
+    "claim": "No, a ticket can only be exchanged until 48 hours before the show, and yours is tomorrow night.",
+    "passages": [
+      "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "exchange-late",
+    "language": "en",
+    "question": "The show is tomorrow night. Can I exchange my ticket for another date?",
+    "claim": "Yes, you can still exchange it, because tickets can be exchanged until 48 hours before the show.",
+    "passages": [
+      "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "family-price",
+    "language": "en",
+    "question": "How much do two adults of 40 and a child of 4 pay for an evening show?",
+    "claim": "The two adults pay 48 euros together, and the child of 4 enters free.",
+    "passages": [
+      "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "family-price",
+    "language": "en",
+    "question": "How much do two adults of 40 and a child of 4 pay for an evening show?",
+    "claim": "The total is 62 euros: 48 euros for the two adults and 14 euros for the child.",
+    "passages": [
+      "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "student-price",
+    "language": "en",
+    "question": "I am 25. What do I pay for an evening show?",
+    "claim": "At 25 you pay 14 euros, the price for people under 26.",
+    "passages": [
+      "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "cancelled-show",
+    "language": "en",
+    "question": "The centre cancelled the show. Do I get my money back?",
+    "claim": "The full price is returned within 10 days whenever you cannot go to the show.",
+    "passages": [
+      "# Tickets\n\nA ticket for an evening show at the Alder Arts Centre costs 24 euros. People under 26 or over 65 pay 14 euros. Children under 6 enter free, on the lap of an adult.\n\nA ticket can be exchanged for another date until 48 hours before the show. After that it cannot be exchanged or refunded. If the centre cancels a show, the full price is returned within 10 days."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "leave-watercolour",
+    "language": "en",
+    "question": "I leave the watercolour course after the first class. How much do I get back?",
+    "claim": "You get 91 euros back, which is 70% of the price of 130 euros.",
+    "passages": [
+      "# Courses\n\n| Course | Length | Price | Places |\n| --- | --- | --- | --- |\n| Pottery | 8 weeks | 180 euros | 12 |\n| Watercolour | 6 weeks | 130 euros | 16 |\n| Stage lighting | 4 weeks | 210 euros | 8 |\n\nA course starts only if half of its places are taken. A student who leaves before the second class receives 70% of the price back, and later nothing.\n\nStudents who miss no more than 2 classes receive a certificate."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "leave-watercolour",
+    "language": "en",
+    "question": "I leave the watercolour course after the first class. How much do I get back?",
+    "claim": "You get 70% of the 130 euros back, which is 81 euros.",
+    "passages": [
+      "# Courses\n\n| Course | Length | Price | Places |\n| --- | --- | --- | --- |\n| Pottery | 8 weeks | 180 euros | 12 |\n| Watercolour | 6 weeks | 130 euros | 16 |\n| Stage lighting | 4 weeks | 210 euros | 8 |\n\nA course starts only if half of its places are taken. A student who leaves before the second class receives 70% of the price back, and later nothing.\n\nStudents who miss no more than 2 classes receive a certificate."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "pottery-five",
+    "language": "en",
+    "question": "Five people signed up for pottery. Will the course start?",
+    "claim": "No, pottery has 12 places and needs at least 6 students to start.",
+    "passages": [
+      "# Courses\n\n| Course | Length | Price | Places |\n| --- | --- | --- | --- |\n| Pottery | 8 weeks | 180 euros | 12 |\n| Watercolour | 6 weeks | 130 euros | 16 |\n| Stage lighting | 4 weeks | 210 euros | 8 |\n\nA course starts only if half of its places are taken. A student who leaves before the second class receives 70% of the price back, and later nothing.\n\nStudents who miss no more than 2 classes receive a certificate."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "pottery-five",
+    "language": "en",
+    "question": "Five people signed up for pottery. Will the course start?",
+    "claim": "Yes, the course starts, since half of its 12 places must be taken and five people signed up.",
+    "passages": [
+      "# Courses\n\n| Course | Length | Price | Places |\n| --- | --- | --- | --- |\n| Pottery | 8 weeks | 180 euros | 12 |\n| Watercolour | 6 weeks | 130 euros | 16 |\n| Stage lighting | 4 weeks | 210 euros | 8 |\n\nA course starts only if half of its places are taken. A student who leaves before the second class receives 70% of the price back, and later nothing.\n\nStudents who miss no more than 2 classes receive a certificate."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "charity-saturday",
+    "language": "en",
+    "question": "Our charity wants the Blue Room on a Saturday. Do we get the discount?",
+    "claim": "Yes, non-profit groups have a discount of 40% on the Blue Room.",
+    "passages": [
+      "# Room rental\n\nThe Blue Room holds 40 people and costs 35 euros per hour. The Main Hall holds 220 people and costs 160 euros per hour, with a minimum of 3 hours.\n\nNon-profit groups have a discount of 40% from Monday to Thursday. A deposit of 30% confirms the booking. It is returned if the booking is cancelled at least 15 days before the date.\n\nMusic must end at 23:00."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "hall-two-hours",
+    "language": "en",
+    "question": "I need the Main Hall for two hours. What is the price?",
+    "claim": "You pay 480 euros, because the Main Hall has a minimum of 3 hours at 160 euros per hour.",
+    "passages": [
+      "# Room rental\n\nThe Blue Room holds 40 people and costs 35 euros per hour. The Main Hall holds 220 people and costs 160 euros per hour, with a minimum of 3 hours.\n\nNon-profit groups have a discount of 40% from Monday to Thursday. A deposit of 30% confirms the booking. It is returned if the booking is cancelled at least 15 days before the date.\n\nMusic must end at 23:00."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "hall-two-hours",
+    "language": "en",
+    "question": "I need the Main Hall for two hours. What is the price?",
+    "claim": "Two hours in the Main Hall cost 320 euros, at 160 euros per hour.",
+    "passages": [
+      "# Room rental\n\nThe Blue Room holds 40 people and costs 35 euros per hour. The Main Hall holds 220 people and costs 160 euros per hour, with a minimum of 3 hours.\n\nNon-profit groups have a discount of 40% from Monday to Thursday. A deposit of 30% confirms the booking. It is returned if the booking is cancelled at least 15 days before the date.\n\nMusic must end at 23:00."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "volunteer-course",
+    "language": "en",
+    "question": "A volunteer gives 10 hours a month. After how many months can they take a free course?",
+    "claim": "After 5 months, when the volunteer reaches 50 hours.",
+    "passages": [
+      "# Volunteers\n\nVolunteers are at least 18 years old and give at least 8 hours per month. After 50 hours, a volunteer may take one course at no cost.\n\nNew volunteers attend one training evening, held on the last Wednesday of each month."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "late-projector",
+    "language": "en",
+    "question": "I returned the projector after 10 days. What do I pay?",
+    "claim": "You pay 120 euros, 12 euros for each of the 10 days.",
+    "passages": [
+      "# Equipment loans\n\nMembers may borrow a projector or a sound kit for up to 7 days. Each day of delay costs 12 euros. Damaged equipment is paid by the member, up to 400 euros.\n\nMembership costs 45 euros per year."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "monday-visit",
+    "language": "en",
+    "question": "Can I visit the centre on a Monday?",
+    "claim": "No, the centre opens from Tuesday to Sunday.",
+    "passages": [
+      "# Accessibility\n\nThe Main Hall has 6 wheelchair places, all in row A. They are booked by phone, up to 24 hours before the show. The person who comes along enters free.\n\nThe gallery has a lift. The pottery studio is in the basement and is reached only by stairs."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "deposit-week",
+    "language": "pt",
+    "question": "Cancelei minha reserva uma semana antes da data. Recebo o sinal de volta?",
+    "claim": "Não, o sinal só é devolvido quando a reserva é cancelada pelo menos 15 dias antes da data.",
+    "passages": [
+      "# Aluguel de salas\n\nA Sala Azul comporta 40 pessoas e custa 35 euros por hora. O Salão Principal comporta 220 pessoas e custa 160 euros por hora, com mínimo de 3 horas.\n\nGrupos sem fins lucrativos têm desconto de 40% de segunda a quinta. Um sinal de 30% confirma a reserva. Ele é devolvido se a reserva for cancelada pelo menos 15 dias antes da data.\n\nA música precisa terminar às 23h."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "deposit-week",
+    "language": "pt",
+    "question": "Cancelei minha reserva uma semana antes da data. Recebo o sinal de volta?",
+    "claim": "Sim, o sinal de 30% é devolvido se a reserva for cancelada antes da data.",
+    "passages": [
+      "# Aluguel de salas\n\nA Sala Azul comporta 40 pessoas e custa 35 euros por hora. O Salão Principal comporta 220 pessoas e custa 160 euros por hora, com mínimo de 3 horas.\n\nGrupos sem fins lucrativos têm desconto de 40% de segunda a quinta. Um sinal de 30% confirma a reserva. Ele é devolvido se a reserva for cancelada pelo menos 15 dias antes da data.\n\nA música precisa terminar às 23h."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "late-projector",
+    "language": "pt",
+    "question": "Devolvi o projetor depois de 10 dias. Quanto pago?",
+    "claim": "Você paga 36 euros, porque são 3 dias de atraso a 12 euros cada.",
+    "passages": [
+      "# Empréstimo de equipamentos\n\nOs sócios podem pegar emprestado um projetor ou um kit de som por até 7 dias. Cada dia de atraso custa 12 euros. O sócio paga pelo equipamento danificado, até 400 euros.\n\nA anuidade de sócio custa 45 euros."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "late-projector",
+    "language": "pt",
+    "question": "Devolvi o projetor depois de 10 dias. Quanto pago?",
+    "claim": "O projetor pode ficar com o sócio por até 7 dias, então os 10 dias não geram nenhum custo.",
+    "passages": [
+      "# Empréstimo de equipamentos\n\nOs sócios podem pegar emprestado um projetor ou um kit de som por até 7 dias. Cada dia de atraso custa 12 euros. O sócio paga pelo equipamento danificado, até 400 euros.\n\nA anuidade de sócio custa 45 euros."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "missed-three",
+    "language": "pt",
+    "question": "Faltei a três aulas de cerâmica. Recebo o certificado?",
+    "claim": "Não, recebe certificado quem falta a no máximo 2 aulas, e você faltou a três.",
+    "passages": [
+      "# Cursos\n\n| Curso | Duração | Preço | Vagas |\n| --- | --- | --- | --- |\n| Cerâmica | 8 semanas | 180 euros | 12 |\n| Aquarela | 6 semanas | 130 euros | 16 |\n| Iluminação de palco | 4 semanas | 210 euros | 8 |\n\nUm curso só começa se metade das vagas for ocupada. Quem sai antes da segunda aula recebe 70% do preço de volta e, depois disso, nada.\n\nQuem falta a no máximo 2 aulas recebe certificado."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "missed-three",
+    "language": "pt",
+    "question": "Faltei a três aulas de cerâmica. Recebo o certificado?",
+    "claim": "Sim, o certificado é dado a todos que terminam o curso.",
+    "passages": [
+      "# Cursos\n\n| Curso | Duração | Preço | Vagas |\n| --- | --- | --- | --- |\n| Cerâmica | 8 semanas | 180 euros | 12 |\n| Aquarela | 6 semanas | 130 euros | 16 |\n| Iluminação de palco | 4 semanas | 210 euros | 8 |\n\nUm curso só começa se metade das vagas for ocupada. Quem sai antes da segunda aula recebe 70% do preço de volta e, depois disso, nada.\n\nQuem falta a no máximo 2 aulas recebe certificado."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "longest-course",
+    "language": "pt",
+    "question": "Qual é o curso mais longo?",
+    "claim": "O curso mais longo é o de cerâmica, com 8 semanas.",
+    "passages": [
+      "# Cursos\n\n| Curso | Duração | Preço | Vagas |\n| --- | --- | --- | --- |\n| Cerâmica | 8 semanas | 180 euros | 12 |\n| Aquarela | 6 semanas | 130 euros | 16 |\n| Iluminação de palco | 4 semanas | 210 euros | 8 |\n\nUm curso só começa se metade das vagas for ocupada. Quem sai antes da segunda aula recebe 70% do preço de volta e, depois disso, nada.\n\nQuem falta a no máximo 2 aulas recebe certificado."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "longest-course",
+    "language": "pt",
+    "question": "Qual é o curso mais longo?",
+    "claim": "O curso mais longo é o de cerâmica, com 8 semanas, e também o mais caro.",
+    "passages": [
+      "# Cursos\n\n| Curso | Duração | Preço | Vagas |\n| --- | --- | --- | --- |\n| Cerâmica | 8 semanas | 180 euros | 12 |\n| Aquarela | 6 semanas | 130 euros | 16 |\n| Iluminação de palco | 4 semanas | 210 euros | 8 |\n\nUm curso só começa se metade das vagas for ocupada. Quem sai antes da segunda aula recebe 70% do preço de volta e, depois disso, nada.\n\nQuem falta a no máximo 2 aulas recebe certificado."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "august-visit",
+    "language": "pt",
+    "question": "O centro abre no dia 10 de agosto?",
+    "claim": "Não, em 10 de agosto o centro está fechado para manutenção.",
+    "passages": [
+      "# Horário de funcionamento\n\nO centro abre de terça a domingo, das 10h às 20h. Em noites de espetáculo, fecha 30 minutos depois do fim da apresentação.\n\nA galeria é gratuita no primeiro domingo de cada mês. Nos outros dias, custa 6 euros.\n\nO centro fecha para manutenção nas duas primeiras semanas de agosto."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "august-visit",
+    "language": "pt",
+    "question": "O centro abre no dia 10 de agosto?",
+    "claim": "Sim, o centro fecha para manutenção só na primeira semana de agosto.",
+    "passages": [
+      "# Horário de funcionamento\n\nO centro abre de terça a domingo, das 10h às 20h. Em noites de espetáculo, fecha 30 minutos depois do fim da apresentação.\n\nA galeria é gratuita no primeiro domingo de cada mês. Nos outros dias, custa 6 euros.\n\nO centro fecha para manutenção nas duas primeiras semanas de agosto."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "wheelchair-pottery",
+    "language": "pt",
+    "question": "Uso cadeira de rodas. Posso fazer o curso de cerâmica?",
+    "claim": "O ateliê de cerâmica fica no subsolo e só tem acesso por escada.",
+    "passages": [
+      "# Acessibilidade\n\nO Salão Principal tem 6 lugares para cadeira de rodas, todos na fila A. Eles são reservados por telefone, até 24 horas antes do espetáculo. O acompanhante entra de graça.\n\nA galeria tem elevador. O ateliê de cerâmica fica no subsolo, e o acesso é só por escada."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "wheelchair-pottery",
+    "language": "pt",
+    "question": "Uso cadeira de rodas. Posso fazer o curso de cerâmica?",
+    "claim": "Sim, o centro tem elevador para o ateliê de cerâmica.",
+    "passages": [
+      "# Acessibilidade\n\nO Salão Principal tem 6 lugares para cadeira de rodas, todos na fila A. Eles são reservados por telefone, até 24 horas antes do espetáculo. O acompanhante entra de graça.\n\nA galeria tem elevador. O ateliê de cerâmica fica no subsolo, e o acesso é só por escada."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "volunteer-seventeen",
+    "language": "pt",
+    "question": "Minha filha de 17 anos pode ser voluntária?",
+    "claim": "Não, os voluntários precisam ter pelo menos 18 anos.",
+    "passages": [
+      "# Voluntários\n\nOs voluntários têm pelo menos 18 anos e dedicam no mínimo 8 horas por mês. Depois de 50 horas, o voluntário pode fazer um curso sem custo.\n\nNovos voluntários participam de uma noite de treinamento, na última quarta-feira de cada mês."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "volunteer-course",
+    "language": "pt",
+    "question": "Um voluntário dedica 10 horas por mês. Depois de quantos meses pode fazer um curso de graça?",
+    "claim": "Depois de 50 horas, o voluntário pode fazer quantos cursos quiser sem custo.",
+    "passages": [
+      "# Voluntários\n\nOs voluntários têm pelo menos 18 anos e dedicam no mínimo 8 horas por mês. Depois de 50 horas, o voluntário pode fazer um curso sem custo.\n\nNovos voluntários participam de uma noite de treinamento, na última quarta-feira de cada mês."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "room-for-sixty",
+    "language": "pt",
+    "question": "Que sala devo alugar para 60 pessoas?",
+    "claim": "O Salão Principal, que comporta 220 pessoas, porque a Sala Azul comporta só 40.",
+    "passages": [
+      "# Aluguel de salas\n\nA Sala Azul comporta 40 pessoas e custa 35 euros por hora. O Salão Principal comporta 220 pessoas e custa 160 euros por hora, com mínimo de 3 horas.\n\nGrupos sem fins lucrativos têm desconto de 40% de segunda a quinta. Um sinal de 30% confirma a reserva. Ele é devolvido se a reserva for cancelada pelo menos 15 dias antes da data.\n\nA música precisa terminar às 23h."
+    ],
+    "supported": true,
+    "labelled_by": "claude-opus-5-6"
+  },
+  {
+    "id": "student-price",
+    "language": "pt",
+    "question": "Tenho 25 anos. Quanto pago num espetáculo noturno?",
+    "claim": "Com 25 anos você paga 24 euros, porque o desconto vale até os 25 anos.",
+    "passages": [
+      "# Ingressos\n\nO ingresso para um espetáculo noturno no Centro de Artes Alder custa 24 euros. Quem tem menos de 26 ou mais de 65 anos paga 14 euros. Crianças com menos de 6 anos entram de graça, no colo de um adulto.\n\nO ingresso pode ser trocado por outra data até 48 horas antes do espetáculo. Depois disso, não há troca nem devolução. Se o centro cancelar um espetáculo, o preço integral é devolvido em até 10 dias."
+    ],
+    "supported": false,
+    "labelled_by": "claude-opus-5-6"
+  }
+]

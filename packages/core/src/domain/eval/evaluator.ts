@@ -91,8 +91,8 @@ async function scoreConfig(
       const m = mrr(ids, evalCase.gold_chunk_ids);
       const p = precisionAtK(ids, evalCase.gold_chunk_ids, k);
       const h = hitRateAtK(ids, evalCase.gold_chunk_ids, k);
-      // #195 — com dataset graduado, o grau entra no ganho do nDCG. Sem `gold_grades` o
-      // array cai no caminho binário, que e o comportamento anterior.
+      // #195: with a graded dataset, the grade goes into the nDCG gain. Without `gold_grades` the
+      // array takes the binary path, which is the previous behavior.
       const n = ndcgAtK(ids, evalCase.gold_grades ?? evalCase.gold_chunk_ids, k);
       for (const acc of [flat, bucket]) {
         acc.recalls.push(r);
@@ -109,7 +109,7 @@ async function scoreConfig(
         // therefore no workspace in scope. It resolves the shared `openai:__unknown__`
         // circuit, which is the honest key for traffic that belongs to no tenant. Stated
         // here rather than left silent, so the omission is a decision and not an oversight.
-        const grounded = await deps.grader.gradeGroundedness(answer, chunks);
+        const grounded = await deps.grader.gradeGroundedness(answer, chunks, { question: evalCase.question });
         flat.faithfulnesses.push(grounded);
         bucket.faithfulnesses.push(grounded);
       }

@@ -77,7 +77,7 @@ describe('_mapRow EC-2 invariant — exact-match reversal of synthetic name', ()
   });
 });
 
-describe('_mapRow metadata coercion (slice-mínimo invariant)', () => {
+describe('_mapRow metadata coercion (minimal-slice invariant)', () => {
   it('coerces NULL metadata_schema to empty object', () => {
     expect(_mapRow(baseRow({ metadata_schema: null })).metadata).toEqual({});
   });

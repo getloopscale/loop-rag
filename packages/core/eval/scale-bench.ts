@@ -57,14 +57,14 @@ async function seedScale(client: PoolClient, n: number): Promise<{ collectionId:
   const collectionId = `sb_col_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   const docId = `sb_doc_${collectionId}`;
 
-  // O bench roda numa conexão só, então o contexto de workspace é aplicado UMA
-  // vez, aqui, e vale para todas as statements seguintes dela — inclusive as
-  // consultas ANN/exatas que medem o recall. Sem isto, as escritas caem no
-  // `DEFAULT 'default'` (o balde compartilhado) e, sob uma conexão sujeita à
-  // policy da 0027, são recusadas pelo `WITH CHECK`.
+  // The bench runs on a single connection, so the workspace context is applied ONCE,
+  // here, and holds for all its following statements, including the
+  // ANN/exact queries that measure recall. Without this, the writes fall into
+  // `DEFAULT 'default'` (the shared bucket) and, under a connection subject to the
+  // 0027 policy, are refused by `WITH CHECK`.
   //
-  // Workspace próprio pelo mesmo motivo que a coleção tem id próprio: o bench
-  // não pode dividir espaço com as lanes de integração nem com dado real.
+  // Its own workspace for the same reason the collection has its own id: the bench
+  // cannot share space with the integration lanes or with real data.
   const workspaceId = `ws_scale_bench_${collectionId}`;
   await client.query(
     `INSERT INTO workspaces (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`,

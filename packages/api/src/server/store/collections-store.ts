@@ -1,12 +1,12 @@
 /**
- * Slice-mínimo in-memory collections store.
+ * Minimal-slice in-memory collections store.
  *
  * Per ADR D1 (R4.1 plan): the API layer owns the HTTP contract; real
  * persistence lands behind a `CollectionsRepository` interface in the
  * R4.1.x-postgres slice. Until then, an in-process `Map` keeps the
  * gate `POST /v1/collections returns 201 + id:col_*` end-to-end
  * provable without dragging Drizzle, Postgres, or migrations into
- * the slice mínimo.
+ * the minimal slice.
  */
 import { createId } from '@paralleldrive/cuid2';
 
@@ -117,11 +117,11 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       // is always on page 1; scoped to ws. Optional limit/offset mirror the SQL page.
       const sorted = Array.from(store.values())
         .filter((c) => c.workspace_id === workspaceId)
-        // `.reverse()` ANTES do sort resolve o empate a favor do mais recente. O Map preserva a
-        // ordem de insercao e `Array.sort` e estavel (ES2019+), entao itens com o mesmo
-        // `created_at` mantem a ordem em que chegaram aqui — invertida, ou seja, newest-first.
-        // Sem isso, tres POSTs dentro do mesmo milissegundo (a precisao de `new Date()`) saem
-        // na ordem de criacao, quebrando o contrato #110 justamente quando a maquina e rapida.
+        // `.reverse()` BEFORE the sort settles a tie in favour of the most recent. The Map keeps
+        // insertion order and `Array.sort` is stable (ES2019+), so items with the same
+        // `created_at` keep the order in which they arrived here: reversed, that is, newest-first.
+        // Without it, three POSTs within the same millisecond (the precision of `new Date()`) come out
+        // in creation order, breaking the #110 contract exactly when the machine is fast.
         .reverse()
         .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
       const offset = opts?.offset ?? 0;
@@ -138,7 +138,7 @@ export function createInMemoryCollectionsRepository(): CollectionsRepository {
       if (existing === undefined) return Promise.resolve(undefined);
       // Partial update: undefined fields preserve existing values; explicit
       // null on name clears it. Metadata fully REPLACES (not merged) when
-      // provided — keeps slice-mínimo semantics simple.
+      // provided: keeps minimal-slice semantics simple.
       const updated: Collection = {
         ...existing,
         name: input.name === undefined ? existing.name : input.name,

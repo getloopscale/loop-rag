@@ -1,7 +1,7 @@
 /**
  * Public loader contract for `looprag-core/loaders`.
  *
- * Per plan r1-1-loaders v1.1 ADRs D1 (interface única, não-ABC) and D2
+ * Per plan r1-1-loaders v1.1 ADRs D1 (single interface, not an ABC) and D2
  * (output `AsyncIterable<LoadedChunk>`).
  */
 
@@ -65,7 +65,7 @@ export interface Loader<TIn = Buffer> {
 }
 
 /**
- * Domain error raised by loaders for fail-fast scenarios (Inquebrável Rule 8).
+ * Domain error raised by loaders for fail-fast scenarios (Unbreakable Rule 8).
  *
  * Always preserves the underlying `cause` and a structured `context` so that
  * downstream observers can reconstruct what happened without re-running the loader.

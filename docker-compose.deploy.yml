@@ -13,22 +13,22 @@ services:
       LOOPRAG_GIT_SHA: ${LOOPRAG_GIT_SHA:-unknown}
       LOOPRAG_VERSION: ${LOOPRAG_VERSION:-dev}
       LOOPRAG_BUILD_TIME: ${LOOPRAG_BUILD_TIME:-unknown}
-      # M13 fail-closed — LITERAL, sem interpolação, de propósito.
+      # M13 fail-closed: LITERAL, without interpolation, on purpose.
       #
-      # Este arquivo é o override de DEPLOY: todo container que o usa está num host exposto à
-      # internet, e o host de dev é tratado como produção. Não existe caso legítimo de rodar
-      # aberto aqui, então não existe manopla para desligar: `${VAR:-true}` deixaria um `.env`
-      # com `=false` reabrir o colapso no Principal owner default sem que nada falhasse — e o
-      # `.env` é gitignored, escrito em runtime pela CI, fora de qualquer revisão. O invariante
-      # de segurança mora no arquivo versionado; a exceção, se um dia existir, passa por PR.
+      # This file is the DEPLOY override: every container that uses it is on a host exposed to
+      # the internet, and the dev host is treated as production. There is no legitimate case for running
+      # open here, so there is no switch to turn it off: `${VAR:-true}` would let a `.env`
+      # with `=false` reopen the collapse into the default owner Principal with nothing failing, and the
+      # `.env` is gitignored, written at runtime by CI, outside any review. The security
+      # invariant lives in the versioned file; the exception, if it ever exists, goes through a PR.
       #
-      # `docker-compose.yaml` (base, dev local em localhost) segue sem a variável — ali o modo
-      # aberto é o default histórico e o serviço não está exposto.
+      # `docker-compose.yaml` (base, local dev on localhost) still has no variable: there the open
+      # mode is the historical default and the service is not exposed.
       LOOPRAG_REQUIRE_CREDENTIAL: "true"
-      # M12 bootstrap admin — este SIM vem do `.env` (é um secret, valor por deploy). O `.env` do
-      # host é lido por compose apenas para INTERPOLAÇÃO: sem esta linha a variável nunca chega ao
-      # processo do container e o deploy fica verde com o bootstrap desligado. Sem default: vazio
-      # ⇒ `bootstrapEnabled=false` (fail-closed por ausência), correto quando não há secret.
+      # M12 bootstrap admin: this one DOES come from `.env` (it is a secret, a value per deploy). The host
+      # `.env` is read by compose only for INTERPOLATION: without this line the variable never reaches the
+      # container process and the deploy is green with bootstrap off. No default: empty
+      # ⇒ `bootstrapEnabled=false` (fail-closed by absence), correct when there is no secret.
       LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: ${LOOPRAG_ADMIN_BOOTSTRAP_TOKEN:-}
   worker:
     image: ghcr.io/getloopscale/looprag:develop

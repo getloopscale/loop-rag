@@ -37,7 +37,7 @@ function capturingPipeline(): { pipeline: Pipeline; answerOpts: AnswerOptions[];
      
     async *answerStream(_q: string, opts: AnswerOptions = {}) {
       streamOpts.push(opts);
-      yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+      yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
     },
   } as unknown as Pipeline;
   return { pipeline, answerOpts, streamOpts };
@@ -100,7 +100,7 @@ describe('rerank threading on /v1/answers (+ stream) (r4-api-reranking T1.2)', (
       answer: () => Promise.reject(new RerankerError('model load failed', null, {})),
        
       async *answerStream() {
-        yield { type: 'done' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
+        yield { type: 'done' as const, outcome: 'answered' as const, id: 'ans_x', trace_id: 'trc_x', created_at: '' };
       },
     } as unknown as Pipeline;
     const app = createApp({ collectionsRepository: collectionsRepo, pipeline });

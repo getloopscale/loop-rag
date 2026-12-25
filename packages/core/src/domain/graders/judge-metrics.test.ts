@@ -1,13 +1,13 @@
 /**
- * M10 T2.1 — testes dos dois juízes novos.
+ * M10 T2.1: tests of the two new judges.
  *
- * Rodam **sem chave**: o `LlmProvider` é um duplo local que devolve texto canned, que é a
- * mesma técnica do `patch_llm_predictor` do llama-index (o blueprint Q1 mediu que eles
- * mockam o LLM e NÃO mockam as métricas puras).
+ * They run **without a key**: the `LlmProvider` is a local double that returns canned text, which is the
+ * same technique as the `patch_llm_predictor` of llama-index (the blueprint Q1 measured that they
+ * mock the LLM and do NOT mock the pure metrics).
  *
- * O foco é o **parsing**, porque é ali que mora o defeito caro: uma resposta não-parseável
- * que virasse `0` ou `NaN` entraria silenciosamente na média e corromperia o agregado sem
- * deixar rastro.
+ * The focus is **parsing**, because that is where the expensive defect lives: an unparseable reply
+ * that became `0` or `NaN` would silently enter the mean and corrupt the aggregate without
+ * leaving a trace.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -15,7 +15,7 @@ import { createLlmGrader } from './llm-grader.js';
 import { createStubGrader } from './stub-grader.js';
 import { GraderError } from './types.js';
 
-/** `LlmProvider` mínimo que devolve sempre o mesmo texto. */
+/** Minimal `LlmProvider` that always returns the same text. */
 function llmReturning(text: string): Parameters<typeof createLlmGrader>[0] {
   return {
     generate: () => Promise.resolve({ text }),
@@ -23,19 +23,19 @@ function llmReturning(text: string): Parameters<typeof createLlmGrader>[0] {
 }
 
 describe('gradeAnswerRelevance (M10 T2.1)', () => {
-  it('test_answer_relevance_le_yes_como_verdadeiro', async () => {
+  it('test_answer_relevance_reads_yes_as_true', async () => {
     const g = createLlmGrader(llmReturning('yes'));
 
     await expect(g.gradeAnswerRelevance!('Q?', 'uma resposta')).resolves.toBe(true);
   });
 
-  it('test_answer_relevance_le_no_como_falso', async () => {
+  it('test_answer_relevance_reads_no_as_false', async () => {
     const g = createLlmGrader(llmReturning('No, it does not address the question.'));
 
     await expect(g.gradeAnswerRelevance!('Q?', 'uma resposta')).resolves.toBe(false);
   });
 
-  it('test_answer_relevance_resposta_vazia_e_falso_sem_chamar_o_llm', async () => {
+  it('test_answer_relevance_empty_answer_is_false_without_calling_llm', async () => {
     let chamou = false;
     const g = createLlmGrader({
       generate: () => {
@@ -45,67 +45,67 @@ describe('gradeAnswerRelevance (M10 T2.1)', () => {
     } as unknown as Parameters<typeof createLlmGrader>[0]);
 
     await expect(g.gradeAnswerRelevance!('Q?', '   ')).resolves.toBe(false);
-    // Economia deliberada: resposta vazia não pode ser relevante, e uma chamada de LLM
-    // para descobrir isso é dinheiro gasto para confirmar o óbvio.
+    // Deliberate saving: an empty answer cannot be relevant, and an LLM call
+    // to find that out is money spent to confirm the obvious.
     expect(chamou).toBe(false);
   });
 
-  it('test_answer_relevance_resposta_nao_parseavel_lanca_erro_tipado', async () => {
+  it('test_answer_relevance_unparseable_reply_throws_typed_error', async () => {
     const g = createLlmGrader(llmReturning('Bem, depende do ponto de vista.'));
 
-    // Caso negativo (`rules/testing.md § 4.1`): asserta o erro ESPECÍFICO, não "lança algo".
+    // Negative case (`rules/testing.md § 4.1`): asserts the SPECIFIC error, not "throws something".
     await expect(g.gradeAnswerRelevance!('Q?', 'r')).rejects.toThrow(GraderError);
     await expect(g.gradeAnswerRelevance!('Q?', 'r')).rejects.toThrow(/answer-relevance/u);
   });
 });
 
 describe('gradeCorrectness (M10 T2.1)', () => {
-  it('test_correctness_extrai_a_nota_da_faixa_1_a_5', async () => {
-    for (const nota of ['1', '2', '3', '4', '5']) {
-      const g = createLlmGrader(llmReturning(nota));
+  it('test_correctness_extracts_score_in_range_1_to_5', async () => {
+    for (const score of ['1', '2', '3', '4', '5']) {
+      const g = createLlmGrader(llmReturning(score));
 
-      await expect(g.gradeCorrectness!('Q?', 'a', 'ref')).resolves.toBe(Number(nota));
+      await expect(g.gradeCorrectness!('Q?', 'a', 'ref')).resolves.toBe(Number(score));
     }
   });
 
-  it('test_correctness_devolve_numero_e_nao_booleano', async () => {
-    // O contrato é numérico de propósito: a métrica agregada precisa da MÉDIA das notas.
-    // Com booleano, "3" e "1" viram ambos `false` e a diferença some na origem.
+  it('test_correctness_returns_number_not_boolean', async () => {
+    // The contract is numeric on purpose: the aggregate metric needs the MEAN of the scores.
+    // With a boolean, "3" and "1" both become `false` and the difference vanishes at the source.
     const g = createLlmGrader(llmReturning('3'));
 
-    const nota = await g.gradeCorrectness!('Q?', 'a', 'ref');
+    const score = await g.gradeCorrectness!('Q?', 'a', 'ref');
 
-    expect(typeof nota).toBe('number');
-    expect(nota).toBe(3);
+    expect(typeof score).toBe('number');
+    expect(score).toBe(3);
   });
 
-  it('test_correctness_resposta_sem_nota_lanca_erro_em_vez_de_devolver_zero', async () => {
+  it('test_correctness_reply_without_score_throws_instead_of_returning_zero', async () => {
     const g = createLlmGrader(llmReturning('não consigo avaliar'));
 
-    // O ponto do teste: NÃO devolver 0. Um zero inventado entra na média e corrompe o
-    // agregado sem deixar rastro — é pior que uma falha ruidosa.
+    // The point of the test: do NOT return 0. A made-up zero enters the mean and corrupts the
+    // aggregate without leaving a trace: it is worse than a noisy failure.
     await expect(g.gradeCorrectness!('Q?', 'a', 'ref')).rejects.toThrow(GraderError);
     await expect(g.gradeCorrectness!('Q?', 'a', 'ref')).rejects.toThrow(/correctness/u);
   });
 
-  it('test_correctness_ignora_numero_fora_da_faixa', async () => {
+  it('test_correctness_ignores_number_out_of_range', async () => {
     const g = createLlmGrader(llmReturning('9'));
 
     await expect(g.gradeCorrectness!('Q?', 'a', 'ref')).rejects.toThrow(GraderError);
   });
 });
 
-describe('stub grader honra os dois juízes novos (M10 T2.1)', () => {
-  it('test_stub_devolve_os_valores_configurados', async () => {
+describe('stub grader honors the two new judges (M10 T2.1)', () => {
+  it('test_stub_returns_configured_values', async () => {
     const g = createStubGrader({ answerRelevant: false, correctness: 2 });
 
     await expect(g.gradeAnswerRelevance!('Q?', 'r')).resolves.toBe(false);
     await expect(g.gradeCorrectness!('Q?', 'a', 'ref')).resolves.toBe(2);
   });
 
-  it('test_stub_espelha_a_economia_de_resposta_vazia_do_grader_real', async () => {
-    // Um stub que divergisse do real aqui esconderia o comportamento que o teste de
-    // integração depende — e a divergência só apareceria em produção.
+  it('test_stub_mirrors_empty_answer_shortcut_of_real_grader', async () => {
+    // A stub that diverged from the real one here would hide the behavior the integration
+    // test depends on, and the divergence would only show up in production.
     const g = createStubGrader({ answerRelevant: true });
 
     await expect(g.gradeAnswerRelevance!('Q?', '  ')).resolves.toBe(false);

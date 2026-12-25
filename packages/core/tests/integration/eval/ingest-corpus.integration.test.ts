@@ -1,13 +1,13 @@
 /**
- * M10 T1.2 — teste de integração da ingestão do corpus, contra pgvector REAL.
+ * M10 T1.2: integration test of corpus ingestion, against REAL pgvector.
  *
- * Este é o teste que prova a afirmação central do milestone: **o harness ingere o próprio
- * corpus**, e por isso o eval roda numa máquina sem banco pré-populado. Sem ele, "auto-contido"
- * seria desenho, não código.
+ * This is the test that proves the central claim of the milestone: **the harness ingests its
+ * own corpus**, so the eval runs on a machine without a pre-populated database. Without it,
+ * "self-contained" would be design, not code.
  *
- * O caso que mais importa é `test_ingestao_e_idempotente`: ele prova a idempotência por
- * OBSERVAÇÃO, não por leitura do código. Se ela falhar, o corpus duplica e o `recall@k` sobe
- * — um número errado com cara de certo.
+ * The case that matters most is `test_ingestion_is_idempotent`: it proves idempotency by
+ * OBSERVATION, not by reading the code. If it fails, the corpus duplicates and `recall@k`
+ * goes up: a wrong number that looks right.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -24,18 +24,18 @@ import { getPool } from '../_helpers/db.js';
 const DATASET = 'itest';
 const GOLDEN_DIR = new URL('../../../eval/fixtures/v1', import.meta.url).pathname;
 
-describe('ingestão do corpus do golden set (M10 T1.2)', () => {
+describe('golden set corpus ingestion (M10 T1.2)', () => {
   beforeAll(async () => {
     await purgeEvalCorpus(await getPool(), DATASET);
   });
 
   afterAll(async () => {
-    // Limpa o que este teste criou, sem TRUNCATE — truncar é o que quebrou as lanes no
-    // `db4adcd3`, e o eval é um terceiro escritor nas mesmas tabelas.
+    // Cleans up what this test created, without TRUNCATE: truncating is what broke the lanes in
+    // `db4adcd3`, and the eval is a third writer on the same tables.
     await purgeEvalCorpus(await getPool(), DATASET);
   });
 
-  it('test_ingere_o_corpus_versionado_e_o_gold_resolve_no_banco', async () => {
+  it('test_ingests_the_versioned_corpus_and_gold_resolves_in_the_database', async () => {
     const pool = await getPool();
     const set = loadGoldenSet(GOLDEN_DIR);
 
@@ -44,40 +44,40 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
     expect(r.documents).toBe(Object.keys(set.corpus).length);
     expect(r.chunks).toBe(r.documents);
 
-    // A propriedade que torna o benchmark reproduzível: todo gold ID dos qrels tem um
-    // documento correspondente NO BANCO, derivado do arquivo — não de um estado prévio.
+    // The property that makes the benchmark reproducible: every gold ID of the qrels has a
+    // matching document IN THE DATABASE, derived from the file, not from a previous state.
     const goldIds = new Set(Object.values(set.qrels).flatMap((j) => Object.keys(j)));
     for (const goldId of goldIds) {
       const { rowCount } = await pool.query(
         `SELECT 1 FROM documents WHERE id = $1 AND collection_id = $2`,
         [`eval:${DATASET}:${goldId}`, evalCollectionId(DATASET)],
       );
-      expect(rowCount, `gold '${goldId}' não resolveu no banco`).toBe(1);
+      expect(rowCount, `gold '${goldId}' did not resolve in the database`).toBe(1);
     }
   });
 
-  it('test_ingestao_e_idempotente', async () => {
+  it('test_ingestion_is_idempotent', async () => {
     const pool = await getPool();
     const set = loadGoldenSet(GOLDEN_DIR);
 
-    const antes = await pool.query(`SELECT count(*)::int AS n FROM documents WHERE id LIKE $1`, [
+    const before = await pool.query(`SELECT count(*)::int AS n FROM documents WHERE id LIKE $1`, [
       `eval:${DATASET}:%`,
     ]);
 
-    // Segunda execução sobre o mesmo corpus.
+    // Second run over the same corpus.
     const r = await ingestCorpus(pool, set.corpus, { datasetId: DATASET, embedBatch: (t) => Promise.resolve(t.map(stubEmbed)) });
 
-    const depois = await pool.query(`SELECT count(*)::int AS n FROM documents WHERE id LIKE $1`, [
+    const after = await pool.query(`SELECT count(*)::int AS n FROM documents WHERE id LIKE $1`, [
       `eval:${DATASET}:%`,
     ]);
 
-    // Idempotência OBSERVADA: nada novo entrou, e a função reporta honestamente que pulou.
-    expect(depois.rows[0].n).toBe(antes.rows[0].n);
+    // OBSERVED idempotency: nothing new got in, and the function honestly reports that it skipped.
+    expect(after.rows[0].n).toBe(before.rows[0].n);
     expect(r.documents).toBe(0);
     expect(r.skipped).toBe(Object.keys(set.corpus).length);
   });
 
-  it('test_corpus_fica_isolado_na_colecao_propria_do_eval', async () => {
+  it('test_corpus_stays_isolated_in_the_eval_own_collection', async () => {
     const pool = await getPool();
 
     const { rows } = await pool.query(
@@ -85,20 +85,20 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
       [`eval:${DATASET}:%`],
     );
 
-    // Sem namespace próprio, ou o eval atropela as outras lanes ou elas atropelam o baseline.
+    // Without its own namespace, either the eval runs over the other lanes or they run over the baseline.
     expect(rows).toHaveLength(1);
     expect(rows[0].collection_id).toBe(evalCollectionId(DATASET));
   });
 
-  it('test_o_corpus_nasce_no_workspace_do_eval_e_nao_no_balde_default', async () => {
-    // O DEFEITO QUE ISTO PREVINE (#219): as três tabelas são escopadas por
-    // `workspace_id` desde a 0027, e o harness não escrevia a coluna. As linhas
-    // caíam em `default` — o balde compartilhado —, misturadas com o que mais
-    // estivesse lá. Sob uma conexão sujeita à policy, o `WITH CHECK` recusaria a
-    // escrita e o harness nem rodaria.
+  it('test_corpus_is_born_in_the_eval_workspace_and_not_in_the_default_bucket', async () => {
+    // THE DEFECT THIS PREVENTS (#219): the three tables are scoped by
+    // `workspace_id` since 0027, and the harness did not write the column. The rows
+    // fell into `default` (the shared bucket), mixed with whatever else
+    // was there. Under a connection subject to the policy, the `WITH CHECK` would reject the
+    // write and the harness would not even run.
     //
-    // A suíte roda como superusuário, que ignora RLS, então nada disso apareceria
-    // sozinho: o teste afirma a COLUNA, que é observável nos dois papéis.
+    // The suite runs as superuser, which ignores RLS, so none of this would show up
+    // on its own: the test asserts the COLUMN, which is observable under both roles.
     const pool = await getPool();
     const set = loadGoldenSet(GOLDEN_DIR);
     await ingestCorpus(pool, set.corpus, {
@@ -107,17 +107,17 @@ describe('ingestão do corpus do golden set (M10 T1.2)', () => {
     });
 
     const ws = evalWorkspaceId(DATASET);
-    for (const tabela of ['collections', 'documents', 'chunks'] as const) {
-      const alvo =
-        tabela === 'collections'
+    for (const table of ['collections', 'documents', 'chunks'] as const) {
+      const target =
+        table === 'collections'
           ? { sql: `SELECT workspace_id FROM collections WHERE id = $1`, args: [evalCollectionId(DATASET)] }
-          : { sql: `SELECT DISTINCT workspace_id FROM ${tabela} WHERE collection_id = $1`, args: [evalCollectionId(DATASET)] };
-      const { rows } = await pool.query<{ workspace_id: string }>(alvo.sql, alvo.args);
+          : { sql: `SELECT DISTINCT workspace_id FROM ${table} WHERE collection_id = $1`, args: [evalCollectionId(DATASET)] };
+      const { rows } = await pool.query<{ workspace_id: string }>(target.sql, target.args);
 
-      expect(rows.length, `${tabela}: o harness não gravou nada`).toBeGreaterThan(0);
+      expect(rows.length, `${table}: the harness wrote nothing`).toBeGreaterThan(0);
       expect(
         rows.map((r) => r.workspace_id),
-        `${tabela}: alguma linha nasceu fora do workspace do eval`,
+        `${table}: some row was born outside the eval workspace`,
       ).toEqual(rows.map(() => ws));
     }
   });

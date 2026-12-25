@@ -25,23 +25,23 @@
 
 services:
   pgvector:
-    # LoopDB no lugar do ankane/pgvector (2026-08-09). O nome do serviço e as variáveis ficam como
-    # estavam de propósito: nada fora deste bloco muda, e o rollback é reverter estas duas linhas.
+    # LoopDB in place of ankane/pgvector (2026-08-09). The service name and the variables stay as
+    # they were on purpose: nothing outside this block changes, and the rollback is reverting these two lines.
     #
-    # POR QUE: o LoopDB é o banco deste ecossistema, e os produtos de IA do time usavam a extensão de
-    # um terceiro. Enquanto isso valesse, "production-ready" era uma alegação que os próprios autores
-    # não sustentavam com o próprio uso — é o cenário-âncora de dogfood do loopdb (`looprag-sobre-loopdb`).
+    # WHY: LoopDB is the database of this ecosystem, and the team's AI products used a third party's
+    # extension. While that held, "production-ready" was a claim the authors themselves did
+    # not back with their own use: it is the anchor dogfood scenario of loopdb (`looprag-sobre-loopdb`).
     #
-    # COMPATIBILIDADE VERIFICADA em 2026-08-09, executando contra a imagem, na ordem em que este repo usa:
-    #   CREATE EXTENSION IF NOT EXISTS vector          -> OK (shim de compat, reporta `vector 0.6.0`,
-    #                                                        mais novo que o v0.5.1 que estava aqui)
-    #   CREATE TABLE ... vector(1536)                  -> OK (o tipo que packages/core/.../schema.ts declara)
-    #   INSERT de 500 vetores de 1536 dims             -> OK
+    # COMPATIBILITY CHECKED on 2026-08-09, running against the image, in the order this repo uses it:
+    #   CREATE EXTENSION IF NOT EXISTS vector          -> OK (compat shim, reports `vector 0.6.0`,
+    #                                                        newer than the v0.5.1 that was here)
+    #   CREATE TABLE ... vector(1536)                  -> OK (the type packages/core/.../schema.ts declares)
+    #   INSERT of 500 vectors of 1536 dims             -> OK
     #   CREATE INDEX ... USING hnsw (v vector_cosine_ops) -> OK
     #   SELECT ... ORDER BY v <=> $1 LIMIT 10          -> OK
     #
-    # NÃO VERIFICADO, e declarado: uso do índice pelo planner em escala real (a 500 linhas ele escolhe
-    # Seq Scan, que é a decisão correta nesse tamanho); e a suíte de testes deste repositório.
+    # NOT CHECKED, and declared: index use by the planner at real scale (at 500 rows it chooses
+    # Seq Scan, which is the correct decision at that size); and this repository's test suite.
     #
     # The image is published as `loopdb` since getloopscale/loop-db#317 (it was `db`). Verified on
     # 2026-12-09 against loopdb 0.169.3 (PostgreSQL 18.7, `vector` 0.6.0): this compose file brings
@@ -65,10 +65,10 @@ services:
     volumes:
       # Creates rag_app and rag_worker on a fresh volume. The migrate service grants them.
       - ./dev/postgres-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
-      # PostgreSQL 18 mudou a convenção: os dados vão para subdiretórios por versão sob
-      # /var/lib/postgresql, e a imagem RECUSA INICIAR se encontrar um mount em .../data — o caminho que
-      # esta linha usava, correto para PG ≤ 17. Medido em 2026-08-10: com o mount antigo o contêiner entra
-      # em loop de reinício, com volume novo OU existente. Ver docker-library/postgres#1259.
+      # PostgreSQL 18 changed the convention: data goes into per-version subdirectories under
+      # /var/lib/postgresql, and the image REFUSES TO START if it finds a mount at .../data, the path
+      # this line used, correct for PG ≤ 17. Measured on 2026-08-10: with the old mount the container goes
+      # into a restart loop, with a new OR an existing volume. See docker-library/postgres#1259.
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-looprag} -d ${POSTGRES_DB:-looprag}"]
@@ -153,19 +153,19 @@ services:
     # `worker` resolves to exactly `tsx src/worker.ts`.
     working_dir: /app/packages/api
     command: ["node_modules/.bin/tsx", "src/worker.ts"]
-    # A imagem é UMA e os papéis são DOIS. O `HEALTHCHECK` dela
-    # (`packages/api/Dockerfile:66`) sonda `http://127.0.0.1:8787/v1/healthz` —
-    # certo para a API, impossível para o worker, que é consumidor de fila e não
-    # abre porta nenhuma. Herdado, ele falha SEMPRE: medido em 2026-08-16 com o
-    # worker rodando normalmente (`worker started; awaiting ingest_document jobs`,
-    # embedder ligado) enquanto `docker ps` reportava `unhealthy` e todo probe
-    # devolvia `ECONNREFUSED`.
+    # The image is ONE and the roles are TWO. Its `HEALTHCHECK`
+    # (`packages/api/Dockerfile:66`) probes `http://127.0.0.1:8787/v1/healthz`,
+    # right for the API, impossible for the worker, which is a queue consumer and opens
+    # no port at all. Inherited, it ALWAYS fails: measured on 2026-08-16 with the
+    # worker running normally (`worker started; awaiting ingest_document jobs`,
+    # embedder on) while `docker ps` reported `unhealthy` and every probe
+    # returned `ECONNREFUSED`.
     #
-    # Desligado em vez de substituído por um probe inventado: um sinal FALSO é pior
-    # que sinal nenhum — treina quem lê `docker ps` a ignorar a coluna, e qualquer
-    # `depends_on: condition: service_healthy` apontando para o worker travaria para
-    # sempre. Um healthcheck de verdade para este papel (um batimento gravado pelo
-    # consumidor, por exemplo) é desenho próprio, não uma linha aqui.
+    # Disabled instead of replaced by an invented probe: a FALSE signal is worse
+    # than no signal. It trains whoever reads `docker ps` to ignore the column, and any
+    # `depends_on: condition: service_healthy` pointing at the worker would hang
+    # forever. A real healthcheck for this role (a heartbeat written by the
+    # consumer, for example) is its own design, not a line here.
     healthcheck:
       disable: true
     deploy:

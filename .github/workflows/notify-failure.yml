@@ -1,49 +1,49 @@
-# Notificacao de falha — o gate que faltava, e o mais barato dos que faltavam.
+# Failure notification: the gate that was missing, and the cheapest of those missing.
 #
-# O DEFEITO QUE ISTO FECHA (#165, achado H12 da auditoria DevOps do loopmem): `grep -clE
-# 'slack|discord|pagerduty|issues: write|github-script'` nos 8 workflows deste repo devolvia
-# ZERO. Nenhum workflow tinha sequer `issues: write`, entao nem abrir issue automatica era
-# possivel. No loopmem isso conviveu com 390 runs falhos na janela e taxa de re-run de
-# 0,77% — qualquer acknowledgement dependeu de um humano escolher olhar.
+# THE DEFECT THIS CLOSES (#165, finding H12 of the loopmem DevOps audit): `grep -clE
+# 'slack|discord|pagerduty|issues: write|github-script'` over the 8 workflows of this repo returned
+# ZERO. No workflow even had `issues: write`, so not even opening an issue automatically was
+# possible. In loopmem this coexisted with 390 failed runs in the window and a re-run rate of
+# 0.77%: any acknowledgement depended on a human choosing to look.
 #
 # A workflow that only fails its own run and writes a summary tells no one; without this
 # workflow, that signal does not exist.
 #
-# POR QUE ISSUE E NAO WEBHOOK: issue nao exige integracao externa, nao guarda segredo, e deixa
-# rastro no proprio repositorio — que e onde a correcao vai acontecer. Slack/PagerDuty sao
-# melhores para plantao; nao e o caso de um data-plane em dev.
-# ⚠️ ESTE WORKFLOW SO DISPARA A PARTIR DA DEFAULT BRANCH (`main`).
+# WHY AN ISSUE AND NOT A WEBHOOK: an issue needs no external integration, stores no secret, and leaves
+# a trail in the repository itself, which is where the fix will happen. Slack/PagerDuty are
+# better for on-call; that is not the case for a data plane in dev.
+# ⚠️ THIS WORKFLOW ONLY FIRES FROM THE DEFAULT BRANCH (`main`).
 #
-# `workflow_run`, assim como `schedule`, e avaliado apenas na definicao que existe na default
-# branch — enquanto este arquivo estiver so em `workspace`/`develop`, ele NAO roda e nao avisa
-# nada. A scheduled workflow had exactly this defect: two documents said it was covering
+# `workflow_run`, like `schedule`, is evaluated only in the definition on the default
+# branch: while this file is only on `workspace`/`develop`, it does NOT run and notifies
+# nothing. A scheduled workflow had exactly this defect: two documents said it was covering
 # something while it was inert.
 #
-# Ate a promocao chegar em `main`, considere esta cobertura INEXISTENTE.
+# Until the promotion reaches `main`, consider this coverage NONEXISTENT.
 name: notify-failure
 
 on:
   workflow_run:
-    # Os workflows cuja falha alguem precisa VER. `actionlint` fica de fora de proposito: ele
-    # falha no PR, onde ja e visivel, e nao roda desacompanhado.
+    # The workflows whose failure someone needs to SEE. `actionlint` is left out on purpose: it
+    # fails in the PR, where it is already visible, and does not run unattended.
     workflows: ["CI", "Integration (Postgres)", "eval", "Security SAST", "publish", "publish-npm"]
     types: [completed]
 
 permissions:
   contents: read
-  # A permissao que o repo inteiro nao tinha. Sem ela, nem abrir issue e possivel.
+  # The permission the whole repo did not have. Without it, not even opening an issue is possible.
   issues: write
 
-# Uma issue por workflow por vez. Sem isto, uma rajada de falhas abre uma issue por run.
+# One issue per workflow at a time. Without this, a burst of failures opens one issue per run.
 concurrency:
   group: notify-failure-${{ github.event.workflow_run.name }}
   cancel-in-progress: false
 
 jobs:
   notify:
-    # `workflow_run` dispara em TODA conclusao, inclusive sucesso e cancelamento. Cancelamento e
-    # comportamento normal do `concurrency` (o PR cancela o push do mesmo commit) — abrir issue
-    # nisso seria fabricar ruido.
+    # `workflow_run` fires on EVERY conclusion, including success and cancellation. Cancellation is
+    # normal `concurrency` behaviour (the PR cancels the push of the same commit): opening an issue
+    # on it would be manufacturing noise.
     # GitHub only (#291). The script files the issue with the GitHub search and issues APIs; the
     # company forge answers the search with 404, its workflow_run payload has no name, and the
     # issue would land in the mirror instead of the GitHub tracker.
@@ -52,15 +52,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Abrir ou atualizar a issue de falha
+      - name: Open or update the failure issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const run = context.payload.workflow_run;
-            const title = `ci: ${run.name} falhou em ${run.head_branch}`;
+            const title = `ci: ${run.name} failed on ${run.head_branch}`;
 
-            // DEDUP por titulo. Uma falha recorrente deve virar UM fio com N comentarios, nao N
-            // issues — issue duplicada e como um alarme vira ruido que se aprende a ignorar.
+            // DEDUP by title. A recurring failure should become ONE thread with N comments, not N
+            // issues: a duplicated issue is how an alarm becomes noise people learn to ignore.
             const { data: found } = await github.rest.search.issuesAndPullRequests({
               q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "${title}"`,
             });
@@ -70,19 +70,19 @@ jobs:
               `**Branch:** \`${run.head_branch}\``,
               `**Commit:** ${run.head_sha}`,
               `**Run:** ${run.html_url}`,
-              `**Quando:** ${run.updated_at}`,
+              `**When:** ${run.updated_at}`,
               '',
-              'Aberta automaticamente por `notify-failure.yml`. Feche quando a causa estiver',
-              'corrigida — uma nova falha do mesmo workflow reabre o fio com um comentario.',
+              'Opened automatically by `notify-failure.yml`. Close it when the cause is',
+              'fixed. A new failure of the same workflow resumes the thread with a comment.',
             ].join('\n');
 
             if (found.total_count > 0) {
               const n = found.items[0].number;
               await github.rest.issues.createComment({ ...context.repo, issue_number: n, body });
-              core.notice(`Falha registrada em #${n}`);
+              core.notice(`Failure recorded in #${n}`);
             } else {
               const { data: issue } = await github.rest.issues.create({
                 ...context.repo, title, body, labels: ['ci-failure'],
               });
-              core.notice(`Issue #${issue.number} aberta`);
+              core.notice(`Issue #${issue.number} opened`);
             }

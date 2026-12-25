@@ -41,25 +41,25 @@ const SERVER_ENTRY = fileURLToPath(new URL('../../src/server.ts', import.meta.ur
 /** Measured 2026-07-26: a refusing boot takes ~3.5s, all of it module loading. */
 const BOOT_DEADLINE_MS = 30_000;
 /**
- * EC-6: a prova de que "nao tentou conectar" e ESTRUTURAL, nao de relogio. E a razao esta medida.
+ * EC-6: the proof of "did not try to connect" is STRUCTURAL, not clock-based. And the reason is measured.
  *
- * A versao original comparava o tempo de recusa contra um teto absoluto de 7s, calibrado sobre um
- * baseline de ~3.5s de carga de modulo. O baseline cresceu, o teste ficou VERMELHO na arvore, e eu
- * tentei consertar tornando o teto RELATIVO a um baseline medido na mesma execucao. Nao resolveu, e o
- * numero explica por que:
+ * The original version compared the refusal time against an absolute ceiling of 7s, calibrated on a
+ * baseline of ~3.5s of module loading. The baseline grew, the test went RED on the tree, and I
+ * tried to fix it by making the ceiling RELATIVE to a baseline measured in the same run. That did not solve it, and the
+ * number explains why:
  *
- *     baseline medido = 11587ms   recusa medida = 16411ms   (MESMO caminho de codigo, lane cheia)
+ *     measured baseline = 11587ms   measured refusal = 16411ms   (SAME code path, full lane)
  *
- * A variancia entre duas execucoes identicas foi de ~4.8s — praticamente o mesmo tamanho do sinal que
- * o teto existe para detectar (os 5s de `connectionTimeoutMillis`). Quando o ruido tem a magnitude do
- * sinal, nenhuma margem separa os dois: ajustar o numero seria ajustar RUIDO, e o teste voltaria a
- * mentir na proxima maquina ocupada — ora falso-vermelho, ora deixando passar um connect real.
+ * The variance between two identical runs was ~4.8s, practically the same size as the signal the
+ * ceiling exists to detect (the 5s of `connectionTimeoutMillis`). When the noise has the magnitude of the
+ * signal, no margin separates the two: adjusting the number would be adjusting NOISE, and the test would
+ * lie again on the next busy machine: sometimes false red, sometimes letting a real connect through.
  *
- * A propriedade continua sendo verificada, e melhor: por AUSENCIA DE VESTIGIO. Um Pool/queue
- * construido contra um host inalcancavel deixa erro de rede na saida e registro proprio no log. Isso e
- * observavel diretamente e nao depende de quao ocupada a maquina esta.
+ * The property is still verified, and better: by ABSENCE OF TRACE. A Pool/queue
+ * built against an unreachable host leaves a network error in the output and its own log record. That is
+ * directly observable and does not depend on how busy the machine is.
  *
- * O "nao trava" fica coberto pelo `testTimeout` do proprio teste.
+ * "Does not hang" is covered by the test's own `testTimeout`.
  */
 const PG_ERROR_SIGNATURE = /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|connection terminated/i;
 
@@ -166,19 +166,19 @@ describe('boot guard — states that need no database (EC-13: NOT gated)', () =>
     expect(refusal).toBeDefined();
     expect(refusal?.['variable']).toBe('LOOPRAG_PG_URI');
 
-    // EC-6 por AUSENCIA DE VESTIGIO — o guard disparou antes de qualquer cliente existir.
+    // EC-6 by ABSENCE OF TRACE: the guard fired before any client existed.
     //
-    // Um Pool/queue apontado a um host inalcancavel deixa DOIS rastros: o erro de rede na saida e um
-    // registro de log proprio. Verificar os dois e estritamente mais forte que cronometrar, e nao
-    // depende da carga da maquina (ver a nota em PG_ERROR_SIGNATURE).
+    // A Pool/queue pointed at an unreachable host leaves TWO traces: the network error in the output and a
+    // log record of its own. Checking both is strictly stronger than timing, and does not
+    // depend on machine load (see the note on PG_ERROR_SIGNATURE).
     expect(server.output()).not.toMatch(PG_ERROR_SIGNATURE);
 
-    // E a recusa foi o UNICO erro: qualquer registro adicional significaria que algo mais correu
-    // antes do guard — que e exatamente o que EC-6 proibe.
+    // And the refusal was the ONLY error: any additional record would mean something else ran
+    // before the guard, which is exactly what EC-6 forbids.
     const errors = server.records().filter((r) => r['level'] === 'error');
     expect(
       errors.map((r) => String(r['msg'])),
-      'a recusa deve ser o unico erro; outro registro indica trabalho ANTES do guard',
+      'the refusal must be the only error; another record means work BEFORE the guard',
     ).toEqual([MISSING_PG_URI_MESSAGE]);
   }, 45_000);
 

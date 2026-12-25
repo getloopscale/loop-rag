@@ -20,6 +20,12 @@ questions of `fixtures/answers-v1` in English and Portuguese. The tolerated drop
 `answer-scores.ts`. `LOOPRAG_EVAL_UPDATE_BASELINE=1` accepts new scores here too, and
 `LOOPRAG_EVAL_OUTPUT_DIR` names a folder for the report and for every question, answer and verdict.
 
-`fixtures/answers-v1/person-labels.json` holds claims that a person compared with the passages they
-cite. Some are answers of the product and others were changed on purpose to be wrong. A `supported`
+`fixtures/answers-v1/reference-labels.json` holds claims compared with the passages they cite by a
+reader other than the judge, named in `labelled_by`. Today that reader is a model and not a person.
+Some claims are answers of the product and others were changed on purpose to be wrong. A `supported`
 of `null` means that nobody has read the claim yet. The report compares these labels with the judge.
+
+`pnpm --filter looprag-core eval:judge` compares only the judge with the labels, three times, and
+needs no database. It also reads `fixtures/answers-holdout/reference-labels.json`, whose claims were
+all written for this check. Change the judge by its mistakes in `answers-v1`, and use the other sample
+only to see whether the change holds there.

@@ -75,7 +75,13 @@ export interface OpenAILlmProviderOptions {
   breakers?: BreakerRegistry;
 }
 
-const MODEL_DEFAULT = 'gpt-4o-mini';
+/**
+ * It answers and it checks the answers. At its own reasoning effort: with `none` or `low` it
+ * answered more of the questions that the documents do not cover. `eval:answers` and `eval:judge`
+ * compare models. OpenAI announces the end of a model at
+ * https://developers.openai.com/api/docs/deprecations
+ */
+export const OPENAI_DEFAULT_MODEL = 'gpt-6-luna';
 
 interface OpenAIChoice {
   finish_reason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | 'function_call';
@@ -175,7 +181,7 @@ export function createOpenAILlmProvider(
     return client;
   };
 
-  const defaultModel = opts.model ?? MODEL_DEFAULT;
+  const defaultModel = opts.model ?? OPENAI_DEFAULT_MODEL;
 
   return {
     async generate(messages: Message[], callOpts?: GenerateOptions): Promise<LlmResponse> {

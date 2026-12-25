@@ -35,6 +35,31 @@
       "id": "loans",
       "title": "Empréstimo de equipamentos",
       "text": "# Empréstimo de equipamentos\n\nOs sócios podem pegar emprestado um projetor ou um kit de som por até 7 dias. Cada dia de atraso custa 12 euros. O sócio paga pelo equipamento danificado, até 400 euros.\n\nA anuidade de sócio custa 45 euros."
+    },
+    {
+      "id": "recordings",
+      "title": "Gravações",
+      "text": "# Gravações\n\nOs espetáculos são gravados com três câmeras. A gravação fica disponível na internet por 30 dias depois do espetáculo, para quem comprou ingresso. Outra cópia vai para a sala de arquivo, onde qualquer pessoa pode assistir com hora marcada durante 5 anos.\n\nA sala de arquivo abre às quintas-feiras."
+    },
+    {
+      "id": "late-arrival",
+      "title": "Chegar atrasado",
+      "text": "# Chegar atrasado\n\nAs portas do Salão Principal fecham quando o espetáculo começa. A galeria superior do salão tem entrada própria, que fica aberta até o intervalo.\n\nO bar serve bebidas antes do espetáculo e no intervalo."
+    },
+    {
+      "id": "scores",
+      "title": "Partituras",
+      "text": "# Partituras\n\nA biblioteca empresta partituras por 14 dias, até 3 por vez. Cada dia de atraso custa 1 euro. Professores podem ficar com elas por 60 dias.\n\nPartituras raras só podem ser lidas na biblioteca."
+    },
+    {
+      "id": "box-office",
+      "title": "Bilheteria",
+      "text": "# Bilheteria\n\nA bilheteria aceita só cartão. Ela abre 2 horas antes de cada espetáculo. O caixa do café também vende ingressos em noites de espetáculo e aceita dinheiro."
+    },
+    {
+      "id": "courtyard",
+      "title": "Pátio",
+      "text": "# Pátio\n\nCães na coleira são bem-vindos no pátio o ano todo. A fonte funciona de abril a outubro. Em dias de feira, no segundo sábado de cada mês, não entram animais."
     }
   ],
   "questions": [
@@ -182,6 +207,46 @@
         "loans"
       ],
       "answer": "36 euros: 3 dias de atraso a 12 euros."
+    },
+    {
+      "id": "last-year-show",
+      "question": "Ainda posso assistir à gravação de um espetáculo do ano passado?",
+      "answer": "Sim, na sala de arquivo, com hora marcada. A cópia de lá fica guardada por 5 anos. Na internet, ela fica só 30 dias.",
+      "documents": [
+        "recordings"
+      ]
+    },
+    {
+      "id": "late-fifteen",
+      "question": "Vou chegar 15 minutos depois do início do espetáculo no Salão Principal. Ainda consigo entrar?",
+      "answer": "Sim, pela entrada da galeria superior, que fica aberta até o intervalo.",
+      "documents": [
+        "late-arrival"
+      ]
+    },
+    {
+      "id": "teacher-month",
+      "question": "Dou aula de música numa escola. Posso ficar um mês com uma partitura?",
+      "answer": "Sim. Professores podem ficar com as partituras por 60 dias.",
+      "documents": [
+        "scores"
+      ]
+    },
+    {
+      "id": "cash-tonight",
+      "question": "Só tenho dinheiro em espécie. Consigo comprar ingresso para o espetáculo de hoje à noite?",
+      "answer": "Sim, no caixa do café, que vende ingressos em noites de espetáculo e aceita dinheiro. A bilheteria aceita só cartão.",
+      "documents": [
+        "box-office"
+      ]
+    },
+    {
+      "id": "dog-market",
+      "question": "Posso levar meu cachorro ao pátio em dia de feira?",
+      "answer": "Não. Em dias de feira não entram animais.",
+      "documents": [
+        "courtyard"
+      ]
     },
     {
       "id": "parking",

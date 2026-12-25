@@ -37,10 +37,10 @@ import { SCENARIO_TITLES } from '../../_helpers/scenario-titles.js';
 /** Embed wrapper that uses the deterministic stub used by the rest of the
  * integration suite. Matches STUB_DIM (1536) so the schema accepts the row. */
 const stubEmbedder = {
-  // `provider` e `model` sao membros READONLY da interface `Embedder` e mapeiam 1-para-1
-  // as colunas `embeddings.provider` / `embeddings.model`. Este duble os omitia — drift
-  // real entre teste e contrato, invisivel porque `tests/**` estava fora do typecheck
-  // (#139). `'stub'` e o valor que o proprio embedder de stub de producao declara.
+  // `provider` and `model` are READONLY members of the `Embedder` interface and map 1-to-1
+  // to the `embeddings.provider` / `embeddings.model` columns. This double omitted them: real
+  // drift between test and contract, invisible because `tests/**` was outside the typecheck
+  // (#139). `'stub'` is the value the production stub embedder itself declares.
   provider: 'stub' as const,
   model: 'stub',
   async embed(text: string): Promise<number[]> {
@@ -306,19 +306,19 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     expect(safeOut).toHaveLength(1);
   });
 
-  // #167 — teto PRÓPRIO, acima do default de 30 s da lane.
+  // #167: its OWN ceiling, above the lane's 30 s default.
   //
-  // Este é o único teste do arquivo que semeia 1000 linhas; os outros usam punhados. O
-  // default de 30 s é um orçamento genérico que ele nunca coube: medido em 28,9 s ANTES da
-  // correção da ordem do índice — 97% do teto — e ~16 s depois. Sobrava tão pouca margem
-  // que a carga da máquina decidia o resultado: com `load average` alto, medi 31 s; com a
-  // máquina calma, 15 s. Um teste cujo veredito depende de quem mais está rodando não
-  // testa o código.
+  // This is the only test in the file that seeds 1000 rows; the others use a handful. The
+  // 30 s default is a generic budget it never fit in: measured at 28.9 s BEFORE the
+  // index order fix (97% of the ceiling) and ~16 s after. So little margin was left
+  // that the machine load decided the outcome: with a high `load average` I measured 31 s;
+  // with a quiet machine, 15 s. A test whose verdict depends on who else is running does not
+  // test the code.
   //
-  // Isto NÃO é afrouxar a asserção — ela continua idêntica, e o `expect` só é alcançado
-  // depois do mesmo trabalho de sempre. É corrigir um orçamento errado. O teto ainda é
-  // finito: um travamento real (lock pendurado, índice que não constrói) continua falhando,
-  // só que por travamento, não por concorrência de CPU.
+  // This is NOT loosening the assertion: it stays identical, and the `expect` is only reached
+  // after the same work as always. It is fixing a wrong budget. The ceiling is still
+  // finite: a real hang (stuck lock, index that does not build) keeps failing,
+  // only because it hangs, not because of CPU contention.
   it('integration_uses_hnsw_index_under_seqscan_off (R1.4.x.2 F-1+F-3+F-8)', { timeout: 120_000 }, async () => {
     // R1.4.x.2 absorptions (T2.1 — drift-recovered):
     //
@@ -328,10 +328,10 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     //        docs, blueprint Q7). Borrowed dedicated client guarantees the
     //        SET LOCAL and the EXPLAIN run on the SAME backend connection.
     //
-    //   F-3: ≥ 1000 chunks via `seedThousandChunks`. A ADR D3 dizia "sem ANALYZE",
-    //        citando a doc do pgvector; isso vale para o HNSW em si, e o #167 mostrou
-    //        que a ordem do JOIN é outra questão — hoje há um `ANALYZE` das três
-    //        tabelas antes do EXPLAIN, justificado no ponto de uso.
+    //   F-3: ≥ 1000 chunks via `seedThousandChunks`. ADR D3 said "no ANALYZE",
+    //        citing the pgvector docs; that holds for HNSW itself, and #167 showed
+    //        that the JOIN order is another matter. Today there is an `ANALYZE` of the three
+    //        tables before the EXPLAIN, justified at the point of use.
     //
     //   F-8: `ensureHnswIndex(pool)` runs before seeding so fresh test envs
     //        produced by `npm run db:push` still observe the HNSW index.
@@ -370,7 +370,7 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     // EC-6 absorbed: COMMIT (not ROLLBACK) — pgvector docs LITERAL pattern
     // (blueprint Q8) uses COMMIT. EXPLAIN + ANALYZE are zero-row-change
     // operations; COMMIT is benign and matches the authoritative source
-    // verbatim per Inquebrável Rule 3.
+    // verbatim per Unbreakable Rule 3.
     //
     // EC-7 documented: if Postgres 17+ ever picks bitmap heap scan despite
     // SET LOCAL enable_seqscan = off, the next remediation step is to ALSO
@@ -384,17 +384,17 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     const doc = makeDocumentRow(collection['id'] as string);
     await seedThousandChunks(pool, collection, doc);
 
-    // #167 — o índice é criado DEPOIS do seed, não antes.
+    // #167: the index is created AFTER the seed, not before.
     //
-    // Medido: com o índice já existindo, semear 1000 linhas levava 17,2 s, enquanto
-    // criar o índice custa 1 ms. Cada INSERT pagava manutenção do grafo HNSW, um por
-    // vez — e é exatamente por isso que a doc do pgvector recomenda construir o índice
-    // DEPOIS de carregar os dados. O teste levava ~29 s contra um `testTimeout` de
-    // 30 s: 97% do orçamento, o que gera timeout sozinho, sem defeito nenhum no código.
+    // Measured: with the index already there, seeding 1000 rows took 17.2 s, while
+    // creating the index costs 1 ms. Each INSERT paid HNSW graph maintenance, one at a
+    // time, which is exactly why the pgvector docs recommend building the index
+    // AFTER loading the data. The test took ~29 s against a 30 s `testTimeout`:
+    // 97% of the budget, which produces a timeout on its own, with no defect in the code.
     //
-    // A F-8 continua satisfeita. O que ela exige é que o índice EXISTA antes do
-    // EXPLAIN — para que um ambiente recém-criado por `npm run db:push` ainda o
-    // observe — e não que ele seja criado antes do seed. A ordem nunca foi o requisito.
+    // F-8 is still satisfied. What it requires is that the index EXISTS before the
+    // EXPLAIN (so that an environment freshly created by `npm run db:push` still
+    // observes it), not that it is created before the seed. The order was never the requirement.
     await ensureHnswIndex(pool);
 
     // Smoke: retrieve still works against the seeded corpus. We do this
@@ -446,32 +446,32 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
       try {
         await client.query('SET LOCAL enable_seqscan = off');
 
-        // #167 — ANALYZE nas TRÊS tabelas do JOIN, e ANTES do primeiro EXPLAIN.
+        // #167: ANALYZE on the THREE tables of the JOIN, and BEFORE the first EXPLAIN.
         //
-        // O que havia: `ANALYZE embeddings` apenas como retry, depois de já ter
-        // falhado uma vez. Duas fraquezas, e a falha de ~1 em 11 execuções de lane
-        // cheia sobreviveu às duas.
+        // What there was: `ANALYZE embeddings` only as a retry, after it had already
+        // failed once. Two weaknesses, and the failure in ~1 of 11 full lane runs
+        // survived both.
         //
-        // (a) UMA TABELA DE MENOS. A consulta faz JOIN de `embeddings` com `chunks` e
-        //     `documents`. Analisar só a primeira deixa as outras duas com
-        //     `pg_statistic` vazio logo depois do TRUNCATE do seed — e é a
-        //     cardinalidade delas que decide a ORDEM do JOIN. Se o planner resolve
-        //     dirigir por `chunks`, o índice vetorial de `embeddings` deixa de ser
-        //     aplicável, e nenhum `enable_seqscan = off` o traz de volta: a decisão
-        //     que exclui o HNSW acontece um nível ACIMA do scan. A ADR D3 decidiu
-        //     "sem ANALYZE" citando a doc do pgvector, que fala do HNSW **em si** —
-        //     a ordem do JOIN não estava em questão ali.
+        // (a) ONE TABLE SHORT. The query JOINs `embeddings` with `chunks` and
+        //     `documents`. Analysing only the first leaves the other two with an
+        //     empty `pg_statistic` right after the seed's TRUNCATE, and it is their
+        //     cardinality that decides the JOIN ORDER. If the planner decides to
+        //     drive from `chunks`, the vector index of `embeddings` is no longer
+        //     applicable, and no `enable_seqscan = off` brings it back: the decision
+        //     that excludes HNSW happens one level ABOVE the scan. ADR D3 decided
+        //     "no ANALYZE" citing the pgvector docs, which speak of HNSW **itself**.
+        //     The JOIN order was not in question there.
         //
-        // (b) TARDE DEMAIS. Como retry, o ANALYZE só remediava o que já tinha dado
-        //     errado. Antes do EXPLAIN, ele elimina a variável em vez de reagir a ela.
+        // (b) TOO LATE. As a retry, ANALYZE only remedied what had already gone
+        //     wrong. Before the EXPLAIN, it removes the variable instead of reacting to it.
         //
-        // Isto NÃO afrouxa o teste: uma tabela de produção TEM estatísticas (o
-        // autovacuum as coleta). Uma tabela recém-truncada, sem estatística alguma, é
-        // que era o estado irreal. A asserção ficou mais fiel à produção, não menos.
+        // This does NOT loosen the test: a production table HAS statistics (autovacuum
+        // collects them). A freshly truncated table, with no statistics at all, is
+        // what was the unreal state. The assertion became closer to production, not further.
         //
-        // HONESTO SOBRE O LIMITE: a falha não reproduz sob demanda (1 em 11), então
-        // isto é mitigação dirigida por hipótese, não causa-raiz provada. Quem prova
-        // ou refuta é a captura do plano abaixo, na próxima ocorrência.
+        // HONEST ABOUT THE LIMIT: the failure does not reproduce on demand (1 in 11), so
+        // this is a hypothesis-driven mitigation, not a proven root cause. What proves
+        // or refutes it is the plan capture below, on the next occurrence.
         await client.query('ANALYZE embeddings, chunks, documents');
 
         const probe = `[${stubEmbed('chunk_0').join(',')}]`;
@@ -481,17 +481,17 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
         const plan = explain.rows[0]!['QUERY PLAN'][0]!.Plan;
         hasHnswScan = detectHnsw(plan);
 
-        // #167 — o PLANO ESCOLHIDO vai na mensagem de falha.
+        // #167: the CHOSEN PLAN goes into the failure message.
         //
-        // Antes, a asserção era um booleano solto e a falha dizia apenas
-        // `expected false to be true`. Num teste que não reproduz sob demanda, essa
-        // mensagem descarta justamente o que decide o diagnóstico: QUAL plano o
-        // Postgres escolheu. Cada ocorrência custava uma execução de lane cheia e não
-        // ensinava nada. Agora a primeira falha já entrega o plano inteiro.
+        // Before, the assertion was a bare boolean and the failure only said
+        // `expected false to be true`. In a test that does not reproduce on demand, that
+        // message throws away exactly what decides the diagnosis: WHICH plan
+        // Postgres chose. Each occurrence cost a full lane run and taught
+        // nothing. Now the first failure already delivers the whole plan.
         expect(
           hasHnswScan,
-          'o planner deveria alcançar o índice HNSW sob enable_seqscan = off; ' +
-            `plano escolhido:\n${JSON.stringify(plan, null, 2)}`,
+          'the planner should reach the HNSW index under enable_seqscan = off; ' +
+            `chosen plan:\n${JSON.stringify(plan, null, 2)}`,
         ).toBe(true);
       } catch (e) {
         // EC-5 absorbed: best-effort ROLLBACK before re-throwing.

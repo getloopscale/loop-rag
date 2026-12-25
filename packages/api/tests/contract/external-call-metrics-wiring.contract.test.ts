@@ -39,11 +39,11 @@ const BASE_ANSWER: Answer = {
   updated_at: new Date().toISOString(),
 };
 
-function stubPipeline(): Pipeline {
+function stubPipeline(answer: Answer = BASE_ANSWER): Pipeline {
   return {
     ingest: vi.fn(),
     query: vi.fn(),
-    answer: (_q: string, _opts: AnswerOptions = {}) => Promise.resolve(BASE_ANSWER),
+    answer: (_q: string, _opts: AnswerOptions = {}) => Promise.resolve(answer),
   } as unknown as Pipeline;
 }
 
@@ -94,6 +94,21 @@ describe('external-call recorder wiring on the API path (review F-dom-1)', () =>
     expect(externalCalls).toHaveLength(1);
     expect(externalCalls[0]).toMatchObject({ outcome: 'success', level: 'info' });
     expect(externalCalls[0]).toHaveProperty('latency_ms');
+  });
+
+  it('counts a model call only when there was one: not when the search found nothing', async () => {
+    const ask = async (answer: Answer): Promise<unknown> => {
+      const app = createApp({ collectionsRepository: collectionsRepo, pipeline: stubPipeline(answer) });
+      const res = await app.request('/v1/answers', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ question: 'q', collection_id: seedCollectionId }),
+      });
+      return ((await res.json()) as Answer).outcome;
+    };
+
+    expect(await ask({ ...BASE_ANSWER, outcome: 'no_evidence' })).toBe('no_evidence');
+    expect(loggedObjects(logSpy).filter((o) => o['msg'] === 'external_call')).toHaveLength(0);
   });
 
   it('an injected logger still receives the line (the branch that already worked)', async () => {

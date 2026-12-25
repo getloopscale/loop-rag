@@ -99,26 +99,26 @@ function refusalMessage(raw: string | undefined): string {
  * @throws BootConfigError when persistence is required but not configured.
  */
 /**
- * Piso de versão do Node, espelhando `engines.node` de `package.json` (#120).
+ * Node version floor, mirroring `engines.node` of `package.json` (#120).
  *
- * POR QUE UM GUARD, E NÃO UM PIN. O worker do droplet crashava com
- * `TypeError: webidl.util.markAsUncloneable is not a function` vindo de dentro do
- * `undici@8.7`, que constrói o `CacheStorage` global no import e chama uma API interna
- * do webidl existente só a partir do Node 22.18. Oito crashes fatais — e um boot
- * posterior funcionando, o que fazia o defeito parecer aleatório. Não era: a máquina
- * tinha três Node instalados via nvm e cada boot pegava um.
+ * WHY A GUARD, AND NOT A PIN. The droplet worker crashed with
+ * `TypeError: webidl.util.markAsUncloneable is not a function` coming from inside
+ * `undici@8.7`, which builds the global `CacheStorage` on import and calls an internal
+ * webidl API that exists only from Node 22.18 on. Eight fatal crashes, and a later
+ * boot that worked, which made the defect look random. It was not: the machine
+ * had three Node versions installed through nvm and each boot picked one.
  *
- * `engines.node` já declarava `>=22.19.0`. Nada verificava. Um piso declarado e não
- * verificado é uma promessa, não uma garantia — e a forma como ele falhava era a pior
- * possível: um TypeError dentro de uma dependência, sem uma palavra sobre versão de
- * runtime, num processo que às vezes subia.
+ * `engines.node` already declared `>=22.19.0`. Nothing checked it. A floor declared and not
+ * checked is a promise, not a guarantee, and the way it failed was the worst
+ * possible one: a TypeError inside a dependency, without a word about the runtime
+ * version, in a process that sometimes came up.
  *
- * Isto não conserta o undici. Converte um crash misterioso e intermitente numa recusa
- * que NOMEIA a causa, no mesmo espírito da ADR 0008 (o boot recusa sem Postgres em vez
- * de conectar num banco fantasma).
+ * This does not fix undici. It turns a mysterious, intermittent crash into a refusal
+ * that NAMES the cause, in the same spirit as ADR 0008 (boot refuses without Postgres instead
+ * of connecting to a phantom database).
  *
- * Sem dependência de semver: comparar três inteiros é uma linha, e a escada de
- * parcimônia manda parar no degrau que resolve.
+ * No semver dependency: comparing three integers is one line, and the ladder of
+ * parsimony says to stop at the rung that solves it.
  */
 export const NODE_VERSION_FLOOR = '22.19.0';
 
@@ -128,15 +128,15 @@ function parseVersion(v: string): [number, number, number] {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-function belowFloor(atual: string): boolean {
-  const [aMaj, aMin, aPat] = parseVersion(atual);
+function belowFloor(current: string): boolean {
+  const [aMaj, aMin, aPat] = parseVersion(current);
   const [fMaj, fMin, fPat] = parseVersion(NODE_VERSION_FLOOR);
   if (aMaj !== fMaj) return aMaj < fMaj;
   if (aMin !== fMin) return aMin < fMin;
   return aPat < fPat;
 }
 
-/** Opções de boot injetáveis — a versão do runtime é injetável para poder ser testada. */
+/** Injectable boot options: the runtime version is injectable so it can be tested. */
 export interface BootRuntime {
   readonly nodeVersion?: string;
 }
@@ -145,8 +145,8 @@ export function validateBootEnvironment(
   env: NodeJS.ProcessEnv,
   runtime: BootRuntime = {},
 ): BootEnvironment {
-  // ANTES de qualquer outra coisa, inclusive do desvio efêmero: o opt-in efêmero dispensa
-  // Postgres, não o runtime. O undici quebra igual nos dois modos.
+  // BEFORE anything else, including the ephemeral branch: the ephemeral opt-in waives
+  // Postgres, not the runtime. undici breaks the same way in both modes.
   const nodeVersion = runtime.nodeVersion ?? process.version;
   if (belowFloor(nodeVersion)) {
     throw new BootConfigError(

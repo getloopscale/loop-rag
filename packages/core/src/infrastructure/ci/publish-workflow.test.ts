@@ -1,20 +1,20 @@
 /**
- * Contrato da cópia VENDORIZADA do `build-publish` (ROADMAP_CICD CM1).
+ * Contract of the VENDORED copy of `build-publish` (ROADMAP_CICD CM1).
  *
- * Este teste não exercita produto — ele guarda um acoplamento entre dois arquivos de CI que
- * nenhum compilador relaciona, e cujos modos de falha são silenciosos e caros:
+ * This test does not exercise the product: it guards a coupling between two CI files that
+ * no compiler relates, and whose failure modes are silent and expensive:
  *
- *  - a cópia sumir com a referência ainda apontando para ela → o workflow morre no PARSE
- *    ("workflow was not found"), sem criar job algum e sem erro visível na aba Actions;
- *  - a referência voltar ao upstream com a cópia esquecida no repo → ela diverge do original
- *    para sempre, e nada mais avisa;
- *  - o `--certificate-identity-regexp` do cosign apontar para outro repositório → a verificação
- *    não falha, ela ACEITA assinatura produzida pelo workflow daquele repo. É o guard de
- *    confused-deputy, e a cópia veio justamente de outro repo.
+ *  - the copy disappears while the reference still points at it → the workflow dies at PARSE
+ *    ("workflow was not found"), creating no job at all and with no visible error in the Actions tab;
+ *  - the reference goes back to upstream with the copy forgotten in the repo → it diverges from the
+ *    original forever, and nothing else warns;
+ *  - cosign's `--certificate-identity-regexp` points at another repository → verification
+ *    does not fail, it ACCEPTS a signature produced by that repo's workflow. It is the
+ *    confused-deputy guard, and the copy came precisely from another repo.
  *
- * Quando `getloopscale/loop-runtime` migrar para `getloopscale`: apague `.github/workflows/build-publish.yml`,
- * devolva o `uses:` ao reusable e atualize este teste NO MESMO COMMIT. Se um andar sem o outro,
- * isto fica vermelho — que é o ponto.
+ * When `getloopscale/loop-runtime` migrates to `getloopscale`: delete `.github/workflows/build-publish.yml`,
+ * give `uses:` back to the reusable and update this test IN THE SAME COMMIT. If one moves without the other,
+ * this turns red, which is the point.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -37,7 +37,7 @@ const EXPECTED_IDENTITY =
 const read = (p: string): string => readFileSync(p, 'utf8');
 
 describe('vendored build-publish', () => {
-  test('a cópia e a referência que aponta para ela andam juntas', () => {
+  test('the copy and the reference that points at it move together', () => {
     const publish = read(PUBLISH);
     const vendoredExists = existsSync(VENDORED);
     const usesLocal = publish.includes(LOCAL_REF);
@@ -45,52 +45,52 @@ describe('vendored build-publish', () => {
 
     expect(
       usesLocal || usesUpstream,
-      'publish.yml não delega a build-publish algum — a chamada foi perdida',
+      'publish.yml delegates to no build-publish: the call was lost',
     ).toBe(true);
     expect(
       usesLocal && usesUpstream,
-      'publish.yml referencia a cópia E o upstream; exatamente uma deve estar ativa',
+      'publish.yml references the copy AND upstream; exactly one must be active',
     ).toBe(false);
 
     if (usesLocal) {
       expect(
         vendoredExists,
-        'publish.yml chama a cópia vendorizada, mas o arquivo não existe: o workflow morre no PARSE',
+        'publish.yml calls the vendored copy, but the file does not exist: the workflow dies at PARSE',
       ).toBe(true);
     }
     if (usesUpstream) {
       expect(
         vendoredExists,
-        'publish.yml voltou ao reusable upstream, mas a cópia ficou no repo — apague-a, ela diverge em silêncio',
+        'publish.yml went back to the upstream reusable, but the copy stayed in the repo: delete it, it diverges in silence',
       ).toBe(false);
     }
   });
 
-  test('o cosign identity aponta para ESTE repositório', () => {
-    if (!existsSync(VENDORED)) return; // sem cópia, o upstream é dono da própria identidade
+  test('the cosign identity points at THIS repository', () => {
+    if (!existsSync(VENDORED)) return; // without a copy, upstream owns its own identity
 
     const vendored = read(VENDORED);
     expect(
       vendored.includes(EXPECTED_IDENTITY),
-      `a cópia não fixa a identidade cosign em getloopscale/loop-rag`,
+      `the copy does not pin the cosign identity to getloopscale/loop-rag`,
     ).toBe(true);
 
     for (const foreign of ['getloopscale/loop-mem', 'getloopscale/loop-mcp']) {
       expect(
         vendored.includes(`${foreign}/.github/workflows/build-publish`),
-        `identidade cosign ainda aponta para ${foreign} — assinatura daquele repo seria ACEITA aqui`,
+        `cosign identity still points at ${foreign}: a signature from that repo would be ACCEPTED here`,
       ).toBe(false);
     }
   });
 
-  // REGRESSAO 2026-07-28: o teste acima cobria o lado que EMPURRA a imagem (o reusable), e o
-  // deploy quebrou no lado que a PUXA. `docker-compose.deploy.yml` seguia em ghcr.io/getloopscale
-  // e o job morreu com `403 Forbidden` — depois de o build ter passado e publicado normalmente.
+  // REGRESSION 2026-07-28: the test above covered the side that PUSHES the image (the reusable), and the
+  // deploy broke on the side that PULLS it. `docker-compose.deploy.yml` stayed on ghcr.io/getloopscale
+  // and the job died with `403 Forbidden`, after the build had passed and published normally.
   //
-  // Os dois lados precisam concordar e nada no repo os relacionava: o compose e o workflow sao
-  // arquivos distintos, sem compilador nem tipo em comum. Um pull do namespace errado nao e um
-  // erro de build; e um deploy que falha DEPOIS de a CI ficar verde.
-  test('o compose de deploy puxa do MESMO namespace que o build publica', () => {
+  // Both sides must agree and nothing in the repo related them: the compose file and the workflow are
+  // distinct files, with no compiler or type in common. A pull from the wrong namespace is not a
+  // build error; it is a deploy that fails AFTER CI turns green.
+  test('the deploy compose pulls from the SAME namespace the build publishes to', () => {
     const compose = read(DEPLOY_COMPOSE);
 
     // Every active GHCR reference must be the image the publish workflow pushes. A line that
@@ -106,20 +106,20 @@ describe('vendored build-publish', () => {
 
     expect(
       compose.includes('ghcr.io/getloopscale/looprag'),
-      'o compose de deploy nao referencia a imagem publicada em ghcr.io/getloopscale',
+      'the deploy compose does not reference the image published at ghcr.io/getloopscale',
     ).toBe(true);
   });
 
-  // M12/M13 — o token de bootstrap e o fail-closed atravessam TRES arquivos que nada relaciona:
-  // o workflow escreve o `.env` no host, o compose repassa a env para o container, e so entao o
-  // codigo (`api-key-pg-verifier.ts` / `middleware/auth.ts`) a le. Escrever no `.env` sem repassar
-  // no compose e inerte: `docker compose` usa o `.env` para INTERPOLACAO, nao para injetar a
-  // variavel no processo do container. O deploy fica verde e o bootstrap segue desligado.
+  // M12/M13: the bootstrap token and fail-closed cross THREE files that nothing relates:
+  // the workflow writes `.env` on the host, compose passes the env on to the container, and only then does
+  // the code (`api-key-pg-verifier.ts` / `middleware/auth.ts`) read it. Writing to `.env` without passing it on
+  // in compose is inert: `docker compose` uses `.env` for INTERPOLATION, not to inject the
+  // variable into the container process. The deploy is green and bootstrap stays off.
   //
-  // O PAREAMENTO E O PONTO (precedente loopmem `7fb1aa5e`): montar a superficie de cunhagem
-  // de chaves num servico que aceita requisicao SEM credencial e um buraco pior que o corrigido.
-  // Por isso o token so pode existir acompanhado do fail-closed — os dois, ou nenhum.
-  test('o bootstrap admin chega ao container acompanhado do fail-closed', () => {
+  // THE PAIRING IS THE POINT (loopmem precedent `7fb1aa5e`): mounting the key-minting surface
+  // on a service that accepts requests WITHOUT a credential is a worse hole than the one fixed.
+  // So the token can only exist together with fail-closed: both, or neither.
+  test('the bootstrap admin reaches the container together with fail-closed', () => {
     const publish = read(PUBLISH);
     const compose = read(DEPLOY_COMPOSE);
 
@@ -129,90 +129,90 @@ describe('vendored build-publish', () => {
     const publishActive = activeLines(publish);
     const composeActive = activeLines(compose);
 
-    // CM7/F3 — QUEM PROVISIONA O SEGREDO MUDOU. Enquanto o deploy era push, o job `deploy-dev`
-    // gravava o token no `.env` do host a partir de `secrets.LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`. Com o
-    // deploy pull o workflow nao toca no host, entao o token e provisionado UMA VEZ no `.env` pelo
-    // operador e o reconciliador o PRESERVA (ele so reescreve as tres chaves de proveniencia, por
-    // edicao cirurgica com troca atomica — reescrever o arquivo inteiro destruiria os segredos).
+    // CM7/F3: WHO PROVISIONS THE SECRET CHANGED. While the deploy was push, the `deploy-dev` job
+    // wrote the token into the host `.env` from `secrets.LOOPRAG_ADMIN_BOOTSTRAP_TOKEN`. With the
+    // pull deploy the workflow does not touch the host, so the token is provisioned ONCE in `.env` by the
+    // operator and the reconciler PRESERVES it (it only rewrites the three provenance keys, by a
+    // surgical edit with an atomic swap: rewriting the whole file would destroy the secrets).
     //
-    // Por isso este teste nao afirma mais nada sobre o workflow gravar o token: afirmar isso agora
-    // seria travar um contrato que deixou de existir. O que continua valendo — e e o que quebra em
-    // silencio se alguem mexer — e o repasse pelo compose.
+    // So this test no longer asserts anything about the workflow writing the token: asserting that now
+    // would lock in a contract that no longer exists. What still holds, and is what breaks in
+    // silence if someone touches it, is the pass-through in compose.
     expect(
       publishActive.filter((l) => l.includes('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN=${{ secrets')),
-      'publish.yml voltou a gravar o token no host — o deploy e pull; o workflow nao deve tocar no host',
+      'publish.yml writes the token to the host again: the deploy is pull; the workflow must not touch the host',
     ).toEqual([]);
 
-    // O token e um SEGREDO (valor por deploy) → vem do `.env` e o compose tem de repassa-lo ao
-    // servico `api` (o worker nao tem superficie HTTP).
+    // The token is a SECRET (a value per deploy) → it comes from `.env` and compose has to pass it to the
+    // `api` service (the worker has no HTTP surface).
     expect(
       composeActive.some((l) =>
         l.includes('LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: ${LOOPRAG_ADMIN_BOOTSTRAP_TOKEN'),
       ),
-      'docker-compose.deploy.yml nao repassa LOOPRAG_ADMIN_BOOTSTRAP_TOKEN ao container — o .env do host so interpola, nao injeta: o deploy fica verde e o token nunca chega ao processo',
+      'docker-compose.deploy.yml does not pass LOOPRAG_ADMIN_BOOTSTRAP_TOKEN to the container. The host .env only interpolates, it does not inject: the deploy is green and the token never reaches the process',
     ).toBe(true);
 
-    // O fail-closed NAO e segredo, e um INVARIANTE: literal no arquivo versionado, sem manopla.
-    // Todo container que usa este override esta num host exposto — dev tratado como producao.
+    // Fail-closed is NOT a secret, it is an INVARIANT: literal in the versioned file, with no switch.
+    // Every container that uses this override is on an exposed host: dev treated as production.
     expect(
       composeActive.some((l) => /^\s*LOOPRAG_REQUIRE_CREDENTIAL:\s*"true"\s*$/.test(l)),
-      'docker-compose.deploy.yml nao fixa LOOPRAG_REQUIRE_CREDENTIAL: "true" literal — sem ele o deploy sobe aceitando requisicao SEM credencial (colapso no Principal owner default)',
+      'docker-compose.deploy.yml does not pin a literal LOOPRAG_REQUIRE_CREDENTIAL: "true". Without it the deploy starts accepting requests WITHOUT a credential (collapse into the default owner Principal)',
     ).toBe(true);
 
-    // Nenhuma forma interpolada em lugar algum: `${VAR:-true}` deixaria um `.env` com `=false`
-    // reabrir a superficie sem que nada falhasse, e o `.env` e gitignored, escrito em runtime,
-    // fora de revisao. Idem gravar a variavel pelo workflow — seria uma segunda fonte de verdade.
+    // No interpolated form anywhere: `${VAR:-true}` would let a `.env` with `=false`
+    // reopen the surface with nothing failing, and `.env` is gitignored, written at runtime,
+    // outside review. Same for writing the variable from the workflow: it would be a second source of truth.
     expect(
       composeActive.filter((l) => l.includes('${LOOPRAG_REQUIRE_CREDENTIAL')),
-      'LOOPRAG_REQUIRE_CREDENTIAL aparece interpolado no compose — isso e uma manopla para desligar o fail-closed via .env',
+      'LOOPRAG_REQUIRE_CREDENTIAL appears interpolated in compose: that is a switch to turn fail-closed off through .env',
     ).toEqual([]);
     expect(
       publishActive.filter((l) => l.includes('LOOPRAG_REQUIRE_CREDENTIAL')),
-      'o workflow grava LOOPRAG_REQUIRE_CREDENTIAL no .env — segunda fonte de verdade para um invariante que ja e literal no compose',
+      'the workflow writes LOOPRAG_REQUIRE_CREDENTIAL to .env: a second source of truth for an invariant that is already literal in compose',
     ).toEqual([]);
   });
 
-  // CM7/F3 — o deploy virou PULL. O runbook (Passo 7) proibe que um repo publicavel carregue IP,
-  // caminho, usuario ou chave SSH; o contrato entre o CI e o host passa a ser UMA coisa so: a tag
-  // da imagem. Um reconciliador no host converge para ela a cada 5 min.
+  // CM7/F3: the deploy became PULL. The runbook (Step 7) forbids a publishable repo from carrying an IP,
+  // path, user or SSH key; the contract between CI and the host becomes ONE thing only: the image
+  // tag. A reconciler on the host converges to it every 5 min.
   //
-  // Este teste existe porque a regressao seria SILENCIOSA nos dois sentidos: alguem re-adiciona um
-  // job de deploy (e a chave volta aos secrets sem ninguem notar), ou o `publish` para de publicar
-  // a imagem (e o host converge para sempre para a mesma tag parada, reportando verde).
-  test('o publish PUBLICA a imagem e NAO faz deploy por SSH (F3 — deploy e pull)', () => {
+  // This test exists because the regression would be SILENT in both directions: someone re-adds a
+  // deploy job (and the key returns to the secrets with nobody noticing), or `publish` stops publishing
+  // the image (and the host converges forever to the same stale tag, reporting green).
+  test('publish PUBLISHES the image and does NOT deploy over SSH (F3: the deploy is pull)', () => {
     const publish = read(PUBLISH);
     const active = publish.split('\n').filter((l) => !l.trimStart().startsWith('#'));
 
     for (const forbidden of ['DEV_SSH_KEY', 'ssh-keyscan', 'DEV_DEPLOY_DIR', 'deploy-dev.sh']) {
       expect(
         active.filter((l) => l.includes(forbidden)),
-        `publish.yml ainda referencia ${forbidden} — o deploy voltou a ser push, e a chave SSH volta ao CI de um repo que sera publico`,
+        `publish.yml still references ${forbidden}: the deploy is push again, and the SSH key returns to the CI of a repo that will be public`,
       ).toEqual([]);
     }
 
-    // Aceita as DUAS formas de chamar o reusable — a cópia local e a upstream
-    // (`getloopscale/loop-runtime/...@ref`). Casar só a local faria este guard ficar cego
-    // exatamente no commit que migra a referência, que é quando ele mais importa.
+    // Accepts BOTH forms of calling the reusable, the local copy and upstream
+    // (`getloopscale/loop-runtime/...@ref`). Matching only the local one would make this guard blind
+    // exactly in the commit that migrates the reference, which is when it matters most.
     expect(
       active.some((l) => /uses:\s*(\.\/\.github\/workflows\/|[\w-]+\/loop-runtime\/\.github\/workflows\/)build-publish\.yml/u.test(l)),
-      'publish.yml deixou de publicar a imagem — o host convergiria para sempre para a mesma tag parada, reportando verde',
+      'publish.yml stopped publishing the image: the host would converge forever to the same stale tag, reporting green',
     ).toBe(true);
   });
 
-  test('o registry aponta para o namespace de destino', () => {
+  test('the registry points at the destination namespace', () => {
     if (!existsSync(VENDORED)) return;
 
     const vendored = read(VENDORED);
     expect(vendored).toContain('default: "ghcr.io/getloopscale"');
 
-    // Comentários são ignorados de propósito: o cabeçalho EXPLICA por que o namespace antigo
-    // não serve, e casar o arquivo inteiro sinalizaria a própria explicação como o defeito.
+    // Comments are ignored on purpose: the header EXPLAINS why the old namespace
+    // does not work, and matching the whole file would flag the explanation itself as the defect.
     const offending = vendored
       .split('\n')
       .filter((l) => !l.trimStart().startsWith('#') && l.includes('ghcr.io/getloopscale'));
     expect(
       offending,
-      'linha ativa ainda aponta para ghcr.io/getloopscale — um run de getloopscale não tem push lá (403)',
+      'an active line still points at ghcr.io/getloopscale: a getloopscale run cannot push there (403)',
     ).toEqual([]);
   });
 });

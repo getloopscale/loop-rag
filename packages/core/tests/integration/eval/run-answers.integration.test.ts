@@ -55,7 +55,7 @@ describeIntegration('askQuestions', () => {
       : 'I cannot answer based on the provided context.',
   );
   const judge = scripted((system, user) =>
-    system.includes('REFERENCE') ? '5' : user.includes('LLM generation: São 26 dias') ? 'yes' : 'no',
+    system.includes('REFERENCE') ? '5' : user.includes('Answer: São 26 dias') ? 'yes' : 'no',
   );
 
   it('stores the documents, asks each question and judges each claim against what it cites', async () => {
@@ -78,15 +78,20 @@ describeIntegration('askQuestions', () => {
     expect([...cases[0]!.retrieved].sort()).toEqual(['hotel', 'leave']);
 
     const agreement = await judgeLabelledClaims(judge, [
-      { id: 'a', language: 'pt', question: 'q', claim: 'São 26 dias.', passages: ['26'], supported: true },
-      { id: 'b', language: 'pt', question: 'q', claim: 'outra', passages: ['26'], supported: true },
-      { id: 'c', language: 'pt', question: 'q', claim: 'sem leitura', passages: ['26'], supported: null },
+      { id: 'a', language: 'pt', question: 'q', claim: 'São 26 dias.', passages: ['26'], supported: true, labelled_by: 'reader-1' },
+      { id: 'b', language: 'pt', question: 'q', claim: 'outra', passages: ['26'], supported: true, labelled_by: 'reader-1' },
+      { id: 'c', language: 'pt', question: 'q', claim: 'sem leitura', passages: ['26'], supported: null, labelled_by: null },
     ]);
     const text = renderReport({ k: 5, languages: { pt: scoreAnswers(cases, 5) } }, agreement, { pt: cases });
     expect(text).toMatch(/\| pt \| 1\.000 \|.*\| 1 of 1 \(100%\) \| 0 of 1 \(0%\) \| 1 of 1 \(100%\) \| 1 of 2 \(50%\) \| 0 of 2 \(0%\) \| 0 of 1 \(0%\) \|/u);
     expect(text).toContain('- pt, days: with an unsupported claim 1 of 1. "São 26 dias');
     expect(text).toContain('agree on 1 of 2 (50%)');
-    expect(text).toContain('rejected 1 that the person accepted');
+    expect(text).toContain('rejected 1 that the reader accepted');
+    expect(text).toContain('Labelled by reader-1.');
+    expect(text).toContain('- pt, b: the judge rejected "outra"');
+
+    const unsigned = { id: 'd', language: 'pt', question: 'q', claim: 'x', passages: ['26'], supported: true, labelled_by: null };
+    await expect(judgeLabelledClaims(judge, [unsigned])).rejects.toThrow('pt/d does not say who gave it');
   });
 
   it('runs several attempts at once and leaves nothing in the database', async () => {

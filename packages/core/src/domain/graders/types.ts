@@ -22,6 +22,15 @@ export interface GradeOptions {
   workspaceId?: string;
 }
 
+/** Options of the groundedness check. */
+export interface GroundednessOptions extends GradeOptions {
+  /**
+   * What the person asked. An answer may rely on facts of the question, such as a date, and
+   * without it the grader rejects them as unsupported.
+   */
+  question?: string;
+}
+
 export interface Grader {
   /**
    * Binary groundedness verdict: is `answer` supported by `chunks`?
@@ -30,7 +39,7 @@ export interface Grader {
   gradeGroundedness(
     answer: string,
     chunks: readonly ScoredChunk[],
-    opts?: GradeOptions,
+    opts?: GroundednessOptions,
   ): Promise<boolean>;
 
   /**
@@ -44,18 +53,18 @@ export interface Grader {
   ): Promise<boolean>;
 
   /**
-   * M10 T2.1 — *answer relevancy*: a RESPOSTA é relevante para a PERGUNTA?
+   * M10 T2.1: *answer relevancy*: is the ANSWER relevant to the QUESTION?
    *
-   * Distinta de `gradeRelevance`, que compara CONTEXTO-vs-pergunta. Não são a mesma
-   * medida, e confundi-las faz o relatório dizer "answer relevancy" enquanto mede outra
-   * coisa — o modo de falha mais caro de um harness, porque o número parece certo. O
-   * `llama-index` mantém as duas separadas pelo mesmo motivo (`answer_relevancy.py` vs
+   * Distinct from `gradeRelevance`, which compares CONTEXT vs question. They are not the same
+   * measure, and confusing them makes the report say "answer relevancy" while measuring something
+   * else: the most expensive failure mode of a harness, because the number looks right.
+   * `llama-index` keeps the two separate for the same reason (`answer_relevancy.py` vs
    * `context_relevancy.py`).
    *
-   * OPCIONAL por necessidade, não por conveniência: acrescentar método obrigatório a esta
-   * interface é breaking change para todo implementador, e 12 arquivos deste repositório a
-   * implementam — sete deles com objetos literais inline em teste. Quem não implementa,
-   * simplesmente não mede esta métrica (o evaluator reporta `null`).
+   * OPTIONAL by necessity, not by convenience: adding a required method to this
+   * interface is a breaking change for every implementer, and 12 files of this repository
+   * implement it, seven of them with inline object literals in tests. Whoever does not implement it
+   * simply does not measure this metric (the evaluator reports `null`).
    */
   gradeAnswerRelevance?(
     question: string,
@@ -64,12 +73,12 @@ export interface Grader {
   ): Promise<boolean>;
 
   /**
-   * M10 T2.1 — *correctness* numa escala de 1 a 5 contra uma resposta de referência.
+   * M10 T2.1: *correctness* on a scale of 1 to 5 against a reference answer.
    *
-   * Devolve o NÚMERO, não um booleano, e o corte fica em quem chama. A métrica agregada
-   * precisa da média das notas; com booleano essa informação se perde na origem e não
-   * volta. A escala e as âncoras seguem `correctness.py:29-41` do llama-index, onde 1 é
-   * "não é relevante", 2-3 "relevante mas contém erro" e 4-5 "relevante e correta".
+   * Returns the NUMBER, not a boolean, and the cutoff stays with the caller. The aggregate metric
+   * needs the mean of the scores; with a boolean that information is lost at the source and does not
+   * come back. The scale and anchors follow `correctness.py:29-41` of llama-index, where 1 is
+   * "not relevant", 2-3 "relevant but contains a mistake" and 4-5 "relevant and correct".
    */
   gradeCorrectness?(
     question: string,

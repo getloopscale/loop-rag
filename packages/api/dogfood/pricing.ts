@@ -2,7 +2,7 @@
  * r4-api-dogfood-live-foundation T1.1 — OpenAI pricing table + cost/percentile
  * helpers for the dogfood metrics ledger. Pure; no I/O.
  *
- * Pricing is USD per 1K tokens. SOURCE: openai.com/pricing, captured 2026-06-22.
+ * Pricing is USD per 1K tokens. SOURCE: openai.com/pricing, captured 2026-06-22 (gpt-6-luna: 2026-12-25).
  * These are ESTIMATES for the dogfood cost ledger — refresh when OpenAI prices
  * change. An unknown/stub model returns 0 cost (EC-2 — never NaN/throw).
  */
@@ -16,6 +16,7 @@ interface ModelPricing {
 const PRICING: Readonly<Record<string, ModelPricing>> = Object.freeze({
   'text-embedding-3-small': { inPer1k: 0.00002, outPer1k: 0 },
   'text-embedding-3-large': { inPer1k: 0.00013, outPer1k: 0 },
+  'gpt-6-luna': { inPer1k: 0.0001, outPer1k: 0.0005 },
   'gpt-4o-mini': { inPer1k: 0.00015, outPer1k: 0.0006 },
   'gpt-4o': { inPer1k: 0.0025, outPer1k: 0.01 },
 });

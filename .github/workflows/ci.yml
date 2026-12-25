@@ -75,8 +75,8 @@ jobs:
     # Only an explicit `false` skips: an empty output runs into the matrix and fails.
     if: ${{ needs.plan.outputs.any != 'false' }}
     runs-on: ubuntu-latest
-    # Medido: o typecheck de packages/api tem pico de 2,17 GB RSS e roda com
-    # --max-old-space-size=4096; 25 min e' folga sobre o observado, nao estimativa do trabalho.
+    # Measured: the packages/api typecheck peaks at 2.17 GB RSS and runs with
+    # --max-old-space-size=4096; 25 min is slack over what was observed, not an estimate of the work.
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -87,8 +87,8 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # Nenhum checkout deste repo empurra nada, entao a credencial persistida e superficie
-          # sem contrapartida.
+          # No checkout in this repo pushes anything, so the persisted credential is surface
+          # with nothing in return.
           persist-credentials: false
 
       - name: Setup pnpm
@@ -165,10 +165,10 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
+          # `persist-credentials: false`: by default checkout writes the token into the workspace
+          # `.git/config`, and EVERY later step of this job runs code from the
+          # repository with it within reach. No checkout in this repo pushes anything, so the
+          # persisted credential is surface with nothing in return.
           persist-credentials: false
 
       - name: Setup pnpm
@@ -193,7 +193,7 @@ jobs:
       # looprag#182, a publication gate: a host IP or a workstation path that enters the tree
       # cannot be taken back once the history is public. A grep over `git ls-files`; it moved
       # here from the packages job when that job became a matrix, so it runs once.
-      - name: Higiene de publicacao (sem IP de host nem caminho de workstation)
+      - name: Publication hygiene (no host IP or workstation path)
         if: ${{ !cancelled() }}
         run: bash scripts/check-publish-hygiene.sh
 

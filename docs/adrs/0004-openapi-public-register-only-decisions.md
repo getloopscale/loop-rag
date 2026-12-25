@@ -13,7 +13,7 @@ Two points surfaced in `/review` that this ADR resolves as documented decisions:
 
 ### 1. `documents.ts` file-size DoD (F-xval-1, HIGH)
 
-Plan T2.1 / Global DoD declared the acceptance criterion **"`documents.ts` (or extracted `documents.routes.ts`) ≤ 500 lines per file"**. After the slice, the plan's named remedy was applied: the 10 documents `createRoute` defs were extracted to `packages/api/src/server/handlers/documents.routes.ts` (79 LoC, within budget). `documents.ts` nonetheless remains **685 LoC** — but the file was already **681 LoC at baseline** (the slice added a single import line). The residual overflow is **100% pre-existing handler code**, unrelated to the OpenAPI documentation work, and reducing it requires refactoring handlers this slice explicitly must not touch ("handlers unchanged" invariant + the goal's "sem re-trabalho" constraint). The `documents.ts` SRP overflow is already tracked as a separate architecture-audit concern.
+Plan T2.1 / Global DoD declared the acceptance criterion **"`documents.ts` (or extracted `documents.routes.ts`) ≤ 500 lines per file"**. After the slice, the plan's named remedy was applied: the 10 documents `createRoute` defs were extracted to `packages/api/src/server/handlers/documents.routes.ts` (79 LoC, within budget). `documents.ts` nonetheless remains **685 LoC**: but the file was already **681 LoC at baseline** (the slice added a single import line). The residual overflow is **100% pre-existing handler code**, unrelated to the OpenAPI documentation work, and reducing it requires refactoring handlers this slice explicitly must not touch ("handlers unchanged" invariant + the goal's "no rework" constraint). The `documents.ts` SRP overflow is already tracked as a separate architecture-audit concern.
 
 ### 2. Unconditional registration of retrievals/answers route defs (F-xval-2 / F-arch-2, MEDIUM)
 
@@ -27,12 +27,12 @@ The plan's idiom registers each handler's route defs *inside* its `registerXRout
 ## Rationale
 
 - **Honesty over false green (CLAUDE.md §3).** The file-size criterion is real and was not silently marked done; it is explicitly waived with the pre-existing-debt reason recorded and a backlog item opened.
-- **YAGNI / sem re-trabalho.** Refactoring untouched handlers to satisfy a criterion inherited from a pre-existing overflow would expand the slice scope, risk the no-behavior-change invariant, and contradict the goal's explicit constraint.
+- **YAGNI / no rework.** Refactoring untouched handlers to satisfy a criterion inherited from a pre-existing overflow would expand the slice scope, risk the no-behavior-change invariant, and contradict the goal's explicit constraint.
 - **The contract is deps-independent.** A public API spec describes the API; it must not vanish routes because an optional runtime dependency is unset. The unconditional registration is more correct than the plan's per-handler idiom for these two routes.
 
 ## Alternatives considered
 
-1. **Refactor `documents.ts` to ≤ 500 now** — REJECTED: out-of-scope rework on pre-existing handlers; contradicts "handlers unchanged" + "sem re-trabalho"; deferred to the backlog item instead.
+1. **Refactor `documents.ts` to ≤ 500 now**: REJECTED: out-of-scope rework on pre-existing handlers; contradicts "handlers unchanged" + "no rework"; deferred to the backlog item instead.
 2. **Register retrievals/answers inside their conditional register fns** — REJECTED: drops the two headline RAG routes from the public spec when embedder/pipeline absent (fails the ≥36-paths criterion under `createApp({})`).
 3. **Make every handler export its route defs and register all in one composition-root loop** — DEFERRED: a cleaner uniform locus (F-arch-2 recommendation) but a larger refactor than the slice warrants; recorded as a future-consistency note in the backlog.
 

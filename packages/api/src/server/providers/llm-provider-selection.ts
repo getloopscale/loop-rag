@@ -41,16 +41,19 @@ export interface SelectLlmProviderOptions {
   readonly breakers?: BreakerRegistry;
 }
 
+/** Whether the environment selects Anthropic. Without its key the selection falls to OpenAI. */
+function selectsAnthropic(env: NodeJS.ProcessEnv): boolean {
+  return (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase() === 'anthropic' && (env['ANTHROPIC_API_KEY'] ?? '').length > 0;
+}
+
 export function selectLlmProvider(opts: SelectLlmProviderOptions = {}): LlmProvider {
   if (opts.explicit !== undefined) return opts.explicit;
   const env = opts.env ?? process.env;
 
   // M7: explicit Anthropic selection (env-keyed) before the OpenAI default.
-  const provider = (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase();
-  const anthropicKey = env['ANTHROPIC_API_KEY'] ?? '';
-  if (provider === 'anthropic' && anthropicKey.length > 0) {
+  if (selectsAnthropic(env)) {
     return createAnthropicLlmProvider({
-      apiKey: anthropicKey,
+      apiKey: env['ANTHROPIC_API_KEY'] ?? '',
       ...(opts.breakers !== undefined ? { breakers: opts.breakers } : {}),
     });
   }

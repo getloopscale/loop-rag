@@ -39,16 +39,17 @@ export function createLiveConfig(
   k: number,
   name = 'vector_live',
   /**
-   * Escopa a recuperação a um subconjunto do índice. Existe porque datasets no mesmo banco
-   * se contaminam: sem escopo, as 24 perguntas do `v1` competem contra os 3633 documentos
-   * do nfcorpus e o `recall@k` cai a 0 — medido, não hipotético. E o número resultante
-   * parece "recuperador ruim", não "índice poluído", que é o pior tipo de erro.
+   * Scopes retrieval to a subset of the index. It exists because datasets in the same database
+   * contaminate each other: without a scope, the 24 questions of `v1` compete against the 3633 documents
+   * of nfcorpus and `recall@k` drops to 0: measured, not hypothetical. And the resulting number
+   * looks like "bad retriever", not "polluted index", which is the worst kind of error.
    */
   filter?: Readonly<Record<string, unknown>>,
+  strategy: 'vector' | 'hybrid' = 'vector',
 ): EvalConfig {
   return {
     name,
-    retrieve: (question) => retriever.retrieve(RetrieveParamsSchema.parse({ query: question, top_k: k, ...(filter ? { filter } : {}) })),
+    retrieve: (question) => retriever.retrieve(RetrieveParamsSchema.parse({ query: question, top_k: k, strategy, ...(filter ? { filter } : {}) })),
   };
 }
 
@@ -61,9 +62,13 @@ export function runLiveEvaluation(
   retriever: RetrieveFn,
   dataset: EvalDataset,
   filter?: Readonly<Record<string, unknown>>,
+  /** Measured next to `retriever`, over the same questions. */
+  hybrid?: RetrieveFn,
 ): Promise<EvalReport> {
   const k = dataset.k ?? 5;
-  return runEvaluation(dataset, [createLiveConfig(retriever, k, 'vector_live', filter)], { matchOn: 'document_id' });
+  const configs = [createLiveConfig(retriever, k, 'vector_live', filter)];
+  if (hybrid !== undefined) configs.push(createLiveConfig(hybrid, k, 'hybrid_live', filter, 'hybrid'));
+  return runEvaluation(dataset, configs, { matchOn: 'document_id' });
 }
 
 /**
@@ -114,11 +119,11 @@ export function settleBaseline(
 }
 
 /**
- * Operator entrypoint. Exige pgvector vivo (`LOOPRAG_PG_URI`) — e **nada mais**.
+ * Operator entrypoint. Requires a live pgvector (`LOOPRAG_PG_URI`), and **nothing else**.
  *
- * A frase que estava aqui até o M10 dizia "+ a target corpus already ingested", e era
- * justamente essa pré-condição não-registrada que tornava a prova do M0 irreproduzível
- * (#183). O harness agora ingere o próprio corpus.
+ * The sentence that was here until M10 said "+ a target corpus already ingested", and it was
+ * exactly that unrecorded precondition that made the M0 proof irreproducible
+ * (#183). The harness now ingests its own corpus.
  */
 async function main(): Promise<void> {
   const pgUri = process.env['LOOPRAG_PG_URI'];
@@ -128,37 +133,37 @@ async function main(): Promise<void> {
   }
   // Deferred here to keep the module import side-effect-free (unit/integration import the core only).
   const { Pool } = await import('pg');
-  const { createVectorRetriever } = await import('../src/domain/retrievers/index.js');
+  const { createHybridRetriever, createVectorRetriever } = await import('../src/domain/retrievers/index.js');
   
-  // M10 T3.1 — o golden set AUTO-CONTIDO substitui o corpus antigo, cujos gold IDs eram
-  // todos template `<...>` e por isso nao mediam nada (#183).
+  // M10 T3.1: the SELF-CONTAINED golden set replaces the old corpus, whose gold IDs were
+  // all `<...>` templates and therefore measured nothing (#183).
   const { loadGoldenSet } = await import('./dataset-loader.js');
   const { ingestCorpus } = await import('./ingest-corpus.js');
   const { createStubEmbedder, createOpenAIEmbedder } = await import(
     '../src/domain/embedders/index.js'
   );
 
-  // `LOOPRAG_EVAL_EMBEDDER=openai` mede com o embedder REAL. O default segue `stub`:
-  // deterministico, gratuito e suficiente para provar que o mecanismo mede. Com o real,
-  // o numero passa a ser comparavel com a literatura — e passa a custar dinheiro por
-  // execucao, o que e exatamente por que ele nao e o default nem entra no gate de PR.
+  // `LOOPRAG_EVAL_EMBEDDER=openai` measures with the REAL embedder. The default stays `stub`:
+  // deterministic, free and enough to prove the mechanism measures. With the real one,
+  // the number becomes comparable with the literature, and starts costing money per
+  // run, which is exactly why it is not the default nor part of the PR gate.
   const useReal = process.env['LOOPRAG_EVAL_EMBEDDER'] === 'openai';
   const embedder = useReal ? createOpenAIEmbedder() : createStubEmbedder();
 
-  // `LOOPRAG_EVAL_DATASET` escolhe o golden set. Default `v1` (o par pequeno versionado);
-  // `nfcorpus` e o benchmark publico, buscado sob demanda (ADR D2 do blueprint: mesmo
-  // formato, mesmo carregador, duas escalas — um so caminho de codigo, entao o smoke
-  // exercita o que a execucao real exercita).
+  // `LOOPRAG_EVAL_DATASET` chooses the golden set. Default `v1` (the small versioned pair);
+  // `nfcorpus` is the public benchmark, fetched on demand (ADR D2 of the blueprint: same
+  // format, same loader, two scales: a single code path, so the smoke
+  // exercises what the real run exercises).
   const datasetName = process.env['LOOPRAG_EVAL_DATASET'] ?? 'v1';
   const goldenDir = fileURLToPath(new URL(`./fixtures/${datasetName}`, import.meta.url));
-  // Um baseline POR DATASET. A primeira execucao em nfcorpus sobrescreveu o baseline do
-  // golden set `v1` e reportou 3 'regressoes' que eram apenas datasets diferentes sendo
-  // comparados entre si — comparar macas com laranjas e pior que nao comparar, porque
-  // produz um alarme com cara de sinal.
-  // O NAMESPACE inclui o embedder; o diretorio do dataset nao. Sem isso, medir o mesmo
-  // golden set com stub e com embedder real exigiria DUPLICAR o diretorio de fixtures — que
-  // foi o contorno da primeira versao, e duplicar dado para variar configuracao e como um
-  // corpus vira duas verdades que divergem em silencio.
+  // One baseline PER DATASET. The first run on nfcorpus overwrote the baseline of the
+  // `v1` golden set and reported 3 'regressions' that were just different datasets being
+  // compared with each other: comparing apples to oranges is worse than not comparing, because
+  // it produces an alarm that looks like signal.
+  // The NAMESPACE includes the embedder; the dataset directory does not. Without this, measuring the same
+  // golden set with stub and with a real embedder would require DUPLICATING the fixtures directory, which
+  // was the workaround of the first version, and duplicating data to vary configuration is how one
+  // corpus becomes two truths that diverge silently.
   const DATASET_ID = useReal ? `${datasetName}-openai` : datasetName;
   const baselinePath = fileURLToPath(
     new URL(`./baselines/eval-baseline-${DATASET_ID}.json`, import.meta.url),
@@ -168,13 +173,13 @@ async function main(): Promise<void> {
   try {
     const golden = loadGoldenSet(goldenDir);
 
-    // O harness ingere o PROPRIO corpus antes de medir. E isto que torna o resultado
-    // reproduzivel numa maquina limpa — e e a diferenca entre este runner e o anterior,
-    // que exigia um banco previamente populado por alguem.
+    // The harness ingests its OWN corpus before measuring. This is what makes the result
+    // reproducible on a clean machine, and it is the difference between this runner and the previous one,
+    // which required a database populated beforehand by someone.
     //
-      // O embedder e o MESMO na ingestao e na consulta — por construcao, `embedder` e
-      // usado nos dois. Indexar com uma funcao e consultar com outra produziria ruido
-      // que pareceria qualidade ruim de recuperacao.
+      // The embedder is the SAME at ingestion and at query: by construction, `embedder` is
+      // used in both. Indexing with one function and querying with another would produce noise
+      // that would look like poor retrieval quality.
       const ingested = await ingestCorpus(pool, golden.corpus, {
         datasetId: DATASET_ID,
         embedBatch: (texts) => embedder.embedBatch([...texts]),
@@ -182,13 +187,13 @@ async function main(): Promise<void> {
         model: useReal ? 'text-embedding-3-small' : 'stub',
       });
     process.stderr.write(
-      `corpus: ${ingested.documents} ingeridos, ${ingested.skipped} ja existentes\n`,
+      `corpus: ${ingested.documents} ingested, ${ingested.skipped} already present\n`,
     );
 
     const retriever = createVectorRetriever({ pool, embedder });
-    // #195 — `k` configuravel, default 10 no primeiro baseline. Os numeros publicados de BEIR sao @10; medir
-    // @5 e compara-los com a literatura seria comparacao injusta a nosso favor, porque
-    // cortar mais cedo favorece o nDCG quando os acertos estao no topo.
+    // #195: `k` is configurable, default 10 in the first baseline. The published BEIR numbers are @10; measuring
+    // @5 and comparing them with the literature would be an unfair comparison in our favor, because
+    // cutting earlier favors nDCG when the hits are at the top.
     // Without the variable, a run uses the `k` of its baseline, so the two are comparable.
     const K = Number(process.env['LOOPRAG_EVAL_K'] ?? readBaseline(baselinePath)?.k ?? '10');
     const dataset = {
@@ -199,17 +204,17 @@ async function main(): Promise<void> {
         gold_chunk_ids: Object.keys(golden.qrels[q.id] ?? {}).map(
           (corpusId) => `eval:${DATASET_ID}:${corpusId}`,
         ),
-        // #195 — os graus vinham do arquivo e eram DESCARTADOS aqui. Num dataset graduado
-        // como o nfcorpus (graus 1 e 2), descarta-los faz o nDCG medir uma definicao
-        // diferente da oficial, e o numero deixa de ser comparavel com a literatura.
+        // #195: the grades came from the file and were DROPPED here. In a graded dataset
+        // such as nfcorpus (grades 1 and 2), dropping them makes nDCG measure a definition
+        // different from the official one, and the number stops being comparable with the literature.
         gold_grades: new Map(
           Object.entries(golden.qrels[q.id] ?? {}).map(
-            ([corpusId, grau]) => [`eval:${DATASET_ID}:${corpusId}`, grau] as const,
+            ([corpusId, grade]) => [`eval:${DATASET_ID}:${corpusId}`, grade] as const,
           ),
         ),
       })),
     };
-    const report = await runLiveEvaluation(retriever, dataset, { dataset: DATASET_ID });
+    const report = await runLiveEvaluation(retriever, dataset, { dataset: DATASET_ID }, createHybridRetriever({ pool, embedder }));
 
     const update = process.env['LOOPRAG_EVAL_UPDATE_BASELINE'] === '1';
     const outcome = settleBaseline(baselinePath, report, { update });

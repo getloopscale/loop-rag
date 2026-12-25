@@ -394,8 +394,8 @@ describe('connectors routes (M12 T4.3)', () => {
     const collectionsRepository = createInMemoryCollectionsRepository();
     const col = await collectionsRepository.create('default', { name: 'c1' });
     // NO vault key configured at all — the web route must NOT require one.
-    // #144: ambiente DECLARADO (`env: {}`) em vez de MUTADO. Antes: delete + restore
-    // de `process.env` num `finally` — estado global, anti-padrao de `testing.md § 6`.
+    // #144: environment DECLARED (`env: {}`) instead of MUTATED. Before: delete + restore
+    // of `process.env` in a `finally`, which is global state, an anti-pattern per `testing.md § 6`.
     const app = createApp({ env: {}, queue: makeFakeQueue(), connectionsRepository, collectionsRepository });
     const res = await app.request('/v1/connectors/web/connect', {
     method: 'POST',

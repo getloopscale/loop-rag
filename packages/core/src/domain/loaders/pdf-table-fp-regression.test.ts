@@ -1,6 +1,6 @@
 /**
  * #91 T1.1 — the automated table false-positive regression guardrail the issue's DoD
- * called for ("a métrica table_false_positives do probe como guardrail"). It runs the
+ * called for ("the table_false_positives metric of the probe as a guardrail"). It runs the
  * LIVE `reconstructTables` (the shipped Guards A/B/C — UNTOUCHED) over committed
  * corpus-representative geometry and judges its output with the INDEPENDENT
  * `isGenuineDataTable` oracle:

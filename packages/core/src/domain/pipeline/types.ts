@@ -12,7 +12,7 @@
  */
 
 
-import type { Answer, Confidence } from 'looprag-contract/answer';
+import type { Answer, AnswerOutcome, Confidence } from 'looprag-contract/answer';
 import type { ScoredChunk } from 'looprag-contract/chunk';
 import type { RetrieveParams } from 'looprag-contract/retrieval';
 import type { Pool } from 'pg';
@@ -68,7 +68,7 @@ export interface PipelineDeps {
  * baseline used `'col_default'` sentinel which (a) does not conform to
  * R0.1 IdSchema('col') shape (cuid2 body required) and (b) would FK-fail
  * in production without a pre-seeded row. Fail-fast at the type system
- * per Inquebrável Rule 8.
+ * per Unbreakable Rule 8.
  *
  * **r4-api-worker-pipeline-wiring v1.1 Q7 + ADR D4 (CONTROLLED BREAKING)**:
  * `doc_id` is REQUIRED. Lib stages no longer `INSERT documents` —
@@ -143,7 +143,7 @@ export interface AnswerOptions extends QueryOptions {
 export type AnswerDelta =
   | { type: 'delta'; text: string }
   | { type: 'citations'; citations: Answer['citations']; retrieved_chunks: ScoredChunk[] }
-  | { type: 'done'; id: string; trace_id: string; created_at: string; confidence?: Confidence };
+  | { type: 'done'; id: string; trace_id: string; created_at: string; outcome: AnswerOutcome; confidence?: Confidence };
 
 export interface Pipeline {
   ingest(input: IngestInput): Promise<IngestResult>;
@@ -155,7 +155,7 @@ export interface Pipeline {
 
 /** Domain error raised by the pipeline orchestrator. Mirrors the
  * `LoaderError` / `ChunkerError` / `EmbedderError` / `RetrieverError` /
- * `LlmProviderError` shape — Inquebrável Rule 8 (typed errors). */
+ * `LlmProviderError` shape: Unbreakable Rule 8 (typed errors). */
 export class PipelineError extends Error {
   override readonly name = 'PipelineError';
 

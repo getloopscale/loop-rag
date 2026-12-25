@@ -2,7 +2,7 @@
  * OpenAI embeddings provider — direct `openai@^6.x` client; no langchain
  * wrapper, no Vercel `ai` SDK gateway. Algorithm adapted from r2r
  * `py/core/providers/embeddings/openai.py` (Blueprint Q4 + Q5 + Q6
- * evidence). Per Inquebrável Rule 9 attribution — we did not reinvent the
+ * evidence). Per Unbreakable Rule 9 attribution: we did not reinvent the
  * retry/Matryoshka-validation/batch shape; we ported r2r's design.
  *
  * Per plan r1-3-embedders v1.1:
@@ -114,7 +114,7 @@ function truncateToLimit(
   tokenizer: Tokenizer,
 ): string {
   // R1.4.x T0.2 (EC-7): wrap raw tokenizer encode/decode errors in
-  // EmbedderError with `cause` preserved. Path A chosen per Inquebrável
+  // EmbedderError with `cause` preserved. Path A chosen per Unbreakable
   // Rule 8: contract consistency — every failure mode out of this function
   // is EmbedderError. Callers can rely on a single typed error and walk
   // `err.cause` to inspect the original tokenizer failure when needed.
@@ -171,7 +171,7 @@ function truncateToLimit(
 
 /** Build a deterministic-ish `Embedder` backed by the OpenAI embeddings API.
  *
- * Eager validation at construct time (Inquebrável Rule 8):
+ * Eager validation at construct time (Unbreakable Rule 8):
  *  - `OPENAI_API_KEY` must be present in the environment OR `opts.client`
  *    must be supplied.
  *  - `opts.model` must be a known OpenAI embedding model (EC-1).

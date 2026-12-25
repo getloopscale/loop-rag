@@ -74,11 +74,12 @@ describe('answerStreamImpl (R3.3)', () => {
   it('resolves retrieval (with the selected strategy) before the first generated token', async () => {
     const order: string[] = [];
     let capturedStrategy: string | undefined;
+    const found = await makeDeps().retriever.retrieve({} as never);
     const retriever = {
       async retrieve(params: { strategy?: string }) {
         capturedStrategy = params.strategy;
         order.push('retrieve');
-        return [];
+        return found;
       },
     };
     const llmProvider: PipelineDeps['llmProvider'] = {
@@ -141,6 +142,13 @@ describe('answerStreamImpl self-check (M0)', () => {
     const events = await collectDeltas(answerStreamImpl(deps, 'q', { self_check: true }));
     const done = events.find((e) => e.type === 'done') as Extract<AnswerDelta, { type: 'done' }>;
     expect(done.confidence).toBe('high');
+  });
+
+  it('gives the question to the grader (#400)', async () => {
+    const gradeGroundedness = vi.fn().mockResolvedValue(true);
+    const deps = makeDeps({ grader: { gradeGroundedness, gradeRelevance: () => Promise.resolve(true) } });
+    await collectDeltas(answerStreamImpl(deps, 'When am I paid?', { self_check: true }));
+    expect(gradeGroundedness.mock.calls[0]?.[2]).toMatchObject({ question: 'When am I paid?' });
   });
 
   it('test_stream_self_check_ungrounded_done_confidence_low', async () => {

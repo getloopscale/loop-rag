@@ -1,22 +1,22 @@
-# Sem isto, o pinning por digest/versao-exata troca um modo de falha por outro: a base para de
-# mudar sob os pes (bom) e passa a congelar acumulando CVE (ruim). O pin so e defensavel com um
-# atualizador que o mantenha vivo — e essa era a metade que faltava (M3 da auditoria DevOps).
+# Without this, pinning by digest or exact version trades one failure mode for another: the base stops
+# moving under our feet (good) and starts freezing while it accumulates CVEs (bad). A pin is only
+# defensible with an updater that keeps it alive, and that was the missing half (M3 of the DevOps audit).
 #
-# COOLDOWN EM TODOS OS ECOSSISTEMAS (semgrep `dependabot-missing-cooldown`). Sem ele, o
-# atualizador propoe uma versao no MESMO dia em que ela e publicada — e essa e exatamente a
-# janela de um ataque de supply-chain: quem compromete a conta de um mantenedor publica, e o
-# bot abre o PR antes de qualquer um ter olhado. Sete dias e o default recomendado pelo
-# GitHub; nao elimina o risco, mas troca "primeiro a receber" por "depois da comunidade ter
-# tido tempo de reagir".
+# COOLDOWN IN EVERY ECOSYSTEM (semgrep `dependabot-missing-cooldown`). Without it, the
+# updater proposes a version on the SAME day it is published, and that is exactly the
+# window of a supply-chain attack: whoever compromises a maintainer's account publishes, and the
+# bot opens the PR before anyone has looked. Seven days is the default GitHub recommends;
+# it does not remove the risk, but it trades "first to receive" for "after the community has
+# had time to react".
 #
-# O cooldown NAO se aplica a avisos de seguranca: `security-updates` do Dependabot ignoram a
-# quarentena, entao um CVE conhecido continua chegando imediatamente. Sem essa distincao, a
-# medida atrasaria justamente as correcoes que mais importam.
+# The cooldown does NOT apply to security advisories: Dependabot `security-updates` ignore the
+# quarantine, so a known CVE still arrives immediately. Without that distinction, the
+# measure would delay precisely the fixes that matter most.
 # Every ecosystem sends one grouped pull request per week instead of one per dependency, against
 # workspace, where every change starts (workspace -> develop -> main).
 version: 2
 updates:
-  # As actions ja estao 100% fixadas por SHA; sem atualizador isso e convencao que envelhece.
+  # The actions are already 100% pinned by SHA; without an updater that is a convention that ages.
   - package-ecosystem: github-actions
     directory: /
     target-branch: workspace
@@ -28,7 +28,7 @@ updates:
         patterns: ["*"]
     cooldown: { default-days: 7 }
 
-  # Bases do runtime. Fixadas por digest desde 2026-07-28.
+  # Runtime bases. Pinned by digest since 2026-07-28.
   - package-ecosystem: docker
     directory: /packages/api
     target-branch: workspace
@@ -46,7 +46,7 @@ updates:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
 
-  # Dependencias do workspace. `versioning-strategy: increase` para que o lockfile acompanhe.
+  # Workspace dependencies. `versioning-strategy: increase` so the lockfile follows.
   - package-ecosystem: npm
     directory: /
     target-branch: workspace

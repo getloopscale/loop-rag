@@ -3,7 +3,7 @@
  *
  * Mirrors the `Embedder` port shape (ADR D1): a single `TranscriptionProvider`
  * interface + factory functions per provider (stub + OpenAI Whisper), a typed
- * `TranscriptionError` (Inquebrável Rule 8), and `provider`/`model` identity.
+ * `TranscriptionError` (Unbreakable Rule 8), and `provider`/`model` identity.
  * A provider converts audio bytes → `{ text, segments? }`. The audio loader
  * (`createAudioLoader`) consumes this port; the transcript flows through the
  * unchanged chunk→embed→store pipeline tagged `content_type='audio'`.

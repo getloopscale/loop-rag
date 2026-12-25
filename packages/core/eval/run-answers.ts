@@ -4,14 +4,15 @@
  * The set (`fixtures/answers-v1`) holds the documents of a company that does not exist, so a right
  * answer can only come from them, and questions that touch those documents without being answered
  * there. The documents are stored and the questions answered by the pipeline of the API, with its
- * defaults. The judge is the grader behind `self_check`, so its agreement with a person also says
- * how far the `confidence` of an answer can be trusted.
+ * defaults. The judge is the grader behind `self_check`, so its agreement with another reader also
+ * says how far the `confidence` of an answer can be trusted.
  *
  * `pnpm --filter looprag-core eval:answers` needs `LOOPRAG_PG_URI`, with the schema applied, and
  * `OPENAI_API_KEY`. Every run is paid.
  *
  * To try a change before making it, `LOOPRAG_EVAL_SYSTEM_PROMPT` and `LOOPRAG_EVAL_ANSWER_MODEL`
- * replace the prompt and the model of the answers. Such a run is not compared with the baseline.
+ * replace the prompt and the model of the answers, and `LOOPRAG_EVAL_REASONING_EFFORT` sets how much
+ * a reasoning model thinks. Such a run is not compared with the baseline.
  * `LOOPRAG_EVAL_ANSWER_SET=answers-holdout` asks other questions about other documents: use it to
  * confirm a change that was chosen with the first set, and do not tune with it.
  */
@@ -26,7 +27,7 @@ import type { Pool } from 'pg';
 import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '../src/domain/chunkers/index.js';
 import type { Embedder } from '../src/domain/embedders/index.js';
 import { createLlmGrader } from '../src/domain/graders/index.js';
-import type { LlmProvider } from '../src/domain/llm-providers/index.js';
+import { OPENAI_DEFAULT_MODEL, type LlmProvider, type OpenAIChatClient } from '../src/domain/llm-providers/index.js';
 import { createTxtLoader } from '../src/domain/loaders/index.js';
 import { createAnswerPipeline } from '../src/domain/pipeline/index.js';
 import { createVectorRetriever } from '../src/domain/retrievers/index.js';
@@ -34,14 +35,14 @@ import { tenantScopedPool, withWorkspaceScope } from '../src/infrastructure/db/t
 
 import {
   claimsOf,
-  compareWithPerson,
+  compareWithReader,
   findRegressions,
-  isRefusal,
   scoreAnswers,
   type Agreement,
   type AnswerCase,
   type AnswerReport,
 } from './answer-scores.js';
+import { measuredClient, renderCalls, type ModelCall } from './measured-client.js';
 
 /** The number of passages `POST /v1/answers` uses when the caller does not say. */
 const TOP_K = 5;
@@ -67,15 +68,22 @@ export interface AnswerSet {
   }[];
 }
 
-/** A claim with the passages it cites, and whether a person says they support it. */
-export interface PersonLabel {
+/** A claim with the passages it cites, and whether a reader other than the judge says they support it. */
+export interface ReferenceLabel {
   readonly id: string;
   readonly language: string;
   readonly question: string;
   readonly claim: string;
   readonly passages: readonly string[];
-  /** `null` until a person reads it. */
+  /** `null` until someone reads it. */
   readonly supported: boolean | null;
+  /** The person, or the model, that gave the verdict. The report names it. */
+  readonly labelled_by: string | null;
+}
+
+export interface LabelledAgreement extends Agreement {
+  readonly labelled_by: readonly string[];
+  readonly disagreements: readonly { readonly label: ReferenceLabel; readonly judge: boolean }[];
 }
 
 /** Refuse a set that would give a wrong score instead of an error. */
@@ -91,6 +99,11 @@ export function checkAnswerSet(set: AnswerSet): AnswerSet {
     }
   }
   return set;
+}
+
+/** The model that checks the claims: the one of the product, or one to try. */
+export function judgeModel(): string {
+  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_DEFAULT_MODEL;
 }
 
 export interface AnswerEvalDeps {
@@ -116,7 +129,7 @@ const asPassages = (texts: readonly string[]): ScoredChunk[] => texts.map((text)
 
 /** Store the documents of one language, ask its questions and judge the answers. */
 export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promise<AnswerCase[]> {
-  const grader = createLlmGrader(deps.judge);
+  const grader = createLlmGrader(deps.judge, { groundednessModel: judgeModel() });
   const gradeCorrectness = grader.gradeCorrectness?.bind(grader);
   if (gradeCorrectness === undefined) throw new Error('the judge cannot grade the correctness of an answer');
 
@@ -159,16 +172,20 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
         const reply = await pipeline.answer(q.question, { top_k: TOP_K, collection, workspaceId: WORKSPACE_ID });
         const answer = reply.answer ?? '';
         const retrieved = reply.retrieved_chunks ?? [];
-        const refused = isRefusal(answer);
+        const refused = reply.outcome === 'no_evidence';
 
         const claims: AnswerCase['claims'][number][] = [];
         for (const claim of refused ? [] : claimsOf(answer, retrieved, set.language)) {
           claims.push({
             text: claim.text,
             passages: claim.passages.map((p) => p.text),
-            supported: await grader.gradeGroundedness(claim.text, claim.passages),
+            supported: await grader.gradeGroundedness(claim.text, claim.passages, { question: q.question }),
           });
         }
+        // The same input as `self_check` in the pipeline.
+        const started = performance.now();
+        const grounded = refused ? null : await grader.gradeGroundedness(answer, retrieved, { question: q.question });
+        const check_ms = refused ? null : Math.round(performance.now() - started);
         cases.push({
           id: q.id,
           question: q.question,
@@ -180,6 +197,8 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
             q.answer === null
               ? null
               : !refused && (await gradeCorrectness(q.question, answer, q.answer)) >= CORRECT_FROM,
+          grounded,
+          check_ms,
           claims,
         });
       }
@@ -191,18 +210,24 @@ export async function askQuestions(deps: AnswerEvalDeps, set: AnswerSet): Promis
   });
 }
 
-/** Ask the judge about the claims a person labelled, and compare the two. */
-export async function judgeLabelledClaims(judge: LlmProvider, labels: readonly PersonLabel[]): Promise<Agreement> {
-  const grader = createLlmGrader(judge);
-  const pairs: { judge: boolean; person: boolean }[] = [];
-  for (const label of labels) {
-    if (label.supported === null) continue;
-    pairs.push({
-      judge: await grader.gradeGroundedness(label.claim, asPassages(label.passages)),
-      person: label.supported,
-    });
+/** Ask the judge about the labelled claims, and compare the two verdicts. */
+export async function judgeLabelledClaims(judge: LlmProvider, labels: readonly ReferenceLabel[]): Promise<LabelledAgreement> {
+  const grader = createLlmGrader(judge, { groundednessModel: judgeModel() });
+  const pairs: { judge: boolean; reader: boolean }[] = [];
+  const readers = new Set<string>();
+  const disagreements: { label: ReferenceLabel; judge: boolean }[] = [];
+  const read = labels.filter((label) => label.supported !== null);
+  for (const label of read) {
+    if (!label.labelled_by) throw new Error(`the label ${label.language}/${label.id} does not say who gave it`);
+    readers.add(label.labelled_by);
   }
-  return compareWithPerson(pairs);
+  const verdicts = await Promise.all(read.map((label) => grader.gradeGroundedness(label.claim, asPassages(label.passages), { question: label.question })));
+  read.forEach((label, i) => {
+    const verdict = verdicts[i]!;
+    pairs.push({ judge: verdict, reader: label.supported === true });
+    if (verdict !== label.supported) disagreements.push({ label, judge: verdict });
+  });
+  return { ...compareWithReader(pairs), labelled_by: [...readers].sort(), disagreements };
 }
 
 const ratio = (part: number, whole: number): string =>
@@ -211,25 +236,28 @@ const ratio = (part: number, whole: number): string =>
 /** The report a person reads, in Markdown. */
 export function renderReport(
   report: AnswerReport,
-  agreement: Agreement,
+  agreement: LabelledAgreement,
   cases: Readonly<Record<string, readonly AnswerCase[]>>,
 ): string {
   const lines = [
     '## Answers',
     '',
-    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Language | Recall@' + String(report.k) + ' | MRR | Answered correctly | Wrongly refused | Refused when there is no answer | Claims the cited passage supports | Claims without a citation | Answers without a source | Correct answers the check accepts | Wrong answers the check accepts |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...Object.entries(report.languages).map(([language, s]) => {
       const c = s.counts;
-      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} |`;
+      return `| ${language} | ${s.recall_at_k.toFixed(3)} | ${s.mrr.toFixed(3)} | ${ratio(c.correct, c.with_answer)} | ${ratio(c.wrongly_refused, c.with_answer)} | ${ratio(c.refused, c.without_answer)} | ${ratio(c.supported, c.claims)} | ${ratio(c.uncited, c.claims)} | ${ratio(c.answers_without_source, c.answers)} | ${ratio(c.correct_grounded, c.correct)} | ${ratio(c.wrong_grounded, c.wrong)} |`;
     }),
     '',
-    '### Judge against a person',
+    '### Judge against a second reader',
     '',
     agreement.labelled === 0
-      ? 'No claim is labelled by a person yet, so nothing says how far the scores of the judge can be trusted.'
-      : `They agree on ${ratio(agreement.agreed, agreement.labelled)} claims (kappa ${agreement.kappa?.toFixed(2) ?? 'has no value: one verdict only'}). ` +
-        `The judge accepted ${agreement.judge_too_lenient} that the person rejected, and rejected ${agreement.judge_too_strict} that the person accepted.`,
+      ? 'No claim is labelled yet, so nothing says how far the scores of the judge can be trusted.'
+      : `Labelled by ${agreement.labelled_by.join(', ')}. They agree on ${ratio(agreement.agreed, agreement.labelled)} claims (kappa ${agreement.kappa?.toFixed(2) ?? 'has no value: one verdict only'}). ` +
+        `The judge accepted ${agreement.judge_too_lenient} that the reader rejected, and rejected ${agreement.judge_too_strict} that the reader accepted.`,
+    ...agreement.disagreements.map(
+      ({ label, judge }) => `- ${label.language}, ${label.id}: the judge ${judge ? 'accepted' : 'rejected'} ${JSON.stringify(label.claim)}`,
+    ),
   ];
 
   const wrong = Object.entries(cases).flatMap(([language, list]) =>
@@ -239,6 +267,7 @@ export function renderReport(
         ['answered without a source', attempts.filter((c) => c.documents.length === 0 && !c.refused)],
         ['wrongly refused', attempts.filter((c) => c.documents.length > 0 && c.refused)],
         ['not correct', attempts.filter((c) => c.correct === false && !c.refused)],
+        ['correct and rejected by the check', attempts.filter((c) => c.correct === true && c.grounded === false)],
         ['with an unsupported claim', attempts.filter((c) => c.claims.some((x) => !x.supported))],
       ];
       const found = problems.filter(([, seen]) => seen.length > 0);
@@ -267,19 +296,32 @@ async function main(): Promise<void> {
   const baselinePath = fileURLToPath(new URL(`./baselines/${setName}.json`, import.meta.url));
   const outputDir = process.env['LOOPRAG_EVAL_OUTPUT_DIR'];
   const sets = ['en', 'pt'].map((name) => checkAnswerSet(readJson<AnswerSet>(join(fixtures, `${name}.json`))));
-  const labels = readJson<PersonLabel[]>(fileURLToPath(new URL('./fixtures/answers-v1/person-labels.json', import.meta.url)));
+  const labels = readJson<ReferenceLabel[]>(fileURLToPath(new URL('./fixtures/answers-v1/reference-labels.json', import.meta.url)));
 
   const { default: pg } = await import('pg');
   const { createOpenAIEmbedder } = await import('../src/domain/embedders/index.js');
   const { createOpenAILlmProvider } = await import('../src/domain/llm-providers/index.js');
   const { withLlmTimeout } = await import('./with-llm-timeout.js');
 
-  const judgeModel = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
+  const { default: OpenAI } = await import('openai');
+
+  const reasoningEffort = process.env['LOOPRAG_EVAL_REASONING_EFFORT'];
+  const calls = { answers: [] as ModelCall[], judge: [] as ModelCall[] };
+  const openai = new OpenAI({ apiKey }) as unknown as OpenAIChatClient;
+  const triedJudge = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
   const pool = new pg.Pool({ connectionString: pgUri });
   try {
-    const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(judgeModel ? { model: judgeModel } : {}) }), 60_000);
+    const judge = withLlmTimeout(createOpenAILlmProvider({
+        apiKey,
+        client: measuredClient(openai, calls.judge),
+        ...(triedJudge ? { model: triedJudge } : {}),
+      }), 60_000);
     const answers = withLlmTimeout(
-      createOpenAILlmProvider({ apiKey, ...(answerModel ? { model: answerModel } : {}) }),
+      createOpenAILlmProvider({
+        apiKey,
+        client: measuredClient(openai, calls.answers, reasoningEffort),
+        ...(answerModel ? { model: answerModel } : {}),
+      }),
       60_000,
     );
     const deps = {
@@ -301,7 +343,7 @@ async function main(): Promise<void> {
       languages: Object.fromEntries(answered.map(([language, list]) => [language, scoreAnswers(list, TOP_K)])),
     };
 
-    const text = renderReport(report, agreement, cases);
+    const text = `${renderReport(report, agreement, cases)}\n${renderCalls(calls)}`;
     process.stdout.write(text);
     if (outputDir) {
       mkdirSync(outputDir, { recursive: true });
@@ -310,7 +352,7 @@ async function main(): Promise<void> {
       writeJson(join(outputDir, 'cases.json'), cases);
     }
 
-    if (prompt || answerModel) return;
+    if (prompt || answerModel || reasoningEffort) return;
     if (!existsSync(baselinePath) || process.env['LOOPRAG_EVAL_UPDATE_BASELINE'] === '1') {
       writeJson(baselinePath, report);
       process.stderr.write(`wrote ${baselinePath}: commit it, or the next run has nothing to compare with\n`);

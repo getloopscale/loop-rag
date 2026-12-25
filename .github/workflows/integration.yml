@@ -8,46 +8,46 @@
 # lane with an unreachable DB fail loudly instead of skipping green.
 name: Integration (Postgres)
 
-# DOIS JOBS, com gatilhos diferentes de proposito (padrao loopmem):
+# TWO JOBS, with different triggers on purpose (the loopmem pattern):
 #
-#   integration       — Postgres real, SEM chave de provedor. Roda em todo PR/push.
-#   integration-live  — Postgres real MAIS `OPENAI_API_KEY`. So no noturno e sob demanda.
+#   integration       - real Postgres, NO provider key. Runs on every PR/push.
+#   integration-live  - real Postgres PLUS `OPENAI_API_KEY`. Only nightly and on demand.
 #
-# POR QUE A SEPARACAO AQUI e diferente da do loopmem. La o motivo foi custo: a suite chamava a
-# OpenAI de verdade a cada push (max 28,8 min medidos). Aqui o job barato NAO gasta nada com
-# provedor — medido em 2026-07-28, `grep OPENAI` nos workflows deste repo volta VAZIO, e todo teste
-# que toca a chave ou a estuba (`sk-test-never-used`), ou a anula (`OPENAI_API_KEY: undefined`), ou
-# se auto-pula (`it.skipIf`).
+# WHY THE SPLIT HERE differs from loopmem's. There the reason was cost: the suite called
+# OpenAI for real on every push (28.8 min max measured). Here the cheap job spends NOTHING on the
+# provider: measured on 2026-07-28, `grep OPENAI` over this repo's workflows comes back EMPTY, and
+# every test that touches the key either stubs it (`sk-test-never-used`), or clears it
+# (`OPENAI_API_KEY: undefined`), or skips itself (`it.skipIf`).
 #
-# O motivo aqui e COBERTURA, nao custo: esses `it.skipIf(!OPENAI_API_KEY)` nao rodam em lugar
-# NENHUM hoje — 4 arquivos (embedders/dogfood-gate, embedders/openai-embedder,
-# retrievers/dogfood-gate) passam verdes por SKIP, que e o pior verde que existe. O job noturno
-# lhes da o unico ambiente onde chegam a executar.
+# The reason here is COVERAGE, not cost: those `it.skipIf(!OPENAI_API_KEY)` run NOWHERE
+# today: 4 files (embedders/dogfood-gate, embedders/openai-embedder,
+# retrievers/dogfood-gate) pass green by SKIP, which is the worst green there is. The nightly job
+# gives them the only environment where they actually get to run.
 on:
   push:
     branches: [develop]
-    # Commit só-de-documentação não exercita código e não deve consumir a fila do runner de executor
-    # único dividido por cinco repositórios. Medido em 2026-07-27: 17 dos últimos 40 commits deste
-    # repo (42%) tocam apenas .md / docs/ / knowledge-base/ / .claude/. Mesmo padrão de loopmem.
+    # A documentation-only commit exercises no code and should not take the queue of the single
+    # executor runner shared by five repositories. Measured on 2026-07-27: 17 of the last 40 commits
+    # of this repo (42%) touch only .md / docs/ / knowledge-base/ / .claude/. Same pattern as loopmem.
     paths-ignore:
-      # `.github/**` incluido em 2026-07-28 (#165). Medido no loopmem: 1.178
-      # runner-segundos (28,7% do push->develop) gastos em commits que so mudavam
-      # definicao de workflow e markdown.
+      # `.github/**` included on 2026-07-28 (#165). Measured in loopmem: 1,178
+      # runner-seconds (28.7% of push->develop) spent on commits that only changed
+      # workflow definitions and markdown.
       #
-      # RESSALVA QUE NAO PODE SUMIR: isto faz este gate NAO validar mudancas nos
-      # proprios workflows. Quem cobre esse buraco e o `actionlint.yml`, que
-      # deliberadamente NAO tem esta exclusao — ele custa ~20 s e e o unico gate cujo
-      # objeto de auditoria sao os workflows. Nao adicione `.github/**` la.
+      # CAVEAT THAT MUST NOT BE LOST: this means this gate does NOT validate changes to the
+      # workflows themselves. What covers that hole is `actionlint.yml`, which
+      # deliberately does NOT have this exclusion: it costs ~20 s and is the only gate whose
+      # object of audit is the workflows. Do not add `.github/**` there.
       - '.github/**'
       - '.claude/**'
       - '**/*.md'
       - 'docs/**'
       - 'knowledge-base/**'
-  # Noturno 03:00 UTC — a suite com provedor real roda uma vez por dia contra develop, nao por commit.
+  # Nightly 03:00 UTC: the suite with a real provider runs once a day against develop, not per commit.
   schedule:
     - cron: '0 3 * * *'
-  # Escape hatch: rodar sob demanda (antes de um release, ao investigar uma regressao) sem esperar
-  # o noturno. O looprag nao tinha NENHUM `workflow_dispatch` nos gates de teste.
+  # Escape hatch: run on demand (before a release, when investigating a regression) without waiting
+  # for the nightly run. looprag had NO `workflow_dispatch` on its test gates.
   workflow_dispatch:
 
 permissions:
@@ -55,30 +55,30 @@ permissions:
 
 # One run per ref — a new push cancels the in-flight run (single-trunk develop).
 concurrency:
-  # Chaveado pela BRANCH, não por `github.ref` (mesma correção que loopmem fez em seu #129).
-  # Um push em `develop` e o PR desse mesmo commit carregam `github.ref` DIFERENTES
-  # (`refs/heads/develop` vs `refs/pull/N/merge`), então caíam em grupos distintos e AMBOS rodavam —
-  # o dobro do trabalho para o mesmo commit.
+  # Keyed by BRANCH, not by `github.ref` (the same fix loopmem made in its #129).
+  # A push to `develop` and the PR of that same commit carry DIFFERENT `github.ref` values
+  # (`refs/heads/develop` vs `refs/pull/N/merge`), so they fell into different groups and BOTH ran:
+  # twice the work for the same commit.
   #
-  # Por que isso dói tanto aqui: cada repo tem seu PRÓPRIO processo de runner, mas os cinco rodam no
-  # MESMO host de 2 vCPU / 2 GB. A disputa é por CPU e RAM, não por um slot de fila — medido em
-  # 2026-07-27, os runners de looprag, loopmem, loop-console e loopdb aparecem `busy=true`
-  # simultaneamente. Um run duplicado não atrasa só este repo: rouba CPU dos outros quatro.
+  # Why it hurts so much here: each repo has its OWN runner process, but all five run on the
+  # SAME 2 vCPU / 2 GB host. The contention is for CPU and RAM, not for a queue slot: measured on
+  # 2026-07-27, the runners of looprag, loopmem, loop-console and loopdb show `busy=true`
+  # simultaneously. A duplicated run does not only delay this repo: it steals CPU from the other four.
   #
-  # Medido em 2026-07-27: 12 SHAs com run duplicado (par `push` + `pull_request`) nos últimos 60 runs.
-  # `head.ref` (PR) e `ref_name` (push) resolvem ambos para `develop`, então o PR agora cancela o push:
-  # um run por commit, e é o do PR (que testa o merge commit).
+  # Measured on 2026-07-27: 12 SHAs with a duplicated run (`push` + `pull_request` pair) in the last 60 runs.
+  # `head.ref` (PR) and `ref_name` (push) both resolve to `develop`, so the PR now cancels the push:
+  # one run per commit, and it is the PR's (which tests the merge commit).
   group: integration-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
-  # JOB BARATO — todo PR/push. Sem chave de provedor: nada aqui gasta com OpenAI.
+  # CHEAP JOB: every PR/push. No provider key: nothing here spends on OpenAI.
   integration:
     name: integration (pgvector + test:integration)
     # GitHub-hosted `ubuntu-latest` (see ci.yml § RUNNER).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    # Medido: max 5,4 min (pgvector + schema + test:integration). ~4x o observado.
+    # Measured: 5.4 min max (pgvector + schema + test:integration). ~4x what was observed.
     timeout-minutes: 20
 
     services:
@@ -106,10 +106,10 @@ jobs:
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
+          # `persist-credentials: false`: by default checkout writes the token into the workspace
+          # `.git/config`, and EVERY later step of this job runs code from the
+          # repository with it within reach. No checkout in this repo pushes anything, so the
+          # persisted credential is surface with nothing in return.
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port — shared self-hosted host)
@@ -144,39 +144,39 @@ jobs:
       - name: Apply schema (tracked migrate command)
         run: pnpm --filter looprag-api run migrate
 
-      # ESCOPO — honestamente limitado, e a limitacao e MEDIDA, nao suposta.
+      # SCOPE: honestly limited, and the limitation is MEASURED, not assumed.
       #
-      # Este passo roda SO `looprag-api`. O pacote `looprag` (core) tambem declara
-      # `test:integration` e carrega 50 arquivos / 317 testes que NENHUM workflow executa — a mesma
-      # classe de defeito que o loopmem documentou no proprio `ci.yml` ("39 files / 302 tests
+      # This step runs ONLY `looprag-api`. The `looprag` (core) package also declares
+      # `test:integration` and carries 50 files / 317 tests that NO workflow runs: the same
+      # class of defect loopmem documented in its own `ci.yml` ("39 files / 302 tests
       # passed locally and were never executed by CI").
       #
-      # POR QUE NAO E CORRIGIDO AQUI: em 2026-07-28 a suite do core foi exercitada contra um
-      # Postgres local e o resultado foi INCONCLUSIVO (20 arquivos falharam em
-      # `password authentication failed`, ou seja, credencial do experimento — nao defeito do
-      # codigo). Promover uma suite nao verificada a gate BLOQUEANTE por commit e exatamente como
-      # se fabrica um gate cronicamente vermelho, que e um gate que ninguem le.
+      # WHY IT IS NOT FIXED HERE: on 2026-07-28 the core suite was exercised against a
+      # local Postgres and the result was INCONCLUSIVE (20 files failed with
+      # `password authentication failed`, that is, the experiment's credential, not a defect in the
+      # code). Promoting an unverified suite to a BLOCKING per-commit gate is exactly how
+      # a chronically red gate is made, which is a gate nobody reads.
       #
-      # Ela entra pelo job `integration-live` abaixo, que roda no noturno: se estiver quebrada,
-      # isso aparece todo dia sem travar PR algum — e ai vira trabalho com evidencia.
+      # It comes in through the `integration-live` job below, which runs nightly: if it is broken,
+      # that shows up every day without blocking any PR, and then it becomes work with evidence.
       - name: Run integration suite (real Postgres)
         run: pnpm --filter looprag-api test:integration
 
-  # JOB CARO — schedule 03:00 UTC + workflow_dispatch. NUNCA por commit.
+  # EXPENSIVE JOB: schedule 03:00 UTC + workflow_dispatch. NEVER per commit.
   #
-  # DUAS COISAS que so existem aqui:
-  #   1. `OPENAI_API_KEY` — os `it.skipIf(!OPENAI_API_KEY)` de embedders/dogfood-gate,
-  #      embedders/openai-embedder e retrievers/dogfood-gate nao rodam em NENHUM outro lugar.
-  #      Um teste que passa por SKIP e um teste que nao existe, com aparencia de que existe.
-  #   2. `pnpm -r test:integration` — inclui o pacote core (50 arquivos) que o job barato omite.
+  # TWO THINGS that only exist here:
+  #   1. `OPENAI_API_KEY`: the `it.skipIf(!OPENAI_API_KEY)` of embedders/dogfood-gate,
+  #      embedders/openai-embedder and retrievers/dogfood-gate run NOWHERE else.
+  #      A test that passes by SKIP is a test that does not exist, while looking like it does.
+  #   2. `pnpm -r test:integration`: includes the core package (50 files) the cheap job leaves out.
   #
-  # NAO E BLOQUEANTE por construcao: sendo `schedule`/`dispatch`, nao entra na lista de checks de
-  # nenhum PR. Se ficar vermelho, o vermelho e informacao — e a informacao que hoje falta.
+  # NOT BLOCKING by construction: being `schedule`/`dispatch`, it is not in the check list of
+  # any PR. If it turns red, the red is information, and it is the information missing today.
   integration-live:
-    name: integration-live (provedor real — noturno)
+    name: integration-live (real provider, nightly)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    # Mais folga que o job barato: soma core + api, e as chamadas de provedor tem latencia de rede.
+    # More slack than the cheap job: it adds core + api, and provider calls have network latency.
     timeout-minutes: 45
 
     services:
@@ -196,17 +196,17 @@ jobs:
 
     env:
       REQUIRE_INTEGRATION: "true"
-      # O unico ponto do pipeline onde a chave real e injetada. Ja existe nos secrets do repo
-      # (verificado por `gh secret list -R getloopscale/loop-rag` em 2026-07-28).
+      # The only point in the pipeline where the real key is injected. It already exists in the repo
+      # secrets (checked with `gh secret list -R getloopscale/loop-rag` on 2026-07-28).
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          # `persist-credentials: false` — o default do checkout grava o token no
-          # `.git/config` do workspace e TODO step seguinte deste job executa codigo do
-          # repositorio com ele ao alcance. Nenhum checkout deste repo empurra nada, entao a
-          # credencial persistida e superficie sem contrapartida.
+          # `persist-credentials: false`: by default checkout writes the token into the workspace
+          # `.git/config`, and EVERY later step of this job runs code from the
+          # repository with it within reach. No checkout in this repo pushes anything, so the
+          # persisted credential is surface with nothing in return.
           persist-credentials: false
 
       - name: Resolve Postgres URI (dynamic host port)
@@ -251,7 +251,7 @@ jobs:
             exit 1
           fi
 
-      # `-r`, nao `--filter`: e o ponto inteiro deste job — cobrir o core alem da api.
+      # `-r`, not `--filter`: that is the whole point of this job, covering core besides api.
       # It still runs when the key check fails: most of the core suite needs no provider.
       - name: Run every integration suite (real Postgres + real provider)
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}

@@ -23,15 +23,15 @@ const PRINCIPAL_KEY = 'principal';
 /**
  * Paths under /v1/* that are auth-exempt (healthz, version, openapi spec).
  *
- * EXPORTADA de proposito (#187 follow-up). O teste de completude de scope-guard
- * (`tests/contract/router-scope-completeness.test.ts`) mantinha a PROPRIA copia desta lista, e as duas
- * divergiram: `/v1/healthz/ready` e `/v1/version` entraram aqui e nao la, deixando aquele teste
- * VERMELHO na arvore — acusando de "ungated" duas rotas cuja isencao e deliberada e esta declarada
- * neste arquivo e em `rate-limit.ts`.
+ * EXPORTED on purpose (#187 follow-up). The scope-guard completeness test
+ * (`tests/contract/router-scope-completeness.test.ts`) kept its OWN copy of this list, and the two
+ * diverged: `/v1/healthz/ready` and `/v1/version` were added here and not there, leaving that test
+ * RED on the tree, reporting as "ungated" two routes whose exemption is deliberate and is declared
+ * in this file and in `rate-limit.ts`.
  *
- * Duas fontes de verdade para "quais rotas sao publicas" e uma delas mentindo e pior que nenhuma
- * verificacao: o vermelho constante ensina o time a ignorar o gate que protege contra CWE-441.
- * Consumir esta constante faz a rota nova ser coberta pelos dois lados por construcao.
+ * Two sources of truth for "which routes are public", one of them lying, is worse than no
+ * check at all: the constant red teaches the team to ignore the gate that protects against CWE-441.
+ * Consuming this constant makes a new route covered on both sides by construction.
  */
 export const AUTH_EXEMPT_PATHS = new Set([
   // B-116 — the ecosystem-canonical spellings, alongside the `healthz` pair they mirror. Adding

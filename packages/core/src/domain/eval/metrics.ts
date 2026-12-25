@@ -48,26 +48,26 @@ export function hitRateAtK(retrieved: readonly string[], gold: readonly string[]
  * IDCG places min(k, |gold|) relevant items at the top. Empty gold → 0 (never divide by zero).
  */
 /**
- * nDCG@k com relevância **graduada** ou binária (#195).
+ * nDCG@k with **graded** or binary relevance (#195).
  *
- * ── Por que a união de tipos, e não uma segunda função ───────────────────────────────
- * `gold` aceita `string[]` (binário, o uso original) ou `Map<id, grau>` (graduado). Com
- * todos os graus iguais a 1, o ganho `2^1 − 1 = 1` **degenera exatamente** no binário —
- * então uma implementação serve aos dois, e o chamador de produção existente
- * (`evaluator.ts:94`) não muda de comportamento. Duas funções significariam duas fórmulas
- * de DCG que divergiriam no primeiro ajuste feito em só uma delas.
+ * ── Why a type union, and not a second function ─────────────────────────────────────
+ * `gold` accepts `string[]` (binary, the original use) or `Map<id, grade>` (graded). With
+ * all grades equal to 1, the gain `2^1 − 1 = 1` **degenerates exactly** into the binary one,
+ * so one implementation serves both, and the existing production caller
+ * (`evaluator.ts:94`) does not change behavior. Two functions would mean two DCG
+ * formulas that would diverge at the first adjustment made to only one of them.
  *
- * ── Por que graduado importa ─────────────────────────────────────────────────────────
- * O nfcorpus (BEIR) tem 11.758 julgamentos de grau 1 e 576 de grau 2. Com ganho binário,
- * pôr o documento MAIS relevante em primeiro lugar pontua igual a pôr o menos relevante —
- * o que anula a informação que o grau carrega, e é o que tornava o nosso nDCG incomparável
- * com a literatura.
+ * ── Why graded matters ──────────────────────────────────────────────────────────────
+ * nfcorpus (BEIR) has 11,758 judgments of grade 1 and 576 of grade 2. With binary gain,
+ * putting the MOST relevant document first scores the same as putting the least relevant one there,
+ * which cancels the information the grade carries, and is what made our nDCG not comparable
+ * with the literature.
  *
- * Ganho `2^rel − 1` com IDCG ordenado por grau decrescente é a definição que o
- * `pytrec_eval` implementa e que o BEIR usa para publicar seus números.
+ * Gain `2^rel − 1` with IDCG sorted by decreasing grade is the definition that
+ * `pytrec_eval` implements and that BEIR uses to publish its numbers.
  *
- * Grau `0` significa **julgado e não relevante** — convenção canônica em IR. Tratá-lo como
- * relevante inflaria toda métrica.
+ * Grade `0` means **judged and not relevant**: the canonical convention in IR. Treating it as
+ * relevant would inflate every metric.
  */
 export function ndcgAtK(
   retrieved: readonly string[],
@@ -83,8 +83,8 @@ export function ndcgAtK(
   const kk = Math.max(0, k);
   const gain = (rel: number): number => 2 ** rel - 1;
 
-  // Semântica de CONJUNTO nos recuperados: duplicata conta uma vez, senão o DCG poderia
-  // ultrapassar o IDCG e o nDCG passar de 1.
+  // SET semantics on the retrieved: a duplicate counts once, otherwise DCG could
+  // exceed IDCG and nDCG go above 1.
   const top = [...new Set(retrieved.slice(0, kk))];
   let dcg = 0;
   for (let i = 0; i < top.length; i++) {
@@ -92,7 +92,7 @@ export function ndcgAtK(
     if (rel > 0) dcg += gain(rel) / Math.log2(i + 2);
   }
 
-  // IDCG: o ranking ideal poe os graus MAIS ALTOS primeiro.
+  // IDCG: the ideal ranking puts the HIGHEST grades first.
   const ideais = relevantes
     .map(([, g]) => g)
     .sort((a, b) => b - a)

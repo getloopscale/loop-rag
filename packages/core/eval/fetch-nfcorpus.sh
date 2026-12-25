@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Busca o nfcorpus (BEIR) sob demanda e converte para o nosso formato.
+# Fetches nfcorpus (BEIR) on demand and converts it to our format.
 #
-# POR QUE SOB DEMANDA, e nao versionado (ADR D2 do blueprint do M10): o dataset convertido
-# tem 5,3 MB. Versiona-lo faria todo clone do repositorio pagar por um artefato que so o
-# eval usa. O par pequeno (`fixtures/v1`, 48 KB) fica versionado e da o gate de PR; este
-# da o sinal externo quando pedido. Mesmo formato, mesmo carregador, um so caminho de
-# codigo -- entao o smoke exercita o que a execucao real exercita.
+# WHY ON DEMAND, and not versioned (ADR D2 of the M10 blueprint): the converted dataset
+# is 5.3 MB. Versioning it would make every clone of the repository pay for an artifact only
+# the eval uses. The small pair (`fixtures/v1`, 48 KB) stays versioned and provides the PR gate; this
+# one provides the external signal on request. Same format, same loader, a single code
+# path, so the smoke exercises what the real run exercises.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fixtures/nfcorpus"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-echo "baixando nfcorpus (BEIR)..."
+echo "downloading nfcorpus (BEIR)..."
 curl -fsSL -o "$TMP/nfcorpus.zip" "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nfcorpus.zip"
 unzip -qo "$TMP/nfcorpus.zip" -d "$TMP"
 mkdir -p "$DIR"
@@ -30,14 +30,14 @@ with (src/'queries.jsonl').open() as f:
     for line in f:
         d = json.loads(line)
         if d['_id'] in qrels: queries.append({"id": d['_id'], "question": d['text']})
-# gold orfao: reportado, nunca descartado em silencio
-orfaos = sum(1 for js in qrels.values() for k in list(js) if k not in corpus)
+# orphan gold: reported, never dropped silently
+orphans = sum(1 for js in qrels.values() for k in list(js) if k not in corpus)
 for js in qrels.values():
     for k in list(js):
         if k not in corpus: del js[k]
 for name, obj in (('corpus.json',corpus),('queries.json',queries),('qrels.json',qrels)):
     (dst/name).write_text(json.dumps(obj, ensure_ascii=False)+"\n")
-print(f"  corpus={len(corpus)} queries={len(queries)} gold={sum(len(v) for v in qrels.values())} orfaos_removidos={orfaos}")
+print(f"  corpus={len(corpus)} queries={len(queries)} gold={sum(len(v) for v in qrels.values())} orphans_removed={orphans}")
 PY
-echo "pronto: $DIR"
-echo "rode: LOOPRAG_EVAL_DATASET=nfcorpus pnpm --filter looprag-core eval:live"
+echo "done: $DIR"
+echo "run: LOOPRAG_EVAL_DATASET=nfcorpus pnpm --filter looprag-core eval:live"

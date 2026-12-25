@@ -13,7 +13,7 @@
  *    `assertTransition` from the state machine (#74 — shared with the in-memory
  *    store; tested in ingest-state-machine.test.ts).
  *
- * Slice-mínimo Document shape (T3.1) is a subset of the DB schema. Extra
+ * Minimal-slice Document shape (T3.1) is a subset of the DB schema. Extra
  * DB columns (current_step, external_id, size_bytes, page_count,
  * chunk_count, errors) receive defaults at INSERT and are ignored at
  * SELECT. The full surface lands when handlers in T4.2 + observability
@@ -48,7 +48,7 @@ import {
 const ID_PREFIX = 'doc_';
 
 /**
- * Convert a Drizzle row to the slice-mínimo Document shape. Status is cast
+ * Convert a Drizzle row to the minimal-slice Document shape. Status is cast
  * via type assertion — the lib schema stores `text` while the api layer
  * narrows to the 5-state `DocumentStatus` union (lib still 4-state per
  * T2.4 followup note; api-side superset is intentional per EC-3
@@ -79,7 +79,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
   return {
     async create(workspaceId: string, input: CreateDocumentInput): Promise<Document> {
       // F-db-7 absorbed: 9 fields explicitly supplied; 6 fields fall to
-      // DB defaults intentionally (slice-mínimo Document shape does not
+      // DB defaults intentionally (minimal-slice Document shape does not
       // surface them):
       //   - current_step: NULL (nullable; T3.3 checkpoints carry per-stage
       //     progress, current_step is a denormalised cache to be wired by

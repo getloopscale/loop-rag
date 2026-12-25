@@ -227,18 +227,18 @@ describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => 
   }
 
   /**
-   * Como `countingSpawn`, mas o fechamento é EXPLÍCITO — nenhum `setTimeout`.
+   * Like `countingSpawn`, but closing is EXPLICIT: no `setTimeout`.
    *
-   * ── Por que existe (#185) ──────────────────────────────────────────────────────────
-   * O `countingSpawn` fecha cada filho após 15 ms de relógio. Para N chamadas se
-   * sobreporem, as N precisam ser criadas dentro dessa janela — e sob carga (a lane cheia
-   * roda 133 arquivos) o event loop atrasa o suficiente para o primeiro timer disparar
-   * antes do último spawn. O `peak` então fica abaixo de N **sem que haja defeito algum**
-   * no código sob teste.
+   * ── Why it exists (#185) ───────────────────────────────────────────────────────────
+   * `countingSpawn` closes each child after 15 ms of wall clock. For N calls to
+   * overlap, all N must be created within that window, and under load (the full lane
+   * runs 133 files) the event loop lags enough for the first timer to fire
+   * before the last spawn. `peak` then ends up below N **without any defect at all**
+   * in the code under test.
    *
-   * Aqui nada fecha até `releaseAll()` ser chamado, então a sobreposição é garantida por
-   * construção em vez de por velocidade da máquina. A asserção continua a mesma; o que
-   * sai é a dependência de relógio.
+   * Here nothing closes until `releaseAll()` is called, so the overlap is guaranteed by
+   * construction instead of by machine speed. The assertion stays the same; what
+   * goes away is the clock dependency.
    */
   function manualSpawn(): {
     spawn: SpawnLike;
@@ -250,22 +250,22 @@ describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => 
     let peak = 0;
     let released = false;
     const children: FakeChild[] = [];
-    // Espera pelo EVENTO (o N-ésimo spawn), não por um número de ticks. Quantos ticks o
-    // sampler gasta antes de spawnar é detalhe de implementação dele; acoplar o teste a
-    // esse número é reintroduzir a fragilidade por outra porta.
-    let aguardando: { n: number; resolve: () => void } | null = null;
+    // Waits for the EVENT (the Nth spawn), not for a number of ticks. How many ticks the
+    // sampler spends before spawning is its implementation detail; coupling the test to
+    // that number reintroduces the fragility through another door.
+    let waiting: { n: number; resolve: () => void } | null = null;
     const spawn: SpawnLike = (_cmd, _args) => {
       inFlight++;
       peak = Math.max(peak, inFlight);
-      if (aguardando !== null && peak >= aguardando.n) {
-        aguardando.resolve();
-        aguardando = null;
+      if (waiting !== null && peak >= waiting.n) {
+        waiting.resolve();
+        waiting = null;
       }
       const child = new FakeChild();
       if (released) {
-        // Nasceu depois da liberação: fecha sozinho. Sem isto, um `sample()` que chegasse
-        // ao spawn tardiamente ficaria pendurado para sempre e o teste expiraria — foi
-        // exatamente o que aconteceu na primeira versão desta correção.
+        // Born after the release: closes on its own. Without this, a `sample()` that reached
+        // the spawn late would hang forever and the test would time out: that is
+        // exactly what happened in the first version of this fix.
         setImmediate(() => {
           inFlight--;
           child.emit('close', 0);
@@ -286,7 +286,7 @@ describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => 
       peak >= n
         ? Promise.resolve()
         : new Promise<void>((resolve) => {
-            aguardando = { n, resolve };
+            waiting = { n, resolve };
           });
     return { spawn, maxInFlight: () => peak, releaseAll, waitForSpawns };
   }
@@ -299,18 +299,18 @@ describe('createFfmpegFrameSampler — bounded ffmpeg concurrency (#82)', () => 
   });
 
   it('control — a wide gate lets all uploads run concurrently (proves the gate is what bounds it)', async () => {
-    // #185: usa `manualSpawn` porque o `countingSpawn` fecha por RELÓGIO (15 ms), e sob
-    // carga o primeiro timer dispara antes do último spawn — a falha era da máquina, não
-    // do código. Aqui nada fecha até `releaseAll()`, então a sobreposição é construída.
+    // #185: uses `manualSpawn` because `countingSpawn` closes by the CLOCK (15 ms), and under
+    // load the first timer fires before the last spawn: the failure came from the machine, not
+    // from the code. Here nothing closes until `releaseAll()`, so the overlap is constructed.
     const { spawn, maxInFlight, releaseAll, waitForSpawns } = manualSpawn();
     const sampler = createFfmpegFrameSampler({ spawn, semaphore: createSemaphore(10) });
 
     const running = Promise.all(
       Array.from({ length: 6 }, () => sampler.sample(Buffer.from('vid'))),
     );
-    // Espera os 6 chegarem ao spawn — nada fecha até `releaseAll()`, então se a porta larga
-    // de fato não bloqueia, os 6 chegam. Se ela bloquear (o defeito que este teste vigia),
-    // isto expira, e a expiração É a falha correta.
+    // Waits for the 6 to reach the spawn: nothing closes until `releaseAll()`, so if the wide gate
+    // really does not block, all 6 arrive. If it blocks (the defect this test watches for),
+    // this times out, and the timeout IS the correct failure.
     await waitForSpawns(6);
     const peakEnquantoTodosAbertos = maxInFlight();
     releaseAll();

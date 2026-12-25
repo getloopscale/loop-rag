@@ -68,6 +68,16 @@ describeIntegration('POST /v1/search', () => {
     });
   });
 
+  it('finds Portuguese and Spanish text, with or without accents, and asks for every word (#359)', async () => {
+    await addDocument({ id: 'pt', collection: 'c', name: 'a.md', text: ['As configurações do servidor de férias'] });
+    await addDocument({ id: 'es', collection: 'c', name: 'b.md', text: ['La política de vacaciones cambia en enero'] });
+
+    expect(ids(await search({ query: 'configuração do servidor' }))).toEqual(['pt']);
+    expect(ids(await search({ query: 'ferias' }))).toEqual(['pt']);
+    expect(ids(await search({ query: 'politica vacacion' }))).toEqual(['es']);
+    expect(ids(await search({ query: 'servidor vacaciones' }))).toEqual([]);
+  });
+
   it('lists a document once, with its best passage, and not again when its name has the words', async () => {
     await addDocument({ id: 'both', collection: 'c', name: 'refund.md', text: ['refund', 'refund'] });
     await addDocument({ id: 'text', collection: 'c', name: 'a.md', text: ['one refund among many other words', 'refund refund refund'] });
