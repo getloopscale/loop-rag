@@ -66,6 +66,9 @@ on:
       answer_model:
         description: Model that answers, to try one (empty for the default of the product)
         type: string
+      reasoning_effort:
+        description: Reasoning effort of the model that answers (empty for its default)
+        type: string
       system_prompt:
         description: System prompt of the answers, to try one (empty for the one of the product)
         type: string
@@ -236,6 +239,7 @@ jobs:
           LOOPRAG_EVAL_ANSWER_SET: ${{ inputs.answer_set }}
           LOOPRAG_EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           LOOPRAG_EVAL_ANSWER_MODEL: ${{ inputs.answer_model }}
+          LOOPRAG_EVAL_REASONING_EFFORT: ${{ inputs.reasoning_effort }}
           LOOPRAG_EVAL_SYSTEM_PROMPT: ${{ inputs.system_prompt }}
         run: pnpm --filter looprag-core eval:answers
 

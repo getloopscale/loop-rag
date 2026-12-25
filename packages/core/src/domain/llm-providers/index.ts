@@ -22,7 +22,7 @@ export { createStubLlmProvider } from './stub-llm-provider.js';
 export type { StubLlmProviderOptions } from './stub-llm-provider.js';
 
 // OpenAI provider (production)
-export { createOpenAILlmProvider } from './openai-llm-provider.js';
+export { createOpenAILlmProvider, OPENAI_DEFAULT_MODEL } from './openai-llm-provider.js';
 export type {
   OpenAILlmProviderOptions,
   OpenAIChatClient,

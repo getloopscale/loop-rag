@@ -59,14 +59,15 @@ function parseBinary(text: string): boolean | null {
 }
 
 /**
- * Parse the verdict of a reply that reasons first: the last `Verdict:`, or a last line such as
- * `Veredicto: no`, because a model that reasons in another language may translate the label.
+ * Parse the verdict of a reply that reasons first: the last `Verdict:`, also in Portuguese or
+ * Spanish, because a model that reasons in another language may translate the label. In any other
+ * language the label has to be alone on the last line.
  * Words of the reasoning never count, so a reply cut before its verdict has none. A model that
  * skips the format may still answer a lone "yes", or start with "no".
  */
 function parseVerdict(text: string): boolean | null {
   const m =
-    [...text.matchAll(/\bverdict\W*(yes|no)\b/gi)].at(-1) ??
+    [...text.matchAll(/\b(?:verdict|veredic?to)\W*(yes|no)\b/gi)].at(-1) ??
     /(?:^|\n)\W*\p{L}+\W*:\W*(yes|no)\W*$/iu.exec(text) ??
     /^\W*(yes(?=\W*$)|no\b)/i.exec(text);
   if (!m) return null;
@@ -127,12 +128,6 @@ function parseScore1to5(text: string): number | null {
   const m = /\b([1-5])\b/.exec(text);
   return m === null ? null : Number(m[1]);
 }
-
-/**
- * The OpenAI model of the groundedness check. `gpt-4o-mini`, the default of the provider, still
- * accepts answers that drop a condition of the rule. `eval:judge` compares models.
- */
-export const OPENAI_GROUNDEDNESS_MODEL = 'gpt-4.1-mini';
 
 export interface LlmGraderOptions {
   /** Model of the groundedness check. The default of the provider when omitted. */

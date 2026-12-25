@@ -11,7 +11,8 @@
  * `OPENAI_API_KEY`. Every run is paid.
  *
  * To try a change before making it, `LOOPRAG_EVAL_SYSTEM_PROMPT` and `LOOPRAG_EVAL_ANSWER_MODEL`
- * replace the prompt and the model of the answers. Such a run is not compared with the baseline.
+ * replace the prompt and the model of the answers, and `LOOPRAG_EVAL_REASONING_EFFORT` sets how much
+ * a reasoning model thinks. Such a run is not compared with the baseline.
  * `LOOPRAG_EVAL_ANSWER_SET=answers-holdout` asks other questions about other documents: use it to
  * confirm a change that was chosen with the first set, and do not tune with it.
  */
@@ -25,8 +26,8 @@ import type { Pool } from 'pg';
 
 import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '../src/domain/chunkers/index.js';
 import type { Embedder } from '../src/domain/embedders/index.js';
-import { createLlmGrader, OPENAI_GROUNDEDNESS_MODEL } from '../src/domain/graders/index.js';
-import type { LlmProvider } from '../src/domain/llm-providers/index.js';
+import { createLlmGrader } from '../src/domain/graders/index.js';
+import { OPENAI_DEFAULT_MODEL, type LlmProvider, type OpenAIChatClient } from '../src/domain/llm-providers/index.js';
 import { createTxtLoader } from '../src/domain/loaders/index.js';
 import { createAnswerPipeline } from '../src/domain/pipeline/index.js';
 import { createVectorRetriever } from '../src/domain/retrievers/index.js';
@@ -41,6 +42,7 @@ import {
   type AnswerCase,
   type AnswerReport,
 } from './answer-scores.js';
+import { measuredClient, renderCalls, type ModelCall } from './measured-client.js';
 
 /** The number of passages `POST /v1/answers` uses when the caller does not say. */
 const TOP_K = 5;
@@ -101,7 +103,7 @@ export function checkAnswerSet(set: AnswerSet): AnswerSet {
 
 /** The model that checks the claims: the one of the product, or one to try. */
 export function judgeModel(): string {
-  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_GROUNDEDNESS_MODEL;
+  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_DEFAULT_MODEL;
 }
 
 export interface AnswerEvalDeps {
@@ -301,12 +303,25 @@ async function main(): Promise<void> {
   const { createOpenAILlmProvider } = await import('../src/domain/llm-providers/index.js');
   const { withLlmTimeout } = await import('./with-llm-timeout.js');
 
+  const { default: OpenAI } = await import('openai');
+
+  const reasoningEffort = process.env['LOOPRAG_EVAL_REASONING_EFFORT'];
+  const calls = { answers: [] as ModelCall[], judge: [] as ModelCall[] };
+  const openai = new OpenAI({ apiKey }) as unknown as OpenAIChatClient;
   const triedJudge = process.env['LOOPRAG_EVAL_JUDGE_MODEL'];
   const pool = new pg.Pool({ connectionString: pgUri });
   try {
-    const judge = withLlmTimeout(createOpenAILlmProvider({ apiKey, ...(triedJudge ? { model: triedJudge } : {}) }), 60_000);
+    const judge = withLlmTimeout(createOpenAILlmProvider({
+        apiKey,
+        client: measuredClient(openai, calls.judge),
+        ...(triedJudge ? { model: triedJudge } : {}),
+      }), 60_000);
     const answers = withLlmTimeout(
-      createOpenAILlmProvider({ apiKey, ...(answerModel ? { model: answerModel } : {}) }),
+      createOpenAILlmProvider({
+        apiKey,
+        client: measuredClient(openai, calls.answers, reasoningEffort),
+        ...(answerModel ? { model: answerModel } : {}),
+      }),
       60_000,
     );
     const deps = {
@@ -328,7 +343,7 @@ async function main(): Promise<void> {
       languages: Object.fromEntries(answered.map(([language, list]) => [language, scoreAnswers(list, TOP_K)])),
     };
 
-    const text = renderReport(report, agreement, cases);
+    const text = `${renderReport(report, agreement, cases)}\n${renderCalls(calls)}`;
     process.stdout.write(text);
     if (outputDir) {
       mkdirSync(outputDir, { recursive: true });
@@ -337,7 +352,7 @@ async function main(): Promise<void> {
       writeJson(join(outputDir, 'cases.json'), cases);
     }
 
-    if (prompt || answerModel) return;
+    if (prompt || answerModel || reasoningEffort) return;
     if (!existsSync(baselinePath) || process.env['LOOPRAG_EVAL_UPDATE_BASELINE'] === '1') {
       writeJson(baselinePath, report);
       process.stderr.write(`wrote ${baselinePath}: commit it, or the next run has nothing to compare with\n`);

@@ -42,7 +42,7 @@ export interface SelectLlmProviderOptions {
 }
 
 /** Whether the environment selects Anthropic. Without its key the selection falls to OpenAI. */
-export function selectsAnthropic(env: NodeJS.ProcessEnv): boolean {
+function selectsAnthropic(env: NodeJS.ProcessEnv): boolean {
   return (env['LOOPRAG_LLM_PROVIDER'] ?? '').toLowerCase() === 'anthropic' && (env['ANTHROPIC_API_KEY'] ?? '').length > 0;
 }
 

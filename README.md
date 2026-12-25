@@ -464,7 +464,7 @@ const pipeline = createAnswerPipeline({
   chunker: createRecursiveCharacterChunker({ tokenizer, chunkSize: 512, chunkOverlap: 64 }),
   embedder,
   retriever: createVectorRetriever({ pool, embedder }),
-  llmProvider: createOpenAILlmProvider({ apiKey: process.env.OPENAI_API_KEY, model: 'gpt-4o-mini' }),
+  llmProvider: createOpenAILlmProvider({ apiKey: process.env.OPENAI_API_KEY, model: 'gpt-6-luna' }),
 });
 
 const hits = await pipeline.query('What is our refund window?');

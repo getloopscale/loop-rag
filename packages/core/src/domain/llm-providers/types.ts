@@ -16,7 +16,7 @@
 /** Per-call options for `generate()` — mirrors R1.3 EmbedOptions shape. */
 export interface GenerateOptions {
   /** Model identifier (provider-specific). When omitted, provider uses its
-   * default (e.g., `gpt-4o-mini` for OpenAI). */
+   * default (e.g., `gpt-6-luna` for OpenAI). */
   model?: string;
   /** Sampling temperature [0, 2]. When omitted, provider default applies. */
   temperature?: number;
