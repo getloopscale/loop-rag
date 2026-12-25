@@ -34,6 +34,7 @@ import { createPostgresDocumentsRepository } from '../src/server/store/documents
 import { createJsonLogger } from '../src/server/shared/logger.js';
 import { createIngestJobHandler, type IngestJobPayload } from '../src/worker.js';
 import { buildDefaultStageExecutor } from '../src/worker-stage-executor.js';
+import { OPENAI_DEFAULT_MODEL } from 'looprag-core/llm-providers';
 import { createGraphStore } from 'looprag-core/pipeline';
 
 import { writeEvidence, type ScenarioResult, type EvidencePayload } from './_helpers/evidence.js';
@@ -52,7 +53,7 @@ import { costUsd, percentile } from './pricing.js';
  * tokens = 0); a cost-attribution gap to close for the s004 answers scenario (expose
  * the model on the port OR thread it through). Embedding cost IS priced by the real
  * embedder's `.model`. */
-const DEFAULT_LLM_MODEL = 'gpt-4o-mini';
+const DEFAULT_LLM_MODEL = OPENAI_DEFAULT_MODEL;
 /** Bounded teardown for pg-boss stop (EC-1) — never let a wedged stop hang the runner. */
 const BOSS_STOP_TIMEOUT_MS = 5000;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

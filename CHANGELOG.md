@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - When the documents have no answer, the text says so in the language of the question: English, Portuguese or Spanish, and English for any other. Read `outcome` instead of comparing the English sentence, which only questions in English still get. `self_check` no longer grades such an answer, so it has no `confidence`. (#364)
 - When the search finds nothing, no model is called. (#364)
-- With OpenAI, `self_check` uses `gpt-4.1-mini` and writes its reasoning before the verdict, so the check costs more and takes longer than before. The model that answers is the same. (#400)
+- With OpenAI, `gpt-6-luna` writes the answers and checks them when `self_check` is on. OpenAI shuts down `gpt-4o-mini`, the model used so far, on January 14, 2027. In our tests the new one answered more questions correctly, and almost every sentence of its answers names its source. It more often says that it has no answer when the documents give a rule and leave out a fact that the question needs. To choose the model of the check, set `LOOPRAG_GRADER_MODEL`. (#408, #402)
+- `self_check` writes its reasoning before the verdict, so the check costs more and takes longer than before. (#400)
 - The keyword search returns the passages that have any word of the question, and the ones with more of them come first. A passage had to have every word, so most questions found nothing. Words in quotes still have to be together, and `-word` still leaves passages out. The `score` of a keyword result has a new scale, from 0 to 1. The hybrid search still counts only the passages that have every word. (#359)
 - The upgrade computes the search index of every stored passage again and locks the table of passages meanwhile, for about 2 ms per passage on our test machine. (#359)
 

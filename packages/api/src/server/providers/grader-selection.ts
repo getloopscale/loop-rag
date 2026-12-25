@@ -11,11 +11,9 @@
  * sets `self_check=true`; with the deterministic stub LLM provider it fail-softs
  * (the stub won't emit yes/no) — tests inject an explicit stub grader.
  */
-import { createLlmGrader, OPENAI_GROUNDEDNESS_MODEL } from 'looprag-core/graders';
+import { createLlmGrader } from 'looprag-core/graders';
 import type { Grader } from 'looprag-core/graders';
 import type { LlmProvider } from 'looprag-core/llm-providers';
-
-import { selectsAnthropic } from './llm-provider-selection.js';
 
 export interface SelectGraderOptions {
   /** Explicit Grader injection (test seam). Wins over the default. */
@@ -31,7 +29,6 @@ export function selectGrader(opts: SelectGraderOptions = {}): Grader | undefined
   if (opts.llmProvider === undefined) return undefined;
   const env = opts.env ?? process.env;
   // `||`: a chart renders an unset value as an empty string.
-  const groundednessModel =
-    env['LOOPRAG_GRADER_MODEL'] || (selectsAnthropic(env) ? undefined : OPENAI_GROUNDEDNESS_MODEL);
+  const groundednessModel = env['LOOPRAG_GRADER_MODEL'] || undefined;
   return createLlmGrader(opts.llmProvider, groundednessModel ? { groundednessModel } : {});
 }

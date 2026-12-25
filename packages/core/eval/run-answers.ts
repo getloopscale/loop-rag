@@ -26,8 +26,8 @@ import type { Pool } from 'pg';
 
 import { createRecursiveCharacterChunker, createTiktokenTokenizer } from '../src/domain/chunkers/index.js';
 import type { Embedder } from '../src/domain/embedders/index.js';
-import { createLlmGrader, OPENAI_GROUNDEDNESS_MODEL } from '../src/domain/graders/index.js';
-import type { LlmProvider, OpenAIChatClient } from '../src/domain/llm-providers/index.js';
+import { createLlmGrader } from '../src/domain/graders/index.js';
+import { OPENAI_DEFAULT_MODEL, type LlmProvider, type OpenAIChatClient } from '../src/domain/llm-providers/index.js';
 import { createTxtLoader } from '../src/domain/loaders/index.js';
 import { createAnswerPipeline } from '../src/domain/pipeline/index.js';
 import { createVectorRetriever } from '../src/domain/retrievers/index.js';
@@ -103,7 +103,7 @@ export function checkAnswerSet(set: AnswerSet): AnswerSet {
 
 /** The model that checks the claims: the one of the product, or one to try. */
 export function judgeModel(): string {
-  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_GROUNDEDNESS_MODEL;
+  return process.env['LOOPRAG_EVAL_JUDGE_MODEL'] || OPENAI_DEFAULT_MODEL;
 }
 
 export interface AnswerEvalDeps {

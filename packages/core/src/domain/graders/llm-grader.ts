@@ -128,12 +128,6 @@ function parseScore1to5(text: string): number | null {
   return m === null ? null : Number(m[1]);
 }
 
-/**
- * The OpenAI model of the groundedness check. `gpt-4o-mini`, the default of the provider, still
- * accepts answers that drop a condition of the rule. `eval:judge` compares models.
- */
-export const OPENAI_GROUNDEDNESS_MODEL = 'gpt-4.1-mini';
-
 export interface LlmGraderOptions {
   /** Model of the groundedness check. The default of the provider when omitted. */
   readonly groundednessModel?: string;

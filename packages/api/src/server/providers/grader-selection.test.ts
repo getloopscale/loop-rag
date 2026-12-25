@@ -25,11 +25,9 @@ describe('selectGrader (M0)', () => {
   });
 
   it.each([
-    ['gpt-4.1-mini on OpenAI', {}, 'gpt-4.1-mini'],
-    ['the default of the provider on Anthropic', { LOOPRAG_LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'k' }, undefined],
-    ['gpt-4.1-mini when the key of Anthropic is missing', { LOOPRAG_LLM_PROVIDER: 'anthropic' }, 'gpt-4.1-mini'],
+    ['the default of the provider', {}, undefined],
     ['the model of the deployment', { LOOPRAG_GRADER_MODEL: 'gpt-4o' }, 'gpt-4o'],
-    ['gpt-4.1-mini when the variable is empty', { LOOPRAG_GRADER_MODEL: '' }, 'gpt-4.1-mini'],
+    ['the default of the provider when the variable is empty', { LOOPRAG_GRADER_MODEL: '' }, undefined],
   ])('checks the answer with %s (#400)', async (_name, env, model) => {
     const models: unknown[] = [];
     const llmProvider: LlmProvider = {

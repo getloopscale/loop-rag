@@ -81,7 +81,7 @@ describe('createOpenAILlmProvider (R1.5 T1.3)', () => {
     ]);
   });
 
-  it('generate_uses_default_model_gpt_4o_mini', async () => {
+  it('generate_uses_the_default_model', async () => {
     const client = makeFakeClient(() => okResponse());
     const p = createOpenAILlmProvider({
       apiKey: 'sk-test',
@@ -89,7 +89,7 @@ describe('createOpenAILlmProvider (R1.5 T1.3)', () => {
     });
     await p.generate([{ role: 'user', content: 'x' }]);
     const args = client.chat.completions.create.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect(args['model']).toBe('gpt-4o-mini');
+    expect(args['model']).toBe('gpt-6-luna');
   });
 
   it('generate_propagates_AbortError_unwrapped', async () => {
