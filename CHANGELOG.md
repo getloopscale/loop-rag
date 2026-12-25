@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.0-rc.102] - 2026-12-25
+
 ### Added
 
 - Answers have an `outcome`: `answered`, or `no_evidence` when the documents have no answer to the question. In `/v1/answers/stream` it comes in the `done` event. The `ask` tool of the MCP server shows it with the closest passages. (#364)
@@ -21,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `self_check` writes its reasoning before the verdict, so the check costs more and takes longer than before. (#400)
 - The keyword search returns the passages that have any word of the question, and the ones with more of them come first. A passage had to have every word, so most questions found nothing. Words in quotes still have to be together, and `-word` still leaves passages out. The `score` of a keyword result has a new scale, from 0 to 1. The hybrid search still counts only the passages that have every word. (#359)
 - The upgrade computes the search index of every stored passage again and locks the table of passages meanwhile, for about 2 ms per passage on our test machine. (#359)
+- `looprag-contract`, `looprag` and `looprag-mcp` are at `0.2.0`, with `outcome` in the types and in the reply of the `ask` tool. (#364)
 
 ### Fixed
 
