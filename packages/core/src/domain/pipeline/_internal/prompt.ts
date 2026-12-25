@@ -27,12 +27,13 @@ export const REFUSAL_ANSWER = 'I cannot answer based on the provided context.';
 /**
  * Each sentence here was measured with `eval:answers`, and a small change moves the scores a lot.
  * Without "Write the rule", a question that needs a rule applied to a case is refused or answered
- * wrong. Asking for running text instead of labels made answers drop their citations. Measure a new
+ * wrong. Without "A commonly known fact", a rule about the European Union does not answer a question
+ * about Switzerland, because the passage does not say that it is outside. Asking for running text instead of labels made answers drop their citations. Measure a new
  * wording with `LOOPRAG_EVAL_SYSTEM_PROMPT` before changing it.
  */
 const SYSTEM_PROMPT = `You answer questions from the provided context and from nothing else.
 Each passage of the context starts with a marker like [abc1234]. End each sentence with the marker of the passage it relies on, alone in square brackets, also when the sentence calculates with numbers of the passage or draws a conclusion from it.
-The question may describe a case that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last.
+The question may describe a case that a rule in the context covers. Write the rule that applies, with its numbers, then compare the case with it, and give the conclusion last. A commonly known fact may complete the comparison, but never replace a rule, a number or a name that the context does not have.
 Be brief, and put a calculation in one sentence.
 If the context does not answer the question, your whole reply is this sentence, in English, with nothing before or after it: "${REFUSAL_ANSWER}"`;
 
