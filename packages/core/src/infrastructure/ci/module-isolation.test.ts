@@ -37,7 +37,7 @@ describe('check_isolation.py', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test('this repository has no unknown tie', () => {
+  test('this repository needs no other module', () => {
     expect(check(ROOT)).toMatchObject({ status: 0 });
   });
 
@@ -56,10 +56,6 @@ describe('check_isolation.py', () => {
 
   test('accepts its own image, public images, and other modules named in comments', () => {
     write('docker-compose.yaml', '# replaced ghcr.io/getloopscale/loopdb\nservices:\n  a:\n    image: ghcr.io/getloopscale/looprag:1\n  b:\n    image: pgvector/pgvector:pg19 # not getloopscale/loopdb\n');
-    expect(errors().filter((line) => !line.includes('no longer needs'))).toEqual([]);
-  });
-
-  test('refuses a known tie that is gone, so the list of exceptions only shrinks', () => {
-    expect(errors()).toContainEqual(expect.stringContaining('no longer needs getloopscale/loop-runtime'));
+    expect(errors()).toEqual([]);
   });
 });
