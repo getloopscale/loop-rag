@@ -265,7 +265,7 @@ describe('fileToChunks docling hi_res backend (ROADMAP-v3 M4 — opt-in tier-2)'
     ],
   };
   const stubTextLoader = (text: string): Loader => ({
-    // eslint-disable-next-line @typescript-eslint/require-await
+     
     async *load(): AsyncIterable<LoadedChunk> {
       yield { text, meta: { sourceUri: 'memory://buffer', chunkIndex: 0 } };
     },

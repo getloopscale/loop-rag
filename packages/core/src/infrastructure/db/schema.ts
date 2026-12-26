@@ -305,6 +305,16 @@ export const document_contents = pgTable(
     content: text('content').notNull(),
     /** The JSON of the passages a file loader produced, when the text alone would lose their type. */
     loaded_chunks: text('loaded_chunks'),
+    /**
+     * The rest of a version of a wiki page (#344): its name, its frontmatter and who wrote it. Null
+     * in the versions from before they were recorded.
+     */
+    name: text('name'),
+    okf: jsonb('okf'),
+    author_kind: text('author_kind'),
+    author_id: text('author_id'),
+    /** When the run of close saves that wrote this version began. Null when no save may absorb it. */
+    editing_since: timestamp('editing_since', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
@@ -314,6 +324,11 @@ export const document_contents = pgTable(
       columns: [table.workspace_id, table.document_id],
       foreignColumns: [documents.workspace_id, documents.id],
     }).onDelete('cascade'),
+    authorComplete: check(
+      'document_contents_author',
+      // Without the name of the table: PostgreSQL refuses it in a check of a partitioned one.
+      sql`(author_kind IS NULL AND author_id IS NULL) OR (author_kind IN ('user', 'api_key', 'agent') AND author_id IS NOT NULL)`,
+    ),
   }),
 );
 

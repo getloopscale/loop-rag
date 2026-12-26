@@ -1,0 +1,28 @@
+/** Who a request comes from, for what keeps a record of it. */
+import type { Context } from 'hono';
+
+import { peekPrincipal } from '../middleware/auth.js';
+import type { Author } from '../store/page-versions.js';
+
+import { ACT_FOR_USER_SCOPE } from './scope-hierarchy.js';
+
+/** The person a platform credential acts for. The LoopScale edge removes it from client requests. */
+export const USER_HEADER = 'x-loopscale-user-id';
+
+/**
+ * The person the request is for. Only a credential the platform minted for it may name one: for any
+ * other the header is ignored, or a caller could pass for whoever it wants.
+ */
+export function actingUser(c: Context): string | undefined {
+  const user = c.req.header(USER_HEADER)?.trim();
+  return user && peekPrincipal(c)?.scopes.includes(ACT_FOR_USER_SCOPE) ? user : undefined;
+}
+
+/** Undefined when the credential names nobody, as in local development. */
+export function requestAuthor(c: Context): Author | undefined {
+  const principal = peekPrincipal(c);
+  if (principal?.agentId !== undefined) return { kind: 'agent', id: principal.agentId };
+  const user = actingUser(c);
+  if (user !== undefined) return { kind: 'user', id: user };
+  return principal?.keyId === undefined ? undefined : { kind: 'api_key', id: principal.keyId };
+}

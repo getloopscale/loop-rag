@@ -42,6 +42,7 @@ export function createMcpTenantBinder(deps: McpTenantBinderDeps): (identity: Tok
       userId: null,
       role: 'member',
       scopes: [...RAG_DATA_SCOPES],
+      agentId: identity.subject,
     };
     const handle = deps.registry.issue(principal);
     return {

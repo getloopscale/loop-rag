@@ -51,6 +51,7 @@ import {
   type UpdateDocumentInput,
   type UpdateIfUnchangedOutcome,
 } from './documents-store.js';
+import { continuesEdit, type Author } from './page-versions.js';
 
 const ID_PREFIX = 'doc_';
 
@@ -108,11 +109,22 @@ const CURRENT_TEXT = and(
 const jobIdOf = (metadata: Readonly<Record<string, unknown>>): string | null =>
   typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
 
-/** Stores the text `metadata` carries as the text of the version `row` is at. */
+interface TextWrite {
+  /** The document before the write. Absent when the write creates it. */
+  readonly previous?: Document;
+  readonly author?: Author | undefined;
+  readonly separate_version?: boolean | undefined;
+}
+
+/**
+ * Stores the text `metadata` carries as the text of the version `row` is at. A wiki page keeps the
+ * versions before it. Any other document keeps only this one.
+ */
 async function writeText(
-  tx: Pick<NodePgDatabase, 'insert' | 'delete'>,
+  tx: Pick<NodePgDatabase, 'select' | 'insert' | 'delete'>,
   row: DocumentRow,
   metadata: Readonly<Record<string, unknown>>,
+  { previous, author, separate_version: separate = false }: TextWrite,
 ): Promise<void> {
   const ofDocument = and(eq(contents.workspace_id, row.workspace_id), eq(contents.document_id, row.id));
   const content = metadata['raw_content'];
@@ -122,11 +134,67 @@ async function writeText(
   }
   const loadedChunks = metadata['loaded_chunks'];
   const text = { content, loaded_chunks: typeof loadedChunks === 'string' ? loadedChunks : null };
+  const key = { workspace_id: row.workspace_id, document_id: row.id };
+  const target = [contents.workspace_id, contents.document_id, contents.version];
+  if (row.source_type !== 'wiki') {
+    await tx
+      .insert(contents)
+      .values({ ...key, version: row.version, ...text })
+      .onConflictDoUpdate({ target, set: text });
+    await tx.delete(contents).where(and(ofDocument, ne(contents.version, row.version)));
+    return;
+  }
+
+  let editingSince: Date | null = null;
+  if (previous !== undefined && previous.version !== row.version) {
+    const ofPrevious = and(ofDocument, eq(contents.version, previous.version));
+    const [run] = await tx
+      .select({
+        author_kind: contents.author_kind,
+        author_id: contents.author_id,
+        editing_since: contents.editing_since,
+      })
+      .from(contents)
+      .where(ofPrevious);
+    if (run === undefined) await keepUnrecordedVersion(tx, previous);
+    const continued =
+      run !== undefined &&
+      continuesEdit({ author: toAuthor(run), editing_since: run.editing_since }, author ?? null, row.updated_at);
+    if (continued && !separate) await tx.delete(contents).where(ofPrevious);
+    if (!separate) editingSince = continued ? run.editing_since : row.updated_at;
+  }
+  const version = {
+    ...text,
+    name: row.name,
+    okf: metadata['okf'] ?? null,
+    author_kind: author?.kind ?? null,
+    author_id: author?.id ?? null,
+    editing_since: editingSince,
+  };
   await tx
     .insert(contents)
-    .values({ workspace_id: row.workspace_id, document_id: row.id, version: row.version, ...text })
-    .onConflictDoUpdate({ target: [contents.workspace_id, contents.document_id, contents.version], set: text });
-  await tx.delete(contents).where(and(ofDocument, ne(contents.version, row.version)));
+    .values({ ...key, version: row.version, ...version })
+    .onConflictDoUpdate({ target, set: previous?.version === row.version ? text : version });
+}
+
+const toAuthor = (row: { author_kind: string | null; author_id: string | null }): Author | null =>
+  row.author_kind === null || row.author_id === null
+    ? null
+    : { kind: row.author_kind as Author['kind'], id: row.author_id };
+
+/** The text a page had before it was edited for the first time on this release: only `metadata` has it. */
+async function keepUnrecordedVersion(tx: Pick<NodePgDatabase, 'insert'>, page: Document): Promise<void> {
+  const content = page.metadata['raw_content'];
+  if (typeof content !== 'string') return;
+  await tx.insert(contents).values({
+    workspace_id: page.workspace_id,
+    document_id: page.id,
+    version: page.version,
+    content,
+    name: page.name,
+    okf: page.metadata['okf'] ?? null,
+    created_at: new Date(page.updated_at),
+  });
 }
 
 export function createPostgresDocumentsRepository(pool: Pool): DocumentsRepository {
@@ -165,7 +233,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
   };
 
   const applyUpdate = async (
-    tx: Pick<NodePgDatabase, 'update' | 'insert' | 'delete'>,
+    tx: Pick<NodePgDatabase, 'select' | 'update' | 'insert' | 'delete'>,
     existing: Document,
     input: UpdateDocumentInput,
   ): Promise<Document | undefined> => {
@@ -185,7 +253,13 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       .returning();
     if (updated === undefined) return undefined;
     // Only these two can change the text. A change of status leaves it where it is.
-    if (input.metadata !== undefined || input.bump_version === true) await writeText(tx, updated, metadata);
+    if (input.metadata !== undefined || input.bump_version === true) {
+      await writeText(tx, updated, metadata, {
+        previous: existing,
+        author: input.author,
+        separate_version: input.separate_version,
+      });
+    }
     return _mapRow(updated);
   };
 
@@ -248,7 +322,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         if (row === undefined) {
           throw new Error('PostgresDocumentsRepository.create: INSERT returned no row');
         }
-        await writeText(tx, row, metadata);
+        await writeText(tx, row, metadata, { author: input.author });
         return _mapRow(row);
       });
     },
@@ -500,7 +574,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
           .returning();
         if (updated === undefined) return undefined;
-        await writeText(tx, updated, metadata);
+        await writeText(tx, updated, metadata, { previous: existing, author: input.author });
         return _mapRow(updated);
       });
     },
