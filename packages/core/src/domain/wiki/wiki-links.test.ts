@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveWikiLinks } from './wiki-links.js';
+import { parseWikilinks } from './wikilink-parser.js';
 
 /** Pages whose id is their name, and the links and missing targets as `from > to`. */
 function resolved(pages: Record<string, string>) {
   const { links, missing } = resolveWikiLinks(
-    Object.entries(pages).map(([name, content]) => ({ id: name, name, content })),
+    Object.entries(pages).map(([name, content]) => ({ id: name, name, links: parseWikilinks(content) })),
   );
   return {
     links: links.map((l) => `${l.from} > ${l.to}`),

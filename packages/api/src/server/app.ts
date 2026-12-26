@@ -700,7 +700,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   if (options.documentsDnsResolver !== undefined) {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
-  registerDocumentsRoutes(app, docsDeps);
+  const wikiPages = options.pool === undefined ? undefined : createWikiPagesReader(options.pool);
+  registerDocumentsRoutes(app, { ...docsDeps, wikiPages });
   registerTrashRoutes(app, {
     ...docsDeps,
     trash,
@@ -819,11 +820,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   registerAnalyticsRoutes(app, { analyticsSink });
 
   // The map of links reads the pages from PG, so it is mounted ONLY when a pool exists.
-  if (options.pool !== undefined) {
-    registerGraphRoutes(app, {
-      pages: createWikiPagesReader(options.pool),
-      collections: collectionsRepo,
-    });
+  if (options.pool !== undefined && wikiPages !== undefined) {
+    registerGraphRoutes(app, { pages: wikiPages, collections: collectionsRepo });
     registerSearchRoutes(app, createWorkspaceSearch(options.pool));
   }
 

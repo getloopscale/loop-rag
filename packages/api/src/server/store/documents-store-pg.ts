@@ -27,6 +27,7 @@
 import { createId } from '@paralleldrive/cuid2';
 import { and, asc, count, eq, getTableColumns, isNull, ne, type SQL, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { parseWikilinks } from 'looprag-core/pipeline';
 import {
   collections,
   document_contents as contents,
@@ -168,8 +169,9 @@ async function writeText(
     if (continued && !separate) await tx.delete(contents).where(ofPrevious);
     if (!separate) editingSince = continued ? run.editing_since : row.updated_at;
   }
+  const pageText = { ...text, links: parseWikilinks(content) };
   const version = {
-    ...text,
+    ...pageText,
     name: row.name,
     okf: metadata['okf'] ?? null,
     author_kind: author?.kind ?? null,
@@ -179,7 +181,7 @@ async function writeText(
   await tx
     .insert(contents)
     .values({ ...key, version: row.version, ...version })
-    .onConflictDoUpdate({ target, set: previous?.version === row.version ? text : version });
+    .onConflictDoUpdate({ target, set: previous?.version === row.version ? pageText : version });
 }
 
 const toAuthor = (row: { author_kind: string | null; author_id: string | null }): Author | null =>

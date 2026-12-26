@@ -328,6 +328,12 @@ export const document_contents = pgTable(
     author_id: text('author_id'),
     /** When the run of close saves that wrote this version began. Null when no save may absorb it. */
     editing_since: timestamp('editing_since', { withTimezone: true }),
+    /**
+     * The links of a wiki page as it writes them (`WikiLink[]`), so that the map does not read the
+     * text. Where each one leads depends on the other pages and is worked out on each read. Null in
+     * the texts from before they were stored.
+     */
+    links: jsonb('links'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
