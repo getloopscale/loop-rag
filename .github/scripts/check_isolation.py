@@ -20,12 +20,6 @@ REFERENCE = re.compile(r"^\s*(?:-\s*)?(?:uses|image|FROM)\b[:\s]", re.IGNORECASE
 MODULE_PACKAGE = re.compile(r"^(?:@(?:get)?loopscale/.+|loop[a-z][a-z0-9-]*)$")
 DEPENDENCIES = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 
-# Ties that still exist, each with the issue that removes it. An entry that no longer matches fails
-# the check, so the list only gets shorter.
-KNOWN = {
-    (".github/workflows/publish.yml", "getloopscale/loop-runtime"): "#418",
-}
-
 
 def reference_files(root):
     for pattern in (".github/**/*.yml", ".github/**/*.yaml", "**/Dockerfile*", "**/*compose*.y*ml"):
@@ -56,16 +50,10 @@ def ties(root):
 
 
 def main(root):
-    found = set(ties(root))
-    new = sorted(found - KNOWN.keys())
-    gone = sorted(KNOWN.keys() - found)
-    for path, module in new:
+    found = sorted(set(ties(root)))
+    for path, module in found:
         print(f"::error file={path}::{path} needs {module}. LoopRag has to run without other LoopScale modules.")
-    for path, module in gone:
-        print(f"::error file={path}::{path} no longer needs {module}. Remove it from KNOWN in check_isolation.py.")
-    for path, module in sorted(found & KNOWN.keys()):
-        print(f"known: {path} needs {module}, see {KNOWN[(path, module)]}")
-    return 1 if new or gone else 0
+    return 1 if found else 0
 
 
 if __name__ == "__main__":
