@@ -7,7 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /v1/documents` and `GET /v1/wiki/pages` return `next_cursor`. Send it back as `cursor` to get the next page; it is `null` on the last one. In the SDK, iterating over `client.documents.list()` now goes through every document instead of stopping at the first page. (#348)
+
+### Changed
+
+- **Breaking:** the items of `GET /v1/documents` no longer have the text of the document (`raw_content` and `loaded_chunks` in `metadata`). Read it with `GET /v1/documents/{id}`. (#348)
+- The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
+
 ### Fixed
+
+- Listing documents reads only the page that was asked for. The service loaded every document of the workspace or collection, with its text, to return one page. (#348)
 
 - The map of links (`GET /v1/collections/{id}/graph`) shows the pages as they are now. A link that was removed, and a page that was deleted or renamed, stayed on it. Spaces that already exist are right after the upgrade, with nothing to save again. (#415)
 - A relative link such as `[Travel](travel.md)` or `[Hours](../support/hours.md)` leads to the page in that folder, on the map and in `/v1/wiki/drift`. Only the file name counted, so the map had a page that does not exist. `[[name]]` also finds a page in another folder, and links inside code are not counted. (#415)

@@ -43,6 +43,8 @@ function makeRepos() {
     create: vi.fn<DocumentsRepository['create']>(),
     get: vi.fn<DocumentsRepository['get']>(),
     list: vi.fn<DocumentsRepository['list']>(),
+    listPage: vi.fn<DocumentsRepository['listPage']>(),
+    count: vi.fn<DocumentsRepository['count']>(),
     update: vi.fn<DocumentsRepository['update']>(() => Promise.resolve(makeDoc())),
     updateIfUnchanged: vi.fn<DocumentsRepository['updateIfUnchanged']>(() =>
       Promise.resolve({ outcome: 'updated', document: makeDoc() }),

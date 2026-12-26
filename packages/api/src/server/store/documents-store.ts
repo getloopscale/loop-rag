@@ -17,7 +17,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
-import { replaceCallerMetadata } from './document-metadata.js';
+import { replaceCallerMetadata, withoutText } from './document-metadata.js';
 
 const ID_PREFIX = 'doc_';
 
@@ -104,6 +104,65 @@ export interface ListDocumentsOptions {
   readonly collection_id?: string;
 }
 
+/** Where a page of a list starts: right after this document, in order of creation. */
+export interface DocumentCursor {
+  /** ISO time as the store keeps it. PostgreSQL has microseconds, which a Date would lose. */
+  readonly created_at: string;
+  readonly id: string;
+}
+
+export interface DocumentPageOptions extends ListDocumentsOptions {
+  readonly source_type?: Document['source_type'];
+  readonly name?: string;
+  readonly limit: number;
+  /** Ignored when `after` is given. */
+  readonly offset?: number;
+  readonly after?: DocumentCursor;
+}
+
+export interface DocumentPage {
+  /** Without the text of the documents (#348). */
+  readonly items: Document[];
+  /** Null when there is nothing after this page. */
+  readonly next_cursor: string | null;
+}
+
+const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,6}Z$/;
+
+export function encodeDocumentCursor(cursor: DocumentCursor): string {
+  return Buffer.from(JSON.stringify([cursor.created_at, cursor.id])).toString('base64url');
+}
+
+/** Undefined when the text is not a cursor this server made. */
+export function decodeDocumentCursor(encoded: string): DocumentCursor | undefined {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [createdAt, id] = value as unknown[];
+    if (typeof createdAt !== 'string' || typeof id !== 'string') return undefined;
+    if (!CURSOR_TIME.test(createdAt) || Number.isNaN(Date.parse(createdAt))) return undefined;
+    return { created_at: createdAt, id };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A page out of `rows`, which hold one row more than the page when something follows it. */
+export function toDocumentPage(
+  rows: readonly { readonly document: Document; readonly created_at: string }[],
+  limit: number,
+): DocumentPage {
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map(({ document }) => ({ ...document, metadata: withoutText(document.metadata) })),
+    next_cursor:
+      rows.length > limit && last !== undefined
+        ? encodeDocumentCursor({ created_at: last.created_at, id: last.document.id })
+        : null,
+  };
+}
+
 /** Issue #71 — result of an optimistic compare-and-set update. */
 export type UpdateIfUnchangedOutcome =
   | { readonly outcome: 'updated'; readonly document: Document }
@@ -139,7 +198,11 @@ export function isExpectedState(
 export interface DocumentsRepository {
   create(workspaceId: string, input: CreateDocumentInput): Promise<Document>;
   get(workspaceId: string, id: string): Promise<Document | undefined>;
+  /** Every document with its text. For work that needs the text of all of them, never for a list. */
   list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]>;
+  /** One page in order of creation, without the text. */
+  listPage(workspaceId: string, opts: DocumentPageOptions): Promise<DocumentPage>;
+  count(workspaceId: string, opts?: ListDocumentsOptions): Promise<number>;
   update(
     workspaceId: string,
     id: string,
@@ -255,6 +318,10 @@ function applyUpdate(existing: Document, input: UpdateDocumentInput): Document {
   };
 }
 
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /** Find first doc in store matching a predicate (CC extraction — T0.1/T1.3). */
 function findByPredicate(
   store: Map<string, Document>,
@@ -310,6 +377,37 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
       );
       return Promise.resolve(sorted);
+    },
+    listPage(workspaceId, opts) {
+      const { after } = opts;
+      const matching = Array.from(store.values())
+        .filter(
+          (d) =>
+            d.workspace_id === workspaceId &&
+            (opts.collection_id === undefined || d.collection_id === opts.collection_id) &&
+            (opts.source_type === undefined || d.source_type === opts.source_type) &&
+            (opts.name === undefined || d.name === opts.name),
+        )
+        .sort((a, b) => compareText(a.created_at, b.created_at) || compareText(a.id, b.id))
+        .filter(
+          (d) =>
+            after === undefined ||
+            (compareText(d.created_at, after.created_at) || compareText(d.id, after.id)) > 0,
+        );
+      const start = after === undefined ? (opts.offset ?? 0) : 0;
+      const rows = matching
+        .slice(start, start + opts.limit + 1)
+        .map((document) => ({ document, created_at: document.created_at }));
+      return Promise.resolve(toDocumentPage(rows, opts.limit));
+    },
+    count(workspaceId, opts) {
+      return Promise.resolve(
+        Array.from(store.values()).filter(
+          (d) =>
+            d.workspace_id === workspaceId &&
+            (opts?.collection_id === undefined || d.collection_id === opts.collection_id),
+        ).length,
+      );
     },
     update(workspaceId, id, input) {
       const existing = owned(workspaceId, id);

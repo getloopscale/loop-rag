@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import {
   parseOkfFrontmatter,
   buildOkfWikiPages,
@@ -46,7 +47,13 @@ import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
 import { JOB_NAMES } from '../queue/queue.js';
 import { sha256 } from '../shared/sha256-hash.js';
 import { changedReservedKeys } from '../store/document-metadata.js';
-import type { CreateDocumentInput } from '../store/documents-store.js';
+import {
+  decodeDocumentCursor,
+  type CreateDocumentInput,
+  type Document,
+  type DocumentCursor,
+  type DocumentsRepository,
+} from '../store/documents-store.js';
 import {
   assertPublicUrlPinned,
   UrlSafetyError,
@@ -116,6 +123,39 @@ const PatchDocumentSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
+/** Rows per query when a route needs every page of a wiki. */
+const WIKI_PAGES_PER_QUERY = 1000;
+
+/** Every wiki page of a collection, without the text. */
+async function listAllWikiPages(
+  repository: Pick<DocumentsRepository, 'listPage'>,
+  workspaceId: string,
+  collectionId: string,
+): Promise<Document[]> {
+  const pages: Document[] = [];
+  let after: DocumentCursor | undefined;
+  do {
+    const page = await repository.listPage(workspaceId, {
+      collection_id: collectionId,
+      source_type: 'wiki',
+      limit: WIKI_PAGES_PER_QUERY,
+      ...(after === undefined ? {} : { after }),
+    });
+    pages.push(...page.items);
+    after = page.next_cursor === null ? undefined : decodeDocumentCursor(page.next_cursor);
+  } while (after !== undefined);
+  return pages;
+}
+
+function parseDocumentCursor(raw: string | undefined): DocumentCursor | 'invalid' | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  return decodeDocumentCursor(raw) ?? 'invalid';
+}
+
+function invalidCursor(c: Context): Response {
+  return c.json({ error: 'invalid_cursor', detail: 'send the next_cursor of the previous page' }, 400);
+}
+
 export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesDeps): void {
   for (const def of documentsRouteDefs) app.openAPIRegistry.registerPath(def);
 
@@ -169,10 +209,21 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     if (typeof collectionId !== 'string' || collectionId === '') {
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
-    const docs = await deps.repository.list(getPrincipal(c).workspaceId, { collection_id: collectionId });
-    const items = docs
-      .filter((d) => d.source_type === 'wiki')
-      .map((d) => {
+    const workspaceId = getPrincipal(c).workspaceId;
+    const after = parseDocumentCursor(c.req.query('cursor'));
+    if (after === 'invalid') return invalidCursor(c);
+    // Without a limit the answer has every page, which is what clients older than the cursor expect.
+    const limitRaw = c.req.query('limit');
+    const page =
+      limitRaw === undefined && after === undefined
+        ? { items: await listAllWikiPages(deps.repository, workspaceId, collectionId), next_cursor: null }
+        : await deps.repository.listPage(workspaceId, {
+            collection_id: collectionId,
+            source_type: 'wiki',
+            limit: parseOffsetPagination(limitRaw, undefined).limit,
+            ...(after === undefined ? {} : { after }),
+          });
+    const items = page.items.map((d) => {
         // M24 — surface the OKF type + tags so the wiki list is filterable/browsable.
         const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
         const okfObj = okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : undefined;
@@ -188,7 +239,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
           tags,
         };
       });
-    return c.json({ items }, 200);
+    return c.json({ items, next_cursor: page.next_cursor }, 200);
   });
 
   app.get('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:read'), async (c) => {
@@ -346,8 +397,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const ws = getPrincipal(c).workspaceId;
-    const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
-      (d) => d.source_type === 'wiki' && d.name !== 'log.md' && d.name !== 'index.md',
+    const docs = (await listAllWikiPages(deps.repository, ws, collectionId)).filter(
+      (d) => d.name !== 'log.md' && d.name !== 'index.md',
     );
     const pages = docs.map((d) => {
       const okf = (d.metadata as Record<string, unknown> | undefined)?.['okf'];
@@ -371,7 +422,8 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       return c.json({ error: 'invalid_collection_id' }, 422);
     }
     const ws = getPrincipal(c).workspaceId;
-    const logDoc = (await deps.repository.list(ws, { collection_id: collectionId })).find((d) => d.name === 'log.md');
+    const [found] = (await deps.repository.listPage(ws, { collection_id: collectionId, name: 'log.md', limit: 1 })).items;
+    const logDoc = found === undefined ? undefined : await deps.repository.get(ws, found.id);
     const rc = (logDoc?.metadata as Record<string, unknown> | undefined)?.['raw_content'];
     return c.json({ markdown: typeof rc === 'string' ? rc : '' }, 200);
   });
@@ -585,14 +637,16 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.get('/v1/documents', requireScopeOnPrincipal('rag:read'), async (c) => {
     const collectionId = c.req.query('collection_id');
     const { limit, offset } = parseOffsetPagination(c.req.query('limit'), c.req.query('offset'));
-    const items = await deps.repository.list(
-      getPrincipal(c).workspaceId,
-      collectionId === undefined ? undefined : { collection_id: collectionId },
-    );
-    const total = items.length;
-    const paginated = items.slice(offset, offset + limit);
+    const after = parseDocumentCursor(c.req.query('cursor'));
+    if (after === 'invalid') return invalidCursor(c);
+    const workspaceId = getPrincipal(c).workspaceId;
+    const scope = collectionId === undefined ? {} : { collection_id: collectionId };
+    const [page, total] = await Promise.all([
+      deps.repository.listPage(workspaceId, { ...scope, limit, offset, ...(after === undefined ? {} : { after }) }),
+      deps.repository.count(workspaceId, scope),
+    ]);
     c.header('X-Total-Count', String(total));
-    return c.json({ items: paginated }, 200);
+    return c.json(page, 200);
   });
 
   app.get('/v1/documents/:id', requireScopeOnPrincipal('rag:read'), async (c) => {

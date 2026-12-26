@@ -46,8 +46,8 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'get', path: '/v1/documents', security: SEC, tags: ['documents'],
-    request: { query: oz.object({ collection_id: oz.string().optional(), limit: oz.string().optional(), offset: oz.string().optional() }) },
-    responses: { 200: { description: 'List of documents', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc) }) } } } },
+    request: { query: oz.object({ collection_id: oz.string().optional(), limit: oz.string().optional(), offset: oz.string().optional(), cursor: oz.string().optional() }) },
+    responses: { 200: { description: 'A page of documents, without their text', content: { 'application/json': { schema: oz.object({ items: oz.array(oDoc), next_cursor: oz.string().nullable() }) } } }, 400: jsonErr('Invalid cursor') },
   }),
   createRoute({
     method: 'get', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
