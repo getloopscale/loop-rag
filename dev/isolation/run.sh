@@ -33,8 +33,9 @@ compose build migrate
 compose run --rm journey
 
 # A worker that stops working has to show it, and a worker that comes back too (#420).
+# The signal goes to every process: process 1 is tsx, and the worker is a child of it.
 worker_becomes healthy 60
-compose kill -s SIGSTOP worker
+compose exec -T worker sh -c 'kill -STOP -1'
 worker_becomes unhealthy 90
-compose kill -s SIGCONT worker
+compose exec -T worker sh -c 'kill -CONT -1'
 worker_becomes healthy 60
