@@ -1,12 +1,21 @@
 /** Paging of the document lists, on the in-memory store. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 async function setup(documents: number) {
   const documentsRepository = createInMemoryDocumentsRepository();
   for (let n = 0; n < documents; n++) {
+    // Documents of the same millisecond are ordered by id, which is random.
+    vi.setSystemTime(Date.UTC(2026, 11, 1) + n);
     await documentsRepository.create('default', {
       collection_id: 'col_a',
       name: `${n}.md`,
