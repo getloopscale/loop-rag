@@ -17,5 +17,24 @@ finish() {
 }
 trap finish EXIT
 
+worker_becomes() {
+  local wanted=$1 limit=$2 started=$SECONDS state
+  while state=$(docker inspect --format '{{.State.Health.Status}}' "$(compose ps -q worker)"); [ "$state" != "$wanted" ]; do
+    if [ $((SECONDS - started)) -ge "$limit" ]; then
+      echo "the worker is still ${state} after ${limit} s, expected ${wanted}" >&2
+      return 1
+    fi
+    sleep 1
+  done
+  echo "ok  the worker is ${wanted} ($((SECONDS - started)) s)"
+}
+
 compose build migrate
 compose run --rm journey
+
+# A worker that stops working has to show it, and a worker that comes back too (#420).
+worker_becomes healthy 60
+compose kill -s SIGSTOP worker
+worker_becomes unhealthy 90
+compose kill -s SIGCONT worker
+worker_becomes healthy 60
