@@ -230,10 +230,14 @@ export const documents = pgTable(
      * metadata-only on PG ≥ 11 (non-volatile default, no table rewrite).
      */
     version: integer('version').notNull().default(1),
+    /** The ingest job that owns the row. Null after a new text, until its job is enqueued (#343). */
+    ingest_job_id: text('ingest_job_id'),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    /** The key `document_contents` points at, so that a text stays in the workspace of its document. */
+    workspaceIdUnique: unique('documents_workspace_id_id_unique').on(table.workspace_id, table.id),
     /**
      * The order of the lists (#348). The one by collection carries the workspace too: with one
      * index for each, the planner combines both and sorts every document of the collection. It
@@ -281,6 +285,34 @@ export const documents = pgTable(
       name: 'documents_workspace_collection_fk',
       columns: [table.workspace_id, table.collection_id],
       foreignColumns: [collections.workspace_id, collections.id],
+    }).onDelete('cascade'),
+  }),
+);
+
+/**
+ * The text of a document, one row per version, apart from the fields of the document (#343). A list
+ * or a change of status does not read or rewrite it.
+ *
+ * The migration partitions the table by hash of the workspace, which this schema cannot express.
+ */
+export const document_contents = pgTable(
+  'document_contents',
+  {
+    workspace_id: text('workspace_id').notNull(),
+    document_id: text('document_id').notNull(),
+    /** The `documents.version` this text belongs to. */
+    version: integer('version').notNull(),
+    content: text('content').notNull(),
+    /** The JSON of the passages a file loader produced, when the text alone would lose their type. */
+    loaded_chunks: text('loaded_chunks'),
+    created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.workspace_id, table.document_id, table.version] }),
+    documentFk: foreignKey({
+      name: 'document_contents_document_fk',
+      columns: [table.workspace_id, table.document_id],
+      foreignColumns: [documents.workspace_id, documents.id],
     }).onDelete('cascade'),
   }),
 );
