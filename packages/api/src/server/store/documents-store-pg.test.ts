@@ -33,6 +33,7 @@ function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     version: 1,
     sha256_hash: 'abc123',
     idempotency_key: null,
+    ingest_job_id: null,
     created_at: new Date('2026-06-06T00:00:00Z'),
     updated_at: new Date('2026-06-06T00:00:00Z'),
   };
@@ -86,6 +87,19 @@ describe('_mapRow (DB row → Document)', () => {
       priority: 5,
       deep: { nested: true },
     });
+  });
+
+  it('shows the text and the job id kept outside metadata', () => {
+    const doc = _mapRow(makeRow({ metadata: { team: 'ops' }, ingest_job_id: 'job-2' }), {
+      content: 'stored apart',
+      loaded_chunks: '[]',
+    });
+    expect(doc.metadata).toEqual({ team: 'ops', raw_content: 'stored apart', loaded_chunks: '[]', job_id: 'job-2' });
+  });
+
+  it('does not bring back a job the previous release cleared', () => {
+    const doc = _mapRow(makeRow({ metadata: { raw_content: 'new text' }, ingest_job_id: 'replaced-job' }));
+    expect(doc.metadata).toEqual({ raw_content: 'new text' });
   });
 
   it('casts each DocumentStatus value through correctly', () => {

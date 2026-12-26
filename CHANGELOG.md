@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** the items of `GET /v1/documents` no longer have the text of the document (`raw_content` and `loaded_chunks` in `metadata`). Read it with `GET /v1/documents/{id}`. (#348)
 - The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
+- The text of a document is stored in a table of its own, `document_contents`, by version. A change of status no longer rewrites it there. This release also keeps the copy in `metadata`, so that the previous one can still run on the same database; the next release removes the copy. The API answers are the same. The upgrade builds one more index on the table of documents. (#343)
 - The local database is the official pgvector image, on PostgreSQL 19, instead of LoopDB. It uses a new volume, `looprag_pgdata_19`, so a local installation starts empty after the update. The old volume is not removed. (#417)
 
 ### Deprecated
