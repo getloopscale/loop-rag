@@ -172,7 +172,7 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
       try {
         const docsRes = await pool.query<{ documents: string; size_bytes: string }>(
           `SELECT count(*)::text AS documents, coalesce(sum(size_bytes),0)::text AS size_bytes
-             FROM documents WHERE workspace_id = $1 AND collection_id = $2`,
+             FROM documents WHERE workspace_id = $1 AND collection_id = $2 AND deleted_at IS NULL`,
           [workspaceId, collectionId],
         );
         // Chunks: workspace-scoped for uniform defense-in-depth (the chunks table carries the #60
@@ -180,7 +180,9 @@ export function createPostgresAnalyticsSink(pool: Pool, logger?: Logger): Analyt
         // non-zero scalar for a foreign collection_id — cannot leak cross-tenant even if the
         // collection_id→workspace uniqueness invariant were ever violated.
         const chunksRes = await pool.query<{ chunks: string }>(
-          `SELECT count(*)::text AS chunks FROM chunks WHERE workspace_id = $1 AND collection_id = $2`,
+          `SELECT count(*)::text AS chunks
+             FROM chunks c JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
+            WHERE c.workspace_id = $1 AND c.collection_id = $2`,
           [workspaceId, collectionId],
         );
         const commRes = await pool.query<{ level: number; n: string }>(

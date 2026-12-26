@@ -95,4 +95,8 @@ export type {
   PageVersionsQuery,
   PageVersionList,
   PageDiff,
+  DeleteOptions,
+  TrashedItem,
+  TrashList,
+  TrashQuery,
 } from './types.js';

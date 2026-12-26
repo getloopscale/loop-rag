@@ -55,7 +55,7 @@ export function buildRetrieveSql(p: RetrieveSqlPlaceholders): string {
           1 - (e.vector <=> ${p.vecPh}::vector) AS score
         FROM embeddings e
           JOIN chunks c ON c.id = e.chunk_id
-          JOIN documents d ON d.id = c.document_id
+          JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
         ${whereClause}
         ORDER BY e.vector <=> ${p.vecPh}::vector ASC, c.id ASC
         LIMIT ${p.limitPh}
@@ -81,7 +81,7 @@ export function buildScopedExactRetrieveSql(p: RetrieveSqlPlaceholders): string 
           SELECT e.chunk_id, e.vector <=> ${p.vecPh}::vector AS distance
           FROM embeddings e
             JOIN chunks c ON c.id = e.chunk_id
-            JOIN documents d ON d.id = c.document_id
+            JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
           ${whereClause}
         ),
         nearest AS (
@@ -104,7 +104,7 @@ export function buildScopedExactRetrieveSql(p: RetrieveSqlPlaceholders): string 
           1 - n.distance AS score
         FROM nearest n
           JOIN chunks c ON c.id = n.chunk_id
-          JOIN documents d ON d.id = c.document_id
+          JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
         ORDER BY n.distance ASC, c.id ASC
       `;
 }

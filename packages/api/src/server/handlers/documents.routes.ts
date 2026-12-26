@@ -61,8 +61,8 @@ export const documentsRouteDefs = [
   }),
   createRoute({
     method: 'delete', path: '/v1/documents/{id}', security: SEC, tags: ['documents'],
-    request: { params: oz.object({ id: oz.string() }) },
-    responses: { 204: { description: 'Deleted' }, 404: jsonErr('Not found') },
+    request: { params: oz.object({ id: oz.string() }), query: oz.object({ permanent: oz.enum(['true', 'false']).optional() }) },
+    responses: { 204: { description: 'Deleted. A wiki page stays in the trash for 30 days, or is gone at once with permanent=true.' }, 404: jsonErr('Not found') },
   }),
   createRoute({
     method: 'post', path: '/v1/documents/{id}/retry', security: SEC, tags: ['documents'],

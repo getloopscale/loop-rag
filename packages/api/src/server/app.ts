@@ -61,6 +61,7 @@ import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrie
 import { registerSearchRoutes } from './handlers/search.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
+import { registerTrashRoutes } from './handlers/trash.js';
 import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
@@ -114,6 +115,7 @@ import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import { createPostgresTrashRepository } from './store/trash.js';
 import { createWikiPagesReader } from './store/wiki-pages.js';
 import { createWorkspaceSearch } from './store/workspace-search.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
@@ -616,7 +618,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     options.queue !== undefined
       ? { queue: options.queue, webhookRepo: webhookEndpointsRepo }
       : undefined;
-  registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps);
+  const trash = options.pool === undefined ? undefined : createPostgresTrashRepository(options.pool);
+  registerCollectionsRoutes(app, collectionsRepo, collectionsWebhookDeps, trash);
   registerWebhookRoutes(app, webhookEndpointsRepo);
   // M12 connector-foundation: create-connection + trigger-sync routes (rag:write).
   // Resolve the connections repository ONCE so the connect/sync handler and the
@@ -652,6 +655,7 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     elementIngest: { repository: elementsRepo },
     // M9: bump the collection epoch on document delete (corpus shrink).
     collectionsRepo,
+    ...(trash === undefined ? {} : { trash }),
   };
   if (options.queue !== undefined) {
     const versionCreatedQueue = options.queue;
@@ -698,6 +702,12 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
   registerDocumentsRoutes(app, docsDeps);
+  registerTrashRoutes(app, {
+    ...docsDeps,
+    trash,
+    collectionsRepository: collectionsRepo,
+    webhooks: collectionsWebhookDeps,
+  });
   const pageVersions = resolvePageVersions(options, documentsRepo);
   if (pageVersions !== undefined) registerWikiVersionsRoutes(app, { ...docsDeps, versions: pageVersions });
 

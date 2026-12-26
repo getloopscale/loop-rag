@@ -145,6 +145,8 @@ export const collections = pgTable(
      * non-destructive (existing rows start at epoch 0).
      */
     cache_epoch: integer('cache_epoch').notNull().default(0),
+    /** In the trash since then, with its documents (#345). */
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -163,15 +165,15 @@ export const collections = pgTable(
      */
     oneDefault: uniqueIndex('collections_one_default')
       .on(table.workspace_id, table.is_default)
-      .where(sql`is_default = true`),
+      .where(sql`is_default = true AND deleted_at IS NULL`),
     /**
      * r4-api-workspace-isolation — name is unique PER WORKSPACE, not globally,
-     * so two workspaces can each have a collection named the same.
+     * so two workspaces can each have a collection named the same. A collection in the trash
+     * leaves its name free.
      */
-    workspaceName: uniqueIndex('collections_workspace_name').on(
-      table.workspace_id,
-      table.name,
-    ),
+    workspaceName: uniqueIndex('collections_workspace_name')
+      .on(table.workspace_id, table.name)
+      .where(sql`deleted_at IS NULL`),
   }),
 );
 
@@ -232,6 +234,8 @@ export const documents = pgTable(
     version: integer('version').notNull().default(1),
     /** The ingest job that owns the row. Null after a new text, until its job is enqueued (#343). */
     ingest_job_id: text('ingest_job_id'),
+    /** In the trash since then (#345). Equal to that of its collection when both went together. */
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
     created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -250,6 +254,9 @@ export const documents = pgTable(
       table.created_at,
       table.id,
     ),
+    trashIdx: index('documents_trash')
+      .on(table.workspace_id, table.deleted_at, table.id)
+      .where(sql`deleted_at IS NOT NULL`),
     /** D11/EC-4: url source_type requires non-null source_uri. */
     urlRequiresUri: check(
       'documents_url_requires_uri',

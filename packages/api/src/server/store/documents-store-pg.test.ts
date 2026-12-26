@@ -33,6 +33,7 @@ function makeRow(overrides: Partial<DocumentRow> = {}): DocumentRow {
     version: 1,
     sha256_hash: 'abc123',
     idempotency_key: null,
+    deleted_at: null,
     ingest_job_id: null,
     created_at: new Date('2026-06-06T00:00:00Z'),
     updated_at: new Date('2026-06-06T00:00:00Z'),

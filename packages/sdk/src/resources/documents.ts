@@ -10,7 +10,7 @@ import type {
 
 import type { CursorPage } from '../pagination.js';
 import { APIResource } from '../resource.js';
-import type { DocumentContent, DocumentSummary, ListQuery } from '../types.js';
+import type { DeleteOptions, DocumentContent, DocumentSummary, ListQuery } from '../types.js';
 
 
 export class Documents extends APIResource {
@@ -41,8 +41,9 @@ export class Documents extends APIResource {
   updateMetadata(id: string, params: PatchDocumentMetadataParams): Promise<Document> {
     return this.client.patch<Document>(`/v1/documents/${id}`, { body: params });
   }
-  del(id: string): Promise<void> {
-    return this.client.delete<void>(`/v1/documents/${id}`);
+  /** A wiki page stays in the trash for 30 days, and any other document is removed at once. `permanent` removes it at once. */
+  del(id: string, options?: DeleteOptions): Promise<void> {
+    return this.client.delete<void>(`/v1/documents/${id}`, options ? { query: { permanent: options.permanent } } : {});
   }
   /** Re-run ingest for a failed document. */
   retry(id: string): Promise<Document> {

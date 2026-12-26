@@ -13,9 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The worker writes `/tmp/looprag-worker.alive` every 10 seconds while it runs and reaches the database, so a health check can tell a stopped worker. `LOOPRAG_WORKER_HEARTBEAT_FILE` changes the path. The compose file uses it. (#420)
 - Wiki pages have a history. `GET /v1/wiki/pages/{id}/versions` lists the versions with their author and time, `GET /v1/wiki/pages/{id}/versions/{version}` returns one, `GET /v1/wiki/pages/{id}/diff` returns the lines that changed between two, and `POST /v1/wiki/pages/{id}/restore` brings one back as a new version. The author is a person, an API key or an AI agent. Saves by the same author within ten minutes are one version. The history starts with the first edit after the upgrade. (#344)
 - `looprag`: `client.wiki` reads the history of a page and restores a version. (#344)
+- A trash. `GET /v1/trash` lists the deleted wiki pages and collections, `POST /v1/trash/{id}/restore` brings one back with its versions and search results, and `DELETE /v1/trash/{id}` removes it for good. The worker removes what has been there for 30 days. (#345)
+- `looprag`: `client.trash` lists, restores and removes what was deleted, and `del` of a document or a collection accepts `{ permanent: true }`. (#345)
 
 ### Changed
 
+- **Breaking:** `DELETE /v1/documents/{id}` on a wiki page and `DELETE /v1/collections/{id}` move the item to the trash instead of removing it. Add `?permanent=true` to remove it at once, for example for a legal request. Other documents are still removed at once. (#345)
 - **Breaking:** the items of `GET /v1/documents` no longer have the text of the document (`raw_content` and `loaded_chunks` in `metadata`). Read it with `GET /v1/documents/{id}`. (#348)
 - The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
 - The text of a document is stored in a table of its own, `document_contents`, by version. A change of status no longer rewrites it there. This release also keeps the copy in `metadata`, so that the previous one can still run on the same database; the next release removes the copy. The API answers are the same. The upgrade builds one more index on the table of documents. (#343)

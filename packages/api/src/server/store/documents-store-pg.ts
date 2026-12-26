@@ -25,7 +25,7 @@
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
 import { createId } from '@paralleldrive/cuid2';
-import { and, asc, count, eq, getTableColumns, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, isNull, ne, type SQL, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import {
   collections,
@@ -105,6 +105,9 @@ const CURRENT_TEXT = and(
   eq(contents.document_id, documents.id),
   eq(contents.version, documents.version),
 );
+
+/** Not in the trash (#345). Every read but the one of the trash has it. */
+const LIVE = isNull(documents.deleted_at);
 
 const jobIdOf = (metadata: Readonly<Record<string, unknown>>): string | null =>
   typeof metadata['job_id'] === 'string' ? metadata['job_id'] : null;
@@ -202,7 +205,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
 
   /** The first document `where` finds, with its text. */
   const findOne = async (where: SQL | undefined): Promise<Document | undefined> => {
-    const [found] = await db.select().from(documents).leftJoin(contents, CURRENT_TEXT).where(where).limit(1);
+    const [found] = await db.select().from(documents).leftJoin(contents, CURRENT_TEXT).where(and(LIVE, where)).limit(1);
     return found === undefined ? undefined : _mapRow(found.documents, found.document_contents);
   };
 
@@ -218,7 +221,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
     const [row] = await tx
       .select()
       .from(documents)
-      .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)))
+      .where(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId), LIVE))
       .for('update')
       .limit(1);
     if (row === undefined) return undefined;
@@ -285,16 +288,23 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // surface them via CreateDocumentInput at that point.
       // Checked before the INSERT: a unique violation is raised ahead of the foreign key, and
       // it would tell the caller that another workspace already holds this text (#341).
-      const owned = await db
-        .select({ id: collections.id })
-        .from(collections)
-        .where(and(eq(collections.id, input.collection_id), eq(collections.workspace_id, workspaceId)))
-        .limit(1);
-      if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
-
+      // The lock keeps the collection out of the trash until the document is in it, so that they go together.
       const id = `${ID_PREFIX}${createId()}`;
       const metadata = input.metadata ?? {};
       return db.transaction(async (tx) => {
+        const owned = await tx
+          .select({ id: collections.id })
+          .from(collections)
+          .where(
+            and(
+              eq(collections.id, input.collection_id),
+              eq(collections.workspace_id, workspaceId),
+              isNull(collections.deleted_at),
+            ),
+          )
+          .for('share')
+          .limit(1);
+        if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
         const [row] = await tx
           .insert(documents)
           .values({
@@ -343,7 +353,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .select()
         .from(documents)
         .leftJoin(contents, CURRENT_TEXT)
-        .where(where)
+        .where(and(LIVE, where))
         .orderBy(asc(documents.created_at));
       return rows.map((row) => _mapRow(row.documents, row.document_contents));
     },
@@ -351,7 +361,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
     async listPage(workspaceId, opts) {
       // In microseconds: a cursor cut to the milliseconds of a Date would skip or repeat rows.
       const createdAt = sql<string>`to_char(${documents.created_at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-      const conditions: SQL[] = [eq(documents.workspace_id, workspaceId)];
+      const conditions: SQL[] = [LIVE, eq(documents.workspace_id, workspaceId)];
       if (opts.collection_id !== undefined) conditions.push(eq(documents.collection_id, opts.collection_id));
       if (opts.source_type !== undefined) conditions.push(eq(documents.source_type, opts.source_type));
       if (opts.name !== undefined) conditions.push(eq(documents.name, opts.name));
@@ -382,9 +392,11 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .select({ n: count() })
         .from(documents)
         .where(
-          opts?.collection_id === undefined
-            ? eq(documents.workspace_id, workspaceId)
-            : and(eq(documents.workspace_id, workspaceId), eq(documents.collection_id, opts.collection_id)),
+          and(
+            LIVE,
+            eq(documents.workspace_id, workspaceId),
+            opts?.collection_id === undefined ? undefined : eq(documents.collection_id, opts.collection_id),
+          ),
         );
       return row?.n ?? 0;
     },

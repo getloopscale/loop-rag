@@ -19,6 +19,7 @@ import {
 import type { ChunksRepository } from '../store/chunks-store.js';
 import type { CollectionsRepository } from '../store/collections-store.js';
 import type { CreateDocumentInput, DocumentsRepository } from '../store/documents-store.js';
+import type { TrashRepository } from '../store/trash.js';
 import type { DnsResolver } from '../webhooks/url-safety.js';
 
 /**
@@ -64,6 +65,8 @@ export interface DocumentsRoutesDeps {
    * cache epoch (the corpus shrank → prior cached answers may be stale).
    * Fail-soft: a bump failure never blocks the delete. */
   readonly collectionsRepo?: CollectionsRepository;
+  /** Where a deleted wiki page goes (#345). Without it every deletion is final. */
+  readonly trash?: Pick<TrashRepository, 'deletePage'> | undefined;
   /** M11 ingest-robustness (ADR D3): emit a signed document.version_created
    * webhook after an external_id re-ingest bumps the version. Wired at the
    * composition root to the signed delivery enqueuer; absent in queue-less mode. */

@@ -42,7 +42,7 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
       const named = await pool.query<FoundDocument>(
         `SELECT d.id, d.name, d.collection_id, d.source_type, NULL AS passage
            FROM documents d
-          WHERE d.workspace_id = $1 AND d.name ILIKE ALL ($2::text[]) AND ${NOT_A_FOLDER_MARKER}
+          WHERE d.workspace_id = $1 AND d.deleted_at IS NULL AND d.name ILIKE ALL ($2::text[]) AND ${NOT_A_FOLDER_MARKER}
           ORDER BY length(d.name), d.name, d.id
           LIMIT $3`,
         [workspaceId, words.map(containing), limit + 1],
@@ -55,6 +55,7 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
              FROM chunks c
             WHERE c.workspace_id = $1 AND c.text_search @@ (SELECT query FROM asked)
               AND NOT c.document_id = ANY ($3::text[])
+              AND NOT EXISTS (SELECT 1 FROM documents t WHERE t.id = c.document_id AND t.deleted_at IS NOT NULL)
             ORDER BY place
             LIMIT ${MAX_COMPARED}
          ), best AS (
