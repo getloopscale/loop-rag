@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The map of links (`GET /v1/collections/{id}/graph`) shows the pages as they are now. A link that was removed, and a page that was deleted or renamed, stayed on it. Spaces that already exist are right after the upgrade, with nothing to save again. (#415)
+- A relative link such as `[Travel](travel.md)` or `[Hours](../support/hours.md)` leads to the page in that folder, on the map and in `/v1/wiki/drift`. Only the file name counted, so the map had a page that does not exist. `[[name]]` also finds a page in another folder, and links inside code are not counted. (#415)
+
 ## [0.0.0-rc.102] - 2026-12-25
 
 ### Added

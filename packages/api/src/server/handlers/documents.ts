@@ -27,8 +27,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
   parseOkfFrontmatter,
   buildOkfWikiPages,
-  parseWikilinks,
-  slugifyWikiName,
+  resolveWikiLinks,
   createHeuristicExtractor,
   buildOkfIndex,
   buildLogEntry,
@@ -209,7 +208,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   // Open Wiki — the Wiki Agent OKF PRODUCER (M25, the principal feature). A bounded,
   // deterministic, zero-LLM run: read the source collection's document text, extract concepts
   // with the shipped heuristic extractor, and materialize the top-N into cross-linked OKF
-  // concept pages (each created via the same wiki funnel → the wikiLinkStage feeds the graph).
+  // concept pages (each created via the same wiki funnel, so the map shows their links).
   app.post('/v1/wiki/agent/run', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const body = await readJsonBody<{ collection_id?: string; limit?: number }>(c);
@@ -327,22 +326,16 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     const docs = (await deps.repository.list(ws, { collection_id: collectionId })).filter(
       (d) => d.source_type === 'wiki',
     );
-    const pageSlugs = new Set(docs.map((d) => slugifyWikiName(d.name)));
-    const dangling: { page: string; target: string }[] = [];
-    const linked = new Set<string>();
-    for (const d of docs) {
-      const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
-      const links = typeof rc === 'string' ? parseWikilinks(rc) : [];
-      const self = slugifyWikiName(d.name);
-      for (const target of links) {
-        if (!pageSlugs.has(target)) dangling.push({ page: d.name, target });
-        else {
-          linked.add(self);
-          linked.add(target);
-        }
-      }
-    }
-    const orphans = docs.filter((d) => !linked.has(slugifyWikiName(d.name))).map((d) => d.name);
+    const names = new Map(docs.map((d) => [d.id, d.name]));
+    const { links, missing } = resolveWikiLinks(
+      docs.map((d) => {
+        const rc = (d.metadata as Record<string, unknown> | undefined)?.['raw_content'];
+        return { id: d.id, name: d.name, content: typeof rc === 'string' ? rc : '' };
+      }),
+    );
+    const dangling = missing.map((m) => ({ page: names.get(m.from), target: m.target }));
+    const linked = new Set(links.flatMap((link) => [link.from, link.to]));
+    const orphans = docs.filter((d) => !linked.has(d.id)).map((d) => d.name);
     return c.json({ page_count: docs.length, dangling, orphans }, 200);
   });
 

@@ -10,22 +10,29 @@ describe('slugifyWikiName', () => {
   });
 });
 
+const name = (target: string) => ({ kind: 'name', target });
+const path = (target: string) => ({ kind: 'path', target });
+
 describe('parseWikilinks', () => {
   it('parses [[target]] and [[target|label]] forms (target first)', () => {
     const md = 'See [[customers]] and [[Orders Table|the orders]].';
-    expect(parseWikilinks(md)).toEqual(['customers', 'orders-table']);
+    expect(parseWikilinks(md)).toEqual([name('customers'), name('Orders Table')]);
   });
   it('parses [label](/pages/slug.md) relative markdown links', () => {
     const md = 'Read [Customers](/pages/customers.md) and [Orders](orders.md).';
-    expect(parseWikilinks(md)).toEqual(['customers', 'orders']);
+    expect(parseWikilinks(md)).toEqual([path('/pages/customers.md'), path('orders.md')]);
+  });
+  it('ignores what is written as code', () => {
+    const md = 'Type `[[page]]` like this:\n\n```md\n[[customers]]\n[x](orders.md)\n```\n\n[[after]]\n\n~~~\n[[unclosed]]';
+    expect(parseWikilinks(md)).toEqual([name('after')]);
   });
   it('ignores external, mailto, anchor and image links', () => {
     const md = '[ext](https://x.com) [mail](mailto:a@b.c) [anchor](#top) ![img](/pages/logo.png)';
     expect(parseWikilinks(md)).toEqual([]);
   });
   it('dedups targets preserving first-seen order', () => {
-    const md = '[[a]] [[b]] [a again](/pages/a.md)';
-    expect(parseWikilinks(md)).toEqual(['a', 'b']);
+    const md = '[[b]] [[a]] [c](c.md) [[b|again]] [c again](c.md#part)';
+    expect(parseWikilinks(md)).toEqual([name('b'), name('a'), path('c.md')]);
   });
   it('returns empty for content with no links', () => {
     expect(parseWikilinks('plain text, no links here')).toEqual([]);
@@ -41,6 +48,9 @@ describe('parseWikilinks on hostile markdown', () => {
     ['open labels', '[[a|'.repeat(12_500)],
     ['open markdown links', '['.repeat(50_000)],
     ['unclosed link targets', '[](a'.repeat(12_500)],
+    ['unclosed code blocks', '```\n'.repeat(12_501)],
+    ['fences of growing length', Array.from({ length: 300 }, (_, i) => '`'.repeat(i + 3)).join('\n')],
+    ['stray backticks', '` \n'.repeat(20_000)],
   ] as const) {
     it(`returns quickly on ${name}`, () => {
       const started = performance.now();
@@ -50,6 +60,6 @@ describe('parseWikilinks on hostile markdown', () => {
   }
 
   it('still finds links next to stray brackets', () => {
-    expect(parseWikilinks('[[ [[customers]] and [x [Orders](orders.md)')).toEqual(['customers', 'orders']);
+    expect(parseWikilinks('[[ [[customers]] and [x [Orders](orders.md)')).toEqual([name('customers'), path('orders.md')]);
   });
 });
