@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
 - The local database is the official pgvector image, on PostgreSQL 19, instead of LoopDB. It uses a new volume, `looprag_pgdata_19`, so a local installation starts empty after the update. The old volume is not removed. (#417)
 
+### Deprecated
+
+- The settings of the MCP server have names of their own: `LOOPRAG_MCP_RESOURCE`, `LOOPRAG_MCP_OAUTH_ISSUER`, `LOOPRAG_MCP_OAUTH_JWKS_URI`, `LOOPRAG_MCP_SCOPES_SUPPORTED`, `LOOPRAG_MCP_REQUIRED_SCOPES` and `LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM`. The former ones (`LOOPMCP_*`, `LOOPSCALE_OAUTH_ISSUER`, `LOOPSCALE_OAUTH_JWKS_URI`) work for one more release, and the log says which name to set. (#419)
+
 ### Fixed
 
 - Listing documents reads only the page that was asked for. The service loaded every document of the workspace or collection, with its text, to return one page. (#348)

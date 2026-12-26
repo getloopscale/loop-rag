@@ -3,7 +3,7 @@
  * (LoopScale MCP contract, getloopscale/loop-runtime#477 step 6).
  *
  * The MCP server is a resource server: every token it accepts is issued by the
- * platform authorization server (Ory Hydra), signed RS256 and bound to THIS
+ * configured authorization server, signed RS256 and bound to THIS
  * server's canonical URI as audience. Nothing here has a default that could make
  * a misconfigured deployment accept tokens meant for someone else — the resource
  * and the issuer are required, and the process refuses to start without them.
@@ -36,13 +36,17 @@ export class OAuthConfigError extends Error {
 
 const WELL_KNOWN = '/.well-known/oauth-protected-resource';
 
-function required(env: OAuthEnv, name: string): string {
-  const value = env[name]?.trim();
-  if (value === undefined || value === '') {
-    throw new OAuthConfigError(`Missing required environment variable: ${name}`);
-  }
-  return value;
-}
+/** The names before 0.3.0. Read for one more release, when the present name is not set. */
+const FORMER_NAMES = {
+  LOOPRAG_MCP_RESOURCE: 'LOOPMCP_RESOURCE',
+  LOOPRAG_MCP_OAUTH_ISSUER: 'LOOPSCALE_OAUTH_ISSUER',
+  LOOPRAG_MCP_OAUTH_JWKS_URI: 'LOOPSCALE_OAUTH_JWKS_URI',
+  LOOPRAG_MCP_SCOPES_SUPPORTED: 'LOOPMCP_SCOPES_SUPPORTED',
+  LOOPRAG_MCP_REQUIRED_SCOPES: 'LOOPMCP_REQUIRED_SCOPES',
+  LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM: 'LOOPMCP_TLS_TERMINATED_UPSTREAM',
+} as const;
+
+type Setting = keyof typeof FORMER_NAMES;
 
 function absoluteUrl(name: string, value: string): URL {
   let url: URL;
@@ -66,37 +70,52 @@ function list(raw: string | undefined): readonly string[] {
 
 /**
  * Reads the resource-server configuration from the environment:
- * `LOOPMCP_RESOURCE`, `LOOPSCALE_OAUTH_ISSUER` (both required), `LOOPSCALE_OAUTH_JWKS_URI`
- * (default `<issuer>.well-known/jwks.json`), `LOOPMCP_SCOPES_SUPPORTED`,
- * `LOOPMCP_REQUIRED_SCOPES` and `LOOPMCP_TLS_TERMINATED_UPSTREAM`.
+ * `LOOPRAG_MCP_RESOURCE`, `LOOPRAG_MCP_OAUTH_ISSUER` (both required), `LOOPRAG_MCP_OAUTH_JWKS_URI`
+ * (default `<issuer>.well-known/jwks.json`), `LOOPRAG_MCP_SCOPES_SUPPORTED`,
+ * `LOOPRAG_MCP_REQUIRED_SCOPES` and `LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM`.
  */
-export function loadOAuthConfig(env: OAuthEnv): OAuthResourceConfig {
-  const resource = required(env, 'LOOPMCP_RESOURCE');
-  const resourceUrl = absoluteUrl('LOOPMCP_RESOURCE', resource);
+export function loadOAuthConfig(
+  env: OAuthEnv,
+  /** Called with the former name in use and the name to set instead. */
+  onFormerName: (former: string, name: string) => void = () => undefined,
+): OAuthResourceConfig {
+  const read = (name: Setting): string | undefined => {
+    const value = env[name]?.trim();
+    if (value !== undefined && value !== '') return value;
+    const former = env[FORMER_NAMES[name]]?.trim();
+    if (former === undefined || former === '') return undefined;
+    onFormerName(FORMER_NAMES[name], name);
+    return former;
+  };
+  const required = (name: Setting): string => {
+    const value = read(name);
+    if (value === undefined) throw new OAuthConfigError(`Missing required environment variable: ${name}`);
+    return value;
+  };
+
+  const resource = required('LOOPRAG_MCP_RESOURCE');
+  const resourceUrl = absoluteUrl('LOOPRAG_MCP_RESOURCE', resource);
   if (resource.endsWith('/')) {
-    throw new OAuthConfigError(`LOOPMCP_RESOURCE must not end with a trailing slash, got '${resource}'`);
+    throw new OAuthConfigError(`LOOPRAG_MCP_RESOURCE must not end with a trailing slash, got '${resource}'`);
   }
   if (resourceUrl.search !== '' || resourceUrl.hash !== '') {
-    throw new OAuthConfigError('LOOPMCP_RESOURCE must not carry a query or a fragment');
+    throw new OAuthConfigError('LOOPRAG_MCP_RESOURCE must not carry a query or a fragment');
   }
 
-  const issuer = required(env, 'LOOPSCALE_OAUTH_ISSUER');
-  absoluteUrl('LOOPSCALE_OAUTH_ISSUER', issuer);
+  const issuer = required('LOOPRAG_MCP_OAUTH_ISSUER');
+  absoluteUrl('LOOPRAG_MCP_OAUTH_ISSUER', issuer);
 
-  const explicitJwks = env['LOOPSCALE_OAUTH_JWKS_URI']?.trim();
   const jwksUri =
-    explicitJwks !== undefined && explicitJwks !== ''
-      ? explicitJwks
-      : `${issuer.endsWith('/') ? issuer : `${issuer}/`}.well-known/jwks.json`;
-  absoluteUrl('LOOPSCALE_OAUTH_JWKS_URI', jwksUri);
+    read('LOOPRAG_MCP_OAUTH_JWKS_URI') ?? `${issuer.endsWith('/') ? issuer : `${issuer}/`}.well-known/jwks.json`;
+  absoluteUrl('LOOPRAG_MCP_OAUTH_JWKS_URI', jwksUri);
 
   return {
     resource,
     issuer,
     jwksUri,
-    scopesSupported: list(env['LOOPMCP_SCOPES_SUPPORTED']),
-    requiredScopes: list(env['LOOPMCP_REQUIRED_SCOPES']),
-    tlsTerminatedUpstream: env['LOOPMCP_TLS_TERMINATED_UPSTREAM']?.trim().toLowerCase() === 'true',
+    scopesSupported: list(read('LOOPRAG_MCP_SCOPES_SUPPORTED')),
+    requiredScopes: list(read('LOOPRAG_MCP_REQUIRED_SCOPES')),
+    tlsTerminatedUpstream: read('LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM')?.toLowerCase() === 'true',
   };
 }
 

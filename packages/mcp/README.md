@@ -69,16 +69,19 @@ command: ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", 
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `LOOPMCP_RESOURCE` | **yes** | This server's canonical URI, no trailing slash — the audience every token must carry |
-| `LOOPSCALE_OAUTH_ISSUER` | **yes** | Matched exactly against the token `iss` |
-| `LOOPSCALE_OAUTH_JWKS_URI` | no | Default `<issuer>.well-known/jwks.json` |
-| `LOOPMCP_SCOPES_SUPPORTED` | no | Comma-separated, advertised in the metadata document |
-| `LOOPMCP_REQUIRED_SCOPES` | no | Comma-separated; a token missing one answers 403 `insufficient_scope` |
-| `LOOPMCP_TLS_TERMINATED_UPSTREAM` | no | `true` to bind plain HTTP off localhost behind a gateway or mesh that terminates TLS |
+| `LOOPRAG_MCP_RESOURCE` | **yes** | This server's canonical URI, no trailing slash — the audience every token must carry |
+| `LOOPRAG_MCP_OAUTH_ISSUER` | **yes** | Matched exactly against the token `iss` |
+| `LOOPRAG_MCP_OAUTH_JWKS_URI` | no | Default `<issuer>.well-known/jwks.json` |
+| `LOOPRAG_MCP_SCOPES_SUPPORTED` | no | Comma-separated, advertised in the metadata document |
+| `LOOPRAG_MCP_REQUIRED_SCOPES` | no | Comma-separated; a token missing one answers 403 `insufficient_scope` |
+| `LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM` | no | `true` to bind plain HTTP off localhost behind a gateway or mesh that terminates TLS |
 | `LOOPRAG_PG_URI` | **yes** | The request role (`rag_app`), exactly as for the API server |
 
+The names `LOOPMCP_*`, `LOOPSCALE_OAUTH_ISSUER` and `LOOPSCALE_OAUTH_JWKS_URI`, used up to 0.2.0, still
+work for one release. The server logs which name to set.
+
 Every request needs `Authorization: Bearer <access token>` — RS256, `kid` present, issued by
-`LOOPSCALE_OAUTH_ISSUER`, audience containing `LOOPMCP_RESOURCE`, a non-empty `tenant_id`. A missing
+`LOOPRAG_MCP_OAUTH_ISSUER`, audience containing `LOOPRAG_MCP_RESOURCE`, a non-empty `tenant_id`. A missing
 or invalid token answers 401 with `WWW-Authenticate: Bearer error="invalid_token",
 resource_metadata="…"`. The RFC 9728 metadata is served unauthenticated at
 `/.well-known/oauth-protected-resource` and at the path-suffixed form for the resource's path.

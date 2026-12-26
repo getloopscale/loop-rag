@@ -97,7 +97,7 @@ describeIntegration('MCP host tenancy under a request role bound by RLS (#477)',
     await removeFixtures(await getPool());
     const registry = new SessionHandleRegistry();
     const app = createApp({ pool: scoped, rawPool: restrictedRaw, authVerifier: registry });
-    const oauth = loadOAuthConfig({ LOOPMCP_RESOURCE: TEST_RESOURCE, LOOPSCALE_OAUTH_ISSUER: as.issuer });
+    const oauth = loadOAuthConfig({ LOOPRAG_MCP_RESOURCE: TEST_RESOURCE, LOOPRAG_MCP_OAUTH_ISSUER: as.issuer });
     handle = await connectStreamableHttp({
       host: '127.0.0.1',
       port: 0,
