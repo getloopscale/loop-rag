@@ -232,7 +232,11 @@ describe('setupWorker webhook background work (#243)', () => {
         order.push('queue.stop');
       }),
     } as unknown as PgBoss;
-    const pool = { end: vi.fn(async () => undefined) } as unknown as Pool;
+    const pool = {
+      end: vi.fn(async () => {
+        order.push('pool.end');
+      }),
+    } as unknown as Pool;
     const startWebhooks = vi.fn(async () => {
       order.push('webhooks.start');
       return { stop: () => order.push('reconciler.stop') };
@@ -248,10 +252,22 @@ describe('setupWorker webhook background work (#243)', () => {
         captured = opts;
       },
       startWebhooks,
+      startHeartbeat: () => {
+        order.push('heartbeat.start');
+        return { stop: () => order.push('heartbeat.stop') };
+      },
     });
     for (const drainable of captured?.drainables ?? []) await drainable();
 
-    expect(order).toEqual(['queue.start', 'webhooks.start', 'reconciler.stop', 'queue.stop']);
+    expect(order).toEqual([
+      'queue.start',
+      'webhooks.start',
+      'heartbeat.start',
+      'reconciler.stop',
+      'queue.stop',
+      'heartbeat.stop',
+      'pool.end',
+    ]);
   });
 });
 

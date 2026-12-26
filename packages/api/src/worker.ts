@@ -57,6 +57,7 @@ import { resolveAnalyticsSink } from './server/providers/analytics-selection.js'
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
+import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
 import { BootConfigError, validateBootEnvironment } from './server/shared/env-guard.js';
 import { type AnalyticsSink, recordIngestSafe } from './server/store/analytics-sink.js';
 import type { CheckpointsRepository } from './server/store/checkpoints-store.js';
@@ -460,6 +461,8 @@ interface SetupWorkerDeps {
    * only holds the workspace-scoped pool. Called after the queue started.
    */
   readonly startWebhooks?: () => Promise<{ readonly stop: () => void }>;
+  /** Starts the sign of life the health check reads (#420). Called once the consumers are registered. */
+  readonly startHeartbeat?: () => { readonly stop: () => void };
 }
 
 /**
@@ -535,6 +538,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   // setupGracefulDrain expects Promise<void>). The new form is semantically
   // equivalent at the same cost and clearer at the call site.
   const webhooks = deps.startWebhooks === undefined ? undefined : await deps.startWebhooks();
+  const heartbeat = deps.startHeartbeat?.();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
@@ -550,6 +554,15 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
       async () => {
         await deps.queue.stop();
       },
+      // Before the pool closes, so that the last ping does not fail and log an outage.
+      ...(heartbeat === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              heartbeat.stop();
+              return Promise.resolve();
+            },
+          ]),
       async () => {
         await deps.pool.end();
       },
@@ -1152,6 +1165,12 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
+    startHeartbeat: () =>
+      startWorkerHeartbeat({
+        file: workerHeartbeatFile(deps.env),
+        ping: () => pool.query('SELECT 1'),
+        warn: (message) => log.warn(`[worker] ${message}`),
+      }),
   });
   log.info('[worker] looprag-api worker started; awaiting ingest_document jobs');
 }
