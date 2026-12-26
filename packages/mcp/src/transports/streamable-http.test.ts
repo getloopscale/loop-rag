@@ -41,7 +41,7 @@ let bound: TokenIdentity[] = [];
 let released: string[] = [];
 
 function config(env: Record<string, string> = {}): OAuthResourceConfig {
-  return loadOAuthConfig({ LOOPMCP_RESOURCE: TEST_RESOURCE, LOOPSCALE_OAUTH_ISSUER: as.issuer, LOOPSCALE_OAUTH_JWKS_URI: as.jwksUri, ...env });
+  return loadOAuthConfig({ LOOPRAG_MCP_RESOURCE: TEST_RESOURCE, LOOPRAG_MCP_OAUTH_ISSUER: as.issuer, LOOPRAG_MCP_OAUTH_JWKS_URI: as.jwksUri, ...env });
 }
 
 async function start(
@@ -116,7 +116,7 @@ describe('assertTransportSecurity', () => {
 
 describe('protected resource metadata', () => {
   it('serves the root document without a token', async () => {
-    const h = await start({ env: { LOOPMCP_SCOPES_SUPPORTED: 'rag:read' } });
+    const h = await start({ env: { LOOPRAG_MCP_SCOPES_SUPPORTED: 'rag:read' } });
     const res = await fetch(`${base(h)}/.well-known/oauth-protected-resource`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -166,7 +166,7 @@ describe('token enforcement', () => {
   });
 
   it('answers 403 insufficient_scope naming the scope when a required scope is missing', async () => {
-    const h = await start({ env: { LOOPMCP_REQUIRED_SCOPES: 'rag:read' } });
+    const h = await start({ env: { LOOPRAG_MCP_REQUIRED_SCOPES: 'rag:read' } });
     const res = await initializeWith(h, { Authorization: `Bearer ${await as.sign({ scope: 'openid' })}` });
     expect(res.status).toBe(403);
     expect(res.headers.get('www-authenticate')).toBe(
@@ -260,7 +260,7 @@ describe('tenancy', () => {
 
 describe('transport security', () => {
   it('serves plain HTTP off localhost when TLS is terminated upstream', async () => {
-    const h = await start({ host: '0.0.0.0', env: { LOOPMCP_TLS_TERMINATED_UPSTREAM: 'true' } });
+    const h = await start({ host: '0.0.0.0', env: { LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM: 'true' } });
     const res = await fetch(`http://127.0.0.1:${h.port}/.well-known/oauth-protected-resource`);
     expect(res.status).toBe(200);
   });

@@ -87,7 +87,7 @@ export interface StreamableHttpHandle {
 
 /**
  * Refuse to start on a non-localhost host without TLS (fail-fast), unless TLS is
- * terminated upstream by the gateway or mesh (`LOOPMCP_TLS_TERMINATED_UPSTREAM=true`).
+ * terminated upstream by the gateway or mesh (`LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM=true`).
  */
 export function assertTransportSecurity(
   host: string,
@@ -96,7 +96,7 @@ export function assertTransportSecurity(
   if (LOCALHOST_HOSTS.has(host) || opts.tls || opts.tlsTerminatedUpstream) return;
   throw new Error(
     `connectStreamableHttp: refusing to start on non-localhost host "${host}" without TLS. ` +
-      `Pass tls: { cert, key }, bind to localhost, or set LOOPMCP_TLS_TERMINATED_UPSTREAM=true ` +
+      `Pass tls: { cert, key }, bind to localhost, or set LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM=true ` +
       `when a gateway or mesh terminates TLS in front of this server.`,
   );
 }

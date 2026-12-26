@@ -2,7 +2,7 @@
  * looprag MCP server — the image's third role (getloopscale/loop-runtime#477 step 6).
  *
  * An OAuth 2.1 resource server over streamable HTTP: every request carries a Hydra
- * access token (RS256, audience = `LOOPMCP_RESOURCE`), validated here even though
+ * access token (RS256, audience = `LOOPRAG_MCP_RESOURCE`), validated here even though
  * the gateway in front validates it too. The tools run against the looprag API IN
  * THIS PROCESS (`createApp` + `app.fetch`, no HTTP hop), authenticated by a
  * per-session handle bound to the token's `tenant_id` — the caller's token is never
@@ -13,14 +13,15 @@
  *   ["node_modules/.bin/tsx", "src/mcp.ts", "--host", "0.0.0.0", "--port", "18093"]
  *
  * Environment:
- *   LOOPMCP_RESOURCE                 required — this server's canonical URI, no trailing slash
- *   LOOPSCALE_OAUTH_ISSUER                 required — matched exactly against `iss`
- *   LOOPSCALE_OAUTH_JWKS_URI               optional — default `<issuer>.well-known/jwks.json`
- *   LOOPMCP_SCOPES_SUPPORTED         optional — advertised in the metadata document
- *   LOOPMCP_REQUIRED_SCOPES          optional — scopes every token must carry (else 403)
- *   LOOPMCP_TLS_TERMINATED_UPSTREAM  "true" to bind plain HTTP off localhost behind a
+ *   LOOPRAG_MCP_RESOURCE                 required — this server's canonical URI, no trailing slash
+ *   LOOPRAG_MCP_OAUTH_ISSUER                 required — matched exactly against `iss`
+ *   LOOPRAG_MCP_OAUTH_JWKS_URI               optional — default `<issuer>.well-known/jwks.json`
+ *   LOOPRAG_MCP_SCOPES_SUPPORTED         optional — advertised in the metadata document
+ *   LOOPRAG_MCP_REQUIRED_SCOPES          optional — scopes every token must carry (else 403)
+ *   LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM  "true" to bind plain HTTP off localhost behind a
  *                                     gateway or mesh that terminates TLS
  *   LOOPRAG_PG_URI                    required — the request role (`rag_app`), as for the API
+ *   The former names (LOOPMCP_*, LOOPSCALE_OAUTH_*) still work for one release, with a warning.
  *   plus the provider variables the API server reads (embeddings, answer model, storage).
  */
 import { tenantScopedPool } from 'looprag-core/tenant-isolation';
@@ -58,19 +59,20 @@ export interface McpBootConfig {
 /**
  * Everything the MCP role needs from argv and env, validated before any pool or
  * queue exists: a missing resource or issuer, stdio, or plain HTTP off localhost
- * without `LOOPMCP_TLS_TERMINATED_UPSTREAM=true` refuses the boot.
+ * without `LOOPRAG_MCP_TLS_TERMINATED_UPSTREAM=true` refuses the boot.
  */
 export function resolveMcpBootConfig(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
   readFile?: (path: string) => string,
+  onFormerName?: (former: string, name: string) => void,
 ): McpBootConfig {
   const args = argv.includes('--transport') ? argv : ['--transport', 'streamable-http', ...argv];
   const cli = readFile === undefined ? parseArgs(args) : parseArgs(args, readFile);
   if (cli.transport !== 'streamable-http') {
     throw new CliError('the MCP server role serves --transport streamable-http only (stdio has no OAuth boundary)');
   }
-  const oauth = loadOAuthConfig(env);
+  const oauth = loadOAuthConfig(env, onFormerName);
   assertTransportSecurity(cli.host, { tls: cli.tls !== undefined, tlsTerminatedUpstream: oauth.tlsTerminatedUpstream });
   return { http: cli, oauth };
 }
@@ -78,9 +80,11 @@ export function resolveMcpBootConfig(
 /* eslint-disable no-console */
 async function bootMcp(): Promise<void> {
   const logger = createJsonLogger();
-  const { http, oauth } = resolveMcpBootConfig(process.argv.slice(2), process.env);
-  const bootEnv = validateBootEnvironment(process.env);
   const warn = (msg: string): void => logger.warn({ component: 'mcp-boot' }, msg);
+  const { http, oauth } = resolveMcpBootConfig(process.argv.slice(2), process.env, undefined, (former, name) =>
+    warn(`${former} is a former name and stops working in the next release: set ${name}`),
+  );
+  const bootEnv = validateBootEnvironment(process.env);
 
   const rawPool = resolvePool({
     env: process.env,
