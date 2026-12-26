@@ -25,29 +25,9 @@
 
 services:
   pgvector:
-    # LoopDB in place of ankane/pgvector (2026-08-09). The service name and the variables stay as
-    # they were on purpose: nothing outside this block changes, and the rollback is reverting these two lines.
-    #
-    # WHY: LoopDB is the database of this ecosystem, and the team's AI products used a third party's
-    # extension. While that held, "production-ready" was a claim the authors themselves did
-    # not back with their own use: it is the anchor dogfood scenario of loopdb (`looprag-sobre-loopdb`).
-    #
-    # COMPATIBILITY CHECKED on 2026-08-09, running against the image, in the order this repo uses it:
-    #   CREATE EXTENSION IF NOT EXISTS vector          -> OK (compat shim, reports `vector 0.6.0`,
-    #                                                        newer than the v0.5.1 that was here)
-    #   CREATE TABLE ... vector(1536)                  -> OK (the type packages/core/.../schema.ts declares)
-    #   INSERT of 500 vectors of 1536 dims             -> OK
-    #   CREATE INDEX ... USING hnsw (v vector_cosine_ops) -> OK
-    #   SELECT ... ORDER BY v <=> $1 LIMIT 10          -> OK
-    #
-    # NOT CHECKED, and declared: index use by the planner at real scale (at 500 rows it chooses
-    # Seq Scan, which is the correct decision at that size); and this repository's test suite.
-    #
-    # The image is published as `loopdb` since getloopscale/loop-db#317 (it was `db`). Verified on
-    # 2026-12-09 against loopdb 0.169.3 (PostgreSQL 18.7, `vector` 0.6.0): this compose file brings
-    # the database up healthy with rag_app and rag_worker, `migrate` applies every migration, and
-    # `test:integration` of looprag-api passes 209 of 209 on a fresh instance (#303).
-    image: ghcr.io/getloopscale/loopdb:0.169.3
+    # The official pgvector image, on the PostgreSQL and pgvector versions that staging runs. CI uses the
+    # same one (.github/workflows/integration.yml and eval.yml), so change the three together.
+    image: pgvector/pgvector:0.8.7-pg19-trixie@sha256:ace863afa68a13560603dc7366fad0adb4f5ddd0a21c8f06418195f32e03fa08
     container_name: looprag_pgvector
     restart: unless-stopped
     # SECURITY (audit #9, CWE-1188): the defaults below are for LOCAL DEV ONLY.
@@ -65,10 +45,8 @@ services:
     volumes:
       # Creates rag_app and rag_worker on a fresh volume. The migrate service grants them.
       - ./dev/postgres-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
-      # PostgreSQL 18 changed the convention: data goes into per-version subdirectories under
-      # /var/lib/postgresql, and the image REFUSES TO START if it finds a mount at .../data, the path
-      # this line used, correct for PG ≤ 17. Measured on 2026-08-10: with the old mount the container goes
-      # into a restart loop, with a new OR an existing volume. See docker-library/postgres#1259.
+      # Since PostgreSQL 18 the image keeps the data in a directory per version and refuses to
+      # start with a mount at .../data. See docker-library/postgres#1259.
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-looprag} -d ${POSTGRES_DB:-looprag}"]
@@ -174,4 +152,6 @@ services:
 
 volumes:
   pgdata:
-    name: looprag_pgdata
+    # One volume per major version: PostgreSQL does not open the files of another one. The volume
+    # of the earlier database, `looprag_pgdata`, stays on the machine until someone removes it.
+    name: looprag_pgdata_19
