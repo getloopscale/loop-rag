@@ -93,6 +93,14 @@ export interface UpdateDocumentInput {
   readonly separate_version?: boolean;
 }
 
+/** Runs a query in the transaction that stores the document. The queue takes it as its `db`. */
+export interface TransactionSql {
+  executeSql(text: string, values: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+/** Sends the job of a document that is being created, and returns the id of the job. */
+export type EnqueueNewDocument = (documentId: string, db?: TransactionSql) => Promise<string | null>;
+
 /** The collection does not exist in the workspace of the caller. */
 export class CollectionNotFoundError extends Error {
   constructor(readonly collectionId: string) {
@@ -209,7 +217,13 @@ export function isExpectedState(
  * param, never from the input body.
  */
 export interface DocumentsRepository {
-  create(workspaceId: string, input: CreateDocumentInput): Promise<Document>;
+  /** With `enqueue`, the document and its job are stored together, or neither is (#347). */
+  create(workspaceId: string, input: CreateDocumentInput, enqueue?: EnqueueNewDocument): Promise<Document>;
+  /**
+   * Whether a job will finish the ingestion of the document without help: one waits in the queue, or
+   * a worker that is alive has it.
+   */
+  hasLiveJob(workspaceId: string, id: string): Promise<boolean>;
   get(workspaceId: string, id: string): Promise<Document | undefined>;
   /** Every document with its text. For work that needs the text of all of them, never for a list. */
   list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]>;
@@ -383,10 +397,12 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
   };
 
   return {
-    create(workspaceId, input) {
+    async create(workspaceId, input, enqueue) {
       const now = new Date().toISOString();
+      const id = `${ID_PREFIX}${createId()}`;
+      const jobId = (await enqueue?.(id)) ?? null;
       const doc: Document = {
-        id: `${ID_PREFIX}${createId()}`,
+        id,
         workspace_id: workspaceId,
         collection_id: input.collection_id,
         status: 'pending',
@@ -397,13 +413,16 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository & PageV
         idempotency_key: input.idempotency_key ?? null,
         external_id: input.external_id ?? null,
         version: 1,
-        metadata: input.metadata ?? {},
+        metadata: { ...input.metadata, ...(jobId === null ? {} : { job_id: jobId }) },
         created_at: now,
         updated_at: now,
       };
       store.set(doc.id, doc);
       recordVersion(doc, input.author ?? null, false);
-      return Promise.resolve(doc);
+      return doc;
+    },
+    hasLiveJob(workspaceId, id) {
+      return Promise.resolve(typeof owned(workspaceId, id)?.metadata['job_id'] === 'string');
     },
     get(workspaceId, id) {
       return Promise.resolve(owned(workspaceId, id));

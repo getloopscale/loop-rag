@@ -82,7 +82,8 @@ export async function createWorkspaceClient(
     return {
       status: res.status,
       headers: res.headers,
-      body: text === '' ? undefined : (JSON.parse(text) as unknown),
+      // A failure nobody handled answers in plain text.
+      body: res.headers.get('content-type')?.includes('json') === true ? (JSON.parse(text) as unknown) : text,
     };
   };
 }

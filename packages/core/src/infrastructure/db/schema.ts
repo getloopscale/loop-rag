@@ -192,6 +192,8 @@ export const documents = pgTable(
       .notNull()
       .references(() => collections.id, { onDelete: 'cascade' }),
     status: text('status').notNull(),
+    /** Until when the worker that indexes the document is known to be alive (#347). It keeps moving it. */
+    ingest_lease_until: timestamp('ingest_lease_until', { withTimezone: true }),
     current_step: text('current_step'),
     name: text('name').notNull(),
     external_id: text('external_id'),
@@ -254,6 +256,10 @@ export const documents = pgTable(
       table.created_at,
       table.id,
     ),
+    /** What the recovery of stuck documents reads. Few rows are in it at a time. */
+    inIngestIdx: index('documents_in_ingest')
+      .on(table.updated_at)
+      .where(sql`status IN ('pending', 'processing') AND deleted_at IS NULL`),
     trashIdx: index('documents_trash')
       .on(table.workspace_id, table.deleted_at, table.id)
       .where(sql`deleted_at IS NOT NULL`),

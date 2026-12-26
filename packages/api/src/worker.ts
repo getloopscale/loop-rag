@@ -56,6 +56,7 @@ import {
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
+import { holdIngestLease, startIngestRecovery } from './server/queue/ingest-recovery.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import { startTrashPurge } from './server/queue/trash-purge.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
@@ -146,6 +147,8 @@ interface IngestJobDeps {
    * the ingest). Absent → no metering (the noop sink is used in queue-less/off mode).
    */
   readonly analyticsSink?: AnalyticsSink;
+  /** Shows the other workers that this one is alive, until the job ends (#347). */
+  readonly holdLease?: (workspaceId: string, documentId: string) => Promise<{ readonly stop: () => void }>;
 }
 
 // Q3/T3.3 — tokenBucket consume moved INTO embedStage (lib closure
@@ -253,6 +256,7 @@ export function createIngestJobHandler(
 
     // T3.2 — per-job AbortController + background status poll (extracted for CC).
     const { controller, pollTimer } = createStatusPoll(workspaceId, docId, job.id, deps);
+    let lease: { readonly stop: () => void } | undefined;
 
     try {
       // F-dom-inf-2026-06-07-2 absorbed (re-review HIGH): the
@@ -261,6 +265,7 @@ export function createIngestJobHandler(
       // transition also routes through the catch's processing→failed
       // lane (was previously OUTSIDE the try → leaked rows stuck in
       // 'pending' or 'processing' on entry-write failure).
+      lease = await deps.holdLease?.(workspaceId, docId);
       if (initial.status === 'pending') {
         // #74: stamp this job's id as the row owner while claiming it. In the
         // normal case `job.id` already equals the enqueue-written `job_id`; the
@@ -427,6 +432,7 @@ export function createIngestJobHandler(
       // cleared at the top of `catch` for the throw path; safe to
       // re-clear here.
       clearInterval(pollTimer);
+      lease?.stop();
     }
   };
 }
@@ -466,6 +472,8 @@ interface SetupWorkerDeps {
   readonly startHeartbeat?: () => { readonly stop: () => void };
   /** Starts the removal of what has been in the trash for too long (#345). It spans every workspace. */
   readonly startTrashPurge?: () => { readonly stop: () => void };
+  /** Starts the recovery of the documents that no job will finish (#347). It spans every workspace. */
+  readonly startIngestRecovery?: () => { readonly stop: () => void };
 }
 
 /**
@@ -543,6 +551,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   const webhooks = deps.startWebhooks === undefined ? undefined : await deps.startWebhooks();
   const heartbeat = deps.startHeartbeat?.();
   const trashPurge = deps.startTrashPurge?.();
+  const ingestRecovery = deps.startIngestRecovery?.();
   const drain = deps.setupDrain ?? setupGracefulDrain;
   drain({
     drainables: [
@@ -552,6 +561,14 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
         : [
             (): Promise<void> => {
               webhooks.stop();
+              return Promise.resolve();
+            },
+          ]),
+      ...(ingestRecovery === undefined
+        ? []
+        : [
+            (): Promise<void> => {
+              ingestRecovery.stop();
               return Promise.resolve();
             },
           ]),
@@ -957,6 +974,10 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       executeStage,
       logger,
       analyticsSink,
+      holdLease: (workspaceId, documentId) =>
+        holdIngestLease(pool, workspaceId, documentId, (err) =>
+          logger.error({ err, documentId }, 'could not renew the lease of the document; trying again'),
+        ),
       ...(collectionsRepo !== undefined ? { collectionsRepo } : {}),
     });
   };
@@ -1176,6 +1197,13 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
+    startIngestRecovery: () =>
+      startIngestRecovery({
+        pool,
+        queue,
+        info: (message) => log.info(`[worker] ${message}`),
+        warn: (message) => log.warn(`[worker] ${message}`),
+      }),
     startTrashPurge: () =>
       startTrashPurge({
         pool,

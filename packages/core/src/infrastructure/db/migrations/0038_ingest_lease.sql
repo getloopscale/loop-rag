@@ -1,0 +1,2 @@
+ALTER TABLE "documents" ADD COLUMN "ingest_lease_until" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "documents_in_ingest" ON "documents" USING btree ("updated_at") WHERE status IN ('pending', 'processing') AND deleted_at IS NULL;
