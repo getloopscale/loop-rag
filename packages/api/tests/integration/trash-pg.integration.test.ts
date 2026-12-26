@@ -124,7 +124,6 @@ describeIntegration('the trash', () => {
     await call('POST', `/v1/trash/${page}/restore`);
     expect((await call('GET', `/v1/documents/${page}`)).body.status).toBe('pending');
     expect(queue.sent.filter((job) => job.docId === page)).toHaveLength(2);
-    expect((await pool.query('SELECT 1 FROM chunks WHERE document_id = $1', [page])).rowCount).toBe(0);
   });
 
   it('takes a collection and its documents to the trash as one item, and back', async () => {

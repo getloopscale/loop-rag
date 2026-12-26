@@ -175,6 +175,23 @@ export function defaultBucket(env: NodeJS.ProcessEnv, pool?: Pick<Pool, 'query'>
     : createSharedTokenBucket({ pool, ratePerMinute, burst });
 }
 
+/** The vectors a document already has for passages with these texts, from the same model. */
+async function findStoredVectors(
+  pool: Pick<Pool, 'query'>,
+  documentId: string,
+  { provider, model }: Pick<Embedder, 'provider' | 'model'>,
+  texts: readonly string[],
+): Promise<Map<string, number[]>> {
+  const { rows } = await pool.query<{ text: string; vector: string }>(
+    `SELECT DISTINCT ON (c.text) c.text, e.vector::text AS vector
+       FROM chunks c
+       JOIN embeddings e ON e.chunk_id = c.id AND e.provider = $2 AND e.model = $3
+      WHERE c.document_id = $1 AND c.text = ANY ($4::text[])`,
+    [documentId, provider, model, texts],
+  );
+  return new Map(rows.map((row) => [row.text, JSON.parse(row.vector) as number[]]));
+}
+
 export function buildDefaultStageExecutor(
   deps: BuildDefaultStageExecutorDeps,
 ): ExecuteStageFn {
@@ -322,7 +339,16 @@ export function buildDefaultStageExecutor(
         let embedded: EmbeddedDoc;
         try {
           embedded = await Promise.race([
-            embedStage({ embedder, tokenBucket, embedKey }, ctx.chunked as ChunkedDoc, { signal }),
+            embedStage(
+              {
+                embedder,
+                tokenBucket,
+                embedKey,
+                storedVectors: (texts) => findStoredVectors(deps.pool, doc.id, embedder, texts),
+              },
+              ctx.chunked as ChunkedDoc,
+              { signal },
+            ),
             deadline.expired,
           ]);
         } catch (err) {
@@ -387,6 +413,7 @@ export function buildDefaultStageExecutor(
           {
             doc_id: doc.id,
             collection_id: doc.collection_id,
+            version: doc.version,
             ...(typeof docContentType === 'string' && docContentType !== ''
               ? { content_type: docContentType }
               : {}),

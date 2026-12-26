@@ -41,8 +41,6 @@ export interface ChunksRepository {
     opts?: ListChunksOptions,
   ): Promise<PaginatedChunkList>;
   getById(workspaceId: string, chunkId: string): Promise<ChunkRecord | null>;
-  /** EC-2 (r4-api-documents-file-upload): delete all chunks for a document before content replacement re-ingest. */
-  deleteByDocumentId(workspaceId: string, documentId: string): Promise<number>;
   /** chunk-edit: update a chunk text + re-embedded vector (workspace-scoped). null = not found/cross-workspace. */
   updateText(workspaceId: string, chunkId: string, text: string, embedding: number[]): Promise<ChunkRecord | null>;
 }
@@ -81,17 +79,6 @@ export function createInMemoryChunksRepository(): ChunksRepository & {
     getById(workspaceId: string, chunkId: string): Promise<ChunkRecord | null> {
       const chunk = store.get(chunkId);
       return Promise.resolve(chunk?.workspace_id === workspaceId ? chunk : null);
-    },
-
-    deleteByDocumentId(workspaceId: string, documentId: string): Promise<number> {
-      let count = 0;
-      for (const [id, chunk] of store) {
-        if (chunk.workspace_id === workspaceId && chunk.document_id === documentId) {
-          store.delete(id);
-          count++;
-        }
-      }
-      return Promise.resolve(count);
     },
 
     // `embedding` is intentionally omitted: the in-memory store has no vector column.

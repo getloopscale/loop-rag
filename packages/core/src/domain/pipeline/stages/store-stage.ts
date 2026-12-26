@@ -14,7 +14,7 @@
  * @see StoreResult envelope at `./types.ts`
  */
 
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { insertChunksAndEmbeddings } from '../_internal/insert-chunks-embeddings.js';
 import { isForeignKeyViolation } from '../_internal/pg-errors.js';
@@ -37,6 +37,28 @@ export interface StoreStageTarget {
   /** M24 — OKF filterable fields propagated to chunk metadata. */
   readonly okf_type?: string;
   readonly okf_tags?: readonly string[];
+  /** The version of the document the passages come from. When it is at another one, nothing is stored. */
+  readonly version?: number;
+}
+
+/** Whether the document is still at `version`. A save then waits until the passages are stored. */
+async function holdVersion(client: PoolClient, docId: string, version: number): Promise<boolean> {
+  const { rows } = await client.query<{ version: number }>('SELECT version FROM documents WHERE id = $1 FOR SHARE', [
+    docId,
+  ]);
+  return rows[0]?.version === version;
+}
+
+/** Returns the ids they had, by text, in order. */
+async function removePassages(client: PoolClient, docId: string): Promise<Map<string, string[]>> {
+  const { rows } = await client.query<{ id: string; text: string }>(
+    'SELECT id, text FROM chunks WHERE document_id = $1 ORDER BY index',
+    [docId],
+  );
+  const ids = new Map<string, string[]>();
+  for (const row of rows) ids.set(row.text, [...(ids.get(row.text) ?? []), row.id]);
+  if (rows.length > 0) await client.query('DELETE FROM chunks WHERE document_id = $1', [docId]);
+  return ids;
 }
 
 export async function storeStage(
@@ -49,6 +71,12 @@ export async function storeStage(
     try {
       await client.query('BEGIN');
       try {
+        if (target.version !== undefined && !(await holdVersion(client, target.doc_id, target.version))) {
+          await client.query('ROLLBACK');
+          return { chunk_count: 0, embedding_dim: 0, aborted: true };
+        }
+        // The passages of the previous text are in search until this commit (#346).
+        const previousIds = await removePassages(client, target.doc_id);
         await insertChunksAndEmbeddings(
           client,
           target.doc_id,
@@ -60,6 +88,7 @@ export async function storeStage(
           target.content_type,
           target.okf_type,
           target.okf_tags,
+          previousIds,
         );
         await client.query('COMMIT');
       } catch (innerErr) {

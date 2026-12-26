@@ -42,12 +42,10 @@ function silentLogger(): SpyLogger {
   };
 }
 
-// Minimal pool surrogate — buildDefaultStageExecutor does NOT touch the
-// pool until the 'storing' stage runs. For unit coverage of the dispatch
-// table + env gate + parsing branch we can pass a cast-as-Pool object;
-// the storing branch is covered by store-stage.integration.test.ts.
+// Minimal pool surrogate: a document with no stored passages. The storing stage needs a connection,
+// and the integration tests cover it.
 function fakePool(): Pool {
-  return {} as Pool;
+  return { query: () => Promise.resolve({ rows: [] }) } as unknown as Pool;
 }
 
 function makeDoc(

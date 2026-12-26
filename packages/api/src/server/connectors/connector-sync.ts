@@ -24,7 +24,6 @@ import {
 } from '../ingest/resolve-ingest.js';
 import { createJsonLogger } from '../shared/logger.js';
 import { sha256 } from '../shared/sha256-hash.js';
-import type { ChunksRepository } from '../store/chunks-store.js';
 import type { ConnectionsRepository } from '../store/connections-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
@@ -57,7 +56,6 @@ export class SourceUnavailableError extends Error {
 export interface ConnectorSyncDeps {
   readonly connectionsRepo: ConnectionsRepository;
   readonly documentsRepo: DocumentsRepository;
-  readonly chunksRepo?: ChunksRepository | undefined;
   readonly queue?: PgBoss | undefined;
   readonly emitVersionCreated?: DocumentVersionCreatedEmitter | undefined;
   /**
@@ -208,7 +206,6 @@ export async function syncConnection(
         {
           repository: deps.documentsRepo,
           queue: deps.queue,
-          chunksRepository: deps.chunksRepo,
           emitVersionCreated: deps.emitVersionCreated,
         },
         workspaceId,

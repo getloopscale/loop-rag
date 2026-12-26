@@ -12,7 +12,6 @@ import { type ElementIngestDeps, ingestElements } from '../ingest/element-ingest
 import { FileParseError, fileToChunks, fileToText, isHiResMime, isSupportedMime, mimeToContentType } from '../ingest/file-to-text.js';
 import { detectPdfOcrGap } from '../ingest/ocr-gap.js';
 import { getPrincipal, requireScopeOnPrincipal } from '../middleware/auth.js';
-import type { ChunksRepository } from '../store/chunks-store.js';
 import type { DocumentsRepository } from '../store/documents-store.js';
 
 import {
@@ -29,7 +28,6 @@ const SUMMARY_MAX_CHARS = 50_000; // EC-2: truncate before LLM prompt
 
 export interface DocumentsContentDeps {
   readonly repository: DocumentsRepository;
-  readonly chunksRepository?: ChunksRepository | undefined;
   readonly pipeline?: Pipeline | undefined;
   readonly queue?: PgBoss | undefined;
   /** r4-api-elements T4.2: re-extract elements on PUT /file content replacement. */
@@ -223,8 +221,6 @@ export function registerDocumentsContentRoutes(
 
     // EC-3: best-effort cancel the (now-confirmed-current) active job.
     await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
-    // EC-2: delete old chunks before re-ingest
-    if (deps.chunksRepository !== undefined) await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
     // Issue #74/#76: always enqueue exactly one fresh job (shared helper).
     await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
     // r4-api-elements T4.2: replace stale elements with a fresh extraction over

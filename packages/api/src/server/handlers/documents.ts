@@ -206,7 +206,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, strippedContent, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 
@@ -330,7 +329,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         deps.queue,
         elementAfterCreate(deps, ws, body.collection_id, stripped, 'text'),
         deps.emitDocumentVersionCreated,
-        deps.chunksRepository,
       );
       drafted += 1;
     }
@@ -361,7 +359,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       deps.queue,
       elementAfterCreate(deps, ws, body.collection_id, newLog, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
     // Runtime metric (wiring pillar c) — production-observable.
     console.log(
@@ -558,7 +555,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, body.content, rawFormat),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 
@@ -639,7 +635,6 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
       elementAfterCreate(deps, getPrincipal(c).workspaceId, body.collection_id, content, 'text'),
       deps.emitDocumentVersionCreated,
-      deps.chunksRepository,
     );
   });
 
