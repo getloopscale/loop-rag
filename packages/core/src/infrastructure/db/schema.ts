@@ -386,11 +386,8 @@ export const embeddings = pgTable(
   }),
 );
 
-// ROADMAP.md M19 (GraphRAG Stage 1, plan ADR D1) — pgvector-native knowledge-graph
-// store. Entities + edges are extracted cheaply (no per-chunk LLM) from chunks and
-// upserted idempotently; the M20 graph retriever traverses these with a recursive
-// CTE. No Neo4j / no Apache AGE. `embedding` is nullable — Stage 1 stores entities
-// without embeddings (kept cheap); M20 populates it when it needs a vector-first entry.
+// Nothing writes or reads the graph tables since #415: the map of links is computed from the
+// pages. They stay because an installation may still hold rows of the removed GraphRAG extraction.
 export const graph_entities = pgTable(
   'graph_entities',
   {

@@ -42,7 +42,6 @@
  */
 import type { ConnectorProvider } from 'looprag-contract/connector';
 import type { Connector } from 'looprag-core/connectors';
-import { createGraphStore } from 'looprag-core/pipeline';
 import type { StoreResult } from 'looprag-core/pipeline';
 import type { Pool } from 'pg';
 import type PgBoss from 'pg-boss';
@@ -912,10 +911,6 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       logger,
       tokenBucket: sharedTokenBucket,
       breakers: sharedBreakerRegistry,
-      // Open Wiki / OKF — graphStore threaded UNCONDITIONALLY: the wiki LINK-graph feed
-      // (source_type='wiki') is the only remaining writer of the graph tables on this path
-      // and has no flag of its own, so a conditional here would silently disable it.
-      graphStore: createGraphStore(pool),
     });
     // Issue #86 — resolve the per-tier ingest metering sink (honors
     // LOOPRAG_ANALYTICS=off + pool presence, same as the HTTP app).

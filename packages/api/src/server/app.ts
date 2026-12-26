@@ -28,7 +28,7 @@ import type { Embedder } from 'looprag-core/embedders';
 import type { Grader } from 'looprag-core/graders';
 import type { LlmProvider } from 'looprag-core/llm-providers';
 import { createTxtLoader } from 'looprag-core/loaders';
-import { ANSWER_PROMPT_ID, createAnswerPipeline, createGraphStore } from 'looprag-core/pipeline';
+import { ANSWER_PROMPT_ID, createAnswerPipeline } from 'looprag-core/pipeline';
 import type { Pipeline } from 'looprag-core/pipeline';
 import type { QueryRewriter } from 'looprag-core/query-rewriter';
 import type { Reranker } from 'looprag-core/rerankers';
@@ -112,6 +112,7 @@ import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
 import { createInMemoryWebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
+import { createWikiPagesReader } from './store/wiki-pages.js';
 import { createWorkspaceSearch } from './store/workspace-search.js';
 import type { DnsResolver } from './webhooks/url-safety.js';
 import { enqueueWebhookDelivery } from './webhooks/webhook-enqueuer.js';
@@ -795,11 +796,10 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
   // the sink is always resolved; no-op sink returns zeros when disabled).
   registerAnalyticsRoutes(app, { analyticsSink });
 
-  // Entity-graph read endpoint. PG-backed (the graph tables), so mount ONLY when a pool
-  // exists — mirrors collections/documents. v9-M2: the two /communities* siblings are gone.
+  // The map of links reads the pages from PG, so it is mounted ONLY when a pool exists.
   if (options.pool !== undefined) {
     registerGraphRoutes(app, {
-      graphStore: createGraphStore(options.pool),
+      pages: createWikiPagesReader(options.pool),
       collections: collectionsRepo,
     });
     registerSearchRoutes(app, createWorkspaceSearch(options.pool));

@@ -28,8 +28,6 @@ import {
   embedStage,
   storeStage,
   isFolderMarker,
-  wikiLinkStage,
-  type WikiLinkStageDeps,
   type ChunkedDoc,
   type EmbeddedDoc,
   type ParsedDoc,
@@ -62,12 +60,6 @@ export interface BuildDefaultStageExecutorDeps {
    * `OPENAI_API_KEY`-based rule is unchanged (back-compat).
    */
   readonly embedder?: Embedder;
-  /**
-   * The entity-graph store. v9-M2 (ADR 0009): the GraphRAG extraction stage is removed;
-   * the ONLY remaining writer is the always-on OKF wiki link stage below, which is
-   * ungated — so this dep must stay optional-but-supplied, never flag-conditional.
-   */
-  readonly graphStore?: WikiLinkStageDeps['graphStore'];
   /**
    * v9-M3 T3.1 (ADR D2/D3) — circuit-breaker registry for the ingest embedder.
    *
@@ -398,26 +390,6 @@ export function buildDefaultStageExecutor(
             ...(okfTags !== undefined && okfTags.length > 0 ? { okf_tags: okfTags } : {}),
           },
         );
-
-        // Open Wiki / OKF (2026) — deterministic wiki LINK-graph feed. ALWAYS-ON for
-        // wiki pages (UNGATED — this is the graph's only writer now): parses the page's wikilinks into
-        // `wiki_page` nodes + `wiki_link` edges in the SAME graph store, complementary
-        // to the LLM entity-graph. Zero LLM, best-effort — a failure NEVER aborts ingest
-        // (the chunks are committed; the graph is a derived index). Sidesteps #121.
-        if (stored.aborted !== true && doc.source_type === 'wiki' && deps.graphStore !== undefined) {
-          try {
-            const wikiRes = await wikiLinkStage(
-              { pool: deps.pool, graphStore: deps.graphStore },
-              { doc_id: doc.id },
-            );
-            deps.logger.info(
-              { docId: doc.id, wiki_graph_nodes: wikiRes.node_count, wiki_graph_edges: wikiRes.edge_count },
-              '[wiki-link] fed graph',
-            );
-          } catch (err) {
-            deps.logger.error({ docId: doc.id, err }, '[wiki-link] feed failed (non-fatal)');
-          }
-        }
 
         const nextCtx: PipelineCtx = {
           ...ctx,

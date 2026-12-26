@@ -4,8 +4,8 @@
  * A per-tenant, bounded, DETERMINISTIC producer that materializes an extracted knowledge
  * graph (from the shipped zero-LLM heuristic extractor) into cross-linked **OKF concept
  * pages**. Each top-N entity becomes one `type: concept` wiki page; each co-occurrence edge
- * becomes a `[[wikilink]]` between the drafted pages — which the shipped `wikiLinkStage`
- * then feeds into the `wiki_link` graph. So the wiki grows itself AND enriches the graph.
+ * becomes a `[[wikilink]]` between the drafted pages — which the
+ * map of links then shows. So the wiki grows itself AND its map.
  *
  * Design choices (per the M25 blueprint + the OKF community caveats):
  *  - DETERMINISTIC (no LLM in the loop) — sidesteps the "frozen mistakes / nondeterminism"

@@ -1,17 +1,10 @@
 /**
  * Open Wiki / OKF (Open Knowledge Format, 2026) — deterministic wikilink parser.
  *
- * Given a wiki page's markdown body, extracts outbound links to OTHER wiki pages as
- * normalized slugs. Supports both `[[target]]` / `[[target|label]]` wikilinks and
- * `[label](path/to/slug.md)` relative markdown links. External (http/https/mailto),
- * anchor (`#...`) and image (`![]`) links are ignored.
- *
- * This is the LINK-graph edge source — the explicit, human/agent-authored cross-links
- * that OKF turns "a directory of markdown files into a graph of relationships". It feeds
- * the same `graph_entities` / `graph_edges` store as the LLM ENTITY-graph extractor
- * (`graph-extractor.ts`), COMPLEMENTARILY: zero LLM, zero dependency, deterministic.
- * The community distinction (link-graph vs entity-graph) is intentional — a wiki page is
- * one authoritative node; a wikilink is one authoritative edge.
+ * Given a wiki page's markdown body, extracts the links to OTHER wiki pages: `[[target]]` /
+ * `[[target|label]]` and `[label](path/to/page.md)`. External (http/https/mailto), anchor (`#...`)
+ * and image (`![]`) links are ignored, and so is what is written inside code. Which page a link
+ * leads to depends on the other pages, so `wiki-links.ts` decides it.
  */
 
 /** Normalize a wiki page name or link target into a stable, scope-unique slug. */
@@ -33,36 +26,39 @@ const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|[^[\]]*)?\]\]/g;
 // `[label](target)` and `![alt](target)` — group 1 marks images, group 2 is the target.
 const MD_LINK_RE = /(!?)\[[^[\]]*\]\(([^()\s]+)(?:\s+"[^"]*")?\)/g;
 
-/**
- * Parse the outbound wiki-page targets from a markdown body — deduped, in first-seen
- * order. A target is a slug (see {@link slugifyWikiName}); resolution to an actual page
- * happens downstream (an unresolved target is still a valid dangling node).
- */
-export function parseWikilinks(markdown: string): readonly string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  const push = (raw: string): void => {
-    const slug = slugifyWikiName(raw);
-    if (slug !== '' && !seen.has(slug)) {
-      seen.add(slug);
-      out.push(slug);
-    }
+/** Fenced blocks, closed or running to the end of the page, and inline code. */
+const CODE_RE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))|`[^`\n]*`/gm;
+
+/** A link as the page writes it: the name of a page (`[[name]]`) or the path to one (`[label](path.md)`). */
+export interface WikiLink {
+  readonly kind: 'name' | 'path';
+  readonly target: string;
+}
+
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path; // A stray `%` is part of the name.
+  }
+}
+
+/** The links of a markdown body to wiki pages, each once: the names first, then the paths. */
+export function parseWikilinks(markdown: string): readonly WikiLink[] {
+  const text = markdown.replace(CODE_RE, ' ');
+  const found = new Map<string, WikiLink>();
+  const push = (kind: WikiLink['kind'], raw: string): void => {
+    const target = raw.trim();
+    if (slugifyWikiName(target) !== '') found.set(`${kind}:${target}`, { kind, target });
   };
 
-  // `[[target]]` / `[[target|label]]`
-  for (const m of markdown.matchAll(WIKILINK_RE)) {
-    push(m[1] ?? '');
-  }
-
-  // `[label](target)` — only relative `.md` links; skip images, external, anchors
-  for (const m of markdown.matchAll(MD_LINK_RE)) {
+  for (const m of text.matchAll(WIKILINK_RE)) push('name', m[1] ?? '');
+  for (const m of text.matchAll(MD_LINK_RE)) {
     if (m[1] === '!') continue; // image
     const target = m[2] ?? '';
-    if (/^(https?:|mailto:|#|\/\/)/i.test(target)) continue; // external / anchor / protocol-relative
-    if (!/\.md($|[?#])/i.test(target)) continue; // only wiki-page markdown links
-    const base = (target.split(/[?#]/)[0] ?? '').split('/').pop() ?? '';
-    push(base);
+    if (/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(target)) continue; // external / anchor / protocol-relative
+    const path = target.split(/[?#]/)[0] ?? '';
+    if (/\.md$/i.test(path)) push('path', decoded(path));
   }
-
-  return out;
+  return [...found.values()];
 }
