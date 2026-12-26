@@ -98,7 +98,7 @@ describe('setupWorker', () => {
     expect(work).toHaveBeenCalledOnce();
     const [jobName, opts, registered] = work.mock.calls[0]!;
     expect(jobName).toBe('ingest_document');
-    expect(opts).toEqual({ batchSize: 1 }); // default sequential batchSize
+    expect(opts).toEqual({ batchSize: 1, pollingIntervalSeconds: 0.5 }); // default sequential batchSize
     // Verify batch adapter wraps single handler — invoking the registered
     // batch handler with a 2-job array calls singleHandler twice in order.
     await registered([
@@ -138,7 +138,7 @@ describe('setupWorker', () => {
     });
 
     const [, opts, registered] = work.mock.calls[0]!;
-    expect(opts).toEqual({ batchSize: 2 });
+    expect(opts).toEqual({ batchSize: 2, pollingIntervalSeconds: 0.5 });
     await registered([
       { id: 'job-a', data: { doc_id: 'doc_1', workspace_id: 'default' } },
       { id: 'job-b', data: { doc_id: 'doc_2', workspace_id: 'default' } },

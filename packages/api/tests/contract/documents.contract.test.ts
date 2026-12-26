@@ -18,6 +18,7 @@ import { resolveIngestMode } from '../../src/server/handlers/documents.js';
 import type { DnsResolver } from '../../src/server/webhooks/url-safety.js';
 import { sha256 } from '../../src/server/shared/sha256-hash.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 describe('resolveIngestMode (ROADMAP-v2 M4, EC-2)', () => {
   it('defaults undefined/empty to fast', () => {
@@ -160,6 +161,7 @@ describe('DocumentsRepository (in-memory contract)', () => {
 
 function makeFakeQueue(): PgBoss {
   return {
+    ...queueDatabase,
     send: vi.fn(() => Promise.resolve('mock-job-id')),
     cancel: vi.fn(() => Promise.resolve()),
   } as unknown as PgBoss;

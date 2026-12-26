@@ -19,9 +19,11 @@ import { createPostgresDocumentsRepository } from '../../src/server/store/docume
 
 import { getPool, setupCleanDb } from './_helpers/db.js';
 import { describeIntegration } from './_helpers/env.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 function makeFakeQueue(): PgBoss {
   return {
+    ...queueDatabase,
     send: vi.fn(() => Promise.resolve('mock-job-id')),
     stop: vi.fn(() => Promise.resolve()),
     cancel: vi.fn(() => Promise.resolve()),

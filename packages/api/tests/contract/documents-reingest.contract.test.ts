@@ -17,6 +17,7 @@ import { createApp } from '../../src/server/app.js';
 import { createInMemoryChunksRepository } from '../../src/server/store/chunks-store.js';
 import { createInMemoryDocumentsRepository } from '../../src/server/store/documents-store.js';
 import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 /** version_created payloads that reached queue.send. */
 function versionCreatedSends(queue: PgBoss): unknown[] {
@@ -27,6 +28,7 @@ function versionCreatedSends(queue: PgBoss): unknown[] {
 
 function makeFakeQueue(): PgBoss {
   return {
+    ...queueDatabase,
     send: vi.fn(() => Promise.resolve('mock-job-id')),
     cancel: vi.fn(() => Promise.resolve()),
   } as unknown as PgBoss;

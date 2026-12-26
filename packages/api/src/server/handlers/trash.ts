@@ -92,7 +92,7 @@ export function registerTrashRoutes(app: OpenAPIHono, deps: TrashRoutesDeps): vo
 
     for (const id of restored.unindexed) {
       const document = await deps.repository.get(workspaceId, id);
-      if (document !== undefined) await enqueueIngestJob(workspaceId, deps.queue, deps.repository, document);
+      if (document !== undefined) await enqueueIngestJob(workspaceId, deps.queue, deps.repository, document, 'edit');
     }
     const { item } = restored;
     if (item.kind === 'collection') {

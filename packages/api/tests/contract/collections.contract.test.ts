@@ -3,6 +3,7 @@ import type PgBoss from 'pg-boss';
 
 import { createApp } from '../../src/server/app.js';
 import { createInMemoryWebhookEndpointsRepository } from '../../src/server/store/webhook-endpoints-store.js';
+import { queueDatabase } from '../support/queue-database.js';
 
 interface CollectionBody {
   id: string;
@@ -240,7 +241,7 @@ describe('DELETE /v1/collections/:id — delete (R4.1.1 close-out)', () => {
 // F-tests-3 fix: collection webhook emission contract tests (sub-goal 5)
 describe('POST/PATCH/DELETE /v1/collections — webhook emission (R4.1.6 T5.1 / F-tests-3)', () => {
   function makeQueueAndApp() {
-    const queue = { send: vi.fn().mockResolvedValue('job-1') } as unknown as PgBoss;
+    const queue = { ...queueDatabase, send: vi.fn().mockResolvedValue('job-1') } as unknown as PgBoss;
     const webhookRepo = createInMemoryWebhookEndpointsRepository();
     const app = createApp({ queue, webhookEndpointsRepository: webhookRepo });
     return { queue, webhookRepo, app };

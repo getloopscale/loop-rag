@@ -56,7 +56,13 @@ import {
 import { resolveAnalyticsSink } from './server/providers/analytics-selection.js';
 import type { DrainLogger, SetupGracefulDrainOptions } from './server/queue/graceful-drain.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
-import { holdIngestLease, startIngestRecovery } from './server/queue/ingest-recovery.js';
+import { type IngestJobData, parseIngestConcurrency, reachTurn } from './server/queue/ingest-jobs.js';
+import {
+  holdIngestLease,
+  isPassingFailure,
+  retryIngestLater,
+  startIngestRecovery,
+} from './server/queue/ingest-recovery.js';
 import { JOB_NAMES, ensureQueues } from './server/queue/queue.js';
 import { startTrashPurge } from './server/queue/trash-purge.js';
 import { startWorkerHeartbeat, workerHeartbeatFile } from './server/queue/worker-heartbeat.js';
@@ -93,7 +99,7 @@ export interface IngestJobPayload {
   // r4-api-workspace-isolation: the job carries the owning workspace (stamped
   // at enqueue time by the handler that holds the Principal) so the worker — a
   // system actor with no HTTP request — can scope its repository calls.
-  readonly data: { readonly doc_id: string; readonly workspace_id: string };
+  readonly data: IngestJobData;
 }
 
 export interface WebhookDeliveryWriter {
@@ -148,6 +154,10 @@ interface IngestJobDeps {
    */
   readonly analyticsSink?: AnalyticsSink;
   /** Shows the other workers that this one is alive, until the job ends (#347). */
+  /** Records that the turn of the job came (#422). */
+  readonly reachTurn?: (data: IngestJobData) => Promise<void>;
+  /** Sends the document again after a failure that is likely to pass. False when that is over. */
+  readonly retryLater?: (job: IngestJobPayload) => Promise<boolean>;
   readonly holdLease?: (workspaceId: string, documentId: string) => Promise<{ readonly stop: () => void }>;
 }
 
@@ -245,6 +255,7 @@ export function createIngestJobHandler(
   return async (job) => {
     const docId = job.data.doc_id;
     const workspaceId = job.data.workspace_id;
+    await deps.reachTurn?.(job.data);
     const initial = await deps.docsRepo.get(workspaceId, docId);
     if (initial === undefined) return; // deleted; idempotent skip
     if (initial.status === 'deleting') return; // EC-3 cancel before work started
@@ -409,6 +420,10 @@ export function createIngestJobHandler(
         // never THIS job's.
         const curJid = cur === undefined ? null : docJobId(cur.metadata);
         const owned = cur !== undefined && !isTerminal(cur.status) && cur.status !== 'deleting' && curJid === job.id;
+        if (owned && isPassingFailure(err) && (await deps.retryLater?.(job)) === true) {
+          deps.logger.info({ err: String(err), docId, retry: job.data.retry ?? 0 }, 'ingest failed for now; trying again later');
+          return;
+        }
         if (owned) await deps.docsRepo.update(workspaceId, docId, { status: 'failed' });
         if (owned && deps.webhookWriter !== undefined) {
           await deps.webhookWriter.recordStatusTransition({
@@ -455,6 +470,8 @@ interface SetupWorkerDeps {
   readonly handlerFactory?: () => (job: IngestJobPayload) => Promise<void>;
   /** ROADMAP-v8 M4 — pg-boss WorkOption batchSize (default 1 — the sequential default). */
   readonly batchSize?: number;
+  /** How many documents this process indexes at once (#422). */
+  readonly concurrency?: number;
   readonly logger: DrainLogger;
   readonly drainTimeoutMs?: number;
   /** Test seam — production uses the default `setupGracefulDrain` from T2.6. */
@@ -488,10 +505,7 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
   await ensureQueues(deps.queue);
   const batchSize = deps.batchSize ?? 1;
   const { handlerFactory } = deps;
-  await deps.queue.work<{ doc_id: string; workspace_id: string }>(
-    JOB_NAMES.INGEST_DOCUMENT,
-    { batchSize },
-    async (jobs) => {
+  const runJobs = async (jobs: readonly PgBoss.Job<IngestJobData>[]): Promise<void> => {
       // ROADMAP-v8 M4: when a per-job handler factory is wired, run the batch CONCURRENTLY
       // with a FRESH handler per job, so one job's failure is isolated from its siblings.
       // (Its original driver — the deleted LLM extract stage's shared usage sink — is gone;
@@ -529,8 +543,11 @@ export async function setupWorker(deps: SetupWorkerDeps): Promise<void> {
       for (const job of jobs) {
         await deps.handler({ id: job.id, data: job.data });
       }
-    },
-  );
+  };
+  // Each call is a loop of its own that takes a job as soon as it ends one.
+  for (let loop = 0; loop < (deps.concurrency ?? 1); loop += 1) {
+    await deps.queue.work<IngestJobData>(JOB_NAMES.INGEST_DOCUMENT, { batchSize, pollingIntervalSeconds: 0.5 }, runJobs);
+  }
   // M12 connector-foundation: register the connector-sync handler when wired.
   if (deps.connectorSync !== undefined) {
     const connectorSync = deps.connectorSync;
@@ -974,6 +991,8 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
       executeStage,
       logger,
       analyticsSink,
+      reachTurn: (data) => reachTurn(pool, data),
+      retryLater: (job) => retryIngestLater(pool, queue, job),
       holdLease: (workspaceId, documentId) =>
         holdIngestLease(pool, workspaceId, documentId, (err) =>
           logger.error({ err, documentId }, 'could not renew the lease of the document; trying again'),
@@ -1194,6 +1213,7 @@ export async function bootWorker(deps: BootWorkerDeps): Promise<void> {
     handler,
     handlerFactory: buildIngestHandler,
     batchSize: ingestBatchSize,
+    concurrency: parseIngestConcurrency(deps.env['LOOPRAG_INGEST_CONCURRENCY']),
     logger,
     ...(connectorSync !== undefined ? { connectorSync } : {}),
     startWebhooks: () => startWebhookBackgroundWork({ pool, queue, env: deps.env, logger: webhookLogger }),
