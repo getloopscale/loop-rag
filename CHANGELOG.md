@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /v1/documents` and `GET /v1/wiki/pages` return `next_cursor`. Send it back as `cursor` to get the next page; it is `null` on the last one. In the SDK, iterating over `client.documents.list()` now goes through every document instead of stopping at the first page. (#348)
 - The worker writes `/tmp/looprag-worker.alive` every 10 seconds while it runs and reaches the database, so a health check can tell a stopped worker. `LOOPRAG_WORKER_HEARTBEAT_FILE` changes the path. The compose file uses it. (#420)
 - Wiki pages have a history. `GET /v1/wiki/pages/{id}/versions` lists the versions with their author and time, `GET /v1/wiki/pages/{id}/versions/{version}` returns one, `GET /v1/wiki/pages/{id}/diff` returns the lines that changed between two, and `POST /v1/wiki/pages/{id}/restore` brings one back as a new version. The author is a person, an API key or an AI agent. Saves by the same author within ten minutes are one version. The history starts with the first edit after the upgrade. (#344)
+- `looprag`: `client.wiki` reads the history of a page and restores a version. (#344)
 
 ### Changed
 

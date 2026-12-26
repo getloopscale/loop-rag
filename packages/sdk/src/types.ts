@@ -165,3 +165,45 @@ export interface AnalyticsSummary {
   readonly latency: { readonly p50_ms: number; readonly p95_ms: number };
   readonly confidence: { readonly high: number; readonly medium: number; readonly low: number };
 }
+
+/** Who saved a version of a wiki page. */
+export interface PageAuthor {
+  readonly kind: 'user' | 'api_key' | 'agent';
+  readonly id: string;
+}
+/** One version in the history of a wiki page. */
+export interface PageVersionSummary {
+  readonly version: number;
+  readonly name: string;
+  /** `null` for a version saved before the history existed. */
+  readonly author: PageAuthor | null;
+  readonly created_at: string;
+}
+export interface PageVersion extends PageVersionSummary {
+  readonly content: string;
+  readonly okf: Readonly<Record<string, unknown>> | null;
+}
+// A `type`, as `ListQuery`: an interface is not assignable to `QueryParams`.
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type PageVersionsQuery = {
+  readonly limit?: number;
+  /** Only the versions older than this one. */
+  readonly before?: number;
+};
+export interface PageVersionList {
+  readonly items: readonly PageVersionSummary[];
+  /** The `before` of the next call, or `null` at the end of the history. */
+  readonly next_before: number | null;
+}
+/** The changed lines. Each starts with "-" (removed), "+" (added) or a space (the same). */
+export interface PageDiff {
+  readonly from: number;
+  readonly to: number;
+  readonly hunks: readonly {
+    readonly from_line: number;
+    readonly from_count: number;
+    readonly to_line: number;
+    readonly to_count: number;
+    readonly lines: readonly string[];
+  }[];
+}

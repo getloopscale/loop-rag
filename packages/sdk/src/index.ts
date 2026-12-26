@@ -89,4 +89,10 @@ export type {
   WebhookDelivery,
   AnalyticsQuery,
   AnalyticsSummary,
+  PageAuthor,
+  PageVersionSummary,
+  PageVersion,
+  PageVersionsQuery,
+  PageVersionList,
+  PageDiff,
 } from './types.js';

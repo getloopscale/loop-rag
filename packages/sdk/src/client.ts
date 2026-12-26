@@ -20,6 +20,7 @@ import { Elements } from './resources/elements.js';
 import { Members } from './resources/members.js';
 import { Retrievals } from './resources/retrievals.js';
 import { WebhookEndpoints } from './resources/webhooks.js';
+import { Wiki } from './resources/wiki.js';
 import { DEFAULT_MAX_RETRIES, realRetryDeps, withRetry, type RetryDeps } from './retry.js';
 
 /** The subset of the Fetch API the SDK depends on (DIP seam, ADR D2). */
@@ -153,6 +154,7 @@ export class RagClient {
   readonly apiKeys: ApiKeys;
   readonly members: Members;
   readonly analytics: Analytics;
+  readonly wiki: Wiki;
 
   constructor(opts: RagClientOptions) {
     this.apiKey = opts.apiKey;
@@ -182,6 +184,7 @@ export class RagClient {
     this.apiKeys = new ApiKeys(this);
     this.members = new Members(this);
     this.analytics = new Analytics(this);
+    this.wiki = new Wiki(this);
   }
 
   /** Build the `[url, init]` for a call — exposed for testing the request shape. */
