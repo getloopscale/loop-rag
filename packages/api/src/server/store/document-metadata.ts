@@ -18,6 +18,16 @@ const RESERVED_METADATA_KEYS = [
   'ocr_gap',
 ] as const;
 
+/** The reserved keys that hold the text of the document. A list leaves them out. */
+export const TEXT_METADATA_KEYS = ['raw_content', 'loaded_chunks'] as const;
+
+/** The metadata of a list item: everything but the text of the document. */
+export function withoutText(metadata: Metadata): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...metadata };
+  for (const key of TEXT_METADATA_KEYS) delete next[key];
+  return next;
+}
+
 /** The reserved keys whose value in `incoming` differs from the stored one. */
 export function changedReservedKeys(stored: Metadata, incoming: Metadata): string[] {
   return RESERVED_METADATA_KEYS.filter(

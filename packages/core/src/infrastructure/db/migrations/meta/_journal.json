@@ -232,6 +232,13 @@
       "when": 1798144668281,
       "tag": "0032_search_in_three_languages",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798292051227,
+      "tag": "0033_document_list_indexes",
+      "breakpoints": true
     }
   ]
 }

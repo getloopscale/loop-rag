@@ -234,6 +234,18 @@ export const documents = pgTable(
     updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    /**
+     * The order of the lists (#348). The one by collection carries the workspace too: with one
+     * index for each, the planner combines both and sorts every document of the collection. It
+     * starts with the collection so that it also serves the cascade of a deleted collection.
+     */
+    workspaceCreatedIdx: index('documents_workspace_created').on(table.workspace_id, table.created_at, table.id),
+    collectionCreatedIdx: index('documents_collection_created').on(
+      table.collection_id,
+      table.workspace_id,
+      table.created_at,
+      table.id,
+    ),
     /** D11/EC-4: url source_type requires non-null source_uri. */
     urlRequiresUri: check(
       'documents_url_requires_uri',

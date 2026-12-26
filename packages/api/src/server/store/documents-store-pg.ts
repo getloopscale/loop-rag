@@ -25,17 +25,19 @@
  * @see T3.1 documents-store.ts (interface + in-memory sibling)
  */
 import { createId } from '@paralleldrive/cuid2';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, ne, sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { collections, documents, type DocumentRow } from 'looprag-core/vectorstore';
 import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
 
+import { TEXT_METADATA_KEYS } from './document-metadata.js';
 import {
   CollectionNotFoundError,
   isExpectedState,
   nextMetadata,
+  toDocumentPage,
   type CreateDocumentInput,
   type Document,
   type DocumentsRepository,
@@ -46,6 +48,9 @@ import {
 } from './documents-store.js';
 
 const ID_PREFIX = 'doc_';
+
+/** The keys a list leaves out, as the text[] the jsonb `-` operator takes. */
+const TEXT_KEYS_SQL = `ARRAY[${TEXT_METADATA_KEYS.map((key) => `'${key}'`).join(', ')}]`;
 
 /**
  * Convert a Drizzle row to the minimal-slice Document shape. Status is cast
@@ -159,6 +164,47 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
         .where(where)
         .orderBy(asc(documents.created_at));
       return rows.map(_mapRow);
+    },
+
+    async listPage(workspaceId, opts) {
+      // In microseconds: a cursor cut to the milliseconds of a Date would skip or repeat rows.
+      const createdAt = sql<string>`to_char(${documents.created_at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+      const conditions: SQL[] = [eq(documents.workspace_id, workspaceId)];
+      if (opts.collection_id !== undefined) conditions.push(eq(documents.collection_id, opts.collection_id));
+      if (opts.source_type !== undefined) conditions.push(eq(documents.source_type, opts.source_type));
+      if (opts.name !== undefined) conditions.push(eq(documents.name, opts.name));
+      if (opts.after !== undefined) {
+        conditions.push(
+          sql`(${documents.created_at}, ${documents.id}) > (${opts.after.created_at}::timestamptz, ${opts.after.id})`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(documents),
+          metadata: sql<unknown>`${documents.metadata} - ${sql.raw(TEXT_KEYS_SQL)}`,
+          created_at_text: createdAt,
+        })
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(asc(documents.created_at), asc(documents.id))
+        .limit(opts.limit + 1)
+        .offset(opts.after === undefined ? (opts.offset ?? 0) : 0);
+      return toDocumentPage(
+        rows.map(({ created_at_text, ...row }) => ({ document: _mapRow(row), created_at: created_at_text })),
+        opts.limit,
+      );
+    },
+
+    async count(workspaceId, opts) {
+      const [row] = await db
+        .select({ n: count() })
+        .from(documents)
+        .where(
+          opts?.collection_id === undefined
+            ? eq(documents.workspace_id, workspaceId)
+            : and(eq(documents.workspace_id, workspaceId), eq(documents.collection_id, opts.collection_id)),
+        );
+      return row?.n ?? 0;
     },
 
     async update(

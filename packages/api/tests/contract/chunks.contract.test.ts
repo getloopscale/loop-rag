@@ -44,6 +44,8 @@ function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
       ),
     create: notImpl as DocumentsRepository['create'],
     list: notImpl as DocumentsRepository['list'],
+    listPage: notImpl as DocumentsRepository['listPage'],
+    count: notImpl as DocumentsRepository['count'],
     update: notImpl as DocumentsRepository['update'],
     updateIfUnchanged: notImpl as DocumentsRepository['updateIfUnchanged'],
     delete: notImpl as DocumentsRepository['delete'],
