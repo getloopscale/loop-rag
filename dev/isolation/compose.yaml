@@ -1,0 +1,64 @@
+# LoopRag alone: PostgreSQL, a model provider and nothing else. Used by dev/isolation/run.sh on top
+# of docker-compose.yaml, so the services are the ones a user starts.
+#
+# The network has no way out, so a call to any other service makes the journey fail. The nightly
+# run sets ISOLATION_INTERNAL=false and OPENAI_BASE_URL to reach the real provider.
+x-image: &image
+  image: looprag:isolation
+  pull_policy: never
+
+x-provider: &provider
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-not-a-real-key}
+  OPENAI_BASE_URL: ${OPENAI_BASE_URL:-http://model-provider:8080/v1}
+
+services:
+  pgvector:
+    container_name: !reset null
+    ports: !reset []
+  migrate:
+    image: looprag:isolation
+    container_name: !reset null
+  api:
+    <<: *image
+    build: !reset null
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      <<: *provider
+      LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: isolation-bootstrap
+  worker:
+    <<: *image
+    build: !reset null
+    container_name: !reset null
+    environment: *provider
+  model-provider:
+    <<: *image
+    command: ["node", "/isolation/model-provider.mjs"]
+    volumes: ["./dev/isolation:/isolation:ro"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/').then(() => process.exit(0), () => process.exit(1))"]
+      interval: 2s
+      retries: 15
+  journey:
+    <<: *image
+    profiles: [journey]
+    depends_on:
+      api: { condition: service_healthy }
+      worker: { condition: service_started }
+      model-provider: { condition: service_healthy }
+    environment:
+      LOOPRAG_URL: http://api:8787
+      LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: isolation-bootstrap
+      EXPECT_NO_EGRESS: ${ISOLATION_INTERNAL:-true}
+    command: ["node", "/isolation/journey.mjs"]
+    volumes: ["./dev/isolation:/isolation:ro"]
+    healthcheck:
+      disable: true
+
+networks:
+  default:
+    internal: ${ISOLATION_INTERNAL:-true}
+
+volumes:
+  pgdata:
+    name: looprag_isolation_pgdata
