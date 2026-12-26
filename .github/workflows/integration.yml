@@ -256,3 +256,21 @@ jobs:
       - name: Run every integration suite (real Postgres + real provider)
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         run: pnpm -r test:integration
+
+  # The journey of the pull request tier (pr.yml, `isolation`), with the real model provider. The
+  # network has a way out here, because the provider is outside.
+  isolation-live:
+    name: isolation-live (LoopRag alone, real provider)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Build, start and walk through the product
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: https://api.openai.com/v1
+          ISOLATION_INTERNAL: "false"
+        run: dev/isolation/run.sh
