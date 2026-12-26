@@ -5,6 +5,9 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const DIMENSIONS = 1536;
+const LATENCY_MS = Number(process.env.MODEL_PROVIDER_LATENCY_MS ?? 0);
+/** When each call for embeddings arrived. The load test reads it to check the limit of calls. */
+const embeddingCalls = [];
 
 const words = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -53,6 +56,13 @@ const routes = {
 createServer(async (request, response) => {
   let body = '';
   for await (const chunk of request) body += chunk;
+  if (request.url === '/embedding-calls') {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(embeddingCalls));
+    return;
+  }
+  if (request.url === '/v1/embeddings') embeddingCalls.push(Date.now());
+  await new Promise((resolve) => setTimeout(resolve, LATENCY_MS));
   const route = routes[request.url];
   console.log(request.method, request.url, route === undefined ? 404 : 200);
   response.writeHead(route === undefined ? 404 : 200, { 'content-type': 'application/json' });
