@@ -2,6 +2,7 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
 
 import { indexLargeWorkspaces } from '../../src/server/queue/vector-index.js';
+import { createPostgresChunksRepository } from '../../src/server/store/chunks-store-pg.js';
 
 import { getPool, setupCleanDb } from './_helpers/db.js';
 import { seedWorkspaceCollection } from './_helpers/documents.js';
@@ -50,5 +51,19 @@ describeIntegration('the vector index of large workspaces', () => {
       { workspace_id: 'big', indexed: 620, outside: 10 },
       { workspace_id: 'small', indexed: 0, outside: 20 },
     ]);
+  });
+
+  it('has the new vector of a passage that was edited, also when only the search has the former one', async () => {
+    const pool = await getPool();
+    await seedWorkspaceCollection('big', 'col_big');
+    await store('big', 0, 2);
+    // As the next release leaves the table.
+    await pool.query('TRUNCATE embeddings');
+
+    await createPostgresChunksRepository(pool).updateText('big', 'big0', 'edited', Array<number>(1536).fill(0.5));
+    const { rows } = await pool.query<{ chunk_id: string; first: number }>(
+      `SELECT chunk_id, (vector::vector::real[])[1] AS first FROM passage_vectors ORDER BY 1`,
+    );
+    expect(rows).toEqual([{ chunk_id: 'big0', first: 0.5 }, { chunk_id: 'big1', first: 2 }]);
   });
 });
