@@ -52,8 +52,9 @@ export function createWorkspaceSearch(pool: Pick<Pool, 'query'>): WorkspaceSearc
            SELECT looprag_search_query($2, true) AS query
          ), matched AS (
            SELECT c.id, row_number() OVER (PARTITION BY c.document_id ORDER BY c.index) AS place
-             FROM chunks c
-            WHERE c.workspace_id = $1 AND c.text_search @@ (SELECT query FROM asked)
+             FROM asked CROSS JOIN LATERAL looprag_passages_with(asked.query, $1) AS found
+             JOIN chunks c ON c.id = found.id
+            WHERE c.workspace_id = $1
               AND NOT c.document_id = ANY ($3::text[])
               AND NOT EXISTS (SELECT 1 FROM documents t WHERE t.id = c.document_id AND t.deleted_at IS NOT NULL)
             ORDER BY place

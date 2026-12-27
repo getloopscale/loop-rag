@@ -309,6 +309,13 @@
       "when": 1798357738870,
       "tag": "0043_workspace_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798401909079,
+      "tag": "0044_words_of_a_workspace",
+      "breakpoints": true
     }
   ]
 }

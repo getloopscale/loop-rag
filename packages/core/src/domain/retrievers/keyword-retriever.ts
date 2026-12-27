@@ -74,6 +74,12 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
       if (collPh !== undefined) conditions.push(`c.collection_id = ${collPh}`);
       if (wsPh !== undefined) conditions.push(`c.workspace_id = ${wsPh}`);
 
+      // The condition on the words can use the index only inside the function (migration 0044).
+      const matching =
+        wsPh === undefined
+          ? 'JOIN chunks c ON c.text_search @@ asked.query'
+          : `JOIN LATERAL looprag_passages_with(asked.query, ${wsPh}) AS found ON true JOIN chunks c ON c.id = found.id`;
+
       const sql = `
         WITH asked AS MATERIALIZED (
           SELECT looprag_search_query(${queryPh}, ${everyWord}) AS query, looprag_search_words(${queryPh}) AS words
@@ -84,7 +90,7 @@ export function createKeywordRetriever(opts: KeywordRetrieverOptions): Retriever
           ((SELECT count(*) FROM unnest(asked.words) AS word WHERE c.text_search @@ word)
             + ts_rank(c.text_search, asked.query)) / (cardinality(asked.words) + 1) AS score
         FROM asked
-        JOIN chunks c ON c.text_search @@ asked.query
+        ${matching}
         JOIN documents d ON d.id = c.document_id AND d.deleted_at IS NULL
         ${conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''}
         ORDER BY score DESC, c.id
