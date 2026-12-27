@@ -9,11 +9,11 @@ import { createHash } from 'node:crypto';
 
 import type { Context, MiddlewareHandler } from 'hono';
 
-import { ACT_FOR_USER_SCOPE } from '../auth/scope-hierarchy.js';
+import { actingUser } from '../auth/request-author.js';
 import { createJsonLogger, type Logger } from '../shared/logger.js';
 import type { RateLimitCounts, RequestKind } from '../store/rate-limit-counts.js';
 
-import { AUTH_EXEMPT_PATHS, getPrincipal, peekPrincipal } from './auth.js';
+import { AUTH_EXEMPT_PATHS, getPrincipal } from './auth.js';
 
 export interface SlidingWindowCounter {
   check(key: string): boolean;
@@ -84,9 +84,6 @@ const MODEL_CALLS = new Set(['/v1/answers', '/v1/answers/stream', '/v1/retrieval
 const DEFAULT_RPM = 300;
 const DEFAULT_MODEL_RPM = 60;
 
-/** The person a platform credential acts for. The LoopScale edge removes it from client requests. */
-export const USER_HEADER = 'x-loopscale-user-id';
-
 export interface RateLimitOptions {
   /** Requests per minute for each caller. Also the limit of model calls when `modelRpm` is not given. */
   readonly rpm?: number | undefined;
@@ -103,10 +100,8 @@ function limitFromEnv(name: string): number | undefined {
 
 /** Hashed, because the count is stored and a credential or a user id must not be. */
 function callerOf(c: Context): string {
-  const user = c.req.header(USER_HEADER)?.trim();
-  // Only a credential the platform minted for it may say who it acts for. For any other the
-  // header is ignored, or a caller would get a new count with each name it makes up.
-  if (user && peekPrincipal(c)?.scopes.includes(ACT_FOR_USER_SCOPE)) return hash(`user:${user}`);
+  const user = actingUser(c);
+  if (user !== undefined) return hash(`user:${user}`);
   const token = /^bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
   return hash(token === undefined ? `ip:${clientIp(c)}` : `bearer:${token}`);
 }

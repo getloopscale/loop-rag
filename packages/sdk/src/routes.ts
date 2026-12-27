@@ -67,6 +67,11 @@ export const ROUTES: readonly RouteEntry[] = [
   { method: 'delete', path: '/v1/members/{user_id}', handler: 'members.remove' },
   // analytics (1) — M5
   { method: 'get', path: '/v1/analytics', handler: 'analytics.summary' },
+  // wiki: the history of a page (4)
+  { method: 'get', path: '/v1/wiki/pages/{id}/versions', handler: 'wiki.versions' },
+  { method: 'get', path: '/v1/wiki/pages/{id}/versions/{version}', handler: 'wiki.version' },
+  { method: 'get', path: '/v1/wiki/pages/{id}/diff', handler: 'wiki.diff' },
+  { method: 'post', path: '/v1/wiki/pages/{id}/restore', handler: 'wiki.restore' },
 ];
 
 /**

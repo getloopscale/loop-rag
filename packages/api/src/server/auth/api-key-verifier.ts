@@ -65,6 +65,7 @@ export class ApiKeyAuthVerifier implements AuthVerifier {
       userId: record.userId,
       role: record.role,
       scopes: record.scopes,
+      keyId: record.id,
     };
   }
 

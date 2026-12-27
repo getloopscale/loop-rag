@@ -61,6 +61,7 @@ import { registerRetrievalsRoutes, retrievalsRouteDefs } from './handlers/retrie
 import { registerSearchRoutes } from './handlers/search.js';
 import { registerVersionRoute } from './handlers/version.js';
 import { registerWebhookRoutes } from './handlers/webhooks.js';
+import { registerWikiVersionsRoutes } from './handlers/wiki-versions.js';
 import { bearerAuth } from './middleware/auth.js';
 import { observability } from './middleware/observability.js';
 import { rateLimitMiddleware } from './middleware/rate-limit.js';
@@ -108,6 +109,7 @@ import type { ElementsRepository } from './store/elements-store.js';
 import { createPostgresMembersRepository } from './store/members-store-pg.js';
 import { createInMemoryMembersRepository } from './store/members-store.js';
 import type { MembersRepository } from './store/members-store.js';
+import { createPostgresPageVersionsReader, type PageVersionsReader } from './store/page-versions.js';
 import { createPgRateLimitCounts } from './store/rate-limit-counts.js';
 import { createPostgresWebhookEndpointsRepository } from './store/webhook-endpoints-store-pg.js';
 import type { WebhookEndpointsRepository } from './store/webhook-endpoints-store.js';
@@ -365,6 +367,15 @@ function resolveCollectionsRepository(options: CreateAppOptions): CollectionsRep
   return options.pool === undefined
     ? createInMemoryCollectionsRepository()
     : createPostgresCollectionsRepository(options.pool);
+}
+
+/** Undefined for a repository that keeps no versions, such as the double of a test. */
+function resolvePageVersions(
+  options: CreateAppOptions,
+  repository: DocumentsRepository,
+): PageVersionsReader | undefined {
+  if ('listVersions' in repository) return repository as DocumentsRepository & PageVersionsReader;
+  return options.pool === undefined ? undefined : createPostgresPageVersionsReader(options.pool);
 }
 
 function resolveDocumentsRepository(options: CreateAppOptions): DocumentsRepository {
@@ -687,6 +698,8 @@ export function createApp(options: CreateAppOptions = {}): OpenAPIHono {
     Object.assign(docsDeps, { dnsResolver: options.documentsDnsResolver });
   }
   registerDocumentsRoutes(app, docsDeps);
+  const pageVersions = resolvePageVersions(options, documentsRepo);
+  if (pageVersions !== undefined) registerWikiVersionsRoutes(app, { ...docsDeps, versions: pageVersions });
 
   // r4-api-elements T5.1: read-only elements API (cursor + workspace 404 gate).
   registerElementsRoutes(app, elementsRepo, documentsRepo);

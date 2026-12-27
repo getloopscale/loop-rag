@@ -57,6 +57,10 @@ export interface Principal {
    * Role gates workspace-management; scope gates data verbs (two axes, ADR D3).
    */
   readonly scopes: readonly string[];
+  /** The API key that authenticated the request. Absent for a credential that is not a stored key. */
+  readonly keyId?: string;
+  /** Set when the request comes from an AI agent: the subject of the token its session opened with. */
+  readonly agentId?: string;
 }
 
 export interface AuthVerifier {

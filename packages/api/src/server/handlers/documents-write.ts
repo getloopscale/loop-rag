@@ -30,13 +30,11 @@ import {
   documentDeleting,
   enqueueFreshIngestJob,
   observedJobId,
-  parseIfMatch,
   readJsonBody,
   reingestMetadata,
   tryCancelActiveJob,
-  versionEtag,
-  versionMismatch,
 } from './_internal/helpers.js';
+import { findEditablePage, saveWikiPage } from './_internal/save-wiki-page.js';
 import {
   MAX_FETCH_BYTES,
   createOrReturnCached,
@@ -335,24 +333,8 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
   // doc metadata, and re-embeds via the same concurrency-safe re-ingest path.
   // Rename/move is a content update (the OKF `path` lives in the frontmatter).
   app.put('/v1/wiki/pages/:id', requireScopeOnPrincipal('rag:write'), async (c) => {
-    if (deps.queue === undefined) return queueUnavailable(c);
-    const id = c.req.param('id');
-    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
-    if (doc === undefined || doc.source_type !== 'wiki') {
-      return c.json({ error: 'wiki_page_not_found' }, 404);
-    }
-    if (doc.status === 'deleting') return documentDeleting(c, id);
-
-    // An edit says which version it started from. Without the header the last write wins, which
-    // is what clients older than this check expect.
-    const ifMatch = parseIfMatch(c.req.header('if-match'));
-    if (ifMatch === 'invalid') {
-      return c.json(
-        { error: 'invalid_if_match', detail: 'If-Match must be the ETag of the page, for example "3", or *' },
-        400,
-      );
-    }
-    if (typeof ifMatch === 'number' && ifMatch !== doc.version) return versionMismatch(c, id, doc.version);
+    const editable = await findEditablePage(c, deps, c.req.param('id'));
+    if (editable instanceof Response) return editable;
 
     const body = await readJsonBody<{ name?: string; content?: string }>(c);
     if (typeof body.content !== 'string' || body.content.trim().length === 0) {
@@ -364,48 +346,7 @@ export function registerReingestRoutes(app: OpenAPIHono, deps: DocumentsRoutesDe
 
     // OKF-aware: parse frontmatter, embed the STRIPPED body, surface okf as metadata.
     const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
-    const nextName =
-      typeof body.name === 'string' && body.name.trim() !== '' ? body.name : doc.name;
-
-    const outcome = await deps.repository.updateIfUnchanged(
-      getPrincipal(c).workspaceId,
-      id,
-      {
-        status: 'pending',
-        bump_version: true,
-        name: nextName,
-        metadata: reingestMetadata(doc.metadata, {
-          raw_content: strippedContent,
-          content_type: 'text',
-          okf,
-        }),
-      },
-      { status: doc.status, jobId: observedJobId(doc.metadata), version: doc.version },
-    );
-    if (outcome.outcome === 'not_found') return notFound(c, id);
-    if (outcome.outcome === 'conflict') {
-      const current = await deps.repository.get(getPrincipal(c).workspaceId, id);
-      if (current === undefined) return notFound(c, id);
-      return typeof ifMatch === 'number' && current.version !== ifMatch
-        ? versionMismatch(c, id, current.version)
-        : documentConflict(c, id);
-    }
-
-    await tryCancelActiveJob(doc.status, doc.metadata, deps.queue);
-    if (deps.chunksRepository !== undefined) {
-      await deps.chunksRepository.deleteByDocumentId(getPrincipal(c).workspaceId, id);
-    }
-    await enqueueFreshIngestJob(c, deps.repository, deps.queue, id);
-    await reextractElements(
-      deps,
-      getPrincipal(c).workspaceId,
-      id,
-      doc.collection_id,
-      strippedContent,
-      'text',
-    );
-    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
-    c.header('ETag', versionEtag(outcome.document.version));
-    return c.json(updated, 202);
+    const name = typeof body.name === 'string' && body.name.trim() !== '' ? body.name : editable.page.name;
+    return saveWikiPage(c, deps, editable, { name, content: strippedContent, okf });
   });
 }

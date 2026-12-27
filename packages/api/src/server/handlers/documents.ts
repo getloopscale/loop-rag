@@ -38,6 +38,7 @@ import {
 import { create as tarCreate } from 'tar';
 import { z } from 'zod';
 
+import { requestAuthor } from '../auth/request-author.js';
 import { isCancellable } from '../ingest/ingest-state-machine.js';
 import {
   enqueueIngestJob,
@@ -54,6 +55,7 @@ import {
   type DocumentCursor,
   type DocumentsRepository,
 } from '../store/documents-store.js';
+import type { Author } from '../store/page-versions.js';
 import {
   assertPublicUrlPinned,
   UrlSafetyError,
@@ -147,6 +149,9 @@ async function listAllWikiPages(
   return pages;
 }
 
+/** The author of what `/v1/wiki/agent/run` writes. */
+const WIKI_AGENT: Author = { kind: 'agent', id: 'wiki-agent' };
+
 function parseDocumentCursor(raw: string | undefined): DocumentCursor | 'invalid' | undefined {
   if (raw === undefined || raw === '') return undefined;
   return decodeDocumentCursor(raw) ?? 'invalid';
@@ -185,6 +190,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // frontmatter-STRIPPED body (no YAML pollution in embeddings); okf → doc metadata.
     const { okf, content: strippedContent } = parseOkfFrontmatter(body.content);
     const hash = sha256(body.content);
+    const author = requestAuthor(c);
     const input: CreateDocumentInput = {
       collection_id: body.collection_id,
       name: body.name,
@@ -194,6 +200,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       external_id: null,
       size_bytes: Buffer.byteLength(body.content, 'utf8'),
       metadata: { raw_content: strippedContent, ingest_mode: 'fast', okf },
+      ...(author === undefined ? {} : { author }),
     };
     return createOrReturnCached(
       c, getPrincipal(c).workspaceId, deps.repository, input, deps.queue,
@@ -311,6 +318,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
         external_id: null,
         size_bytes: Buffer.byteLength(draft.content, 'utf8'),
         metadata: { raw_content: stripped, ingest_mode: 'fast', okf },
+        author: WIKI_AGENT,
       };
       // Reuse the wiki create funnel (idempotency key + enqueue). One page per draft;
       // the returned Response is intentionally discarded (we summarize the whole run below).
@@ -343,6 +351,7 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
       external_id: 'wiki-log',
       size_bytes: Buffer.byteLength(newLog, 'utf8'),
       metadata: { raw_content: newLog, ingest_mode: 'fast', okf: { type: 'log' } },
+      author: WIKI_AGENT,
     };
     await createOrReturnCached(
       c,

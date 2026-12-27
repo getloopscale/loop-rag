@@ -18,6 +18,13 @@ import { assertTransition } from '../ingest/ingest-state-machine.js';
 import type { DocumentStatus } from '../ingest/ingest-state-machine.js';
 
 import { replaceCallerMetadata, withoutText } from './document-metadata.js';
+import {
+  continuesEdit,
+  type Author,
+  type EditRun,
+  type PageVersion,
+  type PageVersionsReader,
+} from './page-versions.js';
 
 const ID_PREFIX = 'doc_';
 
@@ -64,6 +71,8 @@ export interface CreateDocumentInput {
    */
   readonly size_bytes?: number | null;
   readonly metadata?: Record<string, unknown>;
+  /** Who wrote the text. Recorded in the history of a wiki page. */
+  readonly author?: Author;
 }
 
 export interface UpdateDocumentInput {
@@ -78,6 +87,10 @@ export interface UpdateDocumentInput {
   readonly job_id?: string;
   /** Set when the write replaces the content: `version` goes up by one. */
   readonly bump_version?: boolean;
+  /** Who wrote the text of a new version. Recorded in the history of a wiki page. */
+  readonly author?: Author;
+  /** Keeps the version before and the new one apart from the saves around them, as a restore needs. */
+  readonly separate_version?: boolean;
 }
 
 /** The collection does not exist in the workspace of the caller. */
@@ -333,8 +346,35 @@ function findByPredicate(
   return undefined;
 }
 
-export function createInMemoryDocumentsRepository(): DocumentsRepository {
+type StoredVersion = PageVersion & EditRun;
+
+const versionOf = (doc: Document, author: Author | null, editing_since: Date | null): StoredVersion => {
+  const okf = doc.metadata['okf'];
+  return {
+    version: doc.version,
+    name: doc.name,
+    author,
+    editing_since,
+    created_at: doc.updated_at,
+    content: typeof doc.metadata['raw_content'] === 'string' ? doc.metadata['raw_content'] : '',
+    okf: okf !== null && typeof okf === 'object' ? (okf as Record<string, unknown>) : null,
+  };
+};
+
+export function createInMemoryDocumentsRepository(): DocumentsRepository & PageVersionsReader {
   const store = new Map<string, Document>();
+  /** By document, the oldest first. */
+  const versions = new Map<string, StoredVersion[]>();
+
+  const recordVersion = (doc: Document, author: Author | null, separate: boolean): void => {
+    if (doc.source_type !== 'wiki') return;
+    const earlier = versions.get(doc.id) ?? [];
+    const previous = earlier[earlier.length - 1];
+    const now = new Date(doc.updated_at);
+    const continued = !separate && previous !== undefined && continuesEdit(previous, author, now);
+    const since = separate || previous === undefined ? null : continued ? previous.editing_since : now;
+    versions.set(doc.id, [...(continued ? earlier.slice(0, -1) : earlier), versionOf(doc, author, since)]);
+  };
 
   /** Return the row only when it belongs to the caller's workspace. */
   const owned = (workspaceId: string, id: string): Document | undefined => {
@@ -362,6 +402,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         updated_at: now,
       };
       store.set(doc.id, doc);
+      recordVersion(doc, input.author ?? null, false);
       return Promise.resolve(doc);
     },
     get(workspaceId, id) {
@@ -420,6 +461,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
+      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true);
       return Promise.resolve(updated);
     },
     updateIfUnchanged(workspaceId, id, input, expected) {
@@ -434,6 +476,7 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
       if (rej !== undefined) return rej;
       const updated = applyUpdate(existing, input);
       store.set(id, updated);
+      if (input.bump_version === true) recordVersion(updated, input.author ?? null, input.separate_version === true);
       return Promise.resolve({ outcome: 'updated', document: updated });
     },
     delete(workspaceId, id) {
@@ -500,7 +543,22 @@ export function createInMemoryDocumentsRepository(): DocumentsRepository {
         updated_at: new Date().toISOString(),
       };
       store.set(id, updated);
+      recordVersion(updated, input.author ?? null, false);
       return Promise.resolve(updated);
+    },
+    listVersions(workspaceId, documentId, { before, limit }) {
+      if (owned(workspaceId, documentId) === undefined) return Promise.resolve([]);
+      const rows = (versions.get(documentId) ?? []).filter((v) => before === undefined || v.version < before);
+      return Promise.resolve(
+        rows
+          .reverse()
+          .slice(0, limit)
+          .map(({ version, name, author, created_at }) => ({ version, name, author, created_at })),
+      );
+    },
+    getVersion(workspaceId, documentId, version) {
+      if (owned(workspaceId, documentId) === undefined) return Promise.resolve(undefined);
+      return Promise.resolve(versions.get(documentId)?.find((v) => v.version === version));
     },
   };
 }

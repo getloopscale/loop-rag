@@ -26,7 +26,7 @@ describeIntegration('the text of a document', () => {
   });
 
   const create = (metadata: Record<string, unknown> = { raw_content: TEXT, team: 'ops' }): Promise<Document> =>
-    repository.create(WS, { collection_id: COL, name: 'Page', source_type: 'wiki', sha256_hash: 'h1', metadata });
+    repository.create(WS, { collection_id: COL, name: 'notes.txt', source_type: 'raw', sha256_hash: 'h1', metadata });
 
   const texts = async (id: string): Promise<{ version: number; content: string }[]> =>
     (
@@ -58,8 +58,8 @@ describeIntegration('the text of a document', () => {
     expect(await texts(id)).toEqual([{ version: 2, content: 'second' }]);
     await repository.updateWithVersionBump(WS, id, {
       collection_id: COL,
-      name: 'Page',
-      source_type: 'wiki',
+      name: 'notes.txt',
+      source_type: 'raw',
       sha256_hash: 'h3',
       metadata: { raw_content: 'third', loaded_chunks: '[]' },
     });
