@@ -39,3 +39,24 @@ compose exec -T worker sh -c 'kill -STOP -1'
 worker_becomes unhealthy 90
 compose exec -T worker sh -c 'kill -CONT -1'
 worker_becomes healthy 60
+
+# A worker that is killed in the middle of a page does not leave it behind (#347). The lock keeps the
+# worker from storing the passages, so it is killed at the same point every time.
+database() { compose exec -T pgvector psql -U looprag -d looprag -qAtc "$1"; }
+# The token that creates the first key works once. This opens it for a second script.
+database "UPDATE admin_bootstrap SET consumed = false, consumed_at = NULL WHERE id = 1"
+log=$(mktemp)
+database "SET application_name = 'isolation-lock'; BEGIN; LOCK TABLE chunks IN EXCLUSIVE MODE; SELECT pg_sleep(120)" \
+  >/dev/null 2>&1 &
+compose run --rm journey node /isolation/worker-crash.mjs >"$log" 2>&1 &
+crash=$!
+for _ in $(seq 60); do
+  if grep -q 'the worker has the page' "$log"; then break; fi
+  sleep 1
+done
+grep -q 'the worker has the page' "$log" || { cat "$log" >&2; exit 1; }
+compose kill --signal KILL worker
+database "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'isolation-lock'" >/dev/null
+compose start worker
+wait "$crash" || { cat "$log" >&2; exit 1; }
+cat "$log"

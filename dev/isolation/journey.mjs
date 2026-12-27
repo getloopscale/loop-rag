@@ -1,38 +1,9 @@
 // The whole journey of a customer, through the public API of a service that has just started.
 import assert from 'node:assert/strict';
 
-const { LOOPRAG_URL, LOOPRAG_ADMIN_BOOTSTRAP_TOKEN, EXPECT_NO_EGRESS } = process.env;
-const INDEXING_TIMEOUT_MS = 90_000;
-let token = LOOPRAG_ADMIN_BOOTSTRAP_TOKEN;
+import { call, step, useKeyOf, waitUntilReady } from './client.mjs';
 
-async function call(method, path, expected, body) {
-  const response = await fetch(`${LOOPRAG_URL}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const text = await response.text();
-  assert.equal(response.status, expected, `${method} ${path}: ${response.status} ${text.slice(0, 500)}`);
-  return JSON.parse(text);
-}
-
-async function step(name, run) {
-  const startedAt = Date.now();
-  const result = await run();
-  console.log(`ok  ${name} (${Date.now() - startedAt} ms)`);
-  return result;
-}
-
-async function waitUntilReady(id) {
-  const deadline = Date.now() + INDEXING_TIMEOUT_MS;
-  for (;;) {
-    const { status } = await call('GET', `/v1/documents/${id}`, 200);
-    if (status === 'ready') return;
-    assert.notEqual(status, 'failed', `indexing of ${id} failed`);
-    assert.ok(Date.now() < deadline, `${id} is still ${status} after ${INDEXING_TIMEOUT_MS} ms`);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-}
+const { EXPECT_NO_EGRESS } = process.env;
 
 if (EXPECT_NO_EGRESS === 'true') {
   await step('the network has no way out', () =>
@@ -40,15 +11,7 @@ if (EXPECT_NO_EGRESS === 'true') {
   );
 }
 
-token = await step('create a key', async () => {
-  const created = await call('POST', '/v1/admin/keys', 201, {
-    name: 'journey',
-    workspace_id: 'ws_journey',
-    scopes: ['rag:read', 'rag:write', 'rag:delete'],
-  });
-  assert.ok(typeof created.raw_key === 'string', `no key in ${Object.keys(created)}`);
-  return created.raw_key;
-});
+await step('create a key', () => useKeyOf('ws_journey'));
 
 const collection = await step('create a space', () => call('POST', '/v1/collections', 201, { name: 'Handbook' }));
 
@@ -57,7 +20,7 @@ const page = await step('create two pages and index them', async () => {
     call('POST', '/v1/wiki/pages', 202, { collection_id: collection.id, name, content });
   const travel = await create('travel.md', '# Travel\n\nThe meal allowance is 42 euros per day of travel.');
   const support = await create('support.md', '# Support\n\nThe support team replies to customers within 4 hours.');
-  await Promise.all([travel.id, support.id].map(waitUntilReady));
+  await Promise.all([travel.id, support.id].map((id) => waitUntilReady(id)));
   return travel;
 });
 

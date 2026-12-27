@@ -53,6 +53,7 @@ function makeRepos() {
     checkContentHash: vi.fn<DocumentsRepository['checkContentHash']>(),
     checkIdempotencyKey: vi.fn<DocumentsRepository['checkIdempotencyKey']>(),
     deleteAtomic: vi.fn<DocumentsRepository['deleteAtomic']>(),
+    hasLiveJob: vi.fn<DocumentsRepository['hasLiveJob']>(),
     checkExternalId: vi.fn<DocumentsRepository['checkExternalId']>(),
     updateWithVersionBump: vi.fn<DocumentsRepository['updateWithVersionBump']>(),
   };

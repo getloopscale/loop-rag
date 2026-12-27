@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The upgrade builds an index on the documents that are being indexed. Documents cannot be written while it does. (#347)
 - **Breaking:** `DELETE /v1/documents/{id}` on a wiki page and `DELETE /v1/collections/{id}` move the item to the trash instead of removing it. Add `?permanent=true` to remove it at once, for example for a legal request. Other documents are still removed at once. (#345)
 - **Breaking:** the items of `GET /v1/documents` no longer have the text of the document (`raw_content` and `loaded_chunks` in `metadata`). Read it with `GET /v1/documents/{id}`. (#348)
 - The upgrade creates two indexes on the table of documents. Documents cannot be written while it does. (#348)
@@ -30,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A document whose worker died goes back to the queue by itself, about a minute later. The same happens when the queue refused the job of a save. A document that stops its worker four times fails, and can be retried. (#347)
+- A document is not created when the queue refuses its job. It stayed in `pending` for good. (#347)
+- `POST /v1/documents/{id}/retry` accepts a document in `pending` or `processing` when no job is working on it. (#347)
 - A page or document that was saved again stays in search with its previous text until the new one is indexed, and also when the indexing fails. It was out of search during that time. (#346)
 - Indexing a document again sends to the model provider only the passages whose text changed. The others keep their id. (#346)
 - Workers share the limit of the model provider. Each one used the whole `LOOPRAG_EMBED_RPM`, so two workers sent up to twice the limit. `LOOPRAG_EMBED_BURST` now counts inside the limit, and not on top of it. (#330)

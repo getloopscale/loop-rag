@@ -36,6 +36,7 @@ import {
 import type { Pool } from 'pg';
 
 import { assertTransition, type DocumentStatus } from '../ingest/ingest-state-machine.js';
+import { HAS_LIVE_JOB_SQL } from '../queue/ingest-recovery.js';
 
 import { TEXT_METADATA_KEYS } from './document-metadata.js';
 import {
@@ -48,6 +49,7 @@ import {
   type DocumentsRepository,
   type ExpectedDocumentState,
   type ListDocumentsOptions,
+  type TransactionSql,
   type UpdateDocumentInput,
   type UpdateIfUnchangedOutcome,
 } from './documents-store.js';
@@ -203,6 +205,20 @@ async function keepUnrecordedVersion(tx: Pick<NodePgDatabase, 'insert'>, page: D
 export function createPostgresDocumentsRepository(pool: Pool): DocumentsRepository {
   const db = drizzle(pool);
 
+  /** A transaction that also takes the queries of the queue. */
+  const inTransaction = async <T>(
+    work: (tx: Pick<NodePgDatabase, 'select' | 'insert' | 'delete'>, sql: TransactionSql) => Promise<T>,
+  ): Promise<T> => {
+    const client = await pool.connect();
+    try {
+      return await drizzle(client).transaction((tx) =>
+        work(tx, { executeSql: (text, values) => client.query<Record<string, unknown>>(text, values) }),
+      );
+    } finally {
+      client.release();
+    }
+  };
+
   /** The first document `where` finds, with its text. */
   const findOne = async (where: SQL | undefined): Promise<Document | undefined> => {
     const [found] = await db.select().from(documents).leftJoin(contents, CURRENT_TEXT).where(and(LIVE, where)).limit(1);
@@ -267,7 +283,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
   };
 
   return {
-    async create(workspaceId: string, input: CreateDocumentInput): Promise<Document> {
+    async create(workspaceId, input, enqueue) {
       // F-db-7 absorbed: 9 fields explicitly supplied; 6 fields fall to
       // DB defaults intentionally (minimal-slice Document shape does not
       // surface them):
@@ -290,8 +306,7 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
       // it would tell the caller that another workspace already holds this text (#341).
       // The lock keeps the collection out of the trash until the document is in it, so that they go together.
       const id = `${ID_PREFIX}${createId()}`;
-      const metadata = input.metadata ?? {};
-      return db.transaction(async (tx) => {
+      return inTransaction(async (tx, transactionSql) => {
         const owned = await tx
           .select({ id: collections.id })
           .from(collections)
@@ -305,6 +320,8 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
           .for('share')
           .limit(1);
         if (owned.length === 0) throw new CollectionNotFoundError(input.collection_id);
+        const jobId = (await enqueue?.(id, transactionSql)) ?? null;
+        const metadata = { ...input.metadata, ...(jobId === null ? {} : { job_id: jobId }) };
         const [row] = await tx
           .insert(documents)
           .values({
@@ -339,6 +356,14 @@ export function createPostgresDocumentsRepository(pool: Pool): DocumentsReposito
 
     async get(workspaceId: string, id: string): Promise<Document | undefined> {
       return findOne(and(eq(documents.id, id), eq(documents.workspace_id, workspaceId)));
+    },
+
+    async hasLiveJob(workspaceId, id) {
+      const { rowCount } = await pool.query(
+        `SELECT 1 FROM documents d WHERE d.workspace_id = $1 AND d.id = $2 AND ${HAS_LIVE_JOB_SQL}`,
+        [workspaceId, id],
+      );
+      return (rowCount ?? 0) > 0;
     },
 
     async list(workspaceId: string, opts?: ListDocumentsOptions): Promise<Document[]> {

@@ -73,6 +73,7 @@ describeIntegration('worker-drain integration', () => {
         updateIfUnchanged: async () => ({ outcome: 'not_found' }),
         delete: async () => true,
         deleteAtomic: async () => true,
+        hasLiveJob: async () => true,
         list: async () => [],
         listPage: async () => ({ items: [], next_cursor: null }),
         count: async () => 0,

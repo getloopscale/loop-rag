@@ -741,14 +741,17 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
   app.post('/v1/documents/:id/retry', requireScopeOnPrincipal('rag:write'), async (c) => {
     if (deps.queue === undefined) return queueUnavailable(c);
     const id = c.req.param('id');
-    const doc = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    const { workspaceId } = getPrincipal(c);
+    const doc = await deps.repository.get(workspaceId, id);
     if (doc === undefined) return notFound(c, id);
-    if (doc.status !== 'failed') {
+    const stuck =
+      (doc.status === 'pending' || doc.status === 'processing') && !(await deps.repository.hasLiveJob(workspaceId, id));
+    if (doc.status !== 'failed' && !stuck) {
       return c.json(
         {
           error: 'not_retryable',
           status: doc.status,
-          detail: 'only documents in status=failed can be retried',
+          detail: 'only a document that failed, or that no job is working on, can be retried',
         },
         422,
       );
@@ -757,9 +760,9 @@ export function registerDocumentsRoutes(app: OpenAPIHono, deps: DocumentsRoutesD
     // (skipping pending since the doc already exists). The retry endpoint owns
     // the exception and writes directly. Worker on pickup reads checkpoints and
     // skips completed stages.
-    await deps.repository.update(getPrincipal(c).workspaceId, id, { status: 'processing' });
-    await enqueueIngestJob(getPrincipal(c).workspaceId, deps.queue, deps.repository, doc);
-    const updated = await deps.repository.get(getPrincipal(c).workspaceId, id);
+    if (doc.status !== 'processing') await deps.repository.update(workspaceId, id, { status: 'processing' });
+    await enqueueIngestJob(workspaceId, deps.queue, deps.repository, doc);
+    const updated = await deps.repository.get(workspaceId, id);
     return c.json(updated, 202);
   });
 

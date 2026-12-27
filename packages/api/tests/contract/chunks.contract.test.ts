@@ -52,6 +52,7 @@ function stubDocsRepo(knownDocIds: readonly string[]): DocumentsRepository {
     checkContentHash: notImpl as DocumentsRepository['checkContentHash'],
     checkIdempotencyKey: notImpl as DocumentsRepository['checkIdempotencyKey'],
     deleteAtomic: notImpl as DocumentsRepository['deleteAtomic'],
+    hasLiveJob: notImpl as DocumentsRepository['hasLiveJob'],
     checkExternalId: notImpl as DocumentsRepository['checkExternalId'],
     updateWithVersionBump: notImpl as DocumentsRepository['updateWithVersionBump'],
   };

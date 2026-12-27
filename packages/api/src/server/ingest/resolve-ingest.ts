@@ -14,7 +14,7 @@
 import type PgBoss from 'pg-boss';
 
 import { isForeignKeyViolation, isUniqueViolation } from '../persistence/pg-errors.js';
-import { INGEST_SEND_OPTIONS, JOB_NAMES } from '../queue/queue.js';
+import { sendIngestJob } from '../queue/ingest-recovery.js';
 import { createJsonLogger } from '../shared/logger.js';
 import {
   CollectionNotFoundError,
@@ -68,12 +68,8 @@ export async function enqueueIngestJob(
   repository: DocumentsRepository,
   doc: Pick<Document, 'id' | 'version' | 'metadata'>,
 ): Promise<void> {
-  const jobId = await queue.send(
-    JOB_NAMES.INGEST_DOCUMENT,
-    { doc_id: doc.id, workspace_id: workspaceId },
-    INGEST_SEND_OPTIONS,
-  );
-  if (typeof jobId === 'string' && jobId !== '') {
+  const jobId = await sendIngestJob(queue, workspaceId, doc.id);
+  if (jobId !== null) {
     const observed = doc.metadata['job_id'];
     await repository.updateIfUnchanged(
       workspaceId,
@@ -165,10 +161,12 @@ export async function resolveIngest(
   }
 
   try {
-    const created = await repository.create(workspaceId, input);
-    if (deps.queue !== undefined) {
-      await enqueueIngestJob(workspaceId, deps.queue, repository, created);
-    }
+    const { queue } = deps;
+    const created = await repository.create(
+      workspaceId,
+      input,
+      queue === undefined ? undefined : (documentId, db) => sendIngestJob(queue, workspaceId, documentId, { db }),
+    );
     if (deps.afterCreate !== undefined) await deps.afterCreate(created.id);
     return { kind: 'created', document: created };
   } catch (err) {
