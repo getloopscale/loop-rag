@@ -1,0 +1,29 @@
+# Several workers and one source of load, on top of dev/isolation/compose.yaml. Used by run.sh.
+services:
+  api:
+    environment:
+      LOOPRAG_RATE_LIMIT_RPM: 1000000
+  worker:
+    environment:
+      LOOPRAG_EMBED_RPM: ${LOOPRAG_EMBED_RPM:-900}
+  model-provider:
+    environment:
+      MODEL_PROVIDER_LATENCY_MS: 300
+  load:
+    image: looprag:isolation
+    pull_policy: never
+    profiles: [load]
+    depends_on:
+      api: { condition: service_healthy }
+      worker: { condition: service_healthy }
+      model-provider: { condition: service_healthy }
+    environment:
+      LOOPRAG_URL: http://api:8787
+      LOOPRAG_ADMIN_BOOTSTRAP_TOKEN: isolation-bootstrap
+      LOOPRAG_EMBED_RPM: ${LOOPRAG_EMBED_RPM:-900}
+      DATABASE_URL: postgresql://looprag:looprag@pgvector:5432/looprag
+      STEADY_MINUTES: ${STEADY_MINUTES:-10}
+    command: ["node", "/load/ingest.mjs"]
+    volumes: ["./dev/load:/load:ro"]
+    healthcheck:
+      disable: true

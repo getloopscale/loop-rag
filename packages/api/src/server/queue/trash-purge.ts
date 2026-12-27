@@ -10,7 +10,12 @@ import { TRASH_DAYS } from '../store/trash.js';
 const BATCH = 100;
 const DEFAULT_INTERVAL_MS = 60 * 60 * 1000;
 
-/** Several workers may run it at once: each takes rows the others do not hold. */
+/**
+ * Several workers may run it at once: each takes rows the others do not hold.
+ *
+ * It waits for the disk, unlike the rest of the worker: what follows removes files from outside the
+ * database, and a crash must not bring back a document without its file.
+ */
 export async function purgeExpiredTrash(pool: Pick<Pool, 'query'>, stopped: () => boolean = () => false): Promise<number> {
   let removed = 0;
   for (const table of ['documents', 'collections']) {
@@ -21,7 +26,8 @@ export async function purgeExpiredTrash(pool: Pick<Pool, 'query'>, stopped: () =
         `DELETE FROM ${table} WHERE id = ANY (ARRAY(
            SELECT t.id FROM ${table} t
             WHERE t.deleted_at < now() - make_interval(days => $1) ${empty}
-            LIMIT $2 FOR UPDATE SKIP LOCKED))`,
+            LIMIT $2 FOR UPDATE SKIP LOCKED))
+         RETURNING set_config('synchronous_commit', 'on', true)`,
         [TRASH_DAYS, BATCH],
       );
       batch = rowCount ?? 0;

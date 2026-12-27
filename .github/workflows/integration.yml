@@ -49,6 +49,11 @@ on:
   # Escape hatch: run on demand (before a release, when investigating a regression) without waiting
   # for the nightly run. looprag had NO `workflow_dispatch` on its test gates.
   workflow_dispatch:
+    inputs:
+      ingest_load:
+        description: Also run the load check of the queue of documents (about 25 minutes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -274,3 +279,19 @@ jobs:
           OPENAI_BASE_URL: https://api.openai.com/v1
           ISOLATION_INTERNAL: "false"
         run: dev/isolation/run.sh
+
+  # Four workers under load for the limits of the queue (dev/load/ingest.mjs). By hand only: it takes
+  # long, and no change in most pull requests can move its numbers.
+  ingest-load:
+    name: ingest-load (four workers)
+    if: github.event_name == 'workflow_dispatch' && inputs.ingest_load
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: nproc && free -m
+      - name: Load the queue
+        run: dev/load/run.sh

@@ -98,21 +98,9 @@ services:
       - "${API_PORT_HOST:-8787}:${API_PORT:-8787}"
 
   # ---------------------------------------------------------------------
-  # R4.1.3 — looprag-api async document ingest WORKER
-  #
-  # EC-4 absorbed (ADR D5 — SINGLE-WORKER MVP CAP):
-  #   The in-process token-bucket backpressure helper (T2.2) is per-process.
-  #   Running multiple worker replicas would give each its OWN independent
-  #   bucket → collectively exceed the OpenAI ceiling → 429 storms.
-  #
-  #   DO NOT scale beyond 1 worker until the `r4-api-worker-horizontal-scale`
-  #   slice ships (Postgres-backed `rate_buckets` table with SELECT FOR
-  #   UPDATE — required for multi-worker OpenAI rate-limit correctness).
-  #
-  # `deploy.replicas: 1` is honored by Docker Swarm. For plain
-  # `docker compose up`, replicas is advisory — operator MUST NOT
-  # invoke `docker compose up --scale worker=N>1`. Enforcement
-  # via deploy docs + this comment block (Accepted Risk #6).
+  # The worker, which indexes the documents. More of them index faster: they share the queue and the
+  # limit of the model provider (`LOOPRAG_EMBED_RPM`), which are in the database. To run several here,
+  # take out `container_name` and use `docker compose up --scale worker=4`.
   # ---------------------------------------------------------------------
   worker:
     build:
@@ -140,9 +128,6 @@ services:
       timeout: 5s
       retries: 2
       start_period: 30s
-    deploy:
-      replicas: 1
-      # EC-4 + ADR D5 — see comment block above. Operator MUST NOT scale.
 
 volumes:
   pgdata:

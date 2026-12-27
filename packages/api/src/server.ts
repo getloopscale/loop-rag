@@ -71,6 +71,12 @@ export interface ResolvePoolDeps {
   readonly uri?: string;
   readonly warn: (msg: string) => void;
   readonly buildPool?: (config: PoolConfig) => Pool;
+  /**
+   * A write does not wait for the disk. After a crash of the database the last ones may be gone,
+   * always the last and never one in the middle, so this is only for work that is done again: the
+   * worker's. A document it indexes takes a dozen writes, and each one waited.
+   */
+  readonly asynchronousCommit?: boolean;
 }
 
 export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
@@ -108,6 +114,14 @@ export function resolvePool(deps: ResolvePoolDeps): Pool | undefined {
   pool.on('error', (err) => {
     deps.warn(`[looprag-api] idle client error: ${redactUri(String(err))}`);
   });
+  if (deps.asynchronousCommit === true) {
+    // The queries of a client run in order, so this one is before any other.
+    pool.on('connect', (client) => {
+      client.query('SET synchronous_commit TO off').catch((err: unknown) => {
+        deps.warn(`[looprag-api] writes wait for the disk: ${redactUri(String(err))}`);
+      });
+    });
+  }
   return pool;
 }
 
