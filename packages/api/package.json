@@ -48,6 +48,7 @@
     "looprag-mcp": "workspace:*",
     "pg": "^8.13.0",
     "pg-boss": "^10.4.2",
+    "prom-client": "15.1.3",
     "robots-parser": "^3.0.1",
     "tar": "^8.0.4",
     "tsx": "^4.19.0",

@@ -17,6 +17,7 @@ import PgBoss from 'pg-boss';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { runMigrate } from '../../src/migrate.js';
+import { createServiceMetrics } from '../../src/server/metrics/service-metrics.js';
 import { sweepOriginals } from '../../src/server/originals/originals.js';
 import { JOB_NAMES } from '../../src/server/queue/queue.js';
 import { purgeExpiredTrash } from '../../src/server/queue/trash-purge.js';
@@ -242,6 +243,21 @@ describeIntegration('webhook background work under row level security (#243)', (
       const storage = { remove: (key: string) => Promise.resolve(void removed.push(key)) };
       expect(await sweepOriginals(workerPool, storage)).toBe(2);
       expect(removed.sort()).toEqual(WORKSPACES.map((ws) => `${ws}/orig`));
+    } finally {
+      await owner.end();
+    }
+  });
+
+  it('as rag_worker, the metrics read the queues and the use of every workspace', async () => {
+    const owner = new pg.Client({ connectionString: uriFor(database) });
+    await owner.connect();
+    try {
+      await owner.query(`INSERT INTO workspace_usage (workspace_id, documents) VALUES ('ws-heavy-a', 900), ('ws-heavy-b', 800)`);
+      const text = await createServiceMetrics({ pool: workerPool, workspaces: true, warn: () => undefined }).read();
+      expect(text).toContain('looprag_database_up 1');
+      for (const [ws, documents] of [['ws-heavy-a', 900], ['ws-heavy-b', 800]] as const) {
+        expect(text).toContain(`looprag_heaviest_workspaces_documents{workspace_id="${ws}"} ${documents}`);
+      }
     } finally {
       await owner.end();
     }

@@ -279,6 +279,24 @@ A workspace has no limit until you set one. These give the same limit to every w
 
 At a limit the API answers `403` with `error: "quota_exceeded"`, the limit and the use, and stores nothing. Reading, searching and deleting go on. `GET /v1/usage` shows the use and the limits of the caller's workspace.
 
+### Metrics
+
+Set `LOOPRAG_METRICS_PORT` on the server and on the worker, and each serves `GET /metrics` in the Prometheus format on that port. Keep the port inside your network: it has no key, and the worker names workspaces there.
+
+| Metric | What it tells |
+| --- | --- |
+| `looprag_http_request_duration_seconds` | Time and count of the requests by method, route and class of status. From the server. |
+| `looprag_queue_jobs_waiting` | Jobs that no worker has taken, by queue. |
+| `looprag_queue_oldest_job_age_seconds` | Age of the oldest of them. When it only grows, the workers are falling behind. |
+| `looprag_heaviest_workspaces_documents`, `_stored_bytes`, `_questions_per_month` | The ten workspaces that use the most. From the worker. |
+| `looprag_database_up` | `0` when the last reading of the database failed. |
+
+Every process reports the same queues, so take the `max` of them and not the `sum`. The p95 of each route is:
+
+```promql
+histogram_quantile(0.95, sum by (le, route) (rate(looprag_http_request_duration_seconds_bucket[5m])))
+```
+
 ## REST API
 
 Built on [Hono](https://hono.dev) with an auto-generated [OpenAPI 3.1](https://www.openapis.org/)

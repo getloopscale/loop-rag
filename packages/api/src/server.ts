@@ -31,6 +31,7 @@ import { Pool, type PoolConfig } from 'pg';
 import type PgBoss from 'pg-boss';
 
 import { createApp } from './server/app.js';
+import { createServiceMetrics, metricsPortFrom, serveMetrics } from './server/metrics/service-metrics.js';
 import { originalStorageFrom } from './server/originals/original-storage.js';
 import { createOriginals, type Originals } from './server/originals/originals.js';
 import { setupGracefulDrain } from './server/queue/graceful-drain.js';
@@ -195,7 +196,10 @@ async function bootServer(): Promise<void> {
   if (queue !== undefined) opts.queue = queue;
   const originalStorage = originalStorageFrom(process.env);
   if (pool !== undefined && originalStorage !== undefined) opts.originals = createOriginals(pool, originalStorage);
-  const app = createApp(opts);
+  const metricsPort = metricsPortFrom(process.env);
+  // The queue has no row of a workspace, so the unscoped handle reads it.
+  const metrics = metricsPort === undefined ? undefined : createServiceMetrics({ pool: rawPool, warn });
+  const app = createApp({ ...opts, ...(metrics === undefined ? {} : { metrics }) });
 
   // F-pipe-4 fix: await queue.start() BEFORE serve() — otherwise a POST
   // arriving during pg-boss schema bootstrap calls queue.send on an
@@ -221,6 +225,9 @@ async function bootServer(): Promise<void> {
     console.log(`looprag-api listening on http://127.0.0.1:${actualPort}`);
   });
 
+  const metricsServer =
+    metrics === undefined || metricsPort === undefined ? undefined : serveMetrics(metrics, { port: metricsPort, warn });
+
   // F-arch-8 fix: unify graceful drain via setupGracefulDrain from T2.6.
   // Previously this file had a bespoke try/finally + deadline loop that
   // diverged from worker.ts's pattern (DRY violation that re-created the
@@ -239,6 +246,9 @@ async function bootServer(): Promise<void> {
         });
       }),
   ];
+  if (metricsServer !== undefined) {
+    drainables.push(() => Promise.resolve(metricsServer.stop()));
+  }
   if (queue !== undefined) {
     drainables.push(async () => {
       try {
