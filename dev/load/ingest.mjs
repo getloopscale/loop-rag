@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const { Pool } = createRequire('/app/packages/api/package.json')('pg');
-const { LOOPRAG_URL, LOOPRAG_ADMIN_BOOTSTRAP_TOKEN, DATABASE_URL } = process.env;
+const { LOOPRAG_URL, LOOPRAG_ADMIN_BOOTSTRAP_TOKEN, DATABASE_URL, EMBEDDING_CALLS_URL } = process.env;
 const LIMIT = Number(process.env.LOOPRAG_EMBED_RPM);
 const STEADY_MINUTES = Number(process.env.STEADY_MINUTES);
 const OFFERED_PER_SECOND = 11;
@@ -140,7 +140,7 @@ check(
 );
 
 // 3. The calls the provider received.
-const calls = await (await fetch('http://model-provider:8080/embedding-calls')).json();
+const calls = await (await fetch(EMBEDDING_CALLS_URL)).json();
 let most = 0;
 for (let first = 0, last = 0; last < calls.length; last += 1) {
   while (calls[last] - calls[first] >= 60_000) first += 1;
