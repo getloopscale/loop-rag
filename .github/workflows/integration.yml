@@ -54,6 +54,10 @@ on:
         description: Also run the load check of the queue of documents (about 25 minutes)
         type: boolean
         default: false
+      search_load:
+        description: Also run the load check of the vector search
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -294,4 +298,19 @@ jobs:
       - name: Show the machine
         run: nproc && free -m
       - name: Load the queue
-        run: dev/load/run.sh
+        run: dev/load/run.sh ingest
+
+  # What a customer finds, and how fast, among many others (dev/load/search.mts).
+  search-load:
+    name: search-load (one customer among many)
+    if: github.event_name == 'workflow_dispatch' && inputs.search_load
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Show the machine
+        run: nproc && free -m && df -h /
+      - name: Load the search
+        run: dev/load/run.sh search

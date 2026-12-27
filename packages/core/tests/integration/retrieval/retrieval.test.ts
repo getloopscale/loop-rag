@@ -171,11 +171,11 @@ describeIntegration('retrieval — POST /retrievals (T2.4)', () => {
     const pool = await getPool();
     await pool.query("SET enable_seqscan = off");
     const r = await pool.query(
-      `EXPLAIN (FORMAT JSON) SELECT id FROM embeddings ORDER BY vector <=> $1 LIMIT 3`,
+      `EXPLAIN (FORMAT JSON) SELECT chunk_id FROM passage_vectors WHERE in_index AND workspace_id = 'default' ORDER BY vector <=> $1::halfvec(1536) LIMIT 3`,
       [vectorToSql(stubEmbed('q'))],
     );
     const plan = JSON.stringify(r.rows[0]['QUERY PLAN']);
-    expect(plan).toMatch(/embeddings_vector_hnsw|Index Scan/i);
+    expect(plan).toMatch(/passage_vectors_p\d+_vector_idx/);
     await pool.query("SET enable_seqscan = on");
   });
 

@@ -20,6 +20,7 @@
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { buildIndexedRetrieveSql } from '../../../src/domain/retrievers/_internal/build-retrieve-sql.js';
 import { createVectorRetriever } from '../../../src/domain/retrievers/index.js';
 import { RetrieveParamsSchema } from 'looprag-contract/retrieval';
 import { stubEmbed, STUB_DIM } from '../_helpers/stub-embedder.js';
@@ -333,27 +334,8 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     //        that the JOIN order is another matter. Today there is an `ANALYZE` of the three
     //        tables before the EXPLAIN, justified at the point of use.
     //
-    //   F-8: `ensureHnswIndex(pool)` runs before seeding so fresh test envs
-    //        produced by `npm run db:push` still observe the HNSW index.
-    //
-    //   F-2: deliberately NOT proven via this test — see drift event D-001
-    //        at `.claude/knowledge-base/implementations/r1-4-x-2-hnsw-test-
-    //        hardening-drift.jsonl`. Production SQL emits an `ORDER BY
-    //        e.vector <=> $1 ASC, c.id ASC` tie-breaker (R0.1 EC-10) which
-    //        forces the planner to a Sort node and DISQUALIFIES the HNSW
-    //        index (HNSW can only deliver order-by-vector-distance, not a
-    //        multi-key sort). Using `buildRetrieveSql()` verbatim here would
-    //        make the HNSW assertion impossible to satisfy. F-2 root cause
-    //        (production↔test SQL drift) is CLOSED STRUCTURALLY by the
-    //        sibling unit test
-    //        `buildRetrieveSql_output_matches_vector_retriever_emitted_sql`
-    //        in `src/retrievers/__tests__/build-retrieve-sql.test.ts`,
-    //        which spies on pool.query in a fake-pool retrieve() invocation
-    //        and asserts the captured SQL === buildRetrieveSql(samePlace-
-    //        holders) byte-for-byte. THIS integration scenario instead
-    //        proves the HNSW index is REACHABLE under hostile planner
-    //        config via a no-tie-breaker SQL whose shape mirrors the
-    //        production SELECT/JOIN structure.
+    //   F-2: the statement is the one of production, from `buildIndexedRetrieveSql`. The query for the
+    //        index has no tie-breaker, which would force a Sort and leave the index out.
     //
     // EC-2 absorbed: defensive ANALYZE-and-retry-once if hasHnswScan is
     // still false after the first EXPLAIN. Cheap insurance against planner
@@ -392,9 +374,8 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
     // AFTER loading the data. The test took ~29 s against a 30 s `testTimeout`:
     // 97% of the budget, which produces a timeout on its own, with no defect in the code.
     //
-    // F-8 is still satisfied. What it requires is that the index EXISTS before the
-    // EXPLAIN (so that an environment freshly created by `npm run db:push` still
-    // observes it), not that it is created before the seed. The order was never the requirement.
+    await pool.query('DROP INDEX passage_vectors_nearest');
+    await pool.query('UPDATE passage_vectors SET in_index = true');
     await ensureHnswIndex(pool);
 
     // Smoke: retrieve still works against the seeded corpus. We do this
@@ -418,24 +399,10 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
         p,
         (node) =>
           (node['Node Type']?.includes('Index Scan') ?? false) &&
-          /hnsw|embeddings_vector/i.test(node['Index Name'] ?? ''),
+          /passage_vectors_p\d+_vector_idx/.test(node['Index Name'] ?? ''),
       );
 
-    // EXPLAIN SQL mirrors the production SELECT/JOIN structure but DROPS
-    // the c.id ASC tie-breaker (which forces a Sort node and disqualifies
-    // HNSW — see drift event D-001 above). This proves HNSW is reachable
-    // under hostile `SET LOCAL enable_seqscan = off`; production's
-    // tie-breaker SQL is exercised separately via the smoke retrieve()
-    // call above plus the byte-equivalence spy unit test.
-    const HNSW_REACH_SQL = `EXPLAIN (FORMAT JSON) SELECT
-        c.id, c.text, c.index, c.metadata,
-        c.document_id, d.name AS document_name, d.metadata AS document_metadata,
-        1 - (e.vector <=> $1::vector) AS score
-      FROM embeddings e
-        JOIN chunks c ON c.id = e.chunk_id
-        JOIN documents d ON d.id = c.document_id
-      ORDER BY e.vector <=> $1::vector ASC
-      LIMIT $2`;
+    const HNSW_REACH_SQL = `EXPLAIN (FORMAT JSON) ${buildIndexedRetrieveSql({ vecPh: '$1', wherePh: '', wsPh: '$3', limitPh: '$2' })}`;
 
     // F-1 fix: borrow a dedicated client + transaction-scoped SET LOCAL +
     // EXPLAIN. Pattern: pgvector docs LITERAL.
@@ -472,12 +439,12 @@ describeIntegration('vector-retriever PRE-FILTER (T3.1 real pgvector)', () => {
         // HONEST ABOUT THE LIMIT: the failure does not reproduce on demand (1 in 11), so
         // this is a hypothesis-driven mitigation, not a proven root cause. What proves
         // or refutes it is the plan capture below, on the next occurrence.
-        await client.query('ANALYZE embeddings, chunks, documents');
+        await client.query('ANALYZE passage_vectors, chunks, documents');
 
         const probe = `[${stubEmbed('chunk_0').join(',')}]`;
         const explain = await client.query<{
           'QUERY PLAN': { Plan: PlanNode }[];
-        }>(HNSW_REACH_SQL, [probe, 3]);
+        }>(HNSW_REACH_SQL, [probe, 3, 'default']);
         const plan = explain.rows[0]!['QUERY PLAN'][0]!.Plan;
         hasHnswScan = detectHnsw(plan);
 

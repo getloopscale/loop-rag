@@ -1,5 +1,7 @@
 # Several workers and one source of load, on top of dev/isolation/compose.yaml. Used by run.sh.
 services:
+  pgvector:
+    shm_size: 1gb
   api:
     environment:
       LOOPRAG_RATE_LIMIT_RPM: 1000000
@@ -24,6 +26,19 @@ services:
       DATABASE_URL: postgresql://looprag:looprag@pgvector:5432/looprag
       STEADY_MINUTES: ${STEADY_MINUTES:-10}
     command: ["node", "/load/ingest.mjs"]
+    volumes: ["./dev/load:/load:ro"]
+    healthcheck:
+      disable: true
+  search:
+    image: looprag:isolation
+    pull_policy: never
+    profiles: [load]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgresql://looprag:looprag@pgvector:5432/looprag
+      SEARCH_SCALE: ${SEARCH_SCALE:-1}
+    command: ["node_modules/.bin/tsx", "/load/search.mts"]
     volumes: ["./dev/load:/load:ro"]
     healthcheck:
       disable: true

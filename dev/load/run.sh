@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Four workers under load, with a model provider of its own. It takes about 20 minutes and all the
-# processors, so it belongs on a machine for it: the workflow "Integration (Postgres)" runs it when
-# started by hand with `ingest_load`.
+# The checks of the service under load. They take about 20 minutes each and all the processors, so they
+# belong on a machine for it: the workflow "Integration (Postgres)" runs them when started by hand.
+#   run.sh ingest   four workers, with a model provider of its own
+#   run.sh search   the vector search of one customer among many
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -20,6 +21,11 @@ finish() {
 trap finish EXIT
 
 compose build migrate
+if [ "${1:-}" = search ]; then
+  compose up --detach --wait pgvector
+  compose run --rm search
+  exit
+fi
 compose up --detach --wait --scale worker=4 api worker model-provider
 # Without --no-deps, `run` starts what the load depends on again, with one worker, and removes the others.
 compose run --rm --no-deps load >"$log" 2>&1 &

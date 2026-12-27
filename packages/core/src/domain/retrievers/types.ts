@@ -53,6 +53,8 @@ export interface VectorRetrieverOptions {
    * `LOOPRAG_RECENCY_DECAY`.
    */
   recencyDecay?: number;
+  /** The largest scope, in passages, that is ranked whole. Default: `EXACT_SCOPE_MAX_CHUNKS`. */
+  exactScopeMax?: number;
 }
 
 /** Domain error raised by retrievers for fail-fast scenarios
